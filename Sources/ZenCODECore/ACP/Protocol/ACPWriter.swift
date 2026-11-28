@@ -175,21 +175,27 @@ public actor ACPWriter {
         ]))
     }
 
-    public func sendErrorIfRequest(id: JSONValue?, code: Int, message: String) async {
+    public func sendErrorIfRequest(id: JSONValue?, code: Int, message: String, data: JSONValue? = nil) async {
         guard let id else {
             return
         }
-        sendError(id: id, code: code, message: message)
+        sendError(id: id, code: code, message: message, data: data)
     }
 
-    public func sendError(id: JSONValue, code: Int, message: String) {
+    /// Writes a JSON-RPC error response; `data`, when given, is the error's
+    /// `data` member.
+    public func sendError(id: JSONValue, code: Int, message: String, data: JSONValue? = nil) {
+        var error: [String: JSONValue] = [
+            "code": .number(Double(code)),
+            "message": .string(message)
+        ]
+        if let data {
+            error["data"] = data
+        }
         send(.object([
             "jsonrpc": .string("2.0"),
             "id": id,
-            "error": .object([
-                "code": .number(Double(code)),
-                "message": .string(message)
-            ])
+            "error": .object(error)
         ]))
     }
 

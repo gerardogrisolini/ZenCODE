@@ -586,6 +586,7 @@ extension ZenCODEACPBridge {
         // while the slot itself lives until the drains below are done.
         let closedSession = sessions.removeValue(forKey: sessionID)
         if let closedSession {
+            dropMCPComposition(sessionID: sessionID, epoch: closedSession.epoch)
             host.retireIncarnation(in: closedSession.slotID, controller: closedSession.controller)
         }
         closedSession?.tasklessObserver?.cancel()
@@ -645,6 +646,7 @@ extension ZenCODEACPBridge {
         if let resurrected = sessions[sessionID],
            resurrected.epoch == closedSession?.epoch {
             sessions.removeValue(forKey: sessionID)
+            dropMCPComposition(sessionID: sessionID, epoch: resurrected.epoch)
         }
     }
 }

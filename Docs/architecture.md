@@ -882,9 +882,30 @@ notification is unchanged, and so are the headless output and the JSONL wire
   resolution; the thinking level the client's, else the saved one when the
   chosen model offers it, else the usual resolution; `preserveThinking` the
   client's, else `false`. `session/load` replays the restored history before
-  its reply and `session/resume` does not; the reply is unchanged. Without a
-  saved session or a history the restore still opens an empty session and
-  succeeds, with the same errors as before. Nothing is pruned or expires, and
+  its reply and `session/resume` does not; the reply is unchanged. A restore of
+  an id the process does not hold needs a saved session of it or a non-empty
+  `history` from the client: without either it claims and creates nothing,
+  writes no file, and answers ACP `resource_not_found` (`-32002`) with the id
+  in `data.sessionId` (`ACPError.sessionNotFound(_:)`, the `data` of a JSON-RPC
+  error). A restore of a session the process still holds applies the
+  `mcpServers` the request provides to that incarnation before anything else
+  (`LiveSessionMCPServers`): the list replaces the session's whole (a server of
+  it a loaded feature replaces is not installed, one already registered with
+  the same configuration is kept without starting it again, one whose
+  configuration changed replaces it, every other server of the incarnation is
+  released), the grant is composed again from the session's own grant before
+  the servers (`ACPSessionMCPComposition.requestedAllowedToolNames`, the
+  request's or the agent's) and what the installed servers give, then narrowed
+  by the agent, and the runner session is created again from the resulting
+  configuration with its history. The composition is recorded with the entry
+  (`recordMCPComposition(...)`, dropped with the incarnation, and on
+  `session/close` or a replacement of the id), so a request without a list, or
+  with the list the session already has, reserves and changes nothing. A
+  change is a reconfiguration reserved in the host: while a prompt runs it
+  answers `-32602` and `Cannot change the MCP servers of the session while a
+  prompt is running.`, and a `session/close`, a replacement of the id, or a
+  shutdown that lands meanwhile fences it and releases the servers it
+  installed. Nothing is pruned or expires, and
   `session/close` deletes nothing.
 - ACP: `initialize` declares `sessionCapabilities.delete` and
   `sessionCapabilities.list`.
@@ -1235,11 +1256,21 @@ place, and a session change starts a new epoch of the log. That rebuild
 `session/load` (`session/resume` replays nothing): the prompts and blocks of
 the entries rebuilt from the runtime history (the history of a live session,
 or the one restored from the session's saved session or the client's
-`history`), on the same wire as before. The rebuild
+`history`), on the same wire as before, the tool calls and their results
+included, as the `tool_call` and completing `tool_call_update` a live turn
+writes. The rebuild
 pairs a tool result with its call by id, in its turn or still open from an
 earlier one, and a result without an id with the oldest call without an id
 still open in its turn (with its tool name when it has one), so no restored
-call stays running. The terminal replays a restored transcript itself,
+call stays running, and a call that reuses the id of an earlier call of the
+history is replayed under its own id (`<id>#replay-<position>`, the same at
+every replay), which its result carries too. A replayed prompt is followed by
+one `user_message_chunk` per image the history holds, from the bytes it keeps
+(the saved session of a `session/prompt` saves them with the prompt, whether
+the request carried them inline or named a file of the workspace); a file the
+history names is never read again, an image without bytes or larger than one
+prompt attachment may be is not replayed, and nothing stands in for it.
+The terminal replays a restored transcript itself,
 because it renders a tool call without an id as started, pairing results by
 id only, while the rebuilt log completes it, and because the rebuilt log
 keeps one start of a tool call id repeated in a turn. The shell snapshot of a

@@ -16,12 +16,18 @@ import ToolCore
 /// every element a runtime history holds: prompts, a blank prompt with
 /// attachments, blocks with and without reasoning, a block of blank text,
 /// tool calls with and without an id and their results, a failed result, and
-/// the transcript's truncation marker. The golden was captured from the
-/// replay that walked the runtime messages, before the replay rendered the
-/// log entries rebuilt from them (``ChatTurnEntry/kinds(fromTranscript:)``),
-/// so it proves the two are the same wire.
+/// the transcript's truncation marker. The text chunks are the golden captured
+/// from the replay that walked the runtime messages, before the replay
+/// rendered the log entries rebuilt from them
+/// (``ChatTurnEntry/kinds(fromTranscript:)``): their text and `messageId` are
+/// unchanged. Between them are now the tool calls with their results, and
+/// after the text of a prompt the images it holds.
 @Suite(.serialized)
 struct ACPSessionReplayCharacterizationTests {
+    /// The workspace the replayed tool locations resolve against. Nothing is
+    /// read there: the replay touches no file.
+    static let workingDirectoryPath = "/acp-replay/workspace"
+
     @Test
     func replayingAHistoryPutsTheSameMessagesOnTheWire() async throws {
         let wire = ReplayWire()
@@ -31,7 +37,7 @@ struct ACPSessionReplayCharacterizationTests {
         await bridge.replaySessionHistory(AgentRuntimeSessionSnapshot(
             sessionID: sessionID,
             modelID: "replay-model",
-            workingDirectoryPath: FileManager.default.temporaryDirectory.path,
+            workingDirectoryPath: Self.workingDirectoryPath,
             systemPrompt: nil,
             cacheKey: nil,
             history: Self.history,
@@ -40,67 +46,75 @@ struct ACPSessionReplayCharacterizationTests {
             preserveThinking: false
         ))
 
-        #expect(try wire.messages() == Self.golden(sessionID: sessionID))
+        let messages = try wire.messages()
+        let golden = try Self.golden(sessionID: sessionID)
+        #expect(messages.count == golden.count)
+        for (index, (message, expected)) in zip(messages, golden).enumerated() {
+            #expect(message == expected, "Message \(index)")
+        }
     }
 
     /// Every replayed entry is a message with a `messageId`, derived from the
     /// session id and the position of the entry in the rebuilt log: the same
     /// history gives the same ids at every replay (even in another bridge,
-    /// as after a restart), and no two entries of one replay share an id.
+    /// as after a restart), and no two entries of one replay share an id; the
+    /// images of a prompt share its id. A tool call keeps its own id, and its
+    /// result has the same one.
     @Test
     func replayingTheSameHistoryAgainGivesTheSameMessageIDs() async throws {
         let sessionID = "acp-replay-stable-ids"
-        func replayedMessageIDs() async throws -> [String] {
+        func replayedIDs(_ history: [AgentRuntimeMessage]) async throws -> (messages: [String], toolCalls: [String]) {
             let wire = ReplayWire()
             let bridge = try Self.makeBridge(wire: wire)
             await bridge.replaySessionHistory(AgentRuntimeSessionSnapshot(
                 sessionID: sessionID,
                 modelID: "replay-model",
-                workingDirectoryPath: FileManager.default.temporaryDirectory.path,
+                workingDirectoryPath: Self.workingDirectoryPath,
                 systemPrompt: nil,
                 cacheKey: nil,
-                history: Self.history,
+                history: history,
                 allowedToolNames: nil,
                 thinkingSelection: nil,
                 preserveThinking: false
             ))
-            return try wire.messages().map { message in
-                try #require(
-                    message.objectValue?["params"]?.objectValue?["update"]?.objectValue?["messageId"]?.stringValue
-                )
+            var messages: [String] = []
+            var toolCalls: [String] = []
+            for message in try wire.messages() {
+                let update = try #require(message.objectValue?["params"]?.objectValue?["update"]?.objectValue)
+                if let toolCallID = update["toolCallId"]?.stringValue {
+                    #expect(update["messageId"] == nil)
+                    toolCalls.append(toolCallID)
+                } else {
+                    messages.append(try #require(update["messageId"]?.stringValue))
+                }
             }
+            return (messages, toolCalls)
         }
 
-        let first = try await replayedMessageIDs()
-        let second = try await replayedMessageIDs()
-        #expect(first.count == 10)
-        #expect(first == second)
-        #expect(Set(first).count == first.count)
+        let first = try await replayedIDs(Self.history)
+        let second = try await replayedIDs(Self.history)
+        // Ten entries, two of them prompts with an image each.
+        #expect(first.messages.count == 12)
+        #expect(Set(first.messages).count == 10)
+        #expect(first.messages == second.messages)
+        #expect(first.toolCalls == second.toolCalls)
         // Not the id of a live message (a UUID): derived from the session.
-        #expect(first.allSatisfy { $0.hasPrefix("\(sessionID)#") })
+        #expect(first.messages.allSatisfy { $0.hasPrefix("\(sessionID)#") })
+        // The calls keep the ids they had; the one without an id has the
+        // rebuild's, from its position in the history.
+        #expect(first.toolCalls == [
+            "call-1", "restored-tool-2-1", "call-1", "restored-tool-2-1",
+            "call-orphan", "call-orphan", "call-2", "call-2",
+        ])
         // More history after the replayed one leaves the ids of the earlier
         // entries as they were.
-        let wire = ReplayWire()
-        let bridge = try Self.makeBridge(wire: wire)
-        await bridge.replaySessionHistory(AgentRuntimeSessionSnapshot(
-            sessionID: sessionID,
-            modelID: "replay-model",
-            workingDirectoryPath: FileManager.default.temporaryDirectory.path,
-            systemPrompt: nil,
-            cacheKey: nil,
-            history: Self.history + [
-                AgentRuntimeMessage(role: .user, content: "And the lexer?"),
-                AgentRuntimeMessage(role: .assistant, content: "Also fine."),
-            ],
-            allowedToolNames: nil,
-            thinkingSelection: nil,
-            preserveThinking: false
-        ))
-        let longer = try wire.messages().map {
-            $0.objectValue?["params"]?.objectValue?["update"]?.objectValue?["messageId"]?.stringValue
-        }
-        #expect(longer.count == first.count + 2)
-        #expect(Array(longer.prefix(first.count)) == first.map { Optional($0) })
+        let longer = try await replayedIDs(Self.history + [
+            AgentRuntimeMessage(role: .user, content: "And the lexer?"),
+            AgentRuntimeMessage(role: .assistant, content: "Also fine."),
+        ])
+        #expect(longer.messages.count == first.messages.count + 2)
+        #expect(Array(longer.messages.prefix(first.messages.count)) == first.messages)
+        #expect(longer.toolCalls == first.toolCalls)
     }
 
     // MARK: - Fixture
@@ -154,17 +168,21 @@ struct ACPSessionReplayCharacterizationTests {
         AgentRuntimeMessage(role: .assistant, content: "They match.\n\n", reasoningContent: "Compared."),
     ]
 
-    /// The wire the replay wrote for ``history`` before it rendered the log,
-    /// one JSON-RPC message per line, compared with the wire by JSON value:
-    /// each line is parsed, so that neither key order nor escaping (`\/`, a
-    /// tab) tells two equal messages apart. A text is escaped by the JSON
-    /// encoder.
+    /// The wire the replay writes for ``history``, one JSON-RPC message per
+    /// line, compared with the wire by JSON value: each line is parsed, so
+    /// that neither key order nor escaping (`\/`, a tab) tells two equal
+    /// messages apart. A text is escaped by the JSON encoder. The text chunks
+    /// are the lines the replay wrote before it replayed tool calls and
+    /// images, unchanged.
     static func golden(sessionID: String) throws -> [JSONValue] {
         func literal(_ text: String) throws -> String {
             String(decoding: try JSONEncoder().encode(text), as: UTF8.self)
         }
-        func update(_ kind: String, _ text: String, _ index: Int) throws -> String {
-            #"{"jsonrpc":"2.0","method":"session\/update","params":{"sessionId":"#
+        func line(_ text: String) throws -> JSONValue {
+            try #require(ReplayWire.jsonValue(Data(text.utf8)), "Not JSON: \(text)")
+        }
+        func update(_ kind: String, _ text: String, _ index: Int) throws -> JSONValue {
+            try line(#"{"jsonrpc":"2.0","method":"session\/update","params":{"sessionId":"#
                 + (try literal(sessionID))
                 + #","update":{"content":{"text":"#
                 + (try literal(text))
@@ -172,25 +190,129 @@ struct ACPSessionReplayCharacterizationTests {
                 + (try literal("\(sessionID)#replay-\(index)"))
                 + #","sessionUpdate":"#
                 + (try literal(kind))
-                + #"}}}"#
+                + #"}}}"#)
         }
+        func notification(_ update: [String: JSONValue]) -> JSONValue {
+            .object([
+                "jsonrpc": .string("2.0"),
+                "method": .string("session/update"),
+                "params": .object(["sessionId": .string(sessionID), "update": .object(update)]),
+            ])
+        }
+        func image(_ base64: String, _ mimeType: String, _ index: Int) -> JSONValue {
+            notification([
+                "sessionUpdate": .string("user_message_chunk"),
+                "content": .object([
+                    "type": .string("image"),
+                    "mimeType": .string(mimeType),
+                    "data": .string(base64),
+                ]),
+                "messageId": .string("\(sessionID)#replay-\(index)"),
+            ])
+        }
+        func text(_ text: String) -> JSONValue {
+            .object(["type": .string("content"), "content": .object(["type": .string("text"), "text": .string(text)])])
+        }
+        func locations(_ paths: [String]) -> JSONValue {
+            .array(paths.map { .object(["path": .string($0)]) })
+        }
+        // The `tool_call` a live turn writes: pending, titled after the tool
+        // and its target, with the tool and its arguments as content.
+        func toolCall(
+            _ id: String,
+            name: String,
+            title: String,
+            kind: String,
+            rawInput: [String: JSONValue],
+            arguments: String,
+            locations paths: [String]
+        ) -> JSONValue {
+            notification([
+                "sessionUpdate": .string("tool_call"),
+                "toolCallId": .string(id),
+                "title": .string(title),
+                "name": .string(name),
+                "kind": .string(kind),
+                "status": .string("pending"),
+                "rawInput": .object(rawInput),
+                "locations": locations(paths),
+                "content": .array([text("Tool: \(name)\n\(arguments)")]),
+            ])
+        }
+        // The completing `tool_call_update`: the final status, the tool and
+        // its arguments again, then the output when it is not blank.
+        func completion(
+            _ id: String,
+            name: String,
+            kind: String,
+            status: String,
+            arguments: String,
+            output: String?,
+            locations paths: [String]
+        ) -> JSONValue {
+            notification([
+                "sessionUpdate": .string("tool_call_update"),
+                "toolCallId": .string(id),
+                "kind": .string(kind),
+                "status": .string(status),
+                "locations": locations(paths),
+                "content": .array([text("Tool: \(name)\n\(arguments)")] + (output.map { [text($0)] } ?? [])),
+            ])
+        }
+        let parser = "\(workingDirectoryPath)/Parser.swift"
+        // A restored call has no presentation (runtime descriptor metadata a
+        // history does not keep), so its ACP kind is `other`.
         // The index is the position of the entry in the rebuilt log (the
         // entries of tool calls and the blank prompt take indexes too).
-        let lines = [
+        return [
             try update("user_message_chunk", "Read the parser", 0),
             try update("agent_thought_chunk", "The parser is in Sources.", 1),
             try update("agent_message_chunk", "I will read it.", 2),
+            toolCall(
+                "call-1", name: "local.read", title: "local.read Parser.swift", kind: "other",
+                rawInput: ["path": .string("Parser.swift")], arguments: "Arguments:\n  path: Parser.swift",
+                locations: [parser]
+            ),
+            toolCall(
+                "restored-tool-2-1", name: "local.ls", title: "local.ls", kind: "other",
+                rawInput: [:], arguments: "Arguments: none", locations: []
+            ),
+            completion(
+                "call-1", name: "local.read", kind: "other", status: "completed",
+                arguments: "Arguments:\n  path: Parser.swift", output: "struct Parser {}\n", locations: [parser]
+            ),
+            completion(
+                "restored-tool-2-1", name: "local.ls", kind: "other", status: "completed",
+                arguments: "Arguments: none", output: nil, locations: []
+            ),
+            // A result whose call the history does not hold is announced by a
+            // call of its own.
+            toolCall(
+                "call-orphan", name: "local.exec", title: "local.exec", kind: "other",
+                rawInput: [:], arguments: "Arguments: none", locations: []
+            ),
+            completion(
+                "call-orphan", name: "local.exec", kind: "other", status: "failed",
+                arguments: "Arguments: none", output: "permission denied", locations: []
+            ),
             try update("agent_thought_chunk", "Only a thought.", 9),
             try update("agent_message_chunk", "The parser is fine.", 10),
             try update("user_message_chunk", "Analyze the attached media.", 11),
+            image("iQ==", "image/png", 11),
             try update("agent_message_chunk", "I see a screenshot.", 12),
             try update("user_message_chunk", "Compare with this", 14),
+            image("iQ==", "image/png", 14),
+            toolCall(
+                "call-2", name: "local.read", title: "local.read", kind: "other",
+                rawInput: [:], arguments: "Arguments: none", locations: []
+            ),
+            completion(
+                "call-2", name: "local.read", kind: "other", status: "completed",
+                arguments: "Arguments: none", output: "same", locations: []
+            ),
             try update("agent_thought_chunk", "Compared.", 17),
             try update("agent_message_chunk", "They match.", 18),
         ]
-        return try lines.map { line in
-            try #require(ReplayWire.jsonValue(Data(line.utf8)), "Not JSON: \(line)")
-        }
     }
 
     private static func makeBridge(wire: ReplayWire) throws -> ZenCODEACPBridge {

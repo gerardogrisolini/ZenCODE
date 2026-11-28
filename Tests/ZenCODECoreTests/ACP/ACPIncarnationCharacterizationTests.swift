@@ -229,13 +229,25 @@ struct ACPIncarnationCharacterizationTests {
         )
     }
 
-    private static func sessionParams(sessionID: String? = nil) -> [String: Any] {
+    /// The params of a session request. A restore of an id the bridge does
+    /// not hold also needs a conversation: without a saved session and a
+    /// `history`, `session/load` and `session/resume` answer
+    /// `resource_not_found`.
+    private static func sessionParams(
+        sessionID: String? = nil,
+        withHistory: Bool = false
+    ) -> [String: Any] {
         var params: [String: Any] = [
             "cwd": FileManager.default.temporaryDirectory.path,
             "allowedTools": [String]()
         ]
         if let sessionID {
             params["sessionId"] = sessionID
+        }
+        if withHistory {
+            params["history"] = [
+                ["role": "user", "content": "Restored by the client"]
+            ] as [[String: Any]]
         }
         return params
     }
@@ -276,13 +288,13 @@ struct ACPIncarnationCharacterizationTests {
 
         // `session/load` of a closed id is a new incarnation of that id.
         try await bridge.close(id: .number(3), params: ["sessionId": first])
-        try await bridge.loadSession(id: .number(4), params: Self.sessionParams(sessionID: first))
+        try await bridge.loadSession(id: .number(4), params: Self.sessionParams(sessionID: first, withHistory: true))
         let loadedEpoch = try #require(await bridge.testSessionEpoch(sessionID: first))
         #expect(loadedEpoch > secondEpoch)
 
         // So is `session/resume`, and the closed epochs are never handed out again.
         try await bridge.close(id: .number(5), params: ["sessionId": first])
-        try await bridge.resumeSession(id: .number(6), params: Self.sessionParams(sessionID: first))
+        try await bridge.resumeSession(id: .number(6), params: Self.sessionParams(sessionID: first, withHistory: true))
         let resumedEpoch = try #require(await bridge.testSessionEpoch(sessionID: first))
         #expect(resumedEpoch > loadedEpoch)
         #expect(Set([firstEpoch, secondEpoch, loadedEpoch, resumedEpoch]).count == 4)

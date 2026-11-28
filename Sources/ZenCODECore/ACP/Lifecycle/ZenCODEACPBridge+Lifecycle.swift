@@ -102,6 +102,8 @@ extension ZenCODEACPBridge {
                 configuration: runnerConfiguration,
                 selectedAgent: selectedAgent,
                 baseAllowedToolNames: baseAllowedToolNames,
+                requestedAllowedToolNames: resolvedRequestedAllowedToolNames,
+                params: params,
                 operation: operation
             )
             // A runner session that cannot be created leaves no session
@@ -209,13 +211,18 @@ extension ZenCODEACPBridge {
     /// observable effect: a shutdown that lands right before must abort
     /// rather than leave a live session and a backend behind a closed
     /// transport. From here the session exists, so a `session/close` for it
-    /// invalidates the handler before it answers.
+    /// invalidates the handler before it answers. What its MCP servers were
+    /// composed from, `requestedAllowedToolNames` and the servers `params`
+    /// provide, is recorded with the entry (see
+    /// `ZenCODEACPBridge+LiveSessionMCPServers.swift`).
     private func publishNewIncarnation(
         _ incarnation: ChatSessionIncarnation,
         sessionID: String,
         configuration: AgentCoreSessionConfiguration,
         selectedAgent: AgentProfile?,
         baseAllowedToolNames: Set<String>? = nil,
+        requestedAllowedToolNames: Set<String>?,
+        params: [String: Any],
         savedSessionLink: ACPSavedSessionLink? = nil,
         promptDisplayTexts: [String: String] = [:],
         sessionTitle: String? = nil,
@@ -232,6 +239,12 @@ extension ZenCODEACPBridge {
         sessionEntry.promptDisplayTexts = promptDisplayTexts
         sessionEntry.sessionTitle = sessionTitle
         sessions[sessionID] = sessionEntry
+        recordMCPComposition(
+            sessionID: sessionID,
+            epoch: incarnation.epoch,
+            requestedAllowedToolNames: requestedAllowedToolNames,
+            params: params
+        )
         bindLifecycleOperation(operation, sessionID: sessionID, epoch: incarnation.epoch)
     }
 
@@ -305,19 +318,35 @@ extension ZenCODEACPBridge {
         replayHistory: Bool
     ) async throws {
         try ensureConfigured()
+        // `sessionId` is required, the client's history notwithstanding: a
+        // restore without one names no session, and none is made up for it.
+        // Refused before anything is claimed or created.
+        guard let sessionID = Self.sessionID(from: params) else {
+            throw ACPError.invalidParams(
+                "\(replayHistory ? "session/load" : "session/resume") requires params.sessionId."
+            )
+        }
         // Same claim-before-first-await rule as `newSession`: `session/load`
         // and `session/resume` also create sessions and backends.
         let operation = try registerLifecycleOperation()
         defer { finishLifecycleOperation(operation) }
 
-        // A session_id is optional: stateless clients can resume by resending
-        // their transcript. When omitted we mint an internal session id.
-        let sessionID = Self.sessionID(from: params)
-            ?? "swift-agent-\(UUID().uuidString.lowercased())"
         if let session = sessions[sessionID] {
             // Bind before the first suspension: a concurrent close must fence
-            // both the Planner teardown and the subsequent replay/reply.
+            // the MCP servers' reconfiguration, the Planner teardown, and the
+            // subsequent replay/reply.
             bindLifecycleOperation(operation, sessionID: sessionID, epoch: session.epoch)
+            // The MCP servers the request provides replace the session's, as
+            // a reconfiguration of this incarnation, before anything else of
+            // the restore happens: a request refused there (a prompt is
+            // running) changes nothing. An unchanged list reserves nothing.
+            try await reconcileLiveSessionMCPServers(
+                from: params,
+                sessionID: sessionID,
+                epoch: session.epoch,
+                operation: operation
+            )
+            try ensureLifecycleOperationLive(operation)
             // ACP load/resume is a restore boundary even when the client reuses
             // an already-live id. Never infer an unfinished Planner exchange
             // from replayed chat history.
@@ -382,9 +411,17 @@ extension ZenCODEACPBridge {
         // The saved session of this id, unless the client sends its own
         // history, which wins. Read before the agent is resolved: the agent
         // decides the session's tool grant. The read does not suspend.
-        let savedSession = Self.runtimeHistory(from: params["history"]).isEmpty
+        let clientHistory = Self.runtimeHistory(from: params["history"])
+        let savedSession = clientHistory.isEmpty
             ? savedACPSession(id: sessionID, workingDirectory: workingDirectory)
             : nil
+        // An id the process does not hold, with no saved session and no
+        // history of the client's (an empty one is none), names no session:
+        // ACP `resource_not_found`, before an agent is resolved or anything
+        // of a session (slot, MCP servers, runner session) is created.
+        guard !clientHistory.isEmpty || savedSession != nil else {
+            throw ACPError.sessionNotFound(sessionID)
+        }
         // Resolved before the incarnation opens, as `session/new` does: an
         // agent that cannot be resolved fails the restore before any MCP
         // server is installed.
@@ -430,6 +467,8 @@ extension ZenCODEACPBridge {
                 configuration: configuration,
                 selectedAgent: selectedAgent,
                 baseAllowedToolNames: restored.baseAllowedToolNames,
+                requestedAllowedToolNames: restored.requestedAllowedToolNames,
+                params: params,
                 savedSessionLink: savedSession.map {
                     ACPSavedSessionLink(
                         name: $0.name,
@@ -531,7 +570,9 @@ extension ZenCODEACPBridge {
     /// the saved one when the chosen model offers it, else the resolved
     /// default; `preserveThinking` is the client's, else `false`. The system
     /// prompt, the dynamic context, the tool grant, and the cache key are
-    /// composed as for any restore, never read from the file.
+    /// composed as for any restore, never read from the file. The session's
+    /// own grant before the MCP servers (`requestedAllowedToolNames`) is
+    /// returned with it, for the restores of the live session that follow.
     func restoredACPClientSessionConfiguration(
         sessionID: String,
         params: [String: Any],
@@ -539,7 +580,11 @@ extension ZenCODEACPBridge {
         acpMCPServers: ACPProvidedMCPServers,
         selectedAgent: AgentProfile?,
         savedSession: TerminalSavedSession?
-    ) async -> (configuration: AgentCoreSessionConfiguration, baseAllowedToolNames: Set<String>?) {
+    ) async -> (
+        configuration: AgentCoreSessionConfiguration,
+        baseAllowedToolNames: Set<String>?,
+        requestedAllowedToolNames: Set<String>?
+    ) {
         let requestedModelID = Self.modelID(from: params)
         let savedModelID = requestedModelID == nil
             ? savedSession?.modelID.flatMap { modelCatalog.containsModel(withID: $0) ? $0 : nil }
@@ -609,7 +654,7 @@ extension ZenCODEACPBridge {
             appMode: configuration.appMode,
             thinkingSelection: thinkingSelection,
             preserveThinking: preserveThinking
-        ), baseAllowedToolNames)
+        ), baseAllowedToolNames, resolvedRequestedAllowedToolNames)
     }
 
     public func sessionLifecycleResult(

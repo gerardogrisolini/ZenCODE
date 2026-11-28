@@ -46,8 +46,10 @@ struct ZenCODEMain {
 
         if ZenCODESetupCommand.shouldRun(arguments: arguments) {
             // `zen --setup` is the only way into the interactive setup. It
-            // accepts no other option, so its errors stay textual even with
-            // `--jsonl`, and it never enters the chat.
+            // accepts no other option, except the launch of the ACP terminal
+            // authentication method (`zen --acp [base options] --setup`), so
+            // its errors stay textual even with `--jsonl`, and it never
+            // enters the chat.
             await runSetupCommandAndExit(arguments: arguments)
         }
 
@@ -115,7 +117,8 @@ struct ZenCODEMain {
         ZenCODEHeadlessJSONLProtocol.writeFramedError(error)
     }
 
-    /// `zen --setup`: validates that no other option is given, migrates the
+    /// `zen --setup`: validates that no other option is given (apart from the
+    /// `--acp` base launch of the terminal authentication method), migrates the
     /// settings like every mode, and runs the interactive setup until it ends.
     /// Exits 0 when ZenCODE is configured at the end and 1 when it is not (the
     /// setup was cancelled before a usable configuration existed); an error
@@ -155,7 +158,7 @@ private enum ZenCODEStandaloneHelp {
     static var text: String {
         let usage = "zen [--doctor] [--setup] [--install-features [id,id,...]] [--tui] [--telegram] [--jsonl] [-p PROMPT] [-f PATH] [--acp]"
         let telegramOption = "  --telegram             Run the session from the linked Telegram chat, without the TUI (Telegram must be set up and paired with zen --setup)."
-        let setupOption = "  --setup                Open the interactive setup and exit. Requires an interactive terminal; cannot be combined with other options."
+        let setupOption = "  --setup                Open the interactive setup and exit. Requires an interactive terminal; cannot be combined with other options, except --acp with its base options (--agent, --model, --working-directory, --skills, --max-tool-rounds, --max-output-tokens), as ACP terminal authentication launches it."
         // The `--telegram` and `--setup` lines carry their own indentation,
         // hence the interpolations at the margin of the literal. `--setup`
         // moves from after `--telegram` to after `--doctor`.

@@ -16,7 +16,7 @@ let package = Package(
         // zencode:package-path
         .package(name: "ZenCODE", path: "../../.."),
         // The Linux sign-in server runs on SwiftNIO, already pinned by ZenCODE.
-        .package(url: "https://github.com/apple/swift-nio.git", from: "2.101.0")
+        .package(url: "https://github.com/apple/swift-nio.git", from: "2.105.2")
     ],
     targets: [
         .executableTarget(

@@ -146,8 +146,12 @@ extension ACPCompatibilityTests {
         let result = try #require(response["result"] as? [String: Any])
         #expect((result["protocolVersion"] as? NSNumber)?.intValue == 1)
         let authMethods = try #require(result["authMethods"] as? [[String: Any]])
-        #expect(authMethods.count == 1)
-        #expect(authMethods.first?["id"] as? String == "zencode-client-compatibility")
+        // The standard `auth.terminal: true` also offers the terminal method,
+        // after the agent one (see `ACPTerminalAuthenticationTests`).
+        #expect(authMethods.map { $0["id"] as? String } == [
+            "zencode-client-compatibility",
+            "zencode-setup"
+        ])
     }
 
     @Test
@@ -251,8 +255,10 @@ extension ACPCompatibilityTests {
         #expect(method["id"] as? String == "zencode-setup")
         #expect(method["name"] as? String == "Set up ZenCODE")
         #expect(method["type"] as? String == "terminal")
-        // `args` replaces the client's default `--acp`: the client launches
-        // `zen --setup`, which opens the setup and exits when it ends.
+        // `args` of an earlier client (the `_meta.terminal-auth` extension)
+        // replace its default `--acp`: it launches `zen --setup`, which opens
+        // the setup and exits when it ends. A standard client appends the same
+        // `args` to its base launch instead (see `ACPTerminalAuthenticationTests`).
         let args = try #require(method["args"] as? [String])
         #expect(args == ["--setup"])
         #expect(args == [ZenCODESetupCommand.option])
@@ -298,7 +304,9 @@ extension ACPCompatibilityTests {
                 "_meta": ["terminal-auth": "true"] as [String: Any]
             ] as [String: Any]
         ])
-        let authOnlyClient = ZenCODEACPBridge.authenticationMethods(from: [
+        // The standard field takes precedence over the extension: `true`
+        // there enables the terminal method even if the extension says `false`.
+        let standardTrueExtensionFalse = ZenCODEACPBridge.authenticationMethods(from: [
             "clientCapabilities": [
                 "auth": ["terminal": true],
                 "_meta": ["terminal-auth": false] as [String: Any]
@@ -308,7 +316,10 @@ extension ACPCompatibilityTests {
         #expect(terminalAuthFalse.isEmpty)
         #expect(terminalAuthAbsent.isEmpty)
         #expect(terminalAuthNotABoolean.isEmpty)
-        #expect(authOnlyClient.map { $0["id"] as? String } == ["zencode-client-compatibility"])
+        #expect(standardTrueExtensionFalse.map { $0["id"] as? String } == [
+            "zencode-client-compatibility",
+            "zencode-setup"
+        ])
     }
 
     @Test

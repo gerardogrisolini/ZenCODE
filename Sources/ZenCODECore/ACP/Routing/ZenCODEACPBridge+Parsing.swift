@@ -101,6 +101,16 @@ extension ZenCODEACPBridge {
         }
     }
 
+    /// `true` when `params` carry a list of MCP servers (`mcpServers`, an
+    /// array or an object of servers, even an empty one): the list a restore
+    /// of a live session applies. A missing or `null` value is no list.
+    static func providesMCPServerList(_ params: [String: Any]) -> Bool {
+        guard let value = mcpServerValue(from: params) else {
+            return false
+        }
+        return value is [Any] || value is [String: Any]
+    }
+
     public static func allowedToolNames(from params: [String: Any]) -> Set<String>? {
         for key in allowedToolParameterKeys {
             if let names = allowedToolNames(from: params[key]) {

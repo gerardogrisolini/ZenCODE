@@ -325,52 +325,41 @@ extension ZenCODEACPBridge {
         }
     }
 
-    /// Replays `snapshot`'s history to the client (`session/load`,
-    /// `session/resume`): the log entries rebuilt from it
-    /// (``ChatTurnEntry/kinds(fromTranscript:)``, the one rebuild every
-    /// channel shares), rendered as the editor's chunks. A prompt is a
-    /// `user_message_chunk` (a blank prompt with attachments says so), a
-    /// block its `agent_thought_chunk` and `agent_message_chunk`; tool calls,
-    /// their results, and system messages are not replayed.
+    /// Replays `snapshot`'s history to the client, for `session/load` only
+    /// (`session/resume` replays nothing), before the reply: the log entries
+    /// rebuilt from it (``ChatTurnEntry/kinds(fromTranscript:)``, the one
+    /// rebuild every channel shares), rendered as the editor received them
+    /// live (``ACPHistoryReplay``). A prompt is a `user_message_chunk` of its
+    /// text (a blank prompt with attachments says so) followed by one for
+    /// each image the history holds, a block its `agent_thought_chunk` and
+    /// `agent_message_chunk`, a tool call its `tool_call` and its result the
+    /// completing `tool_call_update`; system messages and the session context
+    /// are not replayed.
     ///
     /// Every replayed entry is a message of its own, with the deterministic
     /// `messageId` ``replayMessageID(sessionID:index:)``, derived from the
-    /// session id and the position of the entry: replaying the same history
-    /// again gives the client the same ids.
+    /// session id and the position of the entry, and a tool call keeps its
+    /// id: replaying the same history again gives the client the same ids.
+    /// The updates are built and written one at a time, so an image is
+    /// encoded only when it is written.
     public func replaySessionHistory(_ snapshot: AgentRuntimeSessionSnapshot) async {
+        let session = sessions[snapshot.sessionID]
         // A prompt the session presents with the operator's text alone — the
         // context Xcode sent before it removed — is replayed that way, as the
         // saved session presents it (see `promptDisplayTexts`).
-        let displayTexts = sessions[snapshot.sessionID]?.promptDisplayTexts ?? [:]
-        for (index, kind) in ChatTurnEntry.kinds(fromTranscript: snapshot.history).enumerated() {
-            let messageID = Self.replayMessageID(sessionID: snapshot.sessionID, index: index)
-            switch kind {
-            case let .userPrompt(text, attachments, _):
-                let presented = displayTexts[text.trimmingCharacters(in: .whitespacesAndNewlines)] ?? text
-                guard let text = Self.replayText(prompt: presented, attachments: attachments) else {
-                    continue
-                }
-                await sendUserMessageChunk(sessionID: snapshot.sessionID, text: text, messageID: messageID)
-            case let .thought(thought):
-                // Snapshots have no per-message provider provenance. The current
-                // snapshot.modelID may follow a provider switch, so replay must
-                // not apply the live ChatGPT formatter to possibly foreign text.
-                // A thought entry is trimmed and never blank.
-                await writer.sendSessionUpdate(
-                    sessionID: snapshot.sessionID,
-                    update: Self.textChunkJSONUpdate(kind: "agent_thought_chunk", text: thought, messageID: messageID)
-                )
-            case let .assistantText(content):
-                guard let text = content.nilIfBlank else {
-                    continue
-                }
-                await writer.sendSessionUpdate(
-                    sessionID: snapshot.sessionID,
-                    update: Self.textChunkJSONUpdate(kind: "agent_message_chunk", text: text, messageID: messageID)
-                )
-            default:
-                continue
-            }
+        let displayTexts = session?.promptDisplayTexts ?? [:]
+        // The workspace a live turn resolves tool locations against.
+        let workingDirectory = URL(fileURLWithPath: session?.cwd ?? snapshot.workingDirectoryPath)
+        let entries = ACPHistoryReplay.entries(
+            history: snapshot.history,
+            sessionID: snapshot.sessionID,
+            displayTexts: displayTexts
+        )
+        for entry in entries {
+            await writer.sendSessionUpdate(
+                sessionID: snapshot.sessionID,
+                update: ACPHistoryReplay.update(for: entry, workingDirectory: workingDirectory)
+            )
         }
     }
 
@@ -390,24 +379,10 @@ extension ZenCODEACPBridge {
         for kind in ChatTurnEntry.kinds(fromTranscript: history) {
             guard case let .userPrompt(text, attachments, _) = kind else { continue }
             let presented = displayTexts[text.trimmingCharacters(in: .whitespacesAndNewlines)] ?? text
-            if let shown = replayText(prompt: presented, attachments: attachments) {
+            if let shown = ACPHistoryReplay.promptText(prompt: presented, attachments: attachments) {
                 return sessionTitle(fromPrompt: shown)
             }
         }
         return nil
     }
-
-    /// The text a replayed prompt shows: the prompt, or, for a blank prompt
-    /// with attachments, a request to analyze them; `nil` for a blank prompt
-    /// without attachments.
-    private static func replayText(prompt: String, attachments: [AgentRuntimeAttachment]) -> String? {
-        if let content = prompt.nilIfBlank {
-            return content
-        }
-        guard !attachments.isEmpty else {
-            return nil
-        }
-        return "Analyze the attached media."
-    }
-
 }

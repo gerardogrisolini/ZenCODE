@@ -90,7 +90,8 @@ extension ZenCODEACPBridge {
             await writer.sendErrorIfRequest(
                 id: id,
                 code: error.code,
-                message: error.message
+                message: error.message,
+                data: error.data
             )
         } catch is ACPShutdownFenceError {
             // Only a `shutdown()` ends here: the transport is closing, so

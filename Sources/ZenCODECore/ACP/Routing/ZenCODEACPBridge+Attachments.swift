@@ -69,12 +69,11 @@ extension ZenCODEACPBridge {
     ) -> ACPPromptAttachmentPlan {
         var plan = ACPPromptAttachmentPlan()
         plan.workingDirectory = cwd
-        var seenKeys = Set<String>()
-
-        func key(of attachment: AgentRuntimeAttachment) -> String {
-            attachment.fileURL?.standardizedFileURL.path
-                ?? "\(attachment.originalFilename):\(attachment.data?.count ?? 0)"
-        }
+        // A block repeated verbatim is attached once. Inline blocks are told
+        // apart by their bytes, not by name and size alone: two different
+        // images of one MIME type and length, both unnamed, share both.
+        var seenInline = Set<InlineAttachmentIdentity>()
+        var seenFiles = Set<String>()
 
         func append(_ source: ACPAttachmentSource?) {
             guard let source else {
@@ -93,10 +92,14 @@ extension ZenCODEACPBridge {
                     originalFilename: originalFilename
                         ?? embeddedAttachmentFilename(contentType: contentType)
                 )
-                guard seenKeys.insert(key(of: attachment)).inserted else { return }
+                guard seenInline.insert(
+                    InlineAttachmentIdentity(filename: attachment.originalFilename, data: data)
+                ).inserted else {
+                    return
+                }
                 plan.attachments.append(attachment)
             case let .file(url, contentType):
-                guard seenKeys.insert(url.standardizedFileURL.path).inserted else { return }
+                guard seenFiles.insert(url.standardizedFileURL.path).inserted else { return }
                 plan.files.append(ACPAttachmentFile(url: url, contentType: contentType))
             }
         }
@@ -136,6 +139,24 @@ extension ZenCODEACPBridge {
             renderedPromptText: renderedPromptText,
             cwd: cwd
         ))
+    }
+
+    /// What makes an inline attachment a repeat of another: its name and its
+    /// bytes. The hash covers the name and the size only, so a prompt of large
+    /// images is never hashed byte by byte; the bytes are compared, and only
+    /// against an attachment of the same name and size, when two collide.
+    private struct InlineAttachmentIdentity: Hashable {
+        let filename: String
+        let data: Data
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(filename)
+            hasher.combine(data.count)
+        }
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.filename == rhs.filename && lhs.data == rhs.data
+        }
     }
 
     private enum ACPAttachmentSource {

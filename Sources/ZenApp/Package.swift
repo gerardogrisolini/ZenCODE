@@ -35,7 +35,7 @@ let package = Package(
     dependencies: [
         .package(name: "ZenCODE", path: "../.."),
         // Already in the root graph (the Markdown parser of ZenCODECore).
-        .package(url: "https://github.com/swiftlang/swift-markdown.git", from: "0.8.0")
+        .package(url: "https://github.com/swiftlang/swift-markdown.git", from: "0.9.0")
     ],
     targets: [
         .target(

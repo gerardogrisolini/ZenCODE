@@ -114,11 +114,20 @@ extension ZenCODECommandLineRunnerTests {
 
         let invocations: [(arguments: [String], conflicting: String)] = [
             (arguments: ["--setup", "--tui"], conflicting: "--tui"),
-            (arguments: ["--acp", "--setup"], conflicting: "--acp"),
             (arguments: ["--setup", "-p", "hello"], conflicting: "-p"),
             // Always textual, even with `--jsonl`.
             (arguments: ["--jsonl", "--setup"], conflicting: "--jsonl"),
             (arguments: ["--setup", "--model", "provider:model"], conflicting: "--model"),
+            // The base options of an ACP launch are accepted only together
+            // with `--acp`, and nothing else is: the form a standard client
+            // runs for terminal authentication is `zen --acp [base] --setup`.
+            (arguments: ["--setup", "--max-tool-rounds", "5"], conflicting: "--max-tool-rounds"),
+            (arguments: ["--acp", "--setup", "--tui"], conflicting: "--tui"),
+            (arguments: ["--acp", "--setup", "--telegram"], conflicting: "--telegram"),
+            (arguments: ["--acp", "--setup", "-p", "hello"], conflicting: "-p"),
+            (arguments: ["--acp", "--setup", "--jsonl"], conflicting: "--jsonl"),
+            (arguments: ["--acp", "--setup", "--worktree", "feature"], conflicting: "--worktree"),
+            (arguments: ["--acp", "--model", "provider:model", "--setup", "--unknown"], conflicting: "--unknown"),
         ]
         for invocation in invocations {
             let result = try runZen(
@@ -132,6 +141,26 @@ extension ZenCODECommandLineRunnerTests {
             #expect(
                 String(decoding: result.stderr, as: UTF8.self)
                     == "ZenCODE: Options --setup and \(invocation.conflicting) cannot be combined.\n",
+                "\(invocation.arguments)"
+            )
+        }
+        // The base launch of an ACP client is validated like an ACP launch
+        // before the setup opens.
+        let invalidBaseLaunches: [(arguments: [String], message: String)] = [
+            (arguments: ["--acp", "--max-tool-rounds", "abc", "--setup"], message: "Invalid value for --max-tool-rounds: abc"),
+            (arguments: ["--acp", "--setup", "--model"], message: "Missing value for --model."),
+        ]
+        for invocation in invalidBaseLaunches {
+            let result = try runZen(
+                zenExecutableURL(),
+                arguments: invocation.arguments,
+                environment: environment,
+                standardInput: FileHandle.nullDevice
+            )
+            #expect(result.exitCode == 1, "\(invocation.arguments)")
+            #expect(result.stdout.isEmpty, "\(invocation.arguments)")
+            #expect(
+                String(decoding: result.stderr, as: UTF8.self) == "ZenCODE: \(invocation.message)\n",
                 "\(invocation.arguments)"
             )
         }

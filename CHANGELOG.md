@@ -12,6 +12,17 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Added
 
+- ACP: the `zencode-setup` terminal authentication method is offered to the
+  clients that declare the standard `clientCapabilities.auth.terminal: true`,
+  not only to the ones declaring the earlier `_meta["terminal-auth"]: true`
+  extension (which still works, and only when the standard field is absent):
+  `auth.terminal: false` never publishes it. Such a client appends the method's
+  `args` to the launch of its ACP connection, so `zen --acp` now accepts
+  `--setup` with the base options of that launch (`--agent`, `--model`,
+  `--working-directory`, `--skills`, `--max-tool-rounds`,
+  `--max-output-tokens`), validated as an ACP launch; the setup opens and the
+  process exits configured. `zen --setup` alone is unchanged, and every other
+  option still conflicts with it.
 - macOS app: File > New Session with Worktree asks for a name, then creates or
   reuses the worktree and opens a new session in its workspace without changing
   existing sessions. Closing the last session or window using a menu worktree
@@ -19,6 +30,19 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- ACP: a `session/load` or `session/resume` of a session id the process does not
+  hold, with no readable saved session and no non-empty `history` from the
+  client, now answers ACP `resource_not_found` (`-32002`) with the id in
+  `data.sessionId` instead of opening an empty session: nothing is claimed or
+  created, and `session/load` of a session deleted from `/sessions` follows the
+  same rule when no copy of the id is left. A restore of a session the process
+  still holds applies the `mcpServers` the request provides to that incarnation
+  whole, removals included, before the replay and the reply: a server dropped
+  from the list is released with its tools, one whose configuration changed is
+  replaced, one unchanged is kept without starting it again, and the session
+  keeps its history, title, and grant outside the servers. A request without a
+  list, or with the list the session already has, changes nothing, and a change
+  that lands while a prompt runs is refused with `-32602`.
 - `Scripts/test-all.sh` runs the root, ZenCRON, ZenApp (macOS), and supported
   feature package tests together, with a configurable limit on concurrent
   packages. CI and release builds run every suite in parallel on macOS and
@@ -218,6 +242,22 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- ACP: a `session/load` replays the conversation the editor shows, tool calls
+  included: every call of the history is the `tool_call` a live turn writes and
+  its result the completing `tool_call_update`, paired by id with the call it
+  belongs to (a result without an id with the oldest open call of its tool in
+  its turn, a call that reuses an earlier call's id replayed under its own
+  `<id>#replay-<position>`), so a restored conversation no longer shows the
+  tools' work as plain text or leaves a call running. Each prompt is followed
+  by one `user_message_chunk` per image the history holds, from the bytes the
+  prompt saved (`session/prompt` now saves the bytes of every image, also of
+  the one the request names as a file of the workspace), never from the file it
+  names: an image is replayed after the workspace file is gone, and an image
+  larger than one prompt attachment may be, or without bytes, is not replayed.
+  `session/resume` replays nothing, as before.
+- ACP: a prompt carrying two different images with the same name and size, both
+  unnamed, no longer loses one of them: inline attachments are now told apart by
+  their bytes, and only a block repeated verbatim is attached once.
 - macOS app: aligned the composer's status line with the attachment button
   instead of the text field.
 - ACP: cancelling a permission request takes precedence over any conflicting

@@ -146,14 +146,21 @@ extension ACPCompatibilityTests {
 
     /// Restores a session under an ID the bridge does not know yet (the
     /// `session/load` branch that creates the session) and returns its
-    /// configuration.
+    /// configuration. The id has no saved session, so the request brings the
+    /// conversation: a restore with neither is refused (`resource_not_found`).
     private func restoredSessionConfiguration(
         on bridge: ZenCODEACPBridge,
         cwd: String,
         modelID: String? = nil
     ) async throws -> AgentCoreSessionConfiguration {
         let sessionID = "acp-restored-\(UUID().uuidString.lowercased())"
-        var params: [String: Any] = ["sessionId": sessionID, "cwd": cwd]
+        var params: [String: Any] = [
+            "sessionId": sessionID,
+            "cwd": cwd,
+            "history": [
+                ["role": "user", "content": "Restored by the client"]
+            ] as [[String: Any]]
+        ]
         if let modelID {
             params["modelId"] = modelID
         }

@@ -22,6 +22,11 @@ struct ACPProvidedMCPServers {
     /// replaced a server (`feature:<id>` in an agent profile): the tools and
     /// the tool-name prefixes of the feature.
     var replacingFeatureToolNames: Set<String> = []
+    /// The normalized ids (`DirectMCPToolRuntime.externalServerID(for:)`) of
+    /// the servers whose install succeeded, already registered ones included:
+    /// what a live session keeps when its list changes (see
+    /// `ZenCODEACPBridge+LiveSessionMCPServers.swift`).
+    var installedServerIDs: Set<String> = []
 }
 
 extension ZenCODEACPBridge {
@@ -103,6 +108,7 @@ extension ZenCODEACPBridge {
         let replacingFeatures = await replacingFeatures(ofServersNamed: definitions.map(\.name))
 
         var descriptors: [DirectToolDescriptor] = []
+        var installedServerIDs: Set<String> = []
         for definition in definitions {
             // Re-check per iteration, not only after the whole loop: each
             // install suspends, so a shutdown landing inside one must stop the
@@ -134,6 +140,7 @@ extension ZenCODEACPBridge {
                     ownership: ownership
                 )
                 descriptors.append(contentsOf: installedDescriptors)
+                installedServerIDs.insert(DirectMCPToolRuntime.externalServerID(for: definition.name))
             } catch {
                 ZenLogger.warning(
                     .viewModelRuntime,
@@ -143,7 +150,8 @@ extension ZenCODEACPBridge {
         }
         return ACPProvidedMCPServers(
             descriptors: DirectToolExecutor.canonicalized(descriptors),
-            replacingFeatureToolNames: replacingFeatures.toolNames
+            replacingFeatureToolNames: replacingFeatures.toolNames,
+            installedServerIDs: installedServerIDs
         )
     }
 

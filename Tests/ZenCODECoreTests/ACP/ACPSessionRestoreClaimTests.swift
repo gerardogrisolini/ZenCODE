@@ -68,6 +68,10 @@ struct ACPSessionRestoreClaimTests {
         return (bridge, transport)
     }
 
+    /// A `session/load` or `session/resume` request for `sessionID`, with the
+    /// conversation a restore of an id the process does not hold brings: with
+    /// no saved session and no history, the request answers
+    /// `resource_not_found` instead of opening the session.
     private static func request(
         _ id: Int,
         _ method: String,
@@ -77,7 +81,12 @@ struct ACPSessionRestoreClaimTests {
             "jsonrpc": "2.0",
             "id": id,
             "method": method,
-            "params": ["sessionId": sessionID] as [String: Any],
+            "params": [
+                "sessionId": sessionID,
+                "history": [
+                    ["role": "user", "content": "Restored by the client"]
+                ],
+            ] as [String: Any],
         ]
     }
 

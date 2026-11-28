@@ -104,6 +104,13 @@
       """#
   }
 
+  /// The conversation a restore of an id the bridge does not hold needs: with
+  /// no saved session and no `history`, `session/load` and `session/resume`
+  /// answer `resource_not_found` and create nothing.
+  private func restoredConversation() -> [[String: Any]] {
+    [["role": "user", "content": "Restored by the client"]]
+  }
+
   private func makeOwnershipBridge(
     mcpRuntime: DirectMCPToolRuntime,
     swiftFeatureRuntime: SwiftFeatureRuntime = SwiftFeatureRuntime()
@@ -540,7 +547,10 @@
         "sessionId": "client-feature-replaced",
         "cwd": "/tmp/acp-mcp-feature-replaced-resume",
         "allowedTools": ["demo.run"],
-        "mcpServers": [replaced.definition, kept.definition]
+        "mcpServers": [replaced.definition, kept.definition],
+        // The id is not known and no saved session has it: the restore needs
+        // the conversation the client brings.
+        "history": restoredConversation()
       ])
 
       let visible = await mcpRuntime.descriptors(
@@ -742,7 +752,8 @@
           "sessionId": sessionID,
           "cwd": "/tmp/acp-mcp-feature-outside-grant-resume-\(UUID().uuidString)",
           "allowedTools": ["local.read"],
-          "mcpServers": [replaced.definition, kept.definition]
+          "mcpServers": [replaced.definition, kept.definition],
+          "history": restoredConversation()
         ])
 
         let visible = await mcpRuntime.descriptors(
@@ -789,7 +800,8 @@
         try await bridge.resumeSession(id: nil, params: [
           "sessionId": "client-feature-no-grant-\(UUID().uuidString)",
           "cwd": "/tmp/acp-mcp-feature-no-grant-resume-\(UUID().uuidString)",
-          "mcpServers": [replaced.definition, kept.definition]
+          "mcpServers": [replaced.definition, kept.definition],
+          "history": restoredConversation()
         ])
         let configuration = try #require(
           await bridge.sessionConfigurationsForTesting().first
@@ -905,6 +917,74 @@
         await bridge.shutdown()
         try await fixture.waitForExit()
       }
+    }
+
+    /// The restore of a session the bridge still holds applies the whole list
+    /// of MCP servers the request brings to that incarnation, for both
+    /// methods: a server the list drops is released with its tools, one whose
+    /// definition changed is replaced, one unchanged is kept, and the session
+    /// keeps its id and its place in the runner.
+    @Test(arguments: ["session/load", "session/resume"])
+    func aRestoreOfALiveSessionAppliesTheWholeMCPServerList(method: String) async throws {
+      let dropped = try ACPMCPFixture(serverName: "dropped", toolName: "owned")
+      let changed = try ACPMCPFixture(serverName: "changed", toolName: "owned")
+      let kept = try ACPMCPFixture(serverName: "kept", toolName: "owned")
+      let replacement = try ACPMCPFixture(serverName: "changed", toolName: "owned")
+      defer {
+        dropped.removeFiles()
+        changed.removeFiles()
+        kept.removeFiles()
+        replacement.removeFiles()
+      }
+      let mcpRuntime = DirectMCPToolRuntime()
+      let bridge = try makeOwnershipBridge(mcpRuntime: mcpRuntime)
+
+      try await bridge.newSession(id: nil, params: [
+        "cwd": "/tmp/acp-mcp-live-restore",
+        "mcpServers": [dropped.definition, changed.definition, kept.definition]
+      ])
+      let sessionID = try #require(
+        await bridge.sessionConfigurationsForTesting().first?.sessionID
+      )
+      let initial = await mcpRuntime.descriptors(
+        allowedToolNames: nil,
+        preferredWorkspaceRootURL: nil,
+        sessionID: sessionID
+      ).map(\.name).sorted()
+      #expect(initial == ["changed.owned", "dropped.owned", "kept.owned"])
+
+      let params: [String: Any] = [
+        "sessionId": sessionID,
+        "cwd": "/tmp/acp-mcp-live-restore",
+        "mcpServers": [kept.definition, replacement.definition]
+      ]
+      if method == "session/load" {
+        try await bridge.restoreSession(id: nil, params: params, replayHistory: true)
+      } else {
+        try await bridge.resumeSession(id: nil, params: params)
+      }
+
+      let restored = await mcpRuntime.descriptors(
+        allowedToolNames: nil,
+        preferredWorkspaceRootURL: nil,
+        sessionID: sessionID
+      ).map(\.name).sorted()
+      #expect(restored == ["changed.owned", "kept.owned"])
+
+      // The dropped server is gone with its process, the changed one was
+      // replaced by the definition the request brings, and the kept one still
+      // runs the process it had.
+      try await dropped.waitForExit()
+      try await changed.waitForExit()
+      #expect(FileManager.default.fileExists(atPath: replacement.startedURL.path))
+      #expect(FileManager.default.fileExists(atPath: kept.startedURL.path))
+      #expect(
+        await bridge.sessionConfigurationsForTesting().contains { $0.sessionID == sessionID }
+      )
+
+      await bridge.shutdown()
+      try await kept.waitForExit()
+      try await replacement.waitForExit()
     }
 
     /// `registerACPProvidedMCPServers` keeps its public signature: the

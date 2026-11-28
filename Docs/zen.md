@@ -2116,14 +2116,25 @@ agent.
   running process no longer holds, with no `history` from the client, restores
   the saved session of that id in the project of `cwd`: the one ACP saved,
   else the most recently saved one. `session/load` replays it to the client
-  before its reply (the prompts as `user_message_chunk`, the responses as
-  `agent_thought_chunk` and `agent_message_chunk`, each entry a message with a
-  deterministic `messageId` made of the session id and the position of the
-  entry, so replaying the same history again gives the same ids); `session/resume` does not
-  replay it. In both cases the next prompt reaches the model with the earlier
-  turns, and the next saves update the same saved session. The system prompt,
+  before its reply: every prompt as a `user_message_chunk` (a blank prompt with
+  attachments asks to analyze them), followed by one `user_message_chunk` per
+  image the history holds, from the bytes the saved session keeps and never
+  from the file it may also name; every response as `agent_thought_chunk` and
+  `agent_message_chunk`; every tool call as the `tool_call` a live turn writes
+  and its result as the completing `tool_call_update`, with the call's id,
+  title, content, `rawInput`, and locations and the result's output and error
+  flag (a call the history never completed stays as announced). Each entry is a
+  message with a deterministic `messageId` made of the session id and the
+  position of the entry, so replaying the same history again gives the same
+  ids and the same tool-call ids; `session/resume` replays nothing. In both
+  cases the next prompt reaches the model with the earlier turns, and the next
+  saves update the same saved session. The system prompt,
   the session context, the tools, and the MCP servers are composed again, not
-  read from the file.
+  read from the file: the `mcpServers` of a restore of a session the process
+  still holds replace the session's list whole (a server dropped from it is
+  released with its tools, one whose definition changed is replaced, one whose
+  definition is unchanged is kept), before the replay and the reply, and no
+  prompt runs while that reconfiguration is applied.
 - **What the client sends wins.** A non-empty `history` from the client
   replaces the saved conversation. The model is the client's `modelId`, else
   the saved one while it is still configured, else the default; the agent is
@@ -2131,9 +2142,12 @@ agent.
   else the project's default; the thinking level is the client's, else the
   saved one when the model offers it, else the default; `preserveThinking` is
   the client's, else off.
-- **Nothing saved.** A session id without a saved session, or whose file
-  cannot be read, still opens an empty session and the request succeeds, as
-  before. A session that the process still holds is replayed from memory.
+- **Nothing saved.** A `session/load` or `session/resume` of a session id the
+  process does not hold, with no readable saved session and no non-empty
+  `history` from the client, changes nothing and answers ACP
+  `resource_not_found` (`-32002`) with the id in `data.sessionId`: no session,
+  slot, or MCP server is created, and no file is written. A session that the
+  process still holds is replayed from memory.
 - **Listing.** `initialize` declares `close`, `delete`, `list`, and `resume` in
   `sessionCapabilities`. `session/list` lists the sessions that ACP saved by
   itself, the ones `session/delete` deletes: one entry per session id, from
@@ -2168,7 +2182,8 @@ agent.
   one: the most recently saved one of that id, when ACP has none left. The
   next turn of that session saves it again as an ACP session, so
   `session/list` lists it again and `session/delete` deletes it. Without a
-  copy, `session/load` opens an empty session.
+  copy, `session/load` of the id answers `resource_not_found` (see **Nothing
+  saved**).
 
 ### Authentication Methods
 
@@ -2181,13 +2196,22 @@ agent.
   beta 3) before they open a session. It does not configure or authenticate
   any provider.
 - `zencode-setup` (`type: terminal`, name **Set up ZenCODE**, `args:
-  ["--setup"]`) is published when the client declares
-  `clientCapabilities._meta["terminal-auth"]` as `true`, as the ACP Registry
-  validator does. Its args replace `--acp`, so the client runs `zen --setup` in
-  a terminal. The interactive setup (provider and sign-in) opens, also when
-  ZenCODE is already configured, and the process exits when the setup ends: no
-  chat opens and no `/exit` is needed. The client then reconnects and
-  initializes the agent again.
+  ["--setup"]`) is published when the client can run a terminal method: the
+  standard `clientCapabilities.auth.terminal` as `true`, or, for clients that
+  predate that field, `clientCapabilities._meta["terminal-auth"]` as `true`, as
+  the ACP Registry validator declares it. The standard field decides alone when
+  it is present, so `auth.terminal: false` never publishes the method, whatever
+  the extension says, and declaring both never yields two methods. The client
+  runs the args in a terminal: a client that knows the standard field appends
+  them to the launch of its ACP connection (`zen --acp` with its base options
+  `--agent`, `--model`, `--working-directory`, `--skills`,
+  `--max-tool-rounds`, and `--max-output-tokens`, then `--setup`), which ZenCODE
+  accepts and validates as an ACP launch, while a client that replaces the
+  default launch runs `zen --setup`. Both forms open the interactive setup
+  (provider and sign-in), also when ZenCODE is already configured, and the
+  process exits when the setup ends, with status 0 once ZenCODE is configured:
+  no chat opens and no `/exit` is needed. Every other option still conflicts
+  with `--setup`. The client then reconnects and initializes the agent again.
 
 If both capabilities are declared, both methods are published, with the
 `agent` method first. If neither is declared, `authMethods` is empty.

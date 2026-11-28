@@ -112,15 +112,24 @@ extension ACPSessionPersistenceTests {
     }
 
     /// A restored session with nothing to name it by announces no title; its
-    /// first prompt names it, and the second prompt does not rename it.
+    /// first prompt names it, and the second prompt does not rename it. An id
+    /// the process does not hold is refused (`resource_not_found`), so the
+    /// conversation comes from the client's history: one with no prompt gives
+    /// the session no title.
     @Test
     func aRestoredSessionWithoutAnyHistoryIsTitledByItsFirstPrompt() async throws {
         try await Self.withSupportDirectory { _, workspace in
             let wire = ACPPersistenceWire()
             let bridge = try Self.makeBridge(wire: wire, backend: ACPPersistenceBackend(), workspace: workspace)
-            await bridge.handleMessage(Self.restoreRequest(
+            var request = Self.restoreRequest(
                 "session/load", id: 1, sessionID: "unknown-session", workspace: workspace
-            ))
+            )
+            var params = try #require(request["params"] as? [String: Any])
+            params["history"] = [
+                ["role": "assistant", "content": "A note the client kept"],
+            ] as [[String: Any]]
+            request["params"] = params
+            await bridge.handleMessage(request)
             #expect(wire.index(ofResponse: 1) != nil)
             #expect(wire.titles(sessionID: "unknown-session").isEmpty)
 

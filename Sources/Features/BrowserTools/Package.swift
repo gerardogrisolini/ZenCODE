@@ -15,7 +15,7 @@ let package = Package(
     dependencies: [
         // zencode:package-path
         .package(name: "ZenCODE", path: "../../.."),
-        .package(url: "https://github.com/apple/swift-crypto.git", from: "3.0.0")
+        .package(url: "https://github.com/apple/swift-crypto.git", from: "5.2.0")
     ],
     targets: [
         .target(

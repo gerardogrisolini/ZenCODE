@@ -62,7 +62,7 @@ public struct AgentConfiguration: Sendable {
       --jsonl                Emit headless events and the result as JSON Lines (use with -p/--prompt or -f).
       --acp                  ACP JSON-RPC over stdio for compatible clients.
       --telegram             Run the session from the linked Telegram chat, without the TUI (Telegram must be set up and paired with zen --setup).
-      --setup                Open the interactive setup and exit. Requires an interactive terminal; cannot be combined with other options.
+      --setup                Open the interactive setup and exit. Requires an interactive terminal; cannot be combined with other options, except --acp with its base options (--agent, --model, --working-directory, --skills, --max-tool-rounds, --max-output-tokens), as ACP terminal authentication launches it.
 
     Agent runtime:
       --agent NAME           Agent profile from ~/.zencode/agents.json. Default is used when omitted.

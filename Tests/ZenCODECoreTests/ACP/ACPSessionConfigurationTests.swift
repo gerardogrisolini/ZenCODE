@@ -98,7 +98,12 @@ extension ACPCompatibilityTests {
             params: [
                 "sessionId": "restored-agent-b",
                 "cwd": "/tmp/acp-agent-routing",
-                "agentId": agentB.id
+                "agentId": agentB.id,
+                // The id is not known and no saved session has it: the
+                // restore needs the conversation the client brings.
+                "history": [
+                    ["role": "user", "content": "Restored by the client"]
+                ] as [[String: Any]]
             ],
             replayHistory: false
         )

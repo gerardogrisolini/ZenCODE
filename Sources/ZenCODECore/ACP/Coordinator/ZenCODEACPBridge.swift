@@ -167,6 +167,14 @@ public actor ZenCODEACPBridge {
     /// liveness synchronously (`liveSession`, `updateLiveSession`) and asks
     /// the host only what the host owns, the prompt reservation.
     public var sessions: [String: SessionState] = [:]
+    /// What the MCP servers of every live incarnation were composed from, by
+    /// session id: the session's own grant before the servers, and the list
+    /// of servers it was last provided with (see
+    /// `ZenCODEACPBridge+LiveSessionMCPServers.swift`). Published and dropped
+    /// with the entry in ``sessions`` it names by epoch, so the restore of a
+    /// live session applies a new list without keeping the old servers'
+    /// tools in the grant.
+    var sessionMCPCompositions: [String: ACPSessionMCPComposition] = [:]
     /// The channel hooks of every slot the bridge opens (see
     /// ``ACPSessionChannelHooks``): the slots and their controllers hold them
     /// weakly, the bridge owns them.
@@ -320,6 +328,7 @@ public actor ZenCODEACPBridge {
         // immediately below, so awaiting the runner would only widen the
         // window in which late requests still observe live session entries.
         sessions.removeAll()
+        sessionMCPCompositions.removeAll()
         // Close the transport before the first suspension. Everything the
         // bridge can still emit (a prompt that is unwinding, its buffered
         // updates, its final result, a late error response) goes through this
@@ -721,6 +730,7 @@ public actor ZenCODEACPBridge {
         guard let discarded = sessions.removeValue(forKey: sessionID) else {
             return
         }
+        dropMCPComposition(sessionID: sessionID, epoch: epoch)
         await host.closeSlot(discarded.slotID, runtimeSession: .keep)
     }
 }

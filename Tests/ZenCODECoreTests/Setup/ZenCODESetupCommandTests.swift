@@ -23,6 +23,9 @@ struct ZenCODESetupCommandTests {
         #expect(ZenCODESetupCommand.shouldRun(arguments: ["zen", "--setup"]))
         #expect(ZenCODESetupCommand.shouldRun(arguments: ["zen", "--tui", "--setup"]))
         #expect(ZenCODESetupCommand.shouldRun(arguments: ["zen", "--model", "x", "--setup"]))
+        // The launch of ACP terminal authentication: the base launch, then `--setup`.
+        #expect(ZenCODESetupCommand.shouldRun(arguments: ["zen", "--acp", "--setup"]))
+        #expect(ZenCODESetupCommand.shouldRun(arguments: ["zen", "--acp", "--model", "x", "--setup"]))
         #expect(!ZenCODESetupCommand.shouldRun(arguments: ["zen"]))
         #expect(!ZenCODESetupCommand.shouldRun(arguments: ["zen", "--tui"]))
         // The executable itself is never an option.
@@ -41,7 +44,6 @@ struct ZenCODESetupCommandTests {
         let cases: [(arguments: [String], conflicting: String)] = [
             (["zen", "--setup", "--tui"], "--tui"),
             (["zen", "--tui", "--setup"], "--tui"),
-            (["zen", "--setup", "--acp"], "--acp"),
             (["zen", "--setup", "--telegram"], "--telegram"),
             (["zen", "--setup", "-p", "hello"], "-p"),
             (["zen", "--setup", "--prompt", "hello"], "--prompt"),
@@ -49,11 +51,20 @@ struct ZenCODESetupCommandTests {
             (["zen", "--setup", "--jsonl"], "--jsonl"),
             (["zen", "--jsonl", "--setup", "-p", "hi"], "--jsonl"),
             (["zen", "--setup", "--model", "provider:model"], "--model"),
+            (["zen", "--model", "provider:model", "--setup"], "--model"),
             (["zen", "--setup", "--agent", "Developer"], "--agent"),
             (["zen", "--setup", "--working-directory", "/tmp"], "--working-directory"),
             (["zen", "--setup", "--skills", "all"], "--skills"),
+            (["zen", "--setup", "--max-tool-rounds", "5"], "--max-tool-rounds"),
+            (["zen", "--setup", "--max-output-tokens", "100"], "--max-output-tokens"),
+            (["zen", "--setup", "--worktree", "feature"], "--worktree"),
             (["zen", "--setup", "--ui"], "--ui"),
             (["zen", "--setup", "--setup", "extra"], "extra"),
+            // `--acp` as the value of another option is not the ACP option: the
+            // base options stay refused without it.
+            (["zen", "--setup", "--agent", "--acp"], "--agent"),
+            (["zen", "--agent", "--acp", "--setup"], "--agent"),
+            (["zen", "--setup", "-p", "--acp"], "-p"),
         ]
         for (arguments, conflicting) in cases {
             #expect(validationError(arguments) == "Options --setup and \(conflicting) cannot be combined.", "\(arguments)")
@@ -61,6 +72,98 @@ struct ZenCODESetupCommandTests {
         #expect(throws: AgentConfigurationError.self) {
             try ZenCODESetupCommand.validateArguments(["zen", "--setup", "--tui"])
         }
+    }
+
+    // MARK: - ACP terminal authentication launch
+
+    @Test
+    func setupWithTheACPBaseLaunchIsValid() throws {
+        let valid: [[String]] = [
+            // What a standard client runs: its base launch, then the method's `args`.
+            ["zen", "--acp", "--setup"],
+            ["zen", "--acp", "--agent", "Developer", "--setup"],
+            ["zen", "--acp", "--model", "provider:model", "--setup"],
+            ["zen", "--acp", "--working-directory", "/tmp", "--setup"],
+            ["zen", "--acp", "--skills", "all", "--setup"],
+            ["zen", "--acp", "--max-tool-rounds", "5", "--setup"],
+            ["zen", "--acp", "--max-output-tokens", "100", "--setup"],
+            [
+                "zen", "--agent", "Developer", "--model", "provider:model",
+                "--working-directory", "/tmp", "--skills", "none",
+                "--max-tool-rounds", "5", "--max-output-tokens", "100",
+                "--acp", "--setup",
+            ],
+            // The order and the repetitions are free, as for any launch.
+            ["zen", "--setup", "--acp"],
+            ["zen", "--setup", "--model", "provider:model", "--acp"],
+            ["zen", "--acp", "--acp", "--setup", "--setup"],
+            ["zen", "--acp", "--model", "a:b", "--model", "c:d", "--setup"],
+            // A value that looks like an option belongs to its option.
+            ["zen", "--acp", "--agent", "--tui", "--setup"],
+        ]
+        for arguments in valid {
+            #expect(validationError(arguments) == nil, "\(arguments)")
+            #expect(ZenCODESetupCommand.shouldRun(arguments: arguments), "\(arguments)")
+        }
+    }
+
+    @Test
+    func setupWithACPStillRefusesEveryOtherArgument() {
+        let cases: [(arguments: [String], conflicting: String)] = [
+            (["zen", "--acp", "--setup", "--tui"], "--tui"),
+            (["zen", "--tui", "--acp", "--setup"], "--tui"),
+            (["zen", "--acp", "--setup", "--telegram"], "--telegram"),
+            (["zen", "--acp", "--setup", "-p", "hello"], "-p"),
+            (["zen", "--acp", "--setup", "--prompt", "hello"], "--prompt"),
+            (["zen", "--acp", "--setup", "-f", "/tmp/prompt.md"], "-f"),
+            (["zen", "--acp", "--setup", "--jsonl"], "--jsonl"),
+            (["zen", "--jsonl", "--acp", "--setup"], "--jsonl"),
+            (["zen", "--acp", "--setup", "--worktree", "feature"], "--worktree"),
+            (["zen", "--acp", "--setup", "--ui"], "--ui"),
+            (["zen", "--acp", "--setup", "--help"], "--help"),
+            (["zen", "--acp", "--setup", "--version"], "--version"),
+            (["zen", "--acp", "--setup", "--doctor"], "--doctor"),
+            (["zen", "--acp", "--setup", "--install-features"], "--install-features"),
+            (["zen", "--acp", "--setup", "--no-features"], "--no-features"),
+            (["zen", "--acp", "--setup", "--zen-package-path", "/tmp"], "--zen-package-path"),
+            (["zen", "--acp", "--setup", "--unknown"], "--unknown"),
+            (["zen", "--acp", "--setup", "extra"], "extra"),
+            // The first refused argument is named, whatever the order.
+            (["zen", "--acp", "--model", "provider:model", "--tui", "--setup"], "--tui"),
+            (["zen", "--acp", "--setup", "--model", "provider:model", "--tui"], "--tui"),
+        ]
+        for (arguments, conflicting) in cases {
+            #expect(validationError(arguments) == "Options --setup and \(conflicting) cannot be combined.", "\(arguments)")
+        }
+    }
+
+    @Test
+    func setupWithACPKeepsTheValueValidationOfAnACPLaunch() {
+        #expect(validationError(["zen", "--acp", "--setup", "--max-tool-rounds", "abc"])
+            == "Invalid value for --max-tool-rounds: abc")
+        #expect(validationError(["zen", "--acp", "--setup", "--max-tool-rounds", "0"])
+            == "Invalid value for --max-tool-rounds: 0")
+        #expect(validationError(["zen", "--acp", "--setup", "--max-output-tokens", "0"])
+            == "Invalid value for --max-output-tokens: 0")
+        #expect(validationError(["zen", "--acp", "--setup", "--max-output-tokens", "many"])
+            == "Invalid value for --max-output-tokens: many")
+        #expect(validationError(["zen", "--acp", "--setup", "--model"])
+            == "Missing value for --model.")
+        #expect(validationError(["zen", "--setup", "--acp", "--agent"])
+            == "Missing value for --agent.")
+    }
+
+    @Test
+    func setupWithACPNeedsARealSetupOption() {
+        // `--setup` as the value of another option is not a setup request:
+        // the launch stays refused, as it was before the ACP form existed.
+        #expect(validationError(["zen", "--acp", "--model", "--setup"])
+            == "Options --setup and --acp cannot be combined.")
+        #expect(validationError(["zen", "--acp", "--agent", "--setup"])
+            == "Options --setup and --acp cannot be combined.")
+        // A real `--setup` after it makes the launch valid again: the value of
+        // `--model` is then `--setup`, as in an ACP launch.
+        #expect(validationError(["zen", "--acp", "--model", "--setup", "--setup"]) == nil)
     }
 
     // MARK: - Setup loop

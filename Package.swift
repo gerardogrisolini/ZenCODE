@@ -188,10 +188,10 @@ let targets: [Target] = [
 ]
 
 let dependencies: [Package.Dependency] = [
-    .package(url: "https://github.com/apple/swift-crypto.git", from: "3.0.0"),
-    .package(url: "https://github.com/swiftlang/swift-markdown.git", from: "0.8.0"),
-    .package(url: "https://github.com/apple/swift-nio.git", from: "2.101.0"),
-    .package(url: "https://github.com/apple/swift-nio-ssl.git", from: "2.37.0")
+    .package(url: "https://github.com/apple/swift-crypto.git", from: "5.2.0"),
+    .package(url: "https://github.com/swiftlang/swift-markdown.git", from: "0.9.0"),
+    .package(url: "https://github.com/apple/swift-nio.git", from: "2.105.2"),
+    .package(url: "https://github.com/apple/swift-nio-ssl.git", from: "2.37.8")
 ]
 
 let package = Package(

@@ -4,7 +4,8 @@
 //
 //  What a `session/prompt` may attach to a turn: a file of the session's
 //  workspace or of a temporary directory, no larger than the limit, and of a
-//  media kind — a `resource` carrying a document is not an image.
+//  media kind — a `resource` carrying a document is not an image. An inline
+//  image is told from another by its bytes, not by name and size alone.
 //
 
 import Foundation
@@ -29,6 +30,22 @@ struct ACPAttachmentLimitsTests {
                 "mimeType": mimeType,
             ],
         ] as [String: Any]]
+    }
+
+    private static func inlineImageBlock(
+        _ data: Data,
+        mimeType: String = "image/png",
+        name: String? = nil
+    ) -> [String: Any] {
+        var block: [String: Any] = [
+            "type": "image",
+            "mimeType": mimeType,
+            "data": data.base64EncodedString(),
+        ]
+        if let name {
+            block["name"] = name
+        }
+        return block
     }
 
     @Test
@@ -107,5 +124,93 @@ struct ACPAttachmentLimitsTests {
         )
 
         #expect(attachments.isEmpty)
+    }
+
+    /// Unnamed inline images of one MIME type take the same name, so two
+    /// different ones of one length must not be taken for a repeat: the second
+    /// would silently never reach the model.
+    @Test
+    func twoDistinctInlineImagesOfTheSameTypeAndLengthAreBothKept() async throws {
+        let first = Data([0x89, 0x50, 0x4E, 0x47, 0x01, 0x02])
+        let second = Data([0x89, 0x50, 0x4E, 0x47, 0x03, 0x04])
+        let workspace = try Self.makeDirectory()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let attachments = await ZenCODEACPBridge.promptAttachments(
+            from: [Self.inlineImageBlock(first), Self.inlineImageBlock(second)],
+            renderedPromptText: "",
+            cwd: workspace.path
+        )
+
+        #expect(attachments.map(\.data) == [first, second])
+        #expect(attachments.allSatisfy { $0.kind == .image })
+        #expect(attachments.map(\.contentType) == ["image/png", "image/png"])
+        #expect(Set(attachments.map(\.originalFilename)).count == 1)
+    }
+
+    /// The same holds for images that carry the same explicit name.
+    @Test
+    func twoDistinctInlineImagesWithTheSameNameAndLengthAreBothKept() async throws {
+        let first = Data([1, 2, 3, 4])
+        let second = Data([4, 3, 2, 1])
+        let workspace = try Self.makeDirectory()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let attachments = await ZenCODEACPBridge.promptAttachments(
+            from: [
+                Self.inlineImageBlock(first, name: "shot.png"),
+                Self.inlineImageBlock(second, name: "shot.png"),
+            ],
+            renderedPromptText: "",
+            cwd: workspace.path
+        )
+
+        #expect(attachments.map(\.data) == [first, second])
+    }
+
+    /// A block repeated verbatim is attached once, in its first position, and
+    /// the distinct blocks around it keep their order.
+    @Test
+    func aRepeatedInlineImageIsAttachedOnceAndTheOrderIsKept() async throws {
+        let first = Data([0x89, 0x50, 0x4E, 0x47, 0x01])
+        let second = Data([0x89, 0x50, 0x4E, 0x47, 0x02])
+        let workspace = try Self.makeDirectory()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let attachments = await ZenCODEACPBridge.promptAttachments(
+            from: [
+                Self.inlineImageBlock(first),
+                Self.inlineImageBlock(second),
+                Self.inlineImageBlock(first),
+                Self.inlineImageBlock(second),
+            ],
+            renderedPromptText: "",
+            cwd: workspace.path
+        )
+
+        #expect(attachments.map(\.data) == [first, second])
+    }
+
+    /// An inline image over the limit is dropped without taking the place of,
+    /// or hiding, the valid ones around it.
+    @Test
+    func anInlineImageLargerThanTheLimitIsDroppedAndTheOthersKeepTheirOrder() async throws {
+        let first = Data([0x89, 0x50, 0x4E, 0x47, 0x01])
+        let second = Data([0x89, 0x50, 0x4E, 0x47, 0x02])
+        let oversized = Data(repeating: 0, count: ZenCODEACPBridge.maximumAttachmentBytes + 1)
+        let workspace = try Self.makeDirectory()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let attachments = await ZenCODEACPBridge.promptAttachments(
+            from: [
+                Self.inlineImageBlock(first),
+                Self.inlineImageBlock(oversized),
+                Self.inlineImageBlock(second),
+            ],
+            renderedPromptText: "",
+            cwd: workspace.path
+        )
+
+        #expect(attachments.map(\.data) == [first, second])
     }
 }

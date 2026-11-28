@@ -16,25 +16,83 @@ import ToolCore
 extension ACPSessionPersistenceTests {
     // MARK: - Nothing to restore
 
-    /// A session id the agent never saw, without a `history`, is still a new
-    /// empty session, answered with success, as before.
-    @Test
-    func anUnknownSessionWithoutASavedSessionStartsEmpty() async throws {
+    /// A session id the agent never saw, with no saved session and no
+    /// `history` (an empty one is none), names nothing to restore:
+    /// `session/load` and `session/resume` answer ACP `resource_not_found`
+    /// (`-32002`) with the id in `data.sessionId`, and create nothing — no
+    /// session, no runner session, no title, no file. `session/close` and
+    /// `session/delete` of the id then answer `{}`, as for any unknown id.
+    @Test(arguments: ["session/load", "session/resume"])
+    func anUnknownSessionWithoutASavedSessionOrAHistoryIsNotFound(method: String) async throws {
         try await Self.withSupportDirectory { support, workspace in
             let wire = ACPPersistenceWire()
             let backend = ACPPersistenceBackend()
             let bridge = try Self.makeBridge(wire: wire, backend: backend, workspace: workspace)
             let sessionID = "acp-persistence-unknown-\(UUID().uuidString)"
 
-            await bridge.handleMessage(Self.restoreRequest("session/load", id: 1, sessionID: sessionID, workspace: workspace))
+            await bridge.handleMessage(Self.restoreRequest(method, id: 1, sessionID: sessionID, workspace: workspace))
+            var emptyHistoryRequest = Self.restoreRequest(method, id: 2, sessionID: sessionID, workspace: workspace)
+            var params = try #require(emptyHistoryRequest["params"] as? [String: Any])
+            params["history"] = [] as [Any]
+            emptyHistoryRequest["params"] = params
+            await bridge.handleMessage(emptyHistoryRequest)
 
-            let responseIndex = try #require(wire.index(ofResponse: 1))
-            let result = try #require(wire.message(at: responseIndex)?["result"]?.objectValue)
-            #expect(result["sessionId"] == nil)
-            #expect(wire.chunks(before: responseIndex).isEmpty)
-            #expect(await bridge.telegramTestConfiguration(sessionID: sessionID)?.history.isEmpty == true)
+            for id in [1, 2] {
+                let error = try #require(wire.error(id: id))
+                #expect(error["code"] == .number(-32002))
+                #expect(error["data"]?.objectValue?["sessionId"] == .string(sessionID))
+                #expect(wire.result(id: id) == nil)
+            }
+            #expect(wire.chunks(before: wire.count).isEmpty)
+            #expect(wire.titles(sessionID: sessionID).isEmpty)
+            #expect(await bridge.sessionConfigurationsForTesting().isEmpty)
+            #expect(await bridge.sessionRunner.sessions[sessionID] == nil)
+
+            await bridge.handleMessage([
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "session/close",
+                "params": ["sessionId": sessionID] as [String: Any],
+            ])
+            await bridge.handleMessage(Self.deleteRequest(id: 4, sessionID: sessionID))
+            #expect(wire.result(id: 3) == [:])
+            #expect(wire.result(id: 4) == [:])
             // Restoring saves nothing.
             #expect(!FileManager.default.fileExists(atPath: Self.sessionsDirectory(in: support).path))
+            await bridge.shutdown()
+        }
+    }
+
+    /// `sessionId` is required: a restore without one is `invalidParams`
+    /// (`-32602`), with or without a `history` of the client's, and no
+    /// session is made up for it.
+    @Test(arguments: ["session/load", "session/resume"])
+    func aRestoreWithoutASessionIDIsInvalidEvenWithAHistory(method: String) async throws {
+        try await Self.withSupportDirectory { _, workspace in
+            let wire = ACPPersistenceWire()
+            let bridge = try Self.makeBridge(wire: wire, backend: ACPPersistenceBackend(), workspace: workspace)
+            let history: [[String: Any]] = [
+                ["role": "user", "content": "Hello"],
+                ["role": "assistant", "content": "Hi"],
+            ]
+            for (id, params) in [
+                (1, ["cwd": workspace.path, "mcpServers": [] as [Any]] as [String: Any]),
+                (2, ["cwd": workspace.path, "mcpServers": [] as [Any], "history": history] as [String: Any]),
+                (3, ["sessionId": "  ", "cwd": workspace.path, "history": history] as [String: Any]),
+            ] {
+                await bridge.handleMessage([
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "method": method,
+                    "params": params,
+                ])
+                let error = try #require(wire.error(id: id))
+                #expect(error["code"] == .number(-32602))
+                #expect(error["message"] == .string("\(method) requires params.sessionId."))
+            }
+            #expect(wire.chunks(before: wire.count).isEmpty)
+            #expect(await bridge.sessionConfigurationsForTesting().isEmpty)
+            #expect(await bridge.sessionRunner.sessions.isEmpty)
             await bridge.shutdown()
         }
     }
@@ -125,9 +183,10 @@ extension ACPSessionPersistenceTests {
     }
 
     /// Deleting the session from `/sessions` deletes what the bridge saved: a
-    /// later `session/load` of its id opens an empty session.
+    /// later `session/load` of its id finds nothing to restore and answers
+    /// ACP `resource_not_found` (`-32002`), opening no session.
     @Test
-    func deletingFromSessionsRemovesTheACPSessionAndALaterLoadStartsEmpty() async throws {
+    func deletingFromSessionsRemovesTheACPSessionAndALaterLoadFindsNothing() async throws {
         try await withChatHarness(catalog: .hosted(agents: [ChatTestFixtures.developer, Self.harnessAgent])) { harness in
             let wire = ACPPersistenceWire()
             let bridge = try Self.makeHarnessBridge(wire: wire, workspace: harness.workspace)
@@ -147,9 +206,11 @@ extension ACPSessionPersistenceTests {
                 Self.restoreRequest("session/load", id: 1, sessionID: sessionID, workspace: harness.workspace)
             )
             let responseIndex = try #require(restartedWire.index(ofResponse: 1))
-            #expect(restartedWire.message(at: responseIndex)?["error"] == nil)
+            let error = try #require(restartedWire.error(id: 1))
+            #expect(error["code"] == .number(-32002))
+            #expect(error["data"]?.objectValue?["sessionId"] == .string(sessionID))
             #expect(restartedWire.chunks(before: responseIndex).isEmpty)
-            #expect(await restarted.telegramTestConfiguration(sessionID: sessionID)?.history.isEmpty == true)
+            #expect(await restarted.telegramTestConfiguration(sessionID: sessionID) == nil)
             await restarted.shutdown()
         }
     }

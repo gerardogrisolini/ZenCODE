@@ -42,4 +42,19 @@ extension AgentCoreSessionRunner {
         await mcpRuntime.releaseSessionOwnership(sessionID: sessionID, epoch: epoch)
     }
 
+    /// Releases the MCP servers of one ACP session incarnation whose
+    /// normalized server id is not in `retainedServerIDs`, keeping the others
+    /// connected: the servers a live session is no longer provided with.
+    public func releaseSessionMCPOwnership(
+        sessionID: String,
+        epoch: UInt64,
+        retainingServerIDs retainedServerIDs: Set<String>
+    ) async {
+        await mcpRuntime.releaseSessionOwnership(
+            sessionID: sessionID,
+            epoch: epoch,
+            retainingServerIDs: retainedServerIDs
+        )
+    }
+
 }
