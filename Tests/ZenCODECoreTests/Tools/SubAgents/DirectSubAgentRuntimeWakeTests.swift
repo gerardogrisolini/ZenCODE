@@ -17,11 +17,12 @@ struct DirectSubAgentRuntimeWakeTests {
             await runtime.waitForAgents(arguments: ["timeoutSeconds": .number(30), "pollIntervalSeconds": .number(5)])
         }
         await Self.waitUntilSuspended(runtime)
-        let started = ContinuousClock.now
         #expect(await runtime.closeAgent(id: agentID))
         let output = await waiting.value
-        // `agent.wait` clamps its poll to 5 s: that is the widest margin to the wake.
-        #expect(ContinuousClock.now - started < .seconds(3))
+        // Woken by the close, not by the poll: the 5 s poll timer never fired.
+        // A wall-clock bound would also count the close's own work, which the
+        // shared coordinators it awaits can stretch under parallel load.
+        #expect(await runtime.wakeTimerExpiryCount == 0)
         #expect(!output.hasPrefix("Timed out waiting for delegated sub-agents."))
         await runtime.shutdown()
     }
@@ -36,7 +37,6 @@ struct DirectSubAgentRuntimeWakeTests {
             )
         }
         await Self.waitUntilSuspended(runtime)
-        let started = ContinuousClock.now
         let reply = DirectAgentToolCall(
             id: "reply", name: "agent.message",
             argumentsObject: ["id": agentID, "message": "Use the v2 API"], argumentsJSON: "{}"
@@ -45,8 +45,8 @@ struct DirectSubAgentRuntimeWakeTests {
             rootSessionID: "root", toolCall: reply, workingDirectory: Self.workingDirectory, allowedToolNames: nil
         )
         let output = await waiting.value
-        // The poll is 60 s, so 30 s still tells a wake from the next poll.
-        #expect(ContinuousClock.now - started < .seconds(30))
+        // Woken by the reply, not by the poll: the 60 s poll timer never fired.
+        #expect(await runtime.wakeTimerExpiryCount == 0)
         #expect(output.hasPrefix("[Live chat reply received while you were waiting]\n"))
         #expect(output.contains("Use the v2 API"))
         await runtime.shutdown()

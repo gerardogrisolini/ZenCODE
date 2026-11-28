@@ -52,10 +52,12 @@ struct ACPSharedChatPresentationTests {
     // MARK: - After a tool completes
 
     /// A message the room received while a tool of the session's agent ran is
-    /// presented once, right after the tool's completion, as a message of its
-    /// own; a later tool completion does not present it again.
+    /// presented once, as a message of its own, after the call it was sent
+    /// during and before the reply of the prompt; a later tool completion does
+    /// not present it again. The completion that read it presents it, or the
+    /// periodic read of the running prompt presents it first.
     @Test
-    func aMessageSentDuringAToolCallIsPresentedOnceAfterTheToolCompletes() async throws {
+    func aMessageSentDuringAToolCallIsPresentedOnceAfterThatCallStarted() async throws {
         try await ACPPresentationFixture.withHarness { harness in
             let coordinator = AgentSharedChat.coordinatorID(for: harness.sessionID)
             let message = Self.message("The build is green.", to: [coordinator], room: harness.sessionID)
@@ -75,10 +77,14 @@ struct ACPSharedChatPresentationTests {
             #expect(expected.hasSuffix("] → Coordinator**\n\nThe build is green.\n"))
             let timeline = harness.output.timeline()
             #expect(timeline.filter { $0.contains("💬") } == ["message:" + expected])
-            // Right after the completion that read it, before the next call.
-            let completion = try #require(timeline.firstIndex(of: "tool_call_update:pwd-1:completed"))
-            #expect(timeline[completion + 1] == "message:" + expected)
-            #expect(timeline[completion + 2] == "tool_call:pwd-2")
+            // The completion that read it presents it, or the periodic read of
+            // the running prompt presents it first: either way it follows the
+            // call it was sent during and precedes the reply of the prompt.
+            let call = try #require(timeline.firstIndex(of: "tool_call:pwd-1"))
+            let chat = try #require(timeline.firstIndex { $0.contains("💬") })
+            let reply = try #require(timeline.firstIndex(of: "result:end_turn"))
+            #expect(call < chat)
+            #expect(chat < reply)
         }
     }
 
@@ -321,7 +327,10 @@ struct ACPSharedChatPresentationTests {
     }
 
     /// A delegated agent's tool completion reads the room too, inside a prompt
-    /// and outside one: the message comes right after the completion.
+    /// and outside one: the message follows the call it was sent during. Inside
+    /// a prompt the periodic read may present it first; outside one the
+    /// completion's own read is the only reader, so it comes right after the
+    /// completion.
     @Test(arguments: [true, false])
     func aDelegatedToolCompletionPresentsTheMessagesItMayHaveSent(insidePrompt: Bool) async throws {
         try await ACPPresentationFixture.withHarness { harness in
@@ -348,7 +357,20 @@ struct ACPSharedChatPresentationTests {
             let completion = try #require(
                 timeline.firstIndex(of: "tool_call_update:acp:tool:worker-1:call-1:completed")
             )
-            #expect(timeline[completion + 1] == "message:" + Self.chunkText(message))
+            if insidePrompt {
+                // The periodic read of the running prompt may present it first;
+                // either way it follows the call it was sent during and
+                // precedes the reply of the prompt.
+                let call = try #require(timeline.firstIndex(of: "tool_call:acp:tool:worker-1:call-1"))
+                let chat = try #require(timeline.firstIndex { $0.contains("💬") })
+                let reply = try #require(timeline.firstIndex(of: "result:end_turn"))
+                #expect(call < chat)
+                #expect(chat < reply)
+            } else {
+                // No prompt presents the session: the completion's own read is
+                // the only reader, so the message follows the completion.
+                #expect(timeline[completion + 1] == "message:" + Self.chunkText(message))
+            }
         }
     }
 }

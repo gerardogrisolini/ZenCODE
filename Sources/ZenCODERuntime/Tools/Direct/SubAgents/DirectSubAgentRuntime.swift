@@ -201,6 +201,8 @@ public actor DirectSubAgentRuntime {
     private var wakeGeneration: UInt64 = 0
     /// The suspended waits, resumed by the next wake signal.
     private var wakeWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    /// How many suspended waits a timeout resumed instead of a wake signal.
+    private var wakeTimerExpiryCountStorage = 0
 
     /// The current wake generation, to pass to
     /// ``waitForWake(after:upTo:)`` once the wait has checked its condition.
@@ -238,7 +240,7 @@ public actor DirectSubAgentRuntime {
             } catch {
                 return
             }
-            await self?.resumeWakeWaiter(token)
+            await self?.resumeWakeWaiter(token, byTimer: true)
         }
         defer { timer.cancel() }
         await withTaskCancellationHandler {
@@ -255,13 +257,21 @@ public actor DirectSubAgentRuntime {
         try Task.checkCancellation()
     }
 
-    private func resumeWakeWaiter(_ token: UUID) {
-        wakeWaiters.removeValue(forKey: token)?.resume()
+    private func resumeWakeWaiter(_ token: UUID, byTimer: Bool = false) {
+        guard let continuation = wakeWaiters.removeValue(forKey: token) else { return }
+        if byTimer { wakeTimerExpiryCountStorage &+= 1 }
+        continuation.resume()
     }
 
     /// Number of suspended waits, for tests.
     var suspendedWakeWaiterCount: Int {
         wakeWaiters.count
+    }
+
+    /// How many suspended waits a timeout resumed instead of a wake signal, for
+    /// tests: a wait woken by the event it waits for never reaches this count.
+    var wakeTimerExpiryCount: Int {
+        wakeTimerExpiryCountStorage
     }
 
     var latestOverviewBatchID: UUID?
