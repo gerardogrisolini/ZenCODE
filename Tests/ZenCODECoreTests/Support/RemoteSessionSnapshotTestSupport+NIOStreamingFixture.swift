@@ -57,7 +57,7 @@ final class RemoteNIOStreamingFixture: @unchecked Sendable {
         ],
         bodyChunks: [Data]? = nil,
         failuresBeforeHead: Int = 0,
-        closeAfterHead: Bool = false
+        holdTruncatedResponseOpen: Bool = false
     ) async throws -> RemoteNIOStreamingFixture {
         let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
         let script = RemoteNIOStreamingScript(
@@ -68,7 +68,7 @@ final class RemoteNIOStreamingFixture: @unchecked Sendable {
             responseHeaders: responseHeaders,
             bodyChunks: bodyChunks,
             failuresBeforeHead: failuresBeforeHead,
-            closeAfterHead: closeAfterHead
+            holdTruncatedResponseOpen: holdTruncatedResponseOpen
         )
         do {
             let channel = try await ServerBootstrap(group: group)
@@ -113,6 +113,11 @@ final class RemoteNIOStreamingFixture: @unchecked Sendable {
 
     func capturedRequests() -> [CapturedRemoteRequest] {
         script.capturedRequests()
+    }
+
+    /// Abort held responses only after the test has observed the desired client event.
+    func closeStreamingConnections() {
+        script.closeChildChannels()
     }
 
     func shutdown() async {
@@ -161,7 +166,7 @@ private final class RemoteNIOStreamingScript: @unchecked Sendable {
     private var responseStatusSequence: [Int]
     private let responseHeaders: [RemoteHTTPHeader]
     private let bodyChunks: [Data]?
-    private let closeAfterHead: Bool
+    private let holdTruncatedResponseOpen: Bool
     private var failuresBeforeHead: Int
     private var requests: [CapturedRemoteRequest] = []
     private var childChannels: [ObjectIdentifier: any Channel] = [:]
@@ -174,7 +179,7 @@ private final class RemoteNIOStreamingScript: @unchecked Sendable {
         responseHeaders: [RemoteHTTPHeader],
         bodyChunks: [Data]?,
         failuresBeforeHead: Int,
-        closeAfterHead: Bool
+        holdTruncatedResponseOpen: Bool
     ) {
         self.responseBody = responseBody
         self.responseSequence = responseSequence
@@ -183,7 +188,7 @@ private final class RemoteNIOStreamingScript: @unchecked Sendable {
         self.responseHeaders = responseHeaders
         self.bodyChunks = bodyChunks
         self.failuresBeforeHead = max(0, failuresBeforeHead)
-        self.closeAfterHead = closeAfterHead
+        self.holdTruncatedResponseOpen = holdTruncatedResponseOpen
     }
 
     func receive(
@@ -225,7 +230,7 @@ private final class RemoteNIOStreamingScript: @unchecked Sendable {
             status: selectedStatus,
             headers: responseHeaders,
             bodyChunks: bodyChunks ?? [selectedBody],
-            closeAfterHead: closeAfterHead
+            holdTruncatedResponseOpen: holdTruncatedResponseOpen
         )
         lock.unlock()
         return .respond(response)
@@ -263,7 +268,7 @@ private struct RemoteNIOStreamingFixtureResponse {
     let status: Int
     let headers: [RemoteHTTPHeader]
     let bodyChunks: [Data]
-    let closeAfterHead: Bool
+    let holdTruncatedResponseOpen: Bool
 }
 
 private final class RemoteNIOStreamingRequestHandler:
@@ -314,7 +319,7 @@ private final class RemoteNIOStreamingRequestHandler:
         for header in response.headers {
             headers.add(name: header.name, value: header.value)
         }
-        if response.closeAfterHead, headers["content-length"].isEmpty {
+        if response.holdTruncatedResponseOpen, headers["content-length"].isEmpty {
             let advertisedLength = response.bodyChunks.reduce(0) { partial, chunk in
                 partial + chunk.count
             } + 1
@@ -340,9 +345,10 @@ private final class RemoteNIOStreamingRequestHandler:
                 promise: nil
             )
         }
-        if response.closeAfterHead {
+        if response.holdTruncatedResponseOpen {
+            // Leave the advertised body incomplete until the test closes the
+            // connection after observing the response on the client side.
             context.flush()
-            context.close(promise: nil)
         } else {
             context.writeAndFlush(Self.wrapOutboundOut(.end(nil)), promise: nil)
         }

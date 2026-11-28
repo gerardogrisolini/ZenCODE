@@ -221,7 +221,7 @@ extension RemoteSessionSnapshotTests {
         #expect(requests.first?.body == requests.last?.body)
     }
 
-    @Test
+    @Test(.timeLimit(.minutes(1)))
     func streamChatCompletionsDoesNotRetryFailureAfterResponseHead() async throws {
         // Keep the event separator explicit: a multiline Swift literal drops
         // its final blank line, which would turn this into an incomplete SSE
@@ -229,7 +229,7 @@ extension RemoteSessionSnapshotTests {
         let response = "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"},\"finish_reason\":null}]}\n\n"
         let fixture = try await RemoteNIOStreamingFixture.start(
             responseBody: Data(response.utf8),
-            closeAfterHead: true
+            holdTruncatedResponseOpen: true
         )
         defer {
             fixture.beginShutdown()
@@ -256,6 +256,11 @@ extension RemoteSessionSnapshotTests {
                 thinkingSelection: nil,
                 onEvent: { event in
                     capturedEvents.append(event)
+                    if capturedEvents.contentText() == "partial" {
+                        // A parsed body event proves that the client received
+                        // the response head before the connection is dropped.
+                        fixture.closeStreamingConnections()
+                    }
                 }
             )
             Issue.record("Expected the post-head stream failure to propagate")
