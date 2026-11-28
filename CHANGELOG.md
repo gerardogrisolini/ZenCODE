@@ -10,128 +10,42 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+## [6.2.4] - 2026-11-29
+
 ### Added
 
-- ACP: the `zencode-setup` terminal authentication method is offered to the
-  clients that declare the standard `clientCapabilities.auth.terminal: true`,
-  not only to the ones declaring the earlier `_meta["terminal-auth"]: true`
-  extension (which still works, and only when the standard field is absent):
-  `auth.terminal: false` never publishes it. Such a client appends the method's
-  `args` to the launch of its ACP connection, so `zen --acp` now accepts
-  `--setup` with the base options of that launch (`--agent`, `--model`,
-  `--working-directory`, `--skills`, `--max-tool-rounds`,
-  `--max-output-tokens`), validated as an ACP launch; the setup opens and the
-  process exits configured. `zen --setup` alone is unchanged, and every other
-  option still conflicts with it.
-- macOS app: File > New Session with Worktree asks for a name, then creates or
-  reuses the worktree and opens a new session in its workspace without changing
-  existing sessions. Closing the last session or window using a menu worktree
-  offers Keep, Merge, or Remove without closing other workspaces.
+- ACP: offers the `zencode-setup` terminal authentication method to clients that
+  declare `clientCapabilities.auth.terminal: true`; the legacy
+  `_meta["terminal-auth"]` remains a fallback only when the standard field is
+  absent. ACP launches can append `--setup` to their usual supported launch
+  options to open setup and exit when it completes.
+- macOS app: File > New Session with Worktree prompts for a name, creates or
+  reuses the worktree, and opens a session there. When its last session or window
+  closes, Keep, Merge, or Remove is offered without closing other workspaces.
 
 ### Changed
 
-- ACP: a `session/load` or `session/resume` of a session id the process does not
-  hold, with no readable saved session and no non-empty `history` from the
-  client, now answers ACP `resource_not_found` (`-32002`) with the id in
-  `data.sessionId` instead of opening an empty session: nothing is claimed or
-  created, and `session/load` of a session deleted from `/sessions` follows the
-  same rule when no copy of the id is left. A restore of a session the process
-  still holds applies the `mcpServers` the request provides to that incarnation
-  whole, removals included, before the replay and the reply: a server dropped
-  from the list is released with its tools, one whose configuration changed is
-  replaced, one unchanged is kept without starting it again, and the session
-  keeps its history, title, and grant outside the servers. A request without a
-  list, or with the list the session already has, changes nothing, and a change
-  that lands while a prompt runs is refused with `-32602`.
+- ACP: `session/load` and `session/resume` now return `resource_not_found`
+  (`-32002`, with `data.sessionId`) for an unheld ID with neither a readable
+  saved session nor non-empty client `history`. Restoring a session already held
+  applies the supplied `mcpServers` list as a whole before replay and reply,
+  including removals; reconfiguration during a prompt is rejected with `-32602`.
+- ACP: tool-call titles now identify the tool and target, and their content
+  describes the tool, delegated agent when applicable, and arguments; completion
+  updates include results and file changes. Delegated calls are forwarded to
+  their owning session as tool-call updates, and permission titles identify the
+  tool and agent. Shared-chat messages and `/goal` workflow notices are also
+  presented as ACP message updates.
 - `Scripts/test-all.sh` runs the root, ZenCRON, ZenApp (macOS), and supported
-  feature package tests together, with a configurable limit on concurrent
-  packages. CI and release builds run every suite in parallel on macOS and
-  Linux, and no test depends on running alone any more.
-- Test suites no longer serialize whole test targets against each other: 42
-  suites dropped `.serialized` where their cases share no process-wide state,
-  while the ones that mutate process-wide state, spawn children, or use fixed
-  ports keep it. The timed waits that only bound a failure poll for up to 30
-  seconds and wait for a transition instead of one exact sequence of events.
-- Removed 126 test functions that stalled the whole suite when they ran beside
-  the others on a four-vCPU runner: the feature scaffolding, installation,
-  promotion, and authoring flows that built real Swift packages from the test
-  process (31; each feature package is still built and tested by its own CI
-  job), the sub-agent detail and artifacts panel controllers (43), the ACP
-  resume-offer and close-quiescence suites (19), the real-socket transport
-  suite whose HTTP and WebSocket races were already documented as flaky (28),
-  the cooperative-pool lock-waiters stress test, two voice-controller tests
-  that waited on fixed event sequences, and one routing row and one crontab
-  test that ran a freshly written fixture against forking siblings. The root
-  suite on macOS dropped from 4048 to 3921 tests and from about 90 to about 20
-  seconds; on Linux a parallel run now takes 25 seconds instead of 190 serial,
-  and every run of the final code passed (eight in a row).
-- TUI: in the `/subagent` detail and in a file's `/artifacts` detail the
-  header (the agent's block, or the file's status, path, counts, turn and
-  explanation) now sits at the bottom of the panel, just above its bottom
-  border, where the main chat has the input panel, and stays fixed while the
-  transcript or the diff scrolls.
-- macOS app: the detail card of a sub-agent tab now sits at the bottom of the
-  tab, where the Chat tab has the composer, with the composer's glass and
-  margins, and stays fixed while the agent's conversation scrolls under it,
-  as in the terminal.
-- ACP: the `title` of a tool call always names the tool, `<tool name>
-  <target>`, the title Telegram shows (`ToolCallPresentation.toolTitle(for:)`):
-  `local.exec git diff --check HEAD`, `local.read Sources/App.swift`,
-  `xcode-tools.XcodeRead App/main.swift`. This replaces the titles of 6.2.3,
-  the bare command for `local.exec` and `<action> <target>` for a tool with a
-  presentation. Clients show neither `name` nor `rawInput`, so the `content` of
-  the `tool_call` is now a readable block: `Tool: <name>`, `Agent: <name>` for a
-  delegated agent's call, and `Arguments:` with one `key: value` line per
-  argument, in key order (a value of several lines or longer than 240
-  characters is cut to its first line, at most 240 characters, and says how
-  many lines and characters it has). ACP replaces the content of a call with the
-  one of its update, so the completing `tool_call_update` repeats the block
-  before the result; a tool that changed files then adds `Files changed by
-  <tool> [(agent <name>)]:`, one line per file (`added`, `modified`, or
-  `deleted`, with its line counts), before the diffs, so each file says which
-  tool and which agent changed it. `rawInput`, `name`, `kind`, and `locations`
-  are unchanged, and the `tool_call_update` still has no `title`.
-- ACP: the tool calls of delegated agents are presented in the session that
-  owns them again, which reverses the 6.2.3 entry that stopped forwarding them.
-  Each one is a `tool_call` and a completing `tool_call_update` of its own
-  (id `acp:tool:<agent>:<call>`, title `[agent <name>] <title>`, the same
-  content as a call of the session's own agent), inside the prompt and outside
-  it, also after the prompt ended or was cancelled, because the agent keeps
-  working. The comment an agent writes before a call is an
-  `agent_message_chunk` of its own (`**[agent <name>]** …`). The rows of the
-  agents (task attempts and taskless agents) stay. A delegated permission refers
-  to the call its event already announced; the `tool_call` written before the
-  `session/request_permission` is now only for a call the client does not know
-  (a session another channel drove when the call started).
-- ACP: the title of a `session/request_permission` names the tool, as the title
-  of a tool call does (`local.exec git diff --check HEAD`, `local.delete:
-  Delete /x`), and, for a delegated agent, the agent first (`[agent Worker]
-  local.exec swift build`). This replaces the 6.2.3 titles, the bare command
-  for the shell and no agent in the title. `Requested by <agent>` stays in the
-  text of the request.
-- ACP: the live messages of the session's shared-chat room (the coordinator,
-  the delegated agents, and the operator) are presented as `agent_message_chunk`
-  updates, each one a message of its own with its `messageId`: `💬 **<route
-  label>**` and the text, with the same label the terminal and the macOS app
-  show. Each message is presented once per incarnation of the session, and only
-  if it was sent after the incarnation started. The bridge only reads the
-  room's transcript: it attaches no observation, drains no mailbox, and offers
-  no auto-trigger, so delivery to the agents is exactly what it is without the
-  presentation. The room is read after every tool the coordinator or a delegated
-  agent completes, every 750 ms while a prompt runs, and when it ends, before
-  the file-change Summary, which stays the last text section.
-- ACP: the `/goal` workflow notices (awaiting reply, blocked, open without a
-  question, recoverable failure) reach the client as an `agent_message_chunk`
-  of their own, with the text the terminal writes
-  (`ChatSessionNoticeText.text(for:)`).
+  feature package suites with a configurable concurrency limit; CI and release
+  jobs run suites in parallel on macOS and Linux.
+- TUI sub-agent and artifact details, and the macOS sub-agent detail card, keep
+  their headers at the bottom of the panel while their content scrolls.
 
 ### Fixed
 
-- macOS app: after a model change or an agent switch the conversation shows
-  the task-graph card (`🫧 Tasks`) again while the `tasks.*` tools change the
-  graph, as the terminal prints its section, instead of only after `/tasks`.
-  The window now binds the task-graph observer to the session created anew,
-  whose stopped backend had ended the graph events.
+- macOS app: the task-graph card remains visible after changing the model or
+  agent, including while `tasks.*` tools update the graph.
 
 ## [6.2.3] - 2026-11-28
 
@@ -7173,7 +7087,8 @@ First stable release.
 - Removed local inference in favor of remote providers.
 - Removed the dedicated Xcode agent profile.
 
-[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.2.3...HEAD
+[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.2.4...HEAD
+[6.2.4]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.2.3...v6.2.4
 [6.2.3]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.2.2...v6.2.3
 [6.2.2]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.2.1...v6.2.2
 [6.2.1]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.2.0...v6.2.1
