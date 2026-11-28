@@ -71,21 +71,25 @@ extension ACPSessionPersistenceTests {
         try await Self.withSupportDirectory { _, workspace in
             let wire = ACPPersistenceWire()
             let bridge = try Self.makeBridge(wire: wire, backend: ACPPersistenceBackend(), workspace: workspace)
-            let history: [[String: Any]] = [
-                ["role": "user", "content": "Hello"],
-                ["role": "assistant", "content": "Hi"],
+            let history: JSONValue = .array([
+                .object(["role": .string("user"), "content": .string("Hello")]),
+                .object(["role": .string("assistant"), "content": .string("Hi")]),
+            ])
+            let cwd = JSONValue.string(workspace.path)
+            let cases: [(Int, [String: JSONValue])] = [
+                (1, ["cwd": cwd, "mcpServers": .array([])]),
+                (2, ["cwd": cwd, "mcpServers": .array([]), "history": history]),
+                (3, ["sessionId": .string("  "), "cwd": cwd, "history": history]),
             ]
-            for (id, params) in [
-                (1, ["cwd": workspace.path, "mcpServers": [] as [Any]] as [String: Any]),
-                (2, ["cwd": workspace.path, "mcpServers": [] as [Any], "history": history] as [String: Any]),
-                (3, ["sessionId": "  ", "cwd": workspace.path, "history": history] as [String: Any]),
-            ] {
-                await bridge.handleMessage([
-                    "jsonrpc": "2.0",
-                    "id": id,
-                    "method": method,
-                    "params": params,
+            for (id, params) in cases {
+                let request = JSONValue.object([
+                    "jsonrpc": .string("2.0"),
+                    "id": .number(Double(id)),
+                    "method": .string(method),
+                    "params": .object(params),
                 ])
+                let data = try JSONEncoder().encode(request)
+                await bridge.handleLine(String(decoding: data, as: UTF8.self))
                 let error = try #require(wire.error(id: id))
                 #expect(error["code"] == .number(-32602))
                 #expect(error["message"] == .string("\(method) requires params.sessionId."))
