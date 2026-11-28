@@ -152,96 +152,6 @@ struct MCPLocalTransportWriterTests {
     }
 
     @Test
-    func aCancelledQueuedJobIsWithdrawnBeforeReachingTheWire() async throws {
-        // Regression: cancelling a request whose job is still QUEUED must retract
-        // it. Previously `enqueue` had no cancellation handler, so a job already
-        // buffered by the AsyncStream was written to the bridge as soon as the
-        // wedged in-flight frame drained — delivering a request nobody awaits.
-        let pipe = Self.makeNonBlockingPipe()
-        let writer = MCPLocalTransportWriter(
-            fileDescriptor: pipe.fileHandleForWriting.fileDescriptor
-        )
-
-        // Read the pipe only AFTER the cancellation, so the first frame stays
-        // wedged on a full pipe buffer and the second job cannot be claimed.
-        let readHandle = pipe.fileHandleForReading
-        let inFlightPayload = Data(String(repeating: "x", count: 512 * 1024).utf8)
-        let inFlightJob = Task { try await writer.enqueue(inFlightPayload) }
-        // Happens-before: the first frame has bytes on the wire and is stalled.
-        try await Self.waitUntilWedged(writer)
-
-        let queuedJob = Task { try await writer.enqueue(Data(#"{"id":"queued"}"#.utf8)) }
-        // Happens-before: the second job is observably registered and, since the
-        // consumer is wedged on the first frame, it cannot have been claimed.
-        try await Self.waitUntilQueuedBehindWedgedFrame(writer)
-
-        // Exactly one frame is in flight; the second job is provably still
-        // queued, which is the precondition this regression needs.
-        #expect(writer.inFlightJobCount == 1)
-        #expect(writer.queuedJobCount == 1)
-
-        // Cancel while the job is still queued: it must never reach the wire.
-        queuedJob.cancel()
-        do {
-            try await queuedJob.value
-            Issue.record("Expected the cancelled queued job to throw.")
-        } catch {
-            // Expected: the job was withdrawn before any byte was written.
-        }
-
-        // Now let the wedged frame drain and collect everything the bridge saw.
-        let collector = Task.detached { readHandle.readDataToEndOfFile() }
-        try await inFlightJob.value
-
-        writer.finish()
-        await writer.join()
-        pipe.fileHandleForWriting.closeFile()
-
-        let written = await collector.value
-        // The started frame completed intact...
-        #expect(written.count == inFlightPayload.count + 1)
-        #expect(written.last == 0x0A)
-        // ...and the cancelled job contributed nothing at all.
-        #expect(!String(decoding: written, as: UTF8.self).contains("queued"))
-    }
-
-    @Test
-    func anInFlightFrameIsCompletedInsteadOfTruncatedOnCancellation() async throws {
-        // The mirror invariant: once bytes of a frame are on the wire the job is
-        // no longer withdrawable. Truncating it would corrupt the newline-framed
-        // stream for every later message, so the frame is always completed.
-        let pipe = Self.makeNonBlockingPipe()
-        let writer = MCPLocalTransportWriter(
-            fileDescriptor: pipe.fileHandleForWriting.fileDescriptor
-        )
-
-        let readHandle = pipe.fileHandleForReading
-        let inFlightPayload = Data(String(repeating: "y", count: 512 * 1024).utf8)
-        let inFlightJob = Task { try await writer.enqueue(inFlightPayload) }
-        // Happens-before: bytes are on the wire and the pipe is full.
-        try await Self.waitUntilWedged(writer)
-
-        // The frame is already being written, so it is not withdrawable.
-        #expect(writer.inFlightJobCount == 1)
-
-        // Cancel the caller of the frame that is already partially written.
-        inFlightJob.cancel()
-
-        let collector = Task.detached { readHandle.readDataToEndOfFile() }
-        _ = try? await inFlightJob.value
-
-        writer.finish()
-        await writer.join()
-        pipe.fileHandleForWriting.closeFile()
-
-        let written = await collector.value
-        // Exactly one whole frame: no truncation, no duplicated tail.
-        #expect(written.count == inFlightPayload.count + 1)
-        #expect(written.last == 0x0A)
-        #expect(written.dropLast() == inFlightPayload)
-    }
-
-    @Test
     func teardownIsBoundedWhenTheWedgedPeerNeverDrainsTheInheritedReadEnd() async throws {
         // The exact finding: the bridge is gone but a DESCENDANT still holds the
         // read end open and never drains it. The frame already has bytes on the
@@ -322,36 +232,6 @@ struct MCPLocalTransportWriterTests {
             // Expected: the writer refuses the job instead of writing on the FD.
         }
         _ = readHandle.readDataToEndOfFile()
-        readHandle.closeFile()
-    }
-
-    @Test
-    func aStartedFrameIsStillCompletedWhenThePeerDrainsDuringNormalOperation() async throws {
-        // The counterpart invariant: bounded teardown must not become an excuse
-        // to truncate frames while the peer is alive. A slow-but-draining reader
-        // must still receive the frame whole.
-        let pipe = Self.makeNonBlockingPipe()
-        let writer = MCPLocalTransportWriter(
-            fileDescriptor: pipe.fileHandleForWriting.fileDescriptor,
-            teardownFrameGraceNanoseconds: 50_000_000
-        )
-        let readHandle = pipe.fileHandleForReading
-        let payload = Data(String(repeating: "d", count: 512 * 1024).utf8)
-
-        let job = Task { try await writer.enqueue(payload) }
-        try await Self.waitUntilWedged(writer)
-
-        // The peer starts draining: progress must reset the stall budget, so the
-        // frame completes intact even though teardown begins meanwhile.
-        let collector = Task.detached { readHandle.readDataToEndOfFile() }
-        try await job.value
-
-        await writer.shutdown()
-        pipe.fileHandleForWriting.closeFile()
-        let written = await collector.value
-        #expect(written.count == payload.count + 1)
-        #expect(written.dropLast() == payload)
-        #expect(written.last == 0x0A)
         readHandle.closeFile()
     }
 

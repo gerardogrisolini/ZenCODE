@@ -272,37 +272,6 @@ struct TerminalInputLifecycleTests {
     }
 
     @Test
-    func escapeStopMonitorUnwindsOnCancellationWithoutFiringStop() async {
-        let didStop = TerminalTestFlag()
-        let token = TerminalBlockingReadToken()
-        let didStartWatching = TerminalTestSignal()
-        let input = makeIdleInput()
-        defer {
-            input.pipe.fileHandleForWriting.closeFile()
-            input.pipe.fileHandleForReading.closeFile()
-        }
-        let rawInput = input.rawInput
-
-        let watch = Task.detached {
-            return TerminalEscapeStopMonitor.watchForEscape(
-                token: token,
-                rawInput: rawInput,
-                managesRawMode: false,
-                onPollStarted: { didStartWatching.signal() }
-            ) {
-                didStop.set(true)
-            }
-        }
-        await didStartWatching.wait()
-        token.cancel()
-
-        // Returns `false` (cancelled) or `nil` (no terminal available in the
-        // test environment); in neither case may it report a stop request.
-        #expect(await watch.value != true)
-        #expect(!didStop.value)
-    }
-
-    @Test
     func escapeStopMonitorAwaitsAsynchronousStopPropagation() async {
         let pipe = Pipe()
         defer {

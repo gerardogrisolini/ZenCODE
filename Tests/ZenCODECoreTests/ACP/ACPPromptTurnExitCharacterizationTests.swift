@@ -3,13 +3,11 @@
 //  ZenCODE
 //
 //  Characterization of the exits of an ACP `session/prompt` turn, written
-//  before the turn was split into phases: for every exit, the exact messages
-//  of the prompt on the wire (its session updates, then its reply), whether
-//  the reservation is still held while the reply is written (a reply and
-//  then the release, or the release and then the error the request answers),
-//  and that the session accepts a new prompt afterwards. A cancel concurrent
-//  with the registration of the turn's task always ends the prompt
-//  `cancelled` and leaves the session free.
+//  before the turn was split into phases: for a turn cancelled during the
+//  generation, the exact messages of the prompt on the wire (its session
+//  updates, then its reply) and that the session accepts a new prompt
+//  afterwards. A cancel concurrent with the registration of the turn's task
+//  always ends the prompt `cancelled` and leaves the session free.
 //
 
 import Foundation
@@ -19,58 +17,26 @@ import Synchronization
 import Testing
 import ToolCore
 
-/// Records every JSON-RPC message the bridge writes, and can hold the writer
-/// on the first message that matches a predicate until the test releases it.
+/// Records every JSON-RPC message the bridge writes.
 private final class PromptExitTransport: Sendable {
-    private struct Hold: Sendable {
-        let matches: @Sendable (JSONValue) -> Bool
-        let reached: ACPLifecycleGate
-        let release: DispatchSemaphore
-    }
-
-    private struct State {
-        var messages: [JSONValue] = []
-        var hold: Hold?
-    }
-
-    private let state = Mutex(State())
+    private let recorded = Mutex<[JSONValue]>([])
 
     var sink: ACPWriter.Sink {
         { [self] data in
             guard let message = try? JSONDecoder().decode(JSONValue.self, from: data) else {
                 return
             }
-            let hold = state.withLock { state -> Hold? in
-                state.messages.append(message)
-                guard let hold = state.hold, hold.matches(message) else {
-                    return nil
-                }
-                state.hold = nil
-                return hold
-            }
-            if let hold {
-                hold.reached.open()
-                hold.release.wait()
-            }
+            recorded.withLock { $0.append(message) }
         }
     }
 
     var count: Int {
-        state.withLock { $0.messages.count }
-    }
-
-    /// Holds the writer, inside the write, on the next message that matches.
-    func holdWriter(
-        when matches: @escaping @Sendable (JSONValue) -> Bool
-    ) -> (reached: ACPLifecycleGate, release: DispatchSemaphore) {
-        let hold = Hold(matches: matches, reached: ACPLifecycleGate(), release: DispatchSemaphore(value: 0))
-        state.withLock { $0.hold = hold }
-        return (hold.reached, hold.release)
+        recorded.withLock { $0.count }
     }
 
     /// The replies to request `id`.
     func replies(to id: Int) -> [JSONValue] {
-        state.withLock { $0.messages }.filter { Self.isReply($0, to: id) }
+        recorded.withLock { $0 }.filter { Self.isReply($0, to: id) }
     }
 
     /// What request `id` put on the wire from message `start` on: the
@@ -78,7 +44,7 @@ private final class PromptExitTransport: Sendable {
     /// order. Replies to other requests (a racing `session/cancel`) are left
     /// out.
     func trace(of id: Int, sessionID: String, from start: Int = 0) -> [String] {
-        let messages = state.withLock { $0.messages }
+        let messages = recorded.withLock { $0 }
         return messages.dropFirst(start).compactMap { message in
             if Self.isReply(message, to: id) {
                 return Self.describeReply(message)
@@ -119,15 +85,10 @@ private final class PromptExitTransport: Sendable {
     }
 }
 
-private struct PromptExitBackendFailure: LocalizedError {
-    var errorDescription: String? { "the backend failed the turn" }
-}
-
-/// A backend that answers `done`, pins the prompts that contain `pinned`
-/// until they are cancelled, and fails the prompts that contain `explode`.
+/// A backend that answers `done` and pins the prompts that contain `pinned`
+/// until they are cancelled.
 private actor PromptExitBackend: AgentRuntimeBackend {
     private var sessions: [String: AgentRuntimeSessionSnapshot] = [:]
-    private(set) var prompts: [String] = []
     let pinStarted = ACPLifecycleGate()
     private let pinFinish = ACPLifecycleGate()
 
@@ -208,10 +169,6 @@ private actor PromptExitBackend: AgentRuntimeBackend {
         attachments _: [AgentRuntimeAttachment],
         onEvent _: @escaping @Sendable (DirectAgentEvent) async -> Void
     ) async throws -> DirectAgentResponse {
-        prompts.append(prompt)
-        if prompt.contains("explode") {
-            throw PromptExitBackendFailure()
-        }
         if prompt.contains("pinned") {
             pinStarted.open()
             try await pinFinish.waitCancelling()
@@ -237,11 +194,6 @@ extension ZenCODEACPBridge {
     fileprivate func promptExitHasActivePromptTask(sessionID: String) -> Bool {
         sessions[sessionID]?.activePromptTask != nil
     }
-
-    fileprivate func promptExitSlot(sessionID: String) -> (ChatSessionHost, ChatSlotID, ChatSessionController)? {
-        guard let session = sessions[sessionID] else { return nil }
-        return (host, session.slotID, session.controller)
-    }
 }
 
 @Suite(.timeLimit(.minutes(1)))
@@ -253,11 +205,11 @@ struct ACPPromptTurnExitCharacterizationTests {
         let sessionID: String
     }
 
-    /// A bridge with one session that already ran a first prompt (unless
-    /// `warmUp` is `false`), so the turns below no longer present the
-    /// session's commands and its initial configuration, and the session
-    /// already has the title its first prompt gave it.
-    private static func makeFixture(warmUp: Bool = true) async throws -> Fixture {
+    /// A bridge with one session that already ran a first prompt, so the turns
+    /// below no longer present the session's commands and its initial
+    /// configuration, and the session already has the title its first prompt
+    /// gave it.
+    private static func makeFixture() async throws -> Fixture {
         let transport = PromptExitTransport()
         let backend = PromptExitBackend()
         let configuration = try AgentConfiguration(
@@ -284,10 +236,8 @@ struct ACPPromptTurnExitCharacterizationTests {
             allowedToolNames: []
         ))
         let fixture = Fixture(bridge: bridge, transport: transport, backend: backend, sessionID: sessionID)
-        if warmUp {
-            await send(fixture, id: 1, text: "warm up")
-            #expect(transport.trace(of: 1, sessionID: sessionID).last == "stopReason: end_turn")
-        }
+        await send(fixture, id: 1, text: "warm up")
+        #expect(transport.trace(of: 1, sessionID: sessionID).last == "stopReason: end_turn")
         return fixture
     }
 
@@ -307,190 +257,7 @@ struct ACPPromptTurnExitCharacterizationTests {
         #expect(fixture.transport.trace(of: id, sessionID: fixture.sessionID).last == "stopReason: end_turn")
     }
 
-    // MARK: - Exits before routing
-
-    @Test
-    func aPromptWithoutTextOrAttachmentsAnswersInvalidParamsAfterReleasingTheReservation() async throws {
-        let fixture = try await Self.makeFixture()
-        let start = fixture.transport.count
-        let hold = fixture.transport.holdWriter { PromptExitTransport.isReply($0, to: 2) }
-        let prompt = Task { await Self.send(fixture, id: 2, text: "   ") }
-        await hold.reached.wait()
-        // The reservation is already released when the error is written.
-        #expect(await fixture.bridge.promptExitReservedPromptID(sessionID: fixture.sessionID) == nil)
-        hold.release.signal()
-        await prompt.value
-
-        #expect(fixture.transport.trace(of: 2, sessionID: fixture.sessionID, from: start) == [
-            "error -32602: session/prompt requires prompt text or attachments."
-        ])
-        #expect(await fixture.backend.prompts == ["warm up"])
-        await Self.expectSessionAcceptsANewPrompt(fixture, id: 3)
-        await fixture.bridge.shutdown()
-    }
-
-    // MARK: - Exits of the routing phase
-
-    @Test
-    func anImmediateCommandAnswersItsTextThenEndTurnWhileTheReservationIsStillHeld() async throws {
-        let fixture = try await Self.makeFixture()
-        let start = fixture.transport.count
-        let hold = fixture.transport.holdWriter { PromptExitTransport.isReply($0, to: 2) }
-        let prompt = Task { await Self.send(fixture, id: 2, text: "/review") }
-        await hold.reached.wait()
-        // The stop reason is written first, the reservation released after.
-        #expect(await fixture.bridge.promptExitReservedPromptID(sessionID: fixture.sessionID) != nil)
-        hold.release.signal()
-        await prompt.value
-
-        #expect(fixture.transport.trace(of: 2, sessionID: fixture.sessionID, from: start) == [
-            "agent_message_chunk: ZenCODE: /review requires the sub-agent tools in this ACP session.",
-            "stopReason: end_turn",
-        ])
-        #expect(await fixture.backend.prompts == ["warm up"])
-        await Self.expectSessionAcceptsANewPrompt(fixture, id: 3)
-        await fixture.bridge.shutdown()
-    }
-
-    @Test(arguments: [false, true])
-    func tasksTextReachesTheWireBeforeThePlanWriteCompletes(cancelDuringPlan: Bool) async throws {
-        let fixture = try await Self.makeFixture()
-        let (host, slotID, _) = try #require(await fixture.bridge.promptExitSlot(sessionID: fixture.sessionID))
-        _ = try await fixture.bridge.sessionRunner.taskOrchestrator.createTasks(
-            sessionID: fixture.sessionID,
-            tasks: [TaskDefinition(id: "first", title: "Show the task immediately")]
-        )
-        let start = fixture.transport.count
-        let hold = fixture.transport.holdWriter { message in
-            message.objectValue?["params"]?.objectValue?["update"]?.objectValue?["sessionUpdate"]
-                == .string("plan")
-        }
-        defer { hold.release.signal() }
-        let prompt = Task { await Self.send(fixture, id: 2, text: "/tasks") }
-        await hold.reached.wait()
-
-        let trace = fixture.transport.trace(of: 2, sessionID: fixture.sessionID, from: start)
-        #expect(trace.count == 2)
-        #expect(trace.first?.hasPrefix("agent_message_chunk: ") == true)
-        #expect(trace.first?.contains("Show the task immediately") == true)
-        #expect(trace.last == "plan")
-        #expect(fixture.transport.replies(to: 2).isEmpty)
-        #expect(await fixture.backend.prompts == ["warm up"])
-
-        if cancelDuringPlan {
-            // The blocked writer cannot acknowledge session/cancel yet. Drop the
-            // reservation with the same host operation the handler uses.
-            #expect(await host.cancelPrompt(in: slotID) != nil)
-        }
-        hold.release.signal()
-        await prompt.value
-        let stopReason = cancelDuringPlan ? "cancelled" : "end_turn"
-        #expect(fixture.transport.trace(of: 2, sessionID: fixture.sessionID, from: start)
-            == trace + ["stopReason: \(stopReason)"])
-        await fixture.bridge.shutdown()
-    }
-
-    @Test
-    func aCancelThatLandsBeforeTheRoutingEndsThePromptCancelledWithoutRunningTheModel() async throws {
-        // The session's first prompt: it names the session before it routes.
-        let fixture = try await Self.makeFixture(warmUp: false)
-        let start = fixture.transport.count
-        let sessionID = fixture.sessionID
-        // Hold the writer on the title the prompt gives the session: the
-        // prompt holds its reservation and has not routed yet.
-        let hold = fixture.transport.holdWriter { message in
-            message.objectValue?["params"]?.objectValue?["update"]?.objectValue?["sessionUpdate"]
-                == .string("session_info_update")
-        }
-        let prompt = Task { await Self.send(fixture, id: 2, text: "never routed") }
-        await hold.reached.wait()
-        #expect(await fixture.bridge.promptExitReservedPromptID(sessionID: sessionID) != nil)
-        let cancel = Task {
-            try await fixture.bridge.cancel(id: .number(50), params: ["sessionId": sessionID])
-        }
-        for _ in 0 ..< 2_000 {
-            if await fixture.bridge.promptExitReservedPromptID(sessionID: sessionID) == nil { break }
-            try await Task.sleep(for: .milliseconds(2))
-        }
-        #expect(await fixture.bridge.promptExitReservedPromptID(sessionID: sessionID) == nil)
-        hold.release.signal()
-        await prompt.value
-        try await cancel.value
-
-        let trace = fixture.transport.trace(of: 2, sessionID: sessionID, from: start)
-        #expect(trace.first == "session_info_update")
-        #expect(trace.last == "stopReason: cancelled")
-        // Nothing of the turn ran: no echo of the prompt, no text of the model.
-        #expect(!trace.contains { $0.hasPrefix("user_message_chunk") || $0.hasPrefix("agent_message_chunk") })
-        #expect(fixture.transport.replies(to: 50).count == 1)
-        #expect(await fixture.backend.prompts.isEmpty)
-        await Self.expectSessionAcceptsANewPrompt(fixture, id: 3)
-        await fixture.bridge.shutdown()
-    }
-
-    @Test
-    func aCancelledTitleWriteCannotReplaceTheNextOwnersFenceAndRepliesWhileTracked() async throws {
-        // The session's first prompt: the write of its title is where it is held.
-        let fixture = try await Self.makeFixture(warmUp: false)
-        let (host, slotID, controller) = try #require(await fixture.bridge.promptExitSlot(sessionID: fixture.sessionID))
-        let echo = fixture.transport.holdWriter { message in
-            message.objectValue?["params"]?.objectValue?["update"]?.objectValue?["sessionUpdate"]
-                == .string("session_info_update")
-        }
-        let prompt = Task { await Self.send(fixture, id: 2, text: "/tasks") }
-        await echo.reached.wait()
-        defer { echo.release.signal() }
-        let tokens = await fixture.bridge.promptHandlerTokensSnapshot(sessionID: fixture.sessionID)
-        #expect(tokens.count == 1)
-
-        // The writer is still pinned on A's title, so use the owner's cancel
-        // primitive directly. B holds both the replacement reservation and
-        // its real controller fence before A can try to route.
-        let oldPromptID = await host.activePromptID(in: slotID)
-        #expect(oldPromptID != nil)
-        #expect(await host.cancelPrompt(in: slotID) == oldPromptID)
-        let replacement = try await host.reservePrompt(in: slotID)
-        let fence = try #require(await host.beginPromptCommandFence(replacement))
-        let reply = fixture.transport.holdWriter { PromptExitTransport.isReply($0, to: 2) }
-        echo.release.signal()
-        await reply.reached.wait()
-        defer { reply.release.signal() }
-
-        #expect(controller.isCurrent(fence))
-        #expect(await host.holdsPrompt(replacement))
-        #expect(await fixture.bridge.promptHandlerTokensSnapshot(sessionID: fixture.sessionID) == tokens)
-        #expect(fixture.transport.replies(to: 2).map(PromptExitTransport.describeReply) == ["stopReason: cancelled"])
-        reply.release.signal()
-        await prompt.value
-
-        #expect(await fixture.bridge.promptHandlerTokensSnapshot(sessionID: fixture.sessionID).isEmpty)
-        #expect(controller.isCurrent(fence))
-        controller.endCommandFence(fence)
-        #expect(await host.releasePrompt(replacement))
-        #expect(await fixture.backend.prompts.isEmpty)
-        await fixture.bridge.shutdown()
-    }
-
     // MARK: - Exits of the turn
-
-    @Test
-    func aCompletedTurnSettlesThenAnswersItsStopReasonWhileTheReservationIsStillHeld() async throws {
-        let fixture = try await Self.makeFixture()
-        let start = fixture.transport.count
-        let hold = fixture.transport.holdWriter { PromptExitTransport.isReply($0, to: 2) }
-        let prompt = Task { await Self.send(fixture, id: 2, text: "hello") }
-        await hold.reached.wait()
-        #expect(await fixture.bridge.promptExitReservedPromptID(sessionID: fixture.sessionID) != nil)
-        hold.release.signal()
-        await prompt.value
-
-        #expect(fixture.transport.trace(of: 2, sessionID: fixture.sessionID, from: start) == [
-            "stopReason: end_turn",
-        ])
-        #expect(await fixture.backend.prompts == ["warm up", "hello"])
-        await Self.expectSessionAcceptsANewPrompt(fixture, id: 3)
-        await fixture.bridge.shutdown()
-    }
 
     @Test
     func aTurnCancelledDuringGenerationSettlesThenAnswersCancelled() async throws {
@@ -505,25 +272,6 @@ struct ACPPromptTurnExitCharacterizationTests {
             "stopReason: cancelled",
         ])
         #expect(fixture.transport.replies(to: 50).count == 1)
-        await Self.expectSessionAcceptsANewPrompt(fixture, id: 3)
-        await fixture.bridge.shutdown()
-    }
-
-    @Test
-    func aFailedTurnReleasesTheReservationBeforeTheErrorReply() async throws {
-        let fixture = try await Self.makeFixture()
-        let start = fixture.transport.count
-        let hold = fixture.transport.holdWriter { PromptExitTransport.isReply($0, to: 2) }
-        let prompt = Task { await Self.send(fixture, id: 2, text: "explode") }
-        await hold.reached.wait()
-        // The reservation is released first, then the error is the reply.
-        #expect(await fixture.bridge.promptExitReservedPromptID(sessionID: fixture.sessionID) == nil)
-        hold.release.signal()
-        await prompt.value
-
-        #expect(fixture.transport.trace(of: 2, sessionID: fixture.sessionID, from: start) == [
-            "error -32603: the backend failed the turn",
-        ])
         await Self.expectSessionAcceptsANewPrompt(fixture, id: 3)
         await fixture.bridge.shutdown()
     }

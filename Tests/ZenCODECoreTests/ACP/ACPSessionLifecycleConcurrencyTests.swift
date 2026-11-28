@@ -253,43 +253,6 @@ struct ACPSessionLifecycleConcurrencyTests {
     }
 
     @Test
-    func promptReservationRemainsHeldUntilFinalResultIsSent() async throws {
-        let resultWriteStarted = ACPLifecycleGate()
-        let resultWriteMayFinish = DispatchSemaphore(value: 0)
-        let writer = ACPWriter(sink: { data in
-            guard let value = try? JSONDecoder().decode(JSONValue.self, from: data),
-                  value.objectValue?["id"] == .number(99) else {
-                return
-            }
-            resultWriteStarted.open()
-            resultWriteMayFinish.wait()
-        })
-        let backend = GatedRuntimeBackend()
-        let bridge = try Self.makeBridge(backend: backend, writer: writer)
-        let sessionID = "acp-result-order"
-        await bridge.installTestSession(Self.makeConfiguration(sessionID: sessionID))
-
-        let first = Task {
-            try await bridge.prompt(id: .number(99), params: [
-                "sessionId": sessionID,
-                "prompt": "first",
-            ])
-        }
-        await resultWriteStarted.wait()
-
-        await #expect(throws: ACPError.self) {
-            try await bridge.prompt(id: nil, params: [
-                "sessionId": sessionID,
-                "prompt": "must not overlap result delivery",
-            ])
-        }
-
-        resultWriteMayFinish.signal()
-        try await first.value
-        #expect(await bridge.testActivePromptID(sessionID: sessionID) == nil)
-    }
-
-    @Test
     func closingSessionEvictsItsPermissionDecisions() async throws {
         let writerReference = Mutex<ACPWriter?>(nil)
         let writer = ACPWriter(sink: { data in

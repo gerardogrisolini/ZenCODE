@@ -80,9 +80,7 @@ struct TelegramChatRoundTripTests {
     }
 
     /// The outbound channel is bound to the chat that asked: a reply must never
-    /// be routed to a chat other than the linked one. The causal round-trip
-    /// (`TelegramCausalRoundTripTests`) covers the full path for the linked
-    /// chat, including generation and delivery through the control service.
+    /// be routed to a chat other than the linked one.
     @Test
     func repliesAreOnlyRoutedToTheLinkedChat() async throws {
         let terminal = try Self.makeTerminal(linkedChatID: 42)
