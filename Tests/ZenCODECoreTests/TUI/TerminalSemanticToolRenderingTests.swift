@@ -145,7 +145,9 @@ struct TerminalSemanticToolRenderingTests {
         let update = ZenCODEACPBridge.toolCallCreateJSONUpdate(for: call)
         let object = try #require(update.objectValue)
 
-        #expect(object["title"] == .string("Edit /tmp/App.swift"))
+        // The title names the tool, as every other channel does, then the
+        // target the presentation resolves.
+        #expect(object["title"] == .string("thirdparty.edit /tmp/App.swift"))
         #expect(object["name"] == .string("thirdparty.edit"))
         #expect(object["kind"] == .string("edit"))
     }

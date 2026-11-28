@@ -399,7 +399,8 @@ struct ACPFileChangeSummaryPresentationTests {
             writer: ACPWriter(sink: wire.sink),
             updatePipeline: nil,
             ensureTasklessObserver: {},
-            completeDelegatedToolCall: { _ in }
+            presentDelegatedToolEvent: { _ in },
+            presentSharedChatMessages: {}
         )
         let summary = TurnFileChangeSummary(entries: [
             .init(

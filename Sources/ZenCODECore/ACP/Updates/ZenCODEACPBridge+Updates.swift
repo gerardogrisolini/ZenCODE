@@ -79,31 +79,49 @@ extension ZenCODEACPBridge {
     /// The `tool_call` that announces a call.
     ///
     /// Everything the client needs to render the call is a standard ACP v1
-    /// field, because clients read `_meta` for nothing: the readable `title`
-    /// (``toolTitle(for:)``), the programmatic `name`, the `kind`, the
-    /// `locations`, and the tool arguments as `rawInput`. The title is fixed
-    /// here and the completion never repeats it; `rawInput` is sent once and
-    /// the completion does not repeat it either.
+    /// field, because clients read `_meta` for nothing: the `title`, which
+    /// names the tool (``toolTitle(for:)``, after the agent's name for a
+    /// delegated agent's call), the programmatic `name`, the `kind`, the
+    /// `locations`, the tool arguments as `rawInput`, and, as `content`, the
+    /// readable list of the tool and its arguments
+    /// (``ACPToolCallPresentation/argumentsText(for:agentName:)``), since
+    /// clients show neither `name` nor `rawInput`. The title is fixed here and
+    /// the completion never repeats it; `rawInput` is sent once and the
+    /// completion does not repeat it either.
+    ///
+    /// `delegatedAgentName` names the delegated agent that runs the call; the
+    /// caller gives a delegated call its own id
+    /// (``delegatedToolCallID(agentID:toolCallID:)``).
     public static func toolCallCreateUpdate(
         for toolCall: DirectAgentToolCall,
-        workingDirectory: URL? = nil
+        workingDirectory: URL? = nil,
+        delegatedAgentName: String? = nil
     ) -> [String: Any] {
         var update = toolCallCommonFields(for: toolCall, workingDirectory: workingDirectory)
         update["sessionUpdate"] = "tool_call"
-        update["title"] = toolTitle(for: toolCall)
+        update["title"] = toolTitle(for: toolCall, delegatedAgentName: delegatedAgentName)
         update["name"] = toolCall.name
         update["rawInput"] = toolCall.argumentsObject
         update["status"] = "pending"
-        update["content"] = [] as [Any]
+        update["content"] = [
+            toolCallTextContent(
+                ACPToolCallPresentation.argumentsText(for: toolCall, agentName: delegatedAgentName)
+            )
+        ]
         return update
     }
 
     /// Sendable ACP wire representation used by prompt event callbacks.
     public static func toolCallCreateJSONUpdate(
         for toolCall: DirectAgentToolCall,
-        workingDirectory: URL? = nil
+        workingDirectory: URL? = nil,
+        delegatedAgentName: String? = nil
     ) -> JSONValue {
-        JSONValue.acpValue(from: toolCallCreateUpdate(for: toolCall, workingDirectory: workingDirectory))
+        JSONValue.acpValue(from: toolCallCreateUpdate(
+            for: toolCall,
+            workingDirectory: workingDirectory,
+            delegatedAgentName: delegatedAgentName
+        ))
     }
 
     public static func usageUpdate(
@@ -164,16 +182,22 @@ extension ZenCODEACPBridge {
 
     /// The `tool_call_update` that completes a call.
     ///
-    /// It carries only what the completion adds: the final `status` and the
-    /// result as `content` (visible text and diffs), once. It has no `title`
-    /// (the one of the `tool_call` stays, so a client never replaces a command
-    /// label with a decorated one), no `rawInput` (already on the `tool_call`),
-    /// and no `rawOutput` or `_meta` copy of the result: `content` is the
-    /// result, as in codex-acp ("a command sends its output once").
+    /// It carries only what the completion adds: the final `status` and, as
+    /// `content`, the list of the tool and its arguments again (ACP replaces
+    /// the content of the `tool_call`, and the call must keep showing what
+    /// ran), then the result (visible text), the lines that name the tool
+    /// that changed each file
+    /// (``ACPToolCallPresentation/fileChangesText(_:toolName:agentName:)``),
+    /// and the diffs. It has no `title` (the one of the `tool_call` stays, so
+    /// a client never replaces a command label with a decorated one), no
+    /// `rawInput` (already on the `tool_call`), and no `rawOutput` or `_meta`
+    /// copy of the result: `content` is the result, as in codex-acp ("a
+    /// command sends its output once").
     public static func toolCallCompletionUpdate(
         for toolCall: DirectAgentToolCall,
         result: DirectAgentToolResult,
-        workingDirectory: URL? = nil
+        workingDirectory: URL? = nil,
+        delegatedAgentName: String? = nil
     ) -> [String: Any] {
         var update = toolCallCommonFields(for: toolCall, workingDirectory: workingDirectory)
         update["sessionUpdate"] = "tool_call_update"
@@ -197,8 +221,18 @@ extension ZenCODEACPBridge {
                 if !texts.contains(text) { texts.append(text) }
             }.joined(separator: "\n\n")
         var content = [[String: Any]]()
+        content.append(toolCallTextContent(
+            ACPToolCallPresentation.argumentsText(for: toolCall, agentName: delegatedAgentName)
+        ))
         if !visibleText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             content.append(toolCallTextContent(visibleText))
+        }
+        if let fileChanges = ACPToolCallPresentation.fileChangesText(
+            artifacts,
+            toolName: toolCall.name,
+            agentName: delegatedAgentName
+        ) {
+            content.append(toolCallTextContent(fileChanges))
         }
         for artifact in artifacts {
             if let explanation = artifact.explanation {
@@ -215,19 +249,21 @@ extension ZenCODEACPBridge {
                 ])
             }
         }
-        if !content.isEmpty { update["content"] = content }
+        update["content"] = content
         return update
     }
 
     public static func toolCallCompletionJSONUpdate(
         for toolCall: DirectAgentToolCall,
         result: DirectAgentToolResult,
-        workingDirectory: URL? = nil
+        workingDirectory: URL? = nil,
+        delegatedAgentName: String? = nil
     ) -> JSONValue {
         JSONValue.acpValue(from: toolCallCompletionUpdate(
             for: toolCall,
             result: result,
-            workingDirectory: workingDirectory
+            workingDirectory: workingDirectory,
+            delegatedAgentName: delegatedAgentName
         ))
     }
 
@@ -296,38 +332,26 @@ extension ZenCODEACPBridge {
 
 
     /// The ACP `title` of a tool call: readable, set once on the `tool_call`
-    /// and never changed by the completion.
-    ///
-    /// - A call of kind `execute` (today `local.exec`) is titled with the bare
-    ///   command, without the tool name: clients such as Zed and Xcode use the
-    ///   title as the command label (`git diff --check HEAD`).
-    /// - A call with a presentation is titled `<action> <target>` from its
-    ///   compact presentation (`Read Sources/App.swift`, `Search needle`).
-    ///   The target keeps the safe fallbacks of the compact presentation; with
-    ///   no target at all the action stands alone, and with no action the title
-    ///   is the one of a call without presentation.
-    /// - A call without a presentation (MCP tools such as `xcode-tools.*`) is
-    ///   titled `<tool.name> <target>`, or the name alone when no safe
-    ///   argument target exists.
-    ///
-    /// Specific to ACP: ``ToolCallPresentation/toolTitle(for:)``, shared by
-    /// the other consumers, is unchanged.
+    /// and never changed by the completion, and always naming the tool that
+    /// runs: `<tool.name> <target>` (`local.exec git diff --check HEAD`,
+    /// `local.read Sources/App.swift`, `xcode-tools.XcodeRead App/main.swift`),
+    /// or the name alone when no safe argument target exists. It is the
+    /// title every other channel shows (``ToolCallPresentation/toolTitle(for:)``):
+    /// the target keeps the safe fallbacks of the compact presentation, and
+    /// payload-like arguments (a file's content, a message, a prompt) never
+    /// reach it. The other arguments are listed in the call's content
+    /// (``ACPToolCallPresentation/argumentsText(for:agentName:)``).
     public static func toolTitle(for toolCall: DirectAgentToolCall) -> String {
-        guard toolCall.presentation != nil else {
-            return ToolCallPresentation.toolTitle(for: toolCall)
-        }
-        let target = ToolCallPresentation.displayToolTarget(for: toolCall)
-        let presentation = ToolCallPresentation.resolved(for: toolCall, mode: .compact)
-        if presentation.kind == .execute {
-            return target ?? toolCall.name
-        }
-        guard let action = presentation.action?.nilIfBlank else {
-            return ToolCallPresentation.toolTitle(for: toolCall)
-        }
-        guard let target else {
-            return action
-        }
-        return "\(action) \(target)"
+        ToolCallPresentation.toolTitle(for: toolCall)
+    }
+
+    /// ``toolTitle(for:)`` after the name of the delegated agent that runs the
+    /// call (``ACPToolCallPresentation/delegatedTitle(agentName:title:)``),
+    /// or alone for a call of the session's own agent.
+    static func toolTitle(for toolCall: DirectAgentToolCall, delegatedAgentName: String?) -> String {
+        let title = toolTitle(for: toolCall)
+        guard let delegatedAgentName else { return title }
+        return ACPToolCallPresentation.delegatedTitle(agentName: delegatedAgentName, title: title)
     }
 
     /// ACP v1 defines a closed tool-kind set: `read`, `edit`, `delete`, `move`,

@@ -15,13 +15,13 @@ import ZenCODERuntime
 /// The client renders its own UI, so dialogs are not serialized here and the
 /// host only declares ``ChatChannelCapabilities/toolConsent``.
 ///
-/// A delegated agent's tool calls are not presented in the session, so the
-/// host of an ACP session (``delegatedPresentation``) announces the call a
-/// delegated request is about with a `tool_call` before asking, and gives it
-/// the state the answer implies afterwards (see
-/// `ACPDelegatedPermissionToolCalls.swift`): the request then refers to a call
-/// the client knows. The broker's own host, which asks only for a session no
-/// slot runs, has none and asks as it always did.
+/// A delegated agent's tool calls are presented in the session, so a
+/// delegated request refers to the call its tool event announced; the host of
+/// an ACP session (``delegatedPresentation``) announces it with a `tool_call`
+/// before asking when the client does not know it yet, and gives it the state
+/// the answer implies afterwards (see `ACPDelegatedPermissionToolCalls.swift`).
+/// The broker's own host, which asks only for a session no slot runs, has none
+/// and asks as it always did.
 struct ACPConsentHost: ChatInteractionHost {
     private let writer: ACPWriter
     private let delegatedPresentation: ACPDelegatedPermissionPresentation?
@@ -87,10 +87,13 @@ struct ACPConsentHost: ChatInteractionHost {
     /// ACP v1 fields only (no `_meta`): `kind`, `status: pending`, a readable
     /// `title`, and `rawInput`.
     ///
-    /// The title of a shell command is the bare command, as clients use it as
-    /// the command label; every other request keeps its own readable title
-    /// (`Delete /x`, `Push to remote`). No title names a delegated agent: the
-    /// agent that asks is named in the `content` (`Requested by <agent>`).
+    /// The title names the tool, as the title of every tool call does: the
+    /// tool and the bare command for a shell command
+    /// (`local.exec git diff --check HEAD`), the tool and the request's own
+    /// readable title otherwise (`local.delete: Delete /x`), and, for a
+    /// delegated agent's request, the agent first, as its tool calls are
+    /// titled (`[agent Worker] local.exec swift build`). The content names the
+    /// agent too (`Requested by <agent>`).
     ///
     /// `rawInput` is `command`, `workingDirectory`, and `description`. The
     /// request does not carry the arguments of the original tool call, so for
@@ -187,11 +190,19 @@ struct ACPConsentHost: ChatInteractionHost {
     }
 
     private static func permissionTitle(for request: AgentToolAuthorizationRequest) -> String {
-        guard request.kind == "execute",
-              let command = request.command.nilIfBlank else {
-            return request.titleWithoutDelegatedAgent
+        let isShellCommand = request.kind == "execute" && request.command.nilIfBlank != nil
+        let operation = isShellCommand ? request.command : request.titleWithoutDelegatedAgent
+        let title: String
+        if let toolName = request.toolName.nilIfBlank, !operation.hasPrefix(toolName) {
+            title = isShellCommand ? "\(toolName) \(operation)" : "\(toolName): \(operation)"
+        } else {
+            title = operation
         }
-        return command
+        guard let identity = request.delegatedIdentity else { return title }
+        return ACPToolCallPresentation.delegatedTitle(
+            agentName: request.delegatedAgentName?.nilIfBlank ?? identity.agentID,
+            title: title
+        )
     }
 
     /// The text of the request: the delegated agent that asks, when one does,

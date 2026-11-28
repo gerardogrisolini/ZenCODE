@@ -50,6 +50,56 @@ Release tags follow the strict `vX.Y.Z` contract described in
   tab, where the Chat tab has the composer, with the composer's glass and
   margins, and stays fixed while the agent's conversation scrolls under it,
   as in the terminal.
+- ACP: the `title` of a tool call always names the tool, `<tool name>
+  <target>`, the title Telegram shows (`ToolCallPresentation.toolTitle(for:)`):
+  `local.exec git diff --check HEAD`, `local.read Sources/App.swift`,
+  `xcode-tools.XcodeRead App/main.swift`. This replaces the titles of 6.2.3,
+  the bare command for `local.exec` and `<action> <target>` for a tool with a
+  presentation. Clients show neither `name` nor `rawInput`, so the `content` of
+  the `tool_call` is now a readable block: `Tool: <name>`, `Agent: <name>` for a
+  delegated agent's call, and `Arguments:` with one `key: value` line per
+  argument, in key order (a value of several lines or longer than 240
+  characters is cut to its first line, at most 240 characters, and says how
+  many lines and characters it has). ACP replaces the content of a call with the
+  one of its update, so the completing `tool_call_update` repeats the block
+  before the result; a tool that changed files then adds `Files changed by
+  <tool> [(agent <name>)]:`, one line per file (`added`, `modified`, or
+  `deleted`, with its line counts), before the diffs, so each file says which
+  tool and which agent changed it. `rawInput`, `name`, `kind`, and `locations`
+  are unchanged, and the `tool_call_update` still has no `title`.
+- ACP: the tool calls of delegated agents are presented in the session that
+  owns them again, which reverses the 6.2.3 entry that stopped forwarding them.
+  Each one is a `tool_call` and a completing `tool_call_update` of its own
+  (id `acp:tool:<agent>:<call>`, title `[agent <name>] <title>`, the same
+  content as a call of the session's own agent), inside the prompt and outside
+  it, also after the prompt ended or was cancelled, because the agent keeps
+  working. The comment an agent writes before a call is an
+  `agent_message_chunk` of its own (`**[agent <name>]** …`). The rows of the
+  agents (task attempts and taskless agents) stay. A delegated permission refers
+  to the call its event already announced; the `tool_call` written before the
+  `session/request_permission` is now only for a call the client does not know
+  (a session another channel drove when the call started).
+- ACP: the title of a `session/request_permission` names the tool, as the title
+  of a tool call does (`local.exec git diff --check HEAD`, `local.delete:
+  Delete /x`), and, for a delegated agent, the agent first (`[agent Worker]
+  local.exec swift build`). This replaces the 6.2.3 titles, the bare command
+  for the shell and no agent in the title. `Requested by <agent>` stays in the
+  text of the request.
+- ACP: the live messages of the session's shared-chat room (the coordinator,
+  the delegated agents, and the operator) are presented as `agent_message_chunk`
+  updates, each one a message of its own with its `messageId`: `💬 **<route
+  label>**` and the text, with the same label the terminal and the macOS app
+  show. Each message is presented once per incarnation of the session, and only
+  if it was sent after the incarnation started. The bridge only reads the
+  room's transcript: it attaches no observation, drains no mailbox, and offers
+  no auto-trigger, so delivery to the agents is exactly what it is without the
+  presentation. The room is read after every tool the coordinator or a delegated
+  agent completes, every 750 ms while a prompt runs, and when it ends, before
+  the file-change Summary, which stays the last text section.
+- ACP: the `/goal` workflow notices (awaiting reply, blocked, open without a
+  question, recoverable failure) reach the client as an `agent_message_chunk`
+  of their own, with the text the terminal writes
+  (`ChatSessionNoticeText.text(for:)`).
 
 ### Fixed
 

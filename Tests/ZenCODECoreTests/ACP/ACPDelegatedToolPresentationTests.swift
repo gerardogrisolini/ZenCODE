@@ -2,223 +2,419 @@
 //  ACPDelegatedToolPresentationTests.swift
 //  ZenCODE
 //
-//  The delegated agents' tool calls on the ACP wire. As `codex-acp` does
-//  without a sub-agent contract, they are not presented in the session that
-//  owns the agent: the client sees the agent as one tool call. A call that
-//  asks the operator's consent is the exception: its permission stays on the
-//  root session and refers to a call the client knows, announced by a
-//  `tool_call` right before the `session/request_permission`, and the call
+//  The delegated agents' tool calls on the ACP wire. ACP has no sub-agent
+//  contract, so the session that owns an agent presents the agent's work as
+//  tool calls of its own, inside a prompt and outside one: the commentary the
+//  agent wrote before a call as a message after the agent's name, the call's
+//  `tool_call` (`acp:tool:<agent>:<call>`, titled `[agent <name>] <tool>
+//  <target>`, the tool and its arguments as content), and its completing
+//  `tool_call_update` (arguments, result, the tool that changed each file,
+//  diffs). A completion for a call the client never received writes its
+//  `tool_call` first, and a repeated completion writes nothing.
+//
+//  A call that asks the operator's consent keeps its permission on the root
+//  session and refers to the call the agent's `started` event announced: the
+//  request does not announce it again. Without that event (another channel
+//  drove the slot) the request announces the call itself. Either way the call
 //  always reaches a final state: `failed` when the operator refuses or
 //  dismisses the request, `in_progress` and then the ordinary completion when
 //  the operator allows it, inside a prompt, outside one, and after its
-//  cancellation. No title names the agent; the permission's content does.
+//  cancellation.
 //
 
 import Foundation
-import Synchronization
 import Testing
 import ToolCore
 @testable import ZenCODECore
 import ZenCODERuntime
 
-/// A backend whose turns run a script with the sub-agent tool event handler
-/// the runner handed it, then stream one content chunk and answer.
-private actor DelegatedToolBackend: AgentRuntimeBackend {
-    typealias Script = @Sendable (_ sessionID: String, _ handler: DirectSubAgentToolEventHandler?) async -> Void
-
-    private var sessions: [String: AgentRuntimeSessionSnapshot] = [:]
-    private var handler: DirectSubAgentToolEventHandler?
-    private var script: Script?
-
-    func setScript(_ script: Script?) {
-        self.script = script
-    }
-
-    /// Emits `event` through the handler, as a sub-agent outside a prompt does.
-    func emit(_ event: DirectSubAgentToolEvent) async {
-        await handler?(event)
-    }
-
-    func updateSubAgentToolEventHandler(_ handler: DirectSubAgentToolEventHandler?) {
-        self.handler = handler
-    }
-
-    func createSession(id: String, cwd: String, systemPrompt: String?, history: [AgentRuntimeMessage],
-                       cacheKey: String?, allowedToolNames: Set<String>?, thinkingSelection: AgentThinkingSelection?, preserveThinking: Bool) {
-        sessions[id] = .init(sessionID: id, workingDirectoryPath: cwd, systemPrompt: systemPrompt,
-                            cacheKey: cacheKey, history: history, allowedToolNames: allowedToolNames,
-                            thinkingSelection: thinkingSelection, preserveThinking: preserveThinking)
-    }
-    func createSessionIfNeeded(id: String, cwd: String, systemPrompt: String?, history: [AgentRuntimeMessage],
-                               cacheKey: String?, allowedToolNames: Set<String>?, thinkingSelection: AgentThinkingSelection?, preserveThinking: Bool) {
-        guard sessions[id] == nil else { return }
-        createSession(id: id, cwd: cwd, systemPrompt: systemPrompt, history: history, cacheKey: cacheKey,
-                      allowedToolNames: allowedToolNames, thinkingSelection: thinkingSelection, preserveThinking: preserveThinking)
-    }
-    func updateSessionOptions(id: String, systemPrompt: String?, allowedToolNames: Set<String>?,
-                              thinkingSelection: AgentThinkingSelection?, preserveThinking: Bool) {}
-    func closeSession(id: String) { sessions.removeValue(forKey: id) }
-    func shutdown() async { sessions.removeAll() }
-    func preloadModel(onEvent: @escaping @Sendable (DirectAgentEvent) async -> Void) async throws -> String { "test-model" }
-    func activeToolDescriptors() async -> [DirectToolDescriptor] { [] }
-    func snapshotSession(id: String) -> AgentRuntimeSessionSnapshot? { sessions[id] }
-
-    func sendPrompt(sessionID: String, prompt: String, attachments: [AgentRuntimeAttachment],
-                    onEvent: @escaping @Sendable (DirectAgentEvent) async -> Void) async throws -> DirectAgentResponse {
-        await script?(sessionID, handler)
-        await onEvent(.content("root text"))
-        return .init(text: "root text", stopReason: "end_turn", modelID: "test-model")
-    }
-}
-
-/// The messages the bridge wrote, decoded, in order.
-private final class WireLog: Sendable {
-    let messages = Mutex<[JSONValue]>([])
-}
-
-/// A value a backend script sets, for the test to read afterwards.
-private final class ScriptValue<Value: Sendable>: Sendable {
-    let value: Mutex<Value>
-
-    init(_ value: Value) {
-        self.value = Mutex(value)
-    }
-
-    func set(_ newValue: Value) {
-        value.withLock { $0 = newValue }
-    }
-
-    func get() -> Value {
-        value.withLock { $0 }
-    }
-}
-
-private extension ZenCODEACPBridge {
-    /// The working directory of the live session `sessionID`.
-    func delegatedToolTestCWD(sessionID: String) -> String? {
-        sessions[sessionID]?.cwd
-    }
-}
-
-/// An ACP bridge over a ``DelegatedToolBackend``, with one live session.
-private struct DelegatedToolHarness {
-    let bridge: ZenCODEACPBridge
-    let backend: DelegatedToolBackend
-    let output: WireLog
-    let sessionID: String
-    let cwd: String
-}
-
 @Suite(.timeLimit(.minutes(1)))
 struct ACPDelegatedToolPresentationTests {
-    private static func makeWorkspace() throws -> URL {
-        let workspace = FileManager.default.temporaryDirectory
-            .appendingPathComponent("acp-delegated-tools-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
-        return workspace
-    }
+    private typealias Harness = ACPPresentationHarness
 
-    /// Runs `body` in a fresh workspace with a throwaway support directory, so
-    /// consent never reads or writes the real application state.
     private static func withHarness(
-        _ body: (DelegatedToolHarness) async throws -> Void
+        _ body: (Harness) async throws -> Void
     ) async throws {
-        let workspace = try makeWorkspace()
-        let support = FileManager.default.temporaryDirectory
-            .appendingPathComponent("acp-delegated-tools-support-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
-        defer {
-            try? FileManager.default.removeItem(at: workspace)
-            try? FileManager.default.removeItem(at: support)
-        }
-        try await AppStorageDirectory.withSupportDirectoryURL(support) {
-            let output = WireLog()
-            let backend = DelegatedToolBackend()
-            let configuration = try AgentConfiguration(
-                hostedModelID: "test-model",
-                availableModels: [.init(id: "test-model", kind: .remoteAPI, modelID: "local/test-model")],
-                runMode: .acp, workingDirectory: workspace, appMode: false
-            )
-            let bridge = ZenCODEACPBridge(configuration: configuration, writer: ACPWriter { data in
-                if let value = try? JSONDecoder().decode(JSONValue.self, from: data) {
-                    output.messages.withLock { $0.append(value) }
+        try await ACPPresentationFixture.withHarness(body)
+    }
+
+    // MARK: - Calls and events
+
+    private static let execCall = presentedToolCall(
+        id: "call-1", name: "local.exec",
+        argumentsObject: ["command": "swift build"],
+        argumentsJSON: #"{"command":"swift build"}"#
+    )
+
+    private static let writeCall = presentedToolCall(
+        id: "call-1", name: "local.write",
+        argumentsObject: ["path": "Delegated.swift", "content": "let value = 2\n"],
+        argumentsJSON: #"{"path":"Delegated.swift","content":"let value = 2\n"}"#
+    )
+
+    private static func started(
+        _ sessionID: String,
+        call: DirectAgentToolCall = execCall,
+        agentID: String = "worker-1",
+        agentName: String = "Worker",
+        commentary: String? = nil
+    ) -> DirectSubAgentToolEvent {
+        DirectSubAgentToolEvent(
+            agentID: agentID, agentName: agentName, toolCall: call,
+            lifecycle: .started, rootSessionID: sessionID, commentary: commentary
+        )
+    }
+
+    private static func completed(
+        _ sessionID: String,
+        call: DirectAgentToolCall = execCall,
+        agentID: String = "worker-1",
+        agentName: String = "Worker",
+        status: DirectAgentToolResult.Status = .completed,
+        output: String = "Build complete!",
+        fileChanges: [OperationFileChange] = []
+    ) -> DirectSubAgentToolEvent {
+        DirectSubAgentToolEvent(
+            agentID: agentID, agentName: agentName, toolCall: call,
+            lifecycle: .completed(DirectAgentToolResult(
+                output: output, summary: output, status: status,
+                fileChanges: fileChanges, elapsed: .milliseconds(1_250)
+            )),
+            rootSessionID: sessionID
+        )
+    }
+
+    private static func textBlock(_ text: String) -> JSONValue {
+        .object(["type": .string("content"), "content": .object([
+            "type": .string("text"), "text": .string(text),
+        ])])
+    }
+
+    /// A delegated agent's events, in the prompt (a script of the turn
+    /// delivers them) or outside it (a first prompt installed the routing of
+    /// the events, and the agent keeps working after it).
+    private static func deliver(
+        _ events: [DirectSubAgentToolEvent],
+        insidePrompt: Bool,
+        in harness: Harness
+    ) async throws {
+        if insidePrompt {
+            await harness.backend.setScript { turn in
+                for event in events {
+                    await turn.handler?(event)
                 }
-            }, backendFactory: { _, _ in backend })
-            try await bridge.newSession(id: .number(1), params: ["cwd": workspace.path, "allowedTools": [String]()])
-            let sessionID = try #require(await bridge.testAnySessionID())
-            let cwd = try #require(await bridge.delegatedToolTestCWD(sessionID: sessionID))
-            try await body(DelegatedToolHarness(
-                bridge: bridge, backend: backend, output: output, sessionID: sessionID, cwd: cwd
-            ))
-            await bridge.shutdown()
-        }
-    }
-
-    /// The `session/update` payloads written so far, in order.
-    private static func updates(_ output: WireLog) -> [JSONValue] {
-        output.messages.withLock { values in
-            values.compactMap { message in
-                guard message.objectValue?["method"] == .string("session/update") else { return nil }
-                return message.objectValue?["params"]?.objectValue?["update"]
             }
-        }
-    }
-
-    /// The updates of delegated tool calls (`acp:tool:` ids), in order.
-    private static func delegatedUpdates(_ output: WireLog) -> [JSONValue] {
-        updates(output).filter {
-            $0.objectValue?["toolCallId"]?.acpStringValue?.hasPrefix("acp:tool:") == true
-        }
-    }
-
-    /// The delegated wire in order: each delegated update as its kind (and its
-    /// status, for a `tool_call_update`), each permission request as its
-    /// method.
-    private static func delegatedWire(_ output: WireLog) -> [String] {
-        output.messages.withLock { values in
-            values.compactMap { message in
-                let object = message.objectValue
-                if object?["method"] == .string("session/request_permission") {
-                    return "session/request_permission"
-                }
-                guard object?["method"] == .string("session/update"),
-                      let update = object?["params"]?.objectValue?["update"]?.objectValue,
-                      update["toolCallId"]?.acpStringValue?.hasPrefix("acp:tool:") == true,
-                      let kind = update["sessionUpdate"]?.acpStringValue else { return nil }
-                guard kind == "tool_call_update" else { return kind }
-                return "\(kind):\(update["status"]?.acpStringValue ?? "-")"
-            }
-        }
-    }
-
-    /// The first `session/request_permission` written, once it is.
-    private static func permissionRequest(_ output: WireLog) async -> JSONValue? {
-        for _ in 0..<4_000 {
-            let request = output.messages.withLock { values in
-                values.first { $0.objectValue?["method"] == .string("session/request_permission") }
-            }
-            if let request { return request }
-            await Task.yield()
-            try? await Task.sleep(for: .milliseconds(2))
-        }
-        return nil
-    }
-
-    /// The client's answer to `request`: the option `optionID`, or the
-    /// cancellation ACP defines when `optionID` is `nil`.
-    private static func answer(_ request: JSONValue, optionID: String?) throws -> JSONValue {
-        let id = try #require(request.objectValue?["id"])
-        let outcome: JSONValue = if let optionID {
-            .object(["outcome": .string("selected"), "optionId": .string(optionID)])
+            try await harness.prompt()
         } else {
-            .object(["outcome": .string("cancelled")])
+            try await harness.prompt("start")
+            await harness.backend.setScript(nil)
+            for event in events {
+                await harness.backend.emit(event)
+            }
         }
-        return .object([
-            "jsonrpc": .string("2.0"),
-            "id": id,
-            "result": .object(["outcome": outcome]),
-        ])
     }
+
+    // MARK: - Presentation
+
+    /// Inside a prompt and outside one: the commentary as a message of its
+    /// own, the `tool_call` the client renders, and the completion with the
+    /// arguments, the result, the tool that changed the file, and its diff.
+    @Test(arguments: [true, false])
+    func delegatedToolCallsArePresentedWithTheirCommentaryAndFileChanges(insidePrompt: Bool) async throws {
+        try await Self.withHarness { harness in
+            let write = Self.writeCall
+            let change = OperationFileChange(path: "Delegated.swift", oldText: nil, newText: "let value = 2\n")
+            try await Self.deliver([
+                Self.started(harness.sessionID, call: write, commentary: "I add the file."),
+                Self.completed(harness.sessionID, call: write, output: "Updated", fileChanges: [change]),
+            ], insidePrompt: insidePrompt, in: harness)
+
+            // The commentary, the call, and its completion, in this order.
+            let presented = harness.output.updates().filter {
+                $0.objectValue?["toolCallId"]?.acpStringValue?.hasPrefix("acp:tool:") == true
+                    || $0.objectValue?["content"]?.objectValue?["text"]?.acpStringValue?.contains("**[agent") == true
+            }
+            #expect(presented.compactMap { $0.objectValue?["sessionUpdate"]?.acpStringValue }
+                == ["agent_message_chunk", "tool_call", "tool_call_update"])
+            let commentary = try #require(presented[0].objectValue)
+            let announcement = try #require(presented[1].objectValue)
+            let completion = try #require(presented[2].objectValue)
+
+            #expect(commentary["content"]?.objectValue?["text"] == .string("\n\n**[agent Worker]** I add the file.\n"))
+            let commentaryID = try #require(commentary["messageId"]?.acpStringValue)
+            #expect(!commentaryID.isEmpty)
+
+            let arguments = Self.textBlock("""
+            Tool: local.write
+            Agent: Worker
+            Arguments:
+              content: let value = 2… (2 lines, 14 characters)
+              path: Delegated.swift
+            """)
+            #expect(announcement["toolCallId"] == .string("acp:tool:worker-1:call-1"))
+            #expect(announcement["title"] == .string("[agent Worker] local.write Delegated.swift"))
+            #expect(announcement["name"] == .string("local.write"))
+            #expect(announcement["kind"] == .string("edit"))
+            #expect(announcement["status"] == .string("pending"))
+            #expect(announcement["rawInput"] == .object([
+                "path": .string("Delegated.swift"),
+                "content": .string("let value = 2\n"),
+            ]))
+            #expect(announcement["content"] == .array([arguments]))
+            #expect(announcement["_meta"] == nil)
+            let location = try #require(announcement["locations"]?.arrayValue?.first?.objectValue?["path"]?.acpStringValue)
+            #expect(location.hasSuffix("/Delegated.swift"))
+
+            #expect(completion["toolCallId"] == announcement["toolCallId"])
+            #expect(completion["status"] == .string("completed"))
+            #expect(completion["title"] == nil)
+            #expect(completion["rawInput"] == nil)
+            #expect(completion["rawOutput"] == nil)
+            #expect(completion["_meta"] == nil)
+            let content = try #require(completion["content"]?.arrayValue)
+            #expect(content.count == 4)
+            #expect(content[0] == arguments)
+            #expect(content[1] == Self.textBlock("Updated"))
+            #expect(content[2] == Self.textBlock("""
+            Files changed by local.write (agent Worker):
+            - added Delegated.swift (+1 -0)
+            """))
+            let diff = try #require(content[3].objectValue)
+            #expect(diff["type"] == .string("diff"))
+            #expect(diff["path"]?.acpStringValue?.hasSuffix("/Delegated.swift") == true)
+            #expect(diff["oldText"] == .null)
+            #expect(diff["newText"] == .string("let value = 2\n"))
+
+            // The agent's commentary is a message of its own: the model's text
+            // of the prompt has another id.
+            let rootText = try #require(harness.output.messageChunks().first {
+                $0.objectValue?["content"]?.objectValue?["text"] == .string("root text")
+            })
+            #expect(rootText.objectValue?["messageId"]?.acpStringValue != commentaryID)
+        }
+    }
+
+    /// A call without commentary (or with a blank one) writes no message.
+    @Test
+    func aDelegatedCallWithoutCommentaryWritesNoMessage() async throws {
+        try await Self.withHarness { harness in
+            let second = presentedToolCall(
+                id: "call-2", name: "local.pwd", argumentsObject: [:], argumentsJSON: "{}"
+            )
+            try await Self.deliver([
+                Self.started(harness.sessionID),
+                Self.started(harness.sessionID, call: second, commentary: " \n\t "),
+            ], insidePrompt: false, in: harness)
+
+            #expect(harness.output.delegatedWire() == ["tool_call", "tool_call"])
+            #expect(harness.output.messageTexts() == ["root text"])
+        }
+    }
+
+    /// The commentary is trimmed, and it comes before the call it precedes.
+    @Test
+    func theCommentaryComesBeforeTheCallItPrecedes() async throws {
+        try await Self.withHarness { harness in
+            try await Self.deliver([
+                Self.started(harness.sessionID, commentary: "\n  Build first.  \n"),
+            ], insidePrompt: false, in: harness)
+
+            let timeline = harness.output.timeline()
+            let message = try #require(timeline.firstIndex(of: "message:\n\n**[agent Worker]** Build first.\n"))
+            let call = try #require(timeline.firstIndex(of: "tool_call:acp:tool:worker-1:call-1"))
+            #expect(message + 1 == call)
+        }
+    }
+
+    /// An agent without a name is named by its id, in the title, in the
+    /// content, and in its commentary.
+    @Test(arguments: ["", "  "])
+    func anAgentWithoutANameIsNamedByItsID(name: String) async throws {
+        try await Self.withHarness { harness in
+            try await Self.deliver([
+                Self.started(harness.sessionID, agentName: name, commentary: "Go."),
+                Self.completed(harness.sessionID, agentName: name),
+            ], insidePrompt: false, in: harness)
+
+            let delegated = harness.output.delegatedUpdates()
+            let announcement = try #require(delegated.first?.objectValue)
+            #expect(announcement["title"] == .string("[agent worker-1] local.exec swift build"))
+            let arguments = Self.textBlock("Tool: local.exec\nAgent: worker-1\nArguments:\n  command: swift build")
+            #expect(announcement["content"] == .array([arguments]))
+            #expect(delegated.last?.objectValue?["content"]?.arrayValue?.first == arguments)
+            #expect(harness.output.messageTexts().contains("\n\n**[agent worker-1]** Go.\n"))
+        }
+    }
+
+    /// The id of a call belongs to its agent: two agents may use the same
+    /// call id, and each call is presented.
+    @Test
+    func theSameCallIDOfTwoAgentsIsTwoCalls() async throws {
+        try await Self.withHarness { harness in
+            try await Self.deliver([
+                Self.started(harness.sessionID, agentID: "worker-1", agentName: "Worker"),
+                Self.started(harness.sessionID, agentID: "worker-2", agentName: "Reviewer"),
+                Self.completed(harness.sessionID, agentID: "worker-2", agentName: "Reviewer"),
+                Self.completed(harness.sessionID, agentID: "worker-1", agentName: "Worker"),
+            ], insidePrompt: true, in: harness)
+
+            #expect(harness.output.timeline().filter { $0.contains("acp:tool:") } == [
+                "tool_call:acp:tool:worker-1:call-1",
+                "tool_call:acp:tool:worker-2:call-1",
+                "tool_call_update:acp:tool:worker-2:call-1:completed",
+                "tool_call_update:acp:tool:worker-1:call-1:completed",
+            ])
+            let titles = harness.output.delegatedUpdates().compactMap { $0.objectValue?["title"]?.acpStringValue }
+            #expect(titles == [
+                "[agent Worker] local.exec swift build",
+                "[agent Reviewer] local.exec swift build",
+            ])
+        }
+    }
+
+    /// A failed tool completes its call as `failed`.
+    @Test
+    func aFailedDelegatedToolCompletesItsCallAsFailed() async throws {
+        try await Self.withHarness { harness in
+            try await Self.deliver([
+                Self.started(harness.sessionID),
+                Self.completed(harness.sessionID, status: .failed, output: "error: build failed"),
+            ], insidePrompt: true, in: harness)
+
+            #expect(harness.output.delegatedWire() == ["tool_call", "tool_call_update:failed"])
+            let completion = try #require(harness.output.delegatedUpdates().last?.objectValue)
+            let content = try #require(completion["content"]?.arrayValue)
+            #expect(content.last == Self.textBlock("error: build failed"))
+        }
+    }
+
+    // MARK: - Completion without `started`, and repeated events
+
+    /// A completion for a call the client never received writes the call's
+    /// `tool_call` first: an update the client cannot relate to a call is one
+    /// it cannot render.
+    @Test(arguments: [true, false])
+    func aCompletionWithoutStartedWritesItsToolCallFirst(insidePrompt: Bool) async throws {
+        try await Self.withHarness { harness in
+            try await Self.deliver([Self.completed(harness.sessionID)], insidePrompt: insidePrompt, in: harness)
+
+            #expect(harness.output.delegatedWire() == ["tool_call", "tool_call_update:completed"])
+            let delegated = harness.output.delegatedUpdates()
+            let announcement = try #require(delegated.first?.objectValue)
+            let completion = try #require(delegated.last?.objectValue)
+            let arguments = Self.textBlock("Tool: local.exec\nAgent: Worker\nArguments:\n  command: swift build")
+            #expect(announcement["toolCallId"] == .string("acp:tool:worker-1:call-1"))
+            #expect(announcement["title"] == .string("[agent Worker] local.exec swift build"))
+            #expect(announcement["status"] == .string("pending"))
+            #expect(announcement["content"] == .array([arguments]))
+            #expect(completion["toolCallId"] == announcement["toolCallId"])
+            #expect(completion["content"] == .array([arguments, Self.textBlock("Build complete!")]))
+        }
+    }
+
+    /// The call reaches its final state once: a repeated completion, and a
+    /// `started` that arrives after it, write nothing; a repeated `started`
+    /// does not announce the call again.
+    @Test(arguments: [true, false])
+    func repeatedEventsOfADelegatedCallWriteNothingMore(insidePrompt: Bool) async throws {
+        try await Self.withHarness { harness in
+            try await Self.deliver([
+                Self.started(harness.sessionID),
+                Self.started(harness.sessionID),
+                Self.completed(harness.sessionID),
+                Self.completed(harness.sessionID),
+                Self.completed(harness.sessionID, status: .failed),
+                Self.started(harness.sessionID),
+            ], insidePrompt: insidePrompt, in: harness)
+
+            #expect(harness.output.delegatedWire() == ["tool_call", "tool_call_update:completed"])
+        }
+    }
+
+    // MARK: - Place in the prompt
+
+    /// The delegated call keeps its place among the prompt's own updates: the
+    /// text the model wrote before it comes first, as a message that ends
+    /// there, and what the model writes afterwards is another message.
+    @Test
+    func aDelegatedCallKeepsItsPlaceAmongThePromptsOwnUpdates() async throws {
+        try await Self.withHarness { harness in
+            await harness.backend.setScript { turn in
+                await turn.onEvent(.content("before"))
+                await turn.handler?(Self.started(turn.sessionID))
+                await turn.handler?(Self.completed(turn.sessionID))
+            }
+            try await harness.prompt()
+
+            let timeline = harness.output.timeline()
+            let before = try #require(timeline.firstIndex(of: "message:before"))
+            let call = try #require(timeline.firstIndex(of: "tool_call:acp:tool:worker-1:call-1"))
+            let completion = try #require(
+                timeline.firstIndex(of: "tool_call_update:acp:tool:worker-1:call-1:completed")
+            )
+            let after = try #require(timeline.firstIndex(of: "message:root text"))
+            #expect(before < call)
+            #expect(call < completion)
+            #expect(completion < after)
+            let ids = harness.output.messageChunks().compactMap { $0.objectValue?["messageId"]?.acpStringValue }
+            #expect(ids.count == 2)
+            #expect(Set(ids).count == 2)
+        }
+    }
+
+    /// A session that is closed, or that never existed, presents nothing.
+    @Test
+    func aClosedOrUnknownSessionPresentsNoDelegatedToolEvent() async throws {
+        try await Self.withHarness { harness in
+            await harness.bridge.presentDelegatedToolEvent(
+                Self.started("never-opened", commentary: "Hello."), sessionID: "never-opened"
+            )
+            try await harness.bridge.close(id: .number(3), params: ["sessionId": harness.sessionID])
+            await harness.bridge.presentDelegatedToolEvent(
+                Self.started(harness.sessionID, commentary: "Hello."), sessionID: harness.sessionID
+            )
+            await harness.bridge.presentDelegatedToolEvent(
+                Self.completed(harness.sessionID), sessionID: harness.sessionID
+            )
+
+            #expect(harness.output.delegatedUpdates().isEmpty)
+            #expect(harness.output.messageTexts().isEmpty)
+        }
+    }
+
+    /// What no prompt produced (the notice of a `/goal` workflow, a delegated
+    /// agent's work) is written, in order, to the live session while no prompt
+    /// presents it, and to no other session.
+    @Test
+    func theUpdatesOfASessionOutsideAPromptAreWrittenInOrderToTheLiveSession() async throws {
+        try await Self.withHarness { harness in
+            let first = ChatWorkflowNotice.openWithoutQuestion(graphID: "g-open", pendingTaskCount: 1)
+            let second = ChatWorkflowNotice.recoverableFailure(graphID: "g-failed", pendingTaskCount: 2)
+
+            await harness.bridge.writeSessionPresentation(
+                [ZenCODEACPBridge.workflowNoticeUpdate(first), ZenCODEACPBridge.workflowNoticeUpdate(second)],
+                sessionID: harness.sessionID
+            )
+
+            #expect(harness.output.messageTexts() == [
+                "\n\n" + ChatSessionNoticeText.text(for: first),
+                "\n\n" + ChatSessionNoticeText.text(for: second),
+            ])
+            let sessionIDs = harness.output.messages.compactMap {
+                $0.objectValue?["params"]?.objectValue?["sessionId"]?.acpStringValue
+            }
+            #expect(sessionIDs.suffix(2) == [harness.sessionID, harness.sessionID])
+
+            let written = harness.output.messages.count
+            await harness.bridge.writeSessionPresentation(
+                [ZenCODEACPBridge.workflowNoticeUpdate(first)], sessionID: "never-opened"
+            )
+            await harness.bridge.writeSessionPresentation([], sessionID: harness.sessionID)
+            #expect(harness.output.messages.count == written)
+        }
+    }
+
+    // MARK: - With consent
 
     /// A delegated shell request of the agent `worker-1`, named `Worker` by
     /// the runner, for the call `call-1` of the session `sessionID`.
@@ -235,128 +431,94 @@ struct ACPDelegatedToolPresentationTests {
         ).namingDelegatedAgent("Worker")
     }
 
-    private static let execCall = DirectAgentToolCall(
-        id: "call-1", name: "local.exec",
-        argumentsObject: ["command": "swift build"],
-        argumentsJSON: #"{"command":"swift build"}"#
-    )
-
-    private static func started(_ sessionID: String) -> DirectSubAgentToolEvent {
-        DirectSubAgentToolEvent(
-            agentID: "worker-1", agentName: "Worker", toolCall: execCall,
-            lifecycle: .started, rootSessionID: sessionID
-        )
-    }
-
-    private static func completed(_ sessionID: String, status: DirectAgentToolResult.Status = .completed) -> DirectSubAgentToolEvent {
-        DirectSubAgentToolEvent(
-            agentID: "worker-1", agentName: "Worker", toolCall: execCall,
-            lifecycle: .completed(DirectAgentToolResult(
-                output: "Build complete!", summary: "Build complete!", status: status,
-                elapsed: .milliseconds(1_250)
-            )),
-            rootSessionID: sessionID
-        )
-    }
-
-    /// No delegated update carries a title naming the agent.
-    private static func expectNoAgentInTitles(_ output: WireLog) {
-        let titles = output.messages.withLock { values in
-            values.compactMap { message -> String? in
-                let params = message.objectValue?["params"]?.objectValue
-                return params?["update"]?.objectValue?["title"]?.acpStringValue
-                    ?? params?["toolCall"]?.objectValue?["title"]?.acpStringValue
-            }
-        }
-        for title in titles {
-            #expect(!title.contains("Worker"))
-            #expect(!title.contains("[agent"))
-            #expect(!title.contains(" — "))
-        }
-    }
-
-    // MARK: - Without consent
-
-    @Test func delegatedToolCallsWithoutConsentWriteNothingInTheSession() async throws {
-        try await Self.withHarness { harness in
-            let write = DirectAgentToolCall(
-                id: "call-1", name: "local.write",
-                argumentsObject: ["path": "Delegated.swift", "content": "let value = 2\n"],
-                argumentsJSON: #"{"path":"Delegated.swift","content":"let value = 2\n"}"#
-            )
-            let started = DirectSubAgentToolEvent(
-                agentID: "worker-1", agentName: "Worker", toolCall: write,
-                lifecycle: .started, rootSessionID: harness.sessionID
-            )
-            let completed = DirectSubAgentToolEvent(
-                agentID: "worker-1", agentName: "Worker", toolCall: write,
-                lifecycle: .completed(DirectAgentToolResult(
-                    output: "Updated", summary: "Updated",
-                    fileChanges: [OperationFileChange(path: "Delegated.swift", oldText: nil, newText: "let value = 2\n")],
-                    elapsed: .milliseconds(1_250)
-                )),
-                rootSessionID: harness.sessionID
-            )
-            await harness.backend.setScript { _, handler in
-                await handler?(started)
-                await handler?(completed)
-            }
-            try await harness.bridge.prompt(id: .number(2), params: ["sessionId": harness.sessionID, "prompt": "first"])
-
-            // Inside the prompt nothing of the agent's calls is presented, and
-            // the prompt goes on as before.
-            #expect(Self.delegatedUpdates(harness.output).isEmpty)
-            #expect(Self.updates(harness.output).contains {
-                $0.objectValue?["content"]?.objectValue?["text"] == .string("root text")
-            })
-
-            // Nor outside one.
-            await harness.backend.setScript(nil)
-            await harness.backend.emit(started)
-            await harness.backend.emit(completed)
-            #expect(Self.delegatedUpdates(harness.output).isEmpty)
-        }
-    }
-
-    // MARK: - With consent
-
-    /// Inside a prompt: the `tool_call` comes before the permission, the
-    /// allowed call goes `in_progress`, and its completion closes it with the
-    /// ordinary completing update. The `started` event writes nothing, and a
-    /// repeated completion writes nothing either.
-    @Test func anAllowedDelegatedPermissionAnnouncesItsCallAndTheCompletionClosesIt() async throws {
+    /// Inside a prompt, with the `tool_call` the agent's `started` event wrote:
+    /// the permission does not announce the call again, the allowed call goes
+    /// `in_progress`, and its completion closes it with the ordinary
+    /// completing update. A repeated completion writes nothing.
+    @Test func anAllowedPermissionOfAnAnnouncedCallDoesNotAnnounceItAgain() async throws {
         try await Self.withHarness { harness in
             let request = Self.shellRequest(sessionID: harness.sessionID, cwd: harness.cwd)
-            let approved = ScriptValue<Bool?>(nil)
+            let approved = ACPPresentationBox<Bool?>(nil)
             let bridge = harness.bridge
             let output = harness.output
-            let sessionID = harness.sessionID
-            await harness.backend.setScript { _, handler in
-                await handler?(Self.started(sessionID))
+            await harness.backend.setScript { turn in
+                await turn.handler?(Self.started(turn.sessionID))
                 let authorization = Task { await bridge.permissionBroker.authorize(request) }
-                guard let permission = await Self.permissionRequest(output),
-                      let answer = try? Self.answer(permission, optionID: "allow_once") else {
+                guard let permission = await output.permissionRequest(),
+                      let answer = try? ACPPresentationWire.answer(permission, optionID: "allow_once") else {
                     Issue.record("No permission request was written.")
                     authorization.cancel()
                     return
                 }
                 await bridge.permissionBroker.handleResponse(answer)
                 approved.set(await authorization.value)
-                await handler?(Self.completed(sessionID))
-                await handler?(Self.completed(sessionID))
+                await turn.handler?(Self.completed(turn.sessionID))
+                await turn.handler?(Self.completed(turn.sessionID))
             }
-            try await bridge.prompt(id: .number(2), params: ["sessionId": sessionID, "prompt": "build"])
+            try await harness.prompt("build")
 
             #expect(approved.get() == true)
-            #expect(Self.delegatedWire(output) == [
+            #expect(output.delegatedWire() == [
                 "tool_call", "session/request_permission",
                 "tool_call_update:in_progress", "tool_call_update:completed",
             ])
 
-            let delegated = Self.delegatedUpdates(output)
+            // The call is the one the event announced: titled after the agent
+            // and the call's own arguments, with the arguments as content.
+            let delegated = output.delegatedUpdates()
             let announcement = try #require(delegated.first?.objectValue)
             #expect(announcement["toolCallId"] == .string("acp:tool:worker-1:call-1"))
-            #expect(announcement["title"] == .string(request.command))
+            #expect(announcement["title"] == .string("[agent Worker] local.exec swift build"))
+            #expect(announcement["kind"] == .string("execute"))
+            #expect(announcement["status"] == .string("pending"))
+            #expect(announcement["rawInput"] == .object(["command": .string("swift build")]))
+            #expect(announcement["content"] == .array([
+                Self.textBlock("Tool: local.exec\nAgent: Worker\nArguments:\n  command: swift build"),
+            ]))
+
+            // The permission refers to that call, on the root session, and
+            // names the agent in its title and in its content.
+            let permission = try #require(await output.permissionRequest()?.objectValue?["params"]?.objectValue)
+            #expect(permission["sessionId"] == .string(harness.sessionID))
+            let toolCall = try #require(permission["toolCall"]?.objectValue)
+            #expect(toolCall["toolCallId"] == announcement["toolCallId"])
+            #expect(toolCall["title"] == .string("[agent Worker] local.exec \(request.command)"))
+            let text = toolCall["content"]?.arrayValue?.first?.objectValue?["content"]?.objectValue?["text"]?.acpStringValue
+            #expect(text?.hasPrefix("Requested by Worker\n\n") == true)
+
+            let completion = try #require(delegated.last?.objectValue)
+            #expect(completion["toolCallId"] == .string("acp:tool:worker-1:call-1"))
+            #expect(completion["title"] == nil)
+            #expect(completion["content"]?.arrayValue?.count == 2)
+
+            // The prompt's own content follows the delegated call.
+            let timeline = output.timeline()
+            let closed = try #require(timeline.firstIndex(of: "tool_call_update:acp:tool:worker-1:call-1:completed"))
+            let rootText = try #require(timeline.firstIndex(of: "message:root text"))
+            #expect(closed < rootText)
+        }
+    }
+
+    /// Outside a prompt (the agent keeps working after the prompt ended), and
+    /// without a `started` event before the request, the permission announces
+    /// the call itself, and the session's own presenter closes it; a failed
+    /// tool closes it as `failed`. The `started` event that arrives
+    /// afterwards does not announce the call again.
+    @Test func aPermissionWithoutAStartedEventAnnouncesItsCallAndTheCompletionClosesIt() async throws {
+        try await Self.withHarness { harness in
+            // A first prompt installs the routing of the delegated events.
+            try await harness.prompt("start")
+            let request = Self.shellRequest(sessionID: harness.sessionID, cwd: harness.cwd)
+            let broker = await harness.bridge.permissionBroker
+            let authorization = Task { await broker.authorize(request) }
+            let permission = try #require(await harness.output.permissionRequest())
+            #expect(harness.output.delegatedWire() == ["tool_call", "session/request_permission"])
+
+            // The announcement carries the permission's id, title, kind, and
+            // `rawInput`, and no content yet, as a call starts.
+            let announcement = try #require(harness.output.delegatedUpdates().first?.objectValue)
+            #expect(announcement["toolCallId"] == .string("acp:tool:worker-1:call-1"))
+            #expect(announcement["title"] == .string("[agent Worker] local.exec \(request.command)"))
             #expect(announcement["name"] == .string("local.exec"))
             #expect(announcement["kind"] == .string("execute"))
             #expect(announcement["status"] == .string("pending"))
@@ -367,80 +529,50 @@ struct ACPDelegatedToolPresentationTests {
                 "description": .string("Run shell command in \(harness.cwd)"),
             ]))
             #expect(announcement["_meta"] == nil)
-
-            // The permission refers to the call announced, on the root session,
-            // and names the agent in its content.
-            let permission = try #require(await Self.permissionRequest(output)?.objectValue?["params"]?.objectValue)
-            #expect(permission["sessionId"] == .string(sessionID))
-            let toolCall = try #require(permission["toolCall"]?.objectValue)
+            let toolCall = try #require(permission.objectValue?["params"]?.objectValue?["toolCall"]?.objectValue)
             #expect(toolCall["toolCallId"] == announcement["toolCallId"])
             #expect(toolCall["title"] == announcement["title"])
-            let text = toolCall["content"]?.arrayValue?.first?.objectValue?["content"]?.objectValue?["text"]?.acpStringValue
-            #expect(text?.hasPrefix("Requested by Worker\n\n") == true)
 
-            let completion = try #require(delegated.last?.objectValue)
-            #expect(completion["toolCallId"] == .string("acp:tool:worker-1:call-1"))
-            #expect(completion["title"] == nil)
-            #expect(completion["content"]?.arrayValue?.isEmpty == false)
-            Self.expectNoAgentInTitles(output)
-
-            // The prompt's own content follows the delegated call.
-            let all = Self.updates(output)
-            let completionIndex = try #require(all.lastIndex {
-                $0.objectValue?["toolCallId"] == .string("acp:tool:worker-1:call-1")
-            })
-            let rootTextIndex = try #require(all.firstIndex {
-                $0.objectValue?["content"]?.objectValue?["text"] == .string("root text")
-            })
-            #expect(completionIndex < rootTextIndex)
-        }
-    }
-
-    /// Outside a prompt (the agent keeps working after the prompt ended), the
-    /// session's own presenter closes the allowed call; a failed tool closes
-    /// it as `failed`.
-    @Test func anAllowedDelegatedPermissionOutsideAPromptIsClosedByItsCompletion() async throws {
-        try await Self.withHarness { harness in
-            // A first prompt installs the routing of the delegated events.
-            try await harness.bridge.prompt(id: .number(2), params: ["sessionId": harness.sessionID, "prompt": "start"])
-            let request = Self.shellRequest(sessionID: harness.sessionID, cwd: harness.cwd)
-            let broker = await harness.bridge.permissionBroker
-            let authorization = Task { await broker.authorize(request) }
-            let permission = try #require(await Self.permissionRequest(harness.output))
-            #expect(Self.delegatedWire(harness.output) == ["tool_call", "session/request_permission"])
-            await broker.handleResponse(try Self.answer(permission, optionID: "allow_once"))
+            await broker.handleResponse(try ACPPresentationWire.answer(permission, optionID: "allow_once"))
             #expect(await authorization.value == true)
-            #expect(Self.delegatedWire(harness.output).last == "tool_call_update:in_progress")
+            #expect(harness.output.delegatedWire().last == "tool_call_update:in_progress")
 
             await harness.backend.emit(Self.started(harness.sessionID))
             await harness.backend.emit(Self.completed(harness.sessionID, status: .failed))
             await harness.backend.emit(Self.completed(harness.sessionID))
-            #expect(Self.delegatedWire(harness.output) == [
+            #expect(harness.output.delegatedWire() == [
                 "tool_call", "session/request_permission",
                 "tool_call_update:in_progress", "tool_call_update:failed",
             ])
-            Self.expectNoAgentInTitles(harness.output)
         }
     }
 
     /// A refusal, and a dismissal, end the announced call as `failed` right
-    /// away; the completion of the refused tool writes nothing more.
-    @Test(arguments: ["reject_once", nil] as [String?])
-    func aRefusedOrDismissedDelegatedPermissionFailsItsCall(optionID: String?) async throws {
+    /// away, whether the agent's `started` event or the request announced it;
+    /// the completion of the refused tool writes nothing more.
+    @Test(arguments: ["reject_once", nil] as [String?], [true, false])
+    func aRefusedOrDismissedDelegatedPermissionFailsItsCall(optionID: String?, startedFirst: Bool) async throws {
         try await Self.withHarness { harness in
-            try await harness.bridge.prompt(id: .number(2), params: ["sessionId": harness.sessionID, "prompt": "start"])
+            try await harness.prompt("start")
+            if startedFirst {
+                await harness.backend.emit(Self.started(harness.sessionID))
+            }
             let request = Self.shellRequest(sessionID: harness.sessionID, cwd: harness.cwd)
             let broker = await harness.bridge.permissionBroker
             let authorization = Task { await broker.authorize(request) }
-            let permission = try #require(await Self.permissionRequest(harness.output))
-            await broker.handleResponse(try Self.answer(permission, optionID: optionID))
+            let permission = try #require(await harness.output.permissionRequest())
+            await broker.handleResponse(try ACPPresentationWire.answer(permission, optionID: optionID))
             #expect(await authorization.value == false)
 
             await harness.backend.emit(Self.completed(harness.sessionID, status: .failed))
-            #expect(Self.delegatedWire(harness.output) == [
+            await harness.backend.emit(Self.completed(harness.sessionID, status: .failed))
+            #expect(harness.output.delegatedWire() == [
                 "tool_call", "session/request_permission", "tool_call_update:failed",
             ])
-            Self.expectNoAgentInTitles(harness.output)
+            let announcement = try #require(harness.output.delegatedUpdates().first?.objectValue)
+            #expect(announcement["title"] == .string(startedFirst
+                ? "[agent Worker] local.exec swift build"
+                : "[agent Worker] local.exec \(request.command)"))
         }
     }
 
@@ -448,37 +580,40 @@ struct ACPDelegatedToolPresentationTests {
     /// call's final state with it: the call allowed after the cancel is still
     /// closed by its completion, although the cancelled prompt presents
     /// nothing any more.
-    @Test func aDelegatedCallAllowedAfterThePromptWasCancelledIsStillClosed() async throws {
+    @Test(arguments: [true, false])
+    func aDelegatedCallAllowedAfterThePromptWasCancelledIsStillClosed(startedFirst: Bool) async throws {
         try await Self.withHarness { harness in
             let request = Self.shellRequest(sessionID: harness.sessionID, cwd: harness.cwd)
-            let approved = ScriptValue<Bool?>(nil)
-            let cancelled = ScriptValue(false)
+            let approved = ACPPresentationBox<Bool?>(nil)
+            let cancelled = ACPPresentationBox(false)
             let bridge = harness.bridge
             let output = harness.output
-            let sessionID = harness.sessionID
-            await harness.backend.setScript { sessionID, handler in
+            await harness.backend.setScript { turn in
+                if startedFirst {
+                    await turn.handler?(Self.started(turn.sessionID))
+                }
                 let authorization = Task { await bridge.permissionBroker.authorize(request) }
-                guard let permission = await Self.permissionRequest(output),
-                      let answer = try? Self.answer(permission, optionID: "allow_once") else {
+                guard let permission = await output.permissionRequest(),
+                      let answer = try? ACPPresentationWire.answer(permission, optionID: "allow_once") else {
                     Issue.record("No permission request was written.")
                     authorization.cancel()
                     return
                 }
                 do {
-                    try await bridge.cancel(id: nil, params: ["sessionId": sessionID])
+                    try await bridge.cancel(id: nil, params: ["sessionId": turn.sessionID])
                     cancelled.set(true)
                 } catch {
                     Issue.record("session/cancel failed: \(error)")
                 }
                 await bridge.permissionBroker.handleResponse(answer)
                 approved.set(await authorization.value)
-                await handler?(Self.completed(sessionID))
+                await turn.handler?(Self.completed(turn.sessionID))
             }
-            try await bridge.prompt(id: .number(2), params: ["sessionId": sessionID, "prompt": "cancel me"])
+            try await harness.prompt("cancel me")
 
             #expect(cancelled.get())
             #expect(approved.get() == true)
-            #expect(Self.delegatedWire(output) == [
+            #expect(output.delegatedWire() == [
                 "tool_call", "session/request_permission",
                 "tool_call_update:in_progress", "tool_call_update:completed",
             ])
@@ -492,100 +627,11 @@ struct ACPDelegatedToolPresentationTests {
             let request = Self.shellRequest(sessionID: harness.sessionID, cwd: harness.cwd)
             let broker = await harness.bridge.permissionBroker
             let authorization = Task { await broker.authorize(request) }
-            let permission = try #require(await Self.permissionRequest(harness.output))
+            let permission = try #require(await harness.output.permissionRequest())
             try await harness.bridge.close(id: .number(3), params: ["sessionId": harness.sessionID])
-            await broker.handleResponse(try Self.answer(permission, optionID: "reject_once"))
+            await broker.handleResponse(try ACPPresentationWire.answer(permission, optionID: "reject_once"))
             #expect(await authorization.value == false)
-            #expect(Self.delegatedWire(harness.output) == ["tool_call", "session/request_permission"])
+            #expect(harness.output.delegatedWire() == ["tool_call", "session/request_permission"])
         }
-    }
-
-    // MARK: - Presenters
-
-    /// The prompt's presenter hands the completions of delegated calls to the
-    /// bridge, which closes only the calls a permission announced, and writes
-    /// nothing itself, a start included.
-    @Test
-    func thePromptPresenterWritesNoDelegatedCallItself() async {
-        let output = WireLog()
-        let handed = ScriptValue<[String]>([])
-        let presenter = ACPPromptPresenter(
-            sessionID: "delegated-session",
-            workspaceURL: URL(fileURLWithPath: "/tmp/workspace", isDirectory: true),
-            writer: ACPWriter(sink: { data in
-                if let value = try? JSONDecoder().decode(JSONValue.self, from: data) {
-                    output.messages.withLock { $0.append(value) }
-                }
-            }),
-            updatePipeline: nil,
-            ensureTasklessObserver: {},
-            completeDelegatedToolCall: { event in
-                handed.value.withLock { $0.append(event.toolCall.id) }
-            }
-        )
-        await presenter.presentSubAgentToolEvent(Self.started("delegated-session"))
-        await presenter.presentSubAgentToolEvent(Self.completed("delegated-session"))
-
-        #expect(Self.updates(output).isEmpty)
-        #expect(handed.get() == ["call-1"])
-    }
-
-    /// A completion of a call the client never saw — the turn was cancelled
-    /// before it was shown — writes the creation first: an update the client
-    /// cannot relate to a call is one it cannot render.
-    @Test
-    func aCompletionOfAToolCallTheClientNeverSawWritesItsCreationFirst() async {
-        let output = WireLog()
-        let presenter = ACPPromptPresenter(
-            sessionID: "late-tool-session",
-            workspaceURL: URL(fileURLWithPath: "/tmp/workspace", isDirectory: true),
-            writer: ACPWriter(sink: { data in
-                if let value = try? JSONDecoder().decode(JSONValue.self, from: data) {
-                    output.messages.withLock { $0.append(value) }
-                }
-            }),
-            updatePipeline: nil,
-            ensureTasklessObserver: {},
-            completeDelegatedToolCall: { _ in }
-        )
-        let call = DirectAgentToolCall(
-            id: "call-late",
-            name: "local.write",
-            argumentsObject: ["path": "Late.swift", "content": "let late = true\n"],
-            argumentsJSON: #"{"path":"Late.swift","content":"let late = true\n"}"#
-        )
-        let result = DirectAgentToolResult(
-            output: "Updated",
-            summary: "Updated",
-            fileChanges: [],
-            elapsed: nil
-        )
-
-        await presenter.presentToolCallCompleted(call, result: result)
-
-        let updates = Self.updates(output)
-        #expect(updates.compactMap { $0.objectValue?["sessionUpdate"]?.acpStringValue }
-            == ["tool_call", "tool_call_update"])
-        #expect(updates.allSatisfy { $0.objectValue?["toolCallId"]?.acpStringValue == "call-late" })
-
-        // A completion of a call the client already saw adds only the update
-        // after its creation.
-        let shown = WireLog()
-        let shownPresenter = ACPPromptPresenter(
-            sessionID: "shown-tool-session",
-            workspaceURL: URL(fileURLWithPath: "/tmp/workspace", isDirectory: true),
-            writer: ACPWriter(sink: { data in
-                if let value = try? JSONDecoder().decode(JSONValue.self, from: data) {
-                    shown.messages.withLock { $0.append(value) }
-                }
-            }),
-            updatePipeline: nil,
-            ensureTasklessObserver: {},
-            completeDelegatedToolCall: { _ in }
-        )
-        await shownPresenter.presentToolCallStarted(call)
-        await shownPresenter.presentToolCallCompleted(call, result: result)
-        #expect(Self.updates(shown).compactMap { $0.objectValue?["sessionUpdate"]?.acpStringValue }
-            == ["tool_call", "tool_call_update"])
     }
 }

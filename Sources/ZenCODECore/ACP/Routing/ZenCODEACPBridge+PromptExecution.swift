@@ -10,12 +10,13 @@ import Foundation
 import ToolCore
 import ZenCODERuntime
 
-/// The presentation of a running prompt turn: its update pipeline and the
-/// observer of its task graph.
+/// The presentation of a running prompt turn: its update pipeline, the
+/// observer of its task graph, and the reader of its shared chat.
 private struct ACPPromptTurnPresentation {
     let pipeline: ACPPromptUpdatePipeline
     let taskPresentation: ACPTaskPresentation
     let graphObserver: Task<Void, Never>
+    let sharedChatObserver: Task<Void, Never>
 }
 
 extension ZenCODEACPBridge {
@@ -56,8 +57,11 @@ extension ZenCODEACPBridge {
             ensureTasklessObserver: { [weak self] in
                 await self?.ensureTasklessObserver(sessionID: turn.sessionID, epoch: turn.epoch, promptID: turn.promptID)
             },
-            completeDelegatedToolCall: { [weak self] event in
-                await self?.completeDelegatedPermissionToolCall(event, sessionID: turn.sessionID)
+            presentDelegatedToolEvent: { [weak self] event in
+                await self?.presentDelegatedToolEvent(event, sessionID: turn.sessionID)
+            },
+            presentSharedChatMessages: { [weak self] in
+                await self?.presentSharedChatMessages(sessionID: turn.sessionID, epoch: turn.epoch)
             }
         )
         let activePromptTask = Task(name: "ZenCODEACPBridge.prompt") {
@@ -238,14 +242,16 @@ extension ZenCODEACPBridge {
         return ACPPromptTurnPresentation(
             pipeline: pipeline,
             taskPresentation: taskPresentation,
-            graphObserver: graphObserver
+            graphObserver: graphObserver,
+            sharedChatObserver: startSharedChatPresentation(sessionID: turn.sessionID, epoch: turn.epoch)
         )
     }
 
-    /// Ends the turn's presentation: the task-graph observer stops, the last
-    /// task graph is published through the turn's pipeline, then the Summary of
-    /// the files the turn changed (if any), and the pipeline flushes and
-    /// drains.
+    /// Ends the turn's presentation: the task-graph observer and the reader of
+    /// the shared chat stop, the shared-chat messages not presented yet and
+    /// the last task graph are published through the turn's pipeline, then the
+    /// Summary of the files the turn changed (if any), and the pipeline
+    /// flushes and drains.
     ///
     /// The Summary is the last text section of the turn: it follows the
     /// final plan and the text the turn owed (the planning answer), and the
@@ -267,6 +273,9 @@ extension ZenCODEACPBridge {
     ) async {
         presentation.graphObserver.cancel()
         await presentation.graphObserver.value
+        presentation.sharedChatObserver.cancel()
+        await presentation.sharedChatObserver.value
+        await presentSharedChatMessages(sessionID: turn.sessionID, epoch: turn.epoch)
         await publishTaskPresentation(sessionID: turn.sessionID, epoch: turn.epoch, promptID: turn.promptID,
                                       presentation: presentation.taskPresentation, pipeline: presentation.pipeline)
         await publishFileChangeSummary(fileChangeSummary, for: turn, pipeline: presentation.pipeline)

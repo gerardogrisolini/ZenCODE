@@ -382,8 +382,9 @@ too, from the moment it drives the slot until it stops, quiesced at the end of
 each turn it presents as the terminal does: the final graph reaches the turn
 that closes, and nothing the observer debounced crosses into the next one),
 while ACP's own prompts and the headless runner start neither and never read the
-sub-agent snapshots for an overview. ACP builds its `plan` and `tool_call`
-updates from a graph snapshot: the plan of a turn through the turn's pipeline,
+sub-agent snapshots for an overview. ACP builds its `plan` updates and the
+`tool_call` rows of its task attempts from a graph snapshot: the plan of a turn
+through the turn's pipeline,
 the plan of an idle graph through the incarnation's own observer of the graph
 events, and the same update again with an explicit `/tasks`. The prompts
 accepted while a session is busy wait in `ChatPromptQueue<Origin>`
@@ -518,7 +519,7 @@ added in the middle of a turn sees the rest of it. `SharedChatMentionParser`
 (`Chat/Contracts`) parses and sanitizes live `@mentions` for the terminal and
 the channel alike, and `SharedChatMessageLabel` (`Chat/Contracts`) builds the
 route label of a live message (`Worker [18:05:09] → Coordinator`) that the
-terminal reader and the macOS app render alike; while the channel drives the
+terminal reader, the macOS app, and ACP render alike; while the channel drives the
 slot it observes the session's shared-chat room itself, relays its messages to
 the chat, and runs its auto-triggers as hidden turns. The relay is bound to the
 session's room as soon as the channel starts driving, on the link's route when
@@ -684,6 +685,95 @@ notification is unchanged, and so are the headless output and the JSONL wire
   (`ZenCODEACPBridge.replayMessageID(sessionID:index:)`), the same at every
   replay of the same history. The text of every message is as before, so a
   client that ignores `messageId` reads the same conversation.
+- ACP: a tool call names its tool and lists its arguments, since clients show
+  neither `name` nor `rawInput`. The `title` of a `tool_call` is
+  `ToolCallPresentation.toolTitle(for:)`, the title Telegram shows
+  (`ZenCODEACPBridge.toolTitle(for:)` no longer has a rule of its own):
+  `<tool name> <target>`, such as `local.exec git diff --check HEAD` and
+  `local.read Sources/App.swift`, where the title was the bare command for
+  `local.exec` and `<action> <target>` for a tool with a presentation. The
+  `content` of the `tool_call`, which was empty, is one text block
+  (`ACPToolCallPresentation.argumentsText(for:agentName:)`): `Tool: <name>`,
+  `Agent: <name>` for a delegated agent's call, and `Arguments:` with one
+  `key: value` line per argument in key order; a value of several lines or
+  longer than `ACPToolCallPresentation.maximumArgumentValueLength` (240)
+  characters shows the start of its first line and how many lines and
+  characters it has, and `rawInput` keeps every value whole. ACP replaces the
+  content of a call with the one of its update, so the completing
+  `tool_call_update` repeats the block, which makes its `content` never empty,
+  then the visible result, then the lines that name the tool that changed each
+  file (`ACPToolCallPresentation.fileChangesText(_:toolName:agentName:)`:
+  `Files changed by <tool> [(agent <name>)]:` and one `- added|modified|deleted
+  <path> (+n -m)` line per file, `(binary)` instead of the counts for a binary
+  one), then the explanations and the diffs. `rawInput`, `name`, `kind`, and
+  `locations` are unchanged and stay on the `tool_call`, and the completion
+  still has no `title`.
+- ACP: the tool calls of delegated agents are presented in the session that
+  owns the agent (`ACP/Updates/ACPDelegatedToolPresentation.swift`), where they
+  were not forwarded and the client saw the agent only as the rows of its task
+  attempt or taskless presentation, which stay. Each call is a `tool_call` and
+  a completing `tool_call_update` of its own, with the id
+  `acp:tool:<agent id>:<call id>` (`delegatedToolCallID(agentID:toolCallID:)`),
+  the title `[agent <name>] <title>` (the agent's id when it has no name), and
+  the content above with the `Agent:` line. The prompt's presenter and the
+  session's default presenter (`ACPSilentPresenter`) both hand the delegated
+  tool events to `presentDelegatedToolEvent(_:sessionID:)`, so the calls are
+  presented inside a prompt, after it ended or was cancelled, and while none
+  ran, since the agent keeps working. A `started` event writes the commentary
+  the agent wrote before the call, an `agent_message_chunk` of its own with its
+  own `messageId` (`**[agent <name>]** …`), then the `tool_call` once; a
+  `completed` event writes the completing `tool_call_update`, preceded by the
+  `tool_call` when the client never received it, and nothing for a call
+  already final. The calls the client knows belong to the incarnation
+  (`SessionState.delegatedToolCalls`, an `ACPDelegatedToolCallLedger` that
+  remembers at most 4,096 final calls), not to a prompt, and are updated in one
+  synchronous step with the check, so two events never write one `tool_call`
+  twice. What no prompt produces (these calls, the shared chat, the workflow
+  notices) is written by `writeSessionPresentation(_:sessionID:epoch:)`:
+  through the pipeline of the prompt presenting the session when there is one,
+  so it keeps its place among the prompt's updates and ends the open streamed
+  messages, and directly to the writer otherwise, and only while the
+  incarnation is live. A delegated permission request refers to the call its
+  event announced; the consent host announces it itself with a `tool_call`
+  right before the `session/request_permission` only when the ledger does not
+  know it (the slot was driven by another channel when the call started), and
+  settles it as before (`failed` for a refused, dismissed, or unanswered
+  request, `in_progress` for an allowed one until the completion closes it; a
+  refused call is final, so its completion writes nothing more).
+- ACP: the `title` of a `session/request_permission` names the tool, as every
+  tool call does: `<tool name> <command>` for the shell
+  (`local.exec git diff --check HEAD`), `<tool name>: <title>` for the other
+  requests (`local.delete: Delete /x`), the title alone when it already starts
+  with the tool's name, and, for a delegated agent's request, the agent first
+  (`[agent Worker] local.exec swift build`), where the title was the bare
+  command for the shell and never named the agent. The content keeps
+  `Requested by <agent>`, and `rawInput` is unchanged.
+- ACP: the live messages of the session's shared-chat room (the coordinator,
+  the delegated agents, and the operator) are presented
+  (`ACP/Updates/ACPSharedChatPresentation.swift`), each as an
+  `agent_message_chunk` with its own `messageId`: `💬 **<route label>**`
+  (`SharedChatMessageLabel.route(for:participantMap:)`, the label the terminal
+  reader and the macOS app show) and the text. A message is presented once per
+  incarnation (`SessionState.presentedSharedChatMessages`, claimed in the
+  synchronous step after the read, so overlapping reads never present one
+  twice, and pruned to the messages the room still keeps), and only if it was
+  sent after the incarnation started presenting
+  (`sharedChatPresentationStart`). The bridge reads only the room's transcript
+  (`AgentCoreSessionRunner.sharedChatTranscriptMessages(rootSessionID:)`) and
+  never attaches an observation of the room, so no mailbox is drained, no
+  auto-trigger is offered, and delivery to the agents is exactly what it is
+  without the presentation. The transcript is read after every tool the
+  coordinator completes (`presentToolCallCompleted`) and every tool a
+  delegated agent completes, every 750 ms while a prompt runs
+  (`sharedChatPollInterval`), and when the prompt ends, before the plan and
+  the file-change Summary, which stays the last text section before the
+  reply.
+- ACP: the `/goal` workflow notices (`ChatWorkflowNotice`: awaiting reply,
+  blocked, open without a question, recoverable failure), which the terminal
+  writes and the ACP presenter ignored, are an `agent_message_chunk` of their
+  own with the terminal's text (`ChatSessionNoticeText.text(for:)`), written
+  by the prompt's presenter and, outside a prompt, by the session's default
+  presenter.
 - ACP: the session title (`session_info_update`) is born once, as in codex-acp.
   `session/new` sends none (no folder name as placeholder); the first
   `session/prompt` of the conversation sends the title of its text
@@ -1292,7 +1382,7 @@ preemptively invalidates its generation. Cancelled or stale command turns roll
 back their own history or task-graph mutation before a new incarnation may adopt
 it.
 
-The live messages (`AgentSharedChat`) is deliberately transient: the operator, coordinator, and active delegated agent instances share a bounded, in-memory room that is never written to a session snapshot or task checkpoint. The human operator is a trusted, unregistered sender that never occupies a room slot or mailbox, keeping it distinct from the coordinator LLM. The coordinator authorises at most one synthetic turn from the messages at a time, bound to the prompt it consumes, so a message can never open a second concurrent generation. Delivery is priority-based for every recipient with an active turn: its mailbox is reserved for that turn's direct-tool executor, which appends pending messages only to the model-facing result of the next tool call so the recipient replies immediately and then resumes its current work; visible tool output is unchanged. Idle and standby agents drain into their serial work loop normally. If an active turn ends before another tool boundary, the coordinator monitor or agent work-loop re-arm drains the mailbox and starts the ordinary synthetic/queued fallback turn. Every active observer receives each message from the bounded transcript replay (delivery is deduplicated by message id); the live room is surfaced by the terminal TUI, the linked Telegram chat, and the macOS app; the terminal TUI routes these messages only to its transient `Chat` reader rather than the main transcript, and an observer that falls behind recovers from the transcript on the next poll rather than losing messages; shared-chat messages are never dropped from the terminal event queue. The reader is invisible when closed with no messages, compact with total and unread counts when closed with messages, compact for an empty open state, and expanded for an open state with messages. The macOS app observes the room of each window through the public observation API of `AgentCoreSessionRunner` (`attachSharedChatObservation(rootSessionID:)` and the calls that resolve what it delivers), as the terminal does: it keeps the messages in its own transient `Chat` reader (invisible when closed and every message is read, never saved, reset by a new or loaded session), sends the operator's leading `@mentions` to the room at once, also while a turn runs, and runs an auto-trigger as a hidden coordinator turn of the window, claimed only while the window is idle and given back when the turn does not start; while the window's slot is driven from Telegram (`/telegram on` in the window) the window leaves the auto-triggers to the slot's `TelegramChannel`, which relays the room to the linked chat as it does for the terminal. Readable `@mention` handles are derived from participant display names by an actor-isolated catalogue, routing always resolves back to the stable participant id, aliases are never recycled within a session, and the legacy `@agent-Base64` spelling remains accepted for backward compatibility. No shared-chat state is persisted or restored; `SessionTaskOrchestrator` remains the sole owner of any checkpointed graph state.
+The live messages (`AgentSharedChat`) is deliberately transient: the operator, coordinator, and active delegated agent instances share a bounded, in-memory room that is never written to a session snapshot or task checkpoint. The human operator is a trusted, unregistered sender that never occupies a room slot or mailbox, keeping it distinct from the coordinator LLM. The coordinator authorises at most one synthetic turn from the messages at a time, bound to the prompt it consumes, so a message can never open a second concurrent generation. Delivery is priority-based for every recipient with an active turn: its mailbox is reserved for that turn's direct-tool executor, which appends pending messages only to the model-facing result of the next tool call so the recipient replies immediately and then resumes its current work; visible tool output is unchanged. Idle and standby agents drain into their serial work loop normally. If an active turn ends before another tool boundary, the coordinator monitor or agent work-loop re-arm drains the mailbox and starts the ordinary synthetic/queued fallback turn. Every active observer receives each message from the bounded transcript replay (delivery is deduplicated by message id); the live room is surfaced by the terminal TUI, the linked Telegram chat, the macOS app, and ACP; the terminal TUI routes these messages only to its transient `Chat` reader rather than the main transcript, and an observer that falls behind recovers from the transcript on the next poll rather than losing messages; shared-chat messages are never dropped from the terminal event queue. The reader is invisible when closed with no messages, compact with total and unread counts when closed with messages, compact for an empty open state, and expanded for an open state with messages. The macOS app observes the room of each window through the public observation API of `AgentCoreSessionRunner` (`attachSharedChatObservation(rootSessionID:)` and the calls that resolve what it delivers), as the terminal does: it keeps the messages in its own transient `Chat` reader (invisible when closed and every message is read, never saved, reset by a new or loaded session), sends the operator's leading `@mentions` to the room at once, also while a turn runs, and runs an auto-trigger as a hidden coordinator turn of the window, claimed only while the window is idle and given back when the turn does not start; while the window's slot is driven from Telegram (`/telegram on` in the window) the window leaves the auto-triggers to the slot's `TelegramChannel`, which relays the room to the linked chat as it does for the terminal. ACP does not observe the room: it only reads its transcript (`AgentCoreSessionRunner.sharedChatTranscriptMessages(rootSessionID:)`) to present each live message once per incarnation as an `agent_message_chunk` (`ACP/Updates/ACPSharedChatPresentation.swift`), so it drains no mailbox and offers no auto-trigger. Readable `@mention` handles are derived from participant display names by an actor-isolated catalogue, routing always resolves back to the stable participant id, aliases are never recycled within a session, and the legacy `@agent-Base64` spelling remains accepted for backward compatibility. No shared-chat state is persisted or restored; `SessionTaskOrchestrator` remains the sole owner of any checkpointed graph state.
 
 The terminal voice mode runs on an engine in `Voice/Mode` behind the platform-neutral `VoiceModeController` contract and is coordinated by `VoiceModeSession` (`Voice/Mode/VoiceModeSession.swift`), a public coordinator the TUI uses and a host app can use as well; it needs no provider change and touches the runtime only through the generic per-turn instruction described below. It is independent of the active agent: `/voice on|off|pause|resume` (bare `/voice` toggles pause/resume) controls it, and its state belongs to the channel's `VoiceModeSession` (the terminal's interactive panel loop, or the app's runtime for all its windows), surviving agent and session switches but never persisted. Each utterance is submitted as an ordinary typed line and final answers are read aloud in full; a paused voice mode neither listens nor reads answers aloud. Text that would read as a slash command is submitted as a plain prompt, so dictation never runs a command. While an answer is read the controller reports it to the input panel, so `Esc` stops the reading (without clearing the draft) exactly as it stops a generation. Dictated prompts are ordinary session history and persist like typed prompts; microphone and synthesized audio, and the recognizer's partial results, are never persisted. The voice language is not a setting: `VoiceLanguage` (`Voice/VoiceLanguage.swift`) resolves the response language, else the system language, else English, for voice mode, the Voice mode setup section and Telegram voice-message transcription alike. The voice mode options are settings, shared by both platforms and staged by the Send mode item of `zen --setup` > Voice mode: the additive optional `voice.utteranceSilenceSeconds` field (whole seconds of silence that end an utterance; default 5) and the send mode, the additive optional pair `voice.sendMode` (`"pause"`, the default, or `"keyword"`; an unknown value decodes as absent) and `voice.sendKeyword` (the typed word, kept when the mode goes back to pause), all in `settings.json`. The `voice.maximumSpokenCharacters` field that 2.4.0 wrote is retired: answers are always read whole, so the field is ignored when decoding and dropped on the next save, as the old `voice.language` key is. `VoiceModeOptions` resolves them against the built-in defaults when `/voice on` creates the controller, so a missing key keeps the default, a non-positive pause is dropped on decode, and keyword mode without a usable word is pause mode. In keyword mode (`VoiceModeSendKeyword`, `VoiceKeywordCollector` in `Voice/Mode`) silence never sends: recognized speech is collected until a segment ends with the word, compared as whole folded words, and the word is removed; on macOS the trailing word counts only once the recognizer has finalized the segment ending with it and a session that ends on its own moves its text into the collector, on Linux the Silero VAD splits speech on a fixed 1 s gap and each printed segment goes through the collector. The live-chat dialogue reports through `VoiceModeController.setAwaitingShortAnswer` whether a yes or no is awaited, in which case a bare answer is sent without the word; a yes/no word is refused as the keyword in setup. In pause mode macOS sends an awaited bare answer once the recognizer finalized its segment, without waiting for the pause; on Linux it arrives after the pause, which is the recognizer's own silence gap. A yes or no that outlives its question because a completed answer started being read is never a prompt: `VoiceChatDialogue` treats one that arrives while that answer is read as a stray answer and drops it, and on macOS `VoiceStrayAnswerGuard` (`Voice/Mode/VoiceDictationSupport.swift`) drops one already recognized, or begun within 3 s of the answer starting, before it is sent. The `voice` object is stored while any of transcription, a reading voice or an option is set, and re-running Telegram setup keeps the options like the reading voice.
 

@@ -50,10 +50,12 @@ struct ACPPromptPresenter: ChatSessionPresenter {
     let updatePipeline: ACPPromptUpdatePipeline?
     /// Starts the taskless sub-agent observer before a tool call is shown.
     let ensureTasklessObserver: @Sendable () async -> Void
-    /// Closes the row of a delegated tool call a permission request announced
-    /// (``ZenCODEACPBridge/completeDelegatedPermissionToolCall(_:sessionID:)``);
-    /// any other delegated call writes nothing.
-    let completeDelegatedToolCall: @Sendable (DirectSubAgentToolEvent) async -> Void
+    /// Presents a delegated agent's tool event in the session
+    /// (``ZenCODEACPBridge/presentDelegatedToolEvent(_:sessionID:)``).
+    let presentDelegatedToolEvent: @Sendable (DirectSubAgentToolEvent) async -> Void
+    /// Presents the live shared-chat messages of the session's room not
+    /// presented yet (``ZenCODEACPBridge/presentSharedChatMessages(sessionID:epoch:)``).
+    let presentSharedChatMessages: @Sendable () async -> Void
     /// The tool calls this turn already showed, by id.
     private let presentedToolCalls = ACPPresentedToolCalls()
 
@@ -115,11 +117,13 @@ struct ACPPromptPresenter: ChatSessionPresenter {
         await send(ZenCODEACPBridge.toolCallCreateJSONUpdate(for: toolCall, workingDirectory: workspaceURL))
     }
 
-    /// The call's completion `tool_call_update`: its final status and result
-    /// as `content`, with no `title` (the one of the `tool_call` stays). A
-    /// completion of a call the client never saw — the turn was cancelled
-    /// before its creation was written — is preceded by the `tool_call` it
-    /// refers to.
+    /// The call's completion `tool_call_update`: its final status, and as
+    /// `content` the tool with its arguments and the result, with no `title`
+    /// (the one of the `tool_call` stays). A completion of a call the client
+    /// never saw — the turn was cancelled before its creation was written — is
+    /// preceded by the `tool_call` it refers to. A completed call may have
+    /// sent a live shared-chat message (`agent.message`), or waited for one
+    /// (`agent.wait`): the messages of the room follow it.
     func presentToolCallCompleted(
         _ toolCall: DirectAgentToolCall,
         result: DirectAgentToolResult
@@ -139,21 +143,26 @@ struct ACPPromptPresenter: ChatSessionPresenter {
                 workingDirectory: workspaceURL
             )
         )
+        await presentSharedChatMessages()
     }
 
     func presentTurnEnded(_ outcome: DirectAgentTurnOutcome) async {
         await finishThought()
     }
 
-    /// A delegated agent's tool call is not presented in the session: as in
-    /// `codex-acp` without a sub-agent contract, the client sees the agent as
-    /// one tool call (``ACPTaskPresentation``, ``ACPTasklessPresentation``),
-    /// not the calls the agent makes. The one exception is a call a permission
-    /// request announced to the client, whose completion closes its row
-    /// (``completeDelegatedToolCall``).
+    /// A delegated agent's tool call is presented in the session as a tool
+    /// call of its own, named after the agent
+    /// (``ZenCODEACPBridge/presentDelegatedToolEvent(_:sessionID:)``): the
+    /// client sees every call the session's agents make, as the terminal and
+    /// the macOS app show them.
     func presentSubAgentToolEvent(_ event: DirectSubAgentToolEvent) async {
-        guard case .completed = event.lifecycle else { return }
-        await completeDelegatedToolCall(event)
+        await presentDelegatedToolEvent(event)
+    }
+
+    /// A `/goal` workflow changed state at the end of the turn: the notice the
+    /// terminal writes, as a message of its own.
+    func presentWorkflowNotice(_ notice: ChatWorkflowNotice) async {
+        await send(ZenCODEACPBridge.workflowNoticeUpdate(notice))
     }
 
     /// Also covers backends that return without a turnEnded event, before an
@@ -173,16 +182,36 @@ struct ACPPromptPresenter: ChatSessionPresenter {
 }
 
 /// Default presenter of an ACP session controller. ACP turns always supply
-/// their prompt-bound ``ACPPromptPresenter``; nothing else is presented, but
-/// the completion of a delegated tool call a permission request announced
-/// while no prompt presents it (the prompt ended or was cancelled while the
-/// agent kept working), which closes the call's row
-/// (``ZenCODEACPBridge/completeDelegatedPermissionToolCall(_:sessionID:)``).
+/// their prompt-bound ``ACPPromptPresenter``; this one presents what happens
+/// while no prompt presents the session (the prompt ended or was cancelled
+/// while the delegated agents kept working): the delegated agents' tool
+/// calls (``ZenCODEACPBridge/presentDelegatedToolEvent(_:sessionID:)``) and
+/// the workflow notices, written to the session directly.
 struct ACPSilentPresenter: ChatSessionPresenter {
-    var completeDelegatedToolCall: (@Sendable (DirectSubAgentToolEvent) async -> Void)?
+    var presentDelegatedToolEvent: (@Sendable (DirectSubAgentToolEvent) async -> Void)?
+    /// Writes one update to the session
+    /// (``ZenCODEACPBridge/writeSessionPresentation(_:sessionID:)``).
+    var presentSessionUpdate: (@Sendable (JSONValue) async -> Void)?
 
     func presentSubAgentToolEvent(_ event: DirectSubAgentToolEvent) async {
-        guard case .completed = event.lifecycle else { return }
-        await completeDelegatedToolCall?(event)
+        await presentDelegatedToolEvent?(event)
+    }
+
+    func presentWorkflowNotice(_ notice: ChatWorkflowNotice) async {
+        await presentSessionUpdate?(ZenCODEACPBridge.workflowNoticeUpdate(notice))
+    }
+}
+
+extension ZenCODEACPBridge {
+    /// The `agent_message_chunk` of a `/goal` workflow notice: the text the
+    /// terminal writes (``ChatSessionNoticeText/text(for:)``), as a message
+    /// of its own. Clients may append it to the text before it, so it opens
+    /// with two line feeds.
+    static func workflowNoticeUpdate(_ notice: ChatWorkflowNotice) -> JSONValue {
+        textChunkJSONUpdate(
+            kind: "agent_message_chunk",
+            text: "\n\n" + ChatSessionNoticeText.text(for: notice),
+            messageID: newMessageID()
+        )
     }
 }

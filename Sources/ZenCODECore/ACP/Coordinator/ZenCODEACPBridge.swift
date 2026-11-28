@@ -59,12 +59,23 @@ public actor ZenCODEACPBridge {
         var hasPresentedInitialConfiguration = false
         var presentedCommands: JSONValue?
         var promptUpdatePipeline: ACPPromptUpdatePipeline?
-        /// The delegated tool calls (`acp:tool:<agent>:<call>`) a permission
-        /// request announced with a `tool_call` and that still owe the client
-        /// their final state (see `ACPDelegatedPermissionToolCalls.swift`).
-        /// The incarnation's, not a prompt's: a permission can be asked, and
-        /// its tool complete, outside the prompt that was running.
-        var delegatedPermissionToolCalls = Set<String>()
+        /// The delegated tool calls (`acp:tool:<agent>:<call>`) the client was
+        /// announced with a `tool_call`, by a delegated agent's tool event or
+        /// by a permission request, and whether each still owes the client its
+        /// final state (see `ACPDelegatedToolPresentation.swift`). The
+        /// incarnation's, not a prompt's: a delegated agent keeps working, asks
+        /// permissions, and completes its tools outside the prompt that was
+        /// running.
+        var delegatedToolCalls = ACPDelegatedToolCallLedger()
+        /// The live shared-chat messages of the session's room already
+        /// presented to the client, by id, with their send instant (see
+        /// `ACPSharedChatPresentation.swift`). Presentation only: the room's
+        /// mailboxes are never drained for it.
+        var presentedSharedChatMessages: [UUID: Date] = [:]
+        /// The instant the incarnation started presenting the room: an older
+        /// message (one a previous incarnation of the same session id may have
+        /// seen) is never presented.
+        var sharedChatPresentationStart = Date()
         var tasklessObserver: Task<Void, Never>?
         /// The incarnation's observer of the session's task-graph events: it
         /// publishes the plan of a graph that changes while no prompt owns the
@@ -511,23 +522,30 @@ public actor ZenCODEACPBridge {
     /// `sessionID` in `cwd`, before anything else of the session exists: its
     /// epoch stamps the MCP registrations and the lifecycle binding of the
     /// handler that publishes it. ACP presents each prompt through a presenter
-    /// bound to that prompt, so the controller's default presenter stays
-    /// silent, ACP never reads the transcript, and the slot publishes no
+    /// bound to that prompt, so the controller's default presenter presents
+    /// only what happens while no prompt does, ACP never reads the transcript,
+    /// and the slot publishes no
     /// state; the slot's hooks compose the turns of its Telegram channel as
     /// the editor's prompts (``ACPSessionChannelHooks``). A host that shut
     /// down meanwhile fences the handler.
     ///
     /// The session's consent host announces the delegated tool calls it asks
     /// a permission for, and its default presenter, which presents what
-    /// happens while no prompt does, closes the rows of those calls (see
-    /// `ACPDelegatedPermissionToolCalls.swift`).
+    /// happens while no prompt does, presents the delegated agents' tool
+    /// calls and the workflow notices then (see
+    /// `ACPDelegatedToolPresentation.swift`).
     func openACPSession(sessionID: String, cwd: String) async throws -> ChatSessionIncarnation {
         let descriptor = ChatSlotDescriptor(
             identity: .acpSession(sessionID),
             workingDirectory: URL(fileURLWithPath: cwd),
-            presenter: ACPSilentPresenter(completeDelegatedToolCall: { [weak self] event in
-                await self?.completeDelegatedPermissionToolCall(event, sessionID: sessionID)
-            }),
+            presenter: ACPSilentPresenter(
+                presentDelegatedToolEvent: { [weak self] event in
+                    await self?.presentDelegatedToolEvent(event, sessionID: sessionID)
+                },
+                presentSessionUpdate: { [weak self] update in
+                    await self?.writeSessionPresentation([update], sessionID: sessionID)
+                }
+            ),
             interaction: .host(ACPConsentHost(
                 writer: writer,
                 delegatedPresentation: delegatedPermissionPresentation()

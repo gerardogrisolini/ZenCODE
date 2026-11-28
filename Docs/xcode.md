@@ -150,15 +150,24 @@ Taskless idle or standby alone is not evidence of successful execution. A tool
 call is described with standard ACP v1 fields only, because clients read `_meta`
 for nothing. The `tool_call` carries a readable `title`, the programmatic `name`
 (`local.exec`, `xcode-tools.XcodeRead`), the `kind`, the `locations`, and the
-tool's arguments as `rawInput`. The title is the bare command for `local.exec`
-(`git diff --check HEAD`, which clients use as the command label),
-`<action> <target>` for a tool with a presentation (`Read Sources/App.swift`,
-`Search needle`), and `<tool.name> <target>` for a tool without one, such as the
-`xcode-tools` ones. The `tool_call_update` that completes a call carries the
-final `status` and the result once, as `content`
-(text and diffs): it has no `title` (the one of the `tool_call` stays, with no
-elapsed time), and neither `rawInput` nor a `rawOutput` that would repeat it. The
-`rawInput` of a `session/request_permission` is `command`, `workingDirectory`,
+tool's arguments as `rawInput`. The title always names the tool, as the one
+Telegram shows does: `<tool name> <target>` (`local.exec git diff --check HEAD`,
+`local.read Sources/App.swift`, `xcode-tools.XcodeRead App/main.swift`), or the
+name alone when the call has no safe target; a payload such as a file's content
+or a message is never in it. Clients show neither `name` nor `rawInput`, so the
+`content` of the `tool_call` is a readable block: `Tool: <name>`, `Agent: <name>`
+for a delegated agent's call, and `Arguments:` with one `key: value` line per
+argument, in key order. A value of several lines or longer than 240 characters
+shows the start of its first line and how many lines and characters it has;
+`rawInput` keeps it whole. ACP replaces the content of a call with the one of
+its update, so the `tool_call_update` that completes a call carries the final
+`status` and, as `content`, that block again, then the result (text), then, for a
+tool that changed files, `Files changed by <tool> [(agent <name>)]:` with one
+line per file (`added`, `modified`, or `deleted`, with its line counts), and then
+the diffs, so each changed file says which tool and which agent changed it. It
+has no `title` (the one of the `tool_call` stays, with no elapsed time), and
+neither `rawInput` nor a `rawOutput` that would repeat it. The `rawInput` of a
+`session/request_permission` is `command`, `workingDirectory`,
 and `description`; a permission for a tool other than the shell has no original
 arguments and describes the operation in `command` (`delete -r /tmp/x`).
 
@@ -169,17 +178,38 @@ by the prompts after it. Every message of the agent, text or thought, carries th
 standard `messageId`: the answer of the model is one message while it streams, the
 text that resumes after a tool call, a thought, or a plan is a new one, and the
 `Agent: … · Model: … · Thinking: …` line at the start of the session, the answer
-of a command, and the summary of the changed files are messages of their own,
+of a command, the summary of the changed files, a message of the shared chat, a
+delegated agent's comment, and a workflow notice are messages of their own,
 never joined with the model's answer. Reopening a conversation replays its
 messages with ids that are the same every time.
 
-The tool calls of a delegated agent are not presented in the session that owns
-the agent, as `codex-acp` does for a client without a sub-agent contract: the
-client sees the agent as one ordinary tool call, the row of its task attempt or
-of the taskless agent, and not the calls the agent makes. The session's own
-calls, the `agent.*` ones included, are presented as before. The exception is a
-delegated call that asks the operator's consent, described with the permission
-dialogs below.
+The tool calls of a delegated agent are presented in the session that owns the
+agent, as the terminal and the macOS app show them. Each is a `tool_call` and a
+completing `tool_call_update` of its own, with the id `acp:tool:<agent>:<call>`,
+the title `[agent <name>] <title>` (`[agent Worker] local.edit
+Sources/App.swift`), the same content as a call of the session's own agent (with
+its `Agent:` line and its `Files changed by <tool> (agent <name>):` lines), and
+the same `kind`, `locations`, `name`, and `rawInput`. The comment the agent
+writes before a call is a message of its own before the call
+(`**[agent <name>]** …`). The calls are presented inside a prompt and outside
+one, because the agent keeps working after the prompt that started it ended or
+was cancelled. The rows of the agents themselves, the task attempts and the
+taskless agents, stay as they are, and so do the session's own calls, the
+`agent.*` ones included. A delegated call that asks the operator's consent is
+described with the permission dialogs below.
+
+The live shared chat of the session is presented too. Every message of its room,
+from the coordinator, a delegated agent, or you, is a message of its own: the
+route label the terminal and the macOS app show (`💬 **Worker [18:05:09] →
+Coordinator**`) and the text. A message is shown once per incarnation of the
+session, and only if it was sent after the incarnation started. ZenCODE only
+reads the room, so it drains no mailbox and starts no turn, and the delivery to
+the agents does not change. The room is read after every tool the agent or a
+delegated agent completes, every 750 ms while a prompt runs, and when the prompt
+ends, before the summary of the changed files, which stays the last text section.
+The notices of a `/goal` workflow (a question waiting for your reply, a blocked
+workflow, a graph still open, a failure that can be resumed) are messages of
+their own too, with the text the terminal writes.
 
 Diffs are **per operation**, not a reconstructed end-of-turn summary. When Xcode
 advertises the standard ACP filesystem capabilities, `local.read` /
@@ -228,39 +258,50 @@ remain unchanged. Pending tool rows do not claim execution while permission is
 still being requested.
 
 The permission of a delegated agent's tool call stays on the root session and
-refers to a call the client knows. Right before the `session/request_permission`
-the session announces the call with a `tool_call`, its id agent-qualified
-(`acp:tool:<agent>:<call>`), with the fields of the request's `toolCall` (the
-readable title, the bare command for the shell, the `kind`, the `locations`,
-the `rawInput`), the tool's `name`, and `status: pending`. No title names the
-agent: the request's text does (`Requested by <agent>`). The call then always
-receives a final state: a refused, dismissed, or unanswered request ends it with
-a `tool_call_update` with `status: failed`; an allowed one sets it `in_progress`,
-and the completion of the tool closes it with the ordinary completing
-`tool_call_update` (status and content). This holds inside a prompt, after its
-cancellation, and outside any prompt, because the agent keeps working after the
-prompt that started it. A delegated call that needs no consent (an earlier
-`Allow Always`, full access) writes nothing. The rows belong to the session's
-incarnation: a closed or replaced session receives no update of a call an older
-incarnation announced. Two cases leave an allowed row `in_progress`, because the
-completion of the tool never reaches the session: an agent closed while the
-allowed tool runs (the runtime drops the events of a closed agent), and a session
-whose slot Telegram drives when the tool completes (Telegram presents it). These
-updates go to the client directly, as the permission request does, after the
-text the running prompt has buffered.
+refers to a call the client knows: the one the agent's tool event announced with
+its `tool_call` (see above). Only when the client does not know it (another
+channel drove the session when the call started) does the session announce it,
+right before the `session/request_permission`, with a `tool_call` whose id is
+agent-qualified (`acp:tool:<agent>:<call>`), the fields of the request's
+`toolCall` (the title, the `kind`, the `locations`, the `rawInput`), the tool's
+`name`, and `status: pending`. The title of a request names the tool, as the
+title of a tool call does: `local.exec git diff --check HEAD` for the shell,
+`local.delete: Delete /x` for another tool, and the agent first for a delegated
+agent's request (`[agent Worker] local.exec swift build`); the request's text
+names the agent too (`Requested by <agent>`). The call then always receives a
+final state: a refused, dismissed, or unanswered request ends it with a
+`tool_call_update` with `status: failed`, final, so the completion of the refused
+tool writes nothing more; an allowed one sets it `in_progress`, and the
+completion of the tool closes it with the ordinary completing `tool_call_update`
+(status and content). This holds inside a prompt, after its cancellation, and
+outside any prompt, because the agent keeps working after the prompt that started
+it. A delegated call that needs no consent (an earlier `Allow Always`, full
+access) has no request and is presented like any other delegated call. The calls
+belong to the session's incarnation: a closed or replaced session receives no
+update of a call an older incarnation presented. Two cases leave a call open
+(`pending` or `in_progress`), because the completion of the tool never reaches
+the session: an agent closed while its tool runs (the runtime drops the events of
+a closed agent), and a session whose slot Telegram drives when the tool completes
+(Telegram presents it). The updates of a permission's answer go to the client
+directly, as the permission request does, after the text the running prompt has
+buffered.
 
 Wire/schema tests **do not demonstrate that Xcode renders these views**. Rendering
 must be verified independently in a real Xcode session (plan replacement/clear,
 automatic plan updates during and between turns, `/tasks`, parallel agents and
-retry, file diff, command catalog, permission cancel/deny).
+retry, delegated tool calls, shared-chat messages, file diff, command catalog,
+permission cancel/deny).
 No live-provider/network exercise or Xcode UI verification accompanies these source
 changes. Added focused suites: `ACPCommandRoutingTests` (the plan of a turn,
 outside a turn, and with `/tasks`), `ACPStandardPresentationTests`,
 `ACPPresentationLifecycleIntegrationTests` and `OperationFileChangeTests`; the new
 regressions require independent execution before release. Presentation observers
-are prompt-scoped for text and tool rows and do not claim live updates while no
-ACP prompt is active; the plan is the exception, published by the session's own
-task-graph observer between turns and by an explicit `/tasks` with its answer.
+are prompt-scoped for text and for the session's own tool rows and do not claim
+live updates while no ACP prompt is active. The exceptions are the plan,
+published by the session's own task-graph observer between turns and by an
+explicit `/tasks` with its answer, and the tool calls of delegated agents and the
+workflow notices, which the session's own presenter writes while no prompt does
+(the shared chat is then read after each tool a delegated agent completes).
 The next prompt reattaches existing runtime observation even when the root emits
 only text. Each taskless runtime execution has a separate transient identity;
 previous output cannot complete a later running turn. Close drains accepted
