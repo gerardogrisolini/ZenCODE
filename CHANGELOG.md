@@ -12,11 +12,25 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- ACP: a client that draws its own label for a tool call's `kind` — Xcode, which
+  shows every search row as `AgentSearch` and a file mutation as the bare file
+  names — is detected in `initialize` and in the session's `xcode-tools` MCP
+  server, and receives every call with the `other` kind, so the row names the
+  tool and its target. `locations`, `rawInput`, the arguments, the result, and
+  the diffs are unchanged, replayed calls included, and every other client keeps
+  the semantic kind.
 - TUI: the sub-agent detail panel leaves a blank row between its header metadata
   and the bottom border when there is room.
 - Coding agents: the common prompt now says to write tests only when they are
   genuinely useful and relevant to a change; guidance to run existing tests is
   unchanged.
+
+### Fixed
+
+- macOS app: a `Thinking` block that collapses to its one-line preview (when
+  the reasoning ends, or when its title is clicked) pins the conversation to the
+  bottom at once, instead of leaving the visible region blank until the next
+  update when the open block was taller than the view.
 
 ## [6.2.4] - 2026-11-29
 

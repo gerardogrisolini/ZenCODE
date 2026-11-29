@@ -691,7 +691,20 @@ notification is unchanged, and so are the headless output and the JSONL wire
   (`ZenCODEACPBridge.toolTitle(for:)` no longer has a rule of its own):
   `<tool name> <target>`, such as `local.exec git diff --check HEAD` and
   `local.read Sources/App.swift`, where the title was the bare command for
-  `local.exec` and `<action> <target>` for a tool with a presentation. The
+  `local.exec` and `<action> <target>` for a tool with a presentation. A client
+  that draws its own label for a specific `kind` instead of showing the title —
+  Xcode labels every `search` row `AgentSearch` and shows a file mutation as the
+  bare file names, while an `other` row shows the title it was given — is
+  detected in `initialize` (`clientInfo` naming Xcode) and in the session's
+  `mcpServers` (Xcode passes `xcode-tools` to every session, read by
+  `ACPToolCallChrome.implied(byMCPServerNames:)` before the server is skipped as
+  a loaded feature's duplicate), and every call of that client, delegated ones
+  and the announcing `tool_call` of a delegated permission included, is sent
+  with the `other` kind (`ACPToolCallChrome.readableTitle`), in a live turn and
+  in the `session/load` replay; the semantic kind stays for every other client,
+  and `name`, `locations`, `rawInput`, the arguments, the result, and the diffs
+  are unchanged, so the row names the tool and its target without losing the
+  per-file diff. The
   `content` of the `tool_call`, which was empty, is one text block
   (`ACPToolCallPresentation.argumentsText(for:agentName:)`): `Tool: <name>`,
   `Agent: <name>` for a delegated agent's call, and `Arguments:` with one

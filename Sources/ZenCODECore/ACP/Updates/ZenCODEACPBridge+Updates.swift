@@ -97,7 +97,29 @@ extension ZenCODEACPBridge {
         workingDirectory: URL? = nil,
         delegatedAgentName: String? = nil
     ) -> [String: Any] {
-        var update = toolCallCommonFields(for: toolCall, workingDirectory: workingDirectory)
+        toolCallCreateUpdate(
+            for: toolCall,
+            workingDirectory: workingDirectory,
+            delegatedAgentName: delegatedAgentName,
+            chrome: .standard
+        )
+    }
+
+    /// ``toolCallCreateUpdate(for:workingDirectory:delegatedAgentName:)`` with
+    /// the kind the connected client's chrome asks for
+    /// (``ACPToolCallChrome``): the semantic kind, or the open `other` kind for
+    /// a client that reads the title only there.
+    static func toolCallCreateUpdate(
+        for toolCall: DirectAgentToolCall,
+        workingDirectory: URL? = nil,
+        delegatedAgentName: String? = nil,
+        chrome: ACPToolCallChrome
+    ) -> [String: Any] {
+        var update = toolCallCommonFields(
+            for: toolCall,
+            workingDirectory: workingDirectory,
+            chrome: chrome
+        )
         update["sessionUpdate"] = "tool_call"
         update["title"] = toolTitle(for: toolCall, delegatedAgentName: delegatedAgentName)
         update["name"] = toolCall.name
@@ -117,10 +139,27 @@ extension ZenCODEACPBridge {
         workingDirectory: URL? = nil,
         delegatedAgentName: String? = nil
     ) -> JSONValue {
+        toolCallCreateJSONUpdate(
+            for: toolCall,
+            workingDirectory: workingDirectory,
+            delegatedAgentName: delegatedAgentName,
+            chrome: .standard
+        )
+    }
+
+    /// ``toolCallCreateJSONUpdate(for:workingDirectory:delegatedAgentName:)``
+    /// with the kind the connected client's chrome asks for.
+    static func toolCallCreateJSONUpdate(
+        for toolCall: DirectAgentToolCall,
+        workingDirectory: URL? = nil,
+        delegatedAgentName: String? = nil,
+        chrome: ACPToolCallChrome
+    ) -> JSONValue {
         JSONValue.acpValue(from: toolCallCreateUpdate(
             for: toolCall,
             workingDirectory: workingDirectory,
-            delegatedAgentName: delegatedAgentName
+            delegatedAgentName: delegatedAgentName,
+            chrome: chrome
         ))
     }
 
@@ -199,7 +238,30 @@ extension ZenCODEACPBridge {
         workingDirectory: URL? = nil,
         delegatedAgentName: String? = nil
     ) -> [String: Any] {
-        var update = toolCallCommonFields(for: toolCall, workingDirectory: workingDirectory)
+        toolCallCompletionUpdate(
+            for: toolCall,
+            result: result,
+            workingDirectory: workingDirectory,
+            delegatedAgentName: delegatedAgentName,
+            chrome: .standard
+        )
+    }
+
+    /// ``toolCallCompletionUpdate(for:result:workingDirectory:delegatedAgentName:)``
+    /// with the kind the connected client's chrome asks for, the one of the
+    /// `tool_call` that opened the call: the completion never changes it.
+    static func toolCallCompletionUpdate(
+        for toolCall: DirectAgentToolCall,
+        result: DirectAgentToolResult,
+        workingDirectory: URL? = nil,
+        delegatedAgentName: String? = nil,
+        chrome: ACPToolCallChrome
+    ) -> [String: Any] {
+        var update = toolCallCommonFields(
+            for: toolCall,
+            workingDirectory: workingDirectory,
+            chrome: chrome
+        )
         update["sessionUpdate"] = "tool_call_update"
         update["status"] = result.isFailure ? "failed" : "completed"
         let artifacts = FileChangeArtifactMapper.artifacts(
@@ -259,27 +321,55 @@ extension ZenCODEACPBridge {
         workingDirectory: URL? = nil,
         delegatedAgentName: String? = nil
     ) -> JSONValue {
+        toolCallCompletionJSONUpdate(
+            for: toolCall,
+            result: result,
+            workingDirectory: workingDirectory,
+            delegatedAgentName: delegatedAgentName,
+            chrome: .standard
+        )
+    }
+
+    /// ``toolCallCompletionJSONUpdate(for:result:workingDirectory:delegatedAgentName:)``
+    /// with the kind the connected client's chrome asks for.
+    static func toolCallCompletionJSONUpdate(
+        for toolCall: DirectAgentToolCall,
+        result: DirectAgentToolResult,
+        workingDirectory: URL? = nil,
+        delegatedAgentName: String? = nil,
+        chrome: ACPToolCallChrome
+    ) -> JSONValue {
         JSONValue.acpValue(from: toolCallCompletionUpdate(
             for: toolCall,
             result: result,
             workingDirectory: workingDirectory,
-            delegatedAgentName: delegatedAgentName
+            delegatedAgentName: delegatedAgentName,
+            chrome: chrome
         ))
     }
 
     /// The fields `tool_call` and `tool_call_update` share: the id, the ACP
     /// kind, and the locations the arguments point at.
+    ///
+    /// `chrome` decides the kind: a client that draws its own label for a
+    /// specific kind and shows the title only for `other`
+    /// (``ACPToolCallChrome/readableTitle``) receives every call with that
+    /// kind, so its row names the tool and its target as the title does.
     private static func toolCallCommonFields(
         for toolCall: DirectAgentToolCall,
-        workingDirectory: URL?
+        workingDirectory: URL?,
+        chrome: ACPToolCallChrome
     ) -> [String: Any] {
         let locations = toolLocations(for: toolCall, workingDirectory: workingDirectory)
-        return [
-            "toolCallId": toolCall.id,
-            "kind": acpToolKind(
+        let kind = chrome == .readableTitle
+            ? "other"
+            : acpToolKind(
                 ToolCallPresentation.toolKind(for: toolCall),
                 hasFileLocations: !locations.isEmpty
-            ),
+            )
+        return [
+            "toolCallId": toolCall.id,
+            "kind": kind,
             "locations": locations
         ]
     }

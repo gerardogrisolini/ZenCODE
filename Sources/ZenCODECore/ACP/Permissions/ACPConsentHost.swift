@@ -145,11 +145,14 @@ struct ACPConsentHost: ChatInteractionHost {
     /// The `tool_call` that announces the call of a delegated `request` right
     /// before its permission request: the fields of the request's `toolCall`
     /// (id, title, kind, locations, `rawInput`), the programmatic tool `name`,
-    /// `status: pending`, and no content yet, as a call starts.
+    /// `status: pending`, and no content yet, as a call starts. `chrome` gives
+    /// it the kind the connected client's rows ask for
+    /// (``ACPToolCallChrome``).
     static func delegatedToolCallAnnouncement(
-        for request: AgentToolAuthorizationRequest
+        for request: AgentToolAuthorizationRequest,
+        chrome: ACPToolCallChrome = .standard
     ) -> [String: Any] {
-        var update = toolCallFields(for: request)
+        var update = toolCallFields(for: request, chrome: chrome)
         update["sessionUpdate"] = "tool_call"
         update["name"] = request.toolName
         update["status"] = "pending"
@@ -169,13 +172,17 @@ struct ACPConsentHost: ChatInteractionHost {
     }
 
     /// What the permission's `toolCall` and the announcing `tool_call` share.
+    /// The announcing row takes the kind the connected client draws
+    /// (``ACPToolCallChrome``); the request itself keeps the semantic one.
     private static func toolCallFields(
-        for request: AgentToolAuthorizationRequest
+        for request: AgentToolAuthorizationRequest,
+        chrome: ACPToolCallChrome = .standard
     ) -> [String: Any] {
-        [
+        let kind = chrome == .readableTitle ? "other" : ZenCODEACPBridge.acpToolKind(request.kind)
+        return [
             "toolCallId": toolCallID(for: request),
             "title": permissionTitle(for: request),
-            "kind": ZenCODEACPBridge.acpToolKind(request.kind),
+            "kind": kind,
             "locations": [
                 [
                     "path": request.workingDirectory

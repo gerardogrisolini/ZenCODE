@@ -358,7 +358,11 @@ extension ZenCODEACPBridge {
         for entry in entries {
             await writer.sendSessionUpdate(
                 sessionID: snapshot.sessionID,
-                update: ACPHistoryReplay.update(for: entry, workingDirectory: workingDirectory)
+                update: ACPHistoryReplay.update(
+                    for: entry,
+                    workingDirectory: workingDirectory,
+                    chrome: toolCallChrome
+                )
             )
         }
     }

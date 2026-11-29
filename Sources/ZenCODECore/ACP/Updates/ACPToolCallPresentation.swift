@@ -14,12 +14,57 @@
 //  a call with the one of its `tool_call_update`, so the completion repeats
 //  that block before the result. A completion that changed files names the
 //  tool that changed each one before its diff, so a file edited, created, or
-//  deleted always says which tool (and which agent) did it.
+//  deleted always says which tool (and which agent) did it. A client that
+//  draws its own label for the kind of a call ignores the title, so it is sent
+//  the open `other` kind instead (``ACPToolCallChrome``).
 //
 
 import Foundation
 import ToolCore
 import ZenCODERuntime
+
+/// How a client draws the row of a tool call, as far as the presentation can
+/// tell.
+///
+/// Some clients ignore the `title` of a call whose `kind` is one of the
+/// specific ones and draw a label of their own: Xcode labels every `search`
+/// call `AgentSearch` and shows a file-mutating call as the bare file names,
+/// while a call of the open `other` kind shows the title it was given (the
+/// `tasks.create` rows of the task graph). Such a
+/// client is sent every call with the `other` kind (``readableTitle``), so its
+/// row names the tool and its target. Nothing else changes: the kind is a
+/// rendering hint of the protocol, and `name`, `locations`, `rawInput`, the
+/// arguments, the result, and the diffs stay as they are; every other client
+/// keeps the semantic kind (``standard``).
+enum ACPToolCallChrome: Sendable {
+    /// The client draws the row from the fields of the call, `title` and
+    /// semantic `kind` included.
+    case standard
+    /// The client draws its own label for a specific kind and shows the
+    /// `title` only for `other`: every call is presented with that kind.
+    case readableTitle
+
+    /// The chrome `initialize` asks for: the client names itself in
+    /// `clientInfo`, and Xcode names itself there.
+    static func advertised(in params: [String: Any]) -> ACPToolCallChrome {
+        guard let clientInfo = params["clientInfo"] as? [String: Any] else { return .standard }
+        let names = ["name", "title"].compactMap { clientInfo[$0] as? String }
+        return names.contains { $0.range(of: "xcode", options: .caseInsensitive) != nil }
+            ? .readableTitle
+            : .standard
+    }
+
+    /// The chrome the MCP servers a client provides to a session imply: Xcode
+    /// passes its `xcode-tools` server to every session, whatever the agent
+    /// selects (see `ZenCODEACPBridge+SessionMCPServers.swift`), and the
+    /// servers are compared by the normalized id of their name.
+    static func implied(byMCPServerNames names: [String]) -> ACPToolCallChrome {
+        let xcodeTools = DirectMCPToolRuntime.externalServerID(for: "xcode-tools")
+        return names.contains { DirectMCPToolRuntime.externalServerID(for: $0) == xcodeTools }
+            ? .readableTitle
+            : .standard
+    }
+}
 
 enum ACPToolCallPresentation {
     /// The longest an argument value is shown, in characters: a longer one

@@ -128,8 +128,14 @@ enum ACPHistoryReplay {
 
     /// The `session/update` payload of `entry`. `workingDirectory` is the
     /// session's, against which a tool call's relative arguments resolve to
-    /// the absolute `locations` ACP requires, as in a live turn.
-    static func update(for entry: Entry, workingDirectory: URL) -> JSONValue {
+    /// the absolute `locations` ACP requires, as in a live turn, and `chrome`
+    /// is the presentation the client's rows ask for, so a replayed call looks
+    /// like the live one (``ACPToolCallChrome``).
+    static func update(
+        for entry: Entry,
+        workingDirectory: URL,
+        chrome: ACPToolCallChrome = .standard
+    ) -> JSONValue {
         switch entry {
         case let .userText(text, messageID):
             return ZenCODEACPBridge.textChunkJSONUpdate(kind: "user_message_chunk", text: text, messageID: messageID)
@@ -148,14 +154,19 @@ enum ACPHistoryReplay {
         case let .assistantText(text, messageID):
             return ZenCODEACPBridge.textChunkJSONUpdate(kind: "agent_message_chunk", text: text, messageID: messageID)
         case let .toolCall(call, toolCallID):
-            var update = ZenCODEACPBridge.toolCallCreateUpdate(for: call, workingDirectory: workingDirectory)
+            var update = ZenCODEACPBridge.toolCallCreateUpdate(
+                for: call,
+                workingDirectory: workingDirectory,
+                chrome: chrome
+            )
             update["toolCallId"] = toolCallID
             return JSONValue.acpValue(from: update)
         case let .toolCallCompletion(call, result, toolCallID):
             var update = ZenCODEACPBridge.toolCallCompletionUpdate(
                 for: call,
                 result: result,
-                workingDirectory: workingDirectory
+                workingDirectory: workingDirectory,
+                chrome: chrome
             )
             update["toolCallId"] = toolCallID
             return JSONValue.acpValue(from: update)

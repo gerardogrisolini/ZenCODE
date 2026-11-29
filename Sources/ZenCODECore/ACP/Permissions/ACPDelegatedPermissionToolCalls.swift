@@ -72,7 +72,10 @@ extension ZenCODEACPBridge {
         guard let epoch = sessions[sessionID]?.epoch,
               sessions[sessionID]?.delegatedToolCalls.open(id) == true else { return }
         await writeDelegatedPermissionToolCallUpdate(
-            JSONValue.acpValue(from: ACPConsentHost.delegatedToolCallAnnouncement(for: request)),
+            JSONValue.acpValue(from: ACPConsentHost.delegatedToolCallAnnouncement(
+                for: request,
+                chrome: toolCallChrome
+            )),
             sessionID: sessionID,
             epoch: epoch,
             owedCallID: id

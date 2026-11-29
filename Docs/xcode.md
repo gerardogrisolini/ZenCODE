@@ -154,7 +154,16 @@ tool's arguments as `rawInput`. The title always names the tool, as the one
 Telegram shows does: `<tool name> <target>` (`local.exec git diff --check HEAD`,
 `local.read Sources/App.swift`, `xcode-tools.XcodeRead App/main.swift`), or the
 name alone when the call has no safe target; a payload such as a file's content
-or a message is never in it. Clients show neither `name` nor `rawInput`, so the
+or a message is never in it. Xcode draws its own label for a call of a specific
+`kind` — every `search` row reads `AgentSearch`, and a file mutation shows the
+bare file names — and shows the `title` only for the open `other` kind (the row
+of a `tasks.create` call reads `tasks.create <title>`). A client that
+therefore draws its own rows is detected in `initialize` (`clientInfo` naming
+Xcode) and in the session's `mcpServers` (Xcode passes `xcode-tools` to every
+session), and every call of that client is sent with the `other` kind, so its
+row names the tool and its target; `name`, `locations`, `rawInput`, the
+arguments, the result, and the diffs are unchanged, and every other client keeps
+the semantic kind. Clients show neither `name` nor `rawInput`, so the
 `content` of the `tool_call` is a readable block: `Tool: <name>`, `Agent: <name>`
 for a delegated agent's call, and `Arguments:` with one `key: value` line per
 argument, in key order. A value of several lines or longer than 240 characters
@@ -290,11 +299,16 @@ Wire/schema tests **do not demonstrate that Xcode renders these views**. Renderi
 must be verified independently in a real Xcode session (plan replacement/clear,
 automatic plan updates during and between turns, `/tasks`, parallel agents and
 retry, delegated tool calls, shared-chat messages, file diff, command catalog,
-permission cancel/deny).
+permission cancel/deny). The tool-call rows are one of them: the `other` kind a
+client that draws its own labels receives is chosen from what Xcode shows today
+(a title on an `other` call, its own label on a `search` one), so a real session
+must confirm both that a row now names the tool and its target and that the
+changed files still offer their diff.
 No live-provider/network exercise or Xcode UI verification accompanies these source
 changes. Added focused suites: `ACPCommandRoutingTests` (the plan of a turn,
 outside a turn, and with `/tasks`), `ACPStandardPresentationTests`,
-`ACPPresentationLifecycleIntegrationTests` and `OperationFileChangeTests`; the new
+`ACPPresentationLifecycleIntegrationTests`, `ACPToolCallChromeTests` and
+`OperationFileChangeTests`; the new
 regressions require independent execution before release. Presentation observers
 are prompt-scoped for text and for the session's own tool rows and do not claim
 live updates while no ACP prompt is active. The exceptions are the plan,

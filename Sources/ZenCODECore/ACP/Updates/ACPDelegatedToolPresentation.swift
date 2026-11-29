@@ -136,14 +136,22 @@ extension ZenCODEACPBridge {
             }
             if sessions[sessionID]?.delegatedToolCalls.open(id) == true {
                 updates.append(Self.delegatedToolCallCreateUpdate(
-                    event.toolCall, id: id, agentName: agentName, workingDirectory: workspace
+                    event.toolCall,
+                    id: id,
+                    agentName: agentName,
+                    workingDirectory: workspace,
+                    chrome: toolCallChrome
                 ))
             }
         case let .completed(result):
             let completion = sessions[sessionID]?.delegatedToolCalls.finish(id) ?? .finished
             if completion == .unknown {
                 updates.append(Self.delegatedToolCallCreateUpdate(
-                    event.toolCall, id: id, agentName: agentName, workingDirectory: workspace
+                    event.toolCall,
+                    id: id,
+                    agentName: agentName,
+                    workingDirectory: workspace,
+                    chrome: toolCallChrome
                 ))
             }
             if completion != .finished {
@@ -151,7 +159,8 @@ extension ZenCODEACPBridge {
                     for: event.toolCall,
                     result: result,
                     workingDirectory: workspace,
-                    delegatedAgentName: agentName
+                    delegatedAgentName: agentName,
+                    chrome: toolCallChrome
                 )
                 update["toolCallId"] = id
                 updates.append(JSONValue.acpValue(from: update))
@@ -164,18 +173,20 @@ extension ZenCODEACPBridge {
     }
 
     /// The `tool_call` of a delegated agent's call: the ordinary one
-    /// (``toolCallCreateUpdate(for:workingDirectory:delegatedAgentName:)``)
+    /// (``toolCallCreateUpdate(for:workingDirectory:delegatedAgentName:chrome:)``)
     /// with the delegated id.
     static func delegatedToolCallCreateUpdate(
         _ toolCall: DirectAgentToolCall,
         id: String,
         agentName: String,
-        workingDirectory: URL
+        workingDirectory: URL,
+        chrome: ACPToolCallChrome = .standard
     ) -> JSONValue {
         var update = toolCallCreateUpdate(
             for: toolCall,
             workingDirectory: workingDirectory,
-            delegatedAgentName: agentName
+            delegatedAgentName: agentName,
+            chrome: chrome
         )
         update["toolCallId"] = id
         return JSONValue.acpValue(from: update)

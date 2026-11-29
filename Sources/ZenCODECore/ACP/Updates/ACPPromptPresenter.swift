@@ -48,6 +48,10 @@ struct ACPPromptPresenter: ChatSessionPresenter {
     let workspaceURL: URL
     let writer: ACPWriter
     let updatePipeline: ACPPromptUpdatePipeline?
+    /// How the client draws the rows of the tool calls of this turn
+    /// (``ACPToolCallChrome``): a client that ignores the title of a specific
+    /// kind receives them with the readable one.
+    let toolCallChrome: ACPToolCallChrome
     /// Starts the taskless sub-agent observer before a tool call is shown.
     let ensureTasklessObserver: @Sendable () async -> Void
     /// Presents a delegated agent's tool event in the session
@@ -114,7 +118,11 @@ struct ACPPromptPresenter: ChatSessionPresenter {
     func presentToolCallStarted(_ toolCall: DirectAgentToolCall) async {
         await ensureTasklessObserver()
         _ = presentedToolCalls.markPresented(toolCall.id)
-        await send(ZenCODEACPBridge.toolCallCreateJSONUpdate(for: toolCall, workingDirectory: workspaceURL))
+        await send(ZenCODEACPBridge.toolCallCreateJSONUpdate(
+            for: toolCall,
+            workingDirectory: workspaceURL,
+            chrome: toolCallChrome
+        ))
     }
 
     /// The call's completion `tool_call_update`: its final status, and as
@@ -132,7 +140,8 @@ struct ACPPromptPresenter: ChatSessionPresenter {
             await send(
                 ZenCODEACPBridge.toolCallCreateJSONUpdate(
                     for: toolCall,
-                    workingDirectory: workspaceURL
+                    workingDirectory: workspaceURL,
+                    chrome: toolCallChrome
                 )
             )
         }
@@ -140,7 +149,8 @@ struct ACPPromptPresenter: ChatSessionPresenter {
             ZenCODEACPBridge.toolCallCompletionJSONUpdate(
                 for: toolCall,
                 result: result,
-                workingDirectory: workspaceURL
+                workingDirectory: workspaceURL,
+                chrome: toolCallChrome
             )
         )
         await presentSharedChatMessages()
