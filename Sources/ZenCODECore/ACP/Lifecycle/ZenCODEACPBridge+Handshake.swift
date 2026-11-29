@@ -14,10 +14,6 @@ extension ZenCODEACPBridge {
     public func initialize(id: JSONValue?, params: [String: Any]) async throws {
         try ensureNotShutDown()
         clientFileSystem = ACPClientFileSystem.negotiated(writer: writer, params: params)
-        // A client that draws its own tool-call rows names itself here (Xcode
-        // does): its calls are presented so that they carry the tool and its
-        // target where the client shows them (see `ACPToolCallChrome`).
-        toolCallChrome = ACPToolCallChrome.advertised(in: params)
         let capabilities = params["clientCapabilities"] as? [String: Any]
         let elicitation = capabilities?["elicitation"] as? [String: Any]
         clientSupportsFormElicitation = elicitation?["form"] as? [String: Any] != nil

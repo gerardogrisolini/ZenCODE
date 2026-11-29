@@ -691,24 +691,25 @@ notification is unchanged, and so are the headless output and the JSONL wire
   (`ZenCODEACPBridge.toolTitle(for:)` no longer has a rule of its own):
   `<tool name> <target>`, such as `local.exec git diff --check HEAD` and
   `local.read Sources/App.swift`, where the title was the bare command for
-  `local.exec` and `<action> <target>` for a tool with a presentation. A client
-  that draws its own label for a specific `kind` instead of showing the title —
-  Xcode labels every `search` row `AgentSearch` and shows a file mutation as the
-  bare file names, while an `other` row shows the title it was given — is
-  detected in `initialize` (`clientInfo` naming Xcode) and in the session's
-  `mcpServers` (Xcode passes `xcode-tools` to every session, read by
-  `ACPToolCallChrome.implied(byMCPServerNames:)` before the server is skipped as
-  a loaded feature's duplicate), and every call of that client, delegated ones
-  and the announcing `tool_call` of a delegated permission included, is sent
-  with the `other` kind (`ACPToolCallChrome.readableTitle`), in a live turn and
-  in the `session/load` replay, except a file mutation (`edit`, `delete`,
-  `move`): that client builds the artifact of a changed file and its diff badge
-  from those kinds, so they keep their semantic kind or the change is not shown
-  at all. A file a tool creates is one of them, because the protocol maps a
-  named `create` onto `edit` (its diff has no `oldText`), while a creation that
-  names no file stays `other`. The semantic kind stays for every other client,
-  and `name`, `locations`, `rawInput`, the arguments, the result, and the diffs
-  are unchanged, so the rows name the tool and its target without losing the
+  `local.exec` and `<action> <target>` for a tool with a presentation. The
+  `kind` of a call is the one its presentation declares, mapped onto the closed
+  ACP set by `ZenCODEACPBridge.acpToolKind(_:toolName:hasFileLocations:)`, with
+  no per-client behaviour: `read` for a reading tool and for an `inspect`,
+  `search`, `execute`, and `fetch` (`web.fetch` reads a URL but is the fetch
+  clients know). A mutation (`edit`, `delete`, `move`) keeps its kind only for a
+  tool that changes files of the project — the names of
+  `fileMutationToolNames`, the local file tools and the `xcode.*` ones — and only
+  when the call names a location, because Xcode builds the artifact of a changed
+  file and its diff badge from those kinds. ACP has no `create`, so a named file
+  creation is an `edit` whose diff carries no `oldText`. Every other mutation — a
+  task graph, a todo list, a memory entry, a sub-agent, a feature package, the
+  git index, a browser page — is the open `other` kind, even when its call names
+  a path, so its row shows the title and no client claims an artifact that does
+  not exist; `communicate`, `manage`, and `other` are `other` as well. A
+  permission request presents the kind it declares (`destructive` → `delete`,
+  `execute` → `execute`) and attributes no file. `name`, `locations`,
+  `rawInput`, the arguments, the result, and the diffs are unchanged, so the
+  rows name the tool and its target without losing the
   per-file diff. The
   `content` of the `tool_call`, which was empty, is one text block
   (`ACPToolCallPresentation.argumentsText(for:agentName:)`): `Tool: <name>`,

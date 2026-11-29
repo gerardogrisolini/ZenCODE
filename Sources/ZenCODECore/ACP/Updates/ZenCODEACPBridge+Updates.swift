@@ -97,29 +97,7 @@ extension ZenCODEACPBridge {
         workingDirectory: URL? = nil,
         delegatedAgentName: String? = nil
     ) -> [String: Any] {
-        toolCallCreateUpdate(
-            for: toolCall,
-            workingDirectory: workingDirectory,
-            delegatedAgentName: delegatedAgentName,
-            chrome: .standard
-        )
-    }
-
-    /// ``toolCallCreateUpdate(for:workingDirectory:delegatedAgentName:)`` with
-    /// the kind the connected client's chrome asks for
-    /// (``ACPToolCallChrome``): the semantic kind, or the open `other` kind for
-    /// a client that reads the title only there.
-    static func toolCallCreateUpdate(
-        for toolCall: DirectAgentToolCall,
-        workingDirectory: URL? = nil,
-        delegatedAgentName: String? = nil,
-        chrome: ACPToolCallChrome
-    ) -> [String: Any] {
-        var update = toolCallCommonFields(
-            for: toolCall,
-            workingDirectory: workingDirectory,
-            chrome: chrome
-        )
+        var update = toolCallCommonFields(for: toolCall, workingDirectory: workingDirectory)
         update["sessionUpdate"] = "tool_call"
         update["title"] = toolTitle(for: toolCall, delegatedAgentName: delegatedAgentName)
         update["name"] = toolCall.name
@@ -139,27 +117,10 @@ extension ZenCODEACPBridge {
         workingDirectory: URL? = nil,
         delegatedAgentName: String? = nil
     ) -> JSONValue {
-        toolCallCreateJSONUpdate(
-            for: toolCall,
-            workingDirectory: workingDirectory,
-            delegatedAgentName: delegatedAgentName,
-            chrome: .standard
-        )
-    }
-
-    /// ``toolCallCreateJSONUpdate(for:workingDirectory:delegatedAgentName:)``
-    /// with the kind the connected client's chrome asks for.
-    static func toolCallCreateJSONUpdate(
-        for toolCall: DirectAgentToolCall,
-        workingDirectory: URL? = nil,
-        delegatedAgentName: String? = nil,
-        chrome: ACPToolCallChrome
-    ) -> JSONValue {
         JSONValue.acpValue(from: toolCallCreateUpdate(
             for: toolCall,
             workingDirectory: workingDirectory,
-            delegatedAgentName: delegatedAgentName,
-            chrome: chrome
+            delegatedAgentName: delegatedAgentName
         ))
     }
 
@@ -238,30 +199,7 @@ extension ZenCODEACPBridge {
         workingDirectory: URL? = nil,
         delegatedAgentName: String? = nil
     ) -> [String: Any] {
-        toolCallCompletionUpdate(
-            for: toolCall,
-            result: result,
-            workingDirectory: workingDirectory,
-            delegatedAgentName: delegatedAgentName,
-            chrome: .standard
-        )
-    }
-
-    /// ``toolCallCompletionUpdate(for:result:workingDirectory:delegatedAgentName:)``
-    /// with the kind the connected client's chrome asks for, the one of the
-    /// `tool_call` that opened the call: the completion never changes it.
-    static func toolCallCompletionUpdate(
-        for toolCall: DirectAgentToolCall,
-        result: DirectAgentToolResult,
-        workingDirectory: URL? = nil,
-        delegatedAgentName: String? = nil,
-        chrome: ACPToolCallChrome
-    ) -> [String: Any] {
-        var update = toolCallCommonFields(
-            for: toolCall,
-            workingDirectory: workingDirectory,
-            chrome: chrome
-        )
+        var update = toolCallCommonFields(for: toolCall, workingDirectory: workingDirectory)
         update["sessionUpdate"] = "tool_call_update"
         update["status"] = result.isFailure ? "failed" : "completed"
         let artifacts = FileChangeArtifactMapper.artifacts(
@@ -321,56 +259,34 @@ extension ZenCODEACPBridge {
         workingDirectory: URL? = nil,
         delegatedAgentName: String? = nil
     ) -> JSONValue {
-        toolCallCompletionJSONUpdate(
-            for: toolCall,
-            result: result,
-            workingDirectory: workingDirectory,
-            delegatedAgentName: delegatedAgentName,
-            chrome: .standard
-        )
-    }
-
-    /// ``toolCallCompletionJSONUpdate(for:result:workingDirectory:delegatedAgentName:)``
-    /// with the kind the connected client's chrome asks for.
-    static func toolCallCompletionJSONUpdate(
-        for toolCall: DirectAgentToolCall,
-        result: DirectAgentToolResult,
-        workingDirectory: URL? = nil,
-        delegatedAgentName: String? = nil,
-        chrome: ACPToolCallChrome
-    ) -> JSONValue {
         JSONValue.acpValue(from: toolCallCompletionUpdate(
             for: toolCall,
             result: result,
             workingDirectory: workingDirectory,
-            delegatedAgentName: delegatedAgentName,
-            chrome: chrome
+            delegatedAgentName: delegatedAgentName
         ))
     }
 
     /// The fields `tool_call` and `tool_call_update` share: the id, the ACP
     /// kind, and the locations the arguments point at.
     ///
-    /// `chrome` decides the kind: a client that draws its own label for a
-    /// specific kind and shows the title only for `other`
-    /// (``ACPToolCallChrome/readableTitle``) receives every call with that
-    /// kind, except the file mutations (`edit`, `delete`, `move`), which keep
-    /// their semantic kind: that client builds its file artifacts from them,
-    /// so a call that changes files must stay recognizable as one. Every other
-    /// client keeps the semantic kind for every call.
+    /// The kind is the one the call's presentation declares, mapped onto the
+    /// closed ACP set (``acpToolKind(_:toolName:hasFileLocations:)``): a
+    /// mutation keeps its own kind only when the tool changes files of the
+    /// project, so a client builds the artifact of a changed file (and its
+    /// diff badge) from it, while a mutation that changes no file (a task, a
+    /// memory entry, the git index, a feature install) is presented as the open
+    /// `other` kind.
     private static func toolCallCommonFields(
         for toolCall: DirectAgentToolCall,
-        workingDirectory: URL?,
-        chrome: ACPToolCallChrome
+        workingDirectory: URL?
     ) -> [String: Any] {
         let locations = toolLocations(for: toolCall, workingDirectory: workingDirectory)
-        let semanticKind = acpToolKind(
+        let kind = acpToolKind(
             ToolCallPresentation.toolKind(for: toolCall),
+            toolName: toolCall.name,
             hasFileLocations: !locations.isEmpty
         )
-        let kind = chrome == .readableTitle && !fileMutationKinds.contains(semanticKind)
-            ? "other"
-            : semanticKind
         return [
             "toolCallId": toolCall.id,
             "kind": kind,
@@ -378,17 +294,28 @@ extension ZenCODEACPBridge {
         ]
     }
 
-    /// The ACP kinds that mutate a file. They stay semantic for a client that
-    /// otherwise receives the open `other` kind, because that client builds the
-    /// artifact of a changed file (and its diff badge) from them; presenting
-    /// them as `other` would hide the change.
-    ///
-    /// The list is applied after the protocol mapping, on purpose: ACP has no
-    /// `create` kind, so a tool that creates a filesystem entry and names it
-    /// reaches this point as `edit` and keeps its artifact (a new file
-    /// included), while a creation that names no file (a task, an agent) is
-    /// mapped to `other` and stays a readable row.
-    private static let fileMutationKinds: Set<String> = ["edit", "delete", "move"]
+    /// The tools that change files of the project. Their presentation kind is
+    /// sent as it is, because a client builds the artifact of the changed file
+    /// (and its diff badge) from it. Every other mutation is presented as
+    /// `other`: a task graph, a memory entry, a sub-agent, a feature package,
+    /// the git index, and a browser page change no file of the project, and a
+    /// client that trusted their kind would show an artifact that does not
+    /// exist.
+    private static let fileMutationToolNames: Set<String> = [
+        "local.write", "local.append", "local.replace",
+        "local.edit", "local.multiEdit", "local.applyPatch",
+        "local.mkdir", "local.delete", "local.move",
+        "xcode.XcodeWrite", "xcode.XcodeUpdate", "xcode.XcodeMakeDir",
+        "xcode.XcodeRM", "xcode.XcodeMV",
+    ]
+
+    /// The ACP kind of a tool whose presentation does not describe it: ACP has
+    /// no kind of its own for a web fetch, while the tool reads a URL, and a
+    /// client that knows `fetch` shows it as such. Every other tool keeps the
+    /// kind of its presentation.
+    private static let acpToolKindOverrides: [String: String] = [
+        "web.fetch": "fetch",
+    ]
 
     private static func toolCallTextContent(_ text: String) -> [String: Any] {
         [
@@ -466,24 +393,47 @@ extension ZenCODEACPBridge {
     /// protocol counterpart is mapped onto the nearest valid kind: a client that
     /// decodes `kind` into that closed set cannot render an unknown value, and
     /// the tool call degrades to an unlabeled row.
+    ///
+    /// A mutation (`create`, `edit`, `delete`, `move`) is sent as such only for
+    /// a `toolName` that changes files of the project
+    /// (``fileMutationToolNames``) and only when the call names a location; any
+    /// other mutation is `other`, so a client never builds a file artifact for
+    /// a task, a memory entry, a sub-agent, a feature, the git index, or a
+    /// browser page. ACP has no `create` kind: a named file creation is an
+    /// `edit`, whose diff carries no `oldText`. `inspect` reads without
+    /// changing, and `destructive` (the internal kind of an irreversible
+    /// permission request) is `delete`, the only protocol kind that conveys it.
+    ///
+    /// `toolName` is `nil` for a caller that presents a kind alone, such as a
+    /// permission request: without a name no mutation can be attributed to a
+    /// file of the project.
     public static func acpToolKind(
         _ presentationKind: String,
+        toolName: String? = nil,
         hasFileLocations: Bool = false
     ) -> String {
+        if let toolName, let override = acpToolKindOverrides[toolName] {
+            return override
+        }
         switch presentationKind {
-        case "read", "edit", "delete", "move", "search", "execute", "think", "fetch", "switch_mode":
-            return presentationKind
+        case "create", "edit", "delete", "move":
+            guard hasFileLocations,
+                  let toolName,
+                  fileMutationToolNames.contains(toolName) else {
+                return "other"
+            }
+            // ACP has no `create`: a file it creates is an `edit` whose diff
+            // has no old text.
+            return presentationKind == "create" ? "edit" : presentationKind
         case "inspect":
             // Inspecting a file or a resource reads it without mutating it.
             return "read"
-        case "create":
-            // Creating a filesystem entry is a file mutation, while creating a
-            // task or a sub-agent is not and must stay generic.
-            return hasFileLocations ? "edit" : "other"
         case "destructive":
             // Permission requests use this internal kind for irreversible
             // operations; `delete` is the only protocol kind that conveys it.
             return "delete"
+        case "read", "search", "execute", "think", "fetch", "switch_mode":
+            return presentationKind
         default:
             return "other"
         }

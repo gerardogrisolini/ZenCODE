@@ -155,20 +155,26 @@ Telegram shows does: `<tool name> <target>` (`local.exec git diff --check HEAD`,
 `local.read Sources/App.swift`, `xcode-tools.XcodeRead App/main.swift`), or the
 name alone when the call has no safe target; a payload such as a file's content
 or a message is never in it. Xcode draws its own label for a call of a specific
-`kind` — every `search` row reads `AgentSearch`, and a file mutation shows the
-bare file names — and shows the `title` only for the open `other` kind (the row
-of a `tasks.create` call reads `tasks.create <title>`). A client that
-therefore draws its own rows is detected in `initialize` (`clientInfo` naming
-Xcode) and in the session's `mcpServers` (Xcode passes `xcode-tools` to every
-session), and every call of that client is sent with the `other` kind, so its
-row names the tool and its target. A file mutation (`edit`, `delete`, `move`)
-keeps its semantic kind, because Xcode builds the artifact of a changed file
-and its diff badge from it: presenting the call as `other` would hide the
-change. ACP has no `create` kind, so a file a tool creates is presented as
-`edit` too (its diff has no `oldText`), while a creation that names no file — a
-task, an agent — stays `other`. `name`, `locations`, `rawInput`, the
-arguments, the result, and the diffs are unchanged, and every other client
-keeps the semantic kind. Clients show neither `name` nor `rawInput`, so the
+`kind` — every `search` row reads `AgentSearch`, a reading row `AgentRead`, a
+command row `Bash`, and a file mutation shows the bare file names — and shows
+the `title` only for the open `other` kind (the row of a `tasks.create` call
+reads `tasks.create <title>`). The kind is therefore the one the call really
+is, for every client and with no detection of the client
+(`ZenCODEACPBridge.acpToolKind(_:toolName:hasFileLocations:)`): a reading tool
+and an `inspect` are `read`, a search is `search`, a command is `execute`, and
+`web.fetch` is `fetch`. A file mutation (`edit`, `delete`, `move`) keeps its
+kind only for a tool that changes files of the project — `local.edit`,
+`local.write`, `local.append`, `local.replace`, `local.multiEdit`,
+`local.applyPatch`, `local.mkdir`, `local.delete`, `local.move`, and the
+`xcode.*` file tools — and only when the call names a location, because Xcode
+builds the artifact of a changed file and its diff badge from it. ACP has no
+`create` kind, so a file a tool creates is presented as `edit` (its diff has no
+`oldText`). Every other mutation — a task graph, a todo list, a memory entry, a
+sub-agent, a feature package, the git index, a browser page — is the open
+`other` kind even when its call names a path, so its row names the tool and its
+target and no client claims an artifact that does not exist. `name`,
+`locations`, `rawInput`, the arguments, the result, and the diffs are
+unchanged. Clients show neither `name` nor `rawInput`, so the
 `content` of the `tool_call` is a readable block: `Tool: <name>`, `Agent: <name>`
 for a delegated agent's call, and `Arguments:` with one `key: value` line per
 argument, in key order. A value of several lines or longer than 240 characters
@@ -304,15 +310,17 @@ Wire/schema tests **do not demonstrate that Xcode renders these views**. Renderi
 must be verified independently in a real Xcode session (plan replacement/clear,
 automatic plan updates during and between turns, `/tasks`, parallel agents and
 retry, delegated tool calls, shared-chat messages, file diff, command catalog,
-permission cancel/deny). The tool-call rows are one of them: the `other` kind a
-client that draws its own labels receives is chosen from what Xcode shows today
-(a title on an `other` call, its own label on a `search` one), so a real session
-must confirm both that a row now names the tool and its target and that the
-changed files still offer their diff.
+permission cancel/deny). The tool-call rows are one of them: the kind of each
+call is chosen from what Xcode shows today (its own label for `read`,
+`search`, `edit`, `delete`, `move`, and `execute`, the title for `other`), so a
+real session must confirm that a reading, searching, or running row keeps its
+label, that a task, memory, agent, feature, or git row shows the title it was
+given, and that a file the turn edits, creates, moves, or deletes still offers
+its artifact and diff badge.
 No live-provider/network exercise or Xcode UI verification accompanies these source
 changes. Added focused suites: `ACPCommandRoutingTests` (the plan of a turn,
 outside a turn, and with `/tasks`), `ACPStandardPresentationTests`,
-`ACPPresentationLifecycleIntegrationTests`, `ACPToolCallChromeTests` and
+`ACPPresentationLifecycleIntegrationTests`, `ACPToolKindMappingTests` and
 `OperationFileChangeTests`; the new
 regressions require independent execution before release. Presentation observers
 are prompt-scoped for text and for the session's own tool rows and do not claim

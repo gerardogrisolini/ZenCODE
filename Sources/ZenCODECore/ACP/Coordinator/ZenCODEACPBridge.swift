@@ -152,12 +152,6 @@ public actor ZenCODEACPBridge {
     var clientFileSystem: ACPClientFileSystem?
     /// Explicit form elicitation support advertised by initialize.
     var clientSupportsFormElicitation = false
-    /// How the connected client draws the row of a tool call
-    /// (``ACPToolCallChrome``): `initialize` reads it from `clientInfo`, and a
-    /// session whose client-provided MCP servers include `xcode-tools` reads
-    /// it there too, since Xcode passes that server to every session.
-    /// Presentation only: it never reaches the model, the history, or disk.
-    var toolCallChrome = ACPToolCallChrome.standard
     /// The container every ACP session runs in: one slot per session, whose
     /// incarnation owns the controller, the epoch, and the prompt
     /// reservation (see ``ChatSessionHost``). The host also owns the runner,

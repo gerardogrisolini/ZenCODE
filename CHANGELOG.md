@@ -12,16 +12,21 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
-- ACP: a client that draws its own label for a tool call's `kind` — Xcode, which
-  shows every search row as `AgentSearch` and a file mutation as the bare file
-  names — is detected in `initialize` and in the session's `xcode-tools` MCP
-  server, and receives every call with the `other` kind, so the row names the
-  tool and its target. A file mutation (`edit`, `delete`, `move`) keeps its
-  semantic kind, because Xcode builds the artifact of a changed file and its
-  diff badge from it; a file a tool creates is presented as `edit` as well,
-  since ACP has no `create` kind. `locations`, `rawInput`, the arguments, the
-  result, and the diffs are unchanged, replayed calls included, and every other
-  client keeps the semantic kind.
+- ACP: the `kind` of a tool call is the one its presentation declares, mapped
+  onto the closed ACP set, for every client and with no detection of the client
+  (the `other` kind that Xcode alone received before is gone): a reading tool
+  and an inspection are `read`, a search is `search`, a command is `execute`,
+  and `web.fetch` is `fetch`. A file mutation (`edit`, `delete`, `move`) keeps
+  its kind only for a tool that changes files of the project — the local file
+  tools and the `xcode.*` ones — and only when the call names a location,
+  because Xcode builds the artifact of a changed file and its diff badge from
+  it; a file a tool creates is presented as `edit`, since ACP has no `create`
+  kind. Every other mutation (a task graph, a todo list, a memory entry, a
+  sub-agent, a feature package, the git index, a browser page) is the open
+  `other` kind even when its call names a path, so its row names the tool and
+  its target and no client claims a file artifact that does not exist.
+  `locations`, `rawInput`, the arguments, the result, and the diffs are
+  unchanged, replayed calls included.
 - TUI: the sub-agent detail panel leaves a blank row between its header metadata
   and the bottom border when there is room.
 - Coding agents: the common prompt now says to write tests only when they are

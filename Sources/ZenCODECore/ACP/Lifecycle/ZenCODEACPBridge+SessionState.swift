@@ -360,8 +360,7 @@ extension ZenCODEACPBridge {
                 sessionID: snapshot.sessionID,
                 update: ACPHistoryReplay.update(
                     for: entry,
-                    workingDirectory: workingDirectory,
-                    chrome: toolCallChrome
+                    workingDirectory: workingDirectory
                 )
             )
         }

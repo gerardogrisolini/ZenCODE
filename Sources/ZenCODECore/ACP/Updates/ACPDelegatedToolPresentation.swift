@@ -139,8 +139,7 @@ extension ZenCODEACPBridge {
                     event.toolCall,
                     id: id,
                     agentName: agentName,
-                    workingDirectory: workspace,
-                    chrome: toolCallChrome
+                    workingDirectory: workspace
                 ))
             }
         case let .completed(result):
@@ -150,8 +149,7 @@ extension ZenCODEACPBridge {
                     event.toolCall,
                     id: id,
                     agentName: agentName,
-                    workingDirectory: workspace,
-                    chrome: toolCallChrome
+                    workingDirectory: workspace
                 ))
             }
             if completion != .finished {
@@ -159,8 +157,7 @@ extension ZenCODEACPBridge {
                     for: event.toolCall,
                     result: result,
                     workingDirectory: workspace,
-                    delegatedAgentName: agentName,
-                    chrome: toolCallChrome
+                    delegatedAgentName: agentName
                 )
                 update["toolCallId"] = id
                 updates.append(JSONValue.acpValue(from: update))
@@ -173,20 +170,18 @@ extension ZenCODEACPBridge {
     }
 
     /// The `tool_call` of a delegated agent's call: the ordinary one
-    /// (``toolCallCreateUpdate(for:workingDirectory:delegatedAgentName:chrome:)``)
+    /// (``toolCallCreateUpdate(for:workingDirectory:delegatedAgentName:)``)
     /// with the delegated id.
     static func delegatedToolCallCreateUpdate(
         _ toolCall: DirectAgentToolCall,
         id: String,
         agentName: String,
-        workingDirectory: URL,
-        chrome: ACPToolCallChrome = .standard
+        workingDirectory: URL
     ) -> JSONValue {
         var update = toolCallCreateUpdate(
             for: toolCall,
             workingDirectory: workingDirectory,
-            delegatedAgentName: agentName,
-            chrome: chrome
+            delegatedAgentName: agentName
         )
         update["toolCallId"] = id
         return JSONValue.acpValue(from: update)

@@ -54,7 +54,6 @@ extension ZenCODEACPBridge {
             workspaceURL: workspaceURL,
             writer: writer,
             updatePipeline: updatePipeline,
-            toolCallChrome: toolCallChrome,
             ensureTasklessObserver: { [weak self] in
                 await self?.ensureTasklessObserver(sessionID: turn.sessionID, epoch: turn.epoch, promptID: turn.promptID)
             },

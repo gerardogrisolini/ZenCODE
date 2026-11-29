@@ -105,12 +105,6 @@ extension ZenCODEACPBridge {
         guard !definitions.isEmpty else {
             return ACPProvidedMCPServers()
         }
-        // Xcode passes its own `xcode-tools` server to every session: a client
-        // that does draws its own tool-call rows and gets the readable kind
-        // (see `ACPToolCallChrome`), whatever `initialize` named it.
-        if ACPToolCallChrome.implied(byMCPServerNames: definitions.map(\.name)) == .readableTitle {
-            toolCallChrome = .readableTitle
-        }
         let replacingFeatures = await replacingFeatures(ofServersNamed: definitions.map(\.name))
 
         var descriptors: [DirectToolDescriptor] = []

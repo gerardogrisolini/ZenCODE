@@ -245,6 +245,12 @@ extension ACPCompatibilityTests {
             argumentsObject: ["title": "Ship the fix"],
             argumentsJSON: #"{"title":"Ship the fix"}"#
         )
+        let taskUpdateToolCall = presentedToolCall(
+            id: "call_task_update",
+            name: "tasks.update",
+            argumentsObject: ["id": "task-1", "status": "completed"],
+            argumentsJSON: #"{"id":"task-1","status":"completed"}"#
+        )
         let featureToolCall = presentedToolCall(
             id: "call_feature",
             name: "feature.enable",
@@ -255,6 +261,7 @@ extension ACPCompatibilityTests {
         #expect(ZenCODEACPBridge.toolCallCreateUpdate(for: inspectToolCall)["kind"] as? String == "read")
         #expect(ZenCODEACPBridge.toolCallCreateUpdate(for: directoryCreationToolCall)["kind"] as? String == "edit")
         #expect(ZenCODEACPBridge.toolCallCreateUpdate(for: taskCreationToolCall)["kind"] as? String == "other")
+        #expect(ZenCODEACPBridge.toolCallCreateUpdate(for: taskUpdateToolCall)["kind"] as? String == "other")
         #expect(ZenCODEACPBridge.toolCallCreateUpdate(for: featureToolCall)["kind"] as? String == "other")
         #expect(ZenCODEACPBridge.acpToolKind("destructive") == "delete")
         #expect(ZenCODEACPBridge.acpToolKind("communicate") == "other")
@@ -264,6 +271,7 @@ extension ACPCompatibilityTests {
             inspectToolCall,
             directoryCreationToolCall,
             taskCreationToolCall,
+            taskUpdateToolCall,
             featureToolCall
         ] {
             let create = ZenCODEACPBridge.toolCallCreateUpdate(for: toolCall)

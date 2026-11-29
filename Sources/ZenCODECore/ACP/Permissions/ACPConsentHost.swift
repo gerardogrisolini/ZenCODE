@@ -145,14 +145,11 @@ struct ACPConsentHost: ChatInteractionHost {
     /// The `tool_call` that announces the call of a delegated `request` right
     /// before its permission request: the fields of the request's `toolCall`
     /// (id, title, kind, locations, `rawInput`), the programmatic tool `name`,
-    /// `status: pending`, and no content yet, as a call starts. `chrome` gives
-    /// it the kind the connected client's rows ask for
-    /// (``ACPToolCallChrome``).
+    /// `status: pending`, and no content yet, as a call starts.
     static func delegatedToolCallAnnouncement(
-        for request: AgentToolAuthorizationRequest,
-        chrome: ACPToolCallChrome = .standard
+        for request: AgentToolAuthorizationRequest
     ) -> [String: Any] {
-        var update = toolCallFields(for: request, chrome: chrome)
+        var update = toolCallFields(for: request)
         update["sessionUpdate"] = "tool_call"
         update["name"] = request.toolName
         update["status"] = "pending"
@@ -171,14 +168,14 @@ struct ACPConsentHost: ChatInteractionHost {
         )
     }
 
-    /// What the permission's `toolCall` and the announcing `tool_call` share.
-    /// The announcing row takes the kind the connected client draws
-    /// (``ACPToolCallChrome``); the request itself keeps the semantic one.
+    /// What the permission's `toolCall` and the announcing `tool_call` share:
+    /// the id, the readable title, the kind the request declares
+    /// (``ZenCODEACPBridge/acpToolKind(_:toolName:hasFileLocations:)``), the
+    /// workspace, and the operation the runtime described for consent.
     private static func toolCallFields(
-        for request: AgentToolAuthorizationRequest,
-        chrome: ACPToolCallChrome = .standard
+        for request: AgentToolAuthorizationRequest
     ) -> [String: Any] {
-        let kind = chrome == .readableTitle ? "other" : ZenCODEACPBridge.acpToolKind(request.kind)
+        let kind = ZenCODEACPBridge.acpToolKind(request.kind)
         return [
             "toolCallId": toolCallID(for: request),
             "title": permissionTitle(for: request),
