@@ -4,10 +4,11 @@ This guide is part of the compatibility contract in
 [architecture.md](architecture.md): the rules below are authoritative for
 durable memory storage, retrieval, embedding, recall, and persisted formats.
 
-Project memory is owned by the internal `ZenMemory` engine at
-`Sources/ZenCODERuntime/Memory/Engine`; ZenCODECore's public `Memory`
+Project memory is owned by the internal `MemoryEngine` actor at
+`Sources/ZenCODERuntime/Memory/Engine`; the runtime's public `Memory`
 domain is a thin async facade over it (`MemoryService` →
-`MemoryGraphStore` → `ZenMemory` actor). The authoritative store is the
+`MemoryGraphStore` → `MemoryEngine` actor), re-exported by `ZenCODECore`.
+The authoritative store is the
 per-workspace graph file at
 `<supportDirectory>/memory/<project key>/memory.graph.json`, where
 `<project key>` is `<stem>-<first 24 hex of SHA256(name)>` for the project
@@ -91,7 +92,7 @@ lends one from its shared pool only while a job runs.
 
 Every mutation — `write`, `update`, `archive`, `delete` — runs through the
 engine's transaction primitive
-(`ZenMemory.transaction(_:)`), which commits after save: the body mutates a
+(`MemoryEngine.transaction(_:)`), which commits after save: the body mutates a
 private draft of the graph, the draft is persisted first, and it becomes the
 live graph only when the save succeeded. A throwing body or a failed save
 therefore changes nothing — the in-memory graph stays exactly as it was instead
@@ -194,9 +195,10 @@ republishes anything. Earlier builds reject a version 4 graph with
 export back to version 3. A version 3 JSON next to a vectors file (for instance
 an old copy put back by hand) uses its inline vectors and ignores the file.
 
-ZenCODECore exposes its own public DTOs (`MemoryEntry`, `MemoryScope`,
-`MemoryCategory`) declared under `Models`; the internal `ZenMemory`
-engine implementation stays behind the facade (internal aliases bridge the two).
+`ZenCODERuntime` exposes its own public DTOs (`MemoryEntry`, `MemoryScope`,
+`MemoryCategory`) declared under `Models` and re-exported by `ZenCODECore`;
+the internal `MemoryEngine` implementation stays behind the facade (internal
+aliases bridge the two).
 The facade API is async: `MemoryService`'s methods (`entry`, `readEntries`,
 `searchEntries`, `writeEntry`, `updateEntry`, `setArchived`, `deleteEntry`) are
 `async throws` and take a `target:` (`MemoryGraphTarget`), which addresses a
@@ -208,7 +210,7 @@ names the graph with `graphTarget:`. The synchronous surface deprecated since
 thread, the synchronous `MemoryTool.execute` and
 `MemoryEntry.normalizedContent(_:)` — no longer exists: callers use the async
 methods with `try await` and `MemoryContent.normalized(_:)`. Retrieval
-is BM25-first: `ZenMemory.recall` always runs lexical retrieval through the
+is BM25-first: `MemoryEngine.recallDetailed` always runs lexical retrieval through the
 pluggable `MemoryIndex` protocol (default `BM25MemoryIndex`; the engine ranks
 all the queries of one retrieval through the batch `search(queries:…)`
 requirement, whose default implementation searches query by query, so the BM25
