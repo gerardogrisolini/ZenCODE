@@ -70,8 +70,9 @@ extension TerminalChat {
     /// The rows heading the sub-agent detail view: the status header (status
     /// marker, name, and badge) and the metadata of the full overview entry
     /// (id, agent, task and attempt, model with its token counters),
-    /// then the latest error. Neither the activity nor the final response is
-    /// included. No row exceeds `width` visible columns.
+    /// then the latest error and a blank row above the panel's bottom border.
+    /// Neither the activity nor the final response is included. No row exceeds
+    /// `width` visible columns.
     nonisolated static func subAgentDetailHeaderRows(
         _ snapshot: DirectSubAgentRuntime.AgentSnapshot,
         modelTitleResolver: (String) -> String,
@@ -90,7 +91,7 @@ extension TerminalChat {
                 includesTitle: false
             ),
             to: width
-        )
+        ) + [""]
     }
 
     /// The live activity shown after the transcript of a sub-agent in

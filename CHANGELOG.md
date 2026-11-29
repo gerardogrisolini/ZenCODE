@@ -10,6 +10,11 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Changed
+
+- TUI: the sub-agent detail panel leaves a blank row between its header metadata
+  and the bottom border when there is room.
+
 ## [6.2.4] - 2026-11-29
 
 ### Added
