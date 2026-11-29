@@ -10,6 +10,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+## [6.2.5] - 2026-11-29
+
 ### Changed
 
 - ACP: tool-call kinds no longer depend on the client. Reads, searches, commands,
@@ -7121,7 +7123,8 @@ First stable release.
 - Removed local inference in favor of remote providers.
 - Removed the dedicated Xcode agent profile.
 
-[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.2.4...HEAD
+[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.2.5...HEAD
+[6.2.5]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.2.4...v6.2.5
 [6.2.4]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.2.3...v6.2.4
 [6.2.3]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.2.2...v6.2.3
 [6.2.2]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.2.1...v6.2.2
