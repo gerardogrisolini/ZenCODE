@@ -161,9 +161,14 @@ of a `tasks.create` call reads `tasks.create <title>`). A client that
 therefore draws its own rows is detected in `initialize` (`clientInfo` naming
 Xcode) and in the session's `mcpServers` (Xcode passes `xcode-tools` to every
 session), and every call of that client is sent with the `other` kind, so its
-row names the tool and its target; `name`, `locations`, `rawInput`, the
-arguments, the result, and the diffs are unchanged, and every other client keeps
-the semantic kind. Clients show neither `name` nor `rawInput`, so the
+row names the tool and its target. A file mutation (`edit`, `delete`, `move`)
+keeps its semantic kind, because Xcode builds the artifact of a changed file
+and its diff badge from it: presenting the call as `other` would hide the
+change. ACP has no `create` kind, so a file a tool creates is presented as
+`edit` too (its diff has no `oldText`), while a creation that names no file — a
+task, an agent — stays `other`. `name`, `locations`, `rawInput`, the
+arguments, the result, and the diffs are unchanged, and every other client
+keeps the semantic kind. Clients show neither `name` nor `rawInput`, so the
 `content` of the `tool_call` is a readable block: `Tool: <name>`, `Agent: <name>`
 for a delegated agent's call, and `Arguments:` with one `key: value` line per
 argument, in key order. A value of several lines or longer than 240 characters

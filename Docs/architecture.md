@@ -701,9 +701,14 @@ notification is unchanged, and so are the headless output and the JSONL wire
   a loaded feature's duplicate), and every call of that client, delegated ones
   and the announcing `tool_call` of a delegated permission included, is sent
   with the `other` kind (`ACPToolCallChrome.readableTitle`), in a live turn and
-  in the `session/load` replay; the semantic kind stays for every other client,
+  in the `session/load` replay, except a file mutation (`edit`, `delete`,
+  `move`): that client builds the artifact of a changed file and its diff badge
+  from those kinds, so they keep their semantic kind or the change is not shown
+  at all. A file a tool creates is one of them, because the protocol maps a
+  named `create` onto `edit` (its diff has no `oldText`), while a creation that
+  names no file stays `other`. The semantic kind stays for every other client,
   and `name`, `locations`, `rawInput`, the arguments, the result, and the diffs
-  are unchanged, so the row names the tool and its target without losing the
+  are unchanged, so the rows name the tool and its target without losing the
   per-file diff. The
   `content` of the `tool_call`, which was empty, is one text block
   (`ACPToolCallPresentation.argumentsText(for:agentName:)`): `Tool: <name>`,

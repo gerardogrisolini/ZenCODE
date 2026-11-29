@@ -32,16 +32,19 @@ import ZenCODERuntime
 /// while a call of the open `other` kind shows the title it was given (the
 /// `tasks.create` rows of the task graph). Such a
 /// client is sent every call with the `other` kind (``readableTitle``), so its
-/// row names the tool and its target. Nothing else changes: the kind is a
-/// rendering hint of the protocol, and `name`, `locations`, `rawInput`, the
+/// row names the tool and its target, except the file mutations (`edit`,
+/// `delete`, `move`): the same client builds the artifact of a changed file and
+/// its diff badge from those kinds, so they keep their semantic kind or the
+/// change would not be shown at all. `name`, `locations`, `rawInput`, the
 /// arguments, the result, and the diffs stay as they are; every other client
-/// keeps the semantic kind (``standard``).
+/// keeps the semantic kind for every call (``standard``).
 enum ACPToolCallChrome: Sendable {
     /// The client draws the row from the fields of the call, `title` and
     /// semantic `kind` included.
     case standard
     /// The client draws its own label for a specific kind and shows the
-    /// `title` only for `other`: every call is presented with that kind.
+    /// `title` only for `other`: every call but a file mutation is presented
+    /// with that kind.
     case readableTitle
 
     /// The chrome `initialize` asks for: the client names itself in

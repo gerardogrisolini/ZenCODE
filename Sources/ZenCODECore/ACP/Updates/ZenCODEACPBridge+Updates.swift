@@ -354,25 +354,41 @@ extension ZenCODEACPBridge {
     /// `chrome` decides the kind: a client that draws its own label for a
     /// specific kind and shows the title only for `other`
     /// (``ACPToolCallChrome/readableTitle``) receives every call with that
-    /// kind, so its row names the tool and its target as the title does.
+    /// kind, except the file mutations (`edit`, `delete`, `move`), which keep
+    /// their semantic kind: that client builds its file artifacts from them,
+    /// so a call that changes files must stay recognizable as one. Every other
+    /// client keeps the semantic kind for every call.
     private static func toolCallCommonFields(
         for toolCall: DirectAgentToolCall,
         workingDirectory: URL?,
         chrome: ACPToolCallChrome
     ) -> [String: Any] {
         let locations = toolLocations(for: toolCall, workingDirectory: workingDirectory)
-        let kind = chrome == .readableTitle
+        let semanticKind = acpToolKind(
+            ToolCallPresentation.toolKind(for: toolCall),
+            hasFileLocations: !locations.isEmpty
+        )
+        let kind = chrome == .readableTitle && !fileMutationKinds.contains(semanticKind)
             ? "other"
-            : acpToolKind(
-                ToolCallPresentation.toolKind(for: toolCall),
-                hasFileLocations: !locations.isEmpty
-            )
+            : semanticKind
         return [
             "toolCallId": toolCall.id,
             "kind": kind,
             "locations": locations
         ]
     }
+
+    /// The ACP kinds that mutate a file. They stay semantic for a client that
+    /// otherwise receives the open `other` kind, because that client builds the
+    /// artifact of a changed file (and its diff badge) from them; presenting
+    /// them as `other` would hide the change.
+    ///
+    /// The list is applied after the protocol mapping, on purpose: ACP has no
+    /// `create` kind, so a tool that creates a filesystem entry and names it
+    /// reaches this point as `edit` and keeps its artifact (a new file
+    /// included), while a creation that names no file (a task, an agent) is
+    /// mapped to `other` and stays a readable row.
+    private static let fileMutationKinds: Set<String> = ["edit", "delete", "move"]
 
     private static func toolCallTextContent(_ text: String) -> [String: Any] {
         [

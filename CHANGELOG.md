@@ -16,9 +16,12 @@ Release tags follow the strict `vX.Y.Z` contract described in
   shows every search row as `AgentSearch` and a file mutation as the bare file
   names — is detected in `initialize` and in the session's `xcode-tools` MCP
   server, and receives every call with the `other` kind, so the row names the
-  tool and its target. `locations`, `rawInput`, the arguments, the result, and
-  the diffs are unchanged, replayed calls included, and every other client keeps
-  the semantic kind.
+  tool and its target. A file mutation (`edit`, `delete`, `move`) keeps its
+  semantic kind, because Xcode builds the artifact of a changed file and its
+  diff badge from it; a file a tool creates is presented as `edit` as well,
+  since ACP has no `create` kind. `locations`, `rawInput`, the arguments, the
+  result, and the diffs are unchanged, replayed calls included, and every other
+  client keeps the semantic kind.
 - TUI: the sub-agent detail panel leaves a blank row between its header metadata
   and the bottom border when there is room.
 - Coding agents: the common prompt now says to write tests only when they are
