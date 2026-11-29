@@ -14,6 +14,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 - TUI: the sub-agent detail panel leaves a blank row between its header metadata
   and the bottom border when there is room.
+- Coding agents: the common prompt now says to write tests only when they are
+  genuinely useful and relevant to a change; guidance to run existing tests is
+  unchanged.
 
 ## [6.2.4] - 2026-11-29
 
