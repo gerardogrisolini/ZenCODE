@@ -5,6 +5,11 @@
 //  Created by Gerardo Grisolini on 30/05/26.
 //
 
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 import Dispatch
 import Foundation
 import ToolCore
@@ -200,6 +205,98 @@ extension ZenCODEAgentProfileSetupRunner {
         #endif
     }
 
+    /// The terminal's foreground process group while an external editor owns
+    /// it, so setup knows which terminal to take back afterwards.
+    struct InstructionEditorTerminalOwnership: Equatable {
+        let terminalFileDescriptor: Int32
+        let editorProcessGroup: Int32
+    }
+
+    /// Whether launching the editor has to take the terminal from setup.
+    ///
+    /// Only a terminal editor needs it. macOS opens the file in TextEdit
+    /// through `open -W -t`, which never reads the terminal, so that path keeps
+    /// the terminal, and its job control, exactly as it was.
+    static var instructionEditorTakesTerminal: Bool {
+        #if os(macOS)
+        return false
+        #else
+        return true
+        #endif
+    }
+
+    /// Hands the terminal's foreground process group to the editor, so a
+    /// terminal editor can set its modes and read keys while it runs.
+    ///
+    /// `Process` launches the child in a process group of its own
+    /// (`POSIX_SPAWN_SETPGROUP`), which leaves the editor in a *background*
+    /// group of the terminal: the kernel answers its first `tcsetattr`/`read`
+    /// with `SIGTTOU`/`SIGTTIN`, and an editor that ignores those signals fails
+    /// the read with `EIO` and exits (`Vim: Error reading input, exiting…`) as
+    /// soon as it is interacted with, which setup then reports as a failed
+    /// editor. A shell hands the foreground group to an interactive child for
+    /// exactly this reason; setup does the same and takes it back in
+    /// ``releaseTerminalOwnership(_:currentProcessGroup:setForegroundProcessGroup:)``.
+    /// `SIGCONT` resumes an editor the kernel already stopped before the
+    /// handover. `nil` means there was nothing to hand over.
+    static func takeTerminalOwnership(
+        forEditorProcessGroup editorProcessGroup: Int32,
+        terminalFileDescriptor: Int32 = STDIN_FILENO,
+        isTerminal: (Int32) -> Bool = {
+            TerminalRawInput.isTerminalDevice(fileDescriptor: $0)
+        },
+        foregroundProcessGroup: (Int32) -> Int32 = { tcgetpgrp($0) },
+        setForegroundProcessGroup: (Int32, Int32) -> Bool = {
+            setTerminalForegroundProcessGroup($0, $1)
+        },
+        resumeProcessGroup: (Int32) -> Void = { _ = kill(-$0, SIGCONT) }
+    ) -> InstructionEditorTerminalOwnership? {
+        guard isTerminal(terminalFileDescriptor) else {
+            return nil
+        }
+        // An editor that kept setup's process group already owns the terminal.
+        guard foregroundProcessGroup(terminalFileDescriptor) != editorProcessGroup else {
+            return nil
+        }
+        guard setForegroundProcessGroup(editorProcessGroup, terminalFileDescriptor) else {
+            return nil
+        }
+        resumeProcessGroup(editorProcessGroup)
+        return InstructionEditorTerminalOwnership(
+            terminalFileDescriptor: terminalFileDescriptor,
+            editorProcessGroup: editorProcessGroup
+        )
+    }
+
+    /// Gives the terminal back to setup once the editor has exited.
+    static func releaseTerminalOwnership(
+        _ ownership: InstructionEditorTerminalOwnership?,
+        currentProcessGroup: () -> Int32 = { getpgrp() },
+        setForegroundProcessGroup: (Int32, Int32) -> Bool = {
+            setTerminalForegroundProcessGroup($0, $1)
+        }
+    ) {
+        guard let ownership else {
+            return
+        }
+        _ = setForegroundProcessGroup(
+            currentProcessGroup(),
+            ownership.terminalFileDescriptor
+        )
+    }
+
+    /// `tcsetpgrp` with `SIGTTOU` blocked: while the editor owns the terminal,
+    /// setup itself is a background process group and the job-control signal of
+    /// this call would stop it.
+    static func setTerminalForegroundProcessGroup(
+        _ processGroup: Int32,
+        _ terminalFileDescriptor: Int32
+    ) -> Bool {
+        TerminalRawInput.withSIGTTOUBlocked {
+            tcsetpgrp(terminalFileDescriptor, processGroup) == 0
+        } ?? false
+    }
+
     static func editInstructionsInEditor(
         defaultValue: String?,
         write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
@@ -242,6 +339,14 @@ extension ZenCODEAgentProfileSetupRunner {
                 error.localizedDescription
             )
         }
+        // The editor runs in a process group of its own, so the terminal has to
+        // be handed to it for as long as it runs; taking it back is what lets
+        // setup read its own keys again. Both calls are no-ops without a
+        // terminal (tests, `zen --setup` with redirected input).
+        let terminalOwnership = instructionEditorTakesTerminal
+            ? takeTerminalOwnership(forEditorProcessGroup: process.processIdentifier)
+            : nil
+        defer { releaseTerminalOwnership(terminalOwnership) }
         try awaitEditorExit(process, exitSignal: exitSignal)
         guard process.terminationStatus == 0 else {
             throw ZenCODEAgentProfileSetupError.instructionEditorFailed(

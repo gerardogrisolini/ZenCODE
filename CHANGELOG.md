@@ -10,6 +10,16 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Changed
+
+- macOS app: a `Thinking` block no longer collapses as soon as the reasoning
+  ends. It stays open until a later block opens, one block is open at a time,
+  a click on its title closes it, and a loaded session starts with every block
+  closed, so the end of a reasoning phase no longer shrinks the conversation
+  under the view and leaves the last rows at the top, with a blank region above
+  the composer. The same holds in a sub-agent tab, where the reasoning of the
+  live phase opens at the ordinal its row takes.
+
 ### Fixed
 
 - Linux: setup can add an agent or edit its instructions again. The external
