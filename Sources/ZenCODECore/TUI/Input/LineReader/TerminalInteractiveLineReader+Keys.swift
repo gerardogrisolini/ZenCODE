@@ -283,9 +283,11 @@ extension TerminalInteractiveLineReader {
             return .unknown
         }
 
+        if bytes == [0x4F] { return .lostFocus } // DEC focus-out
         switch finalByte {
         case 0x41, 0x42, 0x43, 0x44, 0x46, 0x48:
             let components = Self.csiComponents(bytes)
+            if Self.isReleaseEvent(components) { return .unknown }
             return Self.cursorKey(
                 finalByte: finalByte,
                 modifierBits: Self.cursorModifierBits(components: components)
@@ -297,6 +299,10 @@ extension TerminalInteractiveLineReader {
         default:
             return .unknown
         }
+    }
+
+    static func isReleaseEvent(_ components: [String]) -> Bool {
+        components.count > 1 && components[1].split(separator: ":").dropFirst().first == "3"
     }
 
     static func csiComponents(_ bytes: [UInt8]) -> [String] {
@@ -354,6 +360,14 @@ extension TerminalInteractiveLineReader {
             return .unknown
         }
         let components = sequence.split(separator: ";").map(String.init)
+        if components.first == "15" { // F5, including kitty event types
+            if Self.isReleaseEvent(components) { return .talkKey(false) }
+            switch components.dropFirst().first {
+            case nil, "1", "1:1": return .talkKey(true)
+            default: return .unknown
+            }
+        }
+        if Self.isReleaseEvent(components) { return .unknown }
         if let key = Self.shiftReturnKey(components: components, keyCodeIndex: 0, modifierIndex: 1) {
             return key
         }

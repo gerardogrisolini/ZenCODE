@@ -80,12 +80,12 @@ final class VoiceModeProcess: @unchecked Sendable {
         }
     }
 
-    init(executable: URL, arguments: [String]) throws {
+    init(executable: URL, arguments: [String], standardOutput: FileHandle = .nullDevice) throws {
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
         process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
+        process.standardOutput = standardOutput
         let errorPipe = Pipe()
         process.standardError = errorPipe
 

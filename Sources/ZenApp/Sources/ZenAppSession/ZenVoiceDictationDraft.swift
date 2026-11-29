@@ -97,8 +97,7 @@ public struct ZenVoiceDictationDraft: Sendable, Equatable {
     /// whole draft to send, the typed text followed by `text` (one space
     /// between them when needed), and clears `draft`. `nil` when the
     /// dictation already ended: its words are ordinary draft text and the
-    /// send is dropped. The result may be empty, e.g. the send keyword said
-    /// alone on an empty draft.
+    /// send is dropped. The result may be empty when nothing was recognized.
     public mutating func take(id: UInt64, text: String, from draft: inout String) -> String? {
         guard id > endedThrough else { return nil }
         if let preview, id < preview.id { return nil }

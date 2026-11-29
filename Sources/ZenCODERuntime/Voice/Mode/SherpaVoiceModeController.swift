@@ -20,7 +20,7 @@ import Darwin
 import Glibc
 #endif
 
-actor SherpaVoiceModeController: VoiceModeController {
+actor SherpaVoiceModeController: WalkieTalkieController {
     /// Program paths and arguments; the answer text is appended after `--`.
     struct Invocation: Sendable, Equatable {
         let recognizerProgram: URL
@@ -51,27 +51,29 @@ actor SherpaVoiceModeController: VoiceModeController {
     /// How long a launched recognizer may load before it prints `Started`.
     static let defaultRecognizerStartTimeout = Duration.seconds(60)
 
+    /// The recorder of a hold: `arecord` from alsa-utils, wherever it is.
+    static let recorderProgram: URL? = [
+        "/usr/bin/arecord", "/bin/arecord", "/usr/local/bin/arecord"
+    ].first { FileManager.default.isExecutableFile(atPath: $0) }.map { URL(fileURLWithPath: $0) }
+
     static func listeningMessage(voice: String) -> String {
         "Voice: listening (sherpa-onnx, voice \(voice)). Speak or type; answers are read aloud with the microphone off, Esc stops reading. /voice pauses or resumes, /voice off stops.\n"
     }
 
+    nonisolated let usesWalkieTalkie: Bool
+    private var heldRecording: SherpaHeldRecording?
+    private var decodingHold: Task<Void, Never>?
+    private var transcriptionPaths: SherpaOnnxTranscriptionPaths?
     private let invocation: Invocation
     private let voiceName: String
     private let recognizerStartTimeout: Duration
     nonisolated let languageCode: String
-    /// Set in keyword send mode: speech waiting for the keyword.
-    private var keywordCollector: VoiceKeywordCollector?
     /// The live-chat dialogue awaits a yes or no.
     private var isAwaitingShortAnswer = false
-    /// The dictation previewed in the prompt draft (keyword mode only).
+    /// The dictation previewed in the prompt draft (walkie-talkie only).
     /// Advances after every dictation sent and every discard, so the
     /// terminal ignores previews and sends of a dictation it already ended.
     private var dictationID: UInt64 = 1
-    /// The preview last reported for `dictationID`.
-    private var publishedDictation = ""
-    /// A preview is being reported. Reports run one at a time, so they reach
-    /// the terminal in order; the one in flight reports the latest text.
-    private var isPublishingDictation = false
     private let callbacks: VoiceModeCallbacks
 
     private(set) var phase: Phase = .idle
@@ -106,11 +108,11 @@ actor SherpaVoiceModeController: VoiceModeController {
         self.init(
             invocation: Self.invocation(
                 for: paths,
-                utteranceSilenceSeconds: String(options.recognizerSilenceSeconds)
+                utteranceSilenceSeconds: String(options.utteranceSilenceSeconds)
             ),
             voiceName: "\(paths.voice.speaker) (\(paths.voice.locale))",
             languageCode: paths.voice.languageCode,
-            sendKeyword: options.sendKeyword,
+            usesWalkieTalkie: options.sendMode == .walkieTalkie,
             callbacks: callbacks
         )
     }
@@ -119,15 +121,15 @@ actor SherpaVoiceModeController: VoiceModeController {
         invocation: Invocation,
         voiceName: String,
         languageCode: String,
-        sendKeyword: VoiceModeSendKeyword? = nil,
+        usesWalkieTalkie: Bool = false,
         recognizerStartTimeout: Duration = SherpaVoiceModeController.defaultRecognizerStartTimeout,
         callbacks: VoiceModeCallbacks
     ) {
+        self.usesWalkieTalkie = usesWalkieTalkie
         self.invocation = invocation
         self.voiceName = voiceName
         self.recognizerStartTimeout = recognizerStartTimeout
         self.languageCode = languageCode
-        self.keywordCollector = sendKeyword.map(VoiceKeywordCollector.init)
         self.callbacks = callbacks
     }
 
@@ -144,6 +146,17 @@ actor SherpaVoiceModeController: VoiceModeController {
         guard phase == .idle || phase == .failed else {
             return
         }
+        if usesWalkieTalkie {
+            guard Self.recorderProgram != nil else {
+                await fail("ZenCODE: walkie-talkie requires arecord (alsa-utils).\n")
+                return
+            }
+            do { transcriptionPaths = try SherpaOnnxVoiceInstallation.standard().transcriptionPaths().get() }
+            catch { await fail("ZenCODE: \(error.localizedDescription)\n"); return }
+            phase = .listening
+            await callbacks.systemMessage("Voice: walkie-talkie ready. Hold F5 to interrupt reading and talk; release to send. Requires a terminal with key-release reporting.\n")
+            return
+        }
         phase = .starting
         rapidRecognizerExits = 0
         await callbacks.systemMessage("Voice: loading the speech recognizer...\n")
@@ -156,8 +169,8 @@ actor SherpaVoiceModeController: VoiceModeController {
 
     func stop() async {
         phase = .stopped
+        await cancelTalkKey()
         let running = [retireRecognizer(), retireSynthesizer()].compactMap { $0 }
-        keywordCollector?.reset()
         // ZenCODE may exit right after: wait until both programs ended, or a
         // child that ignores SIGTERM would outlive it with the microphone open.
         await withTaskGroup(of: Void.self) { group in
@@ -168,7 +181,6 @@ actor SherpaVoiceModeController: VoiceModeController {
             }
         }
         await setSpeaking(false)
-        await publishDictation()
         await publishListening()
     }
 
@@ -176,7 +188,7 @@ actor SherpaVoiceModeController: VoiceModeController {
     /// `false` when nothing was started.
     @discardableResult
     func speak(_ text: String, rendering: VoiceModeSpeechRendering) async -> Bool {
-        guard phase == .listening, !isPaused else {
+        guard phase == .listening, !isPaused, heldRecording == nil else {
             return false
         }
         let spoken: String
@@ -236,7 +248,8 @@ actor SherpaVoiceModeController: VoiceModeController {
             return
         }
         synthesizerStopRequested = true
-        // The exit event ends the reading and turns the microphone back on.
+        // The exit event ends the reading; in pause mode it also turns the
+        // microphone back on, which walkie-talkie opens only on F5.
         synthesizer.terminate()
     }
 
@@ -247,11 +260,10 @@ actor SherpaVoiceModeController: VoiceModeController {
         }
         isPaused = paused
         if paused {
-            keywordCollector?.reset()
+            await cancelTalkKey()
             stopRecognizer()
             stopSynthesizer()
             await setSpeaking(false)
-            await publishDictation()
             await publishListening()
         } else if phase == .starting || phase == .listening {
             rapidRecognizerExits = 0
@@ -270,15 +282,67 @@ actor SherpaVoiceModeController: VoiceModeController {
         guard id >= dictationID else {
             return
         }
-        keywordCollector?.reset()
         dictationID = id &+ 1
-        publishedDictation = ""
+    }
+
+    func cancelTalkKey() async {
+        let recording = heldRecording
+        heldRecording = nil
+        decodingHold?.cancel()
+        decodingHold = nil
+        await recording?.recorder.terminateAndWait()
+    }
+
+    func setTalkKey(_ pressed: Bool) async {
+        guard let paths = transcriptionPaths, let recorder = Self.recorderProgram,
+              phase == .listening, !isPaused else { return }
+        if pressed {
+            guard heldRecording == nil else { return }
+            guard decodingHold == nil else {
+                await callbacks.systemMessage("Voice: finishing the previous dictation. Press F5 again in a moment.\n")
+                return
+            }
+            stopSynthesizer()
+            do {
+                let recording = try SherpaHeldRecording(recorder: recorder)
+                heldRecording = recording
+                observe(recording.recorder) { controller, event in
+                    if case let .exited(status, _) = event {
+                        await controller.recorderExited(recording, status: status)
+                    }
+                }
+            }
+            catch { await callbacks.failureMessage("ZenCODE: microphone could not open: \(error.localizedDescription)\n") }
+            await setSpeaking(false)
+        } else if let recording = heldRecording {
+            heldRecording = nil
+            decodingHold = Task.immediate {
+                do {
+                    let text = try await recording.finish(paths: paths)
+                    guard !Task.isCancelled else { return }
+                    if !text.isEmpty {
+                        if VoiceModeUtterance.isAwaitedAnswer(text, awaitingShortAnswer: isAwaitingShortAnswer) {
+                            await callbacks.utteranceRecognized(.answer(text))
+                        } else { await sendDictation(text) }
+                    }
+                } catch where !Task.isCancelled {
+                    await callbacks.failureMessage("ZenCODE: transcription failed: \(error.localizedDescription)\n")
+                } catch {}
+                if !Task.isCancelled { decodingHold = nil }
+            }
+        }
+    }
+
+    private func recorderExited(_ recording: SherpaHeldRecording, status: Int32) async {
+        guard heldRecording === recording else { return } // intentional key-up or cancellation
+        heldRecording = nil
+        await callbacks.failureMessage("ZenCODE: arecord stopped while F5 was held (status \(status)). Check the ALSA microphone.\n")
     }
 
     // MARK: - Recognizer
 
     private func startRecognizer() async {
-        guard recognizer == nil else {
+        guard !usesWalkieTalkie, recognizer == nil else {
             return
         }
         recognizerGeneration &+= 1
@@ -373,18 +437,7 @@ actor SherpaVoiceModeController: VoiceModeController {
                 guard phase == .listening, !isPaused, !isSpeaking else {
                     return
                 }
-                if keywordCollector != nil {
-                    // Keyword mode: segments wait, previewed in the draft,
-                    // until one ends with the keyword.
-                    switch keywordCollector!.receive(text, awaitingShortAnswer: isAwaitingShortAnswer) {
-                    case let .send(utterance):
-                        await sendDictation(utterance)
-                    case let .answer(answer):
-                        await callbacks.utteranceRecognized(.answer(answer))
-                    case .collected, .nothing:
-                        await publishDictation()
-                    }
-                } else if VoiceModeUtterance.isAwaitedAnswer(text, awaitingShortAnswer: isAwaitingShortAnswer) {
+                if VoiceModeUtterance.isAwaitedAnswer(text, awaitingShortAnswer: isAwaitingShortAnswer) {
                     await callbacks.utteranceRecognized(.answer(text))
                 } else {
                     // Pause mode: every segment is sent at once, with the
@@ -477,29 +530,6 @@ actor SherpaVoiceModeController: VoiceModeController {
         await callbacks.utteranceRecognized(.dictation(id: id, text: text))
         // A discard may have advanced the id while the send was delivered.
         dictationID = max(dictationID, id &+ 1)
-        publishedDictation = ""
-        await publishDictation()
-    }
-
-    /// Reports the speech collected for the keyword, previewed at the end of
-    /// the prompt draft. Pause mode sends every segment at once and shows
-    /// nothing. Only changes are reported.
-    private func publishDictation() async {
-        guard !isPublishingDictation else {
-            return
-        }
-        isPublishingDictation = true
-        defer {
-            isPublishingDictation = false
-        }
-        while true {
-            let text = keywordCollector?.pending ?? ""
-            guard text != publishedDictation else {
-                return
-            }
-            publishedDictation = text
-            await callbacks.dictationChanged(dictationID, text)
-        }
     }
 
     private func setSpeaking(_ speaking: Bool) async {
@@ -521,7 +551,7 @@ actor SherpaVoiceModeController: VoiceModeController {
     /// run one at a time, so they reach the session in order; the one in
     /// flight reports the latest state.
     private func publishListening() async {
-        guard !isPublishingListening else {
+        guard !usesWalkieTalkie, !isPublishingListening else {
             return
         }
         isPublishingListening = true
@@ -568,9 +598,7 @@ actor SherpaVoiceModeController: VoiceModeController {
         phase = .failed
         stopRecognizer()
         stopSynthesizer()
-        keywordCollector?.reset()
         await setSpeaking(false)
-        await publishDictation()
         await publishListening()
         await callbacks.failureMessage(message)
     }

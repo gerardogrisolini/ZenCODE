@@ -125,8 +125,7 @@ extension ZenCODESetupRunner {
         },
         selectSendMode: VoiceSendModeSelector = {
             TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
-        },
-        promptKeyword: VoiceKeywordPrompter? = nil
+        }
     ) -> AgentSettingsManifest? {
         var manifest = initialManifest
         let localeIdentifier = speechVoiceLocaleIdentifier(manifest: manifest)
@@ -180,22 +179,12 @@ extension ZenCODESetupRunner {
                 }
                 return manifestByUpdatingSpeechVoice(manifest, identifier: identifier)
             case .sendMode:
-                if let promptKeyword {
-                    manifest = configureSendMode(
-                        manifest: manifest,
-                        write: write,
-                        selectOne: selectSendMode,
-                        selectPause: selectOption,
-                        promptKeyword: promptKeyword
-                    )
-                } else {
-                    manifest = configureSendMode(
-                        manifest: manifest,
-                        write: write,
-                        selectOne: selectSendMode,
-                        selectPause: selectOption
-                    )
-                }
+                manifest = configureSendMode(
+                    manifest: manifest,
+                    write: write,
+                    selectOne: selectSendMode,
+                    selectPause: selectOption
+                )
                 selected = action
             }
         }
@@ -213,8 +202,7 @@ extension ZenCODESetupRunner {
                 enabled: current?.enabled ?? false,
                 macOSVoiceIdentifier: identifier,
                 utteranceSilenceSeconds: current?.utteranceSilenceSeconds,
-                sendMode: current?.sendMode,
-                sendKeyword: current?.sendKeyword
+                sendMode: current?.sendMode
             )
         }
     }

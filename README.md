@@ -207,7 +207,8 @@ implement. The [Planner guide](Docs/planner.md#saving-and-loading-plans)
 describes the complete handoff flow.
 
 `/voice on` starts voice mode with any agent: each utterance becomes a prompt
-after a short pause and every final answer is read aloud; `Esc` stops the
+after a short pause, or by holding F5 while you speak and releasing it, and
+every final answer is read aloud; `Esc` stops the
 reading, `/voice` pauses or resumes, `/voice off` stops. macOS needs nothing
 more than the microphone and speech recognition permissions; on Linux, first
 download the speech files (about 580 MB) from `zen --setup` > **Voice mode**. The

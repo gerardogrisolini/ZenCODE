@@ -140,6 +140,7 @@ public final class VoiceModeSession {
         let previous = relay.host
         guard previous !== host else { return }
         // Whatever the previous host still reports reaches it until here.
+        await cancelTalkKey()
         await interruptPlayback()
         if controller != nil {
             await previous?.voiceModeDidStop()
@@ -158,6 +159,7 @@ public final class VoiceModeSession {
     /// observation starts, so a message sent in between is still new.
     public func targetDidChange(announcingMessagesSince since: Date = .now) async {
         announcementsSince = since
+        await cancelTalkKey()
         await interruptPlayback()
     }
 
@@ -232,7 +234,7 @@ public final class VoiceModeSession {
     /// `facts`, so `isStarting` always agrees with the pause and the
     /// reading. Every change reaches ``stateUpdates()``.
     func publishState() {
-        let newState: VoiceModeSessionState
+        var newState: VoiceModeSessionState
         if controller != nil {
             newState = VoiceModeSessionState(
                 isOn: true,
@@ -240,6 +242,7 @@ public final class VoiceModeSession {
                 isSpeaking: facts.isSpeaking,
                 isStarting: !facts.isPaused && !facts.isSpeaking && facts.isStarting
             )
+            newState.usesWalkieTalkie = (controller as? any WalkieTalkieController)?.usesWalkieTalkie == true
         } else {
             newState = .off
         }
@@ -248,6 +251,20 @@ public final class VoiceModeSession {
         for continuation in stateStreams.values {
             continuation.yield(newState)
         }
+    }
+
+    /// Key edges are delivered in order by the host. A press interrupts voice,
+    /// not the running agent turn. A silent hold never sends the typed draft.
+    public func setTalkKey(_ pressed: Bool) async {
+        guard let voice = controller as? any WalkieTalkieController, voice.usesWalkieTalkie,
+              !state.isPaused, !state.isStarting else { return }
+        if pressed, await voice.isSpeaking { await interruptPlayback() }
+        guard voice === controller else { return }
+        await voice.setTalkKey(pressed)
+    }
+
+    public func cancelTalkKey() async {
+        await (controller as? any WalkieTalkieController)?.cancelTalkKey()
     }
 
     // MARK: Controller

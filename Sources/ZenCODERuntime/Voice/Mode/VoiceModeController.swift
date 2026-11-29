@@ -14,8 +14,8 @@ import Foundation
 public enum VoiceModeUtterance: Sendable, Equatable {
     /// The final words of dictation `id`. The channel sends them after the
     /// typed draft, as one prompt, unless an edit already turned the
-    /// dictation into ordinary draft text. The text may be empty: the send
-    /// keyword said alone sends the typed draft.
+    /// dictation into ordinary draft text. The text may be empty when nothing
+    /// was recognized.
     case dictation(id: UInt64, text: String)
     /// A bare yes or no the live-chat dialogue awaits, sent alone: the typed
     /// draft stays as it is.
@@ -111,7 +111,7 @@ public protocol VoiceModeController: Actor {
     @discardableResult
     func setPaused(_ paused: Bool) async -> Bool
     /// Whether the live-chat dialogue awaits a yes or no. A bare answer is
-    /// then sent alone, in either send mode and without the keyword.
+    /// then sent alone, without the draft.
     func setAwaitingShortAnswer(_ awaiting: Bool) async
     /// An edit turned dictation `id` into ordinary draft text: forget the
     /// speech collected for it and start a new dictation, without reporting
@@ -123,20 +123,22 @@ public protocol VoiceModeController: Actor {
     func discardDictation(through id: UInt64) async
 }
 
+/// A controller that opens its microphone only during a keyboard hold.
+protocol WalkieTalkieController: VoiceModeController {
+    nonisolated var usesWalkieTalkie: Bool { get }
+    func setTalkKey(_ pressed: Bool) async
+    func cancelTalkKey() async
+}
+
 /// The voice mode options chosen in `zen --setup` > Voice mode, resolved against
 /// the built-in defaults; shared by both platforms.
 package struct VoiceModeOptions: Sendable, Equatable {
     static let defaultUtteranceSilence = VoiceDictationSegmenter.defaultSilence
-    /// In keyword mode the Linux recognizer still splits speech on silence; a
-    /// short gap makes the keyword at the end of a segment take effect soon.
-    static let keywordRecognizerSilenceSeconds = 1
-
     /// How an utterance is sent.
     package enum SendMode: Sendable, Equatable {
         /// After `utteranceSilence`.
         case pause
-        /// Once the speech ends with the keyword; silence never sends.
-        case keyword(VoiceModeSendKeyword)
+        case walkieTalkie
     }
 
     /// Silence that ends an utterance in `.pause` mode.
@@ -151,14 +153,12 @@ package struct VoiceModeOptions: Sendable, Equatable {
         self.sendMode = sendMode
     }
 
-    /// The saved options: a missing value keeps its default, and keyword mode
-    /// without a usable keyword is pause mode.
+    /// The legacy keyword mode migrates to explicit holds, never a hot mic.
     package init(voice: AgentVoiceSettingsManifest?) {
-        let keyword = voice?.sendKeyword.flatMap(VoiceModeSendKeyword.init)
         self.init(
             utteranceSilence: voice?.utteranceSilenceSeconds.map { .seconds($0) }
                 ?? Self.defaultUtteranceSilence,
-            sendMode: voice?.sendMode == .keyword ? keyword.map(SendMode.keyword) ?? .pause : .pause
+            sendMode: voice?.sendMode == .walkieTalkie ? .walkieTalkie : .pause
         )
     }
 
@@ -167,100 +167,6 @@ package struct VoiceModeOptions: Sendable, Equatable {
         Int(utteranceSilence.components.seconds)
     }
 
-    /// The silence the Linux recognizer splits speech on.
-    var recognizerSilenceSeconds: Int {
-        switch sendMode {
-        case .pause:
-            utteranceSilenceSeconds
-        case .keyword:
-            Self.keywordRecognizerSilenceSeconds
-        }
-    }
-
-    package var sendKeyword: VoiceModeSendKeyword? {
-        if case let .keyword(keyword) = sendMode {
-            return keyword
-        }
-        return nil
-    }
-}
-
-/// The spoken word that ends and sends an utterance in keyword send mode.
-/// Compared without case, accents or punctuation, as whole words at the end
-/// of the speech: "cerca il file, vai" sends "cerca il file", "vai" alone
-/// sends what was dictated before, and "vai a casa" is ordinary text.
-package struct VoiceModeSendKeyword: Sendable, Equatable {
-    /// As typed in setup, trimmed.
-    package let text: String
-    /// The folded words compared with the end of the speech.
-    let words: [String]
-
-    package init?(_ text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let words = VoiceEchoGuard.words(in: trimmed)
-        guard !words.isEmpty else {
-            return nil
-        }
-        self.text = trimmed
-        self.words = words
-    }
-
-    /// The speech before the trailing keyword, without the keyword and a
-    /// separating comma: empty when the keyword was said alone, nil when the
-    /// speech does not end with the keyword.
-    func textBeforeKeyword(in speech: String) -> String? {
-        let wordRanges = Self.wordRanges(in: speech)
-        guard wordRanges.count >= words.count else {
-            return nil
-        }
-        let tail = wordRanges.suffix(words.count)
-        let spoken = tail.map { VoiceEchoGuard.words(in: String(speech[$0])).joined() }
-        guard spoken == words else {
-            return nil
-        }
-        let prefix = speech[..<tail.first!.lowerBound]
-        return String(prefix).trimmingCharacters(in: Self.separators)
-    }
-
-    /// What to send once `speech` ends with the keyword: the text dictated
-    /// before it joined to `pending` from earlier segments. Nil when `speech`
-    /// does not end with the keyword.
-    func utteranceToSend(pending: String, speech: String) -> String? {
-        textBeforeKeyword(in: speech).map { Self.joined(pending, $0) }
-    }
-
-    /// `pending` and `text` as one utterance.
-    static func joined(_ pending: String, _ text: String) -> String {
-        [pending, text]
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-    }
-
-    private static let separators = CharacterSet.whitespacesAndNewlines
-        .union(CharacterSet(charactersIn: ",;:-\u{2013}\u{2014}"))
-
-    private static func wordRanges(in text: String) -> [Range<String.Index>] {
-        var ranges: [Range<String.Index>] = []
-        var start: String.Index?
-        var index = text.startIndex
-        while index < text.endIndex {
-            let character = text[index]
-            if character.isLetter || character.isNumber {
-                if start == nil {
-                    start = index
-                }
-            } else if let wordStart = start {
-                ranges.append(wordStart..<index)
-                start = nil
-            }
-            index = text.index(after: index)
-        }
-        if let wordStart = start {
-            ranges.append(wordStart..<text.endIndex)
-        }
-        return ranges
-    }
 }
 
 /// What a controller factory of ``VoiceModeSession`` returns.

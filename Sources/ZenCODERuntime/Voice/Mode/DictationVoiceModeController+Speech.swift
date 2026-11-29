@@ -15,7 +15,7 @@ extension DictationVoiceModeController {
     /// later.
     @discardableResult
     func speak(_ text: String, rendering: VoiceModeSpeechRendering) async -> Bool {
-        guard phase == .listening, !isPaused, let speaker else {
+        guard phase == .listening, !isPaused, !talkKeyDown, let speaker else {
             return false
         }
         let spoken: String
@@ -39,7 +39,7 @@ extension DictationVoiceModeController {
             strayAnswerGuard.answerReadingStarted(awaitingShortAnswer: isAwaitingShortAnswer, at: .now)
         }
         device.interruptPlayback()
-        await speaker.speak(spoken)
+        await speaker.speak(spoken, direct: usesWalkieTalkie)
         await reportSpeakingState()
         return true
     }
@@ -73,6 +73,7 @@ extension DictationVoiceModeController {
     /// it. Polled by the silence task because the synthesizer reports the end
     /// of speech only through its played buffers.
     func reportSpeakingState() async {
+        if usesWalkieTalkie { await speaker?.updateDirectPlayback() }
         let isSpeaking = speaker?.state.isSpeaking() ?? false
         guard isSpeaking != reportedSpeaking else {
             return

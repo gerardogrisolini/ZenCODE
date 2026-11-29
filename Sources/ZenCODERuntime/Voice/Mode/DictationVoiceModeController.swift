@@ -11,7 +11,7 @@ import Foundation
 /// microphone and speech permissions, continuous recognition split into
 /// utterances, barge-in and spoken answers. Recognized utterances become
 /// ordinary prompts; audio is never persisted.
-actor DictationVoiceModeController: VoiceModeController {
+actor DictationVoiceModeController: WalkieTalkieController {
     typealias Callbacks = VoiceModeCallbacks
 
     enum Phase: Sendable, Equatable {
@@ -38,14 +38,15 @@ actor DictationVoiceModeController: VoiceModeController {
     private let locale: Locale
     /// The reading voice chosen in `zen --setup` > Voice mode, if any.
     private let readingVoiceIdentifier: String?
-    /// The options chosen in `zen --setup` > Voice mode.
-    private let options: VoiceModeOptions
+    /// Whether F5 must be held to talk: the microphone is open only between
+    /// the press and the release.
+    nonisolated let usesWalkieTalkie: Bool
+    private(set) var talkKeyDown = false
+    private var finishingHold = false
     let device = VoiceAudioDevice()
     private var recognizer: VoiceDictationRecognizer?
     var speaker: VoiceSpeaker?
     private var segmenter: VoiceDictationSegmenter
-    /// Set in keyword send mode: speech waiting for the keyword.
-    private var keywordCollector: VoiceKeywordCollector?
     /// The live-chat dialogue awaits a yes or no.
     var isAwaitingShortAnswer = false
     /// Tells a yes or no said to a question that an answer has just replaced.
@@ -87,9 +88,8 @@ actor DictationVoiceModeController: VoiceModeController {
         self.languageCode = languageCode
         self.locale = locale
         self.readingVoiceIdentifier = readingVoiceIdentifier
-        self.options = options
+        self.usesWalkieTalkie = options.sendMode == .walkieTalkie
         self.segmenter = VoiceDictationSegmenter(silence: options.utteranceSilence)
-        self.keywordCollector = options.sendKeyword.map(VoiceKeywordCollector.init)
         self.callbacks = callbacks
     }
 
@@ -160,7 +160,7 @@ actor DictationVoiceModeController: VoiceModeController {
         // A pause asked while starting keeps the microphone closed: resuming
         // starts the device.
         var echoCancellationNotice: String?
-        if !isPaused {
+        if !isPaused && !usesWalkieTalkie {
             do {
                 echoCancellationNotice = try startAudio(feeding: recognizer)
             } catch {
@@ -173,7 +173,7 @@ actor DictationVoiceModeController: VoiceModeController {
         self.recognizer = recognizer
         self.speaker = speaker
         rapidEndings = 0
-        if !isPaused {
+        if !isPaused && !usesWalkieTalkie {
             restartRecognition()
         }
         eventTask = Task(name: "ZenCODE.dictation-events") { [weak self] in
@@ -188,7 +188,7 @@ actor DictationVoiceModeController: VoiceModeController {
             }
         }
         phase = .listening
-        await callbacks.systemMessage(Self.listeningMessage(localeIdentifier: localeIdentifier))
+        await callbacks.systemMessage(usesWalkieTalkie ? "Voice: walkie-talkie ready. Hold F5 to interrupt reading and talk; release to send.\n" : Self.listeningMessage(localeIdentifier: localeIdentifier))
         if let echoCancellationNotice {
             await callbacks.systemMessage(echoCancellationNotice)
         }
@@ -215,8 +215,8 @@ actor DictationVoiceModeController: VoiceModeController {
         }
         isPaused = paused
         if paused {
+            if usesWalkieTalkie { await cancelTalkKey() }
             segmenter.reset()
-            keywordCollector?.reset()
             await interruptPlayback()
             // Nothing is read aloud while paused: the device can stop. The
             // recognizer stays, so resuming opens a new session of it.
@@ -224,7 +224,7 @@ actor DictationVoiceModeController: VoiceModeController {
                 stopAudio()
             }
             await publishDictation()
-        } else if phase == .listening {
+        } else if phase == .listening && !usesWalkieTalkie {
             rapidEndings = 0
             audioRestarts.reset()
             var echoCancellationNotice: String?
@@ -246,6 +246,8 @@ actor DictationVoiceModeController: VoiceModeController {
 
     func stop() async {
         phase = .stopped
+        talkKeyDown = false
+        finishingHold = false
         eventTask?.cancel()
         eventTask = nil
         silenceTask?.cancel()
@@ -256,7 +258,6 @@ actor DictationVoiceModeController: VoiceModeController {
         speaker = nil
         stopAudio()
         segmenter.reset()
-        keywordCollector?.reset()
         await reportSpeakingState()
         await publishDictation()
     }
@@ -270,14 +271,50 @@ actor DictationVoiceModeController: VoiceModeController {
             return
         }
         segmenter.reset()
-        keywordCollector?.reset()
         dictationID = id &+ 1
         publishedDictation = ""
+        if finishingHold {
+            await cancelTalkKey()
+            return
+        }
         // A session keeps reporting the segment in progress: without a fresh
         // one the discarded words would come back with the next partial result.
-        if phase == .listening, !isPaused {
+        if phase == .listening, !isPaused, !usesWalkieTalkie || talkKeyDown {
             restartRecognition()
         }
+    }
+
+    func setTalkKey(_ pressed: Bool) async {
+        guard usesWalkieTalkie, phase == .listening, !isPaused, let recognizer,
+              pressed != talkKeyDown else { return }
+        if pressed {
+            guard !finishingHold else {
+                await callbacks.systemMessage("Voice: finishing the previous dictation. Press F5 again in a moment.\n")
+                return
+            }
+            talkKeyDown = true
+            if isSpeaking { await interruptPlayback() }
+            guard phase == .listening, !isPaused, talkKeyDown else { return }
+            restartRecognition()
+            do { _ = try startAudio(feeding: recognizer) }
+            catch { await fail("ZenCODE: voice audio could not start: \(error.localizedDescription)\n") }
+        } else {
+            talkKeyDown = false
+            finishingHold = true
+            stopAudio()
+            recognizer.finishInput()
+        }
+    }
+
+    func cancelTalkKey() async {
+        guard usesWalkieTalkie, talkKeyDown || finishingHold else { return }
+        talkKeyDown = false
+        finishingHold = false
+        generation &+= 1
+        stopAudio()
+        recognizer?.cancelInput()
+        segmenter.reset()
+        await publishDictation()
     }
 
     // MARK: - Audio
@@ -402,16 +439,25 @@ actor DictationVoiceModeController: VoiceModeController {
             guard eventGeneration == generation else {
                 return
             }
+            if usesWalkieTalkie {
+                let released = finishingHold
+                finishingHold = false
+                talkKeyDown = false
+                stopAudio()
+                if released, let text = segmenter.takeUtterance() {
+                    await sendPauseUtterance(text, at: .now)
+                } else {
+                    segmenter.reset()
+                    await publishDictation()
+                }
+                return
+            }
             let now = ContinuousClock.now
             let startedAt = segmenter.startedAt
             if let utterance = segmenter.takeUtterance() {
                 if isStrayAnswer(utterance, startedAt: startedAt) {
                     // Said to a question an answer has replaced: not sent.
                     await publishDictation()
-                } else if keywordCollector != nil {
-                    // The session ended on its own: the text waits for the
-                    // keyword unless it already ends with it.
-                    await receiveKeywordSpeech(utterance, at: now)
                 } else {
                     await sendPauseUtterance(utterance, at: now)
                 }
@@ -437,7 +483,7 @@ actor DictationVoiceModeController: VoiceModeController {
 
     private func tick() async {
         await reportSpeakingState()
-        guard phase == .listening, !isPaused else {
+        guard !usesWalkieTalkie, phase == .listening, !isPaused else {
             return
         }
         let now = ContinuousClock.now
@@ -450,23 +496,9 @@ actor DictationVoiceModeController: VoiceModeController {
             await publishDictation()
             return
         }
-        if let collector = keywordCollector {
-            // Keyword mode: silence never sends; a text ending with the
-            // keyword (or a bare yes/no while one is awaited) does, once the
-            // recognizer finalized the segment ending with it, so a word still
-            // being recognized ("vai" on the way to "vaiolo") does not send.
-            // The keyword alone sends the typed draft.
-            if segmenter.endsWithClosedSegment,
-               collector.peek(segmenter.text, awaitingShortAnswer: isAwaitingShortAnswer).sends,
-               let speech = segmenter.takeUtterance() {
-                restartRecognition()
-                await receiveKeywordSpeech(speech, at: now)
-            }
-            return
-        }
         // Pause mode. A bare yes or no the live-chat dialogue awaits does not
-        // wait for the pause: it is sent once the recognizer finalized it, as
-        // in keyword mode, so one still being recognized ("sì" on the way to
+        // wait for the pause: it is sent once the recognizer finalizes it,
+        // so one still being recognized ("sì" on the way to
         // "sì, ma prima…") does not send.
         if segmenter.hasFinalizedAnswer(awaitingShortAnswer: isAwaitingShortAnswer),
            let answer = segmenter.takeUtterance() {
@@ -490,25 +522,8 @@ actor DictationVoiceModeController: VoiceModeController {
     /// Whether `speech`, whose first words were recognized at `startedAt`, is
     /// a yes or no said to a live-chat question that an answer has just
     /// replaced (see `VoiceStrayAnswerGuard`): it is dropped, never sent.
-    /// After speech collected for the keyword it is ordinary text.
     private func isStrayAnswer(_ speech: String, startedAt: ContinuousClock.Instant?) -> Bool {
-        guard keywordCollector?.pending.isEmpty ?? true else {
-            return false
-        }
         return strayAnswerGuard.isStrayAnswer(speech, startedAt: startedAt)
-    }
-
-    /// A finished segment in keyword send mode: sent on the keyword or as an
-    /// awaited yes or no, otherwise collected and previewed.
-    private func receiveKeywordSpeech(_ speech: String, at now: ContinuousClock.Instant) async {
-        switch keywordCollector?.receive(speech, awaitingShortAnswer: isAwaitingShortAnswer) {
-        case let .send(text):
-            await sendDictation(text, at: now)
-        case let .answer(text):
-            await sendAnswer(text, at: now)
-        case .collected, .nothing, nil:
-            await publishDictation()
-        }
     }
 
     /// A finished utterance in pause send mode.
@@ -547,9 +562,7 @@ actor DictationVoiceModeController: VoiceModeController {
         await publishDictation()
     }
 
-    /// Reports the speech recognized but not sent yet, previewed at the end
-    /// of the prompt draft: the current utterance, after the speech
-    /// collected for the keyword in keyword mode. Only changes are reported.
+    /// Reports the current unsent speech only when the preview changes.
     private func publishDictation() async {
         guard !isPublishingDictation else {
             return
@@ -559,8 +572,7 @@ actor DictationVoiceModeController: VoiceModeController {
             isPublishingDictation = false
         }
         while true {
-            let text = keywordCollector.map { VoiceModeSendKeyword.joined($0.pending, segmenter.text) }
-                ?? segmenter.text
+            let text = segmenter.text
             guard text != publishedDictation else {
                 return
             }
@@ -590,7 +602,6 @@ actor DictationVoiceModeController: VoiceModeController {
         speaker = nil
         stopAudio()
         segmenter.reset()
-        keywordCollector?.reset()
         await reportSpeakingState()
         await publishDictation()
         await callbacks.failureMessage(message)

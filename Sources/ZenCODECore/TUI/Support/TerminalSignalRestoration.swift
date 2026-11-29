@@ -31,6 +31,9 @@ final class TerminalSignalRestoration: Sendable {
         var enhancedKeyboardProtocol = false
         var bracketedPaste = false
         var primaryScreen = false
+        /// Walkie-talkie turned DECSET 1004 (focus reporting) on and must turn
+        /// it off, also when a terminating signal restores the terminal.
+        var focusReporting = false
         /// A synchronized-output frame (DECSET 2026) is being written. Set only
         /// while a physical write is in flight, so a signal landing mid-frame
         /// cannot leave the terminal buffering the screen.
@@ -64,6 +67,7 @@ final class TerminalSignalRestoration: Sendable {
         // First: the frame in flight must be presented before anything else.
         if modes.synchronizedOutput { sequence += synchronizedOutputReset }
         if modes.enhancedKeyboardProtocol { sequence += enhancedKeyboardProtocolReset }
+        if modes.focusReporting { sequence += "\u{1B}[?1004l" }
         if modes.bracketedPaste { sequence += bracketedPasteReset }
         if modes.primaryScreen {
             sequence += screenModesReset + bottomFreshLine
@@ -85,6 +89,7 @@ final class TerminalSignalRestoration: Sendable {
         var originalAttributes: termios
         var enhancedKeyboardProtocol = false
         var bracketedPaste = false
+        var focusReporting = false
     }
 
     private struct State {
@@ -135,11 +140,17 @@ final class TerminalSignalRestoration: Sendable {
     }
 
     /// Updates the input modes requested by the current raw-mode owner.
-    func updateRawModes(owner: ObjectIdentifier, enhancedKeyboardProtocol: Bool? = nil, bracketedPaste: Bool? = nil) {
+    func updateRawModes(
+        owner: ObjectIdentifier,
+        enhancedKeyboardProtocol: Bool? = nil,
+        bracketedPaste: Bool? = nil,
+        focusReporting: Bool? = nil
+    ) {
         state.withLock { state in
             guard state.raw?.owner == owner else { return }
             if let enhancedKeyboardProtocol { state.raw?.enhancedKeyboardProtocol = enhancedKeyboardProtocol }
             if let bracketedPaste { state.raw?.bracketedPaste = bracketedPaste }
+            if let focusReporting { state.raw?.focusReporting = focusReporting }
         }
     }
 
@@ -183,6 +194,7 @@ final class TerminalSignalRestoration: Sendable {
                 enhancedKeyboardProtocol: raw.enhancedKeyboardProtocol,
                 bracketedPaste: raw.bracketedPaste,
                 primaryScreen: state.primaryScreenOwner != nil,
+                focusReporting: raw.focusReporting,
                 synchronizedOutput: state.synchronizedFrameDepth > 0
             )
         }

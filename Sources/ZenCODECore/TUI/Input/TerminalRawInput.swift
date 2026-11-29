@@ -31,6 +31,8 @@ public final class TerminalRawInput: Sendable {
     private struct State {
         var rawModeFailureDescription: String?
         var originalAttributes: termios?
+        var wantsTalkKey = false
+        var reportsRelease = false
         var didRequestEnhancedKeyboardProtocol = false
         var didRequestBracketedPaste = false
     }
@@ -299,22 +301,55 @@ public final class TerminalRawInput: Sendable {
         }
     }
 
+    func setWalkieTalkieKeyboard(_ enabled: Bool) {
+        state.withLock { state in
+            guard state.wantsTalkKey != enabled else { return }
+            state.wantsTalkKey = enabled
+            state.reportsRelease = false
+            if state.didRequestEnhancedKeyboardProtocol {
+                writeToTerminal(enabled ? Self.requestTalkKey : Self.releaseTalkKey)
+                TerminalSignalRestoration.shared.updateRawModes(
+                    owner: ObjectIdentifier(self),
+                    focusReporting: enabled
+                )
+            }
+        }
+    }
+
+    /// Set the kitty flags 1 and 2 (disambiguate escapes, report event types),
+    /// ask the terminal to report them, and enable focus reporting. The value 3
+    /// keeps the disambiguation the raw mode already set; turning walkie-talkie
+    /// off sets it back to 1.
+    private static let requestTalkKey = "\u{1B}[=3u\u{1B}[?u\u{1B}[?1004h"
+    private static let releaseTalkKey = "\u{1B}[=1u\u{1B}[?1004l"
+
+    func noteKeyboardFlags(_ flags: Int) {
+        state.withLock { $0.reportsRelease = $0.wantsTalkKey && flags & 2 != 0 }
+    }
+
+    var reportsTalkKeyRelease: Bool { state.withLock { $0.reportsRelease } }
+
     private func requestEnhancedKeyboardProtocolLocked(state: inout State) {
         guard !state.didRequestEnhancedKeyboardProtocol else {
             return
         }
         writeToTerminal("\u{1B}[>1u\u{1B}[>4;2m")
+        if state.wantsTalkKey { writeToTerminal(Self.requestTalkKey) }
         state.didRequestEnhancedKeyboardProtocol = true
-        TerminalSignalRestoration.shared.updateRawModes(owner: ObjectIdentifier(self), enhancedKeyboardProtocol: true)
+        TerminalSignalRestoration.shared.updateRawModes(owner: ObjectIdentifier(self), enhancedKeyboardProtocol: true, focusReporting: state.wantsTalkKey)
     }
 
     private func restoreEnhancedKeyboardProtocolLocked(state: inout State) {
         guard state.didRequestEnhancedKeyboardProtocol else {
             return
         }
+        state.reportsRelease = false
         writeToTerminal(TerminalSignalRestoration.enhancedKeyboardProtocolReset)
+        if state.wantsTalkKey {
+            writeToTerminal("\u{1B}[?1004l")
+        }
         state.didRequestEnhancedKeyboardProtocol = false
-        TerminalSignalRestoration.shared.updateRawModes(owner: ObjectIdentifier(self), enhancedKeyboardProtocol: false)
+        TerminalSignalRestoration.shared.updateRawModes(owner: ObjectIdentifier(self), enhancedKeyboardProtocol: false, focusReporting: false)
     }
 
     private func enableBracketedPasteLocked(state: inout State) {

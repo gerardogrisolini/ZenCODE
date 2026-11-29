@@ -12,6 +12,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- `/voice`: Walkie-talkie replaces the spoken send word. Hold F5 to stop
+  reading and dictate, then release to send, in the terminal or the macOS app.
+  Existing keyword settings select walkie-talkie; silence remains the default.
+
 - macOS app: a `Thinking` block no longer collapses as soon as the reasoning
   ends. It stays open until a later block opens, one block is open at a time,
   a click on its title closes it, and a loaded session starts with every block

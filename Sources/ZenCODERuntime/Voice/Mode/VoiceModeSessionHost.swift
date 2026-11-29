@@ -153,6 +153,7 @@ public struct VoiceModeSessionState: Sendable, Equatable {
     /// ``VoiceModeCallbacks/listeningChanged``). The session publishes it
     /// only while voice mode is on, neither paused nor reading aloud.
     public var isStarting: Bool
+    public var usesWalkieTalkie = false
 
     public static let off = VoiceModeSessionState(isOn: false, isPaused: false, isSpeaking: false)
 

@@ -976,7 +976,7 @@ Commands start with `/`:
 - `/undo` — revert the most recent agent-tracked changes.
 
 **Voice:**
-- `/voice on` / `/voice off` — start or stop voice mode in the interactive terminal, with any agent: each utterance becomes a prompt after a pause of about 5 seconds, or when it ends with a word you choose, and every final answer is read aloud in full, while the model is asked for short sentences; `Esc` stops the reading. The send mode and the pause are chosen in `zen --setup` > **Voice mode**. On Linux, download the speech files from `zen --setup` > **Voice mode** first.
+- `/voice on` / `/voice off` — start or stop voice mode in the interactive terminal, with any agent: each utterance becomes a prompt after a pause of about 5 seconds, or, in walkie-talkie mode, when you release **F5** after holding it (which also stops the reading), and every final answer is read aloud in full, while the model is asked for short sentences; `Esc` stops the reading. The send mode and the pause are chosen in `zen --setup` > **Voice mode**. On Linux, download the speech files from `zen --setup` > **Voice mode** first.
 - `/voice pause` / `/voice resume` — stop or restart both listening and reading aloud; a bare `/voice` toggles between them. Available while a prompt runs. See [voice.md](voice.md).
 
 **Scheduling:**

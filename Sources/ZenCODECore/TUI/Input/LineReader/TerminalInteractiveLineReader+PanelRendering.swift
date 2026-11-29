@@ -142,7 +142,8 @@ extension TerminalInteractiveLineReader {
     }
 
     /// What voice mode does, in the mode text; `nil` while it is off. Reading
-    /// aloud wins over the pause, as in the app's voice indicator.
+    /// aloud wins over the pause, as in the app's voice indicator. In
+    /// walkie-talkie mode the ready state names the key to hold.
     static func panelVoiceModeText(_ voiceState: VoiceModeSessionState) -> String? {
         guard voiceState.isOn else { return nil }
         if voiceState.isSpeaking {
@@ -154,7 +155,7 @@ extension TerminalInteractiveLineReader {
         if voiceState.isStarting {
             return "voice starting"
         }
-        return "voice on"
+        return voiceState.usesWalkieTalkie ? "voice on \u{00B7} hold F5" : "voice on"
     }
 
     /// Help for the mode the prompt is actually in, so a key it lists is a key

@@ -66,10 +66,9 @@ which wins over the pause, and `voice paused`.
    in, while you talk (see [The prompt draft](#the-prompt-draft)). A pause of
    about 5 seconds (the pause chosen with the **Send mode** "After a pause" in
    `zen --setup` > Voice mode, see [Options](#options)) ends the utterance, which is
-   sent as a prompt. With the Send mode "On a word", the pause does not send:
-   you say your word (for example "vai" or "done") at the end instead, and can
-   pause as long as you like before it. On Linux an utterance lasts at most 60
-   seconds.
+   sent as a prompt. In **Walkie-talkie** mode, hold **F5** to interrupt reading
+   and talk. Release F5 to close the microphone and send the recognized words.
+   A pause while holding F5 does not send anything.
 3. The draft is sent as a prompt: the typed text and the dictation together.
    Sent by voice, it is queued while a prompt is running, and it can answer a
    pending `/plan` clarification or `/goal` question. Text that would read as a
@@ -134,16 +133,14 @@ the end of the prompt draft, the line you type in:
   change slightly. When you pause briefly while speaking, the dictation
   continues on a new line and what you said before stays; it is all sent
   together.
-- **Linux** updates it one speech segment at a time, about a second after you
-  stop, and only with the Send mode "On a word". With "After a pause" each
-  segment is sent at once, so nothing is shown.
+- **Linux** transcribes a held recording after release; there is no live
+  preview. In pause mode each completed segment is sent at once.
 
 If the draft already holds typed text, the dictation is appended after it, with
 a space. When voice sends, the whole draft you see goes out, typed text and
-dictation together, without the word, and the draft is cleared. Saying the word
-alone sends the draft as it stands; with an empty draft it does nothing. For
-example, type `@reviewer ` and say "controlla il diff, vai": the message goes
-to Reviewer as a live message.
+dictation together, and the draft is cleared. A silent press and release
+leaves the draft alone. For example, type `@reviewer ` and dictate
+"controlla il diff": the message goes to Reviewer as a live message.
 
 - Sent by voice, the draft follows the voice rules: a "message to …" phrase
   or a leading `@` mention sends a live message, a yes or no answers a
@@ -225,9 +222,8 @@ prompt):
 
 A yes or no that answers a question does not wait for the pause of the Send
 mode "After a pause" on macOS: it is sent as soon as recognition has finalized
-it, two or three seconds after you stop, as with the Send mode "On a word". On
-Linux it is sent after that pause, or, with "On a word", at the end of the
-speech segment.
+it, two or three seconds after you stop. Linux waits for the configured pause.
+In walkie-talkie mode both platforms wait for F5 release.
 
 **Sending a message.** At any time, one phrase sends a live message without a
 question: the recipient, an optional `:` `,` `.` or `-`, and the text. The
@@ -299,29 +295,17 @@ menu discards it (see [Esc in Setup](zen.md#esc-in-setup)).
     3, **5** (default), 8 or 10 seconds. A longer pause lets you think
     mid-sentence without sending half a prompt; a shorter one answers faster.
     **Back** or `Esc` in the list keeps the current send mode.
-  - **On a word**: you type one word (no default; for example `vai`, `done`,
-    `fatto`), and from then on the utterance is sent only when what you say
-    ends with that word, which is removed from the prompt: "cerca il file,
-    vai" sends "cerca il file". Silence never sends, so you can think
-    mid-sentence for as long as you like; everything recognized meanwhile is
-    shown in the draft (see [The prompt draft](#the-prompt-draft)) and sent
-    together once you say the word. The word alone sends the whole draft, typed
-    text included; with an empty draft it does nothing. The same word in the
-    middle of a sentence is ordinary text. It is compared without case, accents
-    or punctuation. A spoken yes or no (see
-    [Live chat by voice](#live-chat-by-voice)) cannot be the word, and while
-    voice mode is asking you about a live-chat message a bare yes or no is sent
-    at once, without the word. `Esc` at the word prompt keeps the current send
-    mode; going back to "After a pause" keeps the word for later. On macOS the
-    word takes effect once recognition has finalized the phrase ending with it,
-    two or three seconds after you stop; on Linux at the end of the current speech
-    segment, about a second after you stop. This mode asks for no pause.
-The send mode is saved with the other settings when setup finishes
-(`voice.sendMode` as `pause` or `keyword`, `voice.sendKeyword` and
-`voice.utteranceSilenceSeconds` in `settings.json`) and applies the next time
-`/voice on` starts. The main setup menu shows a value that differs from the
-default next to the Voice mode status, for example `automatic voice · send on
-“vai”`.
+  - **Walkie-talkie (F5)**: press and hold F5 to interrupt spoken comments or
+    answers without cancelling the agent turn. Release it to close the microphone
+    and send. On Apple keyboards with media shortcuts, use **Fn+F5**. ZenApp
+    uses the same key. Local Terminal.app verifies the physical key state with
+    macOS; Linux and SSH need a terminal reporting key releases via the kitty
+    keyboard protocol. If release cannot be verified, the microphone stays
+    closed: choose **After a pause** instead. Linux recording uses `arecord`
+    (`alsa-utils`) and an anonymous WAV in `/dev/shm` for local transcription.
+
+The choice applies the next time `/voice on` starts. A saved `keyword` mode
+selects `walkieTalkie`; the former `sendKeyword` is no longer used.
 
 Earlier versions (2.4.0) also saved `voice.maximumSpokenCharacters`, a length
 limit for reading answers that voice mode no longer has. That key is ignored
@@ -497,7 +481,7 @@ open the Telegram section of `zen --setup` again; you can keep the current pairi
   downloads its speech model from Apple.
 - `settings.json` keeps a `voice` object only while something is set: `enabled`
   turns on Telegram voice-message transcription, `macOSVoiceIdentifier` is
-  the macOS reading voice, and `sendMode`, `sendKeyword` and
+  the macOS reading voice, and `sendMode` and
   `utteranceSilenceSeconds` are the [Send mode](#options) options.
 - The Linux files live in `~/.zencode/voice/`, or in `voice/` under
   `ZENCODE_SUPPORT_DIRECTORY`. They are re-downloadable programs and models:
@@ -524,7 +508,7 @@ open the Telegram section of `zen --setup` again; you can keep the current pairi
 | Telegram: `Voice-message transcription is off` | Open the Telegram section of `zen --setup` again; you can keep the current pairing. |
 | Telegram: `Transcribing voice messages needs opusdec (package opus-tools) or ffmpeg` | Linux: install one, for example `sudo apt install opus-tools`. |
 | `/voice is available only in the interactive terminal` | Run `/voice` from the `zen` terminal UI, or from the macOS app (see [app.md](app.md#voice)). |
-| An utterance is never sent | Pause for about 5 seconds after speaking (or the pause chosen with the Send mode "After a pause" in `zen --setup` > Voice mode), and reduce background noise. With the Send mode "On a word", say your word at the end. |
-| An utterance is sent before you finish | Choose the Send mode "After a pause" with a longer pause in `zen --setup` > Voice mode, or "On a word" so that only your word sends. |
+| An utterance is never sent | Pause for about 5 seconds after speaking (or the pause chosen with the Send mode "After a pause" in `zen --setup` > Voice mode), and reduce background noise. In walkie-talkie mode, release F5 to send. |
+| An utterance is sent before you finish | Choose the Send mode "After a pause" with a longer pause in `zen --setup` > Voice mode, or choose Walkie-talkie to send only on release. |
 | `Voice: the dictation was not sent` | The terminal refused what voice sent, and the line above says why: Telegram drives the session (`/telegram off` takes it back), the prompt queue is full, or a live mention has no message. Press `↑` to recall the text, then `Enter`. |
 | Answers are read in the wrong language | Set the Response language in `zen --setup`; on Linux, also choose a voice of that language in `zen --setup` > Voice mode. |

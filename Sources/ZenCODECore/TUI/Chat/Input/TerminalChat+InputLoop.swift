@@ -620,6 +620,12 @@ extension TerminalChat {
                         await stopAdoptedTurn()
                     }
                     await interruptVoicePlayback()
+                case let .talkKey(pressed):
+                    await voiceSession.setTalkKey(pressed)
+                case .cancelTalkKey:
+                    await voiceSession.cancelTalkKey()
+                case .talkKeyUnavailable:
+                    await writeFailureMessage("Voice: cannot verify F5 release here. Use a terminal with key-release reporting or select After a pause in setup.\n")
                 case .toggleAccessModeRequested:
                     // The session Telegram drives keeps its access mode.
                     guard await admitTerminalInput() else { continue }

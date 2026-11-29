@@ -49,6 +49,8 @@ enum ZenVoiceRequest: Sendable {
     /// the window closed. A reading of the previous source stops.
     case sourceDidChange(host: ZenWindowVoiceHost)
     /// Esc in the window, while voice reads or a line runs.
+    case talkKey(Bool, host: ZenWindowVoiceHost)
+    case cancelTalkKey(host: ZenWindowVoiceHost)
     case interruptPlayback(host: ZenWindowVoiceHost)
     /// An edit of a window's draft ended the dictation it showed, through
     /// `id`: the controller's id, whichever window showed it.
@@ -240,6 +242,12 @@ final class ZenAppVoice {
             // touched: the announcements of the room still come as they did.
             guard isActive(host) else { return }
             await session.interruptPlayback()
+        case let .talkKey(pressed, host):
+            guard isActive(host) else { return }
+            await session.setTalkKey(pressed)
+        case let .cancelTalkKey(host):
+            guard isActive(host) else { return }
+            await session.cancelTalkKey()
         case let .interruptPlayback(host):
             guard isActive(host) else { return }
             await session.interruptPlayback()
