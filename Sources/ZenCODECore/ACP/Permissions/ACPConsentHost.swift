@@ -20,6 +20,8 @@ import ZenCODERuntime
 /// an ACP session (``delegatedPresentation``) announces it with a `tool_call`
 /// before asking when the client does not know it yet, and gives it the state
 /// the answer implies afterwards (see `ACPDelegatedPermissionToolCalls.swift`).
+/// The announcement claims no file of the project (see
+/// ``delegatedToolCallAnnouncement(for:)``).
 /// The broker's own host, which asks only for a session no slot runs, has none
 /// and asks as it always did.
 struct ACPConsentHost: ChatInteractionHost {
@@ -146,6 +148,11 @@ struct ACPConsentHost: ChatInteractionHost {
     /// before its permission request: the fields of the request's `toolCall`
     /// (id, title, kind, locations, `rawInput`), the programmatic tool `name`,
     /// `status: pending`, and no content yet, as a call starts.
+    ///
+    /// For a destructive request, the consent host knows the working directory
+    /// but not a target file. Announce `other` without locations rather than
+    /// presenting (for example) a push as deleting the workspace. The separate
+    /// `session/request_permission` retains the declared permission kind.
     static func delegatedToolCallAnnouncement(
         for request: AgentToolAuthorizationRequest
     ) -> [String: Any] {
@@ -154,6 +161,10 @@ struct ACPConsentHost: ChatInteractionHost {
         update["name"] = request.toolName
         update["status"] = "pending"
         update["content"] = [Any]()
+        if request.kind == "destructive" {
+            update["kind"] = "other"
+            update["locations"] = [Any]()
+        }
         return update
     }
 

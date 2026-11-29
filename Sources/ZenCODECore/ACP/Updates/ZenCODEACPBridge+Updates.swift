@@ -283,7 +283,7 @@ extension ZenCODEACPBridge {
     ) -> [String: Any] {
         let locations = toolLocations(for: toolCall, workingDirectory: workingDirectory)
         let kind = acpToolKind(
-            ToolCallPresentation.toolKind(for: toolCall),
+            acpPresentationKind(for: toolCall),
             toolName: toolCall.name,
             hasFileLocations: !locations.isEmpty
         )
@@ -300,14 +300,34 @@ extension ZenCODEACPBridge {
     /// `other`: a task graph, a memory entry, a sub-agent, a feature package,
     /// the git index, and a browser page change no file of the project, and a
     /// client that trusted their kind would show an artifact that does not
-    /// exist.
+    /// exist. `git.restore` is here for the worktree it may discard;
+    /// ``acpPresentationKind(for:)`` keeps a staged-only restore on the index
+    /// and presents it as `other`.
     private static let fileMutationToolNames: Set<String> = [
         "local.write", "local.append", "local.replace",
         "local.edit", "local.multiEdit", "local.applyPatch",
         "local.mkdir", "local.delete", "local.move",
         "xcode.XcodeWrite", "xcode.XcodeUpdate", "xcode.XcodeMakeDir",
         "xcode.XcodeRM", "xcode.XcodeMV",
+        "git.restore",
     ]
+
+    /// The presentation kind an ACP row publishes for `toolCall`.
+    ///
+    /// A `git.restore` rewrites a worktree file only when it discards changes
+    /// (`worktree` and `discardChanges`), so only that call keeps the `edit`
+    /// kind of its presentation; a staged-only restore changes the git index,
+    /// as `git.add` does, and is presented as the open `other` kind. Every
+    /// other call keeps the kind of its presentation.
+    private static func acpPresentationKind(for toolCall: DirectAgentToolCall) -> String {
+        guard toolCall.name == "git.restore" else {
+            return ToolCallPresentation.toolKind(for: toolCall)
+        }
+        let arguments = toolCall.argumentsObject
+        let discardsWorktreeChanges = arguments.bool("worktree") == true
+            && arguments.bool("discardChanges") == true
+        return discardsWorktreeChanges ? ToolCallPresentation.toolKind(for: toolCall) : "other"
+    }
 
     /// The ACP kind of a tool whose presentation does not describe it: ACP has
     /// no kind of its own for a web fetch, while the tool reads a URL, and a

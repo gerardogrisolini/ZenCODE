@@ -10,7 +10,11 @@
 //  any other (`local.delete: Delete /x`). A delegated agent's request names
 //  the agent first in its title (`[agent Worker] local.exec swift build`) and
 //  in its content, and its call is announced by a `tool_call` with the same
-//  fields.
+//  fields. The announcement claims no file of the project, though: an
+//  irreversible request (`destructive`), which the permission presents as
+//  `delete`, is announced as the open `other` kind with no location, because
+//  the request names the workspace and not the file a `git.push` never
+//  changes.
 //
 
 import Foundation
@@ -111,5 +115,66 @@ extension ACPCompatibilityTests {
         for field in ["toolCallId", "title", "kind", "locations", "rawInput"] {
             #expect(announcement[field] == toolCall[field])
         }
+    }
+
+    /// An irreversible request keeps the contract of its permission: the
+    /// `kind` it declares (`destructive` → `delete`), its title, and the only
+    /// location it can name, the workspace.
+    @Test
+    func delegatedDestructivePermissionKeepsItsDeclaredKindAndWorkspace() throws {
+        let request = Self.delegatedPushRequest()
+
+        let params = JSONValue.acpValue(from: ACPConsentHost.permissionParams(for: request))
+        let toolCall = try permissionToolCall(for: request)
+
+        #expect(params.objectValue?["sessionId"] == .string("session"))
+        #expect(toolCall["toolCallId"] == .string("acp:tool:agent-1:call_push"))
+        #expect(toolCall["title"] == .string("[agent Worker] git.push: Push to remote"))
+        #expect(toolCall["kind"] == .string("delete"))
+        #expect(toolCall["status"] == .string("pending"))
+        #expect(toolCall["locations"] == .array([.object(["path": .string("/tmp/project")])]))
+        #expect(toolCall["rawInput"]?.objectValue?["command"] == .string("git push origin main"))
+        #expect(toolCall["_meta"] == nil)
+    }
+
+    /// A `git.push` removes no file, so the `tool_call` that announces the
+    /// delegated call claims none: it is the open `other` kind, which shows the
+    /// title, and names no location, while the permission written right after
+    /// it keeps declaring `delete` (see the test above).
+    @Test
+    func delegatedDestructiveToolCallAnnouncementClaimsNoFile() throws {
+        let request = Self.delegatedPushRequest()
+
+        let announcement = try #require(
+            JSONValue.acpValue(from: ACPConsentHost.delegatedToolCallAnnouncement(for: request)).objectValue
+        )
+        let toolCall = try permissionToolCall(for: request)
+
+        #expect(announcement["sessionUpdate"] == .string("tool_call"))
+        #expect(announcement["name"] == .string("git.push"))
+        #expect(announcement["status"] == .string("pending"))
+        #expect(announcement["content"] == .array([]))
+        #expect(announcement["kind"] == .string("other"))
+        #expect(announcement["locations"] == .array([]))
+        #expect(announcement["_meta"] == nil)
+        // The permission keeps what the announcement no longer claims.
+        #expect(toolCall["kind"] == .string("delete"))
+        // Everything a client shows about the call is the permission's own.
+        for field in ["toolCallId", "title", "rawInput"] {
+            #expect(announcement[field] == toolCall[field])
+        }
+    }
+
+    private static func delegatedPushRequest() -> AgentToolAuthorizationRequest {
+        AgentToolAuthorizationRequest(
+            sessionID: "child-session",
+            toolCallID: "call_push",
+            toolName: "git.push",
+            title: "Push to remote",
+            kind: "destructive",
+            command: "git push origin main",
+            workingDirectory: "/tmp/project",
+            delegatedIdentity: .init(agentID: "agent-1", rootSessionID: "session")
+        ).namingDelegatedAgent("Worker")
     }
 }

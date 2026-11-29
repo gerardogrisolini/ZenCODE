@@ -28,8 +28,13 @@ import ZenCODERuntime
 ///   its result the completing `tool_call_update`
 ///   (``ZenCODEACPBridge/toolCallCompletionUpdate(for:result:workingDirectory:delegatedAgentName:)``)
 ///   with the output and the error flag the history keeps; the rebuild pairs
-///   the result with its call, so both carry the same `toolCallId`. A call
-///   the history never completed stays as its `tool_call` announced it.
+///   the result with its call, so both carry the same `toolCallId`. The
+///   history does not keep a call's descriptor, so both take the title and the
+///   presentation of the descriptor with its name when the caller supplies the
+///   ones the process already knows
+///   (`DirectAgentToolCall.presented(withKnown:)`); a call without a known
+///   descriptor keeps the generic `other` kind. A call the history never
+///   completed stays as its `tool_call` announced it.
 /// - System messages, the session context leading a history
 ///   (``AgentRuntimeDynamicContext``), and the text a turn appended to its
 ///   prompt (``AgentRuntimeMessage/turnAddition``) are never replayed.
@@ -70,11 +75,16 @@ enum ACPHistoryReplay {
 
     /// The entries of the replay of `history` for the session `sessionID`,
     /// in wire order. `displayTexts` maps a prompt the model saw (trimmed) to
-    /// the text the session presents for it.
+    /// the text the session presents for it. `descriptorsByName` are the tool
+    /// descriptors the process already knows, by name: the history does not
+    /// keep them, so a rebuilt call takes their title and presentation (see
+    /// `DirectAgentToolCall.presented(withKnown:)`). A call without a known
+    /// descriptor stays as the history rebuilt it.
     static func entries(
         history: [AgentRuntimeMessage],
         sessionID: String,
-        displayTexts: [String: String]
+        displayTexts: [String: String],
+        descriptorsByName: [String: DirectToolDescriptor] = [:]
     ) -> [Entry] {
         let conversation = AgentRuntimeDynamicContext.separating(from: history).history
         var entries: [Entry] = []
@@ -112,10 +122,13 @@ enum ACPHistoryReplay {
                 let toolCallID = uniqueToolCallID(call.id, index: index, written: writtenToolCallIDs)
                 writtenToolCallIDs.insert(toolCallID)
                 toolCallIDs[call.id] = toolCallID
-                entries.append(.toolCall(call, toolCallID: toolCallID))
+                entries.append(.toolCall(
+                    call.presented(withKnown: descriptorsByName),
+                    toolCallID: toolCallID
+                ))
             case let .toolCallCompleted(call, result):
                 entries.append(.toolCallCompletion(
-                    call,
+                    call.presented(withKnown: descriptorsByName),
                     result: result,
                     toolCallID: toolCallIDs[call.id] ?? call.id
                 ))

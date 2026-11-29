@@ -696,21 +696,21 @@ notification is unchanged, and so are the headless output and the JSONL wire
   ACP set by `ZenCODEACPBridge.acpToolKind(_:toolName:hasFileLocations:)`, with
   no per-client behaviour: `read` for a reading tool and for an `inspect`,
   `search`, `execute`, and `fetch` (`web.fetch` reads a URL but is the fetch
-  clients know). A mutation (`edit`, `delete`, `move`) keeps its kind only for a
-  tool that changes files of the project — the names of
-  `fileMutationToolNames`, the local file tools and the `xcode.*` ones — and only
-  when the call names a location, because Xcode builds the artifact of a changed
-  file and its diff badge from those kinds. ACP has no `create`, so a named file
-  creation is an `edit` whose diff carries no `oldText`. Every other mutation — a
-  task graph, a todo list, a memory entry, a sub-agent, a feature package, the
-  git index, a browser page — is the open `other` kind, even when its call names
-  a path, so its row shows the title and no client claims an artifact that does
-  not exist; `communicate`, `manage`, and `other` are `other` as well. A
-  permission request presents the kind it declares (`destructive` → `delete`,
-  `execute` → `execute`) and attributes no file. `name`, `locations`,
-  `rawInput`, the arguments, the result, and the diffs are unchanged, so the
-  rows name the tool and its target without losing the
-  per-file diff. The
+  clients know). The local and Xcode file tools keep `edit`, `delete`, or `move`
+  when the call names a location. `xcode.XcodeMV` recognizes its source and
+  destination under their canonical names, `source_path`/`destination_path`, or
+  `from`/`to`. `git.restore` is `edit` for explicit paths only when `worktree`
+  and `discardChanges` are both true; the pathspecs are relative to Git's
+  working directory, which is not itself a file target. ACP has no `create`,
+  so a named file creation is an `edit` whose diff carries no `oldText`.
+  Mutations of tasks, memory, the Git index, or browser pages are `other`:
+  Xcode uses a file mutation's kind and locations to build its file artifact.
+  A permission request retains its declared kind (`destructive` → `delete`,
+  `execute` → `execute`). If the bridge must announce a delegated destructive
+  request before seeing the tool call, the announcement is `other` with no
+  location: the workspace is not the target. `session/load` restores descriptor
+  metadata for replayed calls from the built-ins and descriptors already known
+  to the session; it neither discovers tools nor changes the saved history. The
   `content` of the `tool_call`, which was empty, is one text block
   (`ACPToolCallPresentation.argumentsText(for:agentName:)`): `Tool: <name>`,
   `Agent: <name>` for a delegated agent's call, and `Arguments:` with one

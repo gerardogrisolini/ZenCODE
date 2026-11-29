@@ -27,6 +27,38 @@ struct ACPToolKindMappingTests {
         )["kind"] as? String
     }
 
+    private static func locations(of toolCall: DirectAgentToolCall) -> [String] {
+        let update = ZenCODEACPBridge.toolCallCreateUpdate(
+            for: toolCall,
+            workingDirectory: workspace
+        )
+        return (update["locations"] as? [[String: Any]] ?? [])
+            .compactMap { $0["path"] as? String }
+    }
+
+    /// The presentation the `xcode-tools` feature gives `XcodeMV`: a move whose
+    /// target is the destination and whose source is the `from` metadata.
+    private static let xcodeMovePresentation = ToolPresentationDefinition(
+        title: "Xcode file",
+        action: "Move",
+        kind: .move,
+        target: .argument(["destinationPath", "destination_path", "to"], format: .path),
+        metadata: [
+            ToolPresentationMetadataDefinition(
+                label: "from",
+                value: .argument(["sourcePath", "source_path", "from"], format: .path)
+            )
+        ]
+    )
+
+    /// The presentation the `git-tools` feature gives `git.restore`.
+    private static let gitRestorePresentation = ToolPresentationDefinition(
+        title: "Git files",
+        action: "Restore",
+        kind: .edit,
+        target: .argument(["paths", "path"], format: .path)
+    )
+
     /// The tools that change files of the project keep the kind of their
     /// presentation, so the client builds the artifact of every changed file,
     /// a deletion and a move included.
@@ -111,6 +143,72 @@ struct ACPToolKindMappingTests {
             workingDirectory: Self.workspace
         )["locations"] as? [[String: Any]]
         #expect(locations?.first?["path"] as? String == "/tmp/acp-workspace/Sources/New.swift")
+    }
+
+    /// The Xcode move accepts its two paths as the canonical `sourcePath` and
+    /// `destinationPath` or as the `from`/`to` and snake_case aliases. The call
+    /// keeps the arguments the model issued, so every spelling must resolve to
+    /// the file the move touches, and the `move` kind must survive both the
+    /// start and the completion with the real on-disk paths.
+    @Test
+    func theXcodeMoveKeepsTheMoveKindAndBothLocationsWithEveryAlias() throws {
+        let fromTo = presentedToolCall(
+            id: "call_xcode_mv",
+            name: "xcode.XcodeMV",
+            argumentsObject: [
+                "tabIdentifier": "window-1",
+                "from": "App/Old.swift",
+                "to": "App/New.swift",
+            ],
+            argumentsJSON: #"{"tabIdentifier":"window-1","from":"App/Old.swift","to":"App/New.swift"}"#,
+            presentation: Self.xcodeMovePresentation
+        )
+        let snakeCase = presentedToolCall(
+            id: "call_xcode_mv_snake",
+            name: "xcode.XcodeMV",
+            argumentsObject: [
+                "source_path": "App/Snake.swift",
+                "destination_path": "App/SnakeMoved.swift",
+            ],
+            argumentsJSON: #"{"source_path":"App/Snake.swift","destination_path":"App/SnakeMoved.swift"}"#,
+            presentation: Self.xcodeMovePresentation
+        )
+
+        #expect(Self.kind(of: fromTo) == "move")
+        #expect(Self.locations(of: fromTo) == [
+            "/tmp/acp-workspace/App/Old.swift",
+            "/tmp/acp-workspace/App/New.swift",
+        ])
+        #expect(Self.kind(of: snakeCase) == "move")
+        #expect(Self.locations(of: snakeCase) == [
+            "/tmp/acp-workspace/App/Snake.swift",
+            "/tmp/acp-workspace/App/SnakeMoved.swift",
+        ])
+
+        // The same move once recorded: the completion publishes the deleted
+        // source and the added destination and keeps the `move` kind.
+        let result = DirectAgentToolResult(
+            output: "Moved App/Old.swift to App/New.swift",
+            summary: "Moved App/Old.swift to App/New.swift",
+            fileChanges: [
+                .init(path: "App/Old.swift", oldText: "let value = 1\n", newText: nil),
+                .init(path: "App/New.swift", oldText: nil, newText: "let value = 1\n"),
+            ]
+        )
+        let completion = ZenCODEACPBridge.toolCallCompletionUpdate(
+            for: fromTo,
+            result: result,
+            workingDirectory: Self.workspace
+        )
+        #expect(completion["kind"] as? String == "move")
+        let completionLocations = try #require(completion["locations"] as? [[String: Any]])
+        #expect(completionLocations.compactMap { $0["path"] as? String } == [
+            "/tmp/acp-workspace/App/Old.swift",
+            "/tmp/acp-workspace/App/New.swift",
+        ])
+        let content = try #require(completion["content"] as? [[String: Any]])
+        let texts = content.compactMap { ($0["content"] as? [String: Any])?["text"] as? String }
+        #expect(texts.contains { $0.hasPrefix("Files changed by xcode.XcodeMV:") })
     }
 
     /// A file the turn creates is a mutation too: its completion publishes the
@@ -272,6 +370,106 @@ struct ACPToolKindMappingTests {
             workingDirectory: Self.workspace
         )["locations"] as? [[String: Any]]
         #expect(locations?.first?["path"] as? String == "/tmp/acp-workspace/Sources/App.swift")
+    }
+
+    /// A `git.restore` that discards worktree changes rewrites the named files,
+    /// so it is an `edit`; a staged-only restore changes the git index and stays
+    /// `other`. The pathspecs are resolved where git resolves them (the
+    /// repository directory, `workingDirectory`), a collective pathspec never
+    /// becomes a file, and the repository directory is never one either.
+    @Test
+    func theGitRestoreIsAnEditOnlyWhenItDiscardsWorktreeChanges() throws {
+        let discard = presentedToolCall(
+            id: "call_git_restore",
+            name: "git.restore",
+            argumentsObject: [
+                "worktree": true,
+                "discardChanges": true,
+                "paths": ["Sources/App.swift", "*.md", "."],
+                "workingDirectory": "Packages/App",
+            ],
+            argumentsJSON: #"{"worktree":true,"discardChanges":true,"paths":["Sources/App.swift","*.md","."],"workingDirectory":"Packages/App"}"#,
+            presentation: Self.gitRestorePresentation
+        )
+        let singlePath = presentedToolCall(
+            id: "call_git_restore_path",
+            name: "git.restore",
+            argumentsObject: ["worktree": true, "discardChanges": true, "path": "Package.swift"],
+            argumentsJSON: #"{"worktree":true,"discardChanges":true,"path":"Package.swift"}"#,
+            presentation: Self.gitRestorePresentation
+        )
+        // A JSON `null` decodes as an absent `paths`, so `path` stays in charge.
+        let nullPaths = presentedToolCall(
+            id: "call_git_restore_null_paths",
+            name: "git.restore",
+            argumentsObject: [
+                "worktree": true,
+                "discardChanges": true,
+                "paths": NSNull(),
+                "path": "Package.swift",
+            ],
+            argumentsJSON: #"{"worktree":true,"discardChanges":true,"paths":null,"path":"Package.swift"}"#,
+            presentation: Self.gitRestorePresentation
+        )
+        // Git receives each pathspec literally: no shell expands `~`, and a
+        // leading space is part of the file name.
+        let literalPaths = presentedToolCall(
+            id: "call_git_restore_literal",
+            name: "git.restore",
+            argumentsObject: [
+                "worktree": true,
+                "discardChanges": true,
+                "paths": ["~/draft ~.swift", " leading.swift"],
+            ],
+            argumentsJSON: #"{"worktree":true,"discardChanges":true,"paths":["~/draft ~.swift"," leading.swift"]}"#,
+            presentation: Self.gitRestorePresentation
+        )
+        let stagedOnly = presentedToolCall(
+            id: "call_git_restore_staged",
+            name: "git.restore",
+            argumentsObject: ["staged": true, "paths": ["Sources/App.swift"]],
+            argumentsJSON: #"{"staged":true,"paths":["Sources/App.swift"]}"#,
+            presentation: Self.gitRestorePresentation
+        )
+
+        #expect(Self.kind(of: discard) == "edit")
+        #expect(Self.locations(of: discard) == [
+            "/tmp/acp-workspace/Packages/App/Sources/App.swift",
+        ])
+        #expect(Self.kind(of: singlePath) == "edit")
+        #expect(Self.locations(of: singlePath) == ["/tmp/acp-workspace/Package.swift"])
+        #expect(Self.kind(of: nullPaths) == "edit")
+        #expect(Self.locations(of: nullPaths) == ["/tmp/acp-workspace/Package.swift"])
+        #expect(Self.kind(of: literalPaths) == "edit")
+        #expect(Self.locations(of: literalPaths) == [
+            "/tmp/acp-workspace/~/draft ~.swift",
+            "/tmp/acp-workspace/ leading.swift",
+        ])
+
+        let completion = ZenCODEACPBridge.toolCallCompletionUpdate(
+            for: discard,
+            result: DirectAgentToolResult(
+                output: "Restored 1 file from HEAD",
+                summary: "Restored 1 file from HEAD"
+            ),
+            workingDirectory: Self.workspace
+        )
+        #expect(completion["kind"] as? String == "edit")
+        let completionLocations = try #require(completion["locations"] as? [[String: Any]])
+        #expect(completionLocations.compactMap { $0["path"] as? String } == [
+            "/tmp/acp-workspace/Packages/App/Sources/App.swift",
+        ])
+
+        // The index is not a file of the project: staging stays generic, and
+        // the pathspec it names is still shown (as it is for `git.add`).
+        #expect(Self.kind(of: stagedOnly) == "other")
+        #expect(Self.locations(of: stagedOnly) == ["/tmp/acp-workspace/Sources/App.swift"])
+        let stagedCompletion = ZenCODEACPBridge.toolCallCompletionUpdate(
+            for: stagedOnly,
+            result: DirectAgentToolResult(output: "Restored 1 path", summary: "Restored 1 path"),
+            workingDirectory: Self.workspace
+        )
+        #expect(stagedCompletion["kind"] as? String == "other")
     }
 
     /// The completion keeps the kind of the `tool_call` it closes, and leaves

@@ -30,6 +30,18 @@ extension AgentCoreBackend {
         return []
     }
 
+    /// Forwards the known descriptors of the active backend: a read that
+    /// never resolves a backend nor starts a tool discovery. No descriptors
+    /// while no backend is resolved.
+    public func knownToolDescriptors(
+        sessionID: String?
+    ) async -> [DirectToolDescriptor] {
+        if let backend = activeBackend {
+            return await backend.knownToolDescriptors(sessionID: sessionID)
+        }
+        return []
+    }
+
     public func closeSubAgent(id: String) async -> Bool {
         guard let activeBackend else { return false }
         return await activeBackend.closeSubAgent(id: id)

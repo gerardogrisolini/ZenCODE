@@ -102,6 +102,13 @@ public enum ToolCallPresentation {
 
     private static let readFilesPathArrayArgumentKeys = ["paths", "file_paths"]
 
+    /// The two paths of the Xcode move tool: the canonical names its feature
+    /// normalizes a request to, and the aliases it accepts (`from`/`to` and
+    /// their snake_case forms). The bridge sees the arguments as the model
+    /// issued them, so every spelling must reach the file the move touches.
+    private static let xcodeMoveSourcePathKeys = ["sourcePath", "source_path", "from"]
+    private static let xcodeMoveDestinationPathKeys = ["destinationPath", "destination_path", "to"]
+
     /// Conservative, name-independent fallback keys for compact rendering.
     /// Payload-like fields such as `content`, `message`, `prompt`, credentials,
     /// and tokens are deliberately excluded: a tool that wants to expose one of
@@ -142,29 +149,116 @@ public enum ToolCallPresentation {
         var seen = Set<String>()
         var locations: [[String: Any]] = []
 
-        appendLocations(
-            stringArguments(from: toolCall.argumentsObject, keys: locationStringArgumentKeys),
-            workingDirectory: workingDirectory,
-            seen: &seen,
-            locations: &locations
-        )
-        if toolCall.name == "local.multiRead" {
+        switch toolCall.name {
+        case "xcode.XcodeMV":
             appendLocations(
-                pathArrayArguments(from: toolCall.argumentsObject, keys: readFilesPathArrayArgumentKeys),
+                xcodeMovePaths(from: toolCall.argumentsObject),
                 workingDirectory: workingDirectory,
                 seen: &seen,
                 locations: &locations
             )
-        }
-        if toolCall.name == "local.applyPatch" {
+        case "git.restore":
+            let repository = gitRepositoryDirectory(
+                from: toolCall.argumentsObject,
+                workingDirectory: workingDirectory
+            )
+            for pathspec in gitRestorePaths(from: toolCall.argumentsObject) {
+                let path = resolvedPathspec(pathspec, in: repository)
+                guard seen.insert(path).inserted else { continue }
+                locations.append(["path": path])
+            }
+        default:
             appendLocations(
-                patchPathTargets(from: toolCall.argumentsObject),
+                stringArguments(from: toolCall.argumentsObject, keys: locationStringArgumentKeys),
                 workingDirectory: workingDirectory,
                 seen: &seen,
                 locations: &locations
             )
+            if toolCall.name == "local.multiRead" {
+                appendLocations(
+                    pathArrayArguments(from: toolCall.argumentsObject, keys: readFilesPathArrayArgumentKeys),
+                    workingDirectory: workingDirectory,
+                    seen: &seen,
+                    locations: &locations
+                )
+            }
+            if toolCall.name == "local.applyPatch" {
+                appendLocations(
+                    patchPathTargets(from: toolCall.argumentsObject),
+                    workingDirectory: workingDirectory,
+                    seen: &seen,
+                    locations: &locations
+                )
+            }
         }
         return locationsWithoutAncestorDuplicates(locations)
+    }
+
+    /// The source and the destination of an Xcode move, one per role, in the
+    /// order the feature resolves the aliases. A role given twice resolves to
+    /// the first spelling only, as the normalized request does.
+    private static func xcodeMovePaths(from arguments: [String: Any]) -> [String] {
+        [xcodeMoveSourcePathKeys, xcodeMoveDestinationPathKeys].compactMap { keys in
+            stringArgument(arguments, keys: keys)
+        }
+    }
+
+    /// The paths of a `git.restore`: `paths` wins over `path`, as the tool
+    /// passes `paths ?? path ?? ["."]` to git, and a JSON `null` (decoded as
+    /// `nil`) leaves `path` in charge. Every value after `--` is a pathspec the
+    /// tool resolves itself, so a collective one (`.`, a glob, or pathspec
+    /// magic) names no single file and is never a location. The value is
+    /// returned as it is: git does not trim it and no shell expands its `~`.
+    private static func gitRestorePaths(from arguments: [String: Any]) -> [String] {
+        let paths: [String]
+        if let rawPaths = arguments["paths"], !(rawPaths is NSNull) {
+            paths = (rawPaths as? [String])
+                ?? (rawPaths as? [Any])?.compactMap { $0 as? String }
+                ?? []
+        } else if let path = arguments["path"] as? String {
+            paths = [path]
+        } else {
+            paths = []
+        }
+        return paths.filter(isExplicitPathspec)
+    }
+
+    /// The directory the git tool runs in, which every relative pathspec of a
+    /// `git.restore` resolves against: `workingDirectory` is the repository
+    /// (a session-relative or absolute path), and a missing one is the session
+    /// working directory, exactly as the tool resolves it. The directory is
+    /// where the paths resolve, never a file the call names, so it is not a
+    /// location.
+    private static func gitRepositoryDirectory(
+        from arguments: [String: Any],
+        workingDirectory: URL?
+    ) -> URL {
+        let argument = (arguments["workingDirectory"] as? String)?.nilIfBlank ?? "."
+        return URL(
+            fileURLWithPath: resolvedLocationPath(argument, workingDirectory: workingDirectory),
+            isDirectory: true
+        )
+    }
+
+    private static func isExplicitPathspec(_ path: String) -> Bool {
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != ".", trimmed != "./", !trimmed.hasPrefix(":") else {
+            return false
+        }
+        return !trimmed.contains { "*?[]".contains($0) }
+    }
+
+    /// Resolves a git pathspec against the repository directory as git does,
+    /// keeping its value literal: no shell expands `~`, and the spaces of a
+    /// name are part of it. An absolute pathspec stays absolute.
+    private static func resolvedPathspec(_ pathspec: String, in repository: URL) -> String {
+        guard !pathspec.hasPrefix("/") else {
+            return URL(fileURLWithPath: pathspec).standardizedFileURL.path
+        }
+        return repository
+            .appendingPathComponent(pathspec)
+            .standardizedFileURL
+            .path
     }
 
     private static func appendLocations(

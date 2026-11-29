@@ -167,15 +167,19 @@ kind only for a tool that changes files of the project — `local.edit`,
 `local.write`, `local.append`, `local.replace`, `local.multiEdit`,
 `local.applyPatch`, `local.mkdir`, `local.delete`, `local.move`, and the
 `xcode.*` file tools — and only when the call names a location, because Xcode
-builds the artifact of a changed file and its diff badge from it. ACP has no
-`create` kind, so a file a tool creates is presented as `edit` (its diff has no
-`oldText`). Every other mutation — a task graph, a todo list, a memory entry, a
-sub-agent, a feature package, the git index, a browser page — is the open
-`other` kind even when its call names a path, so its row names the tool and its
-target and no client claims an artifact that does not exist. `name`,
-`locations`, `rawInput`, the arguments, the result, and the diffs are
-unchanged. Clients show neither `name` nor `rawInput`, so the
-`content` of the `tool_call` is a readable block: `Tool: <name>`, `Agent: <name>`
+builds the artifact of a changed file and its diff badge from it. This includes
+`xcode.XcodeMV` with `from`/`to` or `source_path`/`destination_path`. A
+`git.restore` that discards changes to named worktree files is also `edit`;
+staging alone is not. ACP has no `create` kind, so a file a tool creates is
+presented as `edit` (its diff has no `oldText`). A mutation of a task, memory
+entry, sub-agent, feature package, the Git index, or a browser page is `other`
+even when it names a path. If a delegated destructive operation needs an
+announcement before the permission prompt, its row is `other` without a file
+location; the prompt still describes the operation being authorized. Reloading
+a conversation uses the descriptors already known to ZenCODE, so a built-in
+search still appears as a search without rediscovering tools. Clients show
+neither `name` nor `rawInput`, so the `content` of the `tool_call` is a readable
+block: `Tool: <name>`, `Agent: <name>`
 for a delegated agent's call, and `Arguments:` with one `key: value` line per
 argument, in key order. A value of several lines or longer than 240 characters
 shows the start of its first line and how many lines and characters it has;

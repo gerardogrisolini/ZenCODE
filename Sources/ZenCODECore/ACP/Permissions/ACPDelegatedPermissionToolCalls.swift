@@ -11,8 +11,10 @@
 //  event wrote already announced it; when no event did (the session's slot was
 //  driven by another channel when the call started), the session's consent
 //  host announces it with a `tool_call` right before the
-//  `session/request_permission`. The root session then reports the
-//  transitions the answer implies:
+//  `session/request_permission`; that announcement claims no file of the
+//  project, even for an irreversible request, whose permission keeps
+//  declaring `delete` (see `ACPConsentHost.delegatedToolCallAnnouncement`).
+//  The root session then reports the transitions the answer implies:
 //
 //  - refused, dismissed, or not answered: a `tool_call_update` with
 //    `status: failed`, final (the completion of the refused tool writes

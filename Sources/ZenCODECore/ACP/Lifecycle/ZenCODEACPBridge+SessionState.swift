@@ -340,8 +340,12 @@ extension ZenCODEACPBridge {
     /// `messageId` ``replayMessageID(sessionID:index:)``, derived from the
     /// session id and the position of the entry, and a tool call keeps its
     /// id: replaying the same history again gives the client the same ids.
-    /// The updates are built and written one at a time, so an image is
-    /// encoded only when it is written.
+    /// The history does not keep a call's descriptor, so a replayed call takes
+    /// the title and the presentation of the descriptor the runner already
+    /// knows for its name
+    /// (`AgentCoreSessionRunner.knownToolDescriptorLookup(sessionID:)`), which
+    /// never starts a tool discovery or a backend. The updates are built and
+    /// written one at a time, so an image is encoded only when it is written.
     public func replaySessionHistory(_ snapshot: AgentRuntimeSessionSnapshot) async {
         let session = sessions[snapshot.sessionID]
         // A prompt the session presents with the operator's text alone — the
@@ -350,12 +354,27 @@ extension ZenCODEACPBridge {
         let displayTexts = session?.promptDisplayTexts ?? [:]
         // The workspace a live turn resolves tool locations against.
         let workingDirectory = URL(fileURLWithPath: session?.cwd ?? snapshot.workingDirectoryPath)
+        // The history stores a tool call without the descriptor metadata a
+        // live one carries, so the replay presents it with the descriptor the
+        // process already knows: the built-ins always, and the feature and MCP
+        // tools already known without starting a discovery (`--list-tools`).
+        // Only a history with tool calls asks for them.
+        let hasToolCalls = snapshot.history.contains {
+            !$0.toolCalls.isEmpty || $0.role == .tool
+        }
+        let descriptorsByName = hasToolCalls
+            ? await sessionRunner.knownToolDescriptorLookup(sessionID: snapshot.sessionID)
+            : [:]
         let entries = ACPHistoryReplay.entries(
             history: snapshot.history,
             sessionID: snapshot.sessionID,
-            displayTexts: displayTexts
+            displayTexts: displayTexts,
+            descriptorsByName: descriptorsByName
         )
         for entry in entries {
+            // Looking up descriptors and writing each update can suspend. Never
+            // deliver this history to a replacement session with the same ID.
+            guard !isShutDown, sessions[snapshot.sessionID]?.epoch == session?.epoch else { return }
             await writer.sendSessionUpdate(
                 sessionID: snapshot.sessionID,
                 update: ACPHistoryReplay.update(
