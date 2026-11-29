@@ -230,7 +230,10 @@ The transcript shows what the terminal shows:
   open its tab (see [Sub-agent tabs](#sub-agent-tabs)).
 
 The list follows the bottom while a response streams, and its end stays above
-the composer and the bars under it. Scroll up to stop following; once more
+the composer and the bars under it. When the whole conversation is shorter
+than the view, it stays just above the composer, so a `Thinking` block
+collapsing to its preview does not leave the remaining rows at the top of an
+otherwise empty list. Scroll up to stop following; once more
 than a screenful of chat (the height shown between the bars) is left under
 the view, a button scrolls back to the latest message. Scroll back to the
 bottom to follow it again. The visible block coalesces rapid token updates

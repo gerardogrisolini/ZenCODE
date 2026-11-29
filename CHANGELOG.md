@@ -29,10 +29,12 @@ Release tags follow the strict `vX.Y.Z` contract described in
   as deleting the workspace. `xcode.XcodeMV` recognizes both paths with the
   `from`/`to` and snake_case aliases. `git.restore` marks named worktree files as
   edits, but not an index-only restore.
-- macOS app: a `Thinking` block that collapses to its one-line preview (when
-  the reasoning ends, or when its title is clicked) pins the conversation to the
-  bottom at once, instead of leaving the visible region blank until the next
-  update when the open block was taller than the view.
+- macOS app: after a `Thinking` block collapses to its one-line preview
+  (when the reasoning ends, or when its title is clicked), content shorter than
+  the view stays just above the composer instead of at the top with the empty
+  region under it, and an offset left past the end of the content is pinned to
+  the bottom at once. The chat no longer stays blank until the next streamed
+  update fills the view.
 
 ## [6.2.4] - 2026-11-29
 

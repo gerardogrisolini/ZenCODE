@@ -41,14 +41,37 @@ struct ZenScrollMetrics: Equatable {
     /// half-hidden while it grows.
     static let pinTolerance: CGFloat = 1
 
-    var isAtBottom: Bool {
-        distanceFromBottom <= Self.bottomThreshold
-    }
-
     /// The height of the chat that shows between the bars: above the bottom
     /// chrome, under the tab bar and the toolbar.
     var visibleHeight: CGFloat {
         max(0, viewportHeight - topInset - bottomInset)
+    }
+
+    /// The whole content fits between the bars: there is nothing to scroll,
+    /// and the view is at the bottom by definition.
+    ///
+    /// Short content is bottom-aligned
+    /// (`.defaultScrollAnchor(.bottom, for: .alignment)`), and the scroll
+    /// view reports that alignment as a taller top inset: the offset turns
+    /// negative and ``distanceFromBottom`` is not `0` even at the bottom.
+    /// The height between the bars is what tells the two apart.
+    var fitsInViewport: Bool {
+        contentHeight <= visibleHeight + Self.pinTolerance
+    }
+
+    var isAtBottom: Bool {
+        fitsInViewport || distanceFromBottom <= Self.bottomThreshold
+    }
+
+    /// The offset is past the end of the content: nothing is under the view,
+    /// so it stays blank until something else changes the layout. The content
+    /// shrank under the view (the `Thinking` block closing when the reasoning
+    /// ends, a resized window), or the bottom was pinned to a height the lazy
+    /// list measured before it remeasured its rows. Short content, which
+    /// bottom-alignment puts above the bottom inset, is never past the end.
+    var isPastEnd: Bool {
+        !fitsInViewport
+            && offsetY > max(0, contentHeight + bottomInset - viewportHeight) + Self.pinTolerance
     }
 
     /// More than a whole visible height of chat is left under the view: the
@@ -76,6 +99,9 @@ struct ZenScrollMetrics: Equatable {
     /// (on macOS the scroll view reports the height between the bars), so
     /// the insets are added back: counting the bottom inset only in
     /// ``distanceFromBottom`` keeps the bottom where the scroll view stops.
+    /// Content shorter than the view is bottom-aligned, and the empty region
+    /// over it is reported as a taller `topInset`
+    /// (``fitsInViewport``).
     init(_ geometry: ScrollGeometry) {
         self.init(
             offsetY: geometry.contentOffset.y,
@@ -115,7 +141,18 @@ struct ZenScrollMetrics: Equatable {
     /// would stay blank until something else changes the layout. There is no
     /// content under the view to keep: the bottom is pinned at once, whether
     /// or not the view was following it.
+    ///
+    /// Content shorter than the view is bottom-aligned by the scroll views,
+    /// so the rows that remain after the collapse sit just above the composer
+    /// instead of at the top, with the empty region under them. There is
+    /// nothing to scroll, and the view keeps following.
     static func followStep(old: ZenScrollMetrics, new: ZenScrollMetrics, isFollowing: Bool) -> FollowStep {
+        if new.isPastEnd {
+            return .scrollToBottom
+        }
+        if new.fitsInViewport {
+            return .setFollowing(true)
+        }
         if new.contentHeight < old.contentHeight, new.distanceFromBottom < -pinTolerance {
             return .scrollToBottom
         }
@@ -210,6 +247,11 @@ struct ZenConversationList: View {
             }
             .scrollPosition($position)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
+            // Short content sits just above the composer, with the empty
+            // region over it: after a tall `Thinking` block collapses, the
+            // remaining rows stay where the operator looks instead of at the
+            // top of the view. The welcome view stays at the top.
+            .defaultScrollAnchor(transcript.isEmpty ? .top : .bottom, for: .alignment)
             .scrollEdgeEffectStyle(.soft, for: .bottom)
             .onScrollGeometryChange(for: ZenScrollMetrics.self, of: ZenScrollMetrics.init) { old, new in
                 follow(old: old, new: new)

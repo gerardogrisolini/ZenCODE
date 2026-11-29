@@ -85,6 +85,10 @@ struct ZenSubAgentTabView: View {
         }
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
+        // As in the conversation: short content stays above the dock, so a
+        // collapsed live block does not leave the rows at the top of a blank
+        // view.
+        .defaultScrollAnchor(rows.isEmpty ? .top : .bottom, for: .alignment)
         .scrollEdgeEffectStyle(.soft, for: .bottom)
         .onScrollGeometryChange(for: ZenScrollMetrics.self, of: ZenScrollMetrics.init) { old, new in
             follow(old: old, new: new)
