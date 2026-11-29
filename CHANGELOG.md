@@ -18,10 +18,19 @@ Release tags follow the strict `vX.Y.Z` contract described in
   closed, so the end of a reasoning phase no longer shrinks the conversation
   under the view and leaves the last rows at the top, with a blank region above
   the composer. The same holds in a sub-agent tab, where the reasoning of the
-  live phase opens at the ordinal its row takes.
+  live phase opens at the ordinal its row takes. Switching blocks now waits for
+  the collapsed layout to reach the bottom before expanding the next block.
 
 ### Fixed
 
+- Linux: voice mode setup downloads the speech recognition model again. The
+  Parakeet TDT 0.6B v3 archive grew upstream from 487,170,055 to 487,211,443
+  bytes and its SHA-256 changed, so the pinned size stopped matching: the
+  download ran to the old limit, aborted with `… has 487170056 bytes instead of
+  the expected 487170055`, and left only the programs installed, which the
+  Voice mode section reported as `incomplete download` with `/voice on` still
+  refusing to start. The model is re-pinned to the current release asset, so
+  choosing a voice completes the installation.
 - Linux: setup can add an agent or edit its instructions again. The external
   editor of `$VISUAL`/`$EDITOR` — often a bare name such as `nano`, and the
   `vi` fallback — was passed to `Process` unresolved, so it was looked up in the
@@ -31,6 +40,16 @@ Release tags follow the strict `vX.Y.Z` contract described in
   then `nano`, and a system that provides none of them reports
   `No text editor found … Set $VISUAL or $EDITOR …` instead of a missing file
   error. The menus show the editor name instead of the resolved absolute path.
+- Linux: the agent instructions editor now accepts keys. `Process` launches a
+  child in a process group of its own, which left the editor in a *background*
+  group of the terminal: its first read failed, so `vi` printed
+  `Vim: Error reading input, exiting…` as soon as it was touched, and setup
+  reported `Agents failed: Text editor … exited with status 1` and dropped the
+  operator back to the setup menu. Setup now hands the terminal's foreground
+  process group to the editor for as long as it runs, resuming it first, and
+  takes it back when it exits, so the editor draws the instructions, accepts
+  keystrokes and its saved text is read back. TextEdit on macOS, which never
+  reads the terminal, is unchanged.
 
 ## [6.2.5] - 2026-11-29
 
