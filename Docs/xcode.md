@@ -132,12 +132,14 @@ to the model before its prompt.
 ## Standard ACP presentation: scope and verification
 
 ZenCODE emits standard ACP v1 `plan`, `tool_call`, `tool_call_update` and
-`available_commands_update` updates. Only the supported, capability-gated `goal`,
-`review` and `plan` commands are advertised, plus `tasks`, which reads and
-controls the session task graph (`/tasks`, `/tasks show <id>`, `/tasks get <id>`,
-`/tasks retry <id>`, `/tasks cancel <id>`, `/tasks clear`), and `telegram` while
-the settings enable it; textual command responses remain the fallback. The
-client's Tasks section follows the graph by itself. A turn publishes it through
+`available_commands_update` updates. `goal` is always advertised; `review` and
+`plan` only when the session's tools allow sub-agents (`plan` also needs the
+messaging tools it routes through), and `telegram` while the settings enable
+it. `tasks` is advertised too, which reads and controls the session task graph
+(`/tasks`, `/tasks show <id>`, `/tasks get <id>`, `/tasks retry <id>`,
+`/tasks cancel <id>`, `/tasks clear`), as are `changes` and `undo`; textual
+command responses remain the fallback. The client's Tasks section follows the
+graph by itself. A turn publishes it through
 its own update pipeline, so the `plan` update never overtakes the content that
 turn produced; outside a turn the session keeps an observer of its task-graph
 events for its whole life, and a turn that ended by cancellation reconciles the
@@ -168,7 +170,8 @@ kind only for a tool that changes files of the project — `local.edit`,
 `local.applyPatch`, `local.mkdir`, `local.delete`, `local.move`, and the
 `xcode.*` file tools — and only when the call names a location, because Xcode
 builds the artifact of a changed file and its diff badge from it. This includes
-`xcode.XcodeMV` with `from`/`to` or `source_path`/`destination_path`. A
+`xcode.XcodeMV` with its canonical `sourcePath`/`destinationPath`, or the
+aliases `from`/`to` and `source_path`/`destination_path`. A
 `git.restore` that discards changes to named worktree files is also `edit`;
 staging alone is not. ACP has no `create` kind, so a file a tool creates is
 presented as `edit` (its diff has no `oldText`). A mutation of a task, memory
