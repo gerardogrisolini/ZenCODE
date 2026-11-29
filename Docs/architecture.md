@@ -695,13 +695,14 @@ notification is unchanged, and so are the headless output and the JSONL wire
   `kind` of a call is the one its presentation declares, mapped onto the closed
   ACP set by `ZenCODEACPBridge.acpToolKind(_:toolName:hasFileLocations:)`, with
   no per-client behaviour: `read` for a reading tool and for an `inspect`,
-  `search`, `execute`, and `fetch` (`web.fetch` reads a URL but is the fetch
-  clients know). The local and Xcode file tools keep `edit`, `delete`, or `move`
-  when the call names a location. `xcode.XcodeMV` recognizes its source and
-  destination under their canonical names, `source_path`/`destination_path`, or
-  `from`/`to`. `git.restore` is `edit` for explicit paths only when `worktree`
-  and `discardChanges` are both true; the pathspecs are relative to Git's
-  working directory, which is not itself a file target. ACP has no `create`,
+  `search` for a search, `execute` for a command, and `fetch` for `web.fetch`
+  (which reads a URL but is the fetch clients know). The local and Xcode file
+  tools keep `edit`, `delete`, or `move` when the call names a location.
+  `xcode.XcodeMV` recognizes its source and destination under their canonical
+  names, `source_path`/`destination_path`, or `from`/`to`. `git.restore` is
+  `edit` for explicit paths only when `worktree` and `discardChanges` are both
+  true; the pathspecs are relative to Git's working directory, which is not
+  itself a file target. ACP has no `create`,
   so a named file creation is an `edit` whose diff carries no `oldText`.
   Mutations of tasks, memory, the Git index, or browser pages are `other`:
   Xcode uses a file mutation's kind and locations to build its file artifact.
