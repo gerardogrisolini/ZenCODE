@@ -64,12 +64,22 @@ actor RemoteTransportLifecycle {
     private var channels: [ObjectIdentifier: any Channel] = [:]
     private var shutdownTask: Task<Void, Error>?
 
-    func register(_ channel: any Channel) throws {
+    /// The run-tasks this transport started, ended before an owned event-loop
+    /// group is shut down.
+    nonisolated let runs = RemoteTransportRuns()
+
+    /// The gate every transport-side channel close goes through.
+    nonisolated let closeGate = RemoteTransportCloseGate()
+
+    /// Registers `channel` and the run-task that will drive it, in one step, so
+    /// a shutdown cannot observe the channel without its run.
+    func register(_ channel: any Channel) throws -> RemoteTransportRuns.Run {
         guard case .active = state else {
-            channel.close(promise: nil)
+            closeGate.close(channel)
             throw RemoteTransportError.shutdown
         }
         channels[ObjectIdentifier(channel)] = channel
+        return runs.begin()
     }
 
     func unregister(_ channel: any Channel) {
@@ -90,11 +100,23 @@ actor RemoteTransportLifecycle {
         state = .shuttingDown
         let channelsToClose = Array(channels.values)
         channels.removeAll()
+        let runs = self.runs
+        let closeGate = self.closeGate
         let task = Task<Void, Error>(name: "Remote transport shutdown") {
             for channel in channelsToClose {
                 _ = try? await channel.close().get()
             }
             if let eventLoopGroup {
+                // The channels are closed: let every scoped channel task finish
+                // before its event loop disappears. A run that is still going
+                // would otherwise schedule its own channel teardown on a loop
+                // that already shut down.
+                await runs.abandonAll()
+                await runs.waitForAllEnded()
+                // From here on the group closes whatever is left of its own
+                // channels: a close from a late handle or a cancelled opener
+                // would reach a loop that no longer schedules.
+                closeGate.seal()
                 try await eventLoopGroup.shutdownGracefully()
             }
         }
@@ -109,13 +131,49 @@ actor RemoteTransportLifecycle {
     }
 }
 
+/// Closes transport channels until the transport seals it, which it does when
+/// it starts shutting down an event-loop group it owns.
+///
+/// A `close` is delivered to the channel's event loop, and SwiftNIO logs
+/// `Cannot schedule tasks on an EventLoop that has already shut down` (a forced
+/// crash in future versions) when that loop is gone, so no path may close a
+/// channel of an owned group once its loops are going away: the group's own
+/// shutdown closes whatever channels its loops still hold, a connect included.
+/// The process-wide group of the default initializer is never shut down and
+/// never seals the gate, so every close there behaves as before: a channel that
+/// is still connecting must be aborted, not skipped.
+final class RemoteTransportCloseGate: Sendable {
+    private let isSealed = Mutex(false)
+
+    /// Refuses every later close: the owned event-loop group is shutting down.
+    func seal() {
+        isSealed.withLock { $0 = true }
+    }
+
+    func close(_ channel: any Channel) {
+        guard !isSealed.withLock({ $0 }) else {
+            return
+        }
+        channel.close(promise: nil)
+    }
+}
+
 final class RemotePendingConnection: Sendable {
     private struct State {
         var channel: (any Channel)?
         var cancelled = false
     }
 
+    private let lifecycle: RemoteTransportLifecycle
     private let state = Mutex(State())
+
+    /// The connection being opened, closed through the transport's gate: a
+    /// cancellation must abort a channel that is still connecting, while a
+    /// transport that is shutting down an owned event-loop group has already
+    /// closed it.
+    init(lifecycle: RemoteTransportLifecycle) {
+        self.lifecycle = lifecycle
+    }
 
     func attach(_ channel: any Channel) {
         let shouldClose = state.withLock { state in
@@ -123,7 +181,7 @@ final class RemotePendingConnection: Sendable {
             return state.cancelled
         }
         if shouldClose {
-            channel.close(promise: nil)
+            lifecycle.closeGate.close(channel)
         }
     }
 
@@ -132,7 +190,9 @@ final class RemotePendingConnection: Sendable {
             state.cancelled = true
             return state.channel
         }
-        channel?.close(promise: nil)
+        if let channel {
+            lifecycle.closeGate.close(channel)
+        }
     }
 }
 
@@ -246,7 +306,7 @@ final class RemoteChannelLease: Sendable {
             return
         }
 
-        channel.close(promise: nil)
+        lifecycle.closeGate.close(channel)
         Task(name: "Remote channel lease cleanup") { [lifecycle, channel] in
             await lifecycle.unregister(channel)
         }

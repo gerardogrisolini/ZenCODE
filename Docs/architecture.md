@@ -1832,7 +1832,19 @@ even when a consumer stops draining a stream. This is reached only through
 actual handle release, never through a `channel.closeFuture` observation: the NIO
 inbound iterator stays the sole authority for a clean end-of-stream versus a
 Content-Length or framing truncation error, so such errors are never masked as a
-clean `nil` (the earlier regression).
+clean `nil` (the earlier regression). `RemoteTransportRuns` records the same
+run-tasks, so `shutdown()` of an event-loop group the transport owns closes the
+channels, abandons the parked drivers and waits for every run-task to end before
+`shutdownGracefully()`: a run-task that outlived the group would deliver its
+scoped channel teardown to a loop that already shut down, which SwiftNIO logs
+today and treats as a forced crash in future versions. The default initializer
+borrows the process-wide group, which is never shut down, so the waiting applies
+only to an owned group. Every transport-side channel close also goes through
+`RemoteTransportCloseGate`, which the shutdown of an owned group seals just
+before `shutdownGracefully()`: the group closes what is left of its own channels,
+and a late handle or a cancelled opener can no longer schedule a close on a loop
+that has stopped. The gate of the process-wide group is never sealed, so a
+channel that is still connecting is aborted there exactly as before.
 
 
 Authentication remains intentionally separate from generation transport.

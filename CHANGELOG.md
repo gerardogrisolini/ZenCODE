@@ -24,6 +24,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- Remote transport: shutting down a transport that owns its event-loop group
+  (`RemoteTransportCore(owningEventLoopThreads:)`) now closes the channels,
+  resumes the parked drivers and waits for the in-flight channel tasks before
+  the loops go away, instead of letting them deliver a late channel close to a
+  loop that already shut down. Every transport-side channel close goes through a
+  gate that the shutdown of an owned group seals, so a late handle or a
+  cancelled opener cannot reach a loop that has stopped, and the process-wide
+  group used in production is unchanged.
 - ACP: reloading a session restores the kinds of known tools, so a search stays
   a search. A delegated permission announcement no longer presents `git.push`
   as deleting the workspace. `xcode.XcodeMV` recognizes both paths with the

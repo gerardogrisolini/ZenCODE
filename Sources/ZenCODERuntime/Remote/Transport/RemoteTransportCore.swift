@@ -200,7 +200,7 @@ public final class RemoteTransportCore: Sendable {
         _ request: RemoteHTTPStreamingRequest
     ) async throws -> RemoteHTTPStreamingResponse {
         let endpoint = try RemoteTransportEndpoint(httpURL: request.url)
-        let pendingConnection = RemotePendingConnection()
+        let pendingConnection = RemotePendingConnection(lifecycle: lifecycle)
 
         return try await withTaskCancellationHandler {
             let asyncChannel = try await makeHTTPChannel(
@@ -211,7 +211,7 @@ public final class RemoteTransportCore: Sendable {
             let channel = asyncChannel.channel
 
             do {
-                try await lifecycle.register(channel)
+                let run = try await lifecycle.register(channel)
                 let lease = RemoteChannelLease(channel: channel, lifecycle: lifecycle)
                 pendingConnection.attach(channel)
 
@@ -224,7 +224,11 @@ public final class RemoteTransportCore: Sendable {
                     // task forming a retain cycle back to it. The token cancels
                     // this task and abandons the driver when the last handle is
                     // released, which is what unblocks `nextRequest()`.
+                    // The lifecycle tracks the run too: `shutdown()` of an owned
+                    // event-loop group ends it before the loops disappear.
+                    let runs = lifecycle.runs
                     let runTask = Task<Void, Never>(name: "Remote transport background task") { [weak lifetime] in
+                        defer { runs.end(run) }
                         do {
                             try await asyncChannel.executeThenClose(isolation: bodyStorage) { inbound, outbound in
                                 try await self.writeHTTP(
@@ -240,9 +244,11 @@ public final class RemoteTransportCore: Sendable {
                         }
                         lifetime?.runDidFinish()
                     }
-                    lifetime.install(runTask: runTask) { [weak bodyStorage] in
+                    let teardown: @Sendable () async -> Void = { [weak bodyStorage] in
                         await bodyStorage?.abandon()
                     }
+                    lifetime.install(runTask: runTask, teardown: teardown)
+                    runs.install(teardown, into: run)
                     do {
                         let head = try await bodyStorage.receiveHead()
                         return RemoteHTTPStreamingResponse(
@@ -260,7 +266,7 @@ public final class RemoteTransportCore: Sendable {
                     throw error
                 }
             } catch {
-                channel.close(promise: nil)
+                lifecycle.closeGate.close(channel)
                 throw error
             }
         } onCancel: {
@@ -278,7 +284,7 @@ public final class RemoteTransportCore: Sendable {
         }
         try Self.validateWebSocketHeaders(request.headers)
 
-        let pendingConnection = RemotePendingConnection()
+        let pendingConnection = RemotePendingConnection(lifecycle: lifecycle)
         let upgradeState = RemoteWebSocketUpgradeState()
 
         return try await withTaskCancellationHandler {
@@ -350,14 +356,18 @@ public final class RemoteTransportCore: Sendable {
             let channel = try await bootstrap.connect(host: endpoint.host, port: endpoint.port).get()
 
             do {
-                try await lifecycle.register(channel)
+                let run = try await lifecycle.register(channel)
                 let lease = RemoteChannelLease(channel: channel, lifecycle: lifecycle)
                 pendingConnection.attach(channel)
                 do {
                     let asyncChannel = try await upgradeState.wait()
                     let driver = RemoteWebSocketDriver(allocator: channel.allocator, lease: lease)
                     let lifetime = RemoteTransportLifetimeToken(lease: lease)
+                    // Tracked like the HTTP run: `shutdown()` of an owned
+                    // event-loop group ends it before the loops disappear.
+                    let runs = lifecycle.runs
                     let runTask = Task<Void, Never>(name: "Remote transport background task") { [weak lifetime] in
+                        defer { runs.end(run) }
                         do {
                             try await asyncChannel.executeThenClose(isolation: driver) { inbound, outbound in
                                 try await driver.run(inbound: inbound, outbound: outbound)
@@ -367,16 +377,21 @@ public final class RemoteTransportCore: Sendable {
                         }
                         lifetime?.runDidFinish()
                     }
-                    lifetime.install(runTask: runTask) { [weak driver] in
+                    let teardown: @Sendable () async -> Void = { [weak driver] in
                         await driver?.abandon()
                     }
+                    lifetime.install(runTask: runTask, teardown: teardown)
+                    runs.install(teardown, into: run)
                     return RemoteWebSocketConnection(driver: driver, lifetime: lifetime)
                 } catch {
+                    // The upgrade failed before its run-task started: no task is
+                    // left to end this run.
+                    lifecycle.runs.end(run)
                     lease.close()
                     throw error
                 }
             } catch {
-                channel.close(promise: nil)
+                lifecycle.closeGate.close(channel)
                 throw error
             }
         } onCancel: {
