@@ -206,7 +206,12 @@ The transcript shows what the terminal shows:
   actor. Fences marked `diff` or `patch` show the added and removed lines in
   color.
 - The model's reasoning, as a `Thinking` block that is open while it streams
-  and collapses to a one-line preview when it ends.
+  and stays open when the reasoning ends, until a later block opens: the next
+  one the model streams, or one you click. When switching blocks, the transcript
+  lays out the collapsed rows and returns to the bottom before opening the next
+  block. Clicking the title closes the open block; a block you close while its reasoning
+  still streams stays closed for the rest of it. A session you load starts with
+  every block closed.
 - Tool calls, one line each with the tool, its target, and, for the calls
   that ran in the window's session, the duration the Core measured (a call of
   a saved session you load has none), between a disclosure chevron at the
@@ -287,8 +292,12 @@ messages it received, as prompts, its reasoning, its text, and its tool calls
 with their results. While the agent works, the last row is its reasoning in
 progress, the whole reasoning of the current phase growing paragraph after
 paragraph until the conversation has it, else `🤔 thinking…`, so it is never
-empty; only a running tool call, which has its own row, replaces it. The tab
-follows the bottom as the chat does.
+empty; only a running tool call, which has its own row, replaces it. As in the
+conversation, that reasoning stays open when the phase ends: the closed row the
+tab reads afterwards is the same block, still open. One block at a time is
+open, and a click on its title opens or closes it. The rows the tab reads the
+first time start with every block closed, except the live one while a phase
+streams. The tab follows the bottom as the chat does.
 
 The selected tab updates live, at most twice a second, and at once when the
 agent starts, ends, or begins a new run. A tab that is not selected keeps the

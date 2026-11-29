@@ -63,12 +63,21 @@ struct ZenScrollMetrics: Equatable {
         fitsInViewport || distanceFromBottom <= Self.bottomThreshold
     }
 
+    /// A replacement needs a pin, not the looser threshold for resuming
+    /// follow. Even short content can still have the old, overscrolled offset.
+    var isPinnedAfterCollapse: Bool {
+        if fitsInViewport {
+            return abs(offsetY + topInset) <= Self.pinTolerance
+        }
+        return abs(distanceFromBottom) <= Self.pinTolerance
+    }
+
     /// The offset is past the end of the content: nothing is under the view,
     /// so it stays blank until something else changes the layout. The content
-    /// shrank under the view (the `Thinking` block closing when the reasoning
-    /// ends, a resized window), or the bottom was pinned to a height the lazy
-    /// list measured before it remeasured its rows. Short content, which
-    /// bottom-alignment puts above the bottom inset, is never past the end.
+    /// shrank under the view (a `Thinking` block closing, a resized window),
+    /// or the bottom was pinned to a height the lazy list measured before it
+    /// remeasured its rows. Short content, which bottom-alignment puts above
+    /// the bottom inset, is never past the end.
     var isPastEnd: Bool {
         !fitsInViewport
             && offsetY > max(0, contentHeight + bottomInset - viewportHeight) + Self.pinTolerance
@@ -135,8 +144,8 @@ struct ZenScrollMetrics: Equatable {
     /// only when the view is at the bottom, so a scroll up stops the
     /// following and a scroll back down resumes it.
     ///
-    /// Content that shrinks under the view (the `Thinking` block closing to
-    /// its one-line preview when the reasoning ends, or its title clicked)
+    /// Content that shrinks under the view (a `Thinking` block closing to
+    /// its one-line preview, its title clicked or a later block opening)
     /// leaves the offset past the end of the content, so the visible region
     /// would stay blank until something else changes the layout. There is no
     /// content under the view to keep: the bottom is pinned at once, whether
@@ -194,6 +203,76 @@ struct ZenScrollMetrics: Equatable {
     }
 }
 
+private struct ZenVisibleTranscriptEnd: PreferenceKey {
+    static let defaultValue: ZenThoughtExpansion.Pending? = nil
+
+    static func reduce(value: inout ZenThoughtExpansion.Pending?, nextValue: () -> ZenThoughtExpansion.Pending?) {
+        value = nextValue() ?? value
+    }
+}
+
+/// Measures the last two points of the bottom padding. Keep it with the live
+/// rows, outside the lazy history: an estimated bottom can still be blank.
+struct ZenTranscriptEnd: View {
+    let pending: ZenThoughtExpansion.Pending?
+
+    var body: some View {
+        Color.clear.frame(height: 2)
+            .background {
+                if let pending {
+                    GeometryReader { proxy in
+                        let viewport = proxy.bounds(of: .scrollView)
+                        let visible = viewport.map { $0.minY <= 1 && $0.maxY >= proxy.size.height - 1 } ?? false
+                        Color.clear.preference(key: ZenVisibleTranscriptEnd.self, value: visible ? pending : nil)
+                    }
+                }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+/// Tags scroll samples with the switch in the layout being measured. A
+/// bottom sample from *before* the collapse must never open the next block.
+struct ZenTranscriptScrollFollow: ViewModifier {
+    @Binding var expansion: ZenThoughtExpansion
+    @Binding var position: ScrollPosition
+    @Binding var isFollowing: Bool
+    @Binding var isFarFromBottom: Bool
+
+    @State private var visibleEnd: ZenThoughtExpansion.Pending?
+
+    private struct Sample: Equatable {
+        let metrics: ZenScrollMetrics
+        let pending: ZenThoughtExpansion.Pending?
+        let endIsVisible: Bool
+    }
+
+    func body(content: Content) -> some View {
+        let pending = expansion.pending
+        let endIsVisible = pending != nil && visibleEnd == pending
+        content.onScrollGeometryChange(for: Sample.self) { geometry in
+            Sample(metrics: ZenScrollMetrics(geometry), pending: pending, endIsVisible: endIsVisible)
+        } action: { old, new in
+            guard new.pending == expansion.pending else { return }
+            if let measured = new.pending {
+                isFollowing = true
+                if new.endIsVisible && new.metrics.isPinnedAfterCollapse {
+                    isFarFromBottom = false
+                    expansion.finish(measured)
+                } else {
+                    position.scrollTo(edge: .bottom)
+                }
+            } else {
+                ZenScrollMetrics.follow(
+                    old: old.metrics, new: new.metrics, position: &position,
+                    isFollowing: &isFollowing, isFarFromBottom: &isFarFromBottom
+                )
+            }
+        }
+        .onPreferenceChange(ZenVisibleTranscriptEnd.self) { visibleEnd = $0 }
+    }
+}
+
 /// The scrolling transcript of a window.
 ///
 /// Its body reads the closed rows (``ZenWindowSession/transcript``, changed
@@ -221,29 +300,44 @@ struct ZenConversationList: View {
     @State private var isFarFromBottom = false
     @State private var durations = ZenToolDurations()
     @State private var rowCache = ZenConversationRowCache()
+    /// Which reasoning block of the transcript is open
+    /// (``ZenThoughtExpansion``).
+    @State private var thoughtExpansion = ZenThoughtExpansion()
 
     var body: some View {
         let transcript = session.transcript
         let rows = rowCache.rows(for: transcript)
+        let liveThoughtOrdinal = rowCache.thoughtCount
         let isLoadingSavedSession = session.loadingSavedSessionName != nil
         let showsJumpToLatest = !isFollowing && isFarFromBottom && !isLoadingSavedSession
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 10) {
                     if transcript.isEmpty {
                         ZenWelcomeSlot(session: session)
                     }
-                    ZenTranscriptRowList(
-                        rows: rows,
-                        durations: durations,
-                        selectedRowID: search.selectedMatchID
+                    if !rows.isEmpty {
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            ZenTranscriptRowList(
+                                rows: rows,
+                                durations: durations,
+                                selectedRowID: search.selectedMatchID,
+                                thoughtExpansion: thoughtExpansion,
+                                onToggleThought: { ordinal in thoughtExpansion.toggle(ordinal) }
+                            )
+                        }
+                    }
+                    ZenLiveRows(
+                        session: session,
+                        search: $search,
+                        thoughtExpansion: $thoughtExpansion,
+                        thoughtOrdinal: liveThoughtOrdinal
                     )
-                    ZenLiveRows(session: session, search: $search)
                     ZenOverviewCards(session: session)
+                    ZenTranscriptEnd(pending: thoughtExpansion.pending)
                 }
                 .padding(.horizontal, ZenConversationScreen.contentInset)
                 .padding(.top, 16)
-                .padding(.bottom, 12)
             }
             .scrollPosition($position)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -253,14 +347,17 @@ struct ZenConversationList: View {
             // top of the view. The welcome view stays at the top.
             .defaultScrollAnchor(transcript.isEmpty ? .top : .bottom, for: .alignment)
             .scrollEdgeEffectStyle(.soft, for: .bottom)
-            .onScrollGeometryChange(for: ZenScrollMetrics.self, of: ZenScrollMetrics.init) { old, new in
-                follow(old: old, new: new)
-            }
+            .modifier(ZenTranscriptScrollFollow(
+                expansion: $thoughtExpansion, position: $position,
+                isFollowing: $isFollowing, isFarFromBottom: $isFarFromBottom
+            ))
             .onChange(of: followToken) { _, _ in
                 jumpToLatest(animated: false)
             }
-            // A new or loaded session starts at its latest row.
+            // A new or loaded session starts at its latest row, with every
+            // reasoning block closed (nothing of it streamed in this view).
             .onChange(of: session.epoch) { _, _ in
+                thoughtExpansion = ZenThoughtExpansion()
                 jumpToLatest(animated: false)
             }
             // A loaded session's rows may come after its epoch (a first load
@@ -305,16 +402,6 @@ struct ZenConversationList: View {
         .onChange(of: rows, initial: true) { _, rows in
             search.update(rows: rows)
         }
-    }
-
-    private func follow(old: ZenScrollMetrics, new: ZenScrollMetrics) {
-        ZenScrollMetrics.follow(
-            old: old,
-            new: new,
-            position: &position,
-            isFollowing: &isFollowing,
-            isFarFromBottom: &isFarFromBottom
-        )
     }
 
     private func jumpToLatest(animated: Bool) {

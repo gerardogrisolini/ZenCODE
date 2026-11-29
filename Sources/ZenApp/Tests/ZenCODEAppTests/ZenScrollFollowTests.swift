@@ -59,6 +59,21 @@ struct ZenScrollFollowTests {
         )
     }
 
+    @Test("a handoff needs the collapsed content pinned, not just near the bottom")
+    func handoffPin() {
+        var long = longAtBottom()
+        #expect(long.isPinnedAfterCollapse)
+        long.offsetY -= 10
+        #expect(long.isAtBottom && !long.isPinnedAfterCollapse)
+        long.offsetY += 20
+        #expect(long.isPastEnd && !long.isPinnedAfterCollapse)
+
+        var short = shortBottomAligned(content: 116)
+        #expect(short.isPinnedAfterCollapse)
+        short.offsetY = long.offsetY
+        #expect(short.fitsInViewport && !short.isPinnedAfterCollapse)
+    }
+
     @Test("content taller than the view is at the bottom only at its end")
     func longContentBottom() {
         let atBottom = longAtBottom()

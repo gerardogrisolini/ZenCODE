@@ -100,20 +100,48 @@ public enum ZenSubAgentLiveActivity: Equatable, Sendable {
 /// streaming thinking block, growing until the transcript has it, or the
 /// `🤔 thinking…` placeholder. It draws nothing while the agent is not
 /// pending or a tool runs.
+///
+/// Which block is open can be up to the caller, as in the conversation
+/// (``ZenThoughtExpansion`` of the tab): with `onToggleThought`, the block of
+/// the live phase follows that state and the caller opens it. Without it, the
+/// block opens on its own and the operator closes it (``ZenLiveThoughtView``).
 public struct ZenSubAgentLiveActivityView: View {
     private let activity: ZenSubAgentLiveActivity
+    private let isThoughtExpanded: Bool
+    private let onToggleThought: (() -> Void)?
 
     @Environment(\.zenPalette) private var palette
 
-    /// - Parameter snapshot: The agent's latest snapshot, if any.
-    public init(snapshot: DirectSubAgentRuntime.AgentSnapshot?) {
+    /// - Parameters:
+    ///   - snapshot: The agent's latest snapshot, if any.
+    ///   - isThoughtExpanded: `true` while the reasoning of the live phase
+    ///     shows its paragraphs instead of the one-line preview.
+    ///   - onToggleThought: Called when the title of the reasoning is clicked;
+    ///     `nil` leaves the block to the view, which opens it when the phase
+    ///     appears and toggles it on its own.
+    public init(
+        snapshot: DirectSubAgentRuntime.AgentSnapshot?,
+        isThoughtExpanded: Bool = true,
+        onToggleThought: (() -> Void)? = nil
+    ) {
         activity = ZenSubAgentLiveActivity(snapshot)
+        self.isThoughtExpanded = isThoughtExpanded
+        self.onToggleThought = onToggleThought
     }
 
     public var body: some View {
         switch activity {
         case let .thought(text):
-            ZenThoughtView(text: text, isStreaming: true)
+            if let onToggleThought {
+                ZenThoughtView(
+                    text: text,
+                    isStreaming: true,
+                    isExpanded: isThoughtExpanded,
+                    onToggleExpansion: onToggleThought
+                )
+            } else {
+                ZenLiveThoughtView(text: text)
+            }
         case .thinkingPlaceholder:
             Text("🤔 thinking…")
                 .italic()
@@ -123,6 +151,26 @@ public struct ZenSubAgentLiveActivityView: View {
         case .none:
             EmptyView()
         }
+    }
+}
+
+/// The reasoning of a live phase of a sub-agent when nobody drives the
+/// expansion: it opens when the phase appears and the operator closes it, so
+/// every phase starts open. A caller that keeps the blocks of the transcript
+/// (``ZenThoughtExpansion``) passes its state to ``ZenSubAgentLiveActivityView``
+/// instead, so the block outlives the phase.
+private struct ZenLiveThoughtView: View {
+    let text: String
+
+    @State private var isExpanded = true
+
+    var body: some View {
+        ZenThoughtView(
+            text: text,
+            isStreaming: true,
+            isExpanded: isExpanded,
+            onToggleExpansion: { isExpanded.toggle() }
+        )
     }
 }
 

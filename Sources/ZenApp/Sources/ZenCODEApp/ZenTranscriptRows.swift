@@ -21,8 +21,19 @@ struct ZenConversationRow: Identifiable, Equatable {
     /// A turn separator precedes the row: it starts a visible turn after the
     /// first one.
     let showsSeparator: Bool
+    /// The ordinal of the row's reasoning block among the reasoning rows of
+    /// the transcript (`0` for the first one); `nil` for the other rows. The
+    /// live block takes the ordinal after the last closed reasoning row, which
+    /// is the one its closed row takes when the reasoning ends.
+    let thoughtOrdinal: Int?
 
     var id: String { item.id }
+
+    init(item: ZenTranscriptItem, showsSeparator: Bool, thoughtOrdinal: Int? = nil) {
+        self.item = item
+        self.showsSeparator = showsSeparator
+        self.thoughtOrdinal = thoughtOrdinal
+    }
 
     /// The rows of `transcript`: hidden tool calls (`agent.message`) and the
     /// file artifacts (they show in the artifacts sidebar) are left out, and
@@ -33,6 +44,7 @@ struct ZenConversationRow: Identifiable, Equatable {
         var rows: [ZenConversationRow] = []
         rows.reserveCapacity(transcript.count)
         var hasSeenTurnStart = false
+        var thoughtCount = 0
         for item in transcript {
             switch item.content {
             case let .toolCall(call, _) where ZenToolCallFormatting.isHidden(toolName: call.name):
@@ -42,7 +54,16 @@ struct ZenConversationRow: Identifiable, Equatable {
             default:
                 break
             }
-            rows.append(ZenConversationRow(item: item, showsSeparator: item.startsTurn && hasSeenTurnStart))
+            var thoughtOrdinal: Int?
+            if case .thought = item.content {
+                thoughtOrdinal = thoughtCount
+                thoughtCount += 1
+            }
+            rows.append(ZenConversationRow(
+                item: item,
+                showsSeparator: item.startsTurn && hasSeenTurnStart,
+                thoughtOrdinal: thoughtOrdinal
+            ))
             if item.startsTurn {
                 hasSeenTurnStart = true
             }
@@ -60,6 +81,9 @@ struct ZenConversationRow: Identifiable, Equatable {
 final class ZenConversationRowCache {
     private var transcript: [ZenTranscriptItem] = []
     private var rows: [ZenConversationRow] = []
+    /// The ordinal the reasoning block of the live rows takes: the count of
+    /// the reasoning rows of the transcript.
+    private(set) var thoughtCount = 0
 
     init() {}
 
@@ -68,34 +92,54 @@ final class ZenConversationRowCache {
         if transcript != self.transcript {
             self.transcript = transcript
             rows = ZenConversationRow.rows(for: transcript)
+            thoughtCount = rows.reduce(0) { $1.thoughtOrdinal == nil ? $0 : $0 + 1 }
         }
         return rows
     }
 }
 
-/// The closed rows of the conversation. Equal values (the same rows, the
-/// same durations) do not run the body again, so the list re-runs its own
-/// body without diffing the rows.
+/// The closed rows of the conversation, with the reasoning block that is
+/// open. The equality covers the rows, the durations, the search selection,
+/// and the expansion, so a wrapper that compares it (`.equatable()`) runs the
+/// body only when one of them changes; the list is placed as is, so SwiftUI
+/// runs its body with the list that holds it.
 struct ZenTranscriptRowList: View, Equatable {
     let rows: [ZenConversationRow]
     let durations: ZenToolDurations
     var selectedRowID: String?
+    /// Which reasoning block of the conversation is open
+    /// (``ZenThoughtExpansion``).
+    var thoughtExpansion = ZenThoughtExpansion()
+    /// The operator clicked the title of the reasoning block at `ordinal`.
+    /// Not part of the equality: it changes only what the click does, with the
+    /// state the view reads.
+    var onToggleThought: (Int) -> Void = { _ in }
 
     var body: some View {
         ForEach(rows) { row in
             ZenConversationRowView(
                 row: row,
                 durations: durations,
-                isSearchSelected: row.id == selectedRowID
+                isSearchSelected: row.id == selectedRowID,
+                isThoughtExpanded: thoughtExpansion.isExpanded(row.thoughtOrdinal),
+                onToggleThought: toggleAction(for: row)
             )
             .id(row.id)
         }
+    }
+
+    /// What clicking the title of the row's reasoning block does: it opens or
+    /// closes that block, and nothing for a row that is not reasoning.
+    private func toggleAction(for row: ZenConversationRow) -> (() -> Void)? {
+        guard let ordinal = row.thoughtOrdinal else { return nil }
+        return { onToggleThought(ordinal) }
     }
 
     nonisolated static func == (lhs: ZenTranscriptRowList, rhs: ZenTranscriptRowList) -> Bool {
         lhs.durations === rhs.durations
             && lhs.selectedRowID == rhs.selectedRowID
             && lhs.rows == rhs.rows
+            && lhs.thoughtExpansion == rhs.thoughtExpansion
     }
 }
 
@@ -106,6 +150,8 @@ struct ZenTranscriptRowList: View, Equatable {
 struct ZenLiveRows: View {
     let session: ZenWindowSession
     @Binding var search: ZenTranscriptSearchState
+    @Binding var thoughtExpansion: ZenThoughtExpansion
+    let thoughtOrdinal: Int
     @State private var coalescer = ZenLiveTranscriptCoalescer()
     @Environment(\.zenPalette) private var palette
 
@@ -119,7 +165,12 @@ struct ZenLiveRows: View {
 
     var body: some View {
         ForEach(coalescer.items) { item in
-            ZenTranscriptItemView(content: item.content, toolDuration: nil)
+            ZenTranscriptItemView(
+                content: item.content,
+                toolDuration: nil,
+                isThoughtExpanded: thoughtExpansion.isExpanded(thoughtOrdinal),
+                onToggleThought: { thoughtExpansion.toggle(thoughtOrdinal) }
+            )
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background {
                     if item.id == search.selectedMatchID {
@@ -134,10 +185,20 @@ struct ZenLiveRows: View {
         }
         .onChange(of: coalescer.items, initial: true) { _, items in
             search.update(liveItems: items)
+            openStreamingThought(in: items)
         }
         .onDisappear {
             coalescer.stop()
         }
+    }
+
+    /// Opens the reasoning block the live rows stream, once per block: the
+    /// tokens that follow do not reopen a block the operator closed.
+    private func openStreamingThought(in items: [ZenTranscriptItem]) {
+        guard let thought = items.first(where: { $0.content.isThought }),
+              thought.id != thoughtExpansion.streamingRowID
+        else { return }
+        thoughtExpansion.open(streamingRow: thought.id, ordinal: thoughtOrdinal)
     }
 }
 
@@ -146,6 +207,8 @@ struct ZenConversationRowView: View {
     let row: ZenConversationRow
     let durations: ZenToolDurations
     var isSearchSelected = false
+    var isThoughtExpanded = false
+    var onToggleThought: (() -> Void)?
 
     @Environment(\.zenPalette) private var palette
 
@@ -159,7 +222,12 @@ struct ZenConversationRowView: View {
                     .accessibilityHidden(true)
             }
             // Only a completed tool call reads the durations.
-            ZenTranscriptItemView(content: row.item.content, toolDuration: durations.duration(for: row.item))
+            ZenTranscriptItemView(
+                content: row.item.content,
+                toolDuration: durations.duration(for: row.item),
+                isThoughtExpanded: isThoughtExpanded,
+                onToggleThought: onToggleThought
+            )
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
@@ -177,6 +245,8 @@ struct ZenConversationRowView: View {
 struct ZenTranscriptItemView: View {
     let content: ZenTranscriptItem.Content
     let toolDuration: Duration?
+    var isThoughtExpanded = false
+    var onToggleThought: (() -> Void)? = nil
 
     var body: some View {
         switch content {
@@ -187,7 +257,12 @@ struct ZenTranscriptItemView: View {
         case let .assistantText(text, isStreaming):
             ZenAssistantTextView(text: text, isStreaming: isStreaming)
         case let .thought(text, isStreaming):
-            ZenThoughtView(text: text, isStreaming: isStreaming)
+            ZenThoughtView(
+                text: text,
+                isStreaming: isStreaming,
+                isExpanded: isThoughtExpanded,
+                onToggleExpansion: onToggleThought
+            )
         case let .toolCall(call, result):
             ZenToolCallView(call: call, result: result, duration: toolDuration)
         case .fileArtifacts:
@@ -239,5 +314,13 @@ final class ZenToolDurations {
         if self.durations != durations {
             self.durations = durations
         }
+    }
+}
+
+private extension ZenTranscriptItem.Content {
+    /// The row is model reasoning.
+    var isThought: Bool {
+        if case .thought = self { return true }
+        return false
     }
 }

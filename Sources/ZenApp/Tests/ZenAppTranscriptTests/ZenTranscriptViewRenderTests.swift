@@ -139,7 +139,8 @@ struct ZenTranscriptViewRenderTests {
             )),
             AnyView(ZenCommandLineView(text: "/tasks show t1")),
             AnyView(ZenAssistantTextView(text: "**Done**", isStreaming: true)),
-            AnyView(ZenThoughtView(text: "Thinking hard", isStreaming: false)),
+            AnyView(ZenThoughtView(text: "Thinking hard", isStreaming: false, isExpanded: false)),
+            AnyView(ZenThoughtView(text: "Thinking hard", isStreaming: true, isExpanded: true, onToggleExpansion: {})),
             AnyView(ZenToolCallView(call: Self.execCall, result: nil)),
             AnyView(ZenToolCallView(
                 call: Self.execCall,
@@ -172,6 +173,12 @@ struct ZenTranscriptViewRenderTests {
             AnyView(ZenSubAgentDetailCard(snapshot: Self.finishedSubAgentOverview.snapshots[1])),
             // Reasoning in progress, then the placeholder of a queued agent.
             AnyView(ZenSubAgentLiveActivityView(snapshot: Self.reasoningSubAgent)),
+            // The same reasoning with an expansion driven from outside: closed.
+            AnyView(ZenSubAgentLiveActivityView(
+                snapshot: Self.reasoningSubAgent,
+                isThoughtExpanded: false,
+                onToggleThought: {}
+            )),
             AnyView(ZenSubAgentLiveActivityView(snapshot: Self.subAgentOverview.snapshots[1])),
             AnyView(ZenSubAgentLiveActivityView(snapshot: Self.writingAfterToolSubAgent)),
             AnyView(ZenSubAgentsCard(overview: ChatSubAgentOverview(snapshots: [Self.writingAfterToolSubAgent]))),

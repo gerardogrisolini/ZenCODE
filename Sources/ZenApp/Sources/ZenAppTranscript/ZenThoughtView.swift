@@ -10,56 +10,48 @@ import SwiftUI
 import ZenAppTheme
 
 /// A block of model reasoning in the terminal's thinking color, muted and
-/// italic, titled "Thinking". It is expanded while it streams and collapses to
-/// a one-line preview once closed; the title toggles it either way.
+/// italic, titled "Thinking". An open block shows its reasoning; a closed one
+/// shows a one-line preview.
+///
+/// Which block is open is up to the caller: ``ZenThoughtExpansion`` keeps at
+/// most one open per transcript, so a block stays open when its reasoning
+/// ends, until a later block opens. The title toggles the block when the
+/// caller passes `onToggleExpansion`; without it the title is static.
 public struct ZenThoughtView: View {
     private let text: String
     private let isStreaming: Bool
+    private let isExpanded: Bool
+    private let onToggleExpansion: (() -> Void)?
 
-    /// The operator's choice, which overrides the streaming default.
-    @State private var expansionOverride: Bool?
     @Environment(\.zenPalette) private var palette
 
     /// - Parameters:
     ///   - text: The reasoning text.
     ///   - isStreaming: `true` while the model is still reasoning.
-    public init(text: String, isStreaming: Bool) {
+    ///   - isExpanded: `true` while the block shows its reasoning instead of
+    ///     the one-line preview.
+    ///   - onToggleExpansion: Called when the title is clicked; `nil` leaves
+    ///     the title static.
+    public init(text: String, isStreaming: Bool, isExpanded: Bool, onToggleExpansion: (() -> Void)? = nil) {
         self.text = text
         self.isStreaming = isStreaming
-    }
-
-    private var isExpanded: Bool {
-        expansionOverride ?? isStreaming
+        self.isExpanded = isExpanded
+        self.onToggleExpansion = onToggleExpansion
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Button {
-                withAnimation(.snappy(duration: 0.2)) {
-                    expansionOverride = !isExpanded
+            if let onToggleExpansion {
+                Button {
+                    onToggleExpansion()
+                } label: {
+                    title
                 }
-            } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    ZenDisclosureChevron(isExpanded: isExpanded)
-                    Text("Thinking")
-                        .fontWeight(.medium)
-                        .layoutPriority(1)
-                    if isStreaming {
-                        ZenStreamingIndicator(color: palette.thinking)
-                    }
-                    if !isExpanded, let preview = ZenTranscriptText.firstLinePreview(text) {
-                        Text(preview)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                }
-                .italic()
-                .foregroundStyle(palette.thinking)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityHint(isExpanded ? "Collapses the reasoning" : "Expands the reasoning")
+            } else {
+                title
             }
-            .buttonStyle(.plain)
-            .accessibilityHint(isExpanded ? "Collapses the reasoning" : "Expands the reasoning")
 
             if isExpanded, !text.isEmpty {
                 Text(ZenTranscriptText.bounded(text, limit: ZenTranscriptText.longTextLimit))
@@ -71,17 +63,42 @@ public struct ZenThoughtView: View {
             }
         }
     }
+
+    /// The title of the block: the disclosure chevron, "Thinking", the
+    /// streaming indicator, and the preview of a closed block.
+    private var title: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            ZenDisclosureChevron(isExpanded: isExpanded)
+            Text("Thinking")
+                .fontWeight(.medium)
+                .layoutPriority(1)
+            if isStreaming {
+                ZenStreamingIndicator(color: palette.thinking)
+            }
+            if !isExpanded, let preview = ZenTranscriptText.firstLinePreview(text) {
+                Text(preview)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+        }
+        .italic()
+        .foregroundStyle(palette.thinking)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
 }
 
 #Preview("Thought") {
     VStack(alignment: .leading, spacing: 16) {
         ZenThoughtView(
             text: "The user wants collapsed tool calls.\nI should check the render coordinator first.",
-            isStreaming: true
+            isStreaming: true,
+            isExpanded: true
         )
         ZenThoughtView(
             text: "The overview is fenced after the final response.\nNothing else to change.",
-            isStreaming: false
+            isStreaming: false,
+            isExpanded: false
         )
     }
     .padding()

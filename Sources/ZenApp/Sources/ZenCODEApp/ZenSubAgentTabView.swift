@@ -68,20 +68,39 @@ struct ZenSubAgentTabView: View {
     @State private var isFarFromBottom = false
     @State private var durations = ZenToolDurations()
     @State private var rowCache = ZenConversationRowCache()
+    /// Which reasoning block of the tab is open (``ZenThoughtExpansion``): the
+    /// rows read from the agent's history start closed, the reasoning of the
+    /// live phase opens by itself at its ordinal, and the block stays open
+    /// when the phase ends, as in the conversation.
+    @State private var thoughtExpansion = ZenThoughtExpansion()
 
     var body: some View {
         let items = model.items
         let rows = rowCache.rows(for: items)
+        let liveThoughtOrdinal = rowCache.thoughtCount
         let showsJumpToLatest = !isFollowing && isFarFromBottom
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 10) {
                 ZenSubAgentTranscriptNotice(model: model)
-                ZenTranscriptRowList(rows: rows, durations: durations)
-                ZenSubAgentLiveSlot(model: model)
+                if !rows.isEmpty {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ZenTranscriptRowList(
+                            rows: rows,
+                            durations: durations,
+                            thoughtExpansion: thoughtExpansion,
+                            onToggleThought: { ordinal in thoughtExpansion.toggle(ordinal) }
+                        )
+                    }
+                }
+                ZenSubAgentLiveSlot(
+                    model: model,
+                    thoughtExpansion: $thoughtExpansion,
+                    thoughtOrdinal: liveThoughtOrdinal
+                )
+                ZenTranscriptEnd(pending: thoughtExpansion.pending)
             }
             .padding(.horizontal, ZenConversationScreen.contentInset)
             .padding(.top, 16)
-            .padding(.bottom, 12)
         }
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -90,9 +109,10 @@ struct ZenSubAgentTabView: View {
         // view.
         .defaultScrollAnchor(rows.isEmpty ? .top : .bottom, for: .alignment)
         .scrollEdgeEffectStyle(.soft, for: .bottom)
-        .onScrollGeometryChange(for: ZenScrollMetrics.self, of: ZenScrollMetrics.init) { old, new in
-            follow(old: old, new: new)
-        }
+        .modifier(ZenTranscriptScrollFollow(
+            expansion: $thoughtExpansion, position: $position,
+            isFollowing: $isFollowing, isFarFromBottom: $isFarFromBottom
+        ))
         .onChange(of: model.toolDurations, initial: true) { _, new in
             durations.replace(with: new)
         }
@@ -111,18 +131,6 @@ struct ZenSubAgentTabView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ZenSubAgentDetailDock(model: model)
         }
-    }
-
-    /// Follows the bottom without animation, so a tab that is not shown only
-    /// moves its own scroll view.
-    private func follow(old: ZenScrollMetrics, new: ZenScrollMetrics) {
-        ZenScrollMetrics.follow(
-            old: old,
-            new: new,
-            position: &position,
-            isFollowing: &isFollowing,
-            isFarFromBottom: &isFarFromBottom
-        )
     }
 
     /// The operator's jump: only a shown tab has a button to click.
@@ -166,12 +174,34 @@ private struct ZenSubAgentTranscriptNotice: View {
     }
 }
 
-/// The live activity after the transcript, while the agent works.
+/// The live activity after the transcript: the reasoning of the phase streams
+/// in a block that opens at the ordinal its row will take, so it stays open
+/// when the transcript reads it, as the live block of the conversation does.
 private struct ZenSubAgentLiveSlot: View {
     let model: ZenSubAgentTranscriptModel
+    @Binding var thoughtExpansion: ZenThoughtExpansion
+    /// The ordinal the reasoning rows of the transcript already have: the one
+    /// the live block takes
+    /// (``ZenSubAgentLiveThought/ordinal(_:afterReasoningRows:)``).
+    let thoughtOrdinal: Int
 
     var body: some View {
-        ZenSubAgentLiveActivityView(snapshot: model.snapshot)
+        let activity = ZenSubAgentLiveActivity(model.snapshot)
+        ZenSubAgentLiveActivityView(
+            snapshot: model.snapshot,
+            isThoughtExpanded: thoughtExpansion.isExpanded(thoughtOrdinal),
+            onToggleThought: { thoughtExpansion.toggle(thoughtOrdinal) }
+        )
+        .onChange(of: ZenSubAgentLiveThought.ordinal(activity, afterReasoningRows: thoughtOrdinal), initial: true) { _, ordinal in
+            open(ordinal)
+        }
+    }
+
+    /// Opens the block of a new phase, once: the snapshots that follow it, and
+    /// a block the operator closed, do not open it again.
+    private func open(_ ordinal: Int?) {
+        guard let ordinal, ZenSubAgentLiveThought.rowID(ordinal) != thoughtExpansion.streamingRowID else { return }
+        thoughtExpansion.open(streamingRow: ZenSubAgentLiveThought.rowID(ordinal), ordinal: ordinal)
     }
 }
 
@@ -180,4 +210,24 @@ enum ZenSubAgentTabText {
     /// No read returned a transcript: the agent ended before the tab read its
     /// history, or the session has no such agent or no backend.
     static let unavailable = "The transcript of this sub-agent is not available."
+}
+
+/// What the live activity of a sub-agent tab does to the expansion: the block
+/// of the reasoning it streams.
+enum ZenSubAgentLiveThought {
+    /// The ordinal of the reasoning block the activity streams, `nil` when it
+    /// streams none (a placeholder, no activity). It is the ordinal after the
+    /// reasoning rows the transcript already has, which is the one the closed
+    /// row of the phase takes when the transcript reads it: the block stays
+    /// open across the hand-over.
+    static func ordinal(_ activity: ZenSubAgentLiveActivity, afterReasoningRows count: Int) -> Int? {
+        guard case .thought = activity else { return nil }
+        return count
+    }
+
+    /// The id the expansion knows the live block by: one per ordinal, so a new
+    /// phase is a new block and the block the operator closed stays closed.
+    static func rowID(_ ordinal: Int) -> String {
+        "live-\(ordinal)"
+    }
 }
