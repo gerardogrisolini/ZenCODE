@@ -164,6 +164,7 @@ extension ZenCODEAgentProfileSetupRunner {
 enum ZenCODEAgentProfileSetupError: LocalizedError {
     case nonInteractiveTerminal
     case unableToCreateGlobalAgents(URL)
+    case instructionEditorNotFound(String)
     case instructionEditorLaunchFailed(String, String)
     case instructionEditorFailed(String, Int32)
 
@@ -173,6 +174,9 @@ enum ZenCODEAgentProfileSetupError: LocalizedError {
             return "ZenCODE agents setup requires an interactive terminal."
         case let .unableToCreateGlobalAgents(url):
             return "Unable to create global AGENTS.md at \(url.path)."
+        case let .instructionEditorNotFound(editor):
+            return "No text editor found for '\(editor)'. Set $VISUAL or $EDITOR to an "
+                + "editor installed on this system, then run setup again."
         case let .instructionEditorLaunchFailed(editor, reason):
             return "Unable to launch text editor '\(editor)': \(reason)"
         case let .instructionEditorFailed(editor, status):

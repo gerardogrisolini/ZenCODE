@@ -19,8 +19,16 @@ public enum ZenCODEAgentProfileSetupRunner {
         let executable: String
         let arguments: [String]
 
+        /// The full command line, as it is launched.
         var displayText: String {
             ([executable] + arguments).joined(separator: " ")
+        }
+
+        /// The short label of the menus: the editor file name and its
+        /// arguments, without the absolute directory resolved through `PATH`.
+        var displayName: String {
+            ([(executable as NSString).lastPathComponent] + arguments)
+                .joined(separator: " ")
         }
     }
 

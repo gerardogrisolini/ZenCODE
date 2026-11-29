@@ -10,6 +10,18 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Fixed
+
+- Linux: setup can add an agent or edit its instructions again. The external
+  editor of `$VISUAL`/`$EDITOR` — often a bare name such as `nano`, and the
+  `vi` fallback — was passed to `Process` unresolved, so it was looked up in the
+  current directory, failed to start, and took the whole agent step down with
+  it. The editor name is now resolved through `PATH` (with `~` expanded and any
+  arguments such as `code --wait` preserved), the fallbacks are `vi`, `vim`,
+  then `nano`, and a system that provides none of them reports
+  `No text editor found … Set $VISUAL or $EDITOR …` instead of a missing file
+  error. The menus show the editor name instead of the resolved absolute path.
+
 ## [6.2.5] - 2026-11-29
 
 ### Changed
