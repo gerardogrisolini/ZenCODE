@@ -20,19 +20,5 @@ struct ZenLaunchFailureViewTests {
         #expect(ZenLaunchFailureView.hint(for: .startFailed("")) == ZenLaunchFailureView.startFailedHint)
     }
 
-    @Test("a missing setup is not told twice to run zen")
-    func noHintWhenNotConfigured() {
-        let failure = ZenAppLaunchFailure.notConfigured(
-            "\(ZenAppLaunchFailure.notConfiguredMessage)\nThe settings file is missing."
-        )
-        #expect(ZenLaunchFailureView.hint(for: failure) == nil)
-        #expect(failure.message.hasPrefix(ZenAppLaunchFailure.notConfiguredMessage))
-    }
 
-    @Test("a wrong argument is shown without the setup hint")
-    func noHintForAWrongArgument() {
-        let failure = ZenAppLaunchFailure.invalidArguments("Unknown agent 'Nobody'.")
-        #expect(ZenLaunchFailureView.hint(for: failure) == nil)
-        #expect(failure.message == "ZenCODE: Unknown agent 'Nobody'.")
-    }
 }

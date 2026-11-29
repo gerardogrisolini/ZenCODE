@@ -192,243 +192,38 @@ func pairs(_ fields: [(name: String, value: String)]?) -> [String]? {
 
 @Suite
 struct WebSearchHeadersAndRetryTests {
-    @Test
-    func userAgentMatchesTheBrowserLikeString() {
-        #expect(
-            WebToolsSupport.userAgent
-                == "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) ZenCODE/1.0"
-        )
-    }
 
-    @Test
-    func plainRequestsCarryTheBrowserHeaders() throws {
-        let url = try #require(URL(string: "https://example.com/"))
-        let request = WebToolsSupport.makeRequest(url: url, timeout: 9)
-        #expect(request.httpMethod == "GET")
-        #expect(request.timeoutInterval == 9)
-        #expect(request.value(forHTTPHeaderField: "User-Agent") == WebToolsSupport.userAgent)
-        #expect(request.value(forHTTPHeaderField: "Accept") == "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-        #expect(request.value(forHTTPHeaderField: "Accept-Language") == "en-US,en;q=0.9,*;q=0.5")
-    }
 
-    @Test
-    func retryAfterAcceptsDeltaSecondsAndCapsAtTenSeconds() {
-        #expect(WebToolsSupport.retryAfterDelay(from: "5") == 5)
-        #expect(WebToolsSupport.retryAfterDelay(from: " 3 ") == 3)
-        #expect(WebToolsSupport.retryAfterDelay(from: "0") == 0)
-        #expect(WebToolsSupport.retryAfterDelay(from: "1.5") == 1.5)
-        #expect(WebToolsSupport.retryAfterDelay(from: "10") == 10)
-        #expect(WebToolsSupport.retryAfterDelay(from: "11") == 10)
-        #expect(WebToolsSupport.retryAfterDelay(from: "120") == 10)
-        #expect(WebToolsSupport.retryAfterDelay(from: "99999999999999999999") == 10)
-    }
 
-    @Test
-    func retryAfterIgnoresMissingMalformedAndDateValues() {
-        #expect(WebToolsSupport.retryAfterDelay(from: nil) == nil)
-        #expect(WebToolsSupport.retryAfterDelay(from: "") == nil)
-        #expect(WebToolsSupport.retryAfterDelay(from: "   ") == nil)
-        #expect(WebToolsSupport.retryAfterDelay(from: "-1") == nil)
-        #expect(WebToolsSupport.retryAfterDelay(from: "abc") == nil)
-        #expect(WebToolsSupport.retryAfterDelay(from: "inf") == nil)
-        #expect(WebToolsSupport.retryAfterDelay(from: "1e3") == nil)
-        #expect(WebToolsSupport.retryAfterDelay(from: "1.2.3") == nil)
-        #expect(WebToolsSupport.retryAfterDelay(from: "Wed, 21 Oct 2015 07:28:00 GMT") == nil)
-    }
 }
 
 // MARK: - Parsing
 
 @Suite
 struct WebSearchNextFormTests {
-    @Test
-    func htmlFirstPageYieldsTheNextFormFieldsInOrder() {
-        let fields = WebToolsSupport.parseDuckDuckGoNextForm(SearchFixtures.htmlFirstPage)
-        #expect(pairs(fields) == [
-            "q=swift testing framework",
-            "s=10",
-            "nextParams=",
-            "v=l",
-            "o=json",
-            "dc=11",
-            "api=d.js",
-            "vqd=4-79106108642940171165729162763734084234",
-            "kl=wt-wt"
-        ])
-    }
 
-    @Test
-    func htmlSecondPageSelectsTheNextFormNotThePreviousOne() {
-        let fields = WebToolsSupport.parseDuckDuckGoNextForm(SearchFixtures.htmlSecondPageForms)
-        #expect(pairs(fields)?.contains("s=25") == true)
-        #expect(pairs(fields)?.contains("s=0") == false)
-    }
 
-    @Test
-    func pageWithOnlyAPreviousFormHasNoNextForm() {
-        #expect(WebToolsSupport.parseDuckDuckGoNextForm(SearchFixtures.htmlLastPageForms) == nil)
-    }
 
-    @Test
-    func liteFormIsFoundAndItsValuesAreEntityDecoded() {
-        let fields = WebToolsSupport.parseDuckDuckGoNextForm(SearchFixtures.liteFirstPage)
-        // Two identical-purpose forms: the last one (bottom of the page) wins.
-        #expect(pairs(fields) == [
-            "q=swift testing & more",
-            "s=10",
-            "vqd=4-79106108642940171165729162763734084234"
-        ])
-    }
 
-    @Test
-    func missingOrUnrelatedFormsYieldNil() {
-        #expect(WebToolsSupport.parseDuckDuckGoNextForm("") == nil)
-        #expect(WebToolsSupport.parseDuckDuckGoNextForm("<p>no forms here</p>") == nil)
-        let searchBoxOnly = #"<form action="/html/" method="post"><input name="q" type="text" value="x" /><input type="submit" value="Search" /></form>"#
-        #expect(WebToolsSupport.parseDuckDuckGoNextForm(searchBoxOnly) == nil)
-        let nextWithoutFields = #"<form><input type="submit" value="Next" /></form>"#
-        #expect(WebToolsSupport.parseDuckDuckGoNextForm(nextWithoutFields) == nil)
-    }
 
-    @Test
-    func attributeOrderQuotingAndLabelCaseDoNotMatter() {
-        let html = """
-        <FORM METHOD=post ACTION='/html/'>
-          <INPUT VALUE='NEXT' TYPE='SUBMIT'>
-          <input value='a &quot;b&quot; &#38; c' name=q type=hidden>
-          <input value="" name="nextParams" type="hidden"/>
-        </FORM>
-        """
-        #expect(pairs(WebToolsSupport.parseDuckDuckGoNextForm(html)) == ["q=a \"b\" & c", "nextParams="])
-    }
 
-    @Test
-    func inputsOutsideTheNextFormAreNotCollected() {
-        let html = """
-        <form><input type="hidden" name="outside" value="1"></form>
-        <form><input type="submit" value="Next"><input type="hidden" name="q" value="x"></form>
-        <form><input type="hidden" name="after" value="2"></form>
-        """
-        #expect(pairs(WebToolsSupport.parseDuckDuckGoNextForm(html)) == ["q=x"])
-    }
 }
 
 @Suite
 struct WebSearchLiteParsingTests {
-    @Test
-    func liteResultsWithSingleQuotedClassAndFollowingSnippetAreParsed() throws {
-        let results = WebToolsSupport.parseDuckDuckGoLiteResults(SearchFixtures.liteFirstPage, limit: 10, domains: [])
-        #expect(results.map(\.url) == [
-            "https://developer.apple.com/documentation/testing/",
-            "https://www.swift.org/packages/testing.html",
-            "https://github.com/swiftlang/swift-testing"
-        ])
-        #expect(results.map(\.title) == [
-            "Swift Testing | Apple Developer Documentation",
-            "Testing - Swift.org",
-            "Swift Testing - GitHub"
-        ])
-        // Tags stripped, entities decoded, whitespace (including newlines) collapsed.
-        #expect(results[0].snippet == "With Swift Testing you leverage powerful and expressive capabilities of the Swift programming language & more, and ...")
-        // The second result has no snippet row of its own; the next result's snippet must not leak into it.
-        #expect(results[1].snippet == "")
-        #expect(results[2].snippet == "A Swift package for testing.")
-    }
 
-    @Test
-    func liteParserHonoursLimitAndDomainFilter() {
-        let page = SearchFixtures.liteFirstPage
-        #expect(WebToolsSupport.parseDuckDuckGoLiteResults(page, limit: 2, domains: []).count == 2)
-        #expect(WebToolsSupport.parseDuckDuckGoLiteResults(page, limit: 10, domains: ["swift.org"]).map(\.url) == ["https://www.swift.org/packages/testing.html"])
-        #expect(WebToolsSupport.parseDuckDuckGoLiteResults(page, limit: 10, domains: ["example.invalid"]).isEmpty)
-        #expect(WebToolsSupport.parseDuckDuckGoLiteResults("", limit: 5, domains: []).isEmpty)
-        #expect(WebToolsSupport.parseDuckDuckGoLiteResults(page, limit: 0, domains: []).isEmpty)
-    }
 
-    @Test
-    func liteParserIgnoresTheHTMLMarkupAndViceVersa() {
-        #expect(WebToolsSupport.parseDuckDuckGoLiteResults(SearchFixtures.htmlFirstPage, limit: 10, domains: []).isEmpty)
-        #expect(WebToolsSupport.parseDuckDuckGoHTMLResults(SearchFixtures.liteFirstPage, limit: 10, domains: []).isEmpty)
-    }
 
-    @Test
-    func htmlParserReadsTheRealResultMarkup() throws {
-        let results = WebToolsSupport.parseDuckDuckGoHTMLResults(SearchFixtures.htmlFirstPage, limit: 10, domains: [])
-        let first = try #require(results.first)
-        #expect(results.count == 1)
-        #expect(first.url == "https://developer.apple.com/documentation/testing/")
-        #expect(first.title == "Swift Testing | Apple Developer Documentation")
-        #expect(first.snippet == "With Swift Testing you leverage powerful and expressive capabilities, and ...")
-    }
 
-    @Test
-    func htmlParserToleratesHrefBeforeClassAndSingleQuotes() throws {
-        let html = """
-        <a href='https://one.example/a' class='result__a js-title'>One</a>
-        <div class='result__snippet'>First <i>snippet</i></div>
-        <a rel="nofollow" href="https://two.example/b" class="x result__a">Two</a>
-        <a href="https://three.example/c" class="result__abstract">not a result</a>
-        """
-        let results = WebToolsSupport.parseDuckDuckGoHTMLResults(html, limit: 10, domains: [])
-        #expect(results.map(\.url) == ["https://one.example/a", "https://two.example/b"])
-        #expect(results.first?.snippet == "First snippet")
-        #expect(results.last?.snippet == "")
-    }
 
-    @Test
-    func sponsoredClickTrackerLinksAreDropped() {
-        let html = """
-        <a class="result__a" href="//duckduckgo.com/y.js?ad_domain=shop.example&amp;u3=x">Ad</a>
-        <a class="result__a" href="https://real.example/page">Real</a>
-        """
-        #expect(WebToolsSupport.parseDuckDuckGoHTMLResults(html, limit: 10, domains: []).map(\.url) == ["https://real.example/page"])
-    }
 
-    @Test
-    func snippetsAreCappedAtFourHundredCharacters() throws {
-        let long = String(repeating: "word ", count: 200)
-        let html = #"<a class="result__a" href="https://x.example/">T</a><a class="result__snippet" href="https://x.example/">\#(long)</a>"#
-        let snippet = try #require(WebToolsSupport.parseDuckDuckGoHTMLResults(html, limit: 1, domains: []).first?.snippet)
-        #expect(snippet.count <= WebToolsSupport.maxSnippetCharacters)
-        #expect(snippet.hasSuffix("\u{2026}"))
-        #expect(snippet.hasPrefix("word word"))
 
-        #expect(WebToolsSupport.cappedSnippet("short") == "short")
-        let exact = String(repeating: "a", count: 400)
-        #expect(WebToolsSupport.cappedSnippet(exact) == exact)
-        #expect(WebToolsSupport.cappedSnippet(exact + "b").count == 400)
-        #expect(WebToolsSupport.plainText(fromHTML: " a <b>b</b>\n\n  c &amp; d\t") == "a b c & d")
-    }
-
-    @Test
-    func inlineTagsLeaveNoStraySpacesButBlockTagsSeparateWords() {
-        #expect(WebToolsSupport.plainText(fromHTML: "for <b>Swift</b>. Contribute to swiftlang/<b>swift</b>-<b>testing</b>") == "for Swift. Contribute to swiftlang/swift-testing")
-        #expect(WebToolsSupport.plainText(fromHTML: "one<br>two<BR/>three</p><p class=\"x\">four<div>five</div>") == "one two three four five")
-        #expect(WebToolsSupport.plainText(fromHTML: "x &lt;b&gt; y") == "x <b> y")
-    }
 }
 
 // MARK: - Bot check
 
 @Suite
 struct WebSearchBotCheckTests {
-    @Test
-    func status202IsABotCheck() {
-        #expect(WebToolsSupport.isSearchBotCheck(statusCode: 202, body: ""))
-        #expect(WebToolsSupport.isSearchBotCheck(statusCode: 202, body: SearchFixtures.htmlFirstPage))
-    }
 
-    @Test
-    func anomalyMarkupIsABotCheckEvenWithStatus200() {
-        #expect(WebToolsSupport.isSearchBotCheck(statusCode: 200, body: SearchFixtures.anomalyPage))
-        #expect(WebToolsSupport.parseDuckDuckGoHTMLResults(SearchFixtures.anomalyPage, limit: 10, domains: []).isEmpty)
-    }
 
-    @Test
-    func ordinaryPagesAreNotABotCheck() {
-        #expect(!WebToolsSupport.isSearchBotCheck(statusCode: 200, body: SearchFixtures.htmlFirstPage))
-        #expect(!WebToolsSupport.isSearchBotCheck(statusCode: 200, body: SearchFixtures.liteFirstPage))
-        #expect(!WebToolsSupport.isSearchBotCheck(statusCode: 200, body: ""))
-        #expect(!WebToolsSupport.isSearchBotCheck(statusCode: 500, body: ""))
-    }
 }

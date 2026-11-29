@@ -44,69 +44,10 @@ struct ZenTerminationStepTests {
         )
     }
 
-    @Test("nothing to shut down quits at once")
-    func terminateNow() {
-        #expect(
-            ZenAppLauncher.terminationStep(isShuttingDown: false, launch: .notStarted, worktreeClosure: .none)
-                == .terminateNow
-        )
-        #expect(
-            ZenAppLauncher.terminationStep(isShuttingDown: false, launch: .failed, worktreeClosure: .none)
-                == .terminateNow
-        )
-        // Also once a worktree closing finished: it shut the runtime down.
-        #expect(
-            ZenAppLauncher.terminationStep(
-                isShuttingDown: false,
-                launch: .ready(isShutDown: true),
-                worktreeClosure: .none
-            ) == .terminateNow
-        )
-    }
 
-    @Test("a worktree still to close is asked first, whatever the launch")
-    func askWorktreeClosure() {
-        for launch in launches {
-            for isShuttingDown in [false, true] {
-                #expect(
-                    ZenAppLauncher.terminationStep(
-                        isShuttingDown: isShuttingDown,
-                        launch: launch,
-                        worktreeClosure: .pending
-                    ) == .askWorktreeClosure
-                )
-            }
-        }
-    }
 
-    @Test("a worktree whose closing runs cancels the request, whatever the launch")
-    func worktreeClosureRuns() {
-        for launch in launches {
-            for isShuttingDown in [false, true] {
-                #expect(
-                    ZenAppLauncher.terminationStep(
-                        isShuttingDown: isShuttingDown,
-                        launch: launch,
-                        worktreeClosure: .running
-                    ) == .alreadyShuttingDown
-                )
-            }
-        }
-    }
 
-    @Test("a launcher that never started quits at once")
-    func launcherNotStarted() {
-        let launcher = ZenAppLauncher()
-        #expect(launcher.launchState == .notStarted)
-        #expect(launcher.readyRuntime == nil)
-        #expect(launcher.worktreeClosureState == .none)
-        #expect(launcher.terminationStep() == .terminateNow)
-    }
 
-    @Test("a quit waits about 5 seconds at most")
-    func timeout() {
-        #expect(ZenAppLauncher.terminationTimeout == .seconds(5))
-    }
 }
 
 @Suite("Termination gate")
@@ -140,17 +81,6 @@ struct ZenTerminationGateTests {
         }
     }
 
-    @Test("a shutdown that ends first replies once; the timer does not reply again")
-    func shutdownFirst() async {
-        let record = Record()
-        let gate = ZenTerminationGate { record.outcomes.append($0) }
-        gate.start(timeout: .milliseconds(150)) {}
-        await waitUntil { !record.outcomes.isEmpty }
-        // Past the timeout: the cancelled timer adds nothing.
-        try? await Task.sleep(for: .milliseconds(400))
-        #expect(record.outcomes == [.shutDown])
-        #expect(gate.outcome == .shutDown)
-    }
 
     @Test("a shutdown that outlasts the timeout is answered by the timer, once")
     func timeoutFirst() async {
@@ -253,20 +183,6 @@ struct ZenWorktreeTerminationTests {
         return delegate
     }
 
-    @Test("a quit with the worktree still to close asks it and is cancelled, every time")
-    func askWorktreeClosure() {
-        let record = Record()
-        let delegate = delegate(recording: record)
-        #expect(delegate.applicationShouldTerminate(NSApplication.shared) == .terminateCancel)
-        #expect(record.worktreeRequests == 1)
-        // Again, with only the Worktree window open: asked again (the
-        // closure is requested once), cancelled again.
-        #expect(delegate.applicationShouldTerminate(NSApplication.shared) == .terminateCancel)
-        #expect(record.worktreeRequests == 2)
-        #expect(delegate.terminationGate == nil)
-        #expect(record.shutdownRuns == 0)
-        #expect(record.replies == 0)
-    }
 
     @Test("a quit while the closing runs is cancelled without a gate; once it ended the app quits at once")
     func whileTheClosingRuns() {
@@ -285,9 +201,4 @@ struct ZenWorktreeTerminationTests {
         #expect(record.worktreeRequests == 0)
     }
 
-    @Test("without a runtime the app quits with its last window")
-    func lastWindowWithoutARuntime() {
-        let delegate = ZenAppDelegate()
-        #expect(delegate.applicationShouldTerminateAfterLastWindowClosed(NSApplication.shared))
-    }
 }

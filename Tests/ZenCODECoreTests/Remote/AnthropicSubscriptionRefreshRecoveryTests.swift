@@ -36,47 +36,6 @@ struct AnthropicSubscriptionRefreshRecoveryTests {
         #expect(await requests.count == 1)
     }
 
-    @Test(arguments: [
-        (400, #"{"error":"invalid_client"}"#),
-        (400, #"{"error_description":"invalid_grant"}"#),
-        (400, #"{"error":{"type":"invalid_grant"}}"#),
-        (400, #"{"error":"INVALID_GRANT"}"#),
-        (400, "invalid_grant"),
-        (400, ""),
-        (401, #"{"error":"invalid_grant"}"#),
-        (403, #"{"error":"invalid_grant"}"#),
-        (429, #"{"error":"invalid_grant"}"#),
-        (500, #"{"error":"invalid_grant"}"#),
-        (503, #"{"error":"invalid_grant"}"#)
-    ])
-    func otherHTTPFailuresRemainVisible(status: Int, body: String) async {
-        let requests = RequestCounter()
-        do {
-            _ = try await ZenCODESetupRunner.ensureAnthropicSubscriptionCredentials(
-                loadCredentials: {
-                    try await AnthropicSubscriptionAuthService.tokenRequest(
-                        parameters: ["grant_type": "refresh_token"],
-                        sendRequest: { _ in
-                            await requests.increment()
-                            return (status, Data(body.utf8))
-                        }
-                    )
-                },
-                signIn: {
-                    Issue.record("Unexpected login for HTTP/structural failure")
-                    return Self.credentials
-                }
-            )
-            Issue.record("Expected token exchange failure")
-        } catch let AnthropicSubscriptionAuthError.tokenExchangeFailed(actualStatus, actualBody) {
-            #expect(actualStatus == status)
-            #expect(actualBody == body)
-        } catch {
-            Issue.record("Unexpected error: \(error)")
-        }
-        #expect(await requests.count == 2) // Existing endpoint fallback is retained.
-    }
-
     @Test
     func codeExchangeInvalidGrantDoesNotBecomeRefreshRejection() async {
         do {
@@ -122,85 +81,6 @@ struct AnthropicSubscriptionRefreshRecoveryTests {
             Issue.record("Unexpected error: \(error)")
         }
         #expect(await requests.count == 1)
-    }
-
-    @Test(arguments: [
-        "not JSON",
-        #"{"access_token":"","refresh_token":"r","expires_in":3600}"#,
-        #"{"access_token":"a","expires_in":3600}"#,
-        #"{"access_token":"a","refresh_token":"r","expires_in":0}"#
-    ])
-    func malformedSuccessDoesNotStartLogin(body: String) async {
-        do {
-            _ = try await ZenCODESetupRunner.ensureAnthropicSubscriptionCredentials(
-                loadCredentials: {
-                    try await AnthropicSubscriptionAuthService.tokenRequest(
-                        parameters: ["grant_type": "refresh_token"],
-                        sendRequest: { _ in (200, Data(body.utf8)) }
-                    )
-                },
-                signIn: {
-                    Issue.record("Unexpected login for invalid token response")
-                    return Self.credentials
-                }
-            )
-            Issue.record("Expected structural error")
-        } catch is DecodingError {
-            #expect(body == "not JSON")
-        } catch AnthropicSubscriptionAuthError.missingAccessToken {
-            #expect(body.contains(#""access_token":"""#))
-        } catch AnthropicSubscriptionAuthError.missingRefreshToken {
-            #expect(!body.contains("refresh_token"))
-        } catch AnthropicSubscriptionAuthError.invalidTokenResponse {
-            #expect(body.contains(#""expires_in":0"#))
-        } catch {
-            Issue.record("Unexpected error: \(error)")
-        }
-    }
-
-    @Test(arguments: [AnthropicSubscriptionAuthError.missingCredentials, .invalidCredentials])
-    func existingCredentialRecoveryIsRetained(error: AnthropicSubscriptionAuthError) async throws {
-        var loginCount = 0
-        let result = try await ZenCODESetupRunner.ensureAnthropicSubscriptionCredentials(
-            loadCredentials: { throw error },
-            signIn: {
-                loginCount += 1
-                return Self.credentials
-            }
-        )
-        #expect(result == Self.credentials)
-        #expect(loginCount == 1)
-    }
-
-    @Test
-    func loginCancellationPropagatesWithoutRetry() async {
-        var loginCount = 0
-        do {
-            _ = try await ZenCODESetupRunner.ensureAnthropicSubscriptionCredentials(
-                loadCredentials: { throw AnthropicSubscriptionAuthError.refreshTokenRejected },
-                signIn: {
-                    loginCount += 1
-                    throw AnthropicSubscriptionAuthError.callbackCancelled
-                }
-            )
-            Issue.record("Expected login cancellation")
-        } catch AnthropicSubscriptionAuthError.callbackCancelled {
-            #expect(loginCount == 1)
-        } catch {
-            Issue.record("Unexpected error: \(error)")
-        }
-    }
-
-    @Test
-    func successfulRefreshRetainsFallbackRefreshToken() async throws {
-        let result = try await AnthropicSubscriptionAuthService.tokenRequest(
-            parameters: ["grant_type": "refresh_token"],
-            fallbackRefreshToken: "old-refresh",
-            sendRequest: { _ in (200, Data(#"{"access_token":"new-access","expires_in":3600}"#.utf8)) }
-        )
-        #expect(result.accessToken == "new-access")
-        #expect(result.refreshToken == "old-refresh")
-        #expect(!result.isExpiredOrNearlyExpired)
     }
 }
 

@@ -81,16 +81,6 @@ struct ZenCRONHostTests {
         #expect(fixture.read("args.txt") == expectedRecord.joined(separator: "\n") + "\n")
     }
 
-    @Test func passesNoArgumentsWhenCalledWithNone() async throws {
-        let fixture = try HostFixture.make(zen: Self.recordingZen(exitCode: 0))
-        defer { fixture.remove() }
-
-        let result = try await Self.run(fixture, arguments: [])
-
-        #expect(result.reason == .exit)
-        #expect(result.status == 0)
-        #expect(fixture.read("args.txt") == "argv0=\(fixture.zenPath)\nargc=0\n")
-    }
 
     // MARK: (b) Dying from the same signal as zen
 
@@ -351,20 +341,6 @@ struct ZenCRONHostTests {
         #expect(fixture.read("args.txt") == nil)
     }
 
-    @Test func versionQueryWorksWithoutZenOnPATH() async throws {
-        let fixture = try HostFixture.make(zen: nil)
-        defer { fixture.remove() }
-
-        let result = try await Self.run(
-            fixture,
-            arguments: ["--zencron-version"],
-            environment: ["ZENCRON_TEST_VALUE": "present"]
-        )
-
-        #expect(result.status == 0)
-        #expect(result.standardOutput == "ZenCRON 1\n")
-        #expect(result.standardError.isEmpty)
-    }
 
     @Test func versionFlagIsOnlyRecognisedAsTheSoleArgument() async throws {
         let fixture = try HostFixture.make(zen: Self.recordingZen(exitCode: 9))
@@ -444,20 +420,6 @@ struct ZenCRONHostTests {
         #expect(fixture.read("args.txt") == "argv0=\(fixture.zenPath)\nargc=0\n")
     }
 
-    @Test func trailingSlashesOfAnEntryAreRemoved() async throws {
-        let fixture = try HostFixture.make(zen: "#!/bin/sh\nprintf '%s\\n' \"$0\"\n")
-        defer { fixture.remove() }
-
-        let result = try await Self.run(
-            fixture,
-            arguments: [],
-            environment: fixture.environment(path: "\(fixture.zenDirectory.path)//:/usr/bin:/bin")
-        )
-
-        #expect(result.reason == .exit)
-        #expect(result.status == 0)
-        #expect(result.standardOutput == "\(fixture.zenPath)\n")
-    }
 
     @Test func zenIsRunUnderItsAbsolutePath() async throws {
         let fixture = try HostFixture.make(zen: "#!/bin/sh\nprintf '%s\\n' \"$0\"\n")

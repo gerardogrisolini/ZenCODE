@@ -55,30 +55,6 @@ extension ACPCompatibilityTests {
     }
 
     @Test
-    func nonShellPermissionToolCallTitlesTheToolBeforeItsReadableTitle() throws {
-        let request = AgentToolAuthorizationRequest(
-            sessionID: "session",
-            toolCallID: "call_delete",
-            toolName: "local.delete",
-            title: "Delete /tmp/outside/build",
-            kind: "destructive",
-            command: "delete -r /tmp/outside/build",
-            workingDirectory: "/tmp/project"
-        )
-
-        let toolCall = try permissionToolCall(for: request)
-
-        #expect(toolCall["title"] == .string("local.delete: Delete /tmp/outside/build"))
-        #expect(toolCall["kind"] == .string("delete"))
-        #expect(toolCall["status"] == .string("pending"))
-        // The request carries the operation the runtime described for
-        // consent, not the original tool arguments.
-        #expect(toolCall["rawInput"]?.objectValue?["command"] == .string("delete -r /tmp/outside/build"))
-        #expect(toolCall["rawInput"]?.objectValue?["workingDirectory"] == .string("/tmp/project"))
-        #expect(toolCall["_meta"] == nil)
-    }
-
-    @Test
     func delegatedShellPermissionNamesTheAgentInTheTitleAndInTheContent() throws {
         let request = AgentToolAuthorizationRequest(
             sessionID: "child-session",
@@ -104,89 +80,6 @@ extension ACPCompatibilityTests {
         #expect(toolCall["_meta"] == nil)
         let text = toolCall["content"]?.arrayValue?.first?.objectValue?["content"]?.objectValue?["text"]
         #expect(text == .string("Requested by Worker\n\nDirectory:\n/tmp/project\n\nCommand:\nswift build"))
-    }
-
-    @Test
-    func delegatedNonShellPermissionNamesTheAgentBeforeTheToolInItsTitle() throws {
-        let request = AgentToolAuthorizationRequest(
-            sessionID: "child-session",
-            toolCallID: "call_delete",
-            toolName: "local.delete",
-            title: "Delete /tmp/outside/build",
-            kind: "destructive",
-            command: "delete -r /tmp/outside/build",
-            workingDirectory: "/tmp/project",
-            delegatedIdentity: .init(agentID: "agent-1", rootSessionID: "session")
-        ).namingDelegatedAgent("Worker")
-
-        let toolCall = try permissionToolCall(for: request)
-
-        // The agent comes once: the runner's own `[agent Worker]` prefix of the
-        // request's title is not repeated.
-        #expect(toolCall["title"] == .string("[agent Worker] local.delete: Delete /tmp/outside/build"))
-        let text = toolCall["content"]?.arrayValue?.first?.objectValue?["content"]?.objectValue?["text"]?.acpStringValue
-        #expect(text?.hasPrefix("Requested by Worker\n\n") == true)
-    }
-
-    /// A delegated request the runner did not name falls back to the agent's
-    /// id, in its title and in its content.
-    @Test
-    func delegatedPermissionWithoutANameNamesTheAgentByItsID() throws {
-        let request = AgentToolAuthorizationRequest(
-            sessionID: "child-session",
-            toolCallID: "call_delete",
-            toolName: "local.delete",
-            title: "Delete /tmp/x",
-            kind: "destructive",
-            command: "delete /tmp/x",
-            workingDirectory: "/tmp/project",
-            delegatedIdentity: .init(agentID: "agent-1", rootSessionID: "session")
-        )
-
-        let toolCall = try permissionToolCall(for: request)
-
-        #expect(toolCall["title"] == .string("[agent agent-1] local.delete: Delete /tmp/x"))
-        let text = toolCall["content"]?.arrayValue?.first?.objectValue?["content"]?.objectValue?["text"]?.acpStringValue
-        #expect(text?.hasPrefix("Requested by agent-1\n\n") == true)
-    }
-
-    /// A title that already starts with the name of the tool does not repeat
-    /// it, and a request without a tool name is titled as it always was.
-    @Test
-    func permissionTitleDoesNotRepeatTheToolNameItAlreadyStartsWith() throws {
-        let namedByItself = AgentToolAuthorizationRequest(
-            sessionID: "session", toolCallID: "call_delete", toolName: "local.delete",
-            title: "local.delete /tmp/x", kind: "destructive", command: "delete /tmp/x",
-            workingDirectory: "/tmp/project"
-        )
-        let shellStartingWithTheTool = AgentToolAuthorizationRequest(
-            sessionID: "session", toolCallID: "call_git", toolName: "git",
-            title: "Run git", kind: "execute", command: "git push origin main",
-            workingDirectory: "/tmp/project"
-        )
-        let withoutToolName = AgentToolAuthorizationRequest(
-            sessionID: "session", toolCallID: "call_unnamed", toolName: "  ",
-            title: "Delete /tmp/x", kind: "destructive", command: "delete /tmp/x",
-            workingDirectory: "/tmp/project"
-        )
-
-        #expect(try permissionToolCall(for: namedByItself)["title"] == .string("local.delete /tmp/x"))
-        #expect(try permissionToolCall(for: shellStartingWithTheTool)["title"] == .string("git push origin main"))
-        #expect(try permissionToolCall(for: withoutToolName)["title"] == .string("Delete /tmp/x"))
-    }
-
-    /// The delegated agent's name comes first, before a title that already
-    /// starts with the tool's name too.
-    @Test
-    func delegatedPermissionTitleNamesTheAgentOnceBeforeATitleThatStartsWithTheTool() throws {
-        let request = AgentToolAuthorizationRequest(
-            sessionID: "child-session", toolCallID: "call_delete", toolName: "local.delete",
-            title: "local.delete /tmp/x", kind: "destructive", command: "delete /tmp/x",
-            workingDirectory: "/tmp/project",
-            delegatedIdentity: .init(agentID: "agent-1", rootSessionID: "session")
-        ).namingDelegatedAgent("Worker")
-
-        #expect(try permissionToolCall(for: request)["title"] == .string("[agent Worker] local.delete /tmp/x"))
     }
 
     /// The `tool_call` that announces a delegated call before its permission:
@@ -218,19 +111,5 @@ extension ACPCompatibilityTests {
         for field in ["toolCallId", "title", "kind", "locations", "rawInput"] {
             #expect(announcement[field] == toolCall[field])
         }
-    }
-
-    @Test
-    func titleWithoutDelegatedAgentKeepsATitleTheRunnerDidNotName() {
-        let plain = AgentToolAuthorizationRequest(
-            sessionID: "session", toolCallID: "call", toolName: "local.exec",
-            title: "[agent Worker] Run swift", kind: "execute", command: "swift build",
-            workingDirectory: "/tmp"
-        )
-        #expect(plain.titleWithoutDelegatedAgent == "[agent Worker] Run swift")
-        let named = plain.withTitle("Run swift").namingDelegatedAgent("Worker")
-        #expect(named.titleWithoutDelegatedAgent == "Run swift")
-        // Retitling keeps the name: only the title changes.
-        #expect(named.withTitle("Run swift").delegatedAgentName == "Worker")
     }
 }

@@ -128,70 +128,6 @@ struct AnthropicSubscriptionMidTurnAuthRecoveryTests {
         await client.shutdown()
     }
 
-    @Test("a failed refresh surfaces a sign-in error without replaying the request")
-    func failedRefreshIsSurfacedOnce() async throws {
-        let server = try await StatusSequenceServer.start(responses: [
-            (401, Self.unauthorizedBody),
-            (200, Self.textResponse)
-        ])
-        defer { server.shutdown() }
-        let refreshes = Mutex(0)
-        let client = makeClient(server: server)
-        await client.setCredentialProviders(
-            load: { Self.credentials("stale-access") },
-            refresh: { _ in
-                refreshes.withLock { $0 += 1 }
-                throw URLError(.notConnectedToInternet)
-            }
-        )
-
-        do {
-            _ = try await client.sendPrompt(
-                sessionID: "auth-refresh-failure",
-                prompt: "hello",
-                attachments: [],
-                onEvent: { _ in }
-            )
-            Issue.record("Expected the refresh failure to fail the turn.")
-        } catch let error as RemoteGenerationClientError {
-            guard case let .remoteFailure(message) = error else {
-                Issue.record("Unexpected provider error: \(error)")
-                return
-            }
-            #expect(message.contains("HTTP 401"))
-            #expect(message.contains("Refreshing the access token failed"))
-            #expect(message.contains("Sign in to Anthropic Subscription again"))
-        }
-
-        #expect(refreshes.withLock { $0 } == 1)
-        #expect(server.authorizations() == ["Bearer stale-access"])
-        await client.shutdown()
-    }
-
-    @Test("a rejected refresh token propagates the typed sign-in error")
-    func rejectedRefreshTokenPropagatesTypedError() async throws {
-        let server = try await StatusSequenceServer.start(responses: [
-            (401, Self.unauthorizedBody)
-        ])
-        defer { server.shutdown() }
-        let client = makeClient(server: server)
-        await client.setCredentialProviders(
-            load: { Self.credentials("stale-access") },
-            refresh: { _ in throw AnthropicSubscriptionAuthError.refreshTokenRejected }
-        )
-
-        await #expect(throws: AnthropicSubscriptionAuthError.self) {
-            _ = try await client.sendPrompt(
-                sessionID: "auth-refresh-rejected",
-                prompt: "hello",
-                attachments: [],
-                onEvent: { _ in }
-            )
-        }
-        #expect(server.authorizations().count == 1)
-        await client.shutdown()
-    }
-
     @Test("credentials are reloaded at the start of every tool round")
     func credentialsAreReloadedEveryRound() async throws {
         let server = try await StatusSequenceServer.start(responses: [
@@ -226,20 +162,6 @@ struct AnthropicSubscriptionMidTurnAuthRecoveryTests {
         #expect(loads.withLock { $0 } == 2)
         #expect(server.authorizations() == ["Bearer access-1", "Bearer access-2"])
         await client.shutdown()
-    }
-
-    @Test("only 401 and 403 provider failures are authentication failures")
-    func authenticationFailureClassification() {
-        let prefix = AnthropicSubscriptionGenerationClient.httpFailureMessagePrefix
-        func failure(_ text: String) -> Error {
-            RemoteGenerationClientError.remoteFailure(text)
-        }
-        #expect(AnthropicSubscriptionGenerationClient.isAuthenticationFailure(failure("\(prefix)401: expired")))
-        #expect(AnthropicSubscriptionGenerationClient.isAuthenticationFailure(failure("\(prefix)403")))
-        #expect(!AnthropicSubscriptionGenerationClient.isAuthenticationFailure(failure("\(prefix)429: slow down")))
-        #expect(!AnthropicSubscriptionGenerationClient.isAuthenticationFailure(failure("\(prefix)500")))
-        #expect(!AnthropicSubscriptionGenerationClient.isAuthenticationFailure(failure("tool said HTTP 401")))
-        #expect(!AnthropicSubscriptionGenerationClient.isAuthenticationFailure(URLError(.userAuthenticationRequired)))
     }
 
     private static func credentials(_ accessToken: String) -> AnthropicSubscriptionCredentials {

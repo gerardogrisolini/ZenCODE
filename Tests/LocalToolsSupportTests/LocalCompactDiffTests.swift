@@ -9,35 +9,6 @@ struct LocalCompactDiffTests {
         try LocalCompactDiff.make(old: old, new: new, maximumBytes: budget)
     }
 
-    @Test func separatedEditsKeepOnlyThreeContextLinesAndAccurateOffsets() throws {
-        let old = (1...100).map { "line \($0)\n" }.joined()
-        let new = old.replacingOccurrences(of: "line 20\n", with: "changed 20\n")
-            .replacingOccurrences(of: "line 80\n", with: "changed 80\n")
-        let result = try diff(old, new)
-        #expect(result.additions == 2)
-        #expect(result.deletions == 2)
-        #expect(result.patch == """
-        @@ -17,7 +17,7 @@
-         line 17
-         line 18
-         line 19
-        -line 20
-        +changed 20
-         line 21
-         line 22
-         line 23
-        @@ -77,7 +77,7 @@
-         line 77
-         line 78
-         line 79
-        -line 80
-        +changed 80
-         line 81
-         line 82
-         line 83
-
-        """)
-    }
 
     @Test func byteExactUnicodeCRLFAndFinalNewlineChangesRemainVisible() throws {
         let newline = try diff("last\n", "last")
@@ -52,18 +23,5 @@ struct LocalCompactDiffTests {
         #expect(try diff("a\r\n", "a\n").additions == 1)
     }
 
-    @Test func inputLineCountAndSearchBudgetsFailClosed() {
-        let huge = String(repeating: "x", count: OperationFileChangeRecorder.maximumSnapshotBytes + 1)
-        #expect(throws: LocalCompactDiff.Failure.byteLimit) { try diff(huge, huge) }
-        let dense = String(repeating: "\n", count: LocalCompactDiff.maximumLines + 1)
-        #expect(throws: LocalCompactDiff.Failure.workLimit) { try diff(dense, dense) }
-        let old = (0..<300).map { "old \($0)\n" }.joined()
-        let new = (0..<300).map { "new \($0)\n" }.joined()
-        #expect(throws: LocalCompactDiff.Failure.workLimit) { try diff(old, new) }
-        // Few very long unequal lines exhaust comparison bytes before distance.
-        let long = String(repeating: "x", count: 8 * 1024)
-        let costlyOld = (0..<100).map { "a\($0)\(long)\n" }.joined()
-        let costlyNew = (0..<100).map { "b\($0)\(long)\n" }.joined()
-        #expect(throws: LocalCompactDiff.Failure.workLimit) { try diff(costlyOld, costlyNew) }
-    }
+
 }

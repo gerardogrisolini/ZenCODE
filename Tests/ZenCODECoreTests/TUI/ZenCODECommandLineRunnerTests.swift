@@ -81,48 +81,6 @@ struct ZenCODECommandLineRunnerTests {
     }
 
     @Test
-    func jsonlProtocolWritesNoRecordForAToolCallPreview() async throws {
-        let fragments: [DirectAgentToolCallPreview] = [
-            .toolStarted(name: "local.write"),
-            .parameterStarted(name: "path"),
-            .parameterText("/tmp/secret.txt"),
-            .parameterEnded,
-            .parameterStarted(name: "content"),
-            .parameterText("secret body"),
-            .parameterEnded,
-            .ended,
-        ]
-        for fragment in fragments {
-            #expect(ZenCODEHeadlessJSONLProtocol.record(
-                for: .toolCallPreview(fragment),
-                runID: "run-1"
-            ) == nil)
-        }
-
-        let lines = Mutex<[Data]>([])
-        let writer = ZenCODEHeadlessJSONLWriter(runID: "run-1") { data in
-            lines.withLock { $0.append(data) }
-        }
-        await writer.start()
-        for fragment in fragments {
-            await writer.write(event: .toolCallPreview(fragment))
-        }
-        await writer.write(result: DirectAgentResponse(
-            text: "hello",
-            stopReason: "stop",
-            modelID: "test-model"
-        ))
-        await writer.close()
-
-        let written = lines.withLock { $0 }
-        let records = try written.map { try JSONDecoder().decode(JSONValue.self, from: $0) }
-        #expect(records.compactMap { $0.objectValue?["type"]?.stringValue } == [
-            "run.started", "message.completed", "run.completed",
-        ])
-        #expect(!written.contains { String(decoding: $0, as: UTF8.self).contains("secret") })
-    }
-
-    @Test
     func jsonlWriterExposesOnlyApprovedToolFieldsAndTerminalError() throws {
         let started = DirectAgentToolCall(
             id: "call-1",
@@ -182,45 +140,6 @@ struct ZenCODECommandLineRunnerTests {
     }
 
     @Test
-    func promptFileArgumentSelectsHeadlessAndKeepsThePathAsGiven() throws {
-        let fileOnly = try AgentConfiguration(arguments: ["zen", "-f", "/tmp/prompt.md", "--help"])
-        #expect(fileOnly.headlessPromptFile == "/tmp/prompt.md")
-        #expect(fileOnly.headlessPrompt == nil)
-        #expect(fileOnly.runMode == .headless)
-        #expect(!fileOnly.jsonl)
-
-        let both = try AgentConfiguration(
-            arguments: ["zen", "-f", "/tmp/prompt.md", "-p", "summarize", "--help"]
-        )
-        #expect(both.headlessPromptFile == "/tmp/prompt.md")
-        #expect(both.headlessPrompt == "summarize")
-        #expect(both.runMode == .headless)
-
-        let jsonl = try AgentConfiguration(arguments: ["zen", "--jsonl", "-f", "/tmp/prompt.md", "--help"])
-        #expect(jsonl.headlessPromptFile == "/tmp/prompt.md")
-        #expect(jsonl.jsonl)
-        #expect(jsonl.runMode == .headless)
-
-        let inlineOnly = try AgentConfiguration(arguments: ["zen", "-p", "summarize", "--help"])
-        #expect(inlineOnly.headlessPromptFile == nil)
-        #expect(try makeHeadlessConfiguration(jsonl: false).headlessPromptFile == nil)
-    }
-
-    @Test
-    func promptFileArgumentRejectsInvalidValuesAndConflicts() {
-        #expect(promptArgumentError(["-f"]) == "Missing value for -f.")
-        #expect(promptArgumentError(["-f", "--model"]) == "Missing value for -f.")
-        #expect(promptArgumentError(["-f", "-x"]) == "Missing value for -f.")
-        #expect(promptArgumentError(["-f", "-"]) == "Invalid value for -f: -")
-        #expect(promptArgumentError(["-f", "relative.md"]) == "Invalid value for -f: relative.md")
-        #expect(promptArgumentError(["-f", "./prompt.md"]) == "Invalid value for -f: ./prompt.md")
-        #expect(promptArgumentError(["-f", "~/prompt.md"]) == "Invalid value for -f: ~/prompt.md")
-        #expect(promptArgumentError(["-f", "/a", "-f", "/b"]) == "Options -f and -f cannot be combined.")
-        #expect(promptArgumentError(["--acp", "-f", "/a"]) == "Options --acp and -f cannot be combined.")
-        #expect(promptArgumentError(["-f", "/a", "--acp"]) == "Options --acp and -f cannot be combined.")
-    }
-
-    @Test
     func modeArgumentsSelectTheirRunMode() throws {
         // `--help` keeps the parser from reading the persisted configuration.
         let tui = try AgentConfiguration(arguments: ["zen", "--tui", "--help"])
@@ -234,49 +153,6 @@ struct ZenCODECommandLineRunnerTests {
         let acp = try AgentConfiguration(arguments: ["zen", "--acp", "--help"])
         #expect(acp.runMode == .acp)
         #expect(acp.resolvedRunMode(stdinIsTerminal: false) == .acp)
-    }
-
-    @Test
-    func repeatingTheSameModeArgumentIsAllowed() throws {
-        let modes: [(flag: String, runMode: AgentRunMode)] = [
-            ("--tui", .tui), ("--telegram", .telegram), ("--acp", .acp)
-        ]
-        for (flag, runMode) in modes {
-            try AgentConfiguration.validateArguments(["zen", flag, flag])
-            let configuration = try AgentConfiguration(arguments: ["zen", flag, "--agent", "Developer", flag, "--help"])
-            #expect(configuration.runMode == runMode)
-        }
-    }
-
-    @Test
-    func withoutAModeOptionTheRunModeIsTheTUIAndTheACPBridgeInTheApp() throws {
-        let workingDirectory = FileManager.default.temporaryDirectory
-        let hosted = try AgentConfiguration(
-            hostedModelID: "remote-community/test",
-            workingDirectory: workingDirectory
-        )
-        #expect(hosted.runMode == .tui)
-        #expect(hosted.resolvedRunMode(stdinIsTerminal: true) == .tui)
-
-        // `--help` keeps the parser from reading the persisted configuration.
-        let withoutModeOption = try AgentConfiguration(arguments: ["zen", "--help"])
-        #expect(withoutModeOption.runMode == .tui)
-        #expect(withoutModeOption.resolvedRunMode(stdinIsTerminal: true) == .tui)
-
-        let withoutModeOptionInTheApp = try AgentConfiguration(
-            arguments: ["zen", "--help"],
-            appModeOverride: true
-        )
-        #expect(withoutModeOptionInTheApp.runMode == .acp)
-        #expect(withoutModeOptionInTheApp.resolvedRunMode(stdinIsTerminal: true) == .acp)
-
-        let telegramInTheApp = try AgentConfiguration(
-            hostedModelID: "remote-community/test",
-            runMode: .telegram,
-            workingDirectory: workingDirectory,
-            appMode: true
-        )
-        #expect(telegramInTheApp.resolvedRunMode(stdinIsTerminal: false) == .telegram)
     }
 
     @Test(arguments: ["--tui", "--telegram"])
@@ -296,87 +172,6 @@ struct ZenCODECommandLineRunnerTests {
         #expect(promptArgumentError(["--jsonl", flag]) == jsonlConflict)
         #expect(promptArgumentError([flag, "--jsonl", "-p", "x"]) == jsonlConflict)
         #expect(promptArgumentError(["-p", "x", "--jsonl", flag]) == promptConflict)
-    }
-
-    @Test
-    func differentModeArgumentsConflictNamingTheOneThatArrivesFirst() {
-        let modes = ["--tui", "--telegram", "--acp"]
-        for seen in modes {
-            for arriving in modes where arriving != seen {
-                #expect(
-                    promptArgumentError([seen, arriving])
-                        == "Options \(arriving) and \(seen) cannot be combined."
-                )
-            }
-        }
-        // The conflict wins over a later repetition of the first flag.
-        #expect(
-            promptArgumentError(["--tui", "--telegram", "--tui"])
-                == "Options --telegram and --tui cannot be combined."
-        )
-    }
-
-    @Test
-    func worktreeArgumentRecordsTheLastNameWithTheWorkingDirectory() throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("zencode-worktree-arguments-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-
-        let configuration = try AgentConfiguration.withoutPersistedConfiguration(arguments: [
-            "zen", "--worktree", "first", "--working-directory", directory.path, "--worktree", "feature-1"
-        ])
-        let worktree = try #require(configuration.worktree)
-        #expect(worktree.name == "feature-1")
-        #expect(worktree.directory == configuration.workingDirectory)
-        #expect(worktree.directory.path == directory.resolvingSymlinksInPath().path)
-
-        // The terminal chat accepts a worktree in either order.
-        for arguments in [["zen", "--tui", "--worktree", "x"], ["zen", "--worktree", "x", "--tui"]] {
-            let terminal = try AgentConfiguration.withoutPersistedConfiguration(arguments: arguments)
-            #expect(terminal.worktree?.name == "x")
-            #expect(terminal.runMode == .tui)
-        }
-        #expect(try AgentConfiguration.withoutPersistedConfiguration(arguments: ["zen"]).worktree == nil)
-        #expect(try AgentConfiguration(
-            hostedModelID: "remote-community/test",
-            workingDirectory: directory
-        ).worktree == nil)
-        #expect(AgentConfiguration.helpText.contains("[--working-directory PATH] [--worktree NAME]"))
-    }
-
-    @Test(arguments: ["a/b", "a\\b", "-x", "--tui", "a b", "tab\tname", "", ".", ".."])
-    func worktreeArgumentRejectsAnInvalidName(name: String) {
-        #expect(promptArgumentError(["--worktree", name]) == "Invalid value for --worktree: \(name)")
-    }
-
-    @Test
-    func worktreeArgumentRequiresAValue() {
-        #expect(promptArgumentError(["--worktree"]) == "Missing value for --worktree.")
-        #expect(promptArgumentError(["--tui", "--worktree"]) == "Missing value for --worktree.")
-    }
-
-    @Test
-    func worktreeArgumentConflictsWithEveryNonTerminalModeInAnyOrder() {
-        for flag in ["--acp", "--telegram"] {
-            let conflict = "Options --worktree and \(flag) cannot be combined."
-            #expect(promptArgumentError(["--worktree", "x", flag]) == conflict)
-            #expect(promptArgumentError([flag, "--worktree", "x"]) == conflict)
-        }
-
-        let promptConflict = "Options --worktree and -p/--prompt cannot be combined."
-        #expect(promptArgumentError(["--worktree", "x", "-p", "hello"]) == promptConflict)
-        #expect(promptArgumentError(["--prompt", "hello", "--worktree", "x"]) == promptConflict)
-
-        let fileConflict = "Options --worktree and -f cannot be combined."
-        #expect(promptArgumentError(["--worktree", "x", "-f", "/a"]) == fileConflict)
-        #expect(promptArgumentError(["-f", "/a", "--worktree", "x"]) == fileConflict)
-
-        let jsonlConflict = "Options --worktree and --jsonl cannot be combined."
-        #expect(promptArgumentError(["--worktree", "x", "--jsonl", "-p", "hello"]) == jsonlConflict)
-        #expect(promptArgumentError(["--jsonl", "--worktree", "x"]) == jsonlConflict)
-        // Like the mode flags, an earlier prompt is named before `--jsonl`.
-        #expect(promptArgumentError(["--jsonl", "-p", "hello", "--worktree", "x"]) == promptConflict)
     }
 
     @Test

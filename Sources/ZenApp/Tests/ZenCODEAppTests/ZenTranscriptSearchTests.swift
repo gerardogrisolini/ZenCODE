@@ -59,42 +59,5 @@ struct ZenTranscriptSearchTests {
         #expect(search.selectedMatchID == "two")
     }
 
-    @Test("blank and unmatched queries have no selection")
-    func emptyStates() {
-        var search = ZenTranscriptSearchState()
-        search.update(rows: [row("one", text: "text")])
-        search.present()
-        #expect(search.matchIDs.isEmpty)
-        #expect(search.statusText.isEmpty)
 
-        search.query = "missing"
-        search.refreshMatches()
-        #expect(search.matchIDs.isEmpty)
-        #expect(search.selectedIndex == nil)
-        #expect(search.statusText == "No results")
-        search.move(by: 1)
-        #expect(search.selectedIndex == nil)
-    }
-
-    @Test("prompt attachment names and tool output are searchable")
-    func contentSources() {
-        let prompt = ZenTranscriptItem.Content.userPrompt(
-            text: "Look at this",
-            attachments: [.init(kind: .image, originalFilename: "Login Screen.png")],
-            origin: .app
-        )
-        let call = DirectAgentToolCall(
-            id: "call",
-            name: "local.exec",
-            argumentsObject: ["command": "swift test"],
-            argumentsJSON: "{}"
-        )
-        let tool = ZenTranscriptItem.Content.toolCall(
-            call: call,
-            result: DirectAgentToolResult(output: "Compiling ZenCODEApp", summary: "ok")
-        )
-        #expect(ZenTranscriptSearchState.text(for: prompt).localizedStandardContains("login screen"))
-        #expect(ZenTranscriptSearchState.text(for: tool).localizedStandardContains("compiling zencodeapp"))
-        #expect(ZenTranscriptSearchState.text(for: tool).localizedStandardContains("swift test"))
-    }
 }

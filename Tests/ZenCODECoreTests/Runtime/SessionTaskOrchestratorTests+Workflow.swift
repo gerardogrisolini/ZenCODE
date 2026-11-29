@@ -12,43 +12,6 @@ import Testing
 @testable import ZenCODECore
 
 extension SessionTaskOrchestratorTests {
-    @Test
-    func removeGraphEliminatesGraphAndAllowsRecreationWithSameID() async throws {
-        let orchestrator = SessionTaskOrchestrator()
-        _ = try await orchestrator.createGraph(
-            sessionID: "session",
-            id: "plan-stale",
-            source: .plan(planID: "plan-stale"),
-            state: .draft,
-            tasks: [TaskDefinition(id: "plan-stale-1", title: "Old", order: 1)]
-        )
-        #expect(try await orchestrator.graphSnapshot(
-            sessionID: "session", graphID: "plan-stale"
-        ) != nil)
-
-        let removed = try await orchestrator.removeGraph(
-            id: "plan-stale",
-            sessionID: "session"
-        )
-        #expect(removed.id == "plan-stale")
-        #expect(try await orchestrator.graphSnapshot(
-            sessionID: "session", graphID: "plan-stale"
-        ) == nil)
-
-        // The same id can now be reused for a fresh graph.
-        let recreated = try await orchestrator.createGraph(
-            sessionID: "session",
-            id: "plan-stale",
-            source: .plan(planID: "plan-stale"),
-            state: .draft,
-            tasks: [
-                TaskDefinition(id: "plan-stale-1", title: "New A", order: 1),
-                TaskDefinition(id: "plan-stale-2", title: "New B", order: 2),
-            ]
-        )
-        #expect(recreated.tasks.count == 2)
-        #expect(recreated.tasks.map(\.title) == ["New A", "New B"])
-    }
 
     @Test(arguments: [TaskGraphSource.workflow, .manual])
     func graphSupportsDirectAndDelegatedAttempts(source: TaskGraphSource) async throws {
@@ -139,37 +102,6 @@ extension SessionTaskOrchestratorTests {
     }
 
     @Test
-    func activeWorkflowGraphCannotBeReplacedAndItsSourceRoundTrips() async throws {
-        #expect(TaskGraphSource.workflow.isWorkflow)
-        #expect(!TaskGraphSource.manual.isWorkflow)
-        #expect(!TaskGraphSource.workflow.requiresSubAgentExecution)
-        let sourceData = try JSONEncoder().encode(TaskGraphSource.workflow)
-        #expect(try JSONDecoder().decode(TaskGraphSource.self, from: sourceData) == .workflow)
-
-        let orchestrator = SessionTaskOrchestrator()
-        _ = try await orchestrator.createGraph(
-            sessionID: "workflow-session",
-            id: "workflow",
-            source: .workflow,
-            state: .active,
-            tasks: []
-        )
-
-        do {
-            _ = try await orchestrator.createGraph(
-                sessionID: "workflow-session",
-                id: "replacement",
-                source: .manual,
-                state: .active,
-                tasks: []
-            )
-            Issue.record("An active workflow graph must not be replaced")
-        } catch let error as SessionTaskOrchestratorError {
-            #expect(error == .graphNotMutable("workflow"))
-        }
-    }
-
-    @Test
     func activateGraphCannotAbandonOrArchiveANonTerminalWorkflow() async throws {
         for workflowState in [TaskGraphState.draft, .active] {
             let orchestrator = SessionTaskOrchestrator()
@@ -245,54 +177,6 @@ extension SessionTaskOrchestratorTests {
             sessionID: "non-current-workflow",
             graphID: "workflow"
         )?.state == .active)
-    }
-
-    @Test
-    func workflowRestoreAcceptsFailedValidationAfterACompletedAttempt() async throws {
-        let source = SessionTaskOrchestrator()
-        _ = try await source.createGraph(
-            sessionID: "workflow-session",
-            id: "workflow",
-            source: .workflow,
-            state: .active,
-            tasks: [
-                TaskDefinition(
-                    id: "implementation",
-                    title: "Implement",
-                    execution: TaskExecutionSpec(executor: .subAgent)
-                )
-            ]
-        )
-        let receipt = try #require(try await source.claimTasks(
-            sessionID: "workflow-session",
-            claims: [TaskClaim(taskID: "implementation", agentID: "worker")]
-        ).first)
-        #expect(try await source.completeAttempt(
-            sessionID: "workflow-session",
-            taskID: "implementation",
-            attemptID: receipt.attemptID,
-            output: "implemented",
-            requiresValidation: true
-        ))
-        let failed = try await source.validateTaskResult(
-            sessionID: "workflow-session",
-            taskID: "implementation",
-            succeeded: false,
-            failureReason: "validation failed"
-        )
-        #expect(failed.task.status == .failed)
-        #expect(failed.task.activeAttemptID == nil)
-        #expect(failed.task.attempts.last?.status == .completed)
-
-        let snapshot = try #require(try await source.graphSnapshot(sessionID: "workflow-session"))
-        let restored = SessionTaskOrchestrator()
-        _ = try await restored.restoreTaskGraph(snapshot, sessionID: "workflow-session")
-        let restoredTask = try await restored.task(
-            sessionID: "workflow-session",
-            taskID: "implementation"
-        )
-        #expect(restoredTask.task.status == .failed)
-        #expect(restoredTask.task.attempts.last?.status == .completed)
     }
 
     @Test

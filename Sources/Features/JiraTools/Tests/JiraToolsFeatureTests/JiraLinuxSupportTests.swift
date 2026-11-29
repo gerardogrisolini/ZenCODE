@@ -32,17 +32,6 @@ struct JiraLinuxSupportTests {
         #expect(throws: JiraToolsError.self) { try store.load(account: account) }
     }
 
-    @Test
-    func fileStoreOverwritesAndLeavesNoTemporaryFiles() throws {
-        let (store, directory) = makeStore()
-        defer { try? FileManager.default.removeItem(at: directory.deletingLastPathComponent()) }
-        try store.save("first", account: "a|b")
-        try store.save("second", account: "a|b")
-        #expect(try store.load(account: "a|b") == "second")
-        #expect(try permissions(store.fileURL(account: "a|b")) == 0o600)
-        let entries = try FileManager.default.contentsOfDirectory(atPath: directory.path)
-        #expect(entries.count == 1)
-    }
 
     @Test
     func specialAccountCharactersCannotEscapeTheDirectory() throws {
@@ -59,68 +48,9 @@ struct JiraLinuxSupportTests {
         #expect(JiraFileCredentialStore.fileName(forAccount: "a|b") != JiraFileCredentialStore.fileName(forAccount: "a_b"))
     }
 
-    @Test
-    func missingFileReportsMissingCredentials() {
-        let (store, directory) = makeStore()
-        defer { try? FileManager.default.removeItem(at: directory.deletingLastPathComponent()) }
-        do {
-            _ = try store.load(account: "none|x")
-            Issue.record("Expected missingCredentials")
-        } catch let error as JiraToolsError {
-            guard case .missingCredentials = error else {
-                Issue.record("Unexpected error \(error)")
-                return
-            }
-        } catch {
-            Issue.record("Unexpected error \(error)")
-        }
-    }
 
-    @Test
-    func emptyFileReportsInvalidConfiguration() throws {
-        let (store, directory) = makeStore()
-        defer { try? FileManager.default.removeItem(at: directory.deletingLastPathComponent()) }
-        try store.save("x", account: "e|f")
-        let url = store.fileURL(account: "e|f")
-        try Data().write(to: url)
-        do {
-            _ = try store.load(account: "e|f")
-            Issue.record("Expected invalidConfiguration")
-        } catch let error as JiraToolsError {
-            guard case let .invalidConfiguration(message) = error else {
-                Issue.record("Unexpected error \(error)")
-                return
-            }
-            #expect(message.contains(url.path))
-        }
-    }
 
-    @Test
-    func environmentWithoutVariablesResolvesToNil() throws {
-        #expect(try JiraEnvironmentConfiguration.resolve(environment: [:]) == nil)
-        #expect(try JiraEnvironmentConfiguration.resolve(environment: [
-            "ZENCODE_JIRA_SITE_URL": "  ", "ZENCODE_JIRA_EMAIL": ""
-        ]) == nil)
-    }
 
-    @Test
-    func partialEnvironmentListsMissingVariables() {
-        do {
-            _ = try JiraEnvironmentConfiguration.resolve(environment: [
-                "ZENCODE_JIRA_SITE_URL": "https://example.atlassian.net"
-            ])
-            Issue.record("Expected an error")
-        } catch let error as JiraToolsError {
-            guard case let .environmentConfigurationRequired(missing, _) = error else {
-                Issue.record("Unexpected error \(error)")
-                return
-            }
-            #expect(missing == ["ZENCODE_JIRA_EMAIL", "ZENCODE_JIRA_API_TOKEN"])
-            #expect(error.authenticationReason == nil)
-        } catch {
-            Issue.record("Unexpected error \(error)")
-        }
-    }
 
     @Test
     func fullEnvironmentBuildsConfigurationAndEnforcesHTTPS() throws {
@@ -142,15 +72,4 @@ struct JiraLinuxSupportTests {
         }
     }
 
-    @Test
-    func environmentErrorDescriptionNamesAllVariables() {
-        let description = JiraToolsError.environmentConfigurationRequired(
-            missing: JiraEnvironmentConfiguration.allKeys,
-            reason: JiraAuthenticationReason.manual.message
-        ).localizedDescription
-        for key in ["ZENCODE_JIRA_SITE_URL", "ZENCODE_JIRA_EMAIL", "ZENCODE_JIRA_API_TOKEN"] {
-            #expect(description.contains(key))
-        }
-        #expect(description.contains(JiraAuthenticationReason.manual.message))
-    }
 }

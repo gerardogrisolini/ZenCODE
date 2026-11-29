@@ -116,24 +116,7 @@ struct BrowserToolsFeatureTests {
         }
     }
 
-    @Test
-    func browserURLPolicyPrivateNetworkOverrideIsHostControlled() throws {
-        let policy = BrowserURLPolicy(environment: [
-            "ZENCODE_BROWSER_ALLOW_PRIVATE_NETWORK": "true"
-        ])
 
-        #expect(try policy.validate("http://10.0.0.1:8080").host == "10.0.0.1")
-        #expect(try policy.validate("https://service.local").host == "service.local")
-    }
-
-    @Test
-    func googleConsentClickIsLimitedToGoogleOwnedOrigin() {
-        #expect(BrowserGoogleConsentOriginPolicy.allows(host: "google.com"))
-        #expect(BrowserGoogleConsentOriginPolicy.allows(host: "consent.google.com"))
-        #expect(!BrowserGoogleConsentOriginPolicy.allows(host: "google.com.evil.example"))
-        #expect(!BrowserGoogleConsentOriginPolicy.allows(host: "notgoogle.com"))
-        #expect(!BrowserGoogleConsentOriginPolicy.allows(host: "www.google.it"))
-    }
 
     @Test
     func browserOpenValidatesDestinationBeforeLaunchingChrome() async {

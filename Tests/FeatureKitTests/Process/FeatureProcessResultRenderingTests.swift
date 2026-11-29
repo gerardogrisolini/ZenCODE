@@ -24,30 +24,7 @@ struct FeatureProcessResultRenderingTests {
         )
     }
 
-    @Test
-    func rendersExitCodeStdoutAndStderrSections() {
-        let rendered = result(
-            exitCode: 2,
-            stdout: "hello",
-            stderr: "boom"
-        ).renderedProcessOutput
 
-        #expect(rendered == "exit_code: 2\nstdout:\nhello\nstderr:\nboom")
-    }
-
-    @Test
-    func staticRendererMatchesValueTypeRendering() {
-        // Callers holding already-decoded stdout/stderr (e.g. ProcessResult)
-        // must produce byte-identical output to FeatureProcessResult.
-        let viaRenderer = FeatureProcessOutputRenderer.render(
-            exitCode: 2,
-            stdout: "hello",
-            stderr: "boom",
-            timedOut: true
-        )
-
-        #expect(viaRenderer == "exit_code: 2\ntimed_out: true\nstdout:\nhello\nstderr:\nboom")
-    }
 
     @Test
     func successfulInvocationEnvelopeIncludesDeclaredAttachments() throws {

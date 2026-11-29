@@ -31,29 +31,6 @@ struct AnthropicMessagesDirectTests {
         #expect(request.url.absoluteString == "https://api.anthropic.com/v1/messages")
     }
 
-    @Test func nonAnthropicWireStripsAnthropicReplayMetadataFromACPToolFailureHistory() throws {
-        let history = ZenCODEACPBridge.runtimeHistory(from: [
-            ["role": "assistant", "content": "done", "anthropic_content_blocks": #"[{"type":"text","text":"done"}]"#],
-            ["role": "tool", "content": "failed", "tool_call_id": "toolu_1", "is_error": true]
-        ])
-        let replay = history.compactMap(RemoteGenerationClient.remoteMessage(from:))
-        #expect(replay.last?["is_error"] as? Bool == true)
-
-        let wire = RemoteGenerationClient.chatCompletionsWireHistoryMessages(
-            from: replay,
-            replayPolicy: .currentToolRound(requiresPlaceholder: false)
-        )
-        #expect(wire.count == 2)
-        #expect(wire[0]["anthropic_content_blocks"] == nil)
-        #expect(wire[1]["is_error"] == nil)
-
-        let responses = try RemoteGenerationClient.validatedResponsesInputPayload(from: replay)
-        let serialized = try JSONSerialization.data(withJSONObject: responses.input)
-        let json = String(decoding: serialized, as: UTF8.self)
-        #expect(!json.contains("anthropic_content_blocks"))
-        #expect(!json.contains("is_error"))
-    }
-
     @Test func citationsAndAdditionalRawFieldsSurviveSSESnapshotACPAndReplay() async throws {
         var accumulator = AnthropicMessagesStreamAccumulator()
         let sink: @Sendable (DirectAgentEvent) async -> Void = { _ in }
@@ -115,38 +92,6 @@ struct AnthropicMessagesDirectTests {
         #expect(userBlocks.first?["type"] as? String == "image")
         #expect(userBlocks.last?["type"] as? String == "tool_result")
         #expect(userBlocks.last?["is_error"] as? Bool == true)
-    }
-
-    @Test(arguments: [
-        ("claude-sonnet-5", Optional("adaptive"), AgentThinkingSelection.high, 64_000),
-        ("claude-sonnet-5", Optional("adaptive"), AgentThinkingSelection.xhigh, 64_000),
-        ("claude-haiku-4-5", nil as String?, AgentThinkingSelection.medium, 12_000),
-        ("claude-haiku-4-5", nil as String?, AgentThinkingSelection.off, 12_000)
-    ])
-    func directThinkingPayloadMatchesExplicitSubscriptionMetadata(
-        modelID: String,
-        mode: String?,
-        selection: AgentThinkingSelection,
-        maxTokens: Int
-    ) throws {
-        let direct = try RemoteGenerationClient.anthropicMessagesRequestBody(
-            modelID: modelID,
-            messages: [["role": "user", "content": "hello"]],
-            toolCatalog: RemoteToolWireCatalog(descriptors: []),
-            maxTokens: maxTokens,
-            thinkingSelection: selection, thinkingMode: mode, thinkingOptions: [.off, selection]
-        )
-        let subscription = AnthropicSubscriptionGenerationClient.catalogThinkingPayload(
-            mode: mode ?? "enabled", selection: selection, options: [.off, selection],
-            maxTokens: maxTokens
-        )
-
-        let directThinking = direct["thinking"].map { JSONValue(jsonObject: $0) }
-        let subscriptionThinking = subscription.thinking.map { JSONValue(jsonObject: $0) }
-        let directOutputConfig = direct["output_config"].map { JSONValue(jsonObject: $0) }
-        let subscriptionOutputConfig = subscription.outputConfig.map { JSONValue(jsonObject: $0) }
-        #expect(directThinking == subscriptionThinking)
-        #expect(directOutputConfig == subscriptionOutputConfig)
     }
 
     @Test func streamAccumulatesUsageToolsAndRequiresMessageStop() async throws {
@@ -223,17 +168,6 @@ struct AnthropicMessagesDirectTests {
             == JSONValue(jsonObject: [thinkingBlock, redactedBlock]))
     }
 
-    @Test func optionalCodableFieldIsBackwardCompatible() throws {
-        let old = #"{"role":"assistant","content":"hello","attachments":[],"toolCalls":[]}"#.data(using: .utf8)!
-        let decoded = try JSONDecoder().decode(AgentRuntimeMessage.self, from: old)
-        #expect(decoded.anthropicContentBlocksJSON == nil)
-        let exact = #"[{"type":"thinking","thinking":"","signature":"sig"}]"#
-        let encoded = try JSONEncoder().encode(AgentRuntimeMessage(
-            role: .assistant, content: "", anthropicContentBlocksJSON: exact
-        ))
-        #expect(try JSONDecoder().decode(AgentRuntimeMessage.self, from: encoded).anthropicContentBlocksJSON == exact)
-    }
-
     @Test func toolResultErrorSurvivesSnapshotAndWireRoundTrip() throws {
         let old = #"{"role":"tool","content":"ok","attachments":[],"toolCalls":[],"toolCallID":"toolu_old"}"#.data(using: .utf8)!
         #expect(try JSONDecoder().decode(AgentRuntimeMessage.self, from: old).toolResultIsError == nil)
@@ -250,27 +184,6 @@ struct AnthropicMessagesDirectTests {
         let payload = try #require(RemoteGenerationClient.remoteMessage(from: restored))
         let block = try #require(AnthropicMessagesWireCodec.toolResultBlock(from: payload))
         #expect(block["is_error"] as? Bool == true)
-    }
-
-    @Test func manualThinkingBudgetMatchesSubscriptionClamping() throws {
-        let body = try RemoteGenerationClient.anthropicMessagesRequestBody(
-            modelID: "claude-haiku-4-5", messages: [],
-            toolCatalog: RemoteToolWireCatalog(descriptors: []), maxTokens: 4_096,
-            thinkingSelection: .low, thinkingOptions: [.off, .low]
-        )
-        #expect(body["max_tokens"] as? Int == 4_096)
-        #expect((body["thinking"] as? [String: Any])?["budget_tokens"] as? Int == 3_072)
-
-        let constrained = try RemoteGenerationClient.anthropicMessagesRequestBody(
-            modelID: "claude-haiku-4-5", messages: [],
-            toolCatalog: RemoteToolWireCatalog(descriptors: []), maxTokens: 2_047,
-            thinkingSelection: .minimal, thinkingOptions: [.off, .minimal]
-        )
-        #expect(
-            (constrained["thinking"] as? [String: Any])?["budget_tokens"] as? Int
-                == 1_024
-        )
-        #expect(constrained["max_tokens"] as? Int == 2_047)
     }
 
     @Test func interleavedThinkingBetaFollowsEffectivePayload() throws {

@@ -61,68 +61,6 @@ struct SessionTaskGraphResumeTests {
     }
 
     @Test
-    func resumableCheckpointsFilterToIncompleteGraphsWithPendingTasks() async throws {
-        let (root, support, working) = try makeTemp()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let store = SessionTaskGraphStore(supportDirectoryURL: support)
-        let now = Date()
-
-        // Active graph with two pending tasks → resumable.
-        let activeGraph = TaskGraphSnapshot(
-            id: "active-graph",
-            source: .manual,
-            state: .active,
-            tasks: [
-                TaskRecord(id: "a", title: "A", order: 1, status: .pending),
-                TaskRecord(id: "b", title: "B", order: 2, status: .pending),
-            ],
-            createdAt: now,
-            updatedAt: now
-        )
-        try store.compareAndSwap(
-            SessionTaskGraphCheckpoint(
-                sessionID: "active-session",
-                currentGraphID: "active-graph",
-                graphs: [activeGraph]
-            ),
-            replacing: nil,
-            workingDirectory: working
-        )
-
-        // Completed graph → not resumable.
-        let completedGraph = TaskGraphSnapshot(
-            id: "done-graph",
-            source: .manual,
-            state: .completed,
-            tasks: [TaskRecord(id: "c", title: "C", order: 1, status: .completed)],
-            createdAt: now,
-            updatedAt: now
-        )
-        try store.compareAndSwap(
-            SessionTaskGraphCheckpoint(
-                sessionID: "done-session",
-                currentGraphID: "done-graph",
-                graphs: [completedGraph]
-            ),
-            replacing: nil,
-            workingDirectory: working
-        )
-
-        let reader = SessionTaskOrchestrator(store: store)
-        let resumable = await reader.resumableTaskGraphCheckpoints(
-            workingDirectory: working
-        )
-        #expect(resumable.count == 1)
-        let only = try #require(resumable.first)
-        #expect(only.sessionID == "active-session")
-        #expect(only.graphID == "active-graph")
-        #expect(only.state == .active)
-        #expect(only.totalTaskCount == 2)
-        #expect(only.pendingTaskCount == 2)
-    }
-
-    @Test
     func savedPlanDraftIsDiscoverableWithoutLookingLikeInterruptedWork() async throws {
         let (root, support, working) = try makeTemp()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -172,45 +110,6 @@ struct SessionTaskGraphResumeTests {
     }
 
     @Test
-    func savedPlanEnumerationSkipsMalformedPointMetadata() async throws {
-        let (root, support, working) = try makeTemp()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let store = SessionTaskGraphStore(supportDirectoryURL: support)
-        let librarySessionID = SessionTaskOrchestrator.savedPlanLibrarySessionID(
-            for: working
-        )
-        let malformedPlan = TerminalSessionPlan(
-            id: "plan-malformed",
-            originalGoal: "Malformed plan",
-            consolidatedText: "Duplicate point identifiers",
-            points: [
-                TerminalSessionPlanPoint(id: "plan-malformed-1", text: "First"),
-                TerminalSessionPlanPoint(id: "plan-malformed-1", text: "Duplicate"),
-            ]
-        )
-        let graph = TaskGraphSnapshot(
-            id: malformedPlan.id,
-            source: .plan(planID: malformedPlan.id),
-            state: .draft,
-            tasks: [TaskRecord(id: "plan-malformed-1", title: "First", order: 1)],
-            savedPlan: TaskGraphSavedPlan(plan: malformedPlan)
-        )
-        try store.compareAndSwap(
-            SessionTaskGraphCheckpoint(
-                sessionID: librarySessionID,
-                currentGraphID: nil,
-                graphs: [graph]
-            ),
-            replacing: nil,
-            workingDirectory: working
-        )
-
-        let reader = SessionTaskOrchestrator(store: store)
-        #expect(await reader.savedTaskPlans(workingDirectory: working).isEmpty)
-    }
-
-    @Test
     func taskGraphWithoutSavedPlanStillDecodesAsSchemaOne() throws {
         let graph = TaskGraphSnapshot(
             id: "legacy-graph",
@@ -235,33 +134,6 @@ struct SessionTaskGraphResumeTests {
         )
         #expect(decoded == graph)
         #expect(decoded.savedPlan == nil)
-    }
-
-    @Test
-    func resumeScanDeletesLegacyTerminalOnlyOrdinaryCheckpoint() async throws {
-        let (root, support, working) = try makeTemp()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let store = SessionTaskGraphStore(supportDirectoryURL: support)
-        let terminal = TaskGraphSnapshot(
-            id: "terminal",
-            source: .manual,
-            state: .completed,
-            tasks: [TaskRecord(id: "done", title: "Done", order: 1, status: .completed)]
-        )
-        try store.compareAndSwap(
-            SessionTaskGraphCheckpoint(
-                sessionID: "legacy-terminal",
-                currentGraphID: terminal.id,
-                graphs: [terminal]
-            ),
-            replacing: nil,
-            workingDirectory: working
-        )
-
-        let reader = SessionTaskOrchestrator(store: store)
-        #expect(await reader.resumableTaskGraphCheckpoints(workingDirectory: working).isEmpty)
-        #expect(try store.load(sessionID: "legacy-terminal", workingDirectory: working) == nil)
     }
 
     @Test

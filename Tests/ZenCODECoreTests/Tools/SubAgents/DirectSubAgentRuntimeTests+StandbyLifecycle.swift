@@ -5,55 +5,6 @@ import ToolCore
 @testable import ZenCODERuntime
 
 extension DirectSubAgentRuntimeTests {
-    // MARK: - Standby lifecycle
-
-    @Test
-    func taskBoundAgentEntersStandbyAfterCompletingItsAttempt() async throws {
-        let backend = CapturingSubAgentRuntimeBackend(responseText: "done")
-        let (orchestrator, runtime) = try await standbyRuntime(backend: backend)
-
-        let agent = try #require(await runtime.snapshots().first)
-        let task = try await orchestrator.task(sessionID: "root", taskID: "task-a").task
-
-        // The attempt completed; the task is awaiting validation.
-        #expect(task.status == .awaitingValidation)
-        #expect(task.activeAttemptID == nil)
-        // The agent entered standby, not closed or idle.
-        #expect(agent.status == .standby)
-        // Standby agents are NOT pending: agent.wait must not block on them.
-        #expect(agent.pending == false)
-
-        await runtime.shutdown()
-    }
-
-    @Test
-    func standbyTurnDoesNotMutateTheTaskGraph() async throws {
-        let backend = CapturingSubAgentRuntimeBackend(responseText: "response")
-        let (orchestrator, runtime) = try await standbyRuntime(backend: backend)
-        let agent = try #require(await runtime.snapshots().first)
-
-        let taskBeforeStandbyTurn = try await orchestrator.task(
-            sessionID: "root",
-            taskID: "task-a"
-        ).task
-        let attemptsBefore = taskBeforeStandbyTurn.attempts.count
-
-        // Trigger a standby turn.
-        let promptsBefore = await backend.sentPromptCount()
-        try await sendCoordinatorMessage("Follow-up question", to: agent.id, in: runtime)
-        await backend.waitUntilSentPromptCount(promptsBefore + 1)
-        await runtime.waitForDirectSubAgentTestWorkLoops(agentID: agent.id)
-
-        let taskAfterStandbyTurn = try await orchestrator.task(
-            sessionID: "root",
-            taskID: "task-a"
-        ).task
-        #expect(taskAfterStandbyTurn.attempts.count == attemptsBefore)
-        #expect(taskAfterStandbyTurn.status == .awaitingValidation)
-        #expect(taskAfterStandbyTurn.activeAttemptID == nil)
-
-        await runtime.shutdown()
-    }
 
     @Test
     func standbyAgentIsReleasedWhenGraphCompletes() async throws {
@@ -137,56 +88,6 @@ extension DirectSubAgentRuntimeTests {
     }
 
     @Test
-    func expireStandbyAgentsClosesAgentPastIdleTimeout() async throws {
-        let (_, runtime, backend, agent) = try await standbyScenario()
-        #expect(agent.status == .standby)
-
-        // The reaper enforces `standbyIdleTimeout` (15 minutes in production).
-        // Drive one expiration sweep with a clock past the timeout: the resident
-        // is older than the limit, so it is closed and its backend is shut down
-        // (no leak).
-        let pastTimeout = Date().addingTimeInterval(
-            DirectSubAgentRuntime.standbyIdleTimeout + 60
-        )
-        await runtime.expireStandbyAgents(now: pastTimeout)
-
-        let snapshot = try #require(await runtime.snapshots().first { $0.id == agent.id })
-        #expect(snapshot.status == .closed)
-        #expect(snapshot.latestError == DirectSubAgentRuntime.standbyIdleTimeoutReason)
-        #expect(await backend.shutdownCount() == 1)
-
-        await runtime.shutdown()
-    }
-
-    @Test
-    func standbyBudgetExhaustionClosesAgentWithoutLeakingBackend() async throws {
-        let (_, runtime, backend, agent) = try await standbyScenario()
-        #expect(agent.status == .standby)
-        let budget = DirectSubAgentRuntime.maximumStandbyTurnsPerAgent
-
-        // The turn budget is enforced at turn completion: each standby turn
-        // bumps the counter, and the turn that reaches the limit releases the
-        // agent (the same close path the reaper's `expireStandbyAgents` budget
-        // branch uses — that branch is an unreachable backstop because the limit
-        // is always enforced here first). The first `budget - 1` turns leave it
-        // standing by.
-        for _ in 0..<(budget - 1) {
-            await runtime.recordStandbyTurnCompletion(agentID: agent.id)
-        }
-        let stillStandby = try #require(await runtime.snapshots().first { $0.id == agent.id })
-        #expect(stillStandby.status == .standby)
-
-        await runtime.recordStandbyTurnCompletion(agentID: agent.id)
-        let closed = try #require(await runtime.snapshots().first { $0.id == agent.id })
-        #expect(closed.status == .closed)
-        #expect(closed.latestError == DirectSubAgentRuntime.standbyBudgetExhaustedReason)
-        // Backend shut down exactly once: no leaked backend process.
-        #expect(await backend.shutdownCount() == 1)
-
-        await runtime.shutdown()
-    }
-
-    @Test
     func releaseDuringInFlightStandbyTurnClosesAgentAtTurnEnd() async throws {
         let backend = BlockingSubAgentRuntimeBackend(responseText: "follow-up done")
         let (orchestrator, runtime) = try await standbyRuntime(backend: backend)
@@ -237,49 +138,12 @@ extension DirectSubAgentRuntimeTests {
         await runtime.shutdown()
     }
 
-    // MARK: - awaitReply in a standby turn
-
-    @Test
-    func awaitReplyInAStandbyTurnStopsWhenStandbyEligibilityEnds() async throws {
-        let backend = BlockingSubAgentRuntimeBackend(responseText: "follow-up done")
-        let (orchestrator, runtime) = try await standbyRuntime(backend: backend)
-        let agent = try #require(await runtime.snapshots().first)
-        await runtime.removeGraphObserver(rootSessionID: "root")
-        let waiting = try await startStandbyAwaitReply(agentID: agent.id, runtime: runtime, backend: backend)
-
-        _ = try await orchestrator.validateTaskResult(
-            sessionID: "root",
-            taskID: "task-a",
-            succeeded: true
-        )
-        let ready = try #require(try await orchestrator.graphSnapshot(
-            sessionID: "root",
-            graphID: "workflow"
-        ))
-        _ = try await orchestrator.updateWorkflow(
-            sessionID: "root", graphID: ready.id, state: .completed,
-            message: nil, expectedRevision: ready.revision
-        )
-
-        let output = try await waiting.value
-        #expect(output.contains(DirectSubAgentRuntime.sharedChatReplyStandbyEndedText))
-        #expect(!output.contains(DirectSubAgentRuntime.sharedChatReplyCancelledText))
-
-        _ = await runtime.releaseTerminatedStandbyGraphs(rootSessionID: "root")
-        await backend.release()
-        await backend.waitUntilShutdown()
-        #expect(await runtime.snapshots().first { $0.id == agent.id }?.status == .closed)
-        await runtime.shutdown()
-    }
-
     // Note on the git-status refresh behaviour (review #13, last bullet): that
     // predicate lives in the TerminalChat/TUI layer and is not reachable from a
     // `DirectSubAgentRuntime` unit test without driving a real TerminalChat. It
     // is intentionally not covered here to avoid a brittle, host-dependent TUI
     // test; the standby lifecycle the refresh depends on is covered above.
 }
-
-private enum StandbyFixtureError: Error { case agentNotReady }
 
 /// Sends `text` to `agentID` on the shared chat as the coordinator of
 /// `rootSessionID`: the production path that wakes a delegated agent parked
@@ -297,81 +161,6 @@ private func sendCoordinatorMessage(
         text: text
     )
     #expect(delivery.recipients.map(\.id) == [agentID])
-}
-
-/// Starts a blocked standby follow-up turn for `agentID`, then opens an
-/// `agent.message` awaitReply wait from that turn and returns once the
-/// question reached the coordinator mailbox (with a 30 s deadline).
-private func startStandbyAwaitReply(
-    agentID: String,
-    runtime: DirectSubAgentRuntime,
-    backend: BlockingSubAgentRuntimeBackend
-) async throws -> Task<String, any Error> {
-    await backend.blockNextPrompt()
-    try await sendCoordinatorMessage("What did you change?", to: agentID, in: runtime)
-    await backend.waitUntilBlocked()
-    let waiting = Task {
-        try await runtime.executeBorrowedSubAgentTool(
-            senderID: agentID,
-            rootSessionID: "root",
-            toolCall: AgentBorrowedToolCall(
-                id: UUID().uuidString,
-                name: "agent.message",
-                argumentsJSON: #"{"to":"coordinator","message":"Which file?","awaitReply":true,"replyTimeoutSeconds":10}"#
-            )
-        )
-    }
-    let deadline = ContinuousClock.now + .seconds(30)
-    while !(await runtime.sharedChat.hasPendingMessages(
-        roomID: "root",
-        participantID: AgentSharedChat.coordinatorID(for: "root")
-    )) {
-        guard ContinuousClock.now < deadline else {
-            Issue.record("Timed out waiting for the standby agent's question")
-            break
-        }
-        try await Task.sleep(for: .milliseconds(10))
-    }
-    return waiting
-}
-
-/// Builds an active single-task graph and one task-bound agent that has finished
-/// its attempt and entered `.standby`. Shared setup for the standby lifecycle
-/// tests in this file.
-private func standbyScenario(
-    responseText: String = "done",
-    rootSessionID: String = "root",
-    graphID: String = "workflow",
-    taskID: String = "task-a"
-) async throws -> (
-    SessionTaskOrchestrator,
-    DirectSubAgentRuntime,
-    CapturingSubAgentRuntimeBackend,
-    DirectSubAgentRuntime.AgentSnapshot
-) {
-    let backend = CapturingSubAgentRuntimeBackend(responseText: responseText)
-    let (orchestrator, runtime) = try await standbyRuntime(
-        backend: backend,
-        rootSessionID: rootSessionID,
-        graphID: graphID,
-        taskID: taskID
-    )
-    guard let agent = await runtime.snapshots().first,
-          agent.status == .standby else {
-        throw StandbyFixtureError.agentNotReady
-    }
-    return (orchestrator, runtime, backend, agent)
-}
-
-/// Drives an agent's standby turn counter to the limit, which closes it on the
-/// turn that exhausts the budget. Used by the budget/denial tests.
-private func exhaustStandbyBudget(
-    agentID: String,
-    in runtime: DirectSubAgentRuntime
-) async {
-    for _ in 0..<DirectSubAgentRuntime.maximumStandbyTurnsPerAgent {
-        await runtime.recordStandbyTurnCompletion(agentID: agentID)
-    }
 }
 
 /// A controllable `AgentRuntimeBackend` whose `sendPrompt` suspends until

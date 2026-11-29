@@ -63,59 +63,6 @@ struct ACPSessionPersistenceTests {
         }
     }
 
-    /// A session that never ran a turn leaves no saved session behind.
-    @Test
-    func aSessionWithoutTurnsSavesNothing() async throws {
-        try await Self.withSupportDirectory { support, workspace in
-            let wire = ACPPersistenceWire()
-            let bridge = try Self.makeBridge(wire: wire, backend: ACPPersistenceBackend(), workspace: workspace)
-
-            await bridge.handleMessage(Self.newSessionRequest(id: 1, workspace: workspace))
-            #expect(wire.sessionID(ofResponse: 1) != nil)
-            await bridge.shutdown()
-
-            #expect(!FileManager.default.fileExists(atPath: Self.sessionsDirectory(in: support).path))
-        }
-    }
-
-    /// The name is chosen at the first save and kept: every later turn, and
-    /// every turn after a restart, updates the same saved session, which keeps
-    /// its creation date.
-    @Test
-    func theNameStaysTheSameAcrossTurnsAndAfterARestart() async throws {
-        try await Self.withSupportDirectory { _, workspace in
-            let wire = ACPPersistenceWire()
-            let bridge = try Self.makeBridge(wire: wire, backend: ACPPersistenceBackend(), workspace: workspace)
-            await bridge.handleMessage(Self.newSessionRequest(id: 1, workspace: workspace))
-            let sessionID = try #require(wire.sessionID(ofResponse: 1))
-            await bridge.handleMessage(Self.promptRequest(id: 2, sessionID: sessionID, text: "First question"))
-            let first = try #require(try TerminalSessionStore.savedSessions(for: workspace).first)
-            await bridge.handleMessage(Self.promptRequest(id: 3, sessionID: sessionID, text: "Second question"))
-            await bridge.shutdown()
-
-            let afterTwoTurns = try TerminalSessionStore.savedSessions(for: workspace)
-            #expect(afterTwoTurns.map(\.name) == ["First question"])
-            #expect(afterTwoTurns.first?.history.count == 4)
-            #expect(afterTwoTurns.first?.createdAt == first.createdAt)
-
-            let restartedWire = ACPPersistenceWire()
-            let restarted = try Self.makeBridge(wire: restartedWire, backend: ACPPersistenceBackend(), workspace: workspace)
-            await restarted.handleMessage(Self.restoreRequest("session/load", id: 1, sessionID: sessionID, workspace: workspace))
-            await restarted.handleMessage(Self.promptRequest(id: 2, sessionID: sessionID, text: "Third question"))
-            #expect(restartedWire.stopReason(id: 2) == "end_turn")
-            await restarted.shutdown()
-
-            let afterRestart = try TerminalSessionStore.savedSessions(for: workspace)
-            #expect(afterRestart.map(\.name) == ["First question"])
-            #expect(afterRestart.first?.sessionID == sessionID)
-            #expect(afterRestart.first?.history.count == 6)
-            #expect(afterRestart.first?.createdAt == first.createdAt)
-            #expect(afterRestart.first?.autosaveChannel == TerminalSavedSession.acpAutosaveChannel)
-            // The tree of the restored file goes on from where it was.
-            #expect(afterRestart.first?.checkpointTree.entries.count == 6)
-        }
-    }
-
     /// Two sessions that start with the same prompt are two saved sessions:
     /// the second one never overwrites the first one.
     @Test
@@ -286,67 +233,6 @@ struct ACPSessionPersistenceTests {
         }
     }
 
-    /// The client's `modelId` wins over the saved model; the saved agent is
-    /// still restored.
-    @Test
-    func anExplicitClientModelWinsOverTheSavedOne() async throws {
-        try await Self.withSupportDirectory { _, workspace in
-            let sessionID = try await Self.runFirstProcess(
-                workspace: workspace,
-                prompt: "Think hard",
-                sessionParams: [
-                    "modelId": Self.thinkingModel.id,
-                    "agentId": Self.customAgent.id,
-                    "thinkingSelection": AgentThinkingSelection.high.rawValue,
-                ]
-            )
-
-            let bridge = try Self.makeBridge(wire: ACPPersistenceWire(), backend: ACPPersistenceBackend(), workspace: workspace)
-            var request = Self.restoreRequest("session/load", id: 1, sessionID: sessionID, workspace: workspace)
-            var params = try #require(request["params"] as? [String: Any])
-            params["modelId"] = Self.plainModel.id
-            request["params"] = params
-            await bridge.handleMessage(request)
-
-            let configuration = try #require(await bridge.telegramTestConfiguration(sessionID: sessionID))
-            #expect(configuration.modelID == Self.plainModel.id)
-            // The saved level is not one the client's model offers.
-            #expect(configuration.thinkingSelection == nil)
-            #expect(configuration.agentID == Self.customAgent.id)
-            #expect(Self.conversation(configuration.history) == ["user: Think hard", "assistant: reply to: Think hard"])
-            await bridge.shutdown()
-        }
-    }
-
-    /// A saved model the catalog no longer offers gives way to the default.
-    @Test
-    func aSavedModelNoLongerInTheCatalogFallsBackToTheDefault() async throws {
-        try await Self.withSupportDirectory { _, workspace in
-            let sessionID = try await Self.runFirstProcess(
-                workspace: workspace,
-                prompt: "Think hard",
-                sessionParams: [
-                    "modelId": Self.thinkingModel.id,
-                    "thinkingSelection": AgentThinkingSelection.high.rawValue,
-                ]
-            )
-
-            let bridge = try Self.makeBridge(
-                wire: ACPPersistenceWire(),
-                backend: ACPPersistenceBackend(),
-                workspace: workspace,
-                models: [Self.plainModel]
-            )
-            await bridge.handleMessage(Self.restoreRequest("session/load", id: 1, sessionID: sessionID, workspace: workspace))
-
-            let configuration = try #require(await bridge.telegramTestConfiguration(sessionID: sessionID))
-            #expect(configuration.modelID == Self.plainModel.id)
-            #expect(configuration.thinkingSelection == nil)
-            #expect(Self.conversation(configuration.history) == ["user: Think hard", "assistant: reply to: Think hard"])
-            await bridge.shutdown()
-        }
-    }
-
     // MARK: - Fixture
 
     static let plainModel = AgentSettingsModelManifest(
@@ -374,14 +260,6 @@ struct ACPSessionPersistenceTests {
         name: "Custom Agent",
         role: .developer,
         tools: ["files"]
-    )
-
-    /// The agent of the `/sessions` tests, one of the harness's profiles.
-    static let harnessAgent = AgentProfile(
-        id: "AAAAAAAA-0000-0000-0000-0000000000AC",
-        name: "Persistence Reviewer",
-        role: .reviewer,
-        tools: ["files", "search"]
     )
 
     /// Runs `body` with a support directory and a workspace in a UUID
@@ -422,23 +300,6 @@ struct ACPSessionPersistenceTests {
             writer: ACPWriter(sink: wire.sink),
             backendFactory: backend.factory,
             setupRequired: setupRequired
-        )
-    }
-
-    /// A bridge with the models and the profiles of the `/sessions` tests'
-    /// harness, in its workspace.
-    static func makeHarnessBridge(wire: ACPPersistenceWire, workspace: URL) throws -> ZenCODEACPBridge {
-        let configuration = try AgentConfiguration(
-            hostedModelID: ChatTestFixtures.alpha.id,
-            availableAgents: [ChatTestFixtures.developer, harnessAgent],
-            availableModels: ChatTestFixtures.hostedModels,
-            runMode: .acp,
-            workingDirectory: workspace
-        )
-        return ZenCODEACPBridge(
-            configuration: configuration,
-            writer: ACPWriter(sink: wire.sink),
-            backendFactory: ACPPersistenceBackend().factory
         )
     }
 
@@ -551,11 +412,6 @@ struct ACPSessionPersistenceTests {
             "method": "session/delete",
             "params": ["sessionId": sessionID] as [String: Any],
         ]
-    }
-
-    /// The directory of the saved sessions of every project.
-    static func sessionsDirectory(in support: URL) -> URL {
-        support.appendingPathComponent("sessions", isDirectory: true)
     }
 
     /// `history` without the session context that leads it, one

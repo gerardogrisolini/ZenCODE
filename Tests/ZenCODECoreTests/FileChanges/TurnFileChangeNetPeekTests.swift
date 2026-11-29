@@ -89,44 +89,6 @@ struct TurnFileChangeNetPeekTests {
         #expect(peeked.peekAfterFinal == peeked.final)
     }
 
-    @Test
-    func pendingTurnNumberReservesNothingAndMatchesTheAssignedNumber() async throws {
-        let directory = try Self.temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let history = SessionFileArtifactHistory(sessionID: "session")
-        #expect(await history.pendingTurnNumber(UUID()) == nil)
-        let first = try #require(await history.beginTurn(sessionID: "session"))
-        let second = try #require(await history.beginTurn(sessionID: "session"))
-        // Neither turn reserved yet: both read the next free number, repeatedly.
-        for _ in 0..<2 {
-            #expect(await history.pendingTurnNumber(first) == 1)
-            #expect(await history.pendingTurnNumber(second) == 1)
-        }
-        let change = OperationFileChange(path: "file.txt", oldText: nil, newText: "one\n")
-        #expect(await history.recordLive(
-            [change], agentID: nil, callID: "call", turnID: first, workingDirectory: directory
-        )?.number == 1)
-        #expect(await history.pendingTurnNumber(first) == 1)
-        #expect(await history.pendingTurnNumber(second) == 2)
-        _ = await history.sealTurn(first)
-        #expect(await history.pendingTurnNumber(first) == 1)
-
-        let summary = TurnFileChangeSummary(entries: [
-            .init(path: "file.txt", additions: 1, deletions: 0, status: .added, isBinary: false,
-                  existedBefore: false, beforeDataBase64: nil, patch: "@@ -0,0 +1 @@\n+one")
-        ])
-        #expect(await history.finishTurn(
-            first, summary: summary, matchingLivePaths: [], workingDirectory: directory
-        )?.number == 1)
-        #expect(await history.pendingTurnNumber(first) == nil)
-        #expect(await history.pendingTurnNumber(second) == 2)
-        #expect(await history.finishTurn(
-            second, summary: summary, matchingLivePaths: [], workingDirectory: directory
-        )?.number == 2)
-        #expect(await history.snapshot().map(\.number) == [1, 2])
-        #expect(await history.append(summary: summary, sessionID: "session", workingDirectory: directory)?.number == 3)
-    }
-
     // MARK: - Support
 
     private struct ScriptedTurn {

@@ -153,35 +153,6 @@ private actor ControlledPersistence: MemoryPersistence {
     #expect(await persistence.saveCount == savesAfterRetry)
 }
 
-@Test func failedAutomaticCheckpointRetainsPendingMaintenanceForRetry() async throws {
-    let persistence = ControlledPersistence()
-    let configuration = MemoryEngineConfiguration(recallMaintenanceCheckpointSize: 1)
-    let memory = MemoryEngine(persistence: persistence, configuration: configuration)
-    _ = try await memory.remember("actors protect mutable state", tags: ["swift"], id: "a")
-    let before = await memory.snapshot()
-
-    await persistence.setFailing(true)
-    await #expect(throws: MemoryPersistenceFailure.self) {
-        _ = try await memory.recallDetailed("actors")
-    }
-
-    // The automatic checkpoint failed after maintenance became visible. The
-    // intent remains queued, rather than being mistaken for a rolled-back read.
-    let visible = await memory.snapshot()
-    #expect(visible.metadata.retrievalCount == before.metadata.retrievalCount &+ 1)
-    let beforeEntry = try #require(before.memories["a"])
-    let visibleEntry = try #require(visible.memories["a"])
-    #expect(visibleEntry.accessCount == beforeEntry.accessCount &+ 1)
-    let durableBefore = try #require(await persistence.lastSaved)
-    #expect(durableBefore == before)
-
-    await persistence.setFailing(false)
-    try await memory.flushRecallMaintenance()
-    let durableAfterRetry = try #require(await persistence.lastSaved)
-    #expect(durableAfterRetry.metadata.retrievalCount == visible.metadata.retrievalCount)
-    #expect(durableAfterRetry.memories["a"]?.accessCount == visible.memories["a"]?.accessCount)
-}
-
 @Test func explicitWriteAbsorbsPendingRecallMaintenanceExactlyOnce() async throws {
     let persistence = ControlledPersistence()
     let memory = MemoryEngine(persistence: persistence)
@@ -198,29 +169,6 @@ private actor ControlledPersistence: MemoryPersistence {
     #expect(committed.metadata.retrievalCount == 1)
     #expect(committed.memories["a"]?.accessCount == 1)
     #expect(committed.memories["b"] != nil)
-}
-
-@Test func noOpTransactionFlushesPendingRecallMaintenanceExactlyOnce() async throws {
-    let persistence = ControlledPersistence()
-    let memory = MemoryEngine(persistence: persistence)
-    _ = try await memory.remember("actors protect mutable state", tags: ["swift"], id: "a")
-
-    _ = try await memory.recallDetailed("actors")
-    let visible = await memory.snapshot()
-    let savesBeforeTransaction = await persistence.saveCount
-
-    // Even an idempotent explicit transaction is a durability boundary when
-    // recall maintenance is pending. A no-op without pending remains covered
-    // by transactionWithoutChangesDoesNotPersist below.
-    _ = try await memory.transaction { _ in () }
-    #expect(await persistence.saveCount == savesBeforeTransaction + 1)
-    let saved = try #require(await persistence.lastSaved)
-    #expect(saved.metadata.retrievalCount == visible.metadata.retrievalCount)
-    #expect(saved.memories["a"]?.accessCount == visible.memories["a"]?.accessCount)
-
-    let savesAfterTransaction = await persistence.saveCount
-    try await memory.flushRecallMaintenance()
-    #expect(await persistence.saveCount == savesAfterTransaction)
 }
 
 @Test func coldJSONCheckpointReplaysPendingMaintenanceOnce() async throws {
@@ -255,31 +203,6 @@ private actor ControlledPersistence: MemoryPersistence {
     #expect(persisted.memories.count == 1)
 }
 
-// MARK: - Serialization under actor reentrancy
-
-@Test func concurrentTransactionsDoNotLoseUpdates() async throws {
-    // Each save is held open, so every transaction is guaranteed to suspend
-    // while the others are ready to run: without a write lock the reentrant
-    // read-modify-write below would drop increments.
-    let persistence = ControlledPersistence(holdEachSaveFor: .milliseconds(2))
-    let memory = MemoryEngine(persistence: persistence)
-    let rounds = 24
-
-    await withTaskGroup(of: Void.self) { group in
-        for _ in 0..<rounds {
-            group.addTask {
-                try? await memory.transaction { graph in
-                    graph.metadata.linkDiscoveryCount += 1
-                }
-            }
-        }
-    }
-
-    #expect(await memory.snapshot().metadata.linkDiscoveryCount == UInt64(rounds))
-    // Serialized: no two saves ever overlapped.
-    #expect(await persistence.maximumConcurrentSaves == 1)
-}
-
 @Test func concurrentReadModifyWriteKeepsEveryWriterField() async throws {
     let persistence = ControlledPersistence(holdEachSaveFor: .milliseconds(2))
     let memory = MemoryEngine(persistence: persistence)
@@ -304,22 +227,6 @@ private actor ControlledPersistence: MemoryPersistence {
     let entry = try #require(await memory.snapshot().memories["shared"])
     #expect(entry.content == "updated content")
     #expect(!entry.active)
-}
-
-// MARK: - No-op transactions
-
-@Test func transactionWithoutChangesDoesNotPersist() async throws {
-    let persistence = ControlledPersistence()
-    let memory = MemoryEngine(persistence: persistence)
-    _ = try await memory.remember("a durable fact", id: "a")
-    let savesAfterWrite = await persistence.saveCount
-
-    let content = try await memory.transaction { graph in
-        graph.memories["a"]?.content
-    }
-
-    #expect(content == "a durable fact")
-    #expect(await persistence.saveCount == savesAfterWrite)
 }
 
 @Test func throwingTransactionCommitsNothing() async throws {

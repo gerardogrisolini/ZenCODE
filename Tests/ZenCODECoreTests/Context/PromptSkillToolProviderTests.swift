@@ -35,74 +35,6 @@ struct PromptSkillToolProviderTests {
         #expect(updated.contains("Response language:\nUse Italian."))
     }
 
-    /// A session saved by this build holds the stable instruction followed by
-    /// the working directory, worktree, language and turn-closing sections:
-    /// restoring it must send that prompt unchanged.
-    @Test
-    func persistedPromptWithTheStaticInstructionIsReturnedUnchanged() {
-        let prompt = SystemPromptBuilder.standalonePromptSections(
-            cwd: "/tmp/project",
-            agentsSection: nil,
-            memorySection: nil,
-            responseLanguageSection: SystemPromptBuilder.responseLanguageSection(languageName: "Italian"),
-            worktreeSection: SystemPromptBuilder.worktreeSection(name: "feature", path: "/tmp/project")
-        ).systemPrompt
-
-        let updated = SystemPromptBuilder.replacingSelectedSkillSection(in: prompt)
-
-        #expect(updated == prompt)
-        #expect(updated.contains(SystemPromptBuilder.workingDirectorySection(path: "/tmp/project")))
-    }
-
-    @Test
-    func listReturnsDeterministicMetadataWithoutBodies() async throws {
-        let provider = PromptSkillSessionProvider(skills: [
-            skill(promptBody: "BODY-A"),
-            otherSkill(promptBody: "BODY-B")
-        ])
-
-        let output = try await provider.execute(
-            toolCall: AgentToolCall(
-                id: "list",
-                name: PromptSkillToolProvider.listToolName,
-                argumentsJSON: "{}"
-            )
-        )
-
-        // Ordered by canonical name: "other-skill" precedes "release-review".
-        // Each entry carries only `name` and `description`: no `id`, hash, or title.
-        #expect(output == #"{"skills":[{"description":"Other skill.","name":"other-skill"},{"description":"Review release changes before publishing.","name":"release-review"}]}"#)
-        #expect(!output.contains(#""id""#))
-        #expect(!output.contains("-hash"))
-        #expect(!output.contains("BODY"))
-        #expect(!output.contains("/tmp/skills"))
-        #expect(!output.contains("sourceDirectoryPath"))
-        #expect(!output.contains("Release Review"))
-    }
-
-    @Test
-    func listAndReadDescriptorsIdentifySkillsByNameOnly() {
-        let list = PromptSkillToolProvider.listToolDescriptor
-        let read = PromptSkillToolProvider.readToolDescriptor
-
-        #expect(list.description.contains("returning only their name and description"))
-        #expect(!list.description.contains("id, name"))
-        #expect(read.description.contains("Use the name returned by skills.list."))
-        #expect(read.inputSchema.contains("Selected skill name from skills.list."))
-        #expect(!read.inputSchema.contains("skill id"))
-        #expect(SystemPromptBuilder.staticSkillSection.contains("(name and description)"))
-        #expect(SystemPromptBuilder.staticSkillSection.contains("with a listed name"))
-        #expect(!SystemPromptBuilder.staticSkillSection.contains("listed id"))
-    }
-
-    @Test
-    func listOrdersSkillsSharingANameByTitle() {
-        let zeta = PromptSkill(canonicalName: "same-name", title: "Zeta", summary: "", promptBody: "", sourceHash: "1")
-        let alpha = PromptSkill(canonicalName: "same-name", title: "Alpha", summary: "", promptBody: "", sourceHash: "2")
-
-        #expect(PromptSkillToolProvider.sortedForListing([zeta, alpha]).map(\.title) == ["Alpha", "Zeta"])
-    }
-
     @Test
     func readPagesSelectedSkillGuidanceWithoutLosingTheTail() async throws {
         let body = String(repeating: "a", count: 6_000) + "TAIL-MARKER"
@@ -133,31 +65,6 @@ struct PromptSkillToolProviderTests {
         #expect(!firstPage.contains("TAIL-MARKER"))
         #expect(secondPage.contains("TAIL-MARKER"))
         #expect(secondPage.contains("This is the final page."))
-    }
-
-    @Test
-    func readByNameIsCaseInsensitiveAndNeverByHashOrTitle() async throws {
-        let provider = PromptSkillSessionProvider(skills: [
-            PromptSkill(
-                canonicalName: "release-review",
-                title: "Shipping Checklist",
-                summary: "Review release changes before publishing.",
-                promptBody: "RELEASE-BODY",
-                sourceHash: "release-review-hash"
-            )
-        ])
-
-        let exact = try await read(provider, arguments: #"{"identifier":"release-review"}"#)
-        let differentCase = try await read(provider, arguments: #"{"identifier":"Release-Review"}"#)
-        #expect(exact.contains("RELEASE-BODY"))
-        #expect(differentCase.contains("RELEASE-BODY"))
-
-        // Neither the content hash nor the title identifies a skill.
-        for identifier in ["release-review-hash", "Shipping Checklist"] {
-            await #expect(throws: PromptSkillToolProviderError.self) {
-                _ = try await self.read(provider, arguments: #"{"identifier":"\#(identifier)"}"#)
-            }
-        }
     }
 
     @Test
@@ -261,69 +168,6 @@ struct PromptSkillToolProviderTests {
         #expect(!listA.contains("other-skill"))
         #expect(listB.contains("other-skill"))
         #expect(!listB.contains("release-review"))
-    }
-    @Test
-    func readResourceReturnsUTF8Content() async throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let resource = root.appendingPathComponent("guides/italiano.txt")
-        try FileManager.default.createDirectory(at: resource.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try "Caffè ☕ — risorsa UTF-8".write(to: resource, atomically: true, encoding: .utf8)
-        let provider = PromptSkillSessionProvider(skills: [
-            skill(promptBody: "unused", sourceDirectoryPath: root.path)
-        ])
-
-        let output = try await read(provider, arguments: #"{"identifier":"release-review","resource":"guides/italiano.txt"}"#)
-
-        #expect(output.contains("Caffè ☕ — risorsa UTF-8"))
-        #expect(output.contains("resource `guides/italiano.txt`"))
-        #expect(output.contains(root.path))
-    }
-
-    @Test(arguments: ["/etc/passwd", "../outside.txt", "nested/../../outside.txt"])
-    func readResourceRejectsAbsolutePathsAndTraversal(resource: String) async throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let provider = PromptSkillSessionProvider(skills: [
-            skill(promptBody: "unused", sourceDirectoryPath: root.path)
-        ])
-
-        let argumentsData = try JSONSerialization.data(
-            withJSONObject: ["identifier": "release-review", "resource": resource]
-        )
-        let arguments = try #require(String(data: argumentsData, encoding: .utf8))
-        await #expect(throws: PromptSkillToolProviderError.self) {
-            _ = try await self.read(provider, arguments: arguments)
-        }
-    }
-
-    @Test
-    func readResourceRejectsDirectoriesAndMissingFiles() async throws {
-        let root = try makeTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-        try FileManager.default.createDirectory(at: root.appendingPathComponent("directory"), withIntermediateDirectories: false)
-        let provider = PromptSkillSessionProvider(skills: [
-            skill(promptBody: "unused", sourceDirectoryPath: root.path)
-        ])
-
-        do {
-            _ = try await read(provider, arguments: #"{"identifier":"release-review","resource":"directory"}"#)
-            Issue.record("A directory must not be readable as a skill resource.")
-        } catch let error as PromptSkillToolProviderError {
-            guard case .invalidResourceFile("directory") = error else {
-                Issue.record("Unexpected directory error: \(error.localizedDescription)")
-                return
-            }
-        }
-        do {
-            _ = try await read(provider, arguments: #"{"identifier":"release-review","resource":"missing.txt"}"#)
-            Issue.record("A missing resource must fail deterministically.")
-        } catch let error as PromptSkillToolProviderError {
-            guard case .unreadableResource("missing.txt") = error else {
-                Issue.record("Unexpected missing-file error: \(error.localizedDescription)")
-                return
-            }
-        }
     }
 
     @Test

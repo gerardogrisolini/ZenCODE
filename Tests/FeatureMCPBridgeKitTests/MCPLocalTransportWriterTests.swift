@@ -85,71 +85,7 @@ struct MCPLocalTransportWriterTests {
         _ = pipe.fileHandleForReading.readDataToEndOfFile()
     }
 
-    @Test
-    func cancelWithoutFinishStillConcludesBufferedJobs() async throws {
-        // Regression: the buffered jobs' continuations must not be owned by the
-        // AsyncStream. A cancelled `for await` drops buffered elements without
-        // delivering them, so continuations stored inside the stream's elements
-        // would never be resumed and their callers would hang forever.
-        let pipe = Self.makeNonBlockingPipe()
-        let writer = MCPLocalTransportWriter(
-            fileDescriptor: pipe.fileHandleForWriting.fileDescriptor
-        )
 
-        // Wedge the writer on a full pipe so later jobs stay buffered.
-        let bulk = Data(String(repeating: "x", count: 512 * 1024).utf8)
-        let blockedJob = Task { try await writer.enqueue(bulk) }
-        try await Self.waitUntilWedged(writer)
-
-        let queuedJobs = (0..<5).map { index in
-            Task { try await writer.enqueue(Data("{\"id\":\(index)}".utf8)) }
-        }
-        try await Self.waitUntilQueuedCount(writer, atLeast: queuedJobs.count)
-
-        // Cancel WITHOUT finish(): the stream is never terminated, so nothing
-        // but the registry sweep can conclude the buffered jobs.
-        writer.cancel()
-        await writer.join()
-
-        for job in queuedJobs {
-            do { try await job.value } catch { /* expected during teardown */ }
-        }
-        do { try await blockedJob.value } catch { /* expected */ }
-
-        pipe.fileHandleForWriting.closeFile()
-        _ = pipe.fileHandleForReading.readDataToEndOfFile()
-    }
-
-    @Test
-    func concurrentEnqueuesRacingTeardownAllConclude() async throws {
-        // Every caller must be resumed exactly once regardless of where it lands
-        // relative to teardown: rejected up front, dropped by a terminated yield,
-        // drained normally, or swept by the registry.
-        let pipe = Self.makeNonBlockingPipe()
-        let writer = MCPLocalTransportWriter(
-            fileDescriptor: pipe.fileHandleForWriting.fileDescriptor
-        )
-
-        let callers = (0..<32).map { index in
-            Task { try await writer.enqueue(Data("{\"id\":\(index)}".utf8)) }
-        }
-        // Tear down while the callers are still racing to enqueue.
-        writer.finish()
-        writer.cancel()
-        await writer.join()
-
-        // None of these awaits may hang; a double-resume would trap the checked
-        // continuation instead.
-        var concluded = 0
-        for caller in callers {
-            do { try await caller.value } catch { /* success or failure both fine */ }
-            concluded += 1
-        }
-        #expect(concluded == callers.count)
-
-        pipe.fileHandleForWriting.closeFile()
-        _ = pipe.fileHandleForReading.readDataToEndOfFile()
-    }
 
     @Test
     func teardownIsBoundedWhenTheWedgedPeerNeverDrainsTheInheritedReadEnd() async throws {

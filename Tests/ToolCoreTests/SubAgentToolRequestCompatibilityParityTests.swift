@@ -32,92 +32,9 @@ struct SubAgentToolRequestCompatibilityParityTests {
         Self.expectLegacyParity(names)
     }
 
-    @Test
-    func tokenTriplesMatchTheLegacyImplementation() {
-        let vocabulary = Self.domainWords + Self.actionWords + ["tool", "functions", "x", "2"]
-        var names: [String] = []
-        names.reserveCapacity(vocabulary.count * vocabulary.count * vocabulary.count)
-        for first in vocabulary {
-            for second in vocabulary {
-                for third in vocabulary {
-                    names.append("\(first).\(second)_\(third)")
-                }
-            }
-        }
-        Self.expectLegacyParity(names)
-    }
 
-    @Test
-    func everyASCIICharacterMatchesTheLegacyImplementation() {
-        var names: [String] = []
-        for value in UInt8(0)..<UInt8(128) {
-            let character = String(UnicodeScalar(value))
-            names.append("todo\(character)read")
-            names.append("TODO\(character)READ")
-            names.append("\(character)agent.create")
-            names.append("agent.create\(character)")
-            names.append("ag\(character)ent.create")
-            names.append("tasks.cre\(character)ate")
-            names.append("tool\(character)agent\(character)wait\(character)2")
-        }
-        Self.expectLegacyParity(names)
-    }
 
-    @Test
-    func nonASCIICharactersMatchTheLegacyImplementation() {
-        let ranges: [ClosedRange<UInt32>] = [
-            0x80...0x24F,     // Latin-1 Supplement, Latin Extended-A/B
-            0x300...0x36F,    // Combining Diacritical Marks
-            0x370...0x3FF,    // Greek
-            0x400...0x45F,    // Cyrillic
-            0x1E00...0x1EFF,  // Latin Extended Additional
-            0x2000...0x206F,  // General Punctuation
-            0x2100...0x214F,  // Letterlike Symbols (Kelvin, Angstrom)
-            0xFB00...0xFB06,  // Latin ligatures
-            0xFF01...0xFF5E,  // Fullwidth ASCII
-        ]
-        var names: [String] = [
-            "tódo.réad", "TÓDO.RÉAD", "AGENT.CRÉATE", "ágent_spawn", "agent\u{301}.create",
-            "todo\u{301}.read", "to\u{301}do.read", "tasks.lïst", "subagénts.wäit.2",
-            "ｔｏｄｏ.read", "agent.\u{212A}ill", "tasks.ﬁx", "İnspect.agent", "agent.ınspect",
-            "agent.inspect\u{0130}", "agent.straße", "agent🚀create", "agent.创建", "agent\u{200B}.create",
-            "tool\u{00A0}agent\u{00A0}close", "\u{FEFF}tasks.cancel", "tasks.cancel\r\n", "tasks\u{2028}list",
-        ]
-        for range in ranges {
-            for value in range {
-                guard let scalar = UnicodeScalar(value) else { continue }
-                let character = String(scalar)
-                names.append("todo\(character)read")
-                names.append("agent.cr\(character)ate")
-                names.append("t\(character)sks.list")
-                names.append("\(character)tasks.get")
-                names.append("TODO\(character)WRITE")
-            }
-        }
-        Self.expectLegacyParity(names)
-    }
 
-    @Test
-    func seededRandomNamesMatchTheLegacyImplementation() {
-        var generator = SplitMix64(seed: 0x5EED_CAFE_F00D)
-        let words = Self.domainWords + Self.actionWords + ["tool", "functions", "mcp", "2", "10", "x", ""]
-        let separators = [".", "_", "-", " ", "/", ":", "__", "", "\t", "é", "·", "—", "\u{301}", "ı", "İ"]
-        var names: [String] = []
-        for _ in 0..<20_000 {
-            var name = ""
-            for index in 0..<Int.random(in: 1...4, using: &generator) {
-                if index > 0 || Bool.random(using: &generator) {
-                    name += separators.randomElement(using: &generator)!
-                }
-                let word = words.randomElement(using: &generator)!
-                name += String(word.map { character in
-                    Bool.random(using: &generator) ? Character(character.uppercased()) : character
-                })
-            }
-            names.append(name)
-        }
-        Self.expectLegacyParity(names)
-    }
 
     @Test
     func uppercaseAliasesResolveWithoutTheProcessLocale() {

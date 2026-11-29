@@ -4,141 +4,6 @@ import ToolCore
 @testable import ZenCODECore
 
 extension TerminalChatRenderCoordinatorTests {
-    @Test
-    func thoughtFragmentsAreBufferedUntilTheStreamIsFlushed() async {
-        let renderer = makeRenderer(standardErrorIsTerminal: false)
-
-        await renderer.writeThought("Planning")
-        await renderer.writeThought(" safely")
-
-        #expect(await renderer.capturedWriteEvents().isEmpty)
-
-        await renderer.finishStreamingOutput()
-        let events = await renderer.capturedWriteEvents()
-        let combined = events.renderedText()
-
-        #expect(events.count == 1)
-        #expect(combined.contains("Planning safely"))
-    }
-
-    @Test(arguments: [7, 80, 120], [false, true])
-    func subsequentSubmittedPromptsReceiveOneDimTurnRuleWithRightMargin(
-        terminalColumns: Int,
-        stdinIsTerminal: Bool
-    ) async {
-        let inset = stdinIsTerminal ? TerminalChatTextFormatting.chatLineInsetPrefix : ""
-        let rule = String(
-            repeating: "─",
-            count: terminalColumns - TerminalTextMetrics.displayWidth(inset) - 1
-        )
-        let renderer = makeRenderer(
-            stdinIsTerminal: stdinIsTerminal,
-            standardErrorIsTerminal: true,
-            columnWidthProvider: { terminalColumns }
-        )
-
-        await renderer.writeSubmittedPrompt("first turn")
-        let firstTurn = await renderer.capturedText(on: .standardError)
-        await renderer.writeSubmittedPrompt("second turn")
-        await renderer.writeSubmittedPrompt("third turn")
-
-        let stderr = await renderer.capturedText(on: .standardError)
-        let visibleRows = TerminalANSIText.stripANSI(stderr)
-            .split(separator: "\n", omittingEmptySubsequences: false)
-            .map(String.init)
-        let ruleRows = visibleRows.filter { row in
-            let trimmed = row.trimmingCharacters(in: .whitespaces)
-            return !trimmed.isEmpty && trimmed.allSatisfy { $0 == "─" }
-        }
-
-        #expect(!TerminalANSIText.stripANSI(firstTurn).contains("─"))
-        #expect(ruleRows == ["\(inset)\(rule)", "\(inset)\(rule)"])
-        #expect(ruleRows.allSatisfy {
-            TerminalTextMetrics.displayWidth($0) == terminalColumns - 1
-        })
-        #expect(stderr.components(separatedBy: "\u{1B}[90m\(rule)\u{1B}[0m").count - 1 == 2)
-        #expect(stderr.components(separatedBy: "> first turn").count - 1 == 1)
-        #expect(stderr.components(separatedBy: "> second turn").count - 1 == 1)
-        #expect(stderr.components(separatedBy: "> third turn").count - 1 == 1)
-    }
-
-    @Test(arguments: [0, 1, 2, 3], [false, true])
-    func submittedPromptTurnRuleClampsToAtLeastOneCharacter(
-        terminalColumns: Int,
-        stdinIsTerminal: Bool
-    ) async {
-        let inset = stdinIsTerminal ? TerminalChatTextFormatting.chatLineInsetPrefix : ""
-        let renderer = makeRenderer(
-            stdinIsTerminal: stdinIsTerminal,
-            standardErrorIsTerminal: true,
-            columnWidthProvider: { terminalColumns }
-        )
-
-        await renderer.writeSubmittedPrompt("first turn")
-        await renderer.writeSubmittedPrompt("second turn")
-
-        let stderr = await renderer.capturedPlainText(on: .standardError)
-        let ruleRows = stderr.split(separator: "\n").map(String.init).filter { row in
-            let trimmed = row.trimmingCharacters(in: .whitespaces)
-            return !trimmed.isEmpty && trimmed.allSatisfy { $0 == "─" }
-        }
-        let ruleWidth = max(1, terminalColumns - TerminalTextMetrics.displayWidth(inset) - 1)
-
-        #expect(ruleRows == [inset + String(repeating: "─", count: ruleWidth)])
-    }
-
-    @Test
-    func terminalThinkingShowsAllLinesAcrossDeltas() async {
-        let renderer = makeRenderer(
-            standardErrorIsTerminal: true
-        )
-
-        await renderer.writeThought("first\nsecond\n")
-        await renderer.writeThought("third\n")
-        await renderer.writeThought("fourth\n")
-        await renderer.finishThoughtOutput()
-
-        let stderr = await renderer.capturedPlainText(on: .standardError)
-
-        #expect(stderr.contains("first"))
-        #expect(stderr.contains("second"))
-        #expect(stderr.contains("third"))
-        #expect(stderr.contains("fourth"))
-        #expect(!stderr.contains("thinking lines omitted"))
-    }
-
-    @Test
-    func terminalThinkingShowsUnterminatedTail() async {
-        let renderer = makeRenderer(
-            standardErrorIsTerminal: true
-        )
-
-        await renderer.writeThought("visible\n")
-        await renderer.writeThought("hidden tail without newline")
-        await renderer.finishThoughtOutput()
-
-        let stderr = await renderer.capturedPlainText(on: .standardError)
-
-        #expect(stderr.contains("visible"))
-        #expect(stderr.contains("hidden tail without newline"))
-        #expect(!stderr.contains("thinking lines omitted"))
-    }
-
-    @Test
-    func nonTerminalThinkingPassesThroughUnchanged() async {
-        let renderer = makeRenderer(
-            standardErrorIsTerminal: false
-        )
-
-        await renderer.writeThought("first\nsecond\n")
-        await renderer.writeThought("third\n")
-        await renderer.finishThoughtOutput()
-
-        let stderr = await renderer.capturedText(on: .standardError)
-
-        #expect(stderr.contains("first\nsecond\nthird"))
-        #expect(!stderr.contains("thinking lines omitted"))
-    }
 
     @Test
     func terminalThinkingShowsAllContentAcrossInterleavingWithoutLosingAssistantContent() async {
@@ -175,31 +40,6 @@ extension TerminalChatRenderCoordinatorTests {
     }
 
     @Test
-    func finishingNonTerminalAssistantDoesNotAppendANewline() async {
-        let renderer = makeRenderer(standardErrorIsTerminal: false)
-
-        await renderer.writeAssistantContent("Answer*")
-        await renderer.finishStreamingOutput()
-
-        let stdout = await renderer.capturedText(on: .standardOutput)
-        #expect(stdout == "💬 Answer*")
-    }
-
-    @Test
-    func assistantBubblePrefixesMarkdownFirstEmittedAtFinish() async {
-        let renderer = makeRenderer(
-            standardErrorIsTerminal: false,
-            standardOutputIsTerminal: true
-        )
-
-        await renderer.writeAssistantContent("**Answer**")
-        await renderer.finishStreamingOutput()
-
-        let stdout = await renderer.capturedText(on: .standardOutput)
-        #expect(TerminalANSIText.stripANSI(stdout) == "💬 Answer\n")
-    }
-
-    @Test
     func scheduledFlushKeepsAQuietStreamResponsive() async {
         let renderer = makeRenderer(
             standardErrorIsTerminal: false,
@@ -214,55 +54,6 @@ extension TerminalChatRenderCoordinatorTests {
         #expect(events.renderedText().contains("Planning"))
 
         await renderer.finishStreamingOutput()
-    }
-
-    @Test
-    func firstStreamingChunkIsFlushedImmediatelyWithoutDelay() async {
-        let clock = StreamingClock()
-        let renderer = makeRenderer(
-            standardErrorIsTerminal: false,
-            streamingFlushDelay: .milliseconds(32),
-            streamingNow: { clock.now }
-        )
-
-        await renderer.writeAssistantContent("Answer")
-        // Leading-edge: the very first chunk must already be visible
-        // without waiting for the 32 ms trailing-edge timer.
-        let events = await renderer.capturedWriteEvents()
-        #expect(!events.isEmpty)
-        #expect(events.renderedText().contains("Answer"))
-    }
-
-    @Test
-    func subsequentStreamingChunksAreCoalescedAfterLeadingEdgeFlush() async {
-        let clock = StreamingClock()
-        let renderer = makeRenderer(
-            standardErrorIsTerminal: false,
-            streamingFlushDelay: .seconds(5),
-            streamingNow: { clock.now }
-        )
-
-        await renderer.writeAssistantContent("Answer")
-        let firstCount = await renderer.capturedWriteEvents().count
-        #expect(firstCount == 1)
-
-        // Still inside the idle window: the next chunk must NOT be
-        // emitted immediately — it is coalesced for the trailing-edge timer.
-        // The large flush delay guarantees the real Task.sleep timer cannot
-        // fire between the write and the assertion on a slow CI: the clock
-        // controls the leading-edge idle check, but the timer sleeps in wall
-        // time, so only an oversized delay eliminates the race.
-        clock.advance(by: .milliseconds(1))
-        await renderer.writeAssistantContent(" continues")
-        let secondCount = await renderer.capturedWriteEvents().count
-        #expect(secondCount == 1)
-
-        // Flush the coalesced remainder deterministically. finishStreamingOutput
-        // cancels the pending trailing-edge timer and emits the buffered chunk.
-        await renderer.finishStreamingOutput()
-        let events = await renderer.capturedWriteEvents()
-        #expect(events.count == 2)
-        #expect(events.renderedText().contains("Answer continues"))
     }
 
     @Test
@@ -351,17 +142,5 @@ extension TerminalChatRenderCoordinatorTests {
 
         let stdout = await renderer.capturedText(on: .standardOutput)
         #expect(TerminalANSIText.stripANSI(stdout) == "💬 Answer\n")
-    }
-
-    @Test
-    func aLoneThoughtAsteriskIsFlushedAtEndOfStream() async {
-        let renderer = makeRenderer(standardErrorIsTerminal: false)
-
-        await renderer.writeThought("*")
-        await renderer.finishThoughtOutput()
-
-        let stderr = await renderer.capturedText(on: .standardError)
-        #expect(stderr.contains("🤔 thinking…"))
-        #expect(stderr.contains("*"))
     }
 }

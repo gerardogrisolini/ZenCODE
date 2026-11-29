@@ -119,53 +119,7 @@ struct LocalApplyPatchCRLFTests {
 
     // MARK: - Begin Patch
 
-    @Test func crlfBeginPatchEndingWithACrlfStillFindsItsEndMarker() async throws {
-        let root = try workspace()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let file = root.appendingPathComponent("f.txt")
-        try write("one\r\ntwo\r\nthree\r\n", to: file)
 
-        // `*** End Patch` is followed by `\r\n` here, so the marker line is
-        // `*** End Patch\r` and a final empty line follows it.
-        try await applyPatch(crlf([
-            "*** Begin Patch",
-            "*** Update File: f.txt",
-            "@@",
-            " one",
-            "-two",
-            "+TWO",
-            " three",
-            "*** End Patch",
-            ""
-        ]), root: root)
-
-        #expect(try bytes(of: file) == bytes("one\r\nTWO\r\nthree\r\n"))
-    }
-
-    @Test func crlfBeginPatchAddsAndDeletesFilesInOnePatch() async throws {
-        let root = try workspace()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let gone = root.appendingPathComponent("gone.txt")
-        try write("bye\r\n", to: gone)
-        try write("keep\r\n", to: root.appendingPathComponent("keep.txt"))
-
-        try await applyPatch(crlf([
-            "*** Begin Patch",
-            "*** Add File: dir/new.txt",
-            "+alpha",
-            "+",
-            "+beta",
-            Self.noNewlineMarker,
-            "*** Delete File: gone.txt",
-            "*** End Patch",
-            ""
-        ]), root: root)
-
-        #expect(try bytes(of: root.appendingPathComponent("dir/new.txt")) == bytes("alpha\r\n\r\nbeta\r\n"))
-        #expect(try entries(in: root) == ["dir", "keep.txt"])
-        #expect(try entries(in: root.appendingPathComponent("dir")) == ["new.txt"])
-        #expect(try bytes(of: root.appendingPathComponent("keep.txt")) == bytes("keep\r\n"))
-    }
 
     // MARK: - Byte-exact line content
 

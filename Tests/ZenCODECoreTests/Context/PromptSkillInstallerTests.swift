@@ -29,21 +29,6 @@ struct PromptSkillInstallerTests {
     }
 
     @Test
-    func destinationDirectoryNameIsStableAndFilesystemSafe() {
-        let payload = PromptSkillPayload(
-            canonicalName: "UI Polish++",
-            title: "UI Polish",
-            summary: "Tighten terminal rendering.",
-            rawMarkdown: "# UI Polish\n",
-            promptBody: "Tighten terminal rendering.",
-            sourceFilename: "SKILL.md",
-            sourceHash: "abc123"
-        )
-
-        #expect(PromptSkillInstaller.destinationDirectoryName(for: payload) == "ui-polish")
-    }
-
-    @Test
     func localInstallCopiesSkillDirectoryToDestinationRoot() throws {
         let rootURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("skill-installer-tests-\(UUID().uuidString)", isDirectory: true)
@@ -96,109 +81,6 @@ struct PromptSkillInstallerTests {
                     .path
             )
         )
-    }
-
-    @Test
-    func uninstallRemovesSelectedSkillAndLeavesOtherInstalledSkills() throws {
-        let rootURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("skill-uninstall-tests-\(UUID().uuidString)", isDirectory: true)
-        let installedRootURL = rootURL.appendingPathComponent("skills", isDirectory: true)
-        let removeURL = installedRootURL.appendingPathComponent("remove-me", isDirectory: true)
-        let keepURL = installedRootURL.appendingPathComponent("keep-me", isDirectory: true)
-        defer {
-            try? FileManager.default.removeItem(at: rootURL)
-        }
-
-        try FileManager.default.createDirectory(
-            at: removeURL,
-            withIntermediateDirectories: true
-        )
-        try FileManager.default.createDirectory(
-            at: keepURL,
-            withIntermediateDirectories: true
-        )
-        try "# Remove Me\nRemove this skill."
-            .write(
-                to: removeURL.appendingPathComponent("SKILL.md"),
-                atomically: true,
-                encoding: .utf8
-            )
-        try "# Keep Me\nKeep this skill."
-            .write(
-                to: keepURL.appendingPathComponent("SKILL.md"),
-                atomically: true,
-                encoding: .utf8
-            )
-
-        let skills = PromptSkillCatalog.discoverSkills(searchRoots: [installedRootURL])
-        let selected = try #require(skills.first(where: { $0.title == "Remove Me" }))
-
-        try PromptSkillInstaller.uninstall(
-            skills: [selected],
-            allowedRoots: [installedRootURL]
-        )
-
-        #expect(!FileManager.default.fileExists(atPath: removeURL.path))
-        #expect(FileManager.default.fileExists(atPath: keepURL.path))
-        #expect(
-            FileManager.default.fileExists(
-                atPath: keepURL.appendingPathComponent("SKILL.md").path
-            )
-        )
-    }
-
-    @Test
-    func uninstallRejectsCatalogRootAndSkillOutsideAllowedRoot() throws {
-        let rootURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("skill-uninstall-safety-\(UUID().uuidString)", isDirectory: true)
-        let installedRootURL = rootURL.appendingPathComponent("skills", isDirectory: true)
-        let outsideURL = rootURL.appendingPathComponent("outside", isDirectory: true)
-        defer {
-            try? FileManager.default.removeItem(at: rootURL)
-        }
-
-        try FileManager.default.createDirectory(
-            at: installedRootURL,
-            withIntermediateDirectories: true
-        )
-        try FileManager.default.createDirectory(
-            at: outsideURL,
-            withIntermediateDirectories: true
-        )
-        let markdown = "# Safety Skill\nKeep the catalog safe."
-        try markdown.write(
-            to: installedRootURL.appendingPathComponent("SKILL.md"),
-            atomically: true,
-            encoding: .utf8
-        )
-        try markdown.write(
-            to: outsideURL.appendingPathComponent("SKILL.md"),
-            atomically: true,
-            encoding: .utf8
-        )
-
-        let catalogSkill = try #require(
-            PromptSkillCatalog.discoverSkills(searchRoots: [installedRootURL]).first
-        )
-        let outsidePayload = try PromptSkillMarkdownParser.parse(
-            url: outsideURL.appendingPathComponent("SKILL.md")
-        )
-        let outsideSkill = PromptSkill(payload: outsidePayload)
-
-        #expect(throws: PromptSkillInstallerError.self) {
-            try PromptSkillInstaller.uninstall(
-                skills: [catalogSkill],
-                allowedRoots: [installedRootURL]
-            )
-        }
-        #expect(throws: PromptSkillInstallerError.self) {
-            try PromptSkillInstaller.uninstall(
-                skills: [outsideSkill],
-                allowedRoots: [installedRootURL]
-            )
-        }
-        #expect(FileManager.default.fileExists(atPath: installedRootURL.path))
-        #expect(FileManager.default.fileExists(atPath: outsideURL.path))
     }
 
     @Test

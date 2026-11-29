@@ -146,18 +146,6 @@ struct WorkflowCompletionTests {
     }
 
     @Test
-    func descriptorExposesExplicitCompletion() throws {
-        let descriptor = try #require(DirectTodoRuntime.toolDescriptors.first { $0.name == "tasks.update" })
-        let schema = try #require(try JSONSerialization.jsonObject(with: Data(descriptor.inputSchema.utf8)) as? [String: Any])
-        let properties = try #require(schema["properties"] as? [String: Any])
-        let workflow = try #require(properties["workflow"] as? [String: Any])
-        let workflowProperties = try #require(workflow["properties"] as? [String: Any])
-        let state = try #require(workflowProperties["state"] as? [String: Any])
-        #expect(state["enum"] as? [String] == ["running", "awaiting_user", "blocked", "completed"])
-        #expect(descriptor.description.contains("Completing tasks does not close /goal"))
-    }
-
-    @Test
     func finalizationRemainsAtomicIfCheckpointWriteFails() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

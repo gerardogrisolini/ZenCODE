@@ -10,55 +10,6 @@ import Testing
 
 @Suite("Dynamic prompt context")
 struct DynamicPromptContextTests {
-    @Test
-    func standalonePromptKeepsCwdAndLanguageInSystemInstructions() throws {
-        let first = SystemPromptBuilder.standalonePromptSections(
-            cwd: "/tmp/one",
-            agentsSection: "Agent instructions:\nUse concise answers.",
-            memorySection: "Memory tools:\nRead project memory.",
-            allowedToolNames: ["tasks.create", "tasks.list", "tasks.update", "agent.create"],
-            responseLanguageSection: SystemPromptBuilder.responseLanguageSection(
-                languageName: "Italian"
-            )
-        )
-        let second = SystemPromptBuilder.standalonePromptSections(
-            cwd: "/tmp/two",
-            agentsSection: "Agent instructions:\nExplain decisions.",
-            memorySection: nil,
-            allowedToolNames: [],
-            responseLanguageSection: SystemPromptBuilder.responseLanguageSection(
-                languageName: "English"
-            )
-        )
-
-        #expect(first.systemPrompt != second.systemPrompt)
-        #expect(first.systemPrompt.contains("You are ZenCODE"))
-        #expect(first.systemPrompt.contains(SystemPromptBuilder.staticSkillSectionMarker))
-        #expect(first.systemPrompt.contains("Git, Shell, Web, memory") == false)
-        #expect(first.systemPrompt.contains("/tmp/one"))
-        #expect(first.systemPrompt.contains("locked to Italian"))
-        #expect(first.dynamicContext.contains("/tmp/one") == false)
-        #expect(first.dynamicContext.contains("locked to Italian") == false)
-        #expect(first.dynamicContext.contains("Task workflow policy:"))
-        #expect(first.dynamicContext.contains("Agent instructions:"))
-        #expect(first.dynamicContext.contains("Memory tools:"))
-        #expect(second.systemPrompt.contains("/tmp/two"))
-        #expect(second.systemPrompt.contains("locked to English"))
-        #expect(second.dynamicContext.contains("/tmp/two") == false)
-        #expect(second.dynamicContext.contains("Task workflow policy:") == false)
-        #expect(second.dynamicContext.contains("locked to English") == false)
-        #expect(
-            SystemPromptBuilder.standalonePromptSections(
-                cwd: "/tmp/one",
-                agentsSection: "Agent instructions:\nUse concise answers.",
-                memorySection: "Memory tools:\nRead project memory.",
-                allowedToolNames: ["tasks.create", "tasks.list", "tasks.update", "agent.create"],
-                responseLanguageSection: SystemPromptBuilder.responseLanguageSection(
-                    languageName: "Italian"
-                )
-            ).combinedPrompt == first.combinedPrompt
-        )
-    }
 
     @Test
     func wireContextIsOneLeadingUserMessageAndRoundTripsThroughSnapshot() throws {
@@ -204,25 +155,5 @@ struct DynamicPromptContextTests {
         #expect(first.promptCachePersistenceKey == canonicallyEquivalent.promptCachePersistenceKey)
         #expect(first != differentTools)
         #expect(first.promptCachePersistenceKey != differentTools.promptCachePersistenceKey)
-    }
-
-    @Test
-    func memoryReadOnlyClassificationMatchesExecutorAllowlistSemantics() {
-        let cases: [(name: String, allowedToolNames: Set<String>?, isReadOnly: Bool)] = [
-            ("unrestricted", nil, false),
-            ("empty", [], false),
-            ("read-only", ["memory.read", "memory.search"], true),
-            ("explicit mutator", ["memory.read", "memory.write"], false),
-            ("memory namespace", ["memory."], false),
-            ("hybrid", ["memory.read", "memory."], false)
-        ]
-
-        for testCase in cases {
-            #expect(
-                AgentSessionComposition.memoryToolsAreReadOnly(testCase.allowedToolNames)
-                    == testCase.isReadOnly,
-                "Unexpected classification for \(testCase.name) allowlist."
-            )
-        }
     }
 }

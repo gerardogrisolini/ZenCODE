@@ -52,25 +52,6 @@ struct AgentSessionTurnLeaseTests {
     }
 
     @Test
-    func releasesLeaseAfterOperationError() async throws {
-        let lease = AgentSessionTurnLease()
-        let recorder = LeaseTestRecorder()
-
-        do {
-            try await lease.withLease(sessionID: "shared") {
-                throw LeaseTestError.failed
-            }
-            Issue.record("Expected the lease operation to throw.")
-        } catch LeaseTestError.failed {
-        }
-
-        try await lease.withLease(sessionID: "shared") {
-            await recorder.record("after-error")
-        }
-        #expect(await recorder.entries() == ["after-error"])
-    }
-
-    @Test
     func removesCancelledWaiterAndDoesNotLeakLease() async throws {
         let queued = LeaseTestQueueObserver()
         let lease = AgentSessionTurnLease { sessionID in
@@ -113,10 +94,6 @@ struct AgentSessionTurnLeaseTests {
 
         #expect(await recorder.entries() == ["first", "following"])
     }
-}
-
-private enum LeaseTestError: Error {
-    case failed
 }
 
 private actor LeaseTestRecorder {

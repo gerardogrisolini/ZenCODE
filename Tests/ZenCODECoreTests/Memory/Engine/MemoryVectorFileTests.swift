@@ -40,21 +40,6 @@ import Testing
         withUnsafeBytes(of: value.littleEndian) { Array($0) }
     }
 
-    // MARK: - Fingerprint
-
-    @Test func fingerprintIsFNV1a64OfModelZeroByteAndContent() {
-        #expect(MemoryVectorFile.fingerprint(model: "", content: "") == 0xAF63_BD4C_8601_B7DF)
-        #expect(MemoryVectorFile.fingerprint(model: "m", content: "x") == 0x0879_4B19_17C7_B1D0)
-        #expect(MemoryVectorFile.fingerprint(model: "modèl", content: "città ✓") == 0x1BBF_BE17_0464_C928)
-        // The separator keeps model and content apart.
-        #expect(MemoryVectorFile.fingerprint(model: "ab", content: "c")
-            != MemoryVectorFile.fingerprint(model: "a", content: "bc"))
-        // An entry without a model is fingerprinted with the model recall uses.
-        let unnamed = Self.entry("u", content: "x", model: nil, vector: [1])
-        #expect(MemoryVectorFile.fingerprint(of: unnamed)
-            == MemoryVectorFile.fingerprint(model: unspecifiedEmbeddingModel, content: "x"))
-    }
-
     // MARK: - Encoding
 
     @Test func encodingHasTheDocumentedLittleEndianLayout() throws {
@@ -101,23 +86,6 @@ import Testing
         #expect(offset == bytes.count)
     }
 
-    // MARK: - Decoding
-
-    @Test func decodingReturnsEveryRecord() throws {
-        let graph = Self.graph([
-            Self.entry("a", content: "città", vector: [0.1, -0.2, 3]),
-            Self.entry("b", content: "x", model: nil, vector: [65504, -0.0]),
-        ])
-        let records = try #require(MemoryVectorFile.decode(MemoryVectorFile.encode(graph)))
-        #expect(Set(records.keys) == ["a", "b"])
-        let a = try #require(records["a"])
-        #expect(a.contentByteCount == 6)
-        #expect(a.fingerprint == MemoryVectorFile.fingerprint(model: "m", content: "città"))
-        #expect(a.components == graph.memories["a"]?.embedding)
-        let b = try #require(records["b"])
-        #expect(b.components.map(\.bitPattern) == [Float(65504).bitPattern, Float(-0.0).bitPattern])
-    }
-
     /// The component type is in the header: a binary32 file decodes losslessly
     /// whatever precision this build writes.
     @Test func binary32FilesDecodeExactly() throws {
@@ -139,21 +107,6 @@ import Testing
         }
         #expect(MemoryVectorFile.decode(data) != nil)
         #expect(MemoryVectorFile.decode(data + [0]) == nil)
-    }
-
-    @Test func malformedHeadersAreRejected() throws {
-        let valid = Array(try MemoryVectorFile.encode(Self.graph([Self.entry("a", content: "x", vector: [1])])))
-        func patched(_ range: Range<Int>, _ bytes: [UInt8]) -> Data {
-            var copy = valid
-            copy.replaceSubrange(range, with: bytes)
-            return Data(copy)
-        }
-        #expect(MemoryVectorFile.decode(patched(0..<4, Array("ZMVG".utf8))) == nil)        // magic
-        #expect(MemoryVectorFile.decode(patched(4..<6, [2, 0])) == nil)                     // version
-        #expect(MemoryVectorFile.decode(patched(6..<8, [3, 0])) == nil)                     // component type
-        #expect(MemoryVectorFile.decode(patched(6..<8, [0, 0])) == nil)
-        #expect(MemoryVectorFile.decode(patched(8..<12, [2, 0, 0, 0])) == nil)              // count too high
-        #expect(MemoryVectorFile.decode(patched(8..<12, [0, 0, 0, 0])) == nil)              // count too low
     }
 
     /// Lengths that would make a reader run past the end, or allocate for

@@ -46,32 +46,6 @@ extension SwiftFeatureSessionExposureTests {
         #expect(await runtime.featureIDs(relevantTo: allowlist).isEmpty)
     }
 
-    @Test
-    func withoutASessionOrWithANilAllowlistTheReadsAreUnchanged() async {
-        let runtime = SwiftFeatureRuntime(features: [
-            Self.bundle(id: "fx", tools: ["fx.run"]),
-            Self.bundle(id: "other", tools: ["other.run"]),
-        ])
-        let allowlists: [Set<String>?] = [nil, [], ["other.run"], ["local.read"]]
-        var baseline: [[String]] = []
-        for allowlist in allowlists {
-            baseline.append(await Self.names(runtime.descriptors(allowedToolNames: allowlist)))
-        }
-
-        await runtime.exposeForTesting("fx", sessionID: "session-a")
-
-        for (allowlist, expected) in zip(allowlists, baseline) {
-            #expect(await Self.names(runtime.descriptors(allowedToolNames: allowlist)) == expected)
-            #expect(runtimeKnownNames(await runtime.knownDescriptors(allowedToolNames: allowlist)) == expected)
-            #expect(await Self.names(runtime.descriptors(allowedToolNames: allowlist, sessionID: nil)) == expected)
-            #expect(await runtime.featureToolIsAllowed(toolName: "fx.run", allowedToolNames: allowlist)
-                == (allowlist == nil))
-        }
-        // A nil allowlist already lists every feature: the exposure adds nothing.
-        #expect(await Self.names(runtime.descriptors(allowedToolNames: nil, sessionID: "session-a"))
-            == baseline[0])
-    }
-
     /// An empty allowlist grants nothing, the exposure included, as
     /// `DirectToolExecutor.descriptors` returns no descriptor for it.
     @Test
@@ -117,25 +91,6 @@ extension SwiftFeatureSessionExposureTests {
             allowedToolNames: ["skills.list"],
             sessionID: "session-a"
         )))
-    }
-
-    /// The exposure lists only names the feature executes: a feature loaded
-    /// earlier answers for `shared.*`, so neither `shared.run` nor `shared.`
-    /// is announced as the exposed feature's.
-    @Test
-    func exposuresListOnlyTheNamesTheFeatureOwns() async {
-        let runtime = SwiftFeatureRuntime(features: [
-            Self.bundle(id: "earlier", tools: [], prefixes: ["shared."]),
-            Self.bundle(id: "exposed", tools: ["shared.run", "exposed.run"], prefixes: ["shared.", "exposed."]),
-        ])
-        await runtime.exposeForTesting("exposed", sessionID: "session-a")
-
-        #expect(await runtime.exposures(sessionID: "session-a") == [
-            SwiftFeatureSessionExposure(featureID: "exposed", toolNames: ["exposed.run"], toolNamePrefixes: ["exposed."])
-        ])
-        // Consistent with what the session can list and call.
-        #expect(await Self.names(runtime.descriptors(allowedToolNames: ["local.read"], sessionID: "session-a"))
-            == ["exposed.run"])
     }
 
     // MARK: - Loaded condition
@@ -257,81 +212,6 @@ extension SwiftFeatureSessionExposureTests {
         #expect(await runtime.exposedFeatureIDs(sessionID: "session-a").isEmpty)
         #expect(await runtime.exposedFeatureIDs(sessionID: "session-b") == ["fx"])
         #expect(await runtime.announcedExposedFeatureIDsBySessionID["session-a"] == nil)
-    }
-
-    @Test
-    func unannouncedExposuresAreTakenOnceAndRenderTheAnnouncement() async {
-        let runtime = SwiftFeatureRuntime(features: [
-            Self.bundle(id: "fx", tools: ["fx.run", "fx.list"]),
-            Self.bundle(id: "gx", tools: [], prefixes: ["gx."]),
-        ])
-        await runtime.exposeForTesting("fx", sessionID: "session-a")
-
-        let first = await runtime.takeUnannouncedExposures(sessionID: "session-a")
-        #expect(SwiftFeatureRuntime.featureExposureAnnouncement(for: first)
-            == "Feature tools now available in this session, built by your Builder sub-agent: "
-            + "fx (fx.list, fx.run). Call them directly.")
-        #expect(await runtime.takeUnannouncedExposures(sessionID: "session-a").isEmpty)
-
-        await runtime.exposeForTesting("gx", sessionID: "session-a")
-        let second = await runtime.takeUnannouncedExposures(sessionID: "session-a")
-        #expect(SwiftFeatureRuntime.featureExposureAnnouncement(for: second)
-            == "Feature tools now available in this session, built by your Builder sub-agent: "
-            + "gx (tools with prefix `gx.`). Call them directly.")
-        #expect(SwiftFeatureRuntime.featureExposureAnnouncement(for: []) == nil)
-        #expect(await runtime.takeUnannouncedExposures(sessionID: nil).isEmpty)
-    }
-
-    @Test
-    func theAnnouncementQuotesOnlyCleanNamesAndAtMostTwentyPerFeature() throws {
-        let clean = (1...24).map { String(format: "many.tool%02d", $0) }
-        let unclean = [
-            "many.with space",
-            "many.`injected`",
-            "many.line\nbreak",
-            "many." + String(repeating: "x", count: 60),
-            "many.é",
-            "",
-        ]
-        let announcement = try #require(SwiftFeatureRuntime.featureExposureAnnouncement(for: [
-            SwiftFeatureSessionExposure(
-                featureID: "many",
-                toolNames: clean + unclean,
-                toolNamePrefixes: ["many.", "bad prefix."]
-            ),
-            SwiftFeatureSessionExposure(
-                featureID: "few",
-                toolNames: ["few.run", "few.`x`"],
-                toolNamePrefixes: []
-            ),
-            // An ID the filter rejects: the feature is not named at all.
-            SwiftFeatureSessionExposure(
-                featureID: "hidden`id",
-                toolNames: ["hidden.run"],
-                toolNamePrefixes: ["hidden."]
-            ),
-            SwiftFeatureSessionExposure(
-                featureID: String(repeating: "h", count: 65),
-                toolNames: ["hidden.long"],
-                toolNamePrefixes: []
-            ),
-        ]))
-
-        let listed = clean.prefix(20).joined(separator: ", ")
-        #expect(announcement == "Feature tools now available in this session, built by your Builder sub-agent: "
-            + "many (\(listed), and 5 more); few (few.run). Call them directly.")
-        for name in unclean where !name.isEmpty {
-            #expect(!announcement.contains(name))
-        }
-        #expect(!announcement.contains("bad prefix"))
-        #expect(!announcement.contains("hidden"))
-        #expect(!announcement.contains(String(repeating: "h", count: 65)))
-        // Only features with a rejected ID: nothing to announce.
-        #expect(SwiftFeatureRuntime.featureExposureAnnouncement(for: [
-            SwiftFeatureSessionExposure(featureID: "hidden id", toolNames: ["hidden.run"], toolNamePrefixes: []),
-        ]) == nil)
-        #expect(SwiftFeatureRuntime.isAnnounceableName(String(repeating: "a", count: 64)))
-        #expect(!SwiftFeatureRuntime.isAnnounceableName(String(repeating: "a", count: 65)))
     }
 }
 

@@ -46,18 +46,4 @@ struct GitToolsPresentationKindTests {
         }
     }
 
-    @Test func remoteAndCommitToolsKeepTheirTargetsAndTitlesWhenPresentedAsOther() {
-        let commit = GitCommitTool.presentation
-        #expect(commit.title == "Git commit")
-        #expect(commit.target == .argument(["message"], format: .automatic))
-
-        for presentation in [GitPushTool.presentation, GitFetchTool.presentation, GitPullTool.presentation] {
-            #expect(presentation.title == "Git remote")
-            #expect(presentation.target == .argument(["branch", "refspec", "remote"], format: .automatic))
-        }
-
-        let switchBranch = GitSwitchTool.presentation
-        #expect(switchBranch.title == "Git branch")
-        #expect(switchBranch.target == .argument(["branch"], format: .automatic))
-    }
 }

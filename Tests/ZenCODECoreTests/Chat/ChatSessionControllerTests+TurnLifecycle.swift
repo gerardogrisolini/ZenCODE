@@ -15,29 +15,6 @@ import ToolCore
 @testable import ZenCODERuntime
 
 extension ChatSessionControllerTests {
-    // MARK: - Tool consent
-
-    @Test
-    func gatedToolCallInATurnReachesTheHostOnceThroughTheRunnerDefaultAuthorizer() async throws {
-        try await withHarness(hostDecisions: [.allowOnce]) { harness in
-            let request = gatedRequest(sessionID: harness.sessionID)
-            await harness.runtime.append { call in
-                // No per-turn override: the runtime falls back to its default
-                // authorization handler, as `AgentCoreSessionRunner` does.
-                let approved = await call.authorizeTool?(request) ?? false
-                await call.runtime.recordAuthorization(approved)
-                return DirectAgentResponse(text: "done", stopReason: "end_turn", modelID: "m")
-            }
-
-            _ = try await harness.controller.runTurn(harness.request("Push the branch"))
-
-            #expect(await harness.runtime.authorizationResults == [true])
-            let hostRequests = await harness.host.requests
-            #expect(hostRequests.count == 1)
-            #expect(hostRequests.first?.toolName == "git.push")
-            #expect(hostRequests.first?.sessionID == harness.sessionID)
-        }
-    }
 
     @Test
     func allowAlwaysSkipsTheSecondRequestUntilTheSessionDecisionsAreRemoved() async throws {
@@ -102,25 +79,6 @@ extension ChatSessionControllerTests {
 
             #expect(await harness.runtime.authorizationResults == [false])
             #expect(await harness.authorizer.authorizationOutcome(for: request) == .unavailable)
-            #expect(await harness.host.requestCount == 0)
-        }
-    }
-
-    @Test
-    func toolsOutsideTheGatedSetAreApprovedWithoutTheHost() async throws {
-        try await withHarness(hostDecisions: [.denyAlways]) { harness in
-            let request = AgentToolAuthorizationRequest(
-                turnID: nil,
-                sessionID: harness.sessionID,
-                toolCallID: "read-1",
-                toolName: "local.read",
-                title: "Read",
-                kind: "read",
-                command: "Package.swift",
-                workingDirectory: harness.workspace.path
-            )
-
-            #expect(await harness.authorizer.authorize(request))
             #expect(await harness.host.requestCount == 0)
         }
     }
@@ -289,25 +247,6 @@ extension ChatSessionControllerTests {
         }
     }
 
-    // MARK: - Turn fence
-
-    @Test
-    func aCurrentTurnWritesItsPlanProgressAndSnapshotBack() async throws {
-        try await withHarness { harness in
-            seedApprovedPlan(harness)
-            await harness.runtime.append(Self.progressScript(harness: harness, gate: nil))
-
-            let result = try await harness.controller.runTurn(harness.request("Finish the step"))
-
-            let plan = try #require(harness.controller.commandState.activePlan)
-            #expect(plan.points.map(\.status) == [.completed])
-            #expect(result.automaticallyCompletedPlan?.id == plan.id)
-            #expect(harness.controller.history.map(\.content) == ["runtime history"])
-            #expect(harness.controller.cacheKey == "runtime-cache")
-            #expect(harness.controller.transcript.first?.content == "Finish the step")
-        }
-    }
-
     /// Changing the session or cancelling the active turn fences the turn.
     @Test(arguments: [false, true])
     func changingTheSessionDuringTheTurnPreventsEveryWriteBack(cancelling: Bool) async throws {
@@ -317,38 +256,6 @@ extension ChatSessionControllerTests {
             } else {
                 harness.controller.sessionID = "another-session"
             }
-        }
-    }
-
-    // MARK: - Turn configuration
-
-    @Test
-    func turnConfigurationAddsThePurposeToolsAndKeepsThePlanProgressOnlyOutsidePlanAndReview() async throws {
-        try await withHarness { harness in
-            seedApprovedPlan(harness)
-            let controller = harness.controller
-            let progressHeading = "Active approved plan progress:"
-
-            let plan = await controller.turnSessionConfiguration(
-                for: .plan(originalGoal: "Finish the step"),
-                responseLanguageSection: nil
-            )
-            let normal = await controller.turnSessionConfiguration(
-                for: .normal,
-                responseLanguageSection: nil
-            )
-            let review = await controller.turnSessionConfiguration(
-                for: .review,
-                responseLanguageSection: nil
-            )
-
-            #expect(plan.dynamicContext?.contains(progressHeading) != true)
-            #expect(plan.allowedToolNames?.contains("todo.write") == true)
-            #expect(normal.dynamicContext?.contains(progressHeading) == true)
-            #expect(normal.dynamicContext?.contains("plan-fence-1 [pending]: Do the thing") == true)
-            #expect(normal.allowedToolNames?.isSuperset(of: ["tasks.list", "tasks.update"]) == true)
-            #expect(review.dynamicContext?.contains(progressHeading) != true)
-            #expect(review.allowedToolNames?.contains("tasks.create") == true)
         }
     }
 

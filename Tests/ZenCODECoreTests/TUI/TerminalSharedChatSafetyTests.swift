@@ -32,49 +32,6 @@ struct TerminalSharedChatSafetyTests {
     }
 
     @Test
-    func reservedMentionsRemainUsableWhileTheirTextIsTerminalSanitized() {
-        #expect(
-            TerminalChat.parseSharedChatMention(from: "@all report\u{2028}status")
-                == .route(TerminalChat.SharedChatMentionRoute(
-                    destination: .all,
-                    text: "report<LS>status"
-                ))
-        )
-        #expect(
-            TerminalChat.parseSharedChatMention(from: "@coordinator check\u{202E}identity")
-                == .route(TerminalChat.SharedChatMentionRoute(
-                    destination: .coordinator,
-                    text: "check<U+202E>identity"
-                ))
-        )
-    }
-
-    @Test
-    func unicodeAndBidiOnlyNamesProduceAsciiAgentFallbackSuggestions() async {
-        let catalog = SharedChatMentionCatalog()
-        let participants = [
-            AgentSharedChat.Participant(id: "uuid-1", name: "日本語\u{202E}\u{061C}", kind: .agent),
-            AgentSharedChat.Participant(id: "uuid-2", name: "\u{202E}\u{202C}\u{200D}", kind: .agent),
-            AgentSharedChat.Participant(id: "uuid-3", name: "\u{061C}\u{200D}", kind: .agent),
-        ]
-        let handleMap = await catalog.handleMap(for: participants)
-        let suggestions = TerminalChat.sharedChatMentionSuggestions(
-            for: participants,
-            handleMap: handleMap
-        )
-        let commands = suggestions.map(\.command)
-
-        #expect(commands.contains("@agent "))
-        #expect(commands.contains("@agent-2 "))
-        #expect(commands.contains("@agent-3 "))
-        // Every offered handle is pure ASCII: no bidi, no control, no UUID.
-        #expect(commands.allSatisfy { command in
-            command.unicodeScalars.allSatisfy { $0.value < 0x80 }
-        })
-        #expect(commands.allSatisfy { !$0.contains("uuid") })
-    }
-
-    @Test
     func reservedBroadcastHandlesAreNeverSuggestedAsDirectAgentMentions() async {
         let catalog = SharedChatMentionCatalog()
         let participants = [

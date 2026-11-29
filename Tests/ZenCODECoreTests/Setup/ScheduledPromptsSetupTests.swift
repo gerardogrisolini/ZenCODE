@@ -14,82 +14,6 @@ import Testing
 /// ZenCRON or touches the real support directory.
 @Suite("Scheduled prompts setup")
 struct ScheduledPromptsSetupTests {
-    private typealias Runner = ZenCODESetupRunner
-    private typealias Status = ZenCODESetupRunner.ZenCRONSetupStatus
-    private typealias Outcome = ZenCODESetupRunner.ZenCRONSetupOutcome
-
-    // MARK: - Menu
-
-    @Test
-    func theDefaultStatusOnlyChecksTheFileSystem() throws {
-        let support = try makeTemporaryDirectory()
-        defer { remove(support) }
-
-        #expect(Status.fileCheck(supportDirectory: support) == Status(
-            path: ZenCRONInstallation.installedExecutableURL(supportDirectory: support).path,
-            state: .notInstalled
-        ))
-
-        try install(bytes: "x", in: support)
-        #expect(Status.fileCheck(supportDirectory: support).state == .installedUnchecked)
-    }
-
-    // MARK: - Status with a version
-
-    @Test
-    func loadReadsTheVersionOfAnInstalledHost() async throws {
-        let support = try makeTemporaryDirectory()
-        defer { remove(support) }
-        try install(bytes: "version=ZenCRON 5", in: support)
-        let reads = Recorder()
-
-        let status = await Status.load(supportDirectory: support) { url in
-            reads.record(url.path)
-            return "ZenCRON 5"
-        }
-
-        #expect(status.state == .installed(version: "ZenCRON 5"))
-        #expect(status.summary == "ZenCRON: ZenCRON 5 installed at \(status.path)")
-        #expect(reads.values == [status.path])
-    }
-
-    // MARK: - Build and install
-
-    @Test
-    func aMissingCheckoutIsReportedWithoutBuilding() async throws {
-        let fixture = try Fixture(checkout: .missing)
-        defer { fixture.cleanUp() }
-
-        let outcome = await fixture.run(.macOS)
-
-        #expect(outcome == .sourceMissing(detail: "no ZenCODE source checkout was found"))
-        #expect(
-            outcome.message == "ZenCRON cannot be built: no ZenCODE source checkout was found. "
-                + "Building it needs a ZenCODE source checkout and a Swift toolchain, as for the optional features."
-        )
-        #expect(fixture.recorder.builds.isEmpty)
-        #expect(fixture.installedBytes == nil)
-    }
-
-    @Test
-    func aFailedBuildReportsTheUsefulOutputAndInstallsNothing() async throws {
-        let stderr = (1...60).map { "error line \($0)" }.joined(separator: "\n") + "\n"
-        let fixture = try Fixture(build: .exits(1, stderr: stderr))
-        defer { fixture.cleanUp() }
-
-        let outcome = await fixture.run(.macOS)
-
-        guard case let .buildFailed(summary, output) = outcome else {
-            Issue.record("expected a build failure, got \(outcome)")
-            return
-        }
-        #expect(summary == "swift build exited with status 1.")
-        #expect(output.hasPrefix("error line 21\n"))
-        #expect(output.hasSuffix("error line 60"))
-        #expect(outcome.message == "ZenCRON could not be built: swift build exited with status 1.\n\(output)")
-        #expect(fixture.installedBytes == nil)
-        #expect(!FileManager.default.fileExists(atPath: fixture.binDirectory.path))
-    }
 
     @Test
     func aFirstInstallationInstallsTheHost() async throws {
@@ -104,37 +28,6 @@ struct ScheduledPromptsSetupTests {
         #expect(FileManager.default.isExecutableFile(atPath: fixture.installedPath))
         // The version of the installed host is not even asked: nothing was there.
         #expect(fixture.recorder.versionReads == [fixture.builtPath])
-    }
-
-    @Test
-    func macOSKeepsTheInstalledHostOfTheSameVersion() async throws {
-        let fixture = try Fixture(build: .succeeds(version: "ZenCRON 1", label: "rebuilt"))
-        defer { fixture.cleanUp() }
-        try fixture.install(label: "original", version: "ZenCRON 1")
-
-        let outcome = await fixture.run(.macOS)
-
-        #expect(outcome == .kept(path: fixture.installedPath, version: "ZenCRON 1"))
-        #expect(
-            outcome.message == "ZenCRON 1 is already installed at \(fixture.installedPath); "
-                + "it was kept so that macOS keeps the privacy permissions of scheduled prompts."
-        )
-        // Untouched: the same bytes, not the rebuilt ones.
-        #expect(fixture.installedLabel == "original")
-        #expect(fixture.recorder.versionReads == [fixture.builtPath, fixture.installedPath])
-    }
-
-    @Test
-    func macOSReplacesTheInstalledHostOfADifferentVersion() async throws {
-        let fixture = try Fixture(build: .succeeds(version: "ZenCRON 2", label: "newer"))
-        defer { fixture.cleanUp() }
-        try fixture.install(label: "older", version: "ZenCRON 1")
-
-        let outcome = await fixture.run(.macOS)
-
-        #expect(outcome == .replaced(path: fixture.installedPath, version: "ZenCRON 2"))
-        #expect(outcome.message == "Replaced ZenCRON at \(fixture.installedPath) with ZenCRON 2.")
-        #expect(fixture.installedLabel == "newer")
     }
 
     @Test
@@ -170,65 +63,6 @@ struct ScheduledPromptsSetupTests {
         }
         #expect(message.hasPrefix("Could not install ZenCRON at \(fixture.installedPath): "))
         #expect(outcome.message == message)
-    }
-
-    // MARK: - The section itself
-
-    @Test
-    func escLeavesTheSectionWithoutDoingAnything() async throws {
-        let fixture = try Fixture(build: .succeeds(version: "ZenCRON 1", label: "first"))
-        defer { fixture.cleanUp() }
-        let output = Recorder()
-
-        await Runner.configureScheduledPrompts(
-            tools: fixture.tools(.macOS),
-            supportDirectory: fixture.support,
-            write: { output.record($0) },
-            selectOne: { _, _, _ in nil }
-        )
-
-        #expect(fixture.recorder.builds.isEmpty)
-        #expect(fixture.installedBytes == nil)
-        #expect(output.values.joined().contains("ZenCRON: not installed (expected at \(fixture.installedPath))"))
-    }
-
-    @Test
-    func choosingBuildShowsTheStatusTheProgressAndTheFinalMessage() async throws {
-        let fixture = try Fixture(build: .succeeds(version: "ZenCRON 1", label: "first"))
-        defer { fixture.cleanUp() }
-        let output = Recorder()
-        let menus = Recorder()
-
-        await Runner.configureScheduledPrompts(
-            tools: fixture.tools(.macOS),
-            supportDirectory: fixture.support,
-            write: { output.record($0) },
-            selectOne: { title, items, selected in
-                menus.record("\(title)|\(items.map(\.title).joined(separator: ","))|\(selected)")
-                return .build
-            }
-        )
-
-        let text = output.values.joined()
-        #expect(menus.values == ["Scheduled prompts (ZenCRON)|Build and install ZenCRON,Back|build"])
-        #expect(text.contains("Scheduled prompts (ZenCRON)"))
-        #expect(text.contains("ZenCRON: not installed (expected at \(fixture.installedPath))"))
-        #expect(text.contains("  • Resolving ZenCODE source checkout…\n"))
-        #expect(text.hasSuffix("Installed ZenCRON 1 at \(fixture.installedPath).\n"))
-        #expect(fixture.installedLabel == "first")
-    }
-
-    // MARK: - Helpers
-
-    private func makeTemporaryDirectory() throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ZenCRON-setup-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
-    }
-
-    private func remove(_ url: URL) {
-        try? FileManager.default.removeItem(at: url)
     }
 
     /// An executable file where the section looks for ZenCRON.

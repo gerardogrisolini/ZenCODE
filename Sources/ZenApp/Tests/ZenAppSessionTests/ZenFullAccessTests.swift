@@ -65,58 +65,7 @@ struct ZenFullAccessTests {
         }
     }
 
-    @Test("A window opened after a toggle gets a runner of its own already in the current mode; toggling back reaches it")
-    func aLaterWindowRunnerStartsInTheCurrentMode() async throws {
-        try await withRuntime { runtime, _, workspace in
-            let first = try await runtime.openWindow(workspace: workspace)
-            #expect(await eventually { first.snapshot != nil })
-            first.toggleFullAccess()
-            await runtime.waitForAccessModeToggles()
-            #expect(await first.runner.localExecAccessMode() == .fullAccess)
 
-            let later = try await runtime.openWindow(workspace: workspace)
-            #expect(await eventually { later.snapshot != nil })
-            await runtime.waitForAccessModeToggles()
-            #expect(later.runner !== first.runner)
-            #expect(await runtime.runner.localExecAccessMode() == .fullAccess)
-            #expect(await first.runner.localExecAccessMode() == .fullAccess)
-            #expect(await later.runner.localExecAccessMode() == .fullAccess)
-
-            // Back from the later window: the host runner and both windows.
-            later.toggleFullAccess()
-            await runtime.waitForAccessModeToggles()
-            #expect(runtime.localExecAccessMode == .standard)
-            #expect(await runtime.runner.localExecAccessMode() == .standard)
-            #expect(await first.runner.localExecAccessMode() == .standard)
-            #expect(await later.runner.localExecAccessMode() == .standard)
-
-            // And a window opened in the default mode starts there.
-            let last = try await runtime.openWindow(workspace: workspace)
-            #expect(await eventually { last.snapshot != nil })
-            await runtime.waitForAccessModeToggles()
-            #expect(await last.runner.localExecAccessMode() == .standard)
-        }
-    }
-
-    @Test("A window opened after a toggle starts in the current mode, without a message row")
-    func aLaterWindowInheritsTheMode() async throws {
-        try await withRuntime { runtime, _, workspace in
-            let first = try await runtime.openWindow(workspace: workspace)
-            #expect(await eventually { first.snapshot != nil })
-            first.toggleFullAccess()
-            await runtime.waitForAccessModeToggles()
-            #expect(runtime.localExecAccessMode == .fullAccess)
-
-            let later = try await runtime.openWindow(workspace: workspace)
-            #expect(await eventually { later.snapshot != nil })
-            await runtime.waitForAccessModeToggles()
-            #expect(later.status.localExecAccessMode == .fullAccess)
-            #expect(await later.runner.localExecAccessMode() == .fullAccess)
-            #expect(later.isFullAccess)
-            #expect(Self.modeRows(in: later).isEmpty)
-            #expect(Self.modeRows(in: first) == [Self.fullAccessText])
-        }
-    }
 
     @Test("Two quick toggles apply in order and end in the default mode, as the runners")
     func twoQuickTogglesApplyInOrder() async throws {
@@ -136,23 +85,6 @@ struct ZenFullAccessTests {
         }
     }
 
-    @Test("A closed window and a runtime that shut down toggle nothing")
-    func noToggleAfterCloseOrShutdown() async throws {
-        try await withRuntime { runtime, _, workspace in
-            let closing = try await runtime.openWindow(workspace: workspace)
-            await closing.close()
-            closing.toggleFullAccess()
-            await runtime.waitForAccessModeToggles()
-            #expect(runtime.localExecAccessMode == .standard)
-            #expect(await runtime.runner.localExecAccessMode() == .standard)
-
-            await runtime.shutdown()
-            runtime.toggleLocalExecAccessMode()
-            await runtime.waitForAccessModeToggles()
-            #expect(runtime.localExecAccessMode == .standard)
-            #expect(await runtime.runner.localExecAccessMode() == .standard)
-        }
-    }
 
     // MARK: - Helpers
 

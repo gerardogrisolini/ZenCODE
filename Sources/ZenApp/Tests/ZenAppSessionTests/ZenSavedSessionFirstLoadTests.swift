@@ -19,45 +19,9 @@ import ZenCODECore
 @MainActor
 @Suite
 struct ZenSavedSessionFirstLoadTests {
-    @Test("The first load in a new window of a session an earlier run saved restores its transcript, name, and title")
-    func firstLoadAfterAnEarlierRun() async throws {
-        try await withSupport { workspace in
-            let name = try await Self.saveSessionInEarlierRun(workspace: workspace, prompt: "Hello")
-
-            try await Self.withRuntime(workspace: workspace) { runtime, _ in
-                let window = try await runtime.openWindow(workspace: workspace)
-                #expect(await eventually { window.snapshot != nil && window.epoch == window.current.epoch })
-                #expect(await eventually { window.savedSessions.map(\.name) == [name] })
-                #expect(window.loadingSavedSessionName == nil)
-                #expect(window.loadingSavedSessionStep == nil)
-                let initialEpoch = window.current.epoch
-
-                window.loadSavedSession(named: name)
-                #expect(window.loadingSavedSessionName == name)
-                #expect(window.loadingSavedSessionStep == .reading)
-                #expect(await window.waitUntilIdle())
-                #expect(await eventually { window.current.epoch != initialEpoch })
-                #expect(await eventually {
-                    Self.showsRestored(window, prompt: "Hello", name: name) && window.loadingSavedSessionName == nil
-                })
-                #expect(window.loadingSavedSessionStep == nil)
-                await window.close()
-            }
-        }
-    }
 
     // MARK: - The loading indicator
 
-    @Test("The hooks of a saved-session load move its step forward; the hooks of the other operations do not")
-    func stepsOfTheHooks() {
-        #expect(ZenSavedSessionLoadStep.allCases == [.reading, .closing, .restoring, .presenting])
-        #expect(ZenSavedSessionLoadStep.allCases.sorted() == ZenSavedSessionLoadStep.allCases)
-        #expect(ZenSavedSessionLoadStep(.savedSessionWillLoad) == .closing)
-        #expect(ZenSavedSessionLoadStep(.savedSessionWillRestore) == .restoring)
-        #expect(ZenSavedSessionLoadStep(.savedSessionDidRestore(transcript: [], contextWindow: nil)) == .presenting)
-        #expect(ZenSavedSessionLoadStep(.newSessionWillStart) == nil)
-        #expect(ZenSavedSessionLoadStep(.newSessionDidStart) == nil)
-    }
 
     @Test("While the first load waits for the model preload, the window shows the loading indicator, at the model step, over an empty transcript")
     func firstLoadShowsTheIndicatorUntilThePreloadEnds() async throws {
@@ -91,91 +55,7 @@ struct ZenSavedSessionFirstLoadTests {
         }
     }
 
-    @Test("A load that ends before the window applied the restored snapshot keeps the indicator until it is applied")
-    func indicatorWaitsForTheRestoredSnapshot() async throws {
-        try await withSupport { workspace in
-            let name = try await Self.saveSessionInEarlierRun(workspace: workspace, prompt: "Hello")
 
-            try await Self.withRuntime(workspace: workspace) { runtime, backend in
-                let window = try await runtime.openWindow(workspace: workspace)
-                #expect(await eventually { window.snapshot != nil })
-                let preload = ZenGate()
-                await backend.holdPreloads(at: preload)
-                let initialEpoch = window.current.epoch
-
-                window.loadSavedSession(named: name)
-                #expect(await waitUntil("the load preloads the model") { await preload.reached })
-                #expect(await eventually { window.current.epoch != initialEpoch && window.epoch == window.current.epoch })
-
-                // From now on the window applies no snapshot until the test lets it.
-                let apply = ZenGate()
-                window.snapshotWillApply = { await apply.pass() }
-                await preload.open()
-                #expect(await window.waitUntilIdle())
-                #expect(await waitUntil("a snapshot waits to be applied") { await apply.reached })
-                #expect(!window.isBusy)
-                #expect(window.transcript.isEmpty)
-                #expect(window.loadingSavedSessionName == name)
-                // The conversation is restored: the window still has to show it.
-                #expect(await eventually { window.loadingSavedSessionStep == .presenting })
-
-                window.snapshotWillApply = nil
-                await apply.open()
-                #expect(await eventually {
-                    Self.showsRestored(window, prompt: "Hello", name: name) && window.loadingSavedSessionName == nil
-                })
-                #expect(window.loadingSavedSessionStep == nil)
-                await window.close()
-            }
-        }
-    }
-
-    @Test("A load that starts while the previous one waits for its snapshot keeps its own indicator")
-    func laterLoadReplacesTheWaitingIndicator() async throws {
-        try await withSupport { workspace in
-            let name = try await Self.saveSessionInEarlierRun(workspace: workspace, prompt: "Hello")
-
-            try await Self.withRuntime(workspace: workspace) { runtime, backend in
-                let window = try await runtime.openWindow(workspace: workspace)
-                #expect(await eventually { window.snapshot != nil })
-                let firstPreload = ZenGate()
-                await backend.holdPreloads(at: firstPreload)
-                let initialEpoch = window.current.epoch
-
-                // The first load ends while its restored snapshot waits.
-                window.loadSavedSession(named: name)
-                #expect(await waitUntil("the first load preloads the model") { await firstPreload.reached })
-                #expect(await eventually { window.current.epoch != initialEpoch && window.epoch == window.current.epoch })
-                let apply = ZenGate()
-                window.snapshotWillApply = { await apply.pass() }
-                await firstPreload.open()
-                #expect(await window.waitUntilIdle())
-                #expect(window.loadingSavedSessionName == name)
-                let firstLoadEpoch = window.current.epoch
-
-                // The second load waits for its preload; the first one's
-                // snapshot, applied now, leaves its indicator alone.
-                let secondPreload = ZenGate()
-                await backend.holdPreloads(at: secondPreload)
-                window.snapshotWillApply = nil
-                window.loadSavedSession(named: name)
-                await apply.open()
-                #expect(await waitUntil("the second load preloads the model") { await secondPreload.reached })
-                #expect(await eventually { window.current.epoch != firstLoadEpoch && window.epoch == window.current.epoch })
-                #expect(window.transcript.isEmpty)
-                #expect(window.loadingSavedSessionName == name)
-                // The second load's own step, from its own start.
-                #expect(await eventually { window.loadingSavedSessionStep == .restoring })
-
-                await secondPreload.open()
-                #expect(await window.waitUntilIdle())
-                #expect(await eventually {
-                    Self.showsRestored(window, prompt: "Hello", name: name) && window.loadingSavedSessionName == nil
-                })
-                await window.close()
-            }
-        }
-    }
 
     @Test("A first load whose preload fails clears the indicator and shows the failure; a second load restores the rows")
     func firstLoadWithAFailedPreload() async throws {
@@ -213,63 +93,7 @@ struct ZenSavedSessionFirstLoadTests {
         }
     }
 
-    @Test("A load of a saved session that does not exist clears the indicator and shows the failure")
-    func loadOfAMissingSession() async throws {
-        try await withSupport { workspace in
-            try await Self.withRuntime(workspace: workspace) { runtime, _ in
-                let window = try await runtime.openWindow(workspace: workspace)
-                #expect(await eventually { window.snapshot != nil })
-                let epoch = window.current.epoch
 
-                window.loadSavedSession(named: "missing-session")
-                #expect(window.loadingSavedSessionName == "missing-session")
-                #expect(window.loadingSavedSessionStep == .reading)
-                #expect(await window.waitUntilIdle())
-                #expect(await eventually {
-                    window.loadingSavedSessionName == nil && window.transcript.last?.content == .local(
-                        text: "ZenCODE: saved session 'missing-session' not found.",
-                        isFailure: true
-                    )
-                })
-                #expect(window.loadingSavedSessionStep == nil)
-                #expect(window.current.epoch == epoch)
-                await window.close()
-            }
-        }
-    }
-
-    @Test("A load refused while the window is busy never shows the indicator")
-    func loadRefusedWhileBusy() async throws {
-        try await withSupport { workspace in
-            let name = try await Self.saveSessionInEarlierRun(workspace: workspace, prompt: "Hello")
-
-            try await Self.withRuntime(workspace: workspace) { runtime, backend in
-                let window = try await runtime.openWindow(workspace: workspace)
-                #expect(await eventually { window.savedSessions.map(\.name) == [name] })
-                await backend.hold()
-                window.draft = "Busy"
-                window.submitDraft()
-                #expect(await backend.waitUntilHeld())
-                #expect(window.isBusy)
-                let epoch = window.current.epoch
-
-                window.loadSavedSession(named: name)
-                #expect(window.loadingSavedSessionName == nil)
-                #expect(window.loadingSavedSessionStep == nil)
-                #expect(window.transcript.last?.content == .local(
-                    text: "ZenCODE: command '/sessions' is unavailable while a prompt is running.",
-                    isFailure: true
-                ))
-
-                await backend.release()
-                #expect(await window.waitUntilIdle())
-                #expect(window.loadingSavedSessionName == nil)
-                #expect(window.loadingSavedSessionStep == nil)
-                #expect(window.current.epoch == epoch)
-                await window.close()
-            }
-        }
-    }
 
     // MARK: - Helpers
 

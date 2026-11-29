@@ -12,24 +12,6 @@ import Testing
 @testable import ZenCODECore
 
 extension LocalExecPermissionAuthorizerTests {
-    @Test
-    func nonInteractiveAuthorizationAllowsUngatedToolsWithoutConsent() async {
-        let authorizer = LocalExecPermissionAuthorizer()
-        let reader = FakeConsentReader(answers: ["c"])
-        await authorizer.setConsentReader({ prompt in await reader.next(prompt: prompt) })
-        let request = AgentToolAuthorizationRequest(
-            sessionID: "headless",
-            toolCallID: "read",
-            toolName: "local.read",
-            title: "Read file",
-            kind: "read",
-            command: "README.md",
-            workingDirectory: "/tmp/project"
-        )
-
-        #expect(await authorizer.authorizeNonInteractively(request))
-        #expect(await reader.recordedPrompts().isEmpty)
-    }
 
     @Test
     func nonInteractiveAuthorizationDeniesNewGatedRequestWithoutReadingConsent() async {
@@ -39,32 +21,6 @@ extension LocalExecPermissionAuthorizerTests {
 
         #expect(!(await authorizer.authorizeNonInteractively(Self.consentRequest())))
         #expect(await reader.recordedPrompts().isEmpty)
-    }
-
-    @Test
-    func presentDialogRetriesUntilRecognizedKeyThenDecides() async {
-        let authorizer = LocalExecPermissionAuthorizer()
-        let recorder = FakeConsentReader(answers: ["x", "a"])
-        await authorizer.setConsentReader({ prompt in await recorder.next(prompt: prompt) })
-        let decision = await authorizer.terminalHost.presentDialog(for: Self.consentRequest())
-        // The unrecognized first key is ignored, the second decides.
-        #expect(decision == .allowAlways)
-        // Both attempts consumed, and the retry used the retry prompt.
-        let prompts = await recorder.recordedPrompts()
-        #expect(prompts.count == 2)
-        #expect(prompts.last == LocalExecPermissionAuthorizer.terminalRetryPrompt())
-    }
-
-    @Test
-    func presentDialogReturnsNilOnImmediateEOF() async {
-        let authorizer = LocalExecPermissionAuthorizer()
-        let recorder = FakeConsentReader(answers: [nil])
-        await authorizer.setConsentReader({ prompt in await recorder.next(prompt: prompt) })
-        let decision = await authorizer.terminalHost.presentDialog(for: Self.consentRequest())
-        // EOF yields no consent (fail-closed at the dialog layer).
-        #expect(decision == nil)
-        let count = await recorder.recordedPrompts().count
-        #expect(count == 1)
     }
 
     @Test

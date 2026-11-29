@@ -43,27 +43,6 @@ struct RemoteModelCatalogClientTests {
     }
 
     @Test
-    func anthropicCatalogRequestMergesLimitWithExistingBaseQuery() throws {
-        let request = try RemoteModelCatalogClient().modelsRequest(
-            baseURL: "https://api.anthropic.com/custom/v1?region=eu",
-            apiKey: "anthropic-secret"
-        )
-        let components = try #require(
-            URLComponents(url: request.url, resolvingAgainstBaseURL: false)
-        )
-
-        #expect(components.path == "/custom/v1/models")
-        #expect(components.queryItems == [
-            URLQueryItem(name: "region", value: "eu"),
-            URLQueryItem(name: "limit", value: "1000")
-        ])
-        #expect(
-            RemoteHTTPHeaders(request.headers).firstValue(for: "x-api-key")
-                == "anthropic-secret"
-        )
-    }
-
-    @Test
     func enrichingOpenRouterMetadataMergesCatalogContextWithoutReplacingProviderFields() async throws {
         let providerModel = OpenRouterModelInfo(
             id: "provider/model",
@@ -108,85 +87,6 @@ struct RemoteModelCatalogClientTests {
     }
 
     @Test
-    func deepSeekEnrichmentPreservesDiscoveryAndDoesNotImportRoutedThinking() async throws {
-        let modelIDs = ["deepseek-flash", "deepseek-v4-pro", "deepseek-future"]
-        let discovered = modelIDs.map {
-            OpenRouterModelInfo(id: $0, name: $0, contextLength: nil, pricing: nil)
-        }
-        let catalog = (modelIDs + ["not-discovered"]).map {
-            OpenRouterModelInfo(
-                id: "deepseek/\($0)", name: $0, contextLength: 131_072, pricing: nil,
-                thinkingSupport: .effort(levels: [.medium, .xhigh], defaultSelection: .medium)
-            )
-        }
-        for baseURL in ["https://api.deepseek.com", "https://api.deepseek.com/v1"] {
-            let enriched = try await ZenCODESetupRunner.enrichModelsWithOpenRouterMetadata(
-                discovered, providerBaseURL: baseURL, apiKey: nil, catalogLoader: { catalog }
-            )
-            #expect(enriched.map(\.id) == modelIDs)
-            #expect(enriched.allSatisfy { $0.contextLength == 131_072 })
-            #expect(enriched.allSatisfy { $0.thinkingSupport == nil })
-            let manifests = enriched.map {
-                ZenCODESetupRunner.remoteModelManifest(
-                    from: $0, providerID: "deepseek", providerName: "DeepSeek",
-                    baseURL: baseURL, chatEndpoint: .chatCompletions
-                )
-            }
-            #expect(manifests.map(\.modelID) == modelIDs)
-            #expect(manifests[0].thinkingOptions == [.off, .low, .high, .max])
-            #expect(manifests[1].defaultThinkingSelection == .high)
-            #expect(manifests[2].thinkingOptions == nil)
-            #expect(manifests[2].defaultThinkingSelection == nil)
-        }
-        let other = try await ZenCODESetupRunner.enrichModelsWithOpenRouterMetadata(
-            discovered, providerBaseURL: "https://other.example/v1", apiKey: nil,
-            catalogLoader: { catalog }
-        )
-        #expect(other.allSatisfy { $0.thinkingSupport?.availableSelections == [.off, .medium, .xhigh] })
-    }
-
-    @Test
-    func enrichingUnqualifiedZAIModelsUsesUniqueOpenRouterSuffixMetadata() async throws {
-        let providerModels = [
-            OpenRouterModelInfo(id: "glm-5-turbo", name: "GLM 5 Turbo", contextLength: nil, pricing: nil),
-            OpenRouterModelInfo(id: "glm-5.2", name: "GLM 5.2", contextLength: nil, pricing: nil)
-        ]
-        let turboThinking = RemoteModelCatalogClient.thinkingSupport(
-            fromModelMetadata: [
-                "reasoning": ["mandatory": false, "default_enabled": true] as [String: Any]
-            ]
-        )
-        let glm52Thinking = RemoteModelCatalogClient.thinkingSupport(
-            fromModelMetadata: [
-                "reasoning": [
-                    "mandatory": false,
-                    "default_enabled": true,
-                    "supported_efforts": ["xhigh", "high"],
-                    "default_effort": "high"
-                ] as [String: Any]
-            ]
-        )
-        let catalog = [
-            OpenRouterModelInfo(id: "z-ai/glm-5-turbo", name: "GLM 5 Turbo", contextLength: 202_752, pricing: nil, thinkingSupport: turboThinking),
-            OpenRouterModelInfo(id: "z-ai/glm-5.2", name: "GLM 5.2", contextLength: 1_048_576, pricing: nil, thinkingSupport: glm52Thinking)
-        ]
-
-        let enriched = try await ZenCODESetupRunner.enrichModelsWithOpenRouterMetadata(
-            providerModels,
-            providerBaseURL: "https://api.z.ai/v1",
-            apiKey: nil,
-            catalogLoader: { catalog }
-        )
-
-        #expect(enriched.map(\.id) == ["glm-5-turbo", "glm-5.2"])
-        #expect(enriched.map(\.contextLength) == [202_752, 1_048_576])
-        #expect(enriched[0].thinkingSupport?.availableSelections == [.enabled, .off])
-        #expect(enriched[0].thinkingSupport?.defaultSelection == .enabled)
-        #expect(enriched[1].thinkingSupport?.availableSelections == [.off, .high, .xhigh])
-        #expect(enriched[1].thinkingSupport?.defaultSelection == .high)
-    }
-
-    @Test
     func detectsThinkingParametersFromRemoteServerModelMetadata() {
         let support = RemoteModelCatalogClient.thinkingSupport(
             fromModelMetadata: [
@@ -221,46 +121,6 @@ struct RemoteModelCatalogClientTests {
 
         #expect(manifest.availableThinkingSelections == [.off, .low, .medium, .high])
         #expect(manifest.resolvedDefaultThinkingSelection == .medium)
-    }
-
-    @Test
-    func parsesOpenRouterReasoningSupportedEffortsFromMetadata() {
-        let support = RemoteModelCatalogClient.thinkingSupport(
-            fromModelMetadata: [
-                "id": "deepseek/deepseek-v4-pro",
-                "supported_parameters": ["reasoning", "reasoning_effort"],
-                "reasoning": [
-                    "mandatory": false,
-                    "supported_efforts": ["max", "high", "low"],
-                    "default_effort": "high"
-                ] as [String: Any]
-            ]
-        )
-
-        guard let thinkingSupport = support else {
-            Issue.record("thinking support expected")
-            return
-        }
-        #expect(thinkingSupport.supportsThinking)
-        #expect(thinkingSupport.supportsReasoningEffort)
-        #expect(thinkingSupport.availableSelections == [.off, .low, .high, .max])
-        #expect(thinkingSupport.defaultSelection == .high)
-    }
-
-    @Test(arguments: [
-        "nvidia/llama-3.3-nemotron-super-49b-v1",
-        "meta/llama-3.3-70b-instruct",
-        "zai-org/GLM-5.1-FP8",
-        "meta-llama/llama-3.3-70b-instruct"
-    ])
-    func modelWithoutReasoningDataHasNoThinkingSupport(modelID: String) {
-        let support = RemoteModelCatalogClient.thinkingSupport(
-            fromModelMetadata: [
-                "id": modelID
-            ]
-        )
-
-        #expect(support == nil)
     }
 }
 

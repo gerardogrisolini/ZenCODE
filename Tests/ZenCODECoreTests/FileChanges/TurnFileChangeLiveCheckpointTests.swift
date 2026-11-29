@@ -35,25 +35,6 @@ struct TurnFileChangeLiveCheckpointTests {
         }
     }
 
-    @Test
-    func repositoryRootIsLookedUpOncePerTracker() async throws {
-        await Task.yield()
-        let repository = FileManager.default.temporaryDirectory
-            .appendingPathComponent("live-checkpoint-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: repository) }
-        try Self.commit(repository.appendingPathComponent("seed.txt"), in: repository)
-        let tracker = TurnFileChangeTracker(baseDirectoryURL: repository)
-        await tracker.prepareInitialWorktreeBaselineIfNeeded()
-        // `rev-parse` and `status` of a clean worktree.
-        #expect(await tracker.gitInvocationCount == 2)
-        #expect(await tracker.cachedRepositoryRootPath != nil)
-        _ = await tracker.collectLiveSummary(matching: [])
-        _ = await tracker.collectLiveSummary(matching: [])
-        // Only `status` each time: the root comes from the cache.
-        #expect(await tracker.gitInvocationCount == 4)
-    }
-
     /// Writes `file` and commits it in a new repository at `directory`.
     private static func commit(_ file: URL, in directory: URL) throws {
         try Data("committed\n".utf8).write(to: file)

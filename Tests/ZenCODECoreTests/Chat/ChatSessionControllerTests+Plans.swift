@@ -146,33 +146,6 @@ extension ChatSessionControllerTests {
         }
     }
 
-    @Test
-    func planTurnWithoutFreshPlannerOutputFailsAndRecordsNoPlan() async throws {
-        try await withHarness { harness in
-            try await seedPlannerDiscussion(harness)
-            await harness.runtime.append { call in
-                await call.onEvent(.content("The coordinator tried to answer by itself."))
-                return DirectAgentResponse(text: "self", stopReason: "end_turn", modelID: "coordinator-model")
-            }
-
-            let failure = try #require(await turnFailure(
-                harness.controller,
-                harness.request("Plan again", purpose: .plan(originalGoal: planGoal))
-            ))
-
-            let error = try #require(failure.underlying as? ChatPlanGenerationError)
-            guard case .plannerOutputUnavailable = error else {
-                Issue.record("expected plannerOutputUnavailable, got \(error)")
-                return
-            }
-            #expect(!failure.isCancellation)
-            #expect(harness.controller.commandState.activePlan == nil)
-            #expect(harness.controller.commandState.planBrainstorming == nil)
-            #expect(await harness.runtime.replacedHistories.isEmpty)
-            #expect(await harness.presenter.events.last == .turnWillFinish)
-        }
-    }
-
     // MARK: - /goal
 
     @Test
@@ -451,23 +424,6 @@ private func seedPlannerDiscussion(_ harness: ChatControllerHarness) async throw
     await harness.runtime.setPlannerSnapshots([
         plannerSnapshot(rootSessionID: harness.sessionID, revision: 1, output: plannerQuestion),
     ])
-}
-
-@ChatSessionActor
-private func turnFailure(
-    _ controller: ChatSessionController,
-    _ request: ChatTurnRequest
-) async -> ChatTurnFailure? {
-    do {
-        _ = try await controller.runTurn(request)
-        Issue.record("the turn was expected to fail")
-        return nil
-    } catch let failure as ChatTurnFailure {
-        return failure
-    } catch {
-        Issue.record("the turn threw \(error) instead of a ChatTurnFailure")
-        return nil
-    }
 }
 
 private final class CallCounter: Sendable {

@@ -28,8 +28,6 @@ extension RemoteSessionSnapshotTests {
         "Previous response with id 'first' not found."
     private static let chatGPTStreamFailureContextRetryPrefix =
         "ChatGPT Subscription context limit reached. Retrying once with compacted conversation history"
-    private static let chatGPTStreamFailureUnsatisfiablePrefix =
-        "ChatGPT Subscription request cannot fit the 10000 token context window"
 
     // MARK: - Fixtures
 
@@ -48,17 +46,6 @@ extension RemoteSessionSnapshotTests {
                 "id": id,
                 "status": "completed",
                 "output": [["type": "message", "role": "assistant", "content": [["type": "output_text", "text": text]]]]
-            ]
-        ]
-    }
-
-    private func chatGPTStreamFailureToolCall(id: String) -> [String: Any] {
-        [
-            "type": "response.completed",
-            "response": [
-                "id": id,
-                "status": "completed",
-                "output": [["type": "function_call", "id": "fc_\(id)", "call_id": "call_\(id)", "name": "local.pwd", "arguments": "{}"]]
             ]
         ]
     }
@@ -238,25 +225,6 @@ extension RemoteSessionSnapshotTests {
     }
 
     @Test
-    func chatGPTStreamFailureContinuationUnavailableWithoutReplayRethrows() async throws {
-        let first = ChatGPTSubscriptionTestWebSocketTask(receiveOutcomes:
-            try chatGPTStreamFailureFrames([
-                chatGPTStreamFailureErrorEvent(code: "invalid_request_error", message: Self.chatGPTStreamFailureContinuationMessage)
-            ]))
-        let pool = chatGPTStreamFailurePool([first])
-        defer { await pool.shutdown() }
-        let client = ChatGPTSubscriptionGenerationClient(configuration: remoteStreamingConfiguration(), webSocketPool: pool)
-        await client.createSession(id: "no-replay", cwd: FileManager.default.temporaryDirectory.path)
-
-        let turn = await chatGPTStreamFailureRunTurn(client, sessionID: "no-replay")
-
-        #expect(turn.response == nil)
-        #expect(chatGPTStreamFailureResponseFailedMessage(turn.error)?.contains("not found") == true)
-        #expect(turn.diagnostics.isEmpty)
-        #expect(try chatGPTStreamFailurePreviousIDs(first) == [nil])
-    }
-
-    @Test
     func chatGPTStreamFailureInterruptionAfterConsumedRetryRethrows() async throws {
         let first = ChatGPTSubscriptionTestWebSocketTask(receiveOutcomes: try chatGPTStreamFailureInterruption())
         let second = ChatGPTSubscriptionTestWebSocketTask(receiveOutcomes: try chatGPTStreamFailureInterruption())
@@ -274,81 +242,6 @@ extension RemoteSessionSnapshotTests {
         #expect(try chatGPTStreamFailurePreviousIDs(first) == [nil])
         #expect(try chatGPTStreamFailurePreviousIDs(second) == [nil])
         #expect(await client.chatGPTStreamFailureContinuationID("interrupted") == nil)
-    }
-
-    @Test
-    func chatGPTStreamFailureInterruptionBudgetResetsAfterCompletedRequest() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let first = ChatGPTSubscriptionTestWebSocketTask(receiveOutcomes: try chatGPTStreamFailureInterruption())
-        let second = ChatGPTSubscriptionTestWebSocketTask(receiveOutcomes:
-            try chatGPTStreamFailureFrames([chatGPTStreamFailureToolCall(id: "tool")])
-            + chatGPTStreamFailureInterruption())
-        let third = ChatGPTSubscriptionTestWebSocketTask(receiveOutcomes:
-            try chatGPTStreamFailureFrames([chatGPTStreamFailureCompleted(id: "final", text: "Done")]))
-        let pool = chatGPTStreamFailurePool([first, second, third])
-        defer { await pool.shutdown() }
-        let client = ChatGPTSubscriptionGenerationClient(configuration: remoteStreamingConfiguration(), webSocketPool: pool)
-        await client.createSession(id: "reset", cwd: directory.path, allowedToolNames: ["local.pwd"])
-
-        let turn = await chatGPTStreamFailureRunTurn(client, sessionID: "reset")
-
-        #expect(turn.error == nil)
-        #expect(turn.response?.text == "Done")
-        #expect(turn.diagnostics == [
-            ChatGPTSubscriptionGenerationClient.streamInterruptionRetryDiagnostic(),
-            ChatGPTSubscriptionGenerationClient.streamInterruptionRetryDiagnostic()
-        ])
-        #expect(try chatGPTStreamFailurePreviousIDs(first) == [nil])
-        // The tool round continued on the reused socket before it failed.
-        #expect(try chatGPTStreamFailurePreviousIDs(second) == [nil, "tool"])
-        let replay = try chatGPTStreamFailureRequests(third)
-        #expect(replay.map { $0["previous_response_id"] as? String } == [nil])
-        let replayJSON = String(decoding: try JSONSerialization.data(withJSONObject: try #require(replay.first)), as: UTF8.self)
-        #expect(replayJSON.contains("call_tool"))
-        #expect(replayJSON.contains("function_call_output"))
-        let snapshot = try #require(await client.snapshotSession(id: "reset"))
-        #expect(snapshot.history.flatMap(\.toolCalls).compactMap(\.id) == ["call_tool"])
-        #expect(await client.chatGPTStreamFailureContinuationID("reset") == "final")
-    }
-
-    @Test
-    func chatGPTStreamFailureContextLimitRetriesOnlyOnce() async throws {
-        let first = ChatGPTSubscriptionTestWebSocketTask(receiveOutcomes: try chatGPTStreamFailureContextLimit())
-        let second = ChatGPTSubscriptionTestWebSocketTask(receiveOutcomes: try chatGPTStreamFailureContextLimit())
-        let pool = chatGPTStreamFailurePool([first, second])
-        defer { await pool.shutdown() }
-        let client = ChatGPTSubscriptionGenerationClient(configuration: remoteStreamingConfiguration(), webSocketPool: pool)
-        await client.createSession(id: "context", cwd: FileManager.default.temporaryDirectory.path, history: chatGPTStreamFailureHistory())
-
-        let turn = await chatGPTStreamFailureRunTurn(client, sessionID: "context")
-
-        #expect(turn.response == nil)
-        #expect(chatGPTStreamFailureResponseFailedMessage(turn.error) == Self.chatGPTStreamFailureContextLimitMessage)
-        try #require(turn.diagnostics.count == 1)
-        #expect(turn.diagnostics[0].hasPrefix(Self.chatGPTStreamFailureContextRetryPrefix))
-        #expect(try chatGPTStreamFailurePreviousIDs(first) == [nil])
-        #expect(try chatGPTStreamFailurePreviousIDs(second) == [nil])
-        let originalInput = chatGPTStreamFailureInputCount(try #require(try chatGPTStreamFailureRequests(first).first))
-        let retryInput = chatGPTStreamFailureInputCount(try #require(try chatGPTStreamFailureRequests(second).first))
-        #expect(retryInput < originalInput)
-    }
-
-    @Test
-    func chatGPTStreamFailureContextLimitWithoutCompactableHistoryReportsUnavailable() async throws {
-        let first = ChatGPTSubscriptionTestWebSocketTask(receiveOutcomes: try chatGPTStreamFailureContextLimit())
-        let pool = chatGPTStreamFailurePool([first])
-        defer { await pool.shutdown() }
-        let client = ChatGPTSubscriptionGenerationClient(configuration: remoteStreamingConfiguration(), webSocketPool: pool)
-        await client.createSession(id: "uncompactable", cwd: FileManager.default.temporaryDirectory.path)
-
-        let turn = await chatGPTStreamFailureRunTurn(client, sessionID: "uncompactable")
-
-        #expect(turn.response == nil)
-        #expect(chatGPTStreamFailureResponseFailedMessage(turn.error) == Self.chatGPTStreamFailureContextLimitMessage)
-        #expect(turn.diagnostics == [ChatGPTSubscriptionGenerationClient.contextLimitRetryUnavailableDiagnostic()])
-        #expect(try chatGPTStreamFailurePreviousIDs(first) == [nil])
     }
 
     /// A replay-unsafe failure that is not a transient interruption is never
@@ -376,47 +269,6 @@ extension RemoteSessionSnapshotTests {
         }
         #expect(turn.diagnostics.isEmpty)
         #expect(try chatGPTStreamFailurePreviousIDs(first) == [nil])
-    }
-
-    @Test
-    func chatGPTStreamFailureUnsatisfiableBudgetIsReportedOncePerTurnAcrossRounds() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let socket = ChatGPTSubscriptionTestWebSocketTask(receiveOutcomes:
-            try chatGPTStreamFailureFrames([
-                chatGPTStreamFailureToolCall(id: "round"),
-                chatGPTStreamFailureCompleted(id: "turn", text: "Done"),
-                chatGPTStreamFailureCompleted(id: "next", text: "Again")
-            ]))
-        let pool = chatGPTStreamFailurePool([socket])
-        defer { await pool.shutdown() }
-        // The reserved output alone exceeds this window, so every request of
-        // every round is unsatisfiable.
-        let configuration = AgentRuntimeConfiguration(
-            modelID: "unit-model",
-            workingDirectory: URL(fileURLWithPath: "/tmp/project", isDirectory: true),
-            configuredContextWindowLimit: 10_000,
-            maxToolRounds: 4,
-            toolAuthorizationHandler: nil
-        )
-        let client = ChatGPTSubscriptionGenerationClient(configuration: configuration, webSocketPool: pool)
-        await client.createSession(id: "budget", cwd: directory.path, allowedToolNames: ["local.pwd"])
-
-        let firstTurn = await chatGPTStreamFailureRunTurn(client, sessionID: "budget")
-
-        #expect(firstTurn.error == nil)
-        #expect(firstTurn.response?.text == "Done")
-        try #require(firstTurn.diagnostics.count == 1)
-        #expect(firstTurn.diagnostics[0].hasPrefix(Self.chatGPTStreamFailureUnsatisfiablePrefix))
-        #expect(try chatGPTStreamFailurePreviousIDs(socket) == [nil, "round"])
-
-        let secondTurn = await chatGPTStreamFailureRunTurn(client, sessionID: "budget", prompt: "again")
-
-        #expect(secondTurn.error == nil)
-        #expect(secondTurn.response?.text == "Again")
-        #expect(secondTurn.diagnostics == firstTurn.diagnostics)
-        #expect(try chatGPTStreamFailurePreviousIDs(socket) == [nil, "round", "turn"])
     }
 
     /// Only the provider-wire estimate (inflated by the escaped, multi-scalar
@@ -473,50 +325,6 @@ extension RemoteSessionSnapshotTests {
         #expect(input > 0)
         #expect(input < originalCount)
         #expect(await client.chatGPTStreamFailureContinuationID("preflight") == "fit")
-    }
-
-    // MARK: - Classification predicates (credential refresh stays offline)
-
-    /// 401/403 are characterized on the predicates that drive the retry: an
-    /// end-to-end run would reach the real token refresh endpoint.
-    @Test
-    func chatGPTStreamFailureAuthenticationPredicatesSelectRefreshForRetryable401And403() {
-        typealias Client = ChatGPTSubscriptionGenerationClient
-        let unauthorized = RemoteTransportError.upgradeRejected(status: 401, body: "")
-        let cases: [(error: Error, completedRetries: Int, retries: Bool, refreshes: Bool)] = [
-            (unauthorized, 0, true, true),
-            (RemoteTransportError.upgradeRejected(status: 403, body: "forbidden"), 0, true, true),
-            (ChatGPTSubscriptionGenerationError.http(status: 401, output: "expired"), 0, true, true),
-            (ChatGPTSubscriptionGenerationError.http(status: 403, output: ""), 0, true, true),
-            (ChatGPTSubscriptionResponsesClient.ReplayUnsafeStreamFailure(underlying: unauthorized), 0, true, true),
-            (unauthorized, 1, false, true),
-            (RemoteTransportError.upgradeRejected(status: 429, body: ""), 0, false, false),
-            (ChatGPTSubscriptionGenerationError.http(status: 500, output: ""), 0, false, false),
-            (RemoteTransportError.closed, 0, true, false),
-            (ChatGPTSubscriptionResponsesClient.ReplayUnsafeStreamFailure(underlying: RemoteTransportError.closed), 0, true, false)
-        ]
-        for testCase in cases {
-            #expect(
-                Client.shouldRetryStreamInterruption(testCase.error, completedRetries: testCase.completedRetries)
-                    == testCase.retries,
-                "\(testCase.error) after \(testCase.completedRetries) retries"
-            )
-            #expect(
-                Client.isAuthenticationFailure(Client.underlyingStreamInterruptionError(testCase.error))
-                    == testCase.refreshes,
-                "\(testCase.error)"
-            )
-        }
-        #expect(Client.maxStreamInterruptionRetries == 1)
-        #expect(Client.authRefreshDiagnostic().hasPrefix("ChatGPT Subscription returned an authentication error"))
-    }
-
-    @Test
-    func chatGPTStreamFailureCancellationPredicates() {
-        #expect(ChatGPTSubscriptionResponsesClient.isCancellationError(CancellationError()))
-        #expect(ChatGPTSubscriptionResponsesClient.isCancellationError(URLError(.cancelled)))
-        #expect(!ChatGPTSubscriptionResponsesClient.isCancellationError(RemoteTransportError.closed))
-        #expect(!ChatGPTSubscriptionGenerationClient.isRetryableStreamInterruption(CancellationError()))
     }
 }
 

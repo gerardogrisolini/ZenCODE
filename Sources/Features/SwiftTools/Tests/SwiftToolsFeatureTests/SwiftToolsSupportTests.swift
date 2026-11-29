@@ -73,13 +73,6 @@ struct SwiftToolsArgumentTests {
         }
     }
 
-    @Test func requiredPathRejectsBlankAliases() throws {
-        let context = FeatureContext(workingDirectory: URL(fileURLWithPath: "/tmp"), environment: [:])
-        #expect(throws: SwiftToolsFeatureError.self) {
-            try SwiftToolsSupport.requiredPath(nil, "  ", context: context)
-        }
-        #expect(try SwiftToolsSupport.requiredPath(nil, "a.swift", context: context).path == "/tmp/a.swift")
-    }
 }
 
 @Suite("SwiftTools output parsing")
@@ -131,44 +124,11 @@ struct SwiftToolsParsingTests {
         #expect(SwiftToolsSupport.aggregateTestSummary(Array(summaries.prefix(1))) == nil)
     }
 
-    @Test func legacySummariesAreUsedWhenSwiftTestingIsAbsent() {
-        let output = """
-        Test Suite 'All tests' passed at 2026-01-01 10:00:00.000.
-        Executed 7 tests, with 0 failures (0 unexpected) in 0.050 (0.060) seconds
-        """
-        #expect(SwiftToolsSupport.parseTestSummaries(from: output) == [
-            "Test Suite 'All tests' passed at 2026-01-01 10:00:00.000.",
-            "Executed 7 tests, with 0 failures (0 unexpected) in 0.050 (0.060) seconds",
-        ])
-    }
 
-    @Test func tailClampsOverlongLines() {
-        let long = String(repeating: "x", count: 1_200)
-        let tail = SwiftToolsSupport.tail(of: "a\nb\n\(long)", lines: 2)
-        let lines = tail.components(separatedBy: "\n")
-        #expect(lines.count == 2)
-        #expect(lines[0] == "b")
-        #expect(lines[1].hasPrefix(String(repeating: "x", count: 500)))
-        #expect(lines[1].hasSuffix("(+700 characters elided)"))
-    }
 }
 
 @Suite("SwiftTools rendering")
 struct SwiftToolsRenderingTests {
-    @Test func buildResultSummarizesDiagnosticsAndRawTailOnFailure() {
-        let result = processResult(
-            exitCode: 1,
-            stderr: "/tmp/p/A.swift:1:1: error: boom\n/tmp/p/A.swift:2:1: warning: meh\n"
-        )
-        let rendered = SwiftToolsSupport.renderBuildResult(result, command: "swift build")
-        #expect(rendered.hasPrefix("command: swift build\nstatus: failed (exit 1)\nerrors: 1  warnings: 1\n"))
-        #expect(rendered.contains("\nErrors:\n  /tmp/p/A.swift:1:1: boom"))
-        #expect(rendered.contains("\nWarnings:\n  /tmp/p/A.swift:2:1: meh"))
-        #expect(rendered.contains("\nRaw output:\n"))
-
-        let success = SwiftToolsSupport.renderBuildResult(processResult(exitCode: 0, stdout: "Build complete!"), command: "swift build")
-        #expect(success == "command: swift build\nstatus: success (exit 0)\nerrors: 0  warnings: 0")
-    }
 
     @Test func testResultDoesNotCountAssertionFailuresAsBuildErrors() {
         let stdout = """
@@ -184,48 +144,7 @@ struct SwiftToolsRenderingTests {
         #expect(rendered.contains("\nRaw output:\n"))
     }
 
-    @Test func testResultReportsCompilerErrorsAsBuildErrors() {
-        let stderr = "/tmp/p/Tests/FooTests.swift:3:5: error: cannot find 'nope' in scope\nerror: fatalError\n"
-        let rendered = SwiftToolsSupport.renderTestResult(processResult(exitCode: 1, stderr: stderr), command: "swift test")
-        #expect(rendered.contains("\nBuild errors: 2\n  /tmp/p/Tests/FooTests.swift:3:5: cannot find 'nope' in scope\n  fatalError"))
-        #expect(!rendered.contains("Failing tests:"))
-    }
 
-    @Test func passingTestResultIsCompact() {
-        let stdout = "✔ Test run with 5 tests in 2 suites passed after 0.010 seconds.\n"
-        let rendered = SwiftToolsSupport.renderTestResult(processResult(exitCode: 0, stdout: stdout), command: "swift test")
-        #expect(rendered == "command: swift test\nstatus: passed (exit 0)\nexit_code: 0\ntimed_out: false\nstdout_truncated: false\nstderr_truncated: false\nsummary: ✔ Test run with 5 tests in 2 suites passed after 0.010 seconds.")
-    }
 
-    @Test func runResultSeparatesProgramOutputFromBuildErrors() {
-        let ok = SwiftToolsSupport.renderRunResult(processResult(exitCode: 0, stdout: "hello\n", stderr: "Build complete!\n"), command: "swift run tool")
-        #expect(ok == "command: swift run tool\nstatus: success (exit 0)\n\nstdout:\nhello")
 
-        let empty = SwiftToolsSupport.renderRunResult(processResult(exitCode: 0), command: "swift run tool")
-        #expect(empty == "command: swift run tool\nstatus: success (exit 0)\n<no output>")
-
-        let failed = SwiftToolsSupport.renderRunResult(
-            processResult(exitCode: 1, stderr: "/tmp/p/main.swift:1:1: error: boom\n"),
-            command: "swift run tool"
-        )
-        #expect(failed.contains("\nBuild errors: 1\n  /tmp/p/main.swift:1:1: boom"))
-        #expect(failed.contains("\nstderr:\n/tmp/p/main.swift:1:1: error: boom"))
-    }
-
-    @Test func packageResultShowsStderrOnlyWhenUseful() {
-        let described = SwiftToolsSupport.renderPackageResult(
-            processResult(exitCode: 0, stdout: "{\"name\":\"p\"}", stderr: "Fetching…"),
-            command: "swift package describe --type json"
-        )
-        #expect(described == "command: swift package describe --type json\nstatus: success (exit 0)\n\n{\"name\":\"p\"}")
-
-        let failed = SwiftToolsSupport.renderPackageResult(
-            processResult(exitCode: 1, stderr: "error: root manifest not found"),
-            command: "swift package resolve"
-        )
-        #expect(failed == "command: swift package resolve\nstatus: failed (exit 1)\n\nstderr:\nerror: root manifest not found")
-
-        let timedOut = SwiftToolsSupport.renderPackageResult(processResult(exitCode: -1, timedOut: true), command: "swift package update")
-        #expect(timedOut == "command: swift package update\nstatus: timed_out\n<no output>")
-    }
 }

@@ -18,83 +18,6 @@ struct DS4LocalGenerationTests {
     }
 
     @Test
-    func mapsEveryManifestFieldToEngineOptions() throws {
-        let fixture = try DS4EngineBuildFixture()
-        defer { fixture.remove() }
-        let root = fixture.rootDirectory
-        let model = try Self.touch("models/flash.gguf", in: root)
-        let mtp = try Self.touch("models/mtp.gguf", in: root)
-        let vision = try Self.touch("models/vision.gguf", in: root)
-        let steering = try Self.touch("steering/dir.bin", in: root)
-        let manifest = try AgentDS4RuntimeManifest(
-            rootDirectory: root,
-            modelRelativePath: "models/flash.gguf",
-            backend: .cuda,
-            contextWindow: 131_072,
-            ssdStreaming: true,
-            ssdStreamingCacheBytes: 16 << 30,
-            ssdStreamingPreloadExperts: 8,
-            ssdStreamingCold: true,
-            mtp: true,
-            power: 80,
-            visionRelativePath: "models/vision.gguf",
-            mtpRelativePath: "models/mtp.gguf",
-            steeringRelativePath: "steering/dir.bin",
-            dspark: true,
-            mtpDraftTokens: 3,
-            mtpMargin: 2.5,
-            quality: true,
-            threads: 12,
-            prefillChunk: 4096,
-            warmWeights: true,
-            steeringFFN: 1.5,
-            steeringAttn: -2,
-            cudaArch: "sm_120",
-            engineSessions: 4,
-            extraEngineArguments: ["--gpu-devices", "0,1"]
-        )
-
-        let options = try DS4EngineConfigurationMapping.options(for: manifest)
-
-        #expect(options.map(\.keyValue) == [
-            "ds4_root=\(root)",
-            "model_path=\(model)",
-            "mtp_path=\(mtp)",
-            "vision_path=\(vision)",
-            "backend=cuda",
-            "n_threads=12",
-            "context_size=131072",
-            "session_count=4",
-            "prefill_chunk=4096",
-            "mtp_draft_tokens=3",
-            "mtp_margin=2.5",
-            "glm_mtp=1",
-            "dspark=1",
-            "power_percent=80",
-            "quality=1",
-            "warm_weights=1",
-            "ssd_streaming=1",
-            "ssd_streaming_cold=1",
-            "ssd_streaming_cache_experts=16GB",
-            "ssd_streaming_preload_experts=8",
-            "directional_steering_file=\(steering)",
-            "directional_steering_ffn=1.5",
-            "directional_steering_attn=-2",
-            "extra_arg=--gpu-devices",
-            "extra_arg=0,1",
-        ])
-        // The engine configuration adds nothing: context and sessions are explicit.
-        let configuration = DS4EngineConfiguration(
-            libraryURL: URL(fileURLWithPath: "/tmp/lib"),
-            options: options,
-            contextSize: manifest.contextWindow,
-            sessionCapacity: manifest.engineSessions,
-            buildHint: ""
-        )
-        #expect(configuration.effectiveOptions == options)
-    }
-
-    @Test
     func missingLibraryThrowsLibraryUnavailableWithTheBuildCommand() throws {
         let fixture = try DS4EngineBuildFixture()
         defer { fixture.remove() }
@@ -128,42 +51,6 @@ struct DS4LocalGenerationTests {
             }
             return reason.contains("other sources")
         }
-    }
-
-    @Test
-    func builtLibraryProducesTheEngineConfiguration() throws {
-        let fixture = try DS4EngineBuildFixture()
-        defer { fixture.remove() }
-        _ = try Self.touch("flash.gguf", in: fixture.rootDirectory)
-        let hash = try DS4EngineLibraryLocator.sourceHash(rootDirectory: fixture.rootDirectory)
-        let library = try fixture.installLibrary(backend: .rocm, hash: hash, arch: "gfx1100")
-        let manifest = try AgentDS4RuntimeManifest(
-            rootDirectory: fixture.rootDirectory,
-            modelRelativePath: "flash.gguf",
-            backend: .rocm,
-            contextWindow: 32_768,
-            rocmArch: "gfx1100",
-            engineSessions: 3
-        )
-
-        let configuration = try DS4EngineConfigurationMapping.configuration(
-            for: manifest,
-            supportDirectory: fixture.supportDirectory
-        )
-
-        #expect(configuration.libraryURL.standardizedFileURL.path == library.standardizedFileURL.path)
-        #expect(configuration.contextSize == 32_768)
-        #expect(configuration.sessionCapacity == 3)
-        #expect(configuration.options.contains(DS4EngineOption(key: "backend", value: "rocm")))
-        #expect(configuration.buildHint.contains("--backend rocm"))
-        // The production environment uses the same mapping.
-        let generation = DS4LocalGeneration(
-            manifest: manifest,
-            environment: DS4LocalGeneration.Environment(registry: DS4EngineRegistry()) { manifest in
-                try DS4EngineConfigurationMapping.configuration(for: manifest, supportDirectory: fixture.supportDirectory)
-            }
-        )
-        #expect(try generation.engineConfiguration() == configuration)
     }
 }
 

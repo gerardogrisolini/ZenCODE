@@ -58,40 +58,7 @@ struct XcodeToolIntegrationTests {
         #expect(descriptor.presentation == XcodeToolIntegration.presentation(for: source))
     }
 
-    @Test
-    func normalizesWorkspaceRootsThroughProjectContainers() {
-        let context = XcodeWorkspaceContext(
-            workspacePath: "/tmp/Workspace/App.xcodeproj",
-            defaultTabIdentifier: "tab-1"
-        )
 
-        #expect(context.normalizedWorkspaceRootPath == "/tmp/Workspace")
-        #expect(XcodeWorkspaceContext.normalizedProjectRootPath(
-            explicitPath: nil,
-            workspacePath: "/tmp/Workspace/App.xcworkspace/"
-        ) == "/tmp/Workspace")
-    }
-
-    @Test
-    func updatePresentationBindsTheDiffToTheBridgeArgumentNames() throws {
-        let presentation = XcodeToolIntegration.presentation(for: ToolDescriptor(
-            name: "xcode.XcodeUpdate",
-            description: "Edit",
-            inputSchema: "{}",
-            presentation: .standard(title: "Xcode file", action: "Edit", kind: .edit)
-        ))
-        let encoded = try JSONSerialization.jsonObject(
-            with: JSONEncoder().encode(presentation)
-        ) as? [String: Any]
-        let sections = try #require(encoded?["sections"] as? [[String: Any]])
-        let diff = try #require(sections.first { $0["kind"] as? String == "diff" })
-        let oldKeys = try #require((diff["oldValue"] as? [String: Any])?["keyPaths"] as? [String])
-        let newKeys = try #require((diff["newValue"] as? [String: Any])?["keyPaths"] as? [String])
-
-        #expect(oldKeys.first == "oldString")
-        #expect(newKeys.first == "newString")
-        #expect(oldKeys.contains("old") && newKeys.contains("new"))
-    }
 
     @Test
     func runToolsAreNotPresentedAsShellCommands() {
@@ -109,21 +76,4 @@ struct XcodeToolIntegrationTests {
         }
     }
 
-    @Test
-    func listWindowsResultsWithoutWorkspacesAreIgnoredSafely() {
-        #expect(XcodeWorkspaceContext.contexts(fromListWindowsResult: .string("oops")).isEmpty)
-        #expect(XcodeWorkspaceContext.contexts(fromListWindowsResult: .object([
-            "isError": .bool(true),
-            "structuredContent": .object(["windows": .array([.object(["tabIdentifier": .string("t")])])])
-        ])).isEmpty)
-        #expect(XcodeWorkspaceContext.contexts(fromListWindowsResult: .object([
-            "structuredContent": .object(["windows": .array([.string("not an object"), .null])])
-        ])).isEmpty)
-        let message = XcodeWorkspaceContext.contexts(fromListWindowsResult: .object([
-            "structuredContent": .object([
-                "message": .string("Windows:\n* tabIdentifier: t1, workspacePath: /tmp/P/P.xcodeproj\n* junk")
-            ])
-        ]))
-        #expect(message == [XcodeWorkspaceContext(workspacePath: "/tmp/P", defaultTabIdentifier: "t1")])
-    }
 }

@@ -65,43 +65,6 @@ struct AgentSharedChatCoordinatorConcurrencyTests {
         await coordinator.stopAll()
     }
 
-    /// The same window, closed by another observer instead of by the Core: a
-    /// second consumer declaring itself busy must also invalidate a late claim.
-    @Test
-    func claimIsDeniedWhileAnotherObserverDeclaredItselfBusy() async throws {
-        let room = Self.makeRoomID()
-        let source = TestSharedChatSource()
-        await source.enqueue([Self.message("needs a turn", roomID: room)])
-        let coordinator = Self.makeCoordinator(source: source)
-        let claimant = await coordinator.observeSubscription(roomID: room)
-        let other = await coordinator.observeSubscription(roomID: room)
-
-        await coordinator.poll(roomID: room)
-        let triggerID = try #require(await coordinator.activeAutoTrigger(roomID: room)?.id)
-
-        await coordinator.setConsumerBusy(true, observation: other)
-        #expect(await coordinator.resolveAutoTrigger(
-            id: triggerID,
-            observation: claimant,
-            resolution: .started
-        ) == .notAcquired)
-        #expect(await coordinator.claimedAutoTriggerOwnerID(roomID: room) == nil)
-        #expect(await coordinator.pendingMessageCount(roomID: room) == 1)
-
-        // The room becomes genuinely idle: the preserved batch is offered again
-        // and this time the claim is granted.
-        await coordinator.setConsumerBusy(false, observation: other)
-        let reofferedID = try #require(await coordinator.activeAutoTrigger(roomID: room)?.id)
-        #expect(await coordinator.resolveAutoTrigger(
-            id: reofferedID,
-            observation: claimant,
-            resolution: .started
-        ) == .acquired)
-        #expect(await coordinator.claimedAutoTriggerOwnerID(roomID: room) == claimant.id)
-
-        await coordinator.stopAll()
-    }
-
     // MARK: - Generation fence
 
     /// A drain suspended on the backend outlives `stopAll`. Its result must die

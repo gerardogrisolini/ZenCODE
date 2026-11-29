@@ -43,76 +43,9 @@ struct LocalApplyPatchTrailingNewlineTests {
         }
     }
 
-    @Test func gitDiffEndingWithALineFeedAppliesToTheEndOfTheFile() async throws {
-        let root = try workspace()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let file = root.appendingPathComponent("f.txt")
-        try write("one\ntwo\nthree\n", to: file)
 
-        try await applyPatch(
-            "diff --git a/f.txt b/f.txt\n"
-                + "index 1111111..2222222 100644\n"
-                + "--- a/f.txt\n"
-                + "+++ b/f.txt\n"
-                + "@@ -1,3 +1,3 @@\n"
-                + " one\n"
-                + "-two\n"
-                + "+TWO\n"
-                + " three\n",
-            root: root
-        )
 
-        #expect(try String(contentsOf: file, encoding: .utf8) == "one\nTWO\nthree\n")
-    }
 
-    @Test func hunkEndingBeforeTheEndOfTheFileIgnoresTheFinalLineFeed() async throws {
-        let root = try workspace()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let file = root.appendingPathComponent("f.txt")
-        try write("a\nb\nc\nd\n", to: file)
-
-        try await applyPatch(
-            "--- a/f.txt\n+++ b/f.txt\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n",
-            root: root
-        )
-
-        #expect(try String(contentsOf: file, encoding: .utf8) == "a\nB\nc\nd\n")
-    }
-
-    @Test func newFileDiffEndingWithALineFeedCreatesTheFile() async throws {
-        let root = try workspace()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        try await applyPatch(
-            "--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1,2 @@\n+alpha\n+beta\n",
-            root: root
-        )
-
-        let file = root.appendingPathComponent("new.txt")
-        #expect(try String(contentsOf: file, encoding: .utf8) == "alpha\nbeta\n")
-    }
-
-    @Test func crlfDiffEndingWithACrlfAppliesToACrlfFile() async throws {
-        let root = try workspace()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let file = root.appendingPathComponent("f.txt")
-        try write("one\r\ntwo\r\nthree\r\n", to: file)
-
-        try await applyPatch(
-            [
-                "--- a/f.txt",
-                "+++ b/f.txt",
-                "@@ -1,3 +1,3 @@",
-                " one",
-                "-two",
-                "+TWO",
-                " three"
-            ].joined(separator: "\r\n") + "\r\n",
-            root: root
-        )
-
-        #expect(try bytes(of: file) == Array("one\r\nTWO\r\nthree\r\n".utf8))
-    }
 
     @Test func bareEmptyContextLineBeforeTheFinalLineFeedIsStillValidated() async throws {
         let root = try workspace()

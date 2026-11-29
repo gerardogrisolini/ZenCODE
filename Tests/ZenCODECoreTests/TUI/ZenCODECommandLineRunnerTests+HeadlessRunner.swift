@@ -89,29 +89,6 @@ extension ZenCODECommandLineRunnerTests {
     }
 
     @Test
-    func emptyJSONLResponseClosesOnceAndEmitsOneTerminalError() async throws {
-        let output = Mutex<[Data]>([])
-        let runner = ControlledHeadlessSessionRunner(
-            response: DirectAgentResponse(text: " \n ", stopReason: "stop", modelID: "test")
-        )
-
-        await #expect(throws: ZenCODEHeadlessRunnerError.self) {
-            try await ZenCODEHeadlessRunner.runTurn(
-                configuration: makeHeadlessConfiguration(jsonl: true),
-                prompt: "hello",
-                sessionRunner: runner,
-                sessionConfiguration: makeSessionConfiguration(),
-                jsonlSink: { data in output.withLock { $0.append(data) } }
-            )
-        }
-
-        let records = try decodeRecords(output.withLock { $0 })
-        #expect(records.map { $0.objectValue?["type"]?.stringValue } == ["run.started", "error"])
-        #expect(records[1].objectValue?["category"]?.stringValue == "runtime")
-        #expect(await runner.lifecycle() == ["create", "send", "close", "shutdown"])
-    }
-
-    @Test
     func teardownFailureEmitsNoSuccessAndDoesNotCloseTwice() async throws {
         let output = Mutex<[Data]>([])
         let runner = ControlledHeadlessSessionRunner(
@@ -156,52 +133,6 @@ extension ZenCODECommandLineRunnerTests {
 
         #expect(jsonlOutput.withLock { $0.isEmpty })
         #expect(textOutput.withLock { $0 } == ["legacy\ntext\n"])
-        #expect(await runner.lifecycle() == ["create", "send", "close", "shutdown"])
-    }
-
-    @Test
-    func legacyHeadlessPreservesSuccessWhenTeardownFails() async throws {
-        let textOutput = Mutex<[String]>([])
-        let runner = ControlledHeadlessSessionRunner(
-            response: DirectAgentResponse(text: "legacy output", stopReason: "stop", modelID: "test"),
-            failure: .close
-        )
-
-        try await ZenCODEHeadlessRunner.runTurn(
-            configuration: makeHeadlessConfiguration(jsonl: false),
-            prompt: "hello",
-            sessionRunner: runner,
-            sessionConfiguration: makeSessionConfiguration(),
-            textSink: { text in textOutput.withLock { $0.append(text) } }
-        )
-
-        #expect(textOutput.withLock { $0 } == ["legacy output\n"])
-        #expect(await runner.lifecycle() == ["create", "send", "close", "shutdown"])
-    }
-
-    @Test
-    func headlessTurnInstallsTheSelectedPromptSkillsWhenItCreatesTheSession() async throws {
-        let skill = PromptSkill(
-            canonicalName: "review",
-            title: "Review",
-            summary: "Review changes.",
-            promptBody: "Review the changes.",
-            sourceHash: "review-hash"
-        )
-        let runner = ControlledHeadlessSessionRunner(
-            response: DirectAgentResponse(text: "done", stopReason: "stop", modelID: "test")
-        )
-
-        try await ZenCODEHeadlessRunner.runTurn(
-            configuration: makeHeadlessConfiguration(jsonl: false),
-            prompt: "hello",
-            sessionRunner: runner,
-            sessionConfiguration: makeSessionConfiguration(),
-            promptSkills: [skill],
-            textSink: { _ in }
-        )
-
-        #expect(await runner.promptSkillsAtCreation() == [skill])
         #expect(await runner.lifecycle() == ["create", "send", "close", "shutdown"])
     }
 

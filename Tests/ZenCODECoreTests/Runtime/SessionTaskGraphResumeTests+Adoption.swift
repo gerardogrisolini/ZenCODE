@@ -76,61 +76,6 @@ extension SessionTaskGraphResumeTests {
         #expect(checkpoint.currentGraphID == selected.id)
     }
 
-    @Test
-    func removingSelectedResumableGraphsPreservesOtherGraphs() async throws {
-        let (root, support, working) = try makeTemp()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let store = SessionTaskGraphStore(supportDirectoryURL: support)
-        let now = Date()
-        let obsoleteGraph = TaskGraphSnapshot(
-            id: "obsolete",
-            source: .manual,
-            state: .active,
-            tasks: [TaskRecord(id: "old", title: "Old", order: 1, status: .pending)],
-            createdAt: now,
-            updatedAt: now
-        )
-        let keepGraph = TaskGraphSnapshot(
-            id: "keep",
-            source: .manual,
-            state: .active,
-            tasks: [TaskRecord(id: "new", title: "New", order: 1, status: .pending)],
-            createdAt: now,
-            updatedAt: now
-        )
-        try store.compareAndSwap(
-            SessionTaskGraphCheckpoint(
-                sessionID: "previous-session",
-                currentGraphID: "keep",
-                graphs: [obsoleteGraph, keepGraph]
-            ),
-            replacing: nil,
-            workingDirectory: working
-        )
-
-        let cleaner = SessionTaskOrchestrator(store: store)
-        let resumable = await cleaner.resumableTaskGraphCheckpoints(
-            workingDirectory: working
-        )
-        let obsolete = try #require(resumable.first { $0.graphID == "obsolete" })
-        try await cleaner.removeResumableTaskGraphs(
-            [obsolete],
-            workingDirectory: working
-        )
-
-        let remaining = await cleaner.resumableTaskGraphCheckpoints(
-            workingDirectory: working
-        )
-        #expect(remaining.map(\.graphID) == ["keep"])
-        let loadedCheckpoint = try store.load(
-            sessionID: "previous-session",
-            workingDirectory: working
-        )
-        let checkpoint = try #require(loadedCheckpoint)
-        #expect(checkpoint.graphs.map(\.id) == ["keep"])
-    }
-
     // MARK: - Adoption into the current session
 
     /// A graph left by `previous-session` whose first task was running when

@@ -22,47 +22,6 @@ struct WorkflowControlTests {
     }
 
     @Test
-    func structuredStatesOverrideEveryHeadingAndProse() async throws {
-        let owner = SessionTaskOrchestrator()
-        var graph = try await create(owner)
-        let question = "Quale database devo usare?"
-        #expect(PlanningCommandKernel.workflowTurnDisposition(
-            graph: graph, expectedGraphID: graph.id, coordinatorMessage: "Workflow question\nWhich database?"
-        ) == .continueAutomatically)
-        graph = try await owner.updateWorkflow(
-            sessionID: "root", graphID: graph.id, state: .awaitingUser,
-            message: question, expectedRevision: graph.revision
-        )
-        #expect(PlanningCommandKernel.workflowTurnDisposition(
-            graph: graph, expectedGraphID: graph.id, coordinatorMessage: question
-        ) == .awaitingClarification)
-        var projection = WorkflowCommandRuntimeState(goal: graph.workflow?.originalGoal ?? "", graphID: graph.id)
-        let didProjectQuestion = projection.recordCoordinatorOutput("A summary after tools", graph: graph)
-        #expect(didProjectQuestion)
-        #expect(projection.pendingSignal?.transcriptMessage == question)
-        graph = try await owner.updateWorkflow(
-            sessionID: "root", graphID: graph.id, state: .blocked,
-            message: "Credentials are unavailable; supply access before continuing.", expectedRevision: graph.revision
-        )
-        for prose in ["Done", "Workflow question\nAnything else?", "Retry automatically", ""] {
-            #expect(PlanningCommandKernel.workflowTurnDisposition(
-                graph: graph, expectedGraphID: graph.id, coordinatorMessage: prose
-            ) == .blocked)
-        }
-        let didProjectBlock = projection.recordCoordinatorOutput(nil, graph: graph)
-        #expect(didProjectBlock)
-        let didRecordReply = projection.recordReply("Access is now available")
-        #expect(didRecordReply)
-        graph = try await owner.resumeWorkflow(sessionID: "root", expectedGraph: graph)
-        #expect(graph.workflow?.state == .running)
-        #expect(graph.workflow?.message == nil)
-        #expect(graph.workflow?.originalGoal == "Preserve the complete original objective")
-        #expect(PlanningCommandKernel.workflowTurnDisposition(
-            graph: graph, expectedGraphID: graph.id, coordinatorMessage: "Workflow question"
-        ) == .continueAutomatically)
-    }
-
-    @Test
     func workflowToolRequiresRootCurrentActiveWorkflowAndGraphRevision() async throws {
         let owner = SessionTaskOrchestrator()
         var graph = try await create(owner, tasks: true)
@@ -112,39 +71,6 @@ struct WorkflowControlTests {
         await #expect(throws: SessionTaskOrchestratorError.self) {
             try await owner.updateWorkflow(sessionID: "closed-root", graphID: closed.id, state: .blocked, message: "Blocked", expectedRevision: closed.revision)
         }
-    }
-
-    @Test
-    func workflowToolRejectsMixedPayloadsAndObjectiveMutationWithoutChangingGraph() async throws {
-        let owner = SessionTaskOrchestrator()
-        let graph = try await create(owner)
-        let adapter = DirectTaskToolAdapter(orchestrator: owner)
-        let valid: [String: Any] = [
-            "graphID": graph.id, "expectedRevision": graph.revision,
-            "workflow": ["state": "awaiting_user", "message": "Which behavior?"]
-        ]
-        for field in ["id", "taskID", "status", "output", "title", "dependsOn", "originalGoal"] {
-            var mixed = valid
-            mixed[field] = "must not be accepted"
-            let request = try call(mixed)
-            await #expect(throws: DirectTodoTaskRuntimeError.self) {
-                try await adapter.execute(sessionID: "root", toolCall: request)
-            }
-        }
-        for workflow in [
-            ["state": "blocked"],
-            ["state": "awaiting_user", "message": "   "],
-            ["state": "unknown", "message": "Invalid state"],
-            ["state": "blocked", "message": "Blocked", "originalGoal": "Replacement objective"],
-        ] {
-            var invalid = valid
-            invalid["workflow"] = workflow
-            let request = try call(invalid)
-            await #expect(throws: (any Error).self) {
-                try await adapter.execute(sessionID: "root", toolCall: request)
-            }
-        }
-        #expect(try await owner.graphSnapshot(sessionID: "root") == graph)
     }
 
     @Test

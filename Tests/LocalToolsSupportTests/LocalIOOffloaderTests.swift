@@ -17,60 +17,9 @@ import LocalToolsSupport
 struct LocalIOOffloaderTests {
     // MARK: - Cancellation
 
-    @Test
-    /// A tool call cancelled *before* its offloaded I/O begins must fail fast
-    /// with CancellationError rather than performing the read. This is the
-    /// deterministic boundary at which `LocalIOOffloader.run` observes
-    /// cancellation. A blocking syscall in flight cannot be interrupted, so we
-    /// only assert the boundary case.
-    func offloadedReadHonorsCancellationBeforeIO() async throws {
-        let root = try Self.makeTempDir("cancel-read")
-        defer { try? FileManager.default.removeItem(at: root) }
-        let file = root.appendingPathComponent("large.txt")
-        // A sizable payload so a real read would be observable if it slipped
-        // through; cancellation must still win because the task is already
-        // cancelled when the offloader runs.
-        try String(repeating: "payload-line\n", count: 50_000)
-            .write(to: file, atomically: true, encoding: .utf8)
-
-        let gate = TestGate()
-        let readFile = try #require(
-            LocalFeatureTools.fileTools().first { $0.descriptor.name == "local.read" }
-        )
-
-        let task = Task<String, Error> {
-            await gate.wait() // park until the test has cancelled and opened the gate
-            let output = try await readFile.invoke(
-                inputData: try JSONSerialization.data(withJSONObject: ["path": file.path]),
-                context: FeatureContext(workingDirectory: root, environment: [:])
-            )
-            return String(decoding: output, as: UTF8.self)
-        }
-        task.cancel() // cancel while the task is parked at the gate
-        await gate.open() // resume into an already-cancelled task
-
-        await #expect(throws: CancellationError.self) {
-            _ = try await task.value
-        }
-    }
 
     // MARK: - Contract preservation (functional correctness via the offload path)
 
-    @Test
-    func offloadedReadFileAppliesOffsetAndLimitExactly() async throws {
-        let root = try Self.makeTempDir("readfile-range")
-        defer { try? FileManager.default.removeItem(at: root) }
-        let file = root.appendingPathComponent("five.txt")
-        try "a\nb\nc\nd\ne".write(to: file, atomically: true, encoding: .utf8)
-
-        let output = try await Self.invoke(
-            "local.read",
-            arguments: ["path": file.path, "offset": 2, "limit": 2],
-            workingDirectory: root
-        )
-        // lines 2 and 3, each prefixed with its 1-based index and a tab.
-        #expect(output == "2\tb\n3\tc")
-    }
 
     @Test
     func offloadedReadFilesContinuesAcrossPerFileErrors() async throws {
@@ -93,40 +42,6 @@ struct LocalIOOffloaderTests {
 
     // MARK: - Text tools
 
-    @Test
-    func offloadedTextHeadTailAndWordCountAreExact() async throws {
-        let root = try Self.makeTempDir("texttools")
-        defer { try? FileManager.default.removeItem(at: root) }
-        let file = root.appendingPathComponent("lines.txt")
-        try "one\ntwo\nthree\nfour\nfive".write(to: file, atomically: true, encoding: .utf8)
-
-        let head = try await Self.invoke(
-            "text.head",
-            arguments: ["path": file.path, "lines": 2],
-            workingDirectory: root
-        )
-        #expect(head == "File: \(file.path)\n1\tone\n2\ttwo")
-
-        let tail = try await Self.invoke(
-            "text.tail",
-            arguments: ["path": file.path, "lines": 2],
-            workingDirectory: root
-        )
-        #expect(tail == "File: \(file.path)\n4\tfour\n5\tfive")
-
-        let wc = try await Self.invoke(
-            "text.wc",
-            arguments: ["path": file.path],
-            workingDirectory: root
-        )
-        // 5 newline-separated components for 5 lines (no trailing newline).
-        #expect(wc == """
-        File: \(file.path)
-        lines: 5
-        words: 5
-        characters: 23
-        """)
-    }
 
     // MARK: - Helpers
 

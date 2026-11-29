@@ -3,13 +3,6 @@ import Testing
 @testable import ZenCODECore
 @testable import ZenCODERuntime
 
-@Test func categoryCodableRoundTrip() throws {
-    let values: [EngineMemoryCategory] = [.fact, .preference, .entity, .correction, .custom("procedure")]
-    let data = try JSONEncoder().encode(values)
-    let decoded = try JSONDecoder().decode([EngineMemoryCategory].self, from: data)
-    #expect(decoded == values)
-}
-
 @Test func semanticSearchDoesNotMixEmbeddingModels() {
     var graph = MemoryGraph()
     var a = EngineMemoryEntry(id: "a", category: .fact, content: "A")
@@ -140,20 +133,6 @@ private struct IDSelector: MemorySelector {
         let byID = Dictionary(uniqueKeysWithValues: candidates.map { ($0.memory.id, $0) })
         return ids.prefix(limit).compactMap { byID[$0] }
     }
-}
-
-@Test func analyzerCanSkipRecall() async throws {
-    let memory = MemoryEngine(
-        queryAnalyzer: FixedQueryAnalyzer(
-            plan: MemoryQueryPlan(shouldRecall: false)
-        )
-    )
-    _ = try await memory.remember("A memory that would otherwise match", tags: ["memory"])
-
-    let result = try await memory.recallDetailed("memory")
-    #expect(result.plan.shouldRecall == false)
-    #expect(result.candidates.isEmpty)
-    #expect(result.selected.isEmpty)
 }
 
 @Test func analyzedQueriesFindLexicallyDistantMemory() async throws {

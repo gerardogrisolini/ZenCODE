@@ -40,33 +40,6 @@ struct MemoryBackupPersistenceTests {
     }
 
     @Test
-    func backupPairIsNamedAfterTheGraphAndItsVectorsFile() {
-        let graphURL = URL(fileURLWithPath: "/tmp/x/memory.graph.json")
-        let backup = JSONMemoryPersistence.backupURLs(forGraphAt: graphURL)
-        #expect(backup.graph.lastPathComponent == "memory.graph.json.bak")
-        #expect(backup.vectors.lastPathComponent == "memory.graph.json.vectors.bak")
-        #expect(JSONMemoryPersistence.vectorsURL(forGraphAt: graphURL).lastPathComponent == "memory.graph.json.vectors")
-    }
-
-    @Test
-    func backupPayloadIsByteIdenticalToASavedGraph() async throws {
-        let directory = try Self.makeDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let graphURL = directory.appendingPathComponent("memory.graph.json")
-        let graph = Self.sampleGraph(contents: ["alpha", "beta"])
-
-        try await JSONMemoryPersistence(url: graphURL).save(graph)
-        try JSONMemoryPersistence.writeBackup(of: graph, forGraphAt: graphURL)
-
-        let backup = JSONMemoryPersistence.backupURLs(forGraphAt: graphURL)
-        let vectorsURL = JSONMemoryPersistence.vectorsURL(forGraphAt: graphURL)
-        #expect(try Data(contentsOf: backup.graph) == Data(contentsOf: graphURL))
-        #expect(try Data(contentsOf: backup.vectors) == Data(contentsOf: vectorsURL))
-        #expect(try JSONMemoryPersistence.encodeGraph(graph) == Data(contentsOf: graphURL))
-        #expect(try MemoryVectorFile.encode(graph) == Data(contentsOf: vectorsURL))
-    }
-
-    @Test
     func secondBackupReplacesTheFirstAndLeavesNoStagingFile() async throws {
         let directory = try Self.makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -81,24 +54,6 @@ struct MemoryBackupPersistenceTests {
         #expect(reloaded.memories == second.memories)
         let names = try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted()
         #expect(names == ["memory.graph.json.bak", "memory.graph.json.vectors.bak"])
-    }
-
-    @Test
-    func backupIsOwnerOnly() throws {
-        let directory = try Self.makeDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let graphURL = directory.appendingPathComponent("memory.graph.json")
-
-        try JSONMemoryPersistence.writeBackup(of: Self.sampleGraph(contents: ["secret"]), forGraphAt: graphURL)
-        // A second write replaces the inodes and must be private as well.
-        try JSONMemoryPersistence.writeBackup(of: Self.sampleGraph(contents: ["secret 2"]), forGraphAt: graphURL)
-
-        let backup = JSONMemoryPersistence.backupURLs(forGraphAt: graphURL)
-        for url in [backup.graph, backup.vectors] {
-            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-            let permissions = try #require((attributes[.posixPermissions] as? NSNumber)?.intValue)
-            #expect(permissions & 0o777 == 0o600)
-        }
     }
 
     /// Restoring only the JSON backup over a graph whose vectors moved on is

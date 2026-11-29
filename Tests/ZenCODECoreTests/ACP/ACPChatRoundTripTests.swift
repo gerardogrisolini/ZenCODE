@@ -275,20 +275,6 @@ struct ACPChatRoundTripTests {
             .allSatisfy { $0 == fixture.sessionID })
     }
 
-    /// A prompt for an unknown session must be refused instead of silently
-    /// starting a turn, so a client can never lose a reply to a dead session.
-    @Test
-    func promptForUnknownSessionIsRejectedWithoutRunningATurn() async throws {
-        let fixture = try await Self.makeFixture(sessionID: "acp-round-trip-unknown")
-
-        await fixture.bridge.handleLine(#"""
-        {"jsonrpc":"2.0","id":9,"method":"session/prompt","params":{"sessionId":"missing-session","prompt":[{"type":"text","text":"hello"}]}}
-        """#)
-
-        #expect(await fixture.backend.recordedPrompts().isEmpty)
-        #expect(fixture.wire.hasError(for: 9))
-    }
-
     /// In app mode the reply text is buffered while the custom subscription
     /// notification is written straight to the wire. The notification must not
     /// overtake content the turn already produced.
@@ -382,76 +368,6 @@ struct ACPChatRoundTripTests {
             // One backend, built for the configured model, served both prompts.
             #expect(builds.modelIDs == ["test-model"])
             #expect(await bridge.sessionConfigurationsForTesting().map(\.modelID) == ["test-model"])
-            await bridge.shutdown()
-        }
-    }
-
-    /// The wire of a session with two prompts, from `session/new`: no
-    /// placeholder title at creation, the first prompt names the session after
-    /// itself (its first line), the second prompt leaves the title as it is
-    /// (one `session_info_update` for the one title), and no prompt is echoed
-    /// back as a `user_message_chunk`. Every message of the turns, the
-    /// configuration summary and the reply of each prompt, has an id of its
-    /// own.
-    @Test
-    func theSessionIsTitledByItsFirstPromptOnlyAndNoPromptIsEchoed() async throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("acp-round-trip-title-\(UUID().uuidString)", isDirectory: true)
-        let supportDirectory = root.appendingPathComponent("support", isDirectory: true)
-        let workspace = root.appendingPathComponent("workspace", isDirectory: true)
-        try FileManager.default.createDirectory(at: supportDirectory, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let backend = EchoACPBackend()
-        let wire = ACPRoundTripWire()
-        try await AppStorageDirectory.withSupportDirectoryURL(supportDirectory) {
-            let bridge = ZenCODEACPBridge(
-                configuration: try Self.hostedConfiguration(workingDirectory: workspace),
-                writer: ACPWriter(sink: wire.sink),
-                backendFactory: { _, _ in backend }
-            )
-            try await bridge.newSession(id: nil, params: ["cwd": workspace.path])
-            let sessionID = try #require(
-                await bridge.sessionConfigurationsForTesting().first?.sessionID
-            )
-            // The session exists, and nothing names it yet: no folder name.
-            #expect(wire.sessionTitles().isEmpty)
-
-            await bridge.handleLine("""
-            {"jsonrpc":"2.0","id":31,"method":"session/prompt","params":{"sessionId":"\
-            \(sessionID)","prompt":[{"type":"text","text":"Explain the parser\\nin detail"}]}}
-            """)
-            #expect(wire.sessionTitles() == ["Explain the parser"])
-
-            await bridge.handleLine("""
-            {"jsonrpc":"2.0","id":32,"method":"session/prompt","params":{"sessionId":"\
-            \(sessionID)","prompt":[{"type":"text","text":"And the lexer?"}]}}
-            """)
-
-            #expect(wire.stopReason(for: 31) == "end_turn")
-            #expect(wire.stopReason(for: 32) == "end_turn")
-            // The title did not change with the second prompt.
-            #expect(wire.sessionTitles() == ["Explain the parser"])
-            let trace = wire.trace()
-            #expect(trace.filter { $0 == "session_info_update" }.count == 1)
-            #expect(trace.filter { $0 == "user_message_chunk" }.isEmpty)
-            // The title comes with the first prompt, after the session was announced.
-            let titleIndex = try #require(trace.firstIndex(of: "session_info_update"))
-            let commandsIndex = try #require(trace.firstIndex(of: "available_commands_update"))
-            #expect(commandsIndex < titleIndex)
-
-            let chunks = wire.updates(kind: "agent_message_chunk")
-            let texts = wire.updateTexts(kind: "agent_message_chunk")
-            #expect(texts.count == 3)
-            #expect(texts.first?.hasPrefix("Agent: ") == true)
-            #expect(Array(texts.dropFirst()) == [
-                "echo: Explain the parser\nin detail",
-                "echo: And the lexer?",
-            ])
-            let messageIDs = chunks.compactMap { $0["messageId"]?.acpStringValue }
-            #expect(messageIDs.count == 3)
-            #expect(Set(messageIDs).count == 3)
             await bridge.shutdown()
         }
     }

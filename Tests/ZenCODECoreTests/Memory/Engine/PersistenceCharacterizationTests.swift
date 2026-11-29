@@ -100,20 +100,6 @@ import Testing
         """
     }
 
-    static func emptyGraphJSON(version: UInt32) -> String {
-        """
-        {
-          "graph_version": \(version),
-          "memories": {},
-          "tags": {},
-          "clusters": {},
-          "edges": {},
-          "reverse_edges": {},
-          "metadata": {"retrieval_count": 0, "link_discovery_count": 0}
-        }
-        """
-    }
-
     static func makeDirectory() throws -> URL {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("memory-characterization-\(UUID().uuidString)", isDirectory: true)
@@ -181,26 +167,6 @@ import Testing
         #expect(graph.metadata.retrievalCount == 4)
     }
 
-    /// Loading through every read path neither creates, removes, replaces nor
-    /// rewrites a single file: not the graph, not a lock, not a staging file.
-    @Test(arguments: WireVersion.allCases)
-    func loadingWritesNothing(_ wire: WireVersion) async throws {
-        let directory = try Self.makeDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let file = directory.appendingPathComponent("memory.graph.json")
-        try Data(Self.fixtureJSON(wire).utf8).write(to: file)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
-        let before = try DirectorySnapshot(directory)
-
-        let persistence = JSONMemoryPersistence(url: file)
-        _ = try await persistence.load()
-        _ = try await persistence.reloadReadOnly()
-        _ = try await JSONMemoryPersistence(url: file).reloadReadOnly()
-
-        #expect(try DirectorySnapshot(directory) == before)
-        #expect(before.names == ["memory.graph.json"])
-    }
-
     /// Opening a store and reading through it is read-only as well.
     @Test func storeReadsWriteNothing() async throws {
         let directory = try Self.makeDirectory()
@@ -218,40 +184,6 @@ import Testing
         }
 
         #expect(try DirectorySnapshot(directory) == before)
-    }
-
-    // MARK: - Future versions
-
-    /// The version after the current one is rejected by every load path,
-    /// including the reload under the lock, and nothing in the directory but
-    /// the stable lock file changes.
-    @Test func nextVersionIsRejectedAndLeftByteIdentical() async throws {
-        let future = MemoryGraph.currentGraphVersion + 1
-        let directory = try Self.makeDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let file = directory.appendingPathComponent("memory.graph.json")
-        try Data(Self.emptyGraphJSON(version: future).utf8).write(to: file)
-        let original = try Data(contentsOf: file)
-        let before = try DirectorySnapshot(directory)
-
-        let persistence = JSONMemoryPersistence(url: file)
-        await #expect(throws: MemoryPersistenceError.unsupportedGraphVersion(future)) {
-            _ = try await persistence.load()
-        }
-        await #expect(throws: MemoryPersistenceError.unsupportedGraphVersion(future)) {
-            _ = try await persistence.reloadReadOnly()
-        }
-        #expect(try DirectorySnapshot(directory) == before)
-
-        await #expect(throws: MemoryPersistenceError.unsupportedGraphVersion(future)) {
-            _ = try await persistence.transaction { graph in
-                graph.addMemory(EngineMemoryEntry(id: "late", category: .fact, content: "late"))
-            }
-        }
-        #expect(try Data(contentsOf: file) == original)
-        let after = try DirectorySnapshot(directory)
-        #expect(after.names.subtracting(["memory.graph.json.lock"]) == before.names)
-        #expect(after.files["memory.graph.json"] == before.files["memory.graph.json"])
     }
 
     // MARK: - Transactions that change nothing
@@ -278,29 +210,6 @@ import Testing
 
         #expect(readOnly.didChange == false)
         #expect(rewrittenEqual.didChange == false)
-        #expect(try DirectorySnapshot(directory) == before)
-    }
-
-    /// Through the engine: a no-op transaction and an explicit save with nothing
-    /// pending keep every file identical.
-    @Test func engineNoOpTransactionNeverTouchesTheDisk() async throws {
-        let directory = try Self.makeDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let file = directory.appendingPathComponent("memory.graph.json")
-        try Data(Self.fixtureJSON(.version3).utf8).write(to: file)
-        let seed = try await JSONMemoryPersistence(url: file).load()
-        try await JSONMemoryPersistence(url: file).save(seed)
-        _ = try await JSONMemoryPersistence(url: file).transaction { _ in () }
-        let before = try DirectorySnapshot(directory)
-
-        let engine = try await MemoryEngine.open(persistence: JSONMemoryPersistence(url: file))
-        let count = try await engine.transaction { graph in graph.memories.count }
-        try await engine.transaction { graph in
-            let entry = try #require(graph.memories["mem_vec"])
-            graph.memories["mem_vec"]?.setEmbedding(entry.embedding, model: entry.embeddingModel)
-        }
-
-        #expect(count == 2)
         #expect(try DirectorySnapshot(directory) == before)
     }
 

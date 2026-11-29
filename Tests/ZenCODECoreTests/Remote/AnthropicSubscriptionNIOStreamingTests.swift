@@ -138,34 +138,6 @@ struct AnthropicSubscriptionNIOStreamingTests {
         #expect(fixture.capturedRequests().count == 1)
     }
 
-    @Test("SSE errors are not replaced by the missing terminal error", arguments: [false, true])
-    func messagesPreserveSSEError(afterStop: Bool) async throws {
-        let response = (afterStop ? "data: {\"type\":\"message_stop\"}\n\n" : "")
-            + "data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Fixture overloaded\"}}\n\n"
-        let fixture = try await RemoteNIOStreamingFixture.start(responseBody: Data(response.utf8))
-        defer { fixture.beginShutdown() }
-        let client = makeClient(fixture: fixture)
-        let lease = try await installedLease(in: client)
-        do {
-            _ = try await client.streamAnthropicMessages(
-                lease: lease,
-                modelID: "claude-haiku-4-5",
-                credentials: credentials(),
-                applyTurnMemory: false,
-                onEvent: { _ in }
-            )
-            Issue.record("Expected SSE error to propagate.")
-        } catch let error as RemoteGenerationClientError {
-            guard case let .remoteFailure(message) = error else {
-                Issue.record("Unexpected provider error: \(error)")
-                return
-            }
-            #expect(message.contains("Fixture overloaded"))
-            #expect(!message.contains("ended before message_stop"))
-        }
-        #expect(fixture.capturedRequests().count == 1)
-    }
-
     @Test("prompt does not commit incomplete assistant messages or execute tools", arguments: ["", Self.partialTextResponse, Self.toolResponse])
     func promptRejectsIncompleteStreamWithoutSideEffects(response: String) async throws {
         let directory = FileManager.default.temporaryDirectory

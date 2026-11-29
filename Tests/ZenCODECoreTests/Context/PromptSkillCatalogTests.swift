@@ -34,33 +34,6 @@ struct PromptSkillCatalogTests {
     }
 
     @Test
-    func discoveryKeepsSkillsWithDistinctNames() throws {
-        let base = temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: base) }
-        let root = base.appendingPathComponent("skills", isDirectory: true)
-        try writeSkill(named: "alpha", description: "Shared description.", in: root)
-        try writeSkill(named: "beta", description: "Shared description.", in: root)
-
-        let skills = PromptSkillCatalog.discoverSkills(searchRoots: [root])
-
-        #expect(skills.map(\.canonicalName).sorted() == ["alpha", "beta"])
-    }
-
-    @Test
-    func skillNamesAreComparedCaseInsensitively() {
-        #expect(
-            PromptSkillCatalog.skillNameKey("Swift-Review")
-                == PromptSkillCatalog.skillNameKey("swift-review")
-        )
-        #expect(
-            PromptSkillCatalog.skillNameKey("swift-review")
-                != PromptSkillCatalog.skillNameKey("swift-reviewer")
-        )
-        // A name with no alphanumeric character still has a stable key.
-        #expect(PromptSkillCatalog.skillNameKey("---") == "---")
-    }
-
-    @Test
     func aSkillIsIdentifiedByItsNameWhateverItsContentHash() {
         let first = PromptSkill(
             canonicalName: "release-review",

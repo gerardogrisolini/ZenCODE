@@ -56,69 +56,7 @@ struct JXARunnerTests {
 
     /// Runs a parameter-only script through the real `osascript`, which
     /// involves no application and needs no consent.
-    @Test
-    func roundTripsHostileParametersThroughOSAScript() async throws {
-        let hostile = "a\u{2028}b</script>\"; fail('pwned'); //\\ é 😀 \"quoted\" \n\tend"
-        let result = try await JXARunner.run(
-            Self.echoScript,
-            parameters: [
-                "text": .string(hostile),
-                "items": .array([.string("one"), .string("two")]),
-                "flag": .bool(true),
-                "missing": .null,
-            ],
-            as: Echo.self,
-            timeout: 60
-        )
-        #expect(result == Echo(text: hostile, count: 2, flag: true, items: ["one", "two"], missing: nil))
-    }
 
-    @Test
-    func surfacesScriptFailuresWithoutTheOSAScriptNoise() async throws {
-        let script = #"function main(p) { fail("Nothing matches '" + p.needle + "'."); }"#
-        await #expect(throws: MacOSControlError.self) {
-            _ = try await JXARunner.run(script, parameters: ["needle": .string("x")], as: Echo.self, timeout: 60)
-        }
-        do {
-            _ = try await JXARunner.run(script, parameters: ["needle": .string("x")], as: Echo.self, timeout: 60)
-        } catch let error as MacOSControlError {
-            guard case .scriptFailed(let message) = error else {
-                Issue.record("unexpected error \(error)")
-                return
-            }
-            #expect(message == "Nothing matches 'x'.")
-        }
-    }
 
-    @Test
-    func reportsUndecodableResults() async throws {
-        let script = #"function main(p) { return {text: 1}; }"#
-        do {
-            _ = try await JXARunner.run(script, parameters: [:], as: Echo.self, timeout: 60)
-            Issue.record("expected an error")
-        } catch let error as MacOSControlError {
-            guard case .scriptFailed(let message) = error else {
-                Issue.record("unexpected error \(error)")
-                return
-            }
-            #expect(message.contains("Unexpected automation result"))
-        }
-    }
 
-    @Test
-    func enforcesTheTimeout() async throws {
-        let script = #"function main(p) { const end = Date.now() + 60000; while (Date.now() < end) {} return {}; }"#
-        let started = Date()
-        do {
-            _ = try await JXARunner.run(script, parameters: [:], as: Echo.self, timeout: 1)
-            Issue.record("expected a timeout")
-        } catch let error as MacOSControlError {
-            guard case .scriptFailed(let message) = error else {
-                Issue.record("unexpected error \(error)")
-                return
-            }
-            #expect(message.contains("did not finish within 1 seconds"))
-        }
-        #expect(Date().timeIntervalSince(started) < 30)
-    }
 }

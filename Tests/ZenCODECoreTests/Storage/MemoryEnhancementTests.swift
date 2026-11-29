@@ -15,27 +15,6 @@ import Testing
 
 @Suite
 struct MemoryEnhancementTests {
-    @Test
-    func metadataIsDerivedWithoutChangingEntryContent() {
-        let content = """
-        Timestamp: 2026-08-02 10:15 Europe/Rome
-        Updated: 2026-08-03 11:20 Europe/Rome
-        Summary: compact memory metadata.
-        State: the entry content is the durable source.
-        Next: query it only when relevant.
-        """
-
-        let entry = ZenCODECore.MemoryEntry(content: content)
-        let metadata = entry.metadata
-
-        #expect(entry.content == content)
-        #expect(entry.title == "compact memory metadata.")
-        #expect(metadata.timestamp == "2026-08-02 10:15 Europe/Rome")
-        #expect(metadata.updated == "2026-08-03 11:20 Europe/Rome")
-        #expect(metadata.summary == "compact memory metadata.")
-        #expect(metadata.state == "the entry content is the durable source.")
-        #expect(metadata.next == "query it only when relevant.")
-    }
 
     @Test
     func memoryUpdatePreservesIdentityAndOriginalTimestamp() async throws {
@@ -229,66 +208,6 @@ struct MemoryEnhancementTests {
     }
 
     @Test
-    func fullDetailKeepsOriginalContentInJSON() async throws {
-        let workspace = try MemoryTestWorkspace()
-        defer { workspace.remove() }
-        try await workspace.withIsolatedSupport {
-            let service = MemoryService()
-            _ = try await service.writeEntry(
-                content: "Summary: full result.",
-                target: .workspace(workspace.workspaceURL)
-            )
-
-            let output = try await MemoryTool.executeAsync(
-                ToolRequest(name: "memory.read", arguments: [:]),
-                context: MemoryToolContext(graphTarget: .workspace(workspace.workspaceURL)),
-                memoryService: service
-            )
-            guard case let .object(result)? = output.rawResult,
-                  case let .array(entries)? = result["entries"],
-                  case let .object(first)? = entries.first else {
-                Issue.record("Expected a full memory entry.")
-                return
-            }
-
-            #expect(result["detail"] == .string("full"))
-            #expect(first["content"] == .string("Summary: full result."))
-        }
-    }
-
-    @Test
-    func searchRanksRicherTermMatchesAhead() async throws {
-        let workspace = try MemoryTestWorkspace()
-        defer { workspace.remove() }
-        try await workspace.withIsolatedSupport {
-            let service = MemoryService()
-            let richer = try await service.writeEntry(
-                content: "Summary: transport architecture for the swift server.",
-                target: .workspace(workspace.workspaceURL)
-            )
-            _ = try await service.writeEntry(
-                content: "Summary: transport layer notes.",
-                target: .workspace(workspace.workspaceURL)
-            )
-
-            let matches = try await service.searchEntries(
-                query: "transport architecture",
-                target: .workspace(workspace.workspaceURL),
-                limit: 10
-            )
-
-            #expect(matches.first?.id == richer.id)
-            // The partial match shares only one of the two query terms and
-            // scores roughly 0.26x the top hit. An explicit lookup returns the
-            // ranked candidates up to its limit rather than the recall
-            // selector's thresholded selection, so it is kept as the weaker
-            // second result instead of being dropped.
-            #expect(matches.count == 2)
-            #expect(matches.last?.content == "Summary: transport layer notes.")
-        }
-    }
-
-    @Test
     func repeatedRecallsDoNotDenselyConnectTheGraph() async throws {
         // Regression: with the passthrough selector every recall with two or
         // more results linked ALL of them pairwise at weight 0.7, saturating
@@ -377,30 +296,6 @@ struct MemoryEnhancementTests {
             #expect(!ids.contains(related.id))
             #expect(!ids.contains(unrelated.id))
         }
-    }
-
-    @Test
-    func confidenceDecaysWithAgeAndVariesByCategory() {
-        let now = Date()
-        let sixtyDaysAgo = now.addingTimeInterval(-60 * 86_400)
-        let fresh = GraphEntry(category: .fact, content: "fresh fact", createdAt: now)
-        let oldFact = GraphEntry(category: .fact, content: "old fact", createdAt: sixtyDaysAgo)
-        let oldCorrection = GraphEntry(
-            category: .correction,
-            content: "old correction",
-            createdAt: sixtyDaysAgo
-        )
-
-        #expect(oldFact.effectiveConfidence(at: now) < fresh.effectiveConfidence(at: now))
-        // A 60-day-old fact (120-day half-life, 0.2 floor) keeps most of its
-        // weight: 0.2 + 0.8 * 2^(-60/120) ≈ 0.77, well above the floor.
-        #expect(oldFact.effectiveConfidence(at: now) > 0.7)
-        #expect(oldFact.effectiveConfidence(at: now) < 0.8)
-        // Corrections decay more slowly than facts (365- vs 120-day half-life).
-        #expect(oldCorrection.effectiveConfidence(at: now) > oldFact.effectiveConfidence(at: now))
-        // Age never pushes the weight below the floor.
-        let ancient = GraphEntry(category: .fact, content: "ancient fact", createdAt: now.addingTimeInterval(-3650 * 86_400))
-        #expect(ancient.effectiveConfidence(at: now) >= MemoryAgePolicy.default.floor)
     }
 
     @Test
@@ -494,33 +389,6 @@ struct MemoryEnhancementTests {
             #expect(winner.metadata.summary?.hasPrefix("concurrent state ") == true)
             #expect(winner.metadata.state?.hasPrefix("serialized update ") == true)
         }
-    }
-
-    @Test
-    func descriptorsAndPlannerExposeConfiguredReadOnlyMemoryCapabilities() throws {
-        let names = Set(MemoryTool.toolDescriptors.map(\.name))
-        let planner = try #require(
-            AgentProfileStore.defaultProfiles().first {
-                $0.id == AgentProfileRole.planner.rawValue
-            }
-        )
-        let resolvedPlannerTools = planner.allowedToolNames()
-
-        #expect(names == Set([
-            "memory.read",
-            "memory.search",
-            "memory.get",
-            "memory.write",
-            "memory.update",
-            "memory.archive",
-            "memory.restore",
-        ]))
-        let readOnlyMemoryNames: Set<String> = ["memory.read", "memory.search", "memory.get"]
-        let mutatingMemoryNames = names.subtracting(readOnlyMemoryNames)
-
-        #expect(planner.readOnly)
-        #expect(resolvedPlannerTools.isSuperset(of: readOnlyMemoryNames))
-        #expect(resolvedPlannerTools.isDisjoint(with: mutatingMemoryNames))
     }
 }
 

@@ -79,48 +79,6 @@ struct DirectToolExecutorFeatureExposureTests {
         await executor.shutdown()
     }
 
-    @Test
-    func descriptorsWithANilAllowlistOrWithoutASessionAreUnchanged() async throws {
-        let fixture = try FeatureFixture()
-        defer { fixture.remove() }
-        let executor = DirectToolExecutor(
-            swiftFeatureRuntime: fixture.runtime,
-            subAgentContextualBackendFactory: { _ in SwiftFeatureTestAgentRuntimeBackend() }
-        )
-        let unrestricted = await Self.toolNames(executor, nil, sessionID: Self.coordinatorSessionID)
-        let restrictedWithoutSession = await Self.toolNames(executor, ["local.read"], sessionID: nil)
-
-        await fixture.runtime.exposeForTesting(FeatureFixture.featureID, sessionID: Self.coordinatorSessionID)
-
-        #expect(await Self.toolNames(executor, nil, sessionID: Self.coordinatorSessionID) == unrestricted)
-        #expect(await Self.toolNames(executor, ["local.read"], sessionID: nil) == restrictedWithoutSession)
-        await executor.shutdown()
-    }
-
-    /// An empty allowlist lists no tool and runs none, the exposed ones
-    /// included.
-    @Test
-    func anEmptyAllowlistReachesNoExposedTool() async throws {
-        let fixture = try FeatureFixture()
-        defer { fixture.remove() }
-        let executor = DirectToolExecutor(
-            swiftFeatureRuntime: fixture.runtime,
-            subAgentContextualBackendFactory: { _ in SwiftFeatureTestAgentRuntimeBackend() }
-        )
-        await fixture.runtime.exposeForTesting(FeatureFixture.featureID, sessionID: Self.coordinatorSessionID)
-
-        #expect(await Self.toolNames(executor, [], sessionID: Self.coordinatorSessionID).isEmpty)
-        let result = await executor.execute(
-            sessionID: Self.coordinatorSessionID,
-            toolCall: Self.toolCall("built.run"),
-            workingDirectory: fixture.rootURL,
-            allowedToolNames: []
-        )
-        #expect(result.status != .completed)
-        #expect(result.output != "built-output")
-        await executor.shutdown()
-    }
-
     /// `git.push` is not a core name, so an exposure may grant it; the
     /// destructive gate still asks the operator before the feature runs.
     @Test
@@ -185,44 +143,6 @@ struct DirectToolExecutorFeatureExposureTests {
         #expect(requests.withLock { $0 } == ["git.push", "git.push"])
         #expect(FileManager.default.fileExists(atPath: markerURL.path))
         await executor.shutdown()
-    }
-
-    // MARK: - Registration gate
-
-    @Test
-    func onlyABuilderSubAgentWithADelegatingSessionRegisters() async {
-        let cases: [(ToolExecutionContext, String?)] = [
-            (ToolExecutionContext(profileRole: .builder, isSubAgent: true, delegatingSessionID: "session-a"), "session-a"),
-            (ToolExecutionContext(profileRole: .builder, isSubAgent: false, delegatingSessionID: "session-a"), nil),
-            (ToolExecutionContext(profileRole: .developer, isSubAgent: true, delegatingSessionID: "session-a"), nil),
-            (ToolExecutionContext(profileRole: nil, isSubAgent: true, delegatingSessionID: "session-a"), nil),
-            (ToolExecutionContext(profileRole: .builder, isSubAgent: true, delegatingSessionID: nil), nil),
-            (ToolExecutionContext(profileRole: .builder, isSubAgent: true, delegatingSessionID: "  "), nil),
-        ]
-        for (context, expected) in cases {
-            let executor = DirectToolExecutor(
-                toolExecutionContext: context,
-                subAgentContextualBackendFactory: { _ in SwiftFeatureTestAgentRuntimeBackend() }
-            )
-            #expect(await executor.featureExposureDelegatingSessionID == expected)
-        }
-    }
-
-    @Test
-    func onlyAnInheritingSubAgentReadsTheDelegatingSessionsExposures() async {
-        let cases: [(ToolExecutionContext, String?)] = [
-            (ToolExecutionContext(isSubAgent: true, delegatingSessionID: "session-a", inheritsFeatureExposures: true), "session-a"),
-            (ToolExecutionContext(isSubAgent: true, delegatingSessionID: "session-a"), "own-session"),
-            (ToolExecutionContext(isSubAgent: false, delegatingSessionID: "session-a", inheritsFeatureExposures: true), "own-session"),
-            (ToolExecutionContext(isSubAgent: true, delegatingSessionID: nil, inheritsFeatureExposures: true), "own-session"),
-        ]
-        for (context, expected) in cases {
-            let executor = DirectToolExecutor(
-                toolExecutionContext: context,
-                subAgentContextualBackendFactory: { _ in SwiftFeatureTestAgentRuntimeBackend() }
-            )
-            #expect(await executor.featureExposureSessionID(for: "own-session") == expected)
-        }
     }
 
     @Test

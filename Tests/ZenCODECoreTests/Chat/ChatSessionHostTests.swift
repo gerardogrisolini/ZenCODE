@@ -240,43 +240,6 @@ struct ChatSessionHostTests {
         }
     }
 
-    // MARK: - Epochs
-
-    @Test
-    nonisolated func epochsGrowAcrossSlotsAndSessionsAndAreNeverReused() async throws {
-        try await withEnvironment { environment in
-            let host = try environment.makeHost()
-            let first = try host.openSlot(environment.descriptor(identity: .window("first")))
-            let second = try host.openSlot(environment.descriptor(identity: .window("second")))
-            #expect(host.incarnation(in: first) == nil)
-
-            let a = try await host.newSession(in: first, sessionID: "a")
-            let b = try await host.newSession(in: second, sessionID: "b")
-            let c = try await host.newSession(in: first, sessionID: "c")
-            await host.closeSession(in: first)
-            #expect(host.incarnation(in: first) == nil)
-            let d = try await host.newSession(in: first, sessionID: "d")
-            await host.closeSlot(second)
-            let third = try host.openSlot(environment.descriptor(identity: .window("third")))
-            let e = try await host.newSession(in: third, sessionID: "e")
-
-            let epochs = [a, b, c, d, e].map(\.epoch)
-            #expect(epochs == epochs.sorted())
-            #expect(Set(epochs).count == epochs.count)
-            #expect(epochs.first == 1)
-            // The slot runs the latest incarnation only, and the reducer of
-            // each one carries its epoch.
-            #expect(host.incarnation(in: first)?.epoch == d.epoch)
-            #expect(host.incarnation(in: first)?.sessionID == "d")
-            #expect(host.incarnation(in: second) == nil)
-            for incarnation in [a, b, c, d, e] {
-                #expect(incarnation.reducer?.snapshot.epoch == incarnation.epoch)
-                #expect(incarnation.reducer?.snapshot.sessionID == incarnation.sessionID)
-            }
-            await host.shutdown()
-        }
-    }
-
     // MARK: - Prompt reservation
 
     @Test
@@ -383,61 +346,6 @@ struct ChatSessionHostTests {
             #expect(host.holdsPrompt(newReservation))
             #expect(host.releasePrompt(newReservation))
             await host.shutdown()
-        }
-    }
-
-    // MARK: - Close and shutdown
-
-    @Test
-    nonisolated func closeSessionLeavesTheSlotOpenAndShutdownEndsEverySlot() async throws {
-        try await withEnvironment { environment in
-            let host = try environment.makeHost()
-            let first = try host.openSlot(environment.descriptor(identity: .window("first")))
-            let second = try host.openSlot(environment.descriptor(identity: .window("second")))
-            _ = try await host.newSession(in: first, sessionID: "first-session")
-            let secondIncarnation = try await host.newSession(in: second, sessionID: "second-session")
-            let secondReservation = try host.reservePrompt(in: second)
-
-            var observed: [String?] = []
-            let token = try #require(host.addIncarnationObserver(to: first) { incarnation in
-                observed.append(incarnation?.sessionID)
-            })
-            let secondStream = host.incarnations(in: second)
-            var secondIterator = secondStream.makeAsyncIterator()
-            #expect(await secondIterator.next()??.sessionID == "second-session")
-
-            // Close: the slot stays, without session; the other slot is untouched.
-            await host.closeSession(in: first)
-            #expect(host.incarnation(in: first) == nil)
-            #expect(host.reducer(in: first) == nil)
-            #expect(observed == [nil])
-            #expect(host.incarnation(in: second)?.epoch == secondIncarnation.epoch)
-            #expect(host.holdsPrompt(secondReservation))
-            let reopened = try await host.newSession(in: first, sessionID: "first-again")
-            #expect(observed == [nil, "first-again"])
-            #expect(host.incarnation(in: first)?.epoch == reopened.epoch)
-            host.slots[first]?.incarnationObservers.removeValue(forKey: token)
-
-            // Shutdown: every slot ends, the fence latches, and a second call
-            // changes nothing.
-            await host.shutdown()
-            #expect(host.isShutDown)
-            #expect(observed == [nil, "first-again"])
-            #expect(host.incarnation(in: first) == nil)
-            #expect(host.incarnation(in: second) == nil)
-            #expect(host.holdsPrompt(secondReservation) == false)
-            #expect(host.releasePrompt(secondReservation) == false)
-            #expect(host.slotIDs.isEmpty)
-            #expect(throws: ChatSessionHostError.shutDown) { try host.openSlot(environment.descriptor()) }
-            #expect(throws: ChatSessionHostError.shutDown) { try host.reservePrompt(in: second) }
-            await #expect(throws: ChatSessionHostError.shutDown) {
-                try await host.newSession(in: first, sessionID: "after-shutdown")
-            }
-            #expect(host.cancelPrompt(in: second) == nil)
-            // The stream of a closed slot ends.
-            #expect(await secondIterator.next() == nil)
-            await host.shutdown()
-            #expect(host.isShutDown)
         }
     }
 

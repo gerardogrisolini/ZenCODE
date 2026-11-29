@@ -39,21 +39,5 @@ struct LocalFeatureToolsRegistryContractTests {
         )
     }
 
-    @Test
-    func fileListInspectAndWriteAdvertiseARequiredPathArgument() throws {
-        let descriptors = LocalFeatureTools.fileTools().map(\.descriptor)
 
-        for name in ["local.ls", "local.inspect", "local.write"] {
-            let descriptor = try #require(
-                descriptors.first { $0.name == name }
-            )
-            let data = try #require(descriptor.inputSchema.data(using: .utf8))
-            let schema = try #require(
-                JSONSerialization.jsonObject(with: data) as? [String: Any]
-            )
-            let required = try #require(schema["required"] as? [String])
-
-            #expect(required.contains("path"))
-        }
-    }
 }

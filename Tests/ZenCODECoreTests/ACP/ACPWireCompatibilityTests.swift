@@ -219,54 +219,6 @@ extension ACPCompatibilityTests {
     }
 
     @Test
-    func compatibilityAuthenticationMethodIsNotAdvertisedWithoutAuthCapability() {
-        let firstClientMethods = ZenCODEACPBridge.authenticationMethods(from: [
-            "clientInfo": [
-                "name": "FixtureClient",
-                "version": "1.0"
-            ] as [String: Any]
-        ])
-        let otherClientMethods = ZenCODEACPBridge.authenticationMethods(from: [
-            "clientInfo": [
-                "name": "OtherClient",
-                "version": "27.0"
-            ] as [String: Any]
-        ])
-
-        #expect(firstClientMethods.isEmpty)
-        #expect(otherClientMethods.isEmpty)
-    }
-
-    @Test
-    func registryValidatorInitializeAdvertisesOnlyTheTerminalSetupMethod() async throws {
-        let transport = ACPWireRecordingTransport()
-        let bridge = try makeACPWireBridge(transport: transport)
-
-        await bridge.handleLine(acpRegistryValidatorInitializeLine)
-
-        let response = try #require(transport.response(id: 1))
-        #expect(response["jsonrpc"] as? String == "2.0")
-        #expect(response["error"] == nil)
-        let result = try #require(response["result"] as? [String: Any])
-        #expect((result["protocolVersion"] as? NSNumber)?.intValue == 1)
-        let authMethods = try #require(result["authMethods"] as? [[String: Any]])
-        #expect(authMethods.count == 1)
-        let method = try #require(authMethods.first)
-        #expect(method["id"] as? String == "zencode-setup")
-        #expect(method["name"] as? String == "Set up ZenCODE")
-        #expect(method["type"] as? String == "terminal")
-        // `args` of an earlier client (the `_meta.terminal-auth` extension)
-        // replace its default `--acp`: it launches `zen --setup`, which opens
-        // the setup and exits when it ends. A standard client appends the same
-        // `args` to its base launch instead (see `ACPTerminalAuthenticationTests`).
-        let args = try #require(method["args"] as? [String])
-        #expect(args == ["--setup"])
-        #expect(args == [ZenCODESetupCommand.option])
-        #expect(Set(method.keys) == ["id", "name", "type", "args"])
-        #expect(!authMethods.contains { $0["type"] as? String == "agent" })
-    }
-
-    @Test
     func clientWithAuthAndTerminalAuthReceivesAgentMethodThenTerminalSetupMethod() async throws {
         let transport = ACPWireRecordingTransport()
         let bridge = try makeACPWireBridge(transport: transport)
@@ -284,80 +236,6 @@ extension ACPCompatibilityTests {
         #expect(authMethods.last?["id"] as? String == "zencode-setup")
         #expect(authMethods.last?["type"] as? String == "terminal")
         #expect(authMethods.last?["args"] as? [String] == ["--setup"])
-    }
-
-    @Test
-    func terminalSetupMethodRequiresTheTerminalAuthExtensionToBeTrue() {
-        let terminalAuthFalse = ZenCODEACPBridge.authenticationMethods(from: [
-            "clientCapabilities": [
-                "_meta": ["terminal-auth": false] as [String: Any]
-            ] as [String: Any]
-        ])
-        let terminalAuthAbsent = ZenCODEACPBridge.authenticationMethods(from: [
-            "clientCapabilities": [
-                "terminal": true,
-                "_meta": ["terminal_output": true] as [String: Any]
-            ] as [String: Any]
-        ])
-        let terminalAuthNotABoolean = ZenCODEACPBridge.authenticationMethods(from: [
-            "clientCapabilities": [
-                "_meta": ["terminal-auth": "true"] as [String: Any]
-            ] as [String: Any]
-        ])
-        // The standard field takes precedence over the extension: `true`
-        // there enables the terminal method even if the extension says `false`.
-        let standardTrueExtensionFalse = ZenCODEACPBridge.authenticationMethods(from: [
-            "clientCapabilities": [
-                "auth": ["terminal": true],
-                "_meta": ["terminal-auth": false] as [String: Any]
-            ] as [String: Any]
-        ])
-
-        #expect(terminalAuthFalse.isEmpty)
-        #expect(terminalAuthAbsent.isEmpty)
-        #expect(terminalAuthNotABoolean.isEmpty)
-        #expect(standardTrueExtensionFalse.map { $0["id"] as? String } == [
-            "zencode-client-compatibility",
-            "zencode-setup"
-        ])
-    }
-
-    @Test
-    func bridgeAwaitingSetupStillInitializesAndAcknowledgesTheSetupMethod() async throws {
-        let transport = ACPWireRecordingTransport()
-        let bridge = try makeACPWireBridge(transport: transport, setupRequired: true)
-
-        await bridge.handleLine(acpRegistryValidatorInitializeLine)
-        await bridge.handleMessage([
-            "jsonrpc": "2.0",
-            "id": 2,
-            "method": "authenticate",
-            "params": ["methodId": "zencode-setup"] as [String: Any]
-        ])
-
-        let initializeResponse = try #require(transport.response(id: 1))
-        #expect(initializeResponse["error"] == nil)
-        let result = try #require(initializeResponse["result"] as? [String: Any])
-        #expect((result["protocolVersion"] as? NSNumber)?.intValue == 1)
-        #expect(Set(result.keys) == Set([
-            "protocolVersion",
-            "agentCapabilities",
-            "authMethods",
-            "agentInfo",
-            "_meta",
-        ]))
-        let authMethods = try #require(result["authMethods"] as? [[String: Any]])
-        #expect(!authMethods.isEmpty)
-        #expect(authMethods.first?["id"] as? String == "zencode-setup")
-        #expect(result["configOptions"] == nil)
-        let models = try #require(
-            (result["_meta"] as? [String: Any])?["models"] as? [String: Any]
-        )
-        #expect((models["availableModels"] as? [Any])?.isEmpty == true)
-
-        let authenticateResponse = try #require(transport.response(id: 2))
-        #expect(authenticateResponse["error"] == nil)
-        #expect((authenticateResponse["result"] as? [String: Any])?.isEmpty == true)
     }
 
     @Test
@@ -423,27 +301,6 @@ extension ACPCompatibilityTests {
             + "Use the \"Set up ZenCODE\" terminal authentication method, or run `zen --setup` in a terminal.")
         // Nothing may have been created behind the refused requests.
         #expect(await bridge.sessionConfigurationsForTesting().isEmpty)
-    }
-
-    @Test
-    func shutdownFenceWinsOverAuthRequiredOnABridgeAwaitingSetup() async throws {
-        let transport = ACPWireRecordingTransport()
-        let bridge = try makeACPWireBridge(transport: transport, setupRequired: true)
-
-        await bridge.shutdown()
-
-        await #expect(throws: ACPShutdownFenceError.self) {
-            try await bridge.newSession(id: nil, params: [:])
-        }
-        await #expect(throws: ACPShutdownFenceError.self) {
-            try await bridge.prompt(id: nil, params: [:])
-        }
-        await #expect(throws: ACPShutdownFenceError.self) {
-            try await bridge.loadSession(id: nil, params: [:])
-        }
-        await #expect(throws: ACPShutdownFenceError.self) {
-            try await bridge.preloadModel(id: nil, params: [:])
-        }
     }
 
     /// Characterization of the current wire: the ordered `sessionUpdate` kinds

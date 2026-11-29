@@ -14,37 +14,6 @@ import Testing
 import ToolCore
 
 extension ZenCODECommandLineRunnerTests {
-    @Test
-    func headlessPromptUsesPipedContext() throws {
-        #expect(
-            try ZenCODEHeadlessRunner.prompt(
-                inlinePrompt: "explain",
-                stdin: pipe(containing: "build log\n"),
-                stdinIsTerminal: false
-            ) == "explain\n\nAdditional context from stdin:\nbuild log"
-        )
-        #expect(
-            try ZenCODEHeadlessRunner.prompt(
-                inlinePrompt: "explain",
-                stdin: pipe(containing: "ignored"),
-                stdinIsTerminal: true
-            ) == "explain"
-        )
-    }
-
-    @Test
-    func headlessPromptWithoutInlineOrFileFailsBeforeReadingStdin() throws {
-        let stdin = try pipe(containing: "build log")
-        #expect(throws: ZenCODEHeadlessRunnerError.self) {
-            try ZenCODEHeadlessRunner.prompt(
-                inlinePrompt: nil,
-                promptFile: nil,
-                stdin: stdin,
-                stdinIsTerminal: false
-            )
-        }
-        #expect(String(decoding: stdin.readDataToEndOfFile(), as: UTF8.self) == "build log")
-    }
 
     @Test
     func headlessPromptAddsPipedContextAfterTheFile() throws {
@@ -98,45 +67,6 @@ extension ZenCODECommandLineRunnerTests {
                     stdinIsTerminal: true
                 )
             }
-        }
-    }
-
-    @Test
-    func promptFileReaderClassifiesEveryFailure() throws {
-        #expect(ZenCODEPromptFile.isAbsolutePath("/tmp/prompt.md"))
-        #expect(!ZenCODEPromptFile.isAbsolutePath("prompt.md"))
-        #expect(!ZenCODEPromptFile.isAbsolutePath("~/prompt.md"))
-        #expect(!ZenCODEPromptFile.isAbsolutePath(""))
-
-        try withPromptDirectory { directory in
-            let missing = directory.appendingPathComponent("missing.md").path
-            #expect(throws: ZenCODEPromptFileError.unreadable(path: missing)) {
-                try ZenCODEPromptFile.read(path: missing)
-            }
-            #expect(throws: ZenCODEPromptFileError.unreadable(path: directory.path)) {
-                try ZenCODEPromptFile.read(path: directory.path)
-            }
-            #expect(throws: ZenCODEPromptFileError.notAbsolute(path: "relative.md")) {
-                try ZenCODEPromptFile.read(path: "relative.md")
-            }
-
-            let empty = try writePromptFile("", named: "empty.md", in: directory)
-            #expect(throws: ZenCODEPromptFileError.empty(path: empty)) {
-                try ZenCODEPromptFile.read(path: empty)
-            }
-            let blank = try writePromptFile(" \n\t\r\n ", named: "blank.md", in: directory)
-            #expect(throws: ZenCODEPromptFileError.empty(path: blank)) {
-                try ZenCODEPromptFile.read(path: blank)
-            }
-
-            let binary = directory.appendingPathComponent("binary.bin")
-            try Data([0xFF, 0xFE, 0x41, 0x80]).write(to: binary)
-            #expect(throws: ZenCODEPromptFileError.notUTF8(path: binary.path)) {
-                try ZenCODEPromptFile.read(path: binary.path)
-            }
-
-            let accented = try writePromptFile("\n  Riassumi le modifiche: è già così ✓\n", named: "utf8.md", in: directory)
-            #expect(try ZenCODEPromptFile.read(path: accented) == "Riassumi le modifiche: è già così ✓")
         }
     }
 

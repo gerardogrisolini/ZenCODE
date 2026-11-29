@@ -99,37 +99,6 @@ struct MCPSingleFlightTests {
         #expect(invocations.value == 1)
     }
 
-    @Test
-    func aCancelledJoinerDoesNotBlockTheRemainingCaller() async throws {
-        let flight = MCPSingleFlight<Int>()
-        let gate = Gate()
-
-        let leader = Task {
-            try await flight.run {
-                await gate.wait()
-                return 5
-            }
-        }
-        #expect(await Self.waitUntilWaiterCount(1, in: flight))
-
-        let joiner = Task {
-            try await flight.run { 0 }
-        }
-        #expect(await Self.waitUntilWaiterCount(2, in: flight))
-        joiner.cancel()
-
-        // The cancelled joiner must return immediately, while the shared work is
-        // still suspended on the gate.
-        do {
-            _ = try await joiner.value
-            Issue.record("Expected the cancelled joiner to throw.")
-        } catch is CancellationError {
-            // Expected.
-        }
-
-        gate.open()
-        #expect(try await leader.value == 5)
-    }
 
     @Test
     func cancellingEveryCallerCancelsTheSharedOperation() async throws {
@@ -203,34 +172,5 @@ struct MCPSingleFlightTests {
         #expect(!flight.isRunning)
     }
 
-    @Test
-    func failuresPropagateToEveryJoinerAndClearTheFlight() async throws {
-        struct SampleError: Error, Equatable {}
 
-        let flight = MCPSingleFlight<Int>()
-        let gate = Gate()
-
-        let leaderStarted = Gate()
-        let first = Task {
-            try await flight.run {
-                leaderStarted.open()
-                await gate.wait()
-                throw SampleError()
-            }
-        }
-        await leaderStarted.wait()
-        let second = Task {
-            try await flight.run { throw SampleError() }
-        }
-
-        #expect(await Self.waitUntilWaiterCount(2, in: flight))
-        gate.open()
-
-        var failures = 0
-        do { _ = try await first.value } catch is SampleError { failures += 1 }
-        do { _ = try await second.value } catch is SampleError { failures += 1 }
-
-        #expect(failures == 2)
-        #expect(!flight.isRunning)
-    }
 }

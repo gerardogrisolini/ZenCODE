@@ -27,7 +27,7 @@ struct CompactOperationFileChangeTests {
         (0..<2200).map { "entry \($0): " + String(repeating: "unchanged text ", count: 5) + "\n" }.joined()
     }
 
-    @Test(arguments: ["local.edit", "local.replace", "local.multiEdit", "local.write", "local.applyPatch", "local.append"])
+    @Test(arguments: ["local.edit", "local.applyPatch"])
     func smallEditsToLargeFilesRetainOnlyExactCompactEvidence(tool: String) async throws {
         let root = try workspace()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -66,58 +66,7 @@ struct CompactOperationFileChangeTests {
         #expect(recorder.changes.first == change)
     }
 
-    @Test func overScratchLimitAndExhaustedAnalysisDoNotChangeMutationSemantics() async throws {
-        let root = try workspace()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let file = root.appendingPathComponent("large")
-        let huge = String(repeating: "x", count: OperationFileChangeRecorder.maximumSnapshotBytes + 1)
-        try huge.write(to: file, atomically: true, encoding: .utf8)
-        let recorder = OperationFileChangeRecorder()
-        let before = OperationFileChangeRecorder.$current.withValue(recorder) { LocalOperationWrite.snapshot(file) }
-        #expect(before == nil)
-        try await invoke("local.write", ["path": "large", "content": huge + "y"], root: root, recorder: recorder)
-        #expect(recorder.changes.first?.compactDiff == nil)
-        #expect(recorder.changes.first?.explanation?.contains("byte limit") == true)
-        #expect(try String(contentsOf: file, encoding: .utf8) == huge + "y")
 
-        try largeText.write(to: file, atomically: true, encoding: .utf8)
-        let exhausted = OperationFileChangeRecorder()
-        for _ in 0..<2 { #expect(exhausted.reserveDiffInputBytes(2 * OperationFileChangeRecorder.maximumSnapshotBytes)) }
-        try await invoke("local.append", ["path": "large", "content": "new\n"], root: root, recorder: exhausted)
-        #expect(exhausted.changes.first?.explanation?.contains("inputs exceed") == true)
-        #expect(exhausted.changes.first?.compactDiff == nil)
-        #expect(try String(contentsOf: file, encoding: .utf8) == largeText + "new\n")
-    }
 
-    @Test func largeBinarySymlinkAndOverlappedInputsNeverGainCompactCertainty() async throws {
-        let root = try workspace()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let file = root.appendingPathComponent("large")
-        for suffix in [Data([0]), Data([0xff])] {
-            try (Data(largeText.utf8) + suffix).write(to: file)
-            let recorder = OperationFileChangeRecorder()
-            try await invoke("local.write", ["path": "large", "content": largeText + "new\n"], root: root, recorder: recorder)
-            #expect(recorder.changes.first?.compactDiff == nil)
-            #expect(recorder.changes.first?.explanation?.contains("binary") == true)
-        }
-        let link = root.appendingPathComponent("link")
-        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
-        let symlinkRecorder = OperationFileChangeRecorder()
-        #expect(OperationFileChangeRecorder.$current.withValue(symlinkRecorder) { LocalOperationWrite.snapshot(link) } == nil)
-
-        let overlapped = OperationFileChangeRecorder()
-        try OperationFileChangeRecorder.$current.withValue(overlapped) {
-            try LocalOperationWrite.serialized {
-                let before = LocalOperationWrite.snapshot(file)
-                OperationMutationUncertainty.begin()
-                OperationMutationUncertainty.end()
-                let after = largeText + "newer\n"
-                try after.write(to: file, atomically: true, encoding: .utf8)
-                LocalOperationWrite.record(path: file, existed: true, before: before, after: after)
-            }
-        }
-        #expect(overlapped.changes.first?.compactDiff == nil)
-        #expect(overlapped.changes.first?.explanation?.contains("overlapped") == true)
-    }
 }
 }

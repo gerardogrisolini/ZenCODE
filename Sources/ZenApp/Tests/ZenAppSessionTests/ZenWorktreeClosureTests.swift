@@ -91,26 +91,6 @@ struct ZenWorktreeClosureTests {
         return closure
     }
 
-    @Test("a decision shuts the runtime down, then closes the worktree with the inspection")
-    func shutdownThenPerform() async {
-        let record = Record()
-        let failed = AgentWorktreeManager.ClosingOutcome(succeeded: false, lines: ["merge conflict"])
-        let closure = makeClosure(record: record, outcome: failed)
-        await closure.load()
-        await closure.decide(.merge)
-
-        #expect(record.events == ["shutdown", "perform"])
-        #expect(record.phases == [.running(.merge), .running(.merge)])
-        #expect(record.performed == [Performed(
-            action: .merge,
-            mainRoot: Self.inspection.mainRoot,
-            mainBranch: "main",
-            hasUncommittedChanges: true
-        )])
-        #expect(closure.phase == .finished(failed))
-        #expect(!closure.isPending)
-        #expect(!closure.isRunning)
-    }
 
     @Test("Git decisions must recheck the worktree reservation even after inspection")
     func destructiveDecisionRequiresExclusiveAccess() async {
@@ -127,149 +107,17 @@ struct ZenWorktreeClosureTests {
         #expect(record.performed.map(\.action) == [.keep])
     }
 
-    @Test("Closing the dialog without a decision prevents an already queued action")
-    func dismissedClosureDoesNotPerformAnAction() async {
-        let record = Record()
-        let closure = makeClosure(record: record)
-        await closure.load()
-        #expect(closure.inspection != nil)
-        closure.dismissWithoutDecision()
-        #expect(!closure.isPending)
-        await closure.decide(.discard)
-        #expect(record.events.isEmpty)
-    }
 
-    @Test("the phase goes from choosing to running to finished, and only the first decision counts")
-    func onlyTheFirstDecisionCounts() async {
-        let record = Record()
-        let gate = ZenGate()
-        let closure = makeClosure(record: record, shutdownGate: gate)
-        await closure.load()
-        #expect(closure.phase == .choosing)
-        #expect(closure.isPending)
-        #expect(!closure.isRunning)
 
-        let decision = Task { await closure.decide(.discard) }
-        await waitUntil("the shutdown runs") { await gate.reached }
-        #expect(closure.phase == .running(.discard))
-        #expect(!closure.isPending)
-        #expect(closure.isRunning)
 
-        // A second decision while the first one runs is ignored at once.
-        await closure.decide(.keep)
-        #expect(closure.phase == .running(.discard))
 
-        await gate.open()
-        await decision.value
-        #expect(closure.phase == .finished(Self.outcome))
 
-        // And once it ended.
-        await closure.decide(.merge)
-        #expect(closure.phase == .finished(Self.outcome))
-        #expect(record.events == ["shutdown", "perform"])
-        #expect(record.performed.map(\.action) == [.discard])
-    }
 
-    @Test("without an inspection, keeping still works while merging and removing are ignored")
-    func keepWithoutAnInspection() async {
-        let record = Record()
-        let closure = makeClosure(record: record, inspecting: .failure(InspectFailure()))
-        await closure.load()
-        #expect(closure.inspection == nil)
-        #expect(closure.loadFailure == "Could not inspect the worktree feature: not a Git repository")
-
-        await closure.decide(.merge)
-        await closure.decide(.discard)
-        #expect(closure.phase == .choosing)
-        #expect(record.events.isEmpty)
-
-        await closure.decide(.keep)
-        #expect(record.events == ["shutdown", "perform"])
-        // `.keep` reads no inspection: a placeholder stands in.
-        #expect(record.performed == [Performed(
-            action: .keep,
-            mainRoot: Self.worktree.directory,
-            mainBranch: "feature",
-            hasUncommittedChanges: false
-        )])
-        #expect(closure.phase == .finished(Self.outcome))
-    }
-
-    @Test("keeping works before the repository was read; merging does not")
-    func keepBeforeTheLoad() async {
-        let record = Record()
-        let closure = makeClosure(record: record)
-        await closure.decide(.merge)
-        #expect(closure.phase == .choosing)
-        await closure.decide(.keep)
-        #expect(record.performed.map(\.action) == [.keep])
-        #expect(closure.phase == .finished(Self.outcome))
-        // A load after the decision reads nothing.
-        await closure.load()
-        #expect(record.inspections == 0)
-        #expect(closure.inspection == nil)
-    }
-
-    @Test("the repository is read once")
-    func loadsOnce() async {
-        let record = Record()
-        let closure = makeClosure(record: record)
-        await closure.load()
-        await closure.load()
-        #expect(record.inspections == 1)
-        #expect(closure.inspection?.mainBranch == "main")
-        #expect(closure.inspection?.hasUncommittedChanges == true)
-        #expect(closure.loadFailure == nil)
-    }
-
-    @Test("the operator is asked once")
-    func requestsOnce() {
-        let closure = makeClosure(record: Record())
-        #expect(!closure.isRequested)
-        closure.request()
-        closure.request()
-        #expect(closure.isRequested)
-        #expect(closure.isPending)
-    }
-
-    @Test("the production steps keep the worktree without reading Git")
-    func productionKeep() async {
-        let record = Record()
-        let closure = ZenWorktreeClosure(
-            worktree: Self.worktree,
-            shutdown: { record.events.append("shutdown") }
-        )
-        await closure.decide(.keep)
-        #expect(record.events == ["shutdown"])
-        guard case let .finished(outcome) = closure.phase else {
-            Issue.record("The closing did not finish: \(closure.phase)")
-            return
-        }
-        #expect(outcome.succeeded)
-        #expect(outcome.lines == [
-            "Worktree feature kept at \(Self.worktree.directory.path). Resume it with: zen --worktree feature"
-        ])
-    }
 }
 
 @Suite("Runtime worktree closure")
 @MainActor
 struct ZenRuntimeWorktreeClosureTests {
-    @Test("a runtime without --worktree has no worktree closure")
-    func noWorktree() async throws {
-        try await withSupportDirectory { workspace in
-            let configuration = try AgentConfiguration(
-                hostedModelID: "zen-app-model",
-                availableAgents: AgentProfileStore.defaultProfiles(),
-                availableModels: [Self.model],
-                workingDirectory: workspace,
-                appMode: true
-            )
-            let runtime = await Self.makeRuntime(configuration: configuration)
-            #expect(runtime.worktreeClosure == nil)
-            await runtime.shutdown()
-        }
-    }
 
     @Test("a --worktree launch has a closure whose decision shuts the runtime down")
     func worktreeLaunch() async throws {

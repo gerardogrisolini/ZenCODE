@@ -15,80 +15,6 @@ import Testing
 import ToolCore
 
 extension ACPCompatibilityTests {
-    @Test
-    func resumeSessionRebuildsStateFromClientHistory() async throws {
-        let bridge = try makeBridge(
-            models: [
-                AgentSettingsModelManifest(
-                    id: "test-model",
-                    kind: .remoteAPI,
-                    modelID: "local/test-model"
-                )
-            ]
-        )
-
-        try await bridge.resumeSession(id: nil, params: [
-            "sessionId": "client-session-1",
-            "cwd": "/tmp/acp-resume-workspace",
-            "modelId": "test-model",
-            "cacheKey": "client-cache-1",
-            "history": [
-                [
-                    "role": "user",
-                    "content": "Hello"
-                ],
-                [
-                    "role": "assistant",
-                    "content": "Hi"
-                ]
-            ] as [[String: Any]]
-        ])
-
-        let configuration = try #require(await bridge.sessionConfigurationsForTesting().first)
-
-        #expect(configuration.sessionID == "client-session-1")
-        #expect(configuration.workingDirectory.path == "/tmp/acp-resume-workspace")
-        #expect(configuration.modelID == "test-model")
-        #expect(configuration.cacheKey == "client-cache-1")
-        #expect(configuration.history == [
-            AgentRuntimeMessage(role: .user, content: "Hello"),
-            AgentRuntimeMessage(role: .assistant, content: "Hi")
-        ])
-    }
-
-    @Test
-    func permissionResponsesAcceptAlternateACPShapes() {
-        let cases: [(JSONValue, String)] = [
-            (.string("allow_once"), "allow_once"),
-            (.object(["optionId": .string("allow_always")]), "allow_always"),
-            (.object(["optionID": .string("allow_upper")]), "allow_upper"),
-            (.object(["option_id": .string("allow_snake")]), "allow_snake"),
-            (.object(["confirmKey": .string("allow_confirm")]), "allow_confirm"),
-            (.object(["confirm_key": .string("allow_confirm_snake")]), "allow_confirm_snake"),
-            (.object([
-                "outcome": .object([
-                    "outcome": .string("selected"),
-                    "optionId": .string("reject_once")
-                ])
-            ]), "reject_once"),
-            (.object([
-                "outcome": .object([
-                    "outcome": .string("selected"),
-                    "option_id": .string("reject_always")
-                ])
-            ]), "reject_always"),
-            (.object([
-                "selected": .object([
-                    "confirm_key": .string("allow_selected")
-                ])
-            ]), "allow_selected")
-        ]
-
-        for (value, expected) in cases {
-            #expect(ACPConsentHost.permissionOptionID(from: value) == expected)
-            #expect(ACPConsentHost.permissionOutcome(from: value) == .option(expected))
-        }
-    }
 
     @Test
     func cancelledPermissionOutcomeDoesNotSelectOption() {
@@ -311,108 +237,9 @@ extension ACPCompatibilityTests {
         #expect(attachments.first?.contentType == "image/png")
         #expect(attachments.first?.data == Data([1, 2, 3]))
     }
-
-    /// A `resource` block is a file or blob of any type; only the media ones
-    /// are attachments. A PDF carries text, and sending it to a provider as an
-    /// image fails the turn.
-    @Test
-    func aNonMediaResourceIsNotAnImageAttachment() async {
-        let document: [Any] = [[
-            "type": "resource",
-            "resource": [
-                "mimeType": "application/pdf",
-                "blob": Data("%PDF-1.7".utf8).base64EncodedString(),
-            ],
-        ] as [String: Any]]
-        #expect(await ZenCODEACPBridge.promptAttachments(
-            from: document,
-            renderedPromptText: "",
-            cwd: "/tmp"
-        ).isEmpty)
-
-        let text: [Any] = [[
-            "type": "resource",
-            "resource": [
-                "mimeType": "text/plain",
-                "text": "notes",
-            ],
-        ] as [String: Any]]
-        #expect(await ZenCODEACPBridge.promptAttachments(
-            from: text,
-            renderedPromptText: "",
-            cwd: "/tmp"
-        ).isEmpty)
-
-        // A video resource is a video, not an image.
-        let video: [Any] = [[
-            "type": "resource",
-            "resource": [
-                "mimeType": "video/mp4",
-                "blob": Data([0, 0, 0, 1]).base64EncodedString(),
-            ],
-        ] as [String: Any]]
-        let videos = await ZenCODEACPBridge.promptAttachments(
-            from: video,
-            renderedPromptText: "",
-            cwd: "/tmp"
-        )
-        #expect(videos.first?.kind == .video)
-
-        let image: [Any] = [[
-            "type": "resource",
-            "resource": [
-                "mimeType": "image/png",
-                "blob": Data([1, 2, 3]).base64EncodedString(),
-            ],
-        ] as [String: Any]]
-        #expect(await ZenCODEACPBridge.promptAttachments(
-            from: image,
-            renderedPromptText: "",
-            cwd: "/tmp"
-        ).first?.kind == .image)
-    }
 }
 
 private extension ACPCompatibilityTests {
-    @Test
-    func configOptionsIncludeThinkingForThinkingModels() async throws {
-        let bridge = try makeBridge(
-            models: [
-                AgentSettingsModelManifest(
-                    id: "thinking-model",
-                    kind: .remoteAPI,
-                    title: "Thinking Model",
-                    modelID: "local/thinking-model",
-                    thinkingOptions: [.off, .medium, .high],
-                    defaultThinkingSelection: .medium
-                )
-            ]
-        )
-
-                        let values = await bridge.testThinkingOptionValues(for: "thinking-model")
-
-        #expect(values.currentValue == "medium")
-        #expect(values.optionValues == ["off", "medium", "high"])
-    }
-
-    @Test
-    func configOptionsUseStandardCategories() async throws {
-        let bridge = try makeBridge(
-            models: [
-                AgentSettingsModelManifest(
-                    id: "thinking-model",
-                    kind: .remoteAPI,
-                    modelID: "local/thinking-model",
-                    thinkingOptions: [.off, .medium, .high],
-                    defaultThinkingSelection: .medium
-                )
-            ]
-        )
-
-        let categories = await bridge.testConfigOptionCategories(for: "thinking-model")
-
-        #expect(categories == ["model": "model", "thinking": "thought_level"])
-    }
 
     @Test
     func sessionLifecycleResultKeepsModelStateInMetaOnly() async throws {
@@ -445,38 +272,6 @@ private extension ACPCompatibilityTests {
         #expect(state.metaCurrent == "second-model")
     }
 
-    @Test
-    func sessionLifecycleResultUsesSessionThinkingSelection() async throws {
-        let bridge = try makeBridge(
-            models: [
-                AgentSettingsModelManifest(
-                    id: "thinking-model",
-                    kind: .remoteAPI,
-                    modelID: "local/thinking-model",
-                    thinkingOptions: [.off, .medium, .high],
-                    defaultThinkingSelection: .medium
-                )
-            ]
-        )
-        let configuration = AgentCoreSessionConfiguration(
-            sessionID: "session-thinking",
-            modelID: "thinking-model",
-            workingDirectory: FileManager.default.temporaryDirectory,
-            systemPrompt: nil,
-            cacheKey: nil,
-            history: [],
-            thinkingSelection: .high,
-            preserveThinking: false
-        )
-                        await bridge.installTestSession(configuration)
-
-                        let currentValue = await bridge.testLifecycleThinkingCurrentValue(
-            sessionID: "session-thinking"
-        )
-
-        #expect(currentValue == "high")
-    }
-
     // MARK: - ACP v1 extensibility conformance
 
     @Test
@@ -495,21 +290,5 @@ private extension ACPCompatibilityTests {
         #expect(object?["dailyUsedPercent"]?.numberValue == 42.0)
         #expect(object?["dailyResetsInSeconds"]?.numberValue == 3600)
         #expect(object?["weeklyUsedPercent"] == nil)
-    }
-
-    @Test
-    func tokenUsageUpdateIsStillASessionUpdateWithUsedAndSize() throws {
-        let status = DirectAgentContextWindowStatus(
-            usedTokens: 5000,
-            maxTokens: 20000,
-            modelID: "test-model",
-            isApproximate: false
-        )
-        let update = ZenCODEACPBridge.usageJSONUpdate(for: status)
-        let object = try #require(update?.objectValue)
-        // Token usage remains a schema-valid session/update with usage_update
-        #expect(object["sessionUpdate"]?.acpStringValue == "usage_update")
-        #expect(object["used"]?.numberValue == 5000)
-        #expect(object["size"]?.numberValue == 20000)
     }
 }

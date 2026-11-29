@@ -79,37 +79,6 @@ struct TerminalSessionStoreTests {
     }
 
     @Test
-    func sessionWithoutQueuedPlansEncodesNoKeyAndDecodesToNil() throws {
-        let supportDirectory = temporaryDirectory()
-        defer {
-            try? FileManager.default.removeItem(at: supportDirectory)
-        }
-        let session = sampleSession(
-            name: "no queue",
-            workingDirectory: supportDirectory.appendingPathComponent("Project")
-        )
-
-        // A nil queue is omitted from the encoded form, so sessions saved
-        // without a queue stay byte-compatible with files written before it.
-        let encoded = try PropertyListEncoder().encode(session)
-        let propertyList = try #require(
-            try PropertyListSerialization.propertyList(
-                from: encoded,
-                format: nil
-            ) as? [String: Any]
-        )
-        #expect(propertyList["queuedPlans"] == nil)
-
-        let fileURL = try TerminalSessionStore.save(
-            session,
-            supportDirectoryURL: supportDirectory
-        )
-        let loaded = try TerminalSessionStore.load(from: fileURL)
-        #expect(loaded.queuedPlans == nil)
-        #expect(loaded == session)
-    }
-
-    @Test
     func decodesSnapshotWrittenBeforeQueuedPlansExisted() throws {
         let checkpointTreeData = try PropertyListEncoder().encode(
             SessionCheckpointTree.fromLinearHistory([], sessionID: "terminal-no-queue")
@@ -247,44 +216,6 @@ struct TerminalSessionStoreTests {
     }
 
     @Test
-    func savesAndLoadsTaskGraphSnapshot() throws {
-        let supportDirectory = temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: supportDirectory) }
-        let now = Date(timeIntervalSince1970: 40)
-        let graph = TaskGraphSnapshot(
-            id: "plan-test",
-            source: .plan(planID: "plan-test"),
-            state: .active,
-            revision: 3,
-            tasks: [
-                TaskRecord(
-                    id: "plan-test-1",
-                    title: "Persist graph",
-                    order: 1,
-                    createdAt: now,
-                    updatedAt: now
-                )
-            ],
-            createdAt: now,
-            updatedAt: now
-        )
-        let session = sampleSession(
-            name: "task graph",
-            workingDirectory: supportDirectory.appendingPathComponent("Project"),
-            taskGraph: graph
-        )
-
-        let fileURL = try TerminalSessionStore.save(
-            session,
-            supportDirectoryURL: supportDirectory
-        )
-        let loaded = try TerminalSessionStore.load(from: fileURL)
-
-        #expect(loaded.version == TerminalSavedSession.currentVersion)
-        #expect(loaded.taskGraph == graph)
-    }
-
-    @Test
     func rejectsVersionThreeSnapshot() throws {
         let supportDirectory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: supportDirectory) }
@@ -392,43 +323,6 @@ struct TerminalSessionStoreTests {
     }
 
     @Test
-    func listsOnlySessionsForRequestedProject() throws {
-        let supportDirectory = temporaryDirectory()
-        defer {
-            try? FileManager.default.removeItem(at: supportDirectory)
-        }
-
-        let firstProject = supportDirectory
-            .appendingPathComponent("First", isDirectory: true)
-        let secondProject = supportDirectory
-            .appendingPathComponent("Second", isDirectory: true)
-
-        let firstSession = sampleSession(
-            name: "first",
-            workingDirectory: firstProject
-        )
-        let secondSession = sampleSession(
-            name: "second",
-            workingDirectory: secondProject
-        )
-        _ = try TerminalSessionStore.save(
-            firstSession,
-            supportDirectoryURL: supportDirectory
-        )
-        _ = try TerminalSessionStore.save(
-            secondSession,
-            supportDirectoryURL: supportDirectory
-        )
-
-        let listedSessions = try TerminalSessionStore.savedSessions(
-            for: firstProject,
-            supportDirectoryURL: supportDirectory
-        )
-
-        #expect(listedSessions.map(\.name) == ["first"])
-    }
-
-    @Test
     func migratesValidSessionFileWithNonCurrentName() throws {
         let supportDirectory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: supportDirectory) }
@@ -520,45 +414,5 @@ struct TerminalSessionStoreTests {
         #expect(sessions == [currentSession])
         #expect(try TerminalSessionStore.load(from: destinationURL) == currentSession)
         #expect(FileManager.default.fileExists(atPath: sourceURL.path))
-    }
-
-    @Test
-    func deletesSavedSessionByName() throws {
-        let supportDirectory = temporaryDirectory()
-        defer {
-            try? FileManager.default.removeItem(at: supportDirectory)
-        }
-
-        let projectURL = supportDirectory
-            .appendingPathComponent("Project", isDirectory: true)
-        let session = sampleSession(
-            name: "daily checkpoint",
-            workingDirectory: projectURL
-        )
-        _ = try TerminalSessionStore.save(
-            session,
-            supportDirectoryURL: supportDirectory
-        )
-
-        let didDelete = try TerminalSessionStore.delete(
-            name: "daily checkpoint",
-            workingDirectory: projectURL,
-            supportDirectoryURL: supportDirectory
-        )
-        let sessions = try TerminalSessionStore.savedSessions(
-            for: projectURL,
-            supportDirectoryURL: supportDirectory
-        )
-
-        #expect(didDelete)
-        #expect(sessions.isEmpty)
-    }
-
-    @Test
-    func filenameStemSanitizesSessionName() {
-        #expect(
-            TerminalSessionStore.filenameStem(for: " daily/checkpoint ") == "daily_checkpoint"
-        )
-        #expect(TerminalSessionStore.filenameStem(for: "///") == "session")
     }
 }

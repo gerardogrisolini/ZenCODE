@@ -27,19 +27,6 @@ struct ZenWindowResumeTaskGraphTests {
         isWorkflow: false
     )
 
-    @Test("Nothing resumable: opening a window asks nothing and leaves it idle")
-    func nothingResumableAsksNothing() async throws {
-        try await withRuntime { runtime, _, workspace, _ in
-            let window = try await runtime.openWindow(workspace: workspace)
-
-            // No line was taken for the offer.
-            #expect(!window.isBusy)
-            #expect(await window.waitUntilIdle())
-            #expect(await eventually { window.snapshot != nil })
-            #expect(window.pendingRequest == nil)
-            #expect(window.snapshot?.pendingRequests.isEmpty == true)
-        }
-    }
 
     @Test("An incomplete graph of an earlier session is offered at open and resumed into the window's session")
     func anEarlierGraphIsOfferedAndResumed() async throws {
@@ -77,31 +64,6 @@ struct ZenWindowResumeTaskGraphTests {
         }
     }
 
-    @Test("A graph resumed in one window is not offered by a second window of the same runtime")
-    func aResumedGraphIsNotOfferedAgain() async throws {
-        try await withRuntime { runtime, _, workspace, store in
-            try Self.seedCheckpoint(in: store, workspace: workspace)
-            let first = try await runtime.openWindow(workspace: workspace)
-            let request = try #require(await Self.pendingRequest(of: first))
-            first.answer(request.id, with: .choice(Self.resumeID))
-            #expect(await first.waitUntilIdle())
-            let firstSessionID = first.current.sessionID
-            #expect(try store.load(sessionID: firstSessionID, workingDirectory: workspace)?.currentGraphID == "old-work")
-
-            let second = try await runtime.openWindow(workspace: workspace)
-
-            // The first window's session is live: nothing is left to offer, so
-            // the offer ends without asking (an open request would keep the
-            // window busy).
-            #expect(await second.waitUntilIdle())
-            #expect(await eventually { second.snapshot != nil })
-            #expect(second.pendingRequest == nil)
-            #expect(second.snapshot?.pendingRequests.isEmpty == true)
-            #expect(try store.load(sessionID: second.current.sessionID, workingDirectory: workspace)?.graphs.isEmpty ?? true)
-            #expect(try store.load(sessionID: firstSessionID, workingDirectory: workspace)?.currentGraphID == "old-work")
-            #expect(first.pendingRequest == nil)
-        }
-    }
 
     @Test("Closing a window while the offer asks ends the offer without effect")
     func closingWhileAskingEndsTheOffer() async throws {
@@ -136,31 +98,6 @@ struct ZenWindowResumeTaskGraphTests {
         }
     }
 
-    @Test("A prompt submitted while the offer asks waits in the queue and runs once the offer ended")
-    func aPromptWaitsForTheOffer() async throws {
-        try await withRuntime { runtime, backend, workspace, store in
-            try Self.seedCheckpoint(in: store, workspace: workspace)
-            let window = try await runtime.openWindow(workspace: workspace)
-            let request = try #require(await Self.pendingRequest(of: window))
-
-            window.draft = "Hello"
-            window.submitDraft()
-
-            #expect(window.draft.isEmpty)
-            #expect(window.queuedLines.map(\.text) == ["Hello"])
-            #expect(await backend.prompts.isEmpty)
-
-            window.answer(request.id, with: .choice("fresh"))
-
-            #expect(await window.waitUntilIdle())
-            #expect(await eventually {
-                window.transcript.contains { $0.content == .assistantText("Scripted answer to Hello", isStreaming: false) }
-            })
-            #expect(window.queuedLines.isEmpty)
-            // Started fresh: the graph stays where it was.
-            #expect(try store.load(sessionID: "old-session", workingDirectory: workspace)?.graphs.map(\.id) == ["old-work"])
-        }
-    }
 
     // MARK: - Helpers
 

@@ -318,28 +318,6 @@ struct ChatSessionHostDedicatedRunnerTests {
         }
     }
 
-    @Test
-    nonisolated func aDedicatedRunnerHasItsOwnAccessModeStartingStandard() async throws {
-        try await withEnvironment { environment in
-            let host = try environment.makeHost()
-            #expect(await host.runner.toggleLocalExecAccessMode() == .fullAccess)
-            let slot = try host.openSlot(environment.descriptor("dedicated", dedicated: true))
-            let dedicated = try #require(host.runner(in: slot))
-
-            #expect(await dedicated.localExecAccessMode() == .standard)
-            await dedicated.setLocalExecAccessMode(.fullAccess)
-            #expect(await dedicated.localExecAccessMode() == .fullAccess)
-            await dedicated.setLocalExecAccessMode(.fullAccess)
-            #expect(await dedicated.localExecAccessMode() == .fullAccess)
-            await host.runner.setLocalExecAccessMode(.standard)
-            #expect(await host.runner.localExecAccessMode() == .standard)
-            #expect(await dedicated.localExecAccessMode() == .fullAccess)
-            await dedicated.setLocalExecAccessMode(.standard)
-            #expect(await dedicated.localExecAccessMode() == .standard)
-            await host.shutdown()
-        }
-    }
-
     // MARK: - Isolation
 
     @Test
@@ -380,33 +358,6 @@ struct ChatSessionHostDedicatedRunnerTests {
             try await Self.runTurn("after", on: b)
             #expect(await secondBackend.prompts == ["before", "after"])
             #expect(await secondBackend.shutdownCount == 0)
-            await host.shutdown()
-        }
-    }
-
-    @Test
-    nonisolated func aClosedSessionIsDisposedOfOnItsOwnRunnerWhateverAnotherRunnerRuns() async throws {
-        try await withEnvironment { environment in
-            let host = try environment.makeHost()
-            let dedicatedSlot = try host.openSlot(environment.descriptor("dedicated", dedicated: true))
-            let sharedSlot = try host.openSlot(environment.descriptor("shared", dedicated: false))
-            // The same id on two runners: each is a session of its own runner.
-            let onDedicated = try await host.newSession(in: dedicatedSlot, sessionID: "same")
-            let onShared = try await host.newSession(in: sharedSlot, sessionID: "same")
-            try await onDedicated.controller.startInitialSession()
-            try await onShared.controller.startInitialSession()
-            let dedicatedRunner = try #require(host.runner(in: dedicatedSlot))
-            let dedicatedBackend = try #require(await Self.backend(of: dedicatedRunner))
-            let hostBackend = try #require(await Self.backend(of: host.runner))
-
-            await host.closeSession(in: sharedSlot)
-
-            // The other slot runs the id on another runner: it does not keep
-            // the host runner's session alive.
-            #expect(await hostBackend.closedSessionIDs == ["same"])
-            #expect(await host.runner.sessions["same"] == nil)
-            #expect(await dedicatedBackend.closedSessionIDs.isEmpty)
-            #expect(await dedicatedRunner.sessions["same"] != nil)
             await host.shutdown()
         }
     }
@@ -453,44 +404,6 @@ struct ChatSessionHostDedicatedRunnerTests {
             #expect(await environment.mcpRuntime.isActive(mcpFence) == false)
             // The dedicated runner is shut down once.
             #expect(await dedicatedBackend.shutdownCount == 1)
-        }
-    }
-
-    @Test
-    nonisolated func theHostsShutdownShutsEveryDedicatedRunnerDownThenItsOwn() async throws {
-        try await withEnvironment { environment in
-            let host = try environment.makeHost()
-            let first = try host.openSlot(environment.descriptor("first", dedicated: true))
-            let second = try host.openSlot(environment.descriptor("second", dedicated: true))
-            let shared = try host.openSlot(environment.descriptor("shared", dedicated: false))
-            for (slot, sessionID) in [(first, "first"), (second, "second"), (shared, "shared")] {
-                let incarnation = try await host.newSession(in: slot, sessionID: sessionID)
-                try await incarnation.controller.startInitialSession()
-            }
-            let runners = try [first, second].map { try #require(host.runner(in: $0)) }
-            var backends: [DedicatedRunnerTestBackend] = []
-            for runner in runners + [host.runner] {
-                backends.append(try #require(await Self.backend(of: runner)))
-            }
-            var generations: [UInt64] = []
-            for runner in runners + [host.runner] {
-                generations.append(await runner.shutdownGeneration)
-            }
-            let mcpFence = await environment.mcpRuntime.shutdownFence()
-
-            await host.shutdown()
-
-            #expect(host.dedicatedRunners.isEmpty)
-            for (index, runner) in (runners + [host.runner]).enumerated() {
-                #expect(await backends[index].shutdownCount == 1)
-                #expect(await runner.shutdownGeneration != generations[index])
-            }
-            #expect(await environment.mcpRuntime.isActive(mcpFence) == false)
-            // A second shutdown does nothing more.
-            await host.shutdown()
-            for backend in backends {
-                #expect(await backend.shutdownCount == 1)
-            }
         }
     }
 

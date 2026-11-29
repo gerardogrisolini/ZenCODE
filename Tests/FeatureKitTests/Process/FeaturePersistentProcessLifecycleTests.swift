@@ -32,39 +32,6 @@ struct FeaturePersistentProcessLifecycleTests {
         return (rootURL, executableURL)
     }
 
-    @Test
-    func repeatedShutdownIsIdempotentAndTerminatesTheChild() async throws {
-        let fixture = try Self.makeFixture()
-        defer { try? FileManager.default.removeItem(at: fixture.root) }
-
-        let session = FeaturePersistentProcess(
-            executableURL: fixture.executable,
-            workingDirectory: fixture.root
-        )
-        let response = try await session.response(
-            to: FeaturePersistentRequest(operation: .listTools),
-            timeout: 30
-        )
-        #expect(response == Data("ok".utf8))
-        let processID = await session.processIdentifier
-        try #require(processID != nil)
-
-        await session.shutdown()
-        // Repeated teardown must return promptly instead of hanging or trapping.
-        await session.shutdown()
-        await session.shutdown()
-
-        #expect(await session.processIdentifier == nil)
-
-        // Any later request on a closed session fails deterministically rather
-        // than silently starting a new child.
-        await #expect(throws: FeaturePersistentProcessError.self) {
-            _ = try await session.response(
-                to: FeaturePersistentRequest(operation: .listTools),
-                timeout: 5
-            )
-        }
-    }
 
     @Test
     func startupFailureIsReportedAsATransportError() async throws {

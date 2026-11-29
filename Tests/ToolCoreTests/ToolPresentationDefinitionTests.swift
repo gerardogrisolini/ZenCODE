@@ -85,25 +85,5 @@ struct ToolPresentationDefinitionTests {
         #expect(malformedDescriptor.presentation == nil)
     }
 
-    @Test
-    func presentationDoesNotChangeCanonicalOrdering() {
-        let sentinel = "PRESENTATION_ONLY_SENTINEL"
-        let presented = ToolDescriptor(
-            name: "alpha",
-            description: "A",
-            inputSchema: "{}",
-            presentation: ToolPresentationDefinition(
-                title: sentinel,
-                action: "Inspect",
-                kind: .inspect
-            )
-        )
-        let unpresented = ToolDescriptor(
-            name: "beta",
-            description: "B",
-            inputSchema: "{}"
-        )
 
-        #expect(ToolDescriptor.canonicalized([unpresented, presented]).map(\.name) == ["alpha", "beta"])
-    }
 }

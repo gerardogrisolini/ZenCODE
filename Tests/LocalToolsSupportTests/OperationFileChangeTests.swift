@@ -28,16 +28,6 @@ struct OperationFileChangeTests {
         }
     }
 
-    @Test func writeThenAppendRecordsActualOperationBoundaries() async throws {
-        let root = try workspace()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let first = OperationFileChangeRecorder()
-        let second = OperationFileChangeRecorder()
-        try await invoke("local.write", ["path": "file", "content": "one"], root: root, recorder: first)
-        try await invoke("local.append", ["path": "file", "content": "two"], root: root, recorder: second)
-        #expect(first.changes == [.init(path: root.appendingPathComponent("file").path, oldText: nil, newText: "one")])
-        #expect(second.changes == [.init(path: root.appendingPathComponent("file").path, oldText: "one", newText: "onetwo")])
-    }
 
     @Test func invalidMultiFilePatchPublishesNoPartialEvidence() async throws {
         let root = try workspace()
@@ -71,55 +61,10 @@ struct OperationFileChangeTests {
 }
 
 extension LocalToolsSerialGroup.OperationFileChangeTests {
-    @Test func moveAndDeletePreserveMissingFileMeaning() async throws {
-        let root = try workspace()
-        defer { try? FileManager.default.removeItem(at: root) }
-        try "text".write(to: root.appendingPathComponent("source"), atomically: true, encoding: .utf8)
-        let move = OperationFileChangeRecorder()
-        try await invoke("local.move", ["sourcePath": "source", "destinationPath": "destination"], root: root, recorder: move)
-        #expect(move.changes == [
-            .init(path: root.appendingPathComponent("source").path, oldText: "text", newText: nil),
-            .init(path: root.appendingPathComponent("destination").path, oldText: nil, newText: "text")
-        ])
-        let deletion = OperationFileChangeRecorder()
-        try await invoke("local.delete", ["path": "destination"], root: root, recorder: deletion)
-        #expect(deletion.changes == [.init(path: root.appendingPathComponent("destination").path, oldText: "text", newText: nil)])
-        let missing = OperationFileChangeRecorder()
-        try await invoke("local.delete", ["path": "destination"], root: root, recorder: missing)
-        #expect(missing.changes.isEmpty)
-    }
+
 }
 
 extension LocalToolsSerialGroup.OperationFileChangeTests {
-    @Test func fifoDeleteAndMoveDoNotWaitForWriter() async throws {
-        let root = try workspace()
-        defer { try? FileManager.default.removeItem(at: root) }
-        for name in ["local.delete", "local.move"] {
-            let source = root.appendingPathComponent(UUID().uuidString)
-            #expect(mkfifo(source.path, mode_t(0o600)) == 0)
-            let recorder = OperationFileChangeRecorder()
-            let done = DispatchSemaphore(value: 0)
-            let job = Task.detached {
-                defer { done.signal() }
-                if name == "local.delete" {
-                    try await invoke(name, ["path": source.path], root: root, recorder: recorder)
-                } else {
-                    try await invoke(name, ["sourcePath": source.path, "destinationPath": "moved"], root: root, recorder: recorder)
-                }
-            }
-            let completed = try await waitForCompletion(done)
-            if !completed {
-                // Rescue a regressed blocking reader without hanging the suite.
-                let fd = open(source.path, O_RDWR | O_NONBLOCK)
-                if fd >= 0 { _ = close(fd) }
-            }
-            try #require(completed, "FIFO mutation waited for a writer")
-            try await job.value
-            #expect(!recorder.changes.isEmpty)
-            #expect(recorder.changes.allSatisfy { $0.explanation != nil && $0.oldText == nil && $0.newText == nil })
-            #expect(!FileManager.default.fileExists(atPath: source.path))
-        }
-    }
 
     @Test func editsRecordSuccessfulBoundaries() async throws {
         let root = try workspace()

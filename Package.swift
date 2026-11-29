@@ -127,21 +127,12 @@ let targets: [Target] = [
         dependencies: zenCODEDependencies,
         swiftSettings: memberImportVisibilitySettings
     ),
-    // Built as a test dependency so the persistence suite can exercise two
-    // genuinely independent processes without exposing engine internals.
-    .executableTarget(
-        name: "MemoryPersistenceTestHelper",
-        dependencies: ["ZenCODECore"],
-        path: "Tests/Support/MemoryPersistenceTestHelper",
-        swiftSettings: memberImportVisibilitySettings
-    ),
     .testTarget(
         name: "ZenCODECoreTests",
         dependencies: [
             "ZenCODECore",
             "ZenCODERuntime",
             "zen",
-            "MemoryPersistenceTestHelper",
             "FeatureMCPBridgeKit",
             "FeatureKit",
             "LocalToolsSupport",

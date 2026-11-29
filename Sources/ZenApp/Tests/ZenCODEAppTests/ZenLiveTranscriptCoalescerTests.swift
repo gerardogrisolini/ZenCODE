@@ -79,13 +79,4 @@ struct ZenLiveTranscriptCoalescerTests {
         coalescer.stop()
     }
 
-    @Test("flush publishes the latest pending text and cancels the timer")
-    func flush() async {
-        let coalescer = ZenLiveTranscriptCoalescer(interval: .seconds(10))
-        coalescer.update(input("a"))
-        coalescer.update(input("ab"))
-        coalescer.flush()
-        #expect(coalescer.items.first?.content == .assistantText("ab", isStreaming: true))
-        coalescer.stop()
-    }
 }

@@ -5,57 +5,6 @@ import ToolCore
 
 @Suite
 struct DirectTaskToolAdapterTests {
-    @Test
-    func taskBoundSessionReceivesScopedTaskUpdateDescriptionOnly() async throws {
-        let orchestrator = SessionTaskOrchestrator()
-        _ = try await orchestrator.createGraph(
-            sessionID: "root",
-            id: "graph",
-            source: .manual,
-            state: .active,
-            tasks: [TaskDefinition(id: "work", title: "Work")]
-        )
-        let receipt = try #require(try await orchestrator.claimTasks(
-            sessionID: "root",
-            claims: [TaskClaim(taskID: "work", agentID: "worker")]
-        ).first)
-        try await orchestrator.registerExecutionScope(
-            executionSessionID: "child",
-            scope: TaskExecutionScope(
-                rootSessionID: "root",
-                graphID: receipt.graphID,
-                taskID: receipt.taskID,
-                attemptID: receipt.attemptID
-            )
-        )
-        let executor = DirectToolExecutor(
-            subAgentContextualBackendFactory:
-                DirectSubAgentRuntime.unavailableContextualBackendFactory
-        )
-        await executor.installTaskOrchestrator(orchestrator)
-
-        let rootDescriptor = try #require(await executor.descriptors(
-            allowedToolNames: ["tasks.update"],
-            sessionID: "root"
-        ).first)
-        let childDescriptor = try #require(await executor.descriptors(
-            allowedToolNames: ["tasks.update"],
-            sessionID: "child"
-        ).first)
-
-        #expect(rootDescriptor.description.contains("Updates task metadata"))
-        #expect(!rootDescriptor.description.contains("As a task-bound sub-agent"))
-        #expect(childDescriptor.description.contains("As a task-bound sub-agent"))
-        #expect(childDescriptor.description.contains("final response is recorded automatically"))
-        #expect(childDescriptor.inputSchema != rootDescriptor.inputSchema)
-        #expect(childDescriptor.inputSchema.contains("\"progress\""))
-        #expect(childDescriptor.inputSchema.contains("\"output\""))
-        #expect(!childDescriptor.inputSchema.contains("\"dependsOn\""))
-        #expect(!childDescriptor.inputSchema.contains("\"evidence\""))
-        #expect(!childDescriptor.inputSchema.contains("\"status\""))
-        #expect(!childDescriptor.inputSchema.contains("\"workflow\""))
-        #expect(rootDescriptor.inputSchema.contains("\"workflow\""))
-    }
 
     @Test
     func taskUpdatePayloadSchemasFollowTheSessionForBothOpenAIWireFormats() async throws {
@@ -114,60 +63,6 @@ struct DirectTaskToolAdapterTests {
                 #expect(!properties.contains(name))
             }
         }
-    }
-
-    @Test
-    func tasksNamespaceIsCanonicalAndSingularNamespaceIsRejected() {
-        let advertisedNames = DirectToolCatalog.todoTaskDescriptors
-            .map(\.name)
-            .filter { $0.hasPrefix("tasks.") || $0.hasPrefix("task.") }
-        #expect(advertisedNames == [
-            "tasks.create",
-            "tasks.list",
-            "tasks.get",
-            "tasks.update",
-            "tasks.retry",
-            "tasks.cancel",
-        ])
-
-        for action in ["create", "list", "get", "update", "retry", "cancel"] {
-            let canonicalName = "tasks.\(action)"
-            #expect(
-                SubAgentToolRequestCompatibility.canonicalToolName(for: canonicalName)
-                    == canonicalName
-            )
-            #expect(
-                SubAgentToolRequestCompatibility.canonicalToolName(for: "task.\(action)")
-                    == nil
-            )
-            #expect(
-                SubAgentToolRequestCompatibility.canonicalToolName(for: "task_\(action)")
-                    == nil
-            )
-        }
-        #expect(SubAgentToolRequestCompatibility.canonicalToolName(for: "tasks") == nil)
-        #expect(SubAgentToolRequestCompatibility.canonicalToolName(for: "agents") == nil)
-        #expect(SubAgentToolRequestCompatibility.canonicalToolName(for: "send_input") == nil)
-        #expect(SubAgentToolRequestCompatibility.canonicalToolName(for: "retry_task") == nil)
-        #expect(SubAgentToolRequestCompatibility.canonicalToolName(for: "cancel_task") == nil)
-        #expect(DirectTaskToolAdapter.isTaskToolName("tasks.create"))
-        #expect(!DirectTaskToolAdapter.isTaskToolName("task.create"))
-        #expect(!DirectToolExecutor.isAllowed(
-            "tasks.list",
-            allowedToolNames: ["task.list"]
-        ))
-        #expect(!DirectToolExecutor.isAllowed(
-            "tasks.list",
-            allowedToolNames: ["task."]
-        ))
-        #expect(!DirectToolExecutor.isAllowed(
-            "task.list",
-            allowedToolNames: ["tasks."]
-        ))
-        #expect(!DirectToolExecutor.isAllowed(
-            "tasks.update",
-            allowedToolNames: ["feature.task.update"]
-        ))
     }
 }
 

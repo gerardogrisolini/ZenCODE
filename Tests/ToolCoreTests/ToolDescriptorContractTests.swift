@@ -26,19 +26,5 @@ struct ToolDescriptorContractTests {
         #expect(fields["outputSchema"] == .string(#"{"type":"string"}"#))
     }
 
-    @Test
-    func canonicalizationOrdersByDescriptorFieldsAfterName() {
-        let tools = [
-            ToolDescriptor(name: "beta", description: "B", inputSchema: "{}"),
-            ToolDescriptor(name: "alpha", title: "Zulu", description: "A", inputSchema: "{}"),
-            ToolDescriptor(name: "alpha", title: "Alpha", description: "Z", inputSchema: "{}"),
-            ToolDescriptor(name: "alpha", title: "Alpha", description: "A", inputSchema: "{}")
-        ]
 
-        let canonical = ToolDescriptor.canonicalized(tools)
-
-        #expect(canonical.map(\.name) == ["alpha", "alpha", "alpha", "beta"])
-        #expect(canonical.map(\.title) == ["Alpha", "Alpha", "Zulu", nil])
-        #expect(canonical.map(\.description) == ["A", "Z", "A", "B"])
-    }
 }

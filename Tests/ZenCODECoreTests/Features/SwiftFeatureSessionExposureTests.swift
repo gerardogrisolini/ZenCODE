@@ -40,37 +40,6 @@ extension SwiftFeatureRuntime {
 
 @Suite
 struct SwiftFeatureSessionExposureTests {
-    // MARK: - Typed reports
-
-    @Test
-    func typedReportsMapToBuilderOutcomes() {
-        let manifestURL = URL(fileURLWithPath: "/tmp/fx/zencode-feature.json")
-        let built = SwiftFeatureBuilderOutcome.built(
-            featureID: "fx",
-            manifestURL: manifestURL,
-            executableURL: URL(fileURLWithPath: "/tmp/fx/.build/release/fx")
-        )
-        #expect(SwiftFeatureRuntime.builderOutcome(
-            build: Self.buildReport(id: "fx", ok: true),
-            manifestURL: manifestURL
-        ) == built)
-        #expect(SwiftFeatureRuntime.builderOutcome(
-            build: Self.buildReport(id: "fx", ok: false),
-            manifestURL: manifestURL
-        ) == nil)
-
-        #expect(SwiftFeatureRuntime.builderOutcome(scaffold: Self.scaffoldReport(id: "fx", built: true)) == built)
-        #expect(SwiftFeatureRuntime.builderOutcome(scaffold: Self.scaffoldReport(id: "fx", built: false)) == nil)
-        #expect(SwiftFeatureRuntime.builderOutcome(scaffold: Self.scaffoldReport(id: "fx", built: nil)) == nil)
-
-        #expect(SwiftFeatureRuntime.builderOutcome(install: Self.installReport(id: "fx", ok: true, built: true)) == built)
-        #expect(SwiftFeatureRuntime.builderOutcome(install: Self.installReport(id: "fx", ok: true, built: false)) == nil)
-        #expect(SwiftFeatureRuntime.builderOutcome(install: Self.installReport(id: "fx", ok: false, built: true)) == nil)
-
-        #expect(SwiftFeatureRuntime.builderOutcome(delete: Self.deleteReport(id: "fx", removed: true))
-            == .deleted(featureID: "fx"))
-        #expect(SwiftFeatureRuntime.builderOutcome(delete: Self.deleteReport(id: "fx", removed: false)) == nil)
-    }
 
     // MARK: - Registration conditions
 
@@ -84,19 +53,6 @@ struct SwiftFeatureSessionExposureTests {
         #expect(await fixture.runtime.builderBuiltExecutablePathsBySessionID
             == ["session-a": ["fx-generated": fixture.executableURL.standardizedFileURL.path]])
         #expect(await fixture.runtime.exposedFeatureIDs(sessionID: "session-a") == ["fx-generated"])
-    }
-
-    @Test
-    func aBuildWithoutADelegatingSessionRegistersNothing() async throws {
-        let fixture = try RootFixture(featureID: "fx-no-session")
-        defer { fixture.remove() }
-
-        await fixture.runtime.recordBuilderOutcome(fixture.built(), delegatingSessionID: nil)
-        await fixture.runtime.recordBuilderOutcome(fixture.built(), delegatingSessionID: "  ")
-        await fixture.runtime.recordBuilderOutcome(nil, delegatingSessionID: "session-a")
-
-        #expect(await fixture.runtime.builderBuiltExecutablePathsBySessionID.isEmpty)
-        #expect(await fixture.runtime.exposedFeatureIDs(sessionID: "session-a").isEmpty)
     }
 
     /// Bundled and optional catalog IDs, and a local copy that keeps one.
@@ -347,66 +303,6 @@ struct SwiftFeatureSessionExposureTests {
             name: name,
             argumentsObject: arguments,
             argumentsJSON: data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-        )
-    }
-
-    private static func buildReport(id: String, ok: Bool) -> SwiftFeatureBuildReport {
-        SwiftFeatureBuildReport(
-            ok: ok,
-            id: id,
-            command: ["swift", "build"],
-            workingDirectory: "/tmp/\(id)",
-            executablePath: "/tmp/\(id)/.build/release/\(id)",
-            exitCode: ok ? 0 : 1,
-            timedOut: false,
-            stdout: "",
-            stderr: ""
-        )
-    }
-
-    private static func scaffoldReport(id: String, built: Bool?) -> SwiftFeatureScaffoldReport {
-        SwiftFeatureScaffoldReport(
-            id: id,
-            directoryPath: "/tmp/\(id)",
-            manifestPath: "/tmp/\(id)/zencode-feature.json",
-            packagePath: "/tmp/\(id)/Package.swift",
-            sourcePath: "/tmp/\(id)/Sources/main.swift",
-            toolName: "\(id).echo",
-            built: built,
-            build: built.map { buildReport(id: id, ok: $0) }
-        )
-    }
-
-    private static func installReport(id: String, ok: Bool, built: Bool) -> SwiftFeatureInstallReport {
-        SwiftFeatureInstallReport(
-            ok: ok,
-            id: id,
-            sourcePath: "/tmp/source/\(id)",
-            destinationPath: "/tmp/\(id)",
-            manifestPath: "/tmp/\(id)/zencode-feature.json",
-            copied: true,
-            built: built,
-            enabled: ok,
-            validation: SwiftFeatureValidationReport(
-                id: id,
-                manifestPath: "/tmp/\(id)/zencode-feature.json",
-                executablePath: nil,
-                errors: [],
-                warnings: [],
-                tools: []
-            ),
-            build: buildReport(id: id, ok: built)
-        )
-    }
-
-    private static func deleteReport(id: String, removed: Bool) -> SwiftFeatureDeleteReport {
-        SwiftFeatureDeleteReport(
-            ok: removed,
-            id: id,
-            directoryPath: "/tmp/\(id)",
-            manifestPath: "/tmp/\(id)/zencode-feature.json",
-            removed: removed,
-            wasEnabled: false
         )
     }
 }

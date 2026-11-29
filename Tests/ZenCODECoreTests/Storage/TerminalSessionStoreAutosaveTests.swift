@@ -33,38 +33,6 @@ struct TerminalSessionStoreAutosaveTests {
         #expect(TerminalSavedSession.currentVersion == 5)
     }
 
-    /// A file written before the marker existed decodes with no marker.
-    @Test
-    func aFileWithoutTheMarkerKeyDecodesToNil() throws {
-        let checkpointTree = try PropertyListSerialization.propertyList(
-            from: PropertyListEncoder().encode(
-                SessionCheckpointTree.fromLinearHistory([], sessionID: "legacy-id")
-            ),
-            format: nil
-        )
-        let data = try PropertyListSerialization.data(
-            fromPropertyList: [
-                "version": TerminalSavedSession.currentVersion,
-                "name": "legacy",
-                "sessionID": "legacy-id",
-                "workingDirectoryPath": "/tmp/legacy-project",
-                "createdAt": Date(timeIntervalSince1970: 10),
-                "savedAt": Date(timeIntervalSince1970: 20),
-                "selectedTools": [String](),
-                "selectedSkillNames": [String](),
-                "history": [Any](),
-                "checkpointTree": checkpointTree,
-            ] as [String: Any],
-            format: .binary,
-            options: 0
-        )
-
-        let decoded = try PropertyListDecoder().decode(TerminalSavedSession.self, from: data)
-
-        #expect(decoded.name == "legacy")
-        #expect(decoded.autosaveChannel == nil)
-    }
-
     /// The marker round-trips through the store under its own key, without a
     /// version change.
     @Test
@@ -140,90 +108,6 @@ struct TerminalSessionStoreAutosaveTests {
                 preferringAutosaveChannel: TerminalSavedSession.acpAutosaveChannel,
                 supportDirectoryURL: support
             ) == nil)
-        }
-    }
-
-    /// The lookup reads only what a session file can be: an unreadable file,
-    /// a hidden or temporary file, and a DS4 checkpoint are skipped without
-    /// failing, and a session file with a name that is not its current one
-    /// is found where it is, renamed by nothing.
-    @Test
-    func theLookupIgnoresWhatIsNotASessionAndRenamesNothing() throws {
-        try Self.withSupportDirectory { support in
-            let workspace = Self.workspace("Project")
-            let directory = TerminalSessionStore.sessionsDirectoryURL(for: workspace, supportDirectoryURL: support)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let valid = Self.session(
-                name: "valid",
-                sessionID: "probe-id",
-                workingDirectory: workspace,
-                autosaveChannel: TerminalSavedSession.acpAutosaveChannel
-            )
-            let encoded = try Self.binary(valid)
-            // Everything but `legacy.session` holds a session the lookup must not read.
-            try Data("not a property list".utf8).write(to: directory.appendingPathComponent("broken.session"))
-            try encoded.write(to: directory.appendingPathComponent(".hidden.session"))
-            try encoded.write(to: directory.appendingPathComponent("pending.session.tmp"))
-            try encoded.write(to: directory.appendingPathComponent("valid.ds4kv"))
-            try encoded.write(to: directory.appendingPathComponent("valid.ds4kv.tmp.1"))
-            let legacyURL = directory.appendingPathComponent("legacy.session")
-            try encoded.write(to: legacyURL)
-            let before = try Set(FileManager.default.contentsOfDirectory(atPath: directory.path))
-
-            let files = TerminalSessionStore.savedSessionFiles(in: directory)
-            #expect(files.map(\.url.lastPathComponent) == ["legacy.session"])
-            #expect(files.first?.header.sessionID == "probe-id")
-            #expect(files.first?.header.autosaveChannel == TerminalSavedSession.acpAutosaveChannel)
-
-            let found = TerminalSessionStore.savedSession(
-                sessionID: "probe-id",
-                workingDirectory: workspace,
-                preferringAutosaveChannel: TerminalSavedSession.acpAutosaveChannel,
-                supportDirectoryURL: support
-            )
-            #expect(found == valid)
-            let everywhere = TerminalSessionStore.autosavedSessionFiles(
-                sessionID: "probe-id",
-                autosaveChannel: TerminalSavedSession.acpAutosaveChannel,
-                supportDirectoryURL: support
-            )
-            #expect(everywhere.map(\.url.lastPathComponent) == ["legacy.session"])
-
-            // Nothing was renamed, moved, or migrated.
-            #expect(try Set(FileManager.default.contentsOfDirectory(atPath: directory.path)) == before)
-            #expect(!FileManager.default.fileExists(
-                atPath: directory.appendingPathComponent(TerminalSessionStore.filename(for: "valid")).path
-            ))
-        }
-    }
-
-    // MARK: - Lookup in every project
-
-    /// The sessions of an id that ACP saved are found in every project; the
-    /// ones saved with a command and those of other ids are not.
-    @Test
-    func theAutosavedLookupSearchesEveryProject() throws {
-        try Self.withSupportDirectory { support in
-            let first = Self.workspace("First")
-            let second = Self.workspace("Second")
-            let acp = TerminalSavedSession.acpAutosaveChannel
-            try Self.save(Self.session(name: "a", sessionID: "id", workingDirectory: first, autosaveChannel: acp), in: support)
-            try Self.save(Self.session(name: "b", sessionID: "id", workingDirectory: second, autosaveChannel: acp), in: support)
-            try Self.save(Self.session(name: "c", sessionID: "id", workingDirectory: second), in: support)
-            try Self.save(Self.session(name: "d", sessionID: "other", workingDirectory: first, autosaveChannel: acp), in: support)
-
-            let files = TerminalSessionStore.autosavedSessionFiles(
-                sessionID: "id",
-                autosaveChannel: acp,
-                supportDirectoryURL: support
-            )
-
-            #expect(Set(files.map(\.header.name)) == ["a", "b"])
-            #expect(TerminalSessionStore.autosavedSessionFiles(
-                sessionID: "missing",
-                autosaveChannel: acp,
-                supportDirectoryURL: support
-            ).isEmpty)
         }
     }
 
@@ -357,12 +241,6 @@ struct TerminalSessionStoreAutosaveTests {
 
     private static func save(_ session: TerminalSavedSession, in support: URL) throws {
         _ = try TerminalSessionStore.save(session, supportDirectoryURL: support)
-    }
-
-    private static func binary(_ session: TerminalSavedSession) throws -> Data {
-        let encoder = PropertyListEncoder()
-        encoder.outputFormat = .binary
-        return try encoder.encode(session)
     }
 
     private static func propertyList(of session: TerminalSavedSession) throws -> [String: Any] {

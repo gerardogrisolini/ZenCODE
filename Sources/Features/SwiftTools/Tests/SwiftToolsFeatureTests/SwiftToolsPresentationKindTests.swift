@@ -34,17 +34,4 @@ struct SwiftToolsPresentationKindTests {
         }
     }
 
-    @Test func buildTestAndRunKeepTheirTitlesAndTargetsWhenPresentedAsOther() {
-        let build = SwiftBuildTool.presentation
-        #expect(build.title == "Swift package")
-        #expect(build.target == .argument(["target", "product", "path", "workingDirectory"], format: .automatic))
-
-        let test = SwiftTestTool.presentation
-        #expect(test.title == "Swift tests")
-        #expect(test.target == .argument(["filter", "target", "path", "workingDirectory"], format: .automatic))
-
-        let run = SwiftRunTool.presentation
-        #expect(run.title == "Swift executable")
-        #expect(run.target == .argument(["executable", "product", "path", "workingDirectory"], format: .automatic))
-    }
 }

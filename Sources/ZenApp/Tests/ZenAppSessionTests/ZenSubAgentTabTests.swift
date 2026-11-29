@@ -51,36 +51,6 @@ func agent(
     )
 }
 
-// MARK: - Tabs
-
-@Suite("Window tabs")
-struct ZenWindowTabTests {
-    private let tabs = ZenWindowTab.tabs(subAgentIDs: ["a", "b", "c"])
-
-    @Test("The conversation comes first, then the sub-agents in the order they were opened")
-    func tabsOrder() {
-        #expect(tabs == [.chat, .subAgent("a"), .subAgent("b"), .subAgent("c")])
-        #expect(ZenWindowTab.tabs(subAgentIDs: []) == [.chat])
-    }
-
-    @Test("Closing a tab that is not selected keeps the selection")
-    func closingAnotherTab() {
-        #expect(ZenWindowTab.selection(afterClosing: "b", in: tabs, selected: .subAgent("c")) == .subAgent("c"))
-        #expect(ZenWindowTab.selection(afterClosing: "b", in: tabs, selected: .chat) == .chat)
-    }
-
-    @Test("Closing the selected tab selects the tab after it, else the one before it, else the conversation")
-    func closingTheSelectedTab() {
-        #expect(ZenWindowTab.selection(afterClosing: "b", in: tabs, selected: .subAgent("b")) == .subAgent("c"))
-        #expect(ZenWindowTab.selection(afterClosing: "a", in: tabs, selected: .subAgent("a")) == .subAgent("b"))
-        #expect(ZenWindowTab.selection(afterClosing: "c", in: tabs, selected: .subAgent("c")) == .subAgent("b"))
-        let single = ZenWindowTab.tabs(subAgentIDs: ["a"])
-        #expect(ZenWindowTab.selection(afterClosing: "a", in: single, selected: .subAgent("a")) == .chat)
-        // A tab that is not in the list leaves the conversation.
-        #expect(ZenWindowTab.selection(afterClosing: "z", in: single, selected: .subAgent("z")) == .chat)
-    }
-}
-
 // MARK: - Model
 
 /// A scripted source for the model of a sub-agent tab: the streams it

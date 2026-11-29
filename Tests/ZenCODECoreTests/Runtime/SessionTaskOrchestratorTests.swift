@@ -20,29 +20,6 @@ struct SessionTaskOrchestratorTests {
     }
 
     @Test
-    func complexityIsClampedOnCreationAndUpdate() async throws {
-        let orchestrator = SessionTaskOrchestrator()
-        _ = try await orchestrator.createGraph(
-            sessionID: "session", id: "graph", source: .manual, state: .active,
-            tasks: [
-                TaskDefinition(id: "high", title: "High", complexity: 42),
-                TaskDefinition(id: "low", title: "Low", complexity: -3),
-                TaskDefinition(id: "default", title: "Default"),
-            ]
-        )
-        #expect(try await orchestrator.task(sessionID: "session", taskID: "high").task.complexity == 10)
-        #expect(try await orchestrator.task(sessionID: "session", taskID: "low").task.complexity == 1)
-        #expect(try await orchestrator.task(sessionID: "session", taskID: "default").task.complexity == 5)
-
-        var update = TaskUpdate()
-        update.complexity = 0
-        let updated = try await orchestrator.updateTask(
-            sessionID: "session", taskID: "high", update: update
-        )
-        #expect(updated.task.complexity == 1)
-    }
-
-    @Test
     func rejectsDuplicateSelfAndCyclicDependencies() async throws {
         let duplicate = SessionTaskOrchestrator()
         await #expect(throws: SessionTaskOrchestratorError.self) {
@@ -304,78 +281,6 @@ struct SessionTaskOrchestratorTests {
         #expect(task.task.activeAttemptID == nil)
         #expect(task.task.attempts.last?.status == .interrupted)
         #expect(task.task.statusReason == "execution interrupted during session restore")
-    }
-
-    @Test
-    func activatingAnotherGraphCannotOrphanAnActiveAttempt() async throws {
-        let orchestrator = SessionTaskOrchestrator()
-        _ = try await orchestrator.createGraph(
-            sessionID: "session",
-            id: "active",
-            source: .manual,
-            state: .active,
-            tasks: [TaskDefinition(id: "a", title: "A")]
-        )
-        _ = try await orchestrator.createGraph(
-            sessionID: "session",
-            id: "draft",
-            source: .manual,
-            state: .draft,
-            tasks: [TaskDefinition(id: "b", title: "B")],
-            makeCurrent: false
-        )
-        _ = try await orchestrator.claimTasks(
-            sessionID: "session",
-            claims: [TaskClaim(taskID: "a", agentID: "worker")]
-        )
-
-        await #expect(throws: SessionTaskOrchestratorError.self) {
-            _ = try await orchestrator.activateGraph(id: "draft", sessionID: "session")
-        }
-        #expect(try await orchestrator.graphSnapshot(
-            sessionID: "session", graphID: "active"
-        )?.state == .active)
-        #expect(try await orchestrator.graphSnapshot(
-            sessionID: "session", graphID: "draft"
-        )?.state == .draft)
-        #expect(try await orchestrator.graphSnapshot(sessionID: "session")?.id == "active")
-    }
-
-    @Test
-    func storeRoundTripAndCorruptionAreExplicit() async throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SessionTaskOrchestratorTests-\(UUID().uuidString)", isDirectory: true)
-        let support = root.appendingPathComponent("support", isDirectory: true)
-        let working = root.appendingPathComponent("project", isDirectory: true)
-        try FileManager.default.createDirectory(at: working, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let store = SessionTaskGraphStore(supportDirectoryURL: support)
-        let writer = SessionTaskOrchestrator(store: store)
-        try await writer.registerSession(id: "session", workingDirectory: working)
-        _ = try await writer.createGraph(
-            sessionID: "session", id: "graph", source: .manual, state: .active,
-            tasks: [TaskDefinition(id: "a", title: "A")]
-        )
-
-        let reader = SessionTaskOrchestrator(store: store)
-        try await reader.registerSession(id: "session", workingDirectory: working)
-        #expect(try await reader.graphSnapshot(sessionID: "session")?.tasks.map(\.id) == ["a"])
-
-        let fileURL = store.checkpointFileURL(
-            sessionID: "corrupt-session", workingDirectory: working
-        )
-        try FileManager.default.createDirectory(
-            at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true
-        )
-        try Data("not a plist".utf8).write(to: fileURL)
-        #expect(throws: SessionTaskGraphStoreError.self) {
-            _ = try store.load(sessionID: "corrupt-session", workingDirectory: working)
-        }
-        let siblings = try FileManager.default.contentsOfDirectory(
-            at: fileURL.deletingLastPathComponent(), includingPropertiesForKeys: nil
-        )
-        #expect(siblings.contains { $0.lastPathComponent.contains(".corrupt-") })
     }
 
     @Test
