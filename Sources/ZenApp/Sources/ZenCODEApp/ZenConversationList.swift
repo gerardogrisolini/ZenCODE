@@ -97,7 +97,7 @@ struct ZenScrollMetrics: Equatable {
 
     /// What following the bottom does after a scroll-geometry change.
     enum FollowStep: Equatable {
-        /// Keep following: scroll to the bottom again.
+        /// Follow the bottom again: scroll to it now.
         case scrollToBottom
         /// Set whether the view follows the bottom.
         case setFollowing(Bool)
@@ -108,7 +108,17 @@ struct ZenScrollMetrics: Equatable {
     /// window) keeps the bottom pinned; any other change follows the bottom
     /// only when the view is at the bottom, so a scroll up stops the
     /// following and a scroll back down resumes it.
+    ///
+    /// Content that shrinks under the view (the `Thinking` block closing to
+    /// its one-line preview when the reasoning ends, or its title clicked)
+    /// leaves the offset past the end of the content, so the visible region
+    /// would stay blank until something else changes the layout. There is no
+    /// content under the view to keep: the bottom is pinned at once, whether
+    /// or not the view was following it.
     static func followStep(old: ZenScrollMetrics, new: ZenScrollMetrics, isFollowing: Bool) -> FollowStep {
+        if new.contentHeight < old.contentHeight, new.distanceFromBottom < -pinTolerance {
+            return .scrollToBottom
+        }
         if isFollowing, new.hasLayoutChange(from: old), new.offsetY >= old.offsetY - 0.5 {
             return new.distanceFromBottom > pinTolerance ? .scrollToBottom : .setFollowing(true)
         }
@@ -130,6 +140,12 @@ struct ZenScrollMetrics: Equatable {
         switch followStep(old: old, new: new, isFollowing: isFollowing) {
         case .scrollToBottom:
             position.scrollTo(edge: .bottom)
+            // A bottom pinned after the content shrank under a view that was
+            // not following it is followed again, as after a jump to the
+            // latest message.
+            if !isFollowing {
+                isFollowing = true
+            }
         case let .setFollowing(following):
             if isFollowing != following {
                 isFollowing = following
