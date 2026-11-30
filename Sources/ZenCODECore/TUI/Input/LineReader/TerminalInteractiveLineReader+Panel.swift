@@ -35,7 +35,6 @@ extension TerminalInteractiveLineReader {
     /// Voice mode changed: on, paused, reading aloud, starting, or off. The
     /// mode text names it (see `panelModeTextLocked(state:)`).
     func setPanelVoiceState(_ voiceState: VoiceModeSessionState) async {
-        rawInput.setWalkieTalkieKeyboard(voiceState.usesWalkieTalkie && !voiceState.isPaused)
         let changed = withPanelLock { state -> Bool in
             guard state.panelVoiceState != voiceState else {
                 return false
@@ -203,22 +202,8 @@ extension TerminalInteractiveLineReader {
             }
         }
 
-        var holding = false
-        var pollingLocalKey = false
-        var warnedUnavailable = false
         while !Task.isCancelled, !token.isCancelled() {
             let timedResult = await readNextTimedResult(token)
-            let acceptsHold = withPanelLock { state in
-                state.panelVoiceState.usesWalkieTalkie && !state.panelVoiceState.isStarting && !state.panelVoiceState.isPaused && state.panelOverlayOverride == nil && state.panelSubAgentDetailMode == .closed
-            } && !consentInputOwnership.isConsentActive
-            if holding && (!acceptsHold || timedResult == nil || timedResult?.result == .key(.lostFocus) || timedResult?.result == .endOfInput) {
-                holding = false
-                await onEvent(.cancelTalkKey)
-            } else if holding && pollingLocalKey && !modifierKeyState.isF5Pressed() {
-                holding = false
-                await onEvent(.talkKey(false))
-            }
-            if !acceptsHold { warnedUnavailable = false }
             guard let timedResult else {
                 // Cancelled: the panel is stopping and must not emit further
                 // events for keys read during teardown.
@@ -242,22 +227,6 @@ extension TerminalInteractiveLineReader {
                 await onEvent(.endOfInput)
                 return
             }
-            if case let .talkKey(pressed) = key {
-                if pressed && acceptsHold && !holding {
-                    pollingLocalKey = !rawInput.reportsTalkKeyRelease
-                    if !pollingLocalKey || modifierKeyState.isF5Pressed() {
-                        holding = true
-                        await onEvent(.talkKey(true))
-                    } else if !warnedUnavailable {
-                        warnedUnavailable = true
-                        await onEvent(.talkKeyUnavailable)
-                    }
-                } else if !pressed && holding {
-                    holding = false
-                    await onEvent(.talkKey(false))
-                }
-                continue
-            }
             await handlePanelKey(
                 key,
                 timestampMilliseconds: timedResult.timestampMilliseconds,
@@ -265,7 +234,6 @@ extension TerminalInteractiveLineReader {
                 onEvent: onEvent
             )
         }
-        if holding { await onEvent(.cancelTalkKey) }
     }
 
     /// Associates the result with monotonic time on the blocking worker. Doing

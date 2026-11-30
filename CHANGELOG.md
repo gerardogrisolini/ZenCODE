@@ -12,6 +12,12 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- `/voice`: the spoken send word returns, in the terminal and the macOS app:
+  choose **On a word** in `zen --setup` > Voice mode and say the word at the
+  end of an utterance to send it, with no key to hold and no pause that sends.
+  The walkie-talkie mode of 6.3.0 is removed, with its F5 hold. A saved
+  `walkieTalkie` mode selects "After a pause"; the word already saved is kept
+  for when "On a word" is chosen again.
 - macOS app: the live activity of a sub-agent tab is the `Thinking` block from
   the start of a phase. It no longer begins as the `🤔 thinking…` placeholder
   and turns into the block when the first reasoning arrives: the block, with

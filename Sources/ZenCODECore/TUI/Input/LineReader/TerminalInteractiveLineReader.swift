@@ -53,8 +53,6 @@ public final class TerminalInteractiveLineReader: Sendable {
         case clearBeforeCursor
         case clearAfterCursor
         /// `Ctrl+G`.
-        case talkKey(Bool)
-        case lostFocus
         case toggleAccessMode
         /// `Ctrl+Y` opens the transient shared-chat reader.
         /// (`Ctrl+O` also works but is intercepted by some macOS terminals.)

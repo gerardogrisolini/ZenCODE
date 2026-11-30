@@ -13,14 +13,6 @@ import ZenCODECore
 extension ZenWindowSession {
     // MARK: - Voice mode
 
-    public func setTalkKey(_ pressed: Bool) {
-        voiceHost.post(.talkKey(pressed, host: voiceHost))
-    }
-
-    public func cancelTalkKey() {
-        voiceHost.post(.cancelTalkKey(host: voiceHost))
-    }
-
     /// Esc of the window in the conversation, as the terminal's: it stops
     /// the line that runs, as ``stop()`` does, and, while voice mode follows
     /// this window, a reading aloud (an answer, a comment, a live-chat

@@ -30,37 +30,11 @@ final class VoiceSpeaker {
         )
     }
 
-    private var directGeneration: UInt64?
-    /// The direct utterance really started playing: a tick may run before the
-    /// synthesizer reports `isSpeaking`, and only a started reading can end.
-    private var directStarted = false
-
-    func updateDirectPlayback() {
-        guard let generation = directGeneration else { return }
-        if synthesizer.isSpeaking {
-            directStarted = true
-            return
-        }
-        guard directStarted else { return }
-        directGeneration = nil
-        directStarted = false
-        state.bufferPlayed(generation: generation)
-    }
-
-    func speak(_ text: String, direct: Bool = false) {
+    func speak(_ text: String) {
         stop()
         let generation = state.begin(text: text)
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice
-        if direct {
-            // No input engine is running between holds. Use system output only.
-            directGeneration = generation
-            directStarted = false
-            _ = state.bufferScheduled(generation: generation)
-            state.synthesisFinished(generation: generation)
-            synthesizer.speak(utterance)
-            return
-        }
         synthesizer.write(
             utterance,
             toBufferCallback: Self.bufferCallback(generation: generation, state: state, device: device)
@@ -68,8 +42,6 @@ final class VoiceSpeaker {
     }
 
     func stop() {
-        directGeneration = nil
-        directStarted = false
         if synthesizer.isSpeaking {
             synthesizer.stopSpeaking(at: .immediate)
         }
@@ -143,8 +115,7 @@ final class VoiceSpeaker {
 
     init(localeIdentifier: String, readingVoiceIdentifier: String?, device: VoiceAudioDevice) {}
 
-    func updateDirectPlayback() {}
-    func speak(_ text: String, direct: Bool = false) {}
+    func speak(_ text: String) {}
 
     func stop() {
         state.cancel()

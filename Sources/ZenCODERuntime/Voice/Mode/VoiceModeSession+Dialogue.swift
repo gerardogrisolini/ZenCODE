@@ -273,8 +273,9 @@ extension VoiceModeSession {
         await syncAnswerState()
     }
 
-    /// Tells the controller whether the dialogue awaits a yes or no, so a
-    /// bare answer is sent alone. Called after every dialogue transition.
+    /// Tells the controller whether the dialogue awaits a yes or no, so
+    /// keyword send mode lets a bare answer through. Called after every
+    /// dialogue transition.
     private func syncAnswerState() async {
         await controller?.setAwaitingShortAnswer(dialogue.isAwaitingAffirmation)
     }

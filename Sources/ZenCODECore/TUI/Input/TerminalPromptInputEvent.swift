@@ -8,9 +8,6 @@
 public enum TerminalPromptInputEvent: Sendable {
     case submitted(String)
     case cancelRequested
-    case talkKey(Bool)
-    case cancelTalkKey
-    case talkKeyUnavailable
     case toggleAccessModeRequested
     case toggleSharedChatReaderRequested
     case sharedChatReaderNavigation(TerminalSharedChatReaderAction)

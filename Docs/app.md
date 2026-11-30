@@ -495,12 +495,7 @@ word, and the reading voice are the ones chosen in `zen --setup` >
 
 There is one voice mode for the whole app, with one microphone. Every window
 shows its state in the status bar, and `/voice` in any window turns it on or
-off, pauses it, or resumes it for all of them. In **Walkie-talkie** mode (see
-[voice.md](voice.md#options)) hold **F5**, or **Fn+F5** on Apple keyboards with
-media shortcuts, to interrupt the reading and talk, and release it to send: the
-window takes the key before the composer's text field, which would otherwise
-open its word completion.
-Voice mode follows the active
+off, pauses it, or resumes it for all of them. Voice mode follows the active
 window: the window you last brought to the front, or the last one that ran
 `/voice`. Only that window gets the dictation, reads aloud the answers and
 comments of its main agent or the live comments of its selected sub-agent tab,

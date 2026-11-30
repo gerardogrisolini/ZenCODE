@@ -31,7 +31,7 @@ final class VoiceDictationRecognizer: @unchecked Sendable {
         let generation: UInt64
         let input: AsyncStream<AnalyzerInput>.Continuation
         /// Finished when the session is retired: its analysis then ends.
-        let retirement: AsyncStream<Bool>.Continuation
+        let retirement: AsyncStream<Void>.Continuation
         /// Converts the device's samples to the analyzer format, keeping its
         /// resampling state across buffers; `nil` when the formats match.
         let converter: AVAudioConverter?
@@ -113,7 +113,7 @@ final class VoiceDictationRecognizer: @unchecked Sendable {
         let module = model.makeModule(for: .live)
         let analyzer = SpeechAnalyzer(modules: [module.module], options: AppleSpeechModel.analyzerOptions)
         let (inputs, input) = AsyncStream.makeStream(of: AnalyzerInput.self, bufferingPolicy: .unbounded)
-        let (retirement, retirementContinuation) = AsyncStream.makeStream(of: Bool.self)
+        let (retirement, retirementContinuation) = AsyncStream.makeStream(of: Void.self)
         let converter = Self.makeConverter(to: analyzerFormat)
         let (retired, generation, handler) = lock.withLock {
             () -> (Session?, UInt64, (@Sendable (VoiceDictationEvent) -> Void)?) in
@@ -148,10 +148,7 @@ final class VoiceDictationRecognizer: @unchecked Sendable {
                 // got ready ends its results when cancelled.
                 try await analyzer.prepareToAnalyze(in: format)
                 try await analyzer.start(inputSequence: inputs)
-                for await finalize in retirement where finalize {
-                    try await analyzer.finalizeAndFinishThroughEndOfInput()
-                    return
-                }
+                for await _ in retirement {}
             } catch {
                 // Preparing or starting failed: the session ends now.
             }
@@ -194,20 +191,6 @@ final class VoiceDictationRecognizer: @unchecked Sendable {
                 session.input.yield(AnalyzerInput(buffer: input))
             }
         }
-    }
-
-    /// End this hold without cancelling results that have not arrived yet.
-    func finishInput() {
-        lock.withLock {
-            session?.input.finish()
-            session?.retirement.yield(true)
-            session?.retirement.finish()
-        }
-    }
-
-    func cancelInput() {
-        let retired = lock.withLock { let retired = session; session = nil; return retired }
-        Self.retire(retired)
     }
 
     func stop() {
@@ -313,8 +296,6 @@ final class VoiceDictationRecognizer: Sendable {
 
     func append(_ samples: [Float]) {}
 
-    func cancelInput() {}
-    func finishInput() {}
     func stop() {}
 }
 #endif

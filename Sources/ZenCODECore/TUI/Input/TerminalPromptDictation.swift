@@ -81,7 +81,7 @@ struct TerminalPromptDictation: Equatable, Sendable {
     /// between them when needed), and clears the draft like a submit, without
     /// recording history. Nil when an edit already ended the dictation: its
     /// words are ordinary draft text now and the send is dropped. The result
-    /// may be empty when nothing was recognized.
+    /// may be empty, e.g. the keyword said alone on an empty draft.
     mutating func take(id: UInt64, text: String, from editor: inout TerminalPromptEditor) -> String? {
         guard id > endedThrough else {
             return nil

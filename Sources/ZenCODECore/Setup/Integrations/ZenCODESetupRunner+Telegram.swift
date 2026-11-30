@@ -47,7 +47,8 @@ extension ZenCODESetupRunner {
             enabled: telegram?.isEnabled == true,
             macOSVoiceIdentifier: existing?.macOSVoiceIdentifier,
             utteranceSilenceSeconds: existing?.utteranceSilenceSeconds,
-            sendMode: existing?.sendMode
+            sendMode: existing?.sendMode,
+            sendKeyword: existing?.sendKeyword
         )
         return settings.isEmpty ? nil : settings
     }

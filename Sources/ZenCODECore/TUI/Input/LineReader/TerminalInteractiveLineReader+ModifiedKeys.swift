@@ -22,17 +22,7 @@ extension TerminalInteractiveLineReader {
         guard let sequence = String(validating: bytes.dropLast(), as: UTF8.self) else {
             return .unknown
         }
-        if sequence.first == "?", let flags = Int(sequence.dropFirst()) {
-            rawInput.noteKeyboardFlags(flags)
-            return .unknown
-        }
         let components = sequence.split(separator: ";").map(String.init)
-        // F5 carries the functional key code 57368 when the terminal speaks
-        // the kitty keyboard protocol; the modifier field then holds the event
-        // type (`:1` press, `:2` repeat, `:3` release).
-        if components.first == "57368" {
-            return Self.isReleaseEvent(components) ? .talkKey(false) : .talkKey(true)
-        }
         guard Self.isKittyPressEvent(components: components, modifierIndex: 1) else {
             return .unknown
         }

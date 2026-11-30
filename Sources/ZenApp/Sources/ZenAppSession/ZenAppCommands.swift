@@ -61,7 +61,7 @@ public enum ZenAppCommands {
     public static let voice = ChatCommandDescriptor(
         command: "/voice",
         summary: "voice mode on/off/pause/resume",
-        help: "/voice on starts voice mode with any agent in the app: utterances become prompts through local speech recognition and answers are read aloud (the app uses the system speech frameworks). Esc stops the reading. In walkie-talkie mode, chosen in zen --setup > Voice mode, hold F5 to interrupt the reading and dictate and release it to send. /voice off stops voice mode; /voice pause stops listening and reading aloud, /voice resume restarts both, and /voice alone toggles pause/resume. Voice mode lasts until the app quits.",
+        help: "/voice on starts voice mode with any agent in the app: utterances become prompts through local speech recognition and answers are read aloud (the app uses the system speech frameworks). Esc stops the reading. /voice off stops voice mode; /voice pause stops listening and reading aloud, /voice resume restarts both, and /voice alone toggles pause/resume. Voice mode lasts until the app quits.",
         scope: .channel,
         availableDuringGeneration: true
     )

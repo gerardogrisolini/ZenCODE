@@ -75,16 +75,10 @@ struct ZenConversationScreen: View {
 
     let session: ZenWindowSession
 
-    @Environment(\.appearsActive) private var windowActive
     @FocusState private var isComposerFocused: Bool
     /// Bumped when the operator sends a line: the list follows the bottom.
     @State private var followToken = 0
     @State private var transcriptSearch = ZenTranscriptSearchState()
-
-    private var canTalk: Bool {
-        windowActive && session.voiceState.usesWalkieTalkie && !session.voiceState.isPaused
-            && !session.voiceState.isStarting && session.pendingRequest == nil
-    }
 
     var body: some View {
         let isChatSelected = session.selectedTab == .chat
@@ -114,8 +108,6 @@ struct ZenConversationScreen: View {
             ZenArtifactsSidebar(session: session)
                 .inspectorColumnWidth(min: 280, ideal: 420, max: 800)
         }
-        .modifier(ZenTalkKeyShortcut(enabled: canTalk,
-                                     setPressed: session.setTalkKey, cancel: session.cancelTalkKey))
         // The composer's own Esc (dismissing the suggestion list) handles
         // the key first. The composer
         // ignores any other Esc, which reaches the key press handler;

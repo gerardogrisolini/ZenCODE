@@ -21,16 +21,13 @@ import Foundation
 /// it reads one of those inputs. Over SSH and on other platforms the probes
 /// are unavailable and always answer `false`.
 struct TerminalModifierKeyState: Sendable {
-    let isF5Pressed: @Sendable () -> Bool
     let isShiftPressed: @Sendable () -> Bool
     let isOptionPressed: @Sendable () -> Bool
 
     init(
-        isF5Pressed: @escaping @Sendable () -> Bool = { false },
         isShiftPressed: @escaping @Sendable () -> Bool = { false },
         isOptionPressed: @escaping @Sendable () -> Bool = { false }
     ) {
-        self.isF5Pressed = isF5Pressed
         self.isShiftPressed = isShiftPressed
         self.isOptionPressed = isOptionPressed
     }
@@ -47,7 +44,6 @@ struct TerminalModifierKeyState: Sendable {
             return .unavailable
         }
         return TerminalModifierKeyState(
-            isF5Pressed: { CGEventSource.keyState(.combinedSessionState, key: 0x60) },
             isShiftPressed: {
                 CGEventSource.flagsState(.combinedSessionState).contains(.maskShift)
             },

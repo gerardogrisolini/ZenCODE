@@ -103,7 +103,6 @@ public struct AgentVoiceSettingsManifest: Codable, Equatable, Sendable {
         case pause
         /// When the utterance ends with `sendKeyword`; silence never sends.
         case keyword
-        case walkieTalkie
     }
 
     /// Telegram voice-message transcription.
@@ -132,7 +131,7 @@ public struct AgentVoiceSettingsManifest: Codable, Equatable, Sendable {
         self.enabled = enabled
         self.macOSVoiceIdentifier = macOSVoiceIdentifier?.nilIfBlank
         self.utteranceSilenceSeconds = utteranceSilenceSeconds.flatMap { $0 > 0 ? $0 : nil }
-        self.sendMode = sendMode == .keyword ? .walkieTalkie : sendMode
+        self.sendMode = sendMode
         self.sendKeyword = sendKeyword?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank
     }
 

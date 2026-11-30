@@ -687,9 +687,8 @@ public final class ZenAppRuntime {
 extension VoiceModeSessionState {
     /// The state the app shows: this one, from the session's stream, with
     /// what the controller reports about a reading applied. It starts from a
-    /// copy, so every field the app does not present itself is kept, the
-    /// walkie-talkie mode included: a state rebuilt field by field loses
-    /// what a later version of the runtime adds.
+    /// copy, so every field the app does not present itself is kept: a state
+    /// rebuilt field by field loses what a later version of the runtime adds.
     func presented(isSpeaking: Bool) -> VoiceModeSessionState {
         var presented = self
         let speaking = isOn && isSpeaking

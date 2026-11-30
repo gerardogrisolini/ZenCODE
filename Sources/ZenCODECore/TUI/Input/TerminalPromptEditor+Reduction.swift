@@ -394,8 +394,6 @@ extension TerminalPromptEditor {
             buffer.removeSubrange(cursorIndex..<buffer.count)
             didEditBuffer()
             return .changed
-        case .talkKey, .lostFocus:
-            return .ignored
         case .toggleAccessMode:
             return .toggleAccessMode
         case .toggleSharedChatReader:

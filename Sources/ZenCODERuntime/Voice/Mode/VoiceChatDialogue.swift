@@ -78,8 +78,8 @@ struct VoiceChatDialogue: Sendable {
     }
 
     /// A yes or no answers the current question (also during the reading,
-    /// which ends with the reply question). While a yes or no is awaited the
-    /// voice controller sends a bare answer alone.
+    /// which ends with the reply question). In keyword send mode the voice
+    /// controller then sends a bare yes or no without the keyword.
     var isAwaitingAffirmation: Bool {
         switch phase {
         case .askingToRead, .reading, .askingToReply:
