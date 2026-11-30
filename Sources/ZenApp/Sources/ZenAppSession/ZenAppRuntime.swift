@@ -66,13 +66,7 @@ public final class ZenAppRuntime {
     /// once, ahead of the session's own state, so Esc can stop a reading as
     /// soon as it starts; `isStarting` is `false` while it reads.
     public var voiceState: VoiceModeSessionState {
-        let isSpeaking = voiceSessionState.isOn && isVoiceSpeaking
-        return VoiceModeSessionState(
-            isOn: voiceSessionState.isOn,
-            isPaused: voiceSessionState.isPaused,
-            isSpeaking: isSpeaking,
-            isStarting: voiceSessionState.isStarting && !isSpeaking
-        )
+        voiceSessionState.presented(isSpeaking: isVoiceSpeaking)
     }
     /// The window voice mode follows: the last one that became active and
     /// that voice mode moved to; `nil` before any did, and once it closed
@@ -687,5 +681,20 @@ public final class ZenAppRuntime {
         if worktreePreparations != 0 || !workspaceOpenings.isEmpty || sessionsClosing != 0 {
             await withCheckedContinuation { worktreeOperationsDidEnd.append($0) }
         }
+    }
+}
+
+extension VoiceModeSessionState {
+    /// The state the app shows: this one, from the session's stream, with
+    /// what the controller reports about a reading applied. It starts from a
+    /// copy, so every field the app does not present itself is kept, the
+    /// walkie-talkie mode included: a state rebuilt field by field loses
+    /// what a later version of the runtime adds.
+    func presented(isSpeaking: Bool) -> VoiceModeSessionState {
+        var presented = self
+        let speaking = isOn && isSpeaking
+        presented.isSpeaking = speaking
+        presented.isStarting = isStarting && !speaking
+        return presented
     }
 }

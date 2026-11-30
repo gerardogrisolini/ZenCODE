@@ -76,7 +76,6 @@ struct ZenConversationScreen: View {
     let session: ZenWindowSession
 
     @Environment(\.appearsActive) private var windowActive
-    @State private var holdingTalkKey = false
     @FocusState private var isComposerFocused: Bool
     /// Bumped when the operator sends a line: the list follows the bottom.
     @State private var followToken = 0
@@ -85,12 +84,6 @@ struct ZenConversationScreen: View {
     private var canTalk: Bool {
         windowActive && session.voiceState.usesWalkieTalkie && !session.voiceState.isPaused
             && !session.voiceState.isStarting && session.pendingRequest == nil
-    }
-
-    private func cancelHold() {
-        guard holdingTalkKey else { return }
-        holdingTalkKey = false
-        session.cancelTalkKey()
     }
 
     var body: some View {
@@ -121,6 +114,8 @@ struct ZenConversationScreen: View {
             ZenArtifactsSidebar(session: session)
                 .inspectorColumnWidth(min: 280, ideal: 420, max: 800)
         }
+        .modifier(ZenTalkKeyShortcut(enabled: canTalk,
+                                     setPressed: session.setTalkKey, cancel: session.cancelTalkKey))
         // The composer's own Esc (dismissing the suggestion list) handles
         // the key first. The composer
         // ignores any other Esc, which reaches the key press handler;
@@ -129,21 +124,6 @@ struct ZenConversationScreen: View {
         // A sub-agent tab consumes Esc and does nothing; the window's sheets
         // (the consent sheet's Esc denies) and the composer's menu popover
         // handle their own Esc.
-        .onKeyPress(KeyEquivalent("\u{F708}"), phases: [.down, .repeat, .up]) { press in // F5
-            if press.phase == .up, holdingTalkKey {
-                holdingTalkKey = false
-                session.setTalkKey(false)
-                return .handled
-            }
-            guard canTalk else { return .ignored }
-            if press.phase == .down, !holdingTalkKey {
-                holdingTalkKey = true
-                session.setTalkKey(true)
-            }
-            return .handled
-        }
-        .onChange(of: canTalk) { _, enabled in if !enabled { cancelHold() } }
-        .onDisappear { cancelHold() }
         .onKeyPress(.escape, phases: .down) { _ in
             guard !ZenComposerLogic.focusedInputHasMarkedText() else { return .ignored }
             perform(escapeAction)
