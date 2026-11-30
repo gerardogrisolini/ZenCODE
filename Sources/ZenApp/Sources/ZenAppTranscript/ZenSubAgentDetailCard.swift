@@ -68,9 +68,9 @@ public enum ZenSubAgentLiveActivity: Equatable, Sendable {
     /// The reasoning of the thinking phase in progress, every paragraph
     /// included.
     case thought(String)
-    /// The `🤔 thinking…` placeholder: the agent works without reasoning to
-    /// show (it reasons without any yet, writes a message without reasoning
-    /// before it, or is queued).
+    /// The thinking block before its reasoning streams: the agent works
+    /// without reasoning to show (it reasons without any yet, writes a
+    /// message without reasoning before it, or is queued).
     case thinkingPlaceholder
     /// Nothing: the agent is not pending, or a tool runs.
     case none
@@ -78,9 +78,9 @@ public enum ZenSubAgentLiveActivity: Equatable, Sendable {
     /// The live activity of `snapshot`: while it is pending and no tool
     /// runs (a tool the transcript hides does not count, and neither does
     /// one that completed: the snapshot keeps its name until the next model
-    /// state), the reasoning of the thinking phase, growing with every
-    /// paragraph (`currentThought`), else the placeholder, the message phase
-    /// included; `.none` otherwise and without a snapshot.
+    /// state), the thinking block, with the reasoning of the phase growing
+    /// with every paragraph (`currentThought`) and without text before the
+    /// first one; `.none` otherwise and without a snapshot.
     public init(_ snapshot: DirectSubAgentRuntime.AgentSnapshot?) {
         guard let snapshot, snapshot.pending, !ZenSubAgentActivity(snapshot).toolIsRunning else {
             self = .none
@@ -93,13 +93,23 @@ public enum ZenSubAgentLiveActivity: Equatable, Sendable {
             self = .thinkingPlaceholder
         }
     }
+
+    /// The text of the thinking block: the reasoning streamed so far, empty
+    /// while the phase has none yet; `nil` when there is no block.
+    var thoughtText: String? {
+        switch self {
+        case let .thought(text): text
+        case .thinkingPlaceholder: ""
+        case .none: nil
+        }
+    }
 }
 
 /// The live activity of a sub-agent, after the transcript of its tab
-/// (``ZenSubAgentLiveActivity``): the reasoning of the thinking phase as a
-/// streaming thinking block, growing until the transcript has it, or the
-/// `🤔 thinking…` placeholder. It draws nothing while the agent is not
-/// pending or a tool runs.
+/// (``ZenSubAgentLiveActivity``): the thinking block of the phase, opened as
+/// soon as the phase appears, with its reasoning streaming inside it until
+/// the transcript has it. It draws nothing while the agent is not pending or
+/// a tool runs.
 ///
 /// Which block is open can be up to the caller, as in the conversation
 /// (``ZenThoughtExpansion`` of the tab): with `onToggleThought`, the block of
@@ -109,8 +119,6 @@ public struct ZenSubAgentLiveActivityView: View {
     private let activity: ZenSubAgentLiveActivity
     private let isThoughtExpanded: Bool
     private let onToggleThought: (() -> Void)?
-
-    @Environment(\.zenPalette) private var palette
 
     /// - Parameters:
     ///   - snapshot: The agent's latest snapshot, if any.
@@ -130,8 +138,7 @@ public struct ZenSubAgentLiveActivityView: View {
     }
 
     public var body: some View {
-        switch activity {
-        case let .thought(text):
+        if let text = activity.thoughtText {
             if let onToggleThought {
                 ZenThoughtView(
                     text: text,
@@ -142,14 +149,6 @@ public struct ZenSubAgentLiveActivityView: View {
             } else {
                 ZenLiveThoughtView(text: text)
             }
-        case .thinkingPlaceholder:
-            Text("🤔 thinking…")
-                .italic()
-                .foregroundStyle(palette.thinking)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel(Text("Thinking"))
-        case .none:
-            EmptyView()
         }
     }
 }

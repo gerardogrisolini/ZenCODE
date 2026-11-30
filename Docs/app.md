@@ -289,9 +289,10 @@ and its latest error. The card has the glass of the composer and stays still
 while the conversation scrolls under it. Above it is the agent's
 conversation, with the rows of the chat: the brief and the
 messages it received, as prompts, its reasoning, its text, and its tool calls
-with their results. While the agent works, the last row is its reasoning in
-progress, the whole reasoning of the current phase growing paragraph after
-paragraph until the conversation has it, else `🤔 thinking…`, so it is never
+with their results. While the agent works, the last row is the `Thinking`
+block of the current phase: it appears as soon as the phase starts, even
+before its reasoning streams, and the whole reasoning grows inside it,
+paragraph after paragraph, until the conversation has it, so it is never
 empty; only a running tool call, which has its own row, replaces it. As in the
 conversation, that reasoning stays open when the phase ends: the closed row the
 tab reads afterwards is the same block, still open. One block at a time is

@@ -10,6 +10,20 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Changed
+
+- macOS app: the live activity of a sub-agent tab is the `Thinking` block from
+  the start of a phase. It no longer begins as the `🤔 thinking…` placeholder
+  and turns into the block when the first reasoning arrives: the block, with
+  its chevron, its streaming indicator and its title toggling it, appears at
+  once and the reasoning grows inside it.
+
+### Fixed
+
+- macOS app: the composer suggests the `/voice` subcommands (`on`, `off`,
+  `pause`, `resume`), as it does for the other commands. The argument catalog
+  had no entry for the app's own command, so typing `/voice ` listed nothing.
+
 ## [6.3.0] - 2026-11-30
 
 ### Added

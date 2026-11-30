@@ -111,4 +111,28 @@ struct ZenSubAgentsCardTests {
         #expect(!ZenSubAgentActivity(snapshot(status: .idle)).showsThinkingPlaceholder)
     }
 
+    @Test("the live activity is the thinking block from the start of a phase")
+    func liveActivityIsTheBlockFromTheStart() {
+        // The phase has not streamed its reasoning yet: the same block, with no
+        // text, so the tab never starts with the emoji placeholder and then
+        // turns into the block.
+        let starting = ZenSubAgentLiveActivity(snapshot(activityKind: .thinking))
+        #expect(starting == .thinkingPlaceholder)
+        #expect(starting.thoughtText == "")
+        // The reasoning grows inside the block.
+        let reasoning = ZenSubAgentLiveActivity(snapshot(activityKind: .thinking, thought: "Reading"))
+        #expect(reasoning == .thought("Reading"))
+        #expect(reasoning.thoughtText == "Reading")
+        // A running tool has its row in the transcript already; a finished
+        // agent has no live activity.
+        #expect(ZenSubAgentLiveActivity(snapshot(
+            activityKind: .thinking,
+            toolName: "local.exec",
+            toolIsRunning: true
+        )) == .none)
+        #expect(ZenSubAgentLiveActivity(snapshot(status: .idle)) == .none)
+        #expect(ZenSubAgentLiveActivity(nil) == .none)
+        #expect(ZenSubAgentLiveActivity(nil).thoughtText == nil)
+    }
+
 }

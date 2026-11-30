@@ -195,11 +195,12 @@ public enum ZenCommandSuggestions {
         argumentsByCommand[command] ?? []
     }
 
-    /// The first arguments of the shared commands the app offers, ported from
+    /// The first arguments of the commands the app offers, ported from
     /// `TerminalPromptCompletionCatalog.argumentsByCommand` of the terminal
-    /// UI. Entries that need a further operand are marked `requiresArgument`,
-    /// so accepting them types a separator instead of sending an incomplete
-    /// line.
+    /// UI (the app's own `/voice` completes the same subcommands as the
+    /// terminal's). Entries that need a further operand are marked
+    /// `requiresArgument`, so accepting them types a separator instead of
+    /// sending an incomplete line.
     ///
     /// Deliberately left out, because they do not work in the app:
     /// - `/tools logs`: the terminal's log viewer, a channel command the app
@@ -257,6 +258,12 @@ public enum ZenCommandSuggestions {
         "/changes": [
             argument("/changes", "diff", "include patches"),
             argument("/changes", "--diff", "include patches")
+        ],
+        "/voice": [
+            argument("/voice", "on", "start voice mode"),
+            argument("/voice", "off", "stop voice mode"),
+            argument("/voice", "pause", "stop listening and reading aloud"),
+            argument("/voice", "resume", "listen and read aloud again")
         ],
         "/skills": [
             argument("/skills", "all", "select all installed skills"),

@@ -335,7 +335,7 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
         let toolName: String?
         let toolTarget: String?
         /// The end of the call flips it while its name and target stay: the
-        /// live activity shows the placeholder again.
+        /// live activity shows the thinking block again.
         let toolIsRunning: Bool
         let cachedPromptTokens: Int?
         let promptTokens: Int?

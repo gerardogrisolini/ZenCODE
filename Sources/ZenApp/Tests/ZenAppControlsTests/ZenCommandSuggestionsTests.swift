@@ -79,6 +79,25 @@ struct ZenCommandArgumentSuggestionsTests {
         return ZenCommandSuggestions.accept(first, in: draft, cursor: cursor, submitting: submitting)
     }
 
+    /// The app's own `/voice` (`ZenAppCommands.voice`), which runs
+    /// `/voice on|off|pause|resume`.
+    private let voice = ChatCommandDescriptor(
+        command: "/voice",
+        summary: "voice mode on/off/pause/resume",
+        help: "/voice"
+    )
+
+    @Test("/voice completes its subcommands, and Return sends the complete line")
+    func voiceSubcommands() throws {
+        let commands = [voice]
+        #expect(names("/voice ", in: commands) == ["on", "off", "pause", "resume"])
+        #expect(names("/voice pa", in: commands) == ["pause"])
+        let accepted = try #require(acceptFirst("/voice re", in: commands, submitting: true))
+        #expect(accepted.draft == "/voice resume")
+        #expect(accepted.cursor == 13)
+        #expect(accepted.submits)
+    }
+
 
 
 

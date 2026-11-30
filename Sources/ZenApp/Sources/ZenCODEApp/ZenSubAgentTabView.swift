@@ -174,9 +174,10 @@ private struct ZenSubAgentTranscriptNotice: View {
     }
 }
 
-/// The live activity after the transcript: the reasoning of the phase streams
-/// in a block that opens at the ordinal its row will take, so it stays open
-/// when the transcript reads it, as the live block of the conversation does.
+/// The live activity after the transcript: the thinking block of the phase,
+/// opened as soon as the phase appears and growing as its reasoning streams,
+/// so it stays open when the transcript reads it, as the live block of the
+/// conversation does.
 private struct ZenSubAgentLiveSlot: View {
     let model: ZenSubAgentTranscriptModel
     @Binding var thoughtExpansion: ZenThoughtExpansion
@@ -215,14 +216,18 @@ enum ZenSubAgentTabText {
 /// What the live activity of a sub-agent tab does to the expansion: the block
 /// of the reasoning it streams.
 enum ZenSubAgentLiveThought {
-    /// The ordinal of the reasoning block the activity streams, `nil` when it
-    /// streams none (a placeholder, no activity). It is the ordinal after the
-    /// reasoning rows the transcript already has, which is the one the closed
-    /// row of the phase takes when the transcript reads it: the block stays
-    /// open across the hand-over.
+    /// The ordinal of the thinking block the activity streams, `nil` when it
+    /// streams none (no activity). It is the ordinal after the reasoning rows
+    /// the transcript already has, which is the one the closed row of the phase
+    /// takes when the transcript reads it: the block stays open across the
+    /// hand-over. A phase has an ordinal as soon as it appears, before its
+    /// reasoning streams, so its block opens at once instead of turning from a
+    /// placeholder into the block.
     static func ordinal(_ activity: ZenSubAgentLiveActivity, afterReasoningRows count: Int) -> Int? {
-        guard case .thought = activity else { return nil }
-        return count
+        switch activity {
+        case .thought, .thinkingPlaceholder: count
+        case .none: nil
+        }
     }
 
     /// The id the expansion knows the live block by: one per ordinal, so a new

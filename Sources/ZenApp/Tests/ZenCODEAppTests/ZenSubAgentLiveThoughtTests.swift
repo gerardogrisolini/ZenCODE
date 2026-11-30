@@ -5,10 +5,10 @@ import ZenAppTranscript
 
 @Suite("Sub-agent live reasoning")
 struct ZenSubAgentLiveThoughtTests {
-    @Test("only the reasoning of a phase has an ordinal")
-    func onlyThoughtHasAnOrdinal() {
+    @Test("the block of a phase has an ordinal before its reasoning streams")
+    func onlyTheThinkingBlockHasAnOrdinal() {
         #expect(ZenSubAgentLiveThought.ordinal(.thought("x"), afterReasoningRows: 2) == 2)
-        #expect(ZenSubAgentLiveThought.ordinal(.thinkingPlaceholder, afterReasoningRows: 2) == nil)
+        #expect(ZenSubAgentLiveThought.ordinal(.thinkingPlaceholder, afterReasoningRows: 2) == 2)
         #expect(ZenSubAgentLiveThought.ordinal(.none, afterReasoningRows: 0) == nil)
     }
 
