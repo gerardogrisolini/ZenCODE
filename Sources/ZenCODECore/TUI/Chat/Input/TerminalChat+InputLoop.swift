@@ -79,7 +79,7 @@ extension TerminalChat {
         let voiceStateObservation = Task(name: "ZenCODE.TUI.voice-state") { [interactiveReader, statusBar] in
             for await voiceState in voiceStates {
                 await interactiveReader.setPanelVoiceState(voiceState)
-                await statusBar.update(voiceModeOn: voiceState.isOn)
+                await statusBar.update(voiceMode: voiceState)
             }
         }
         // SIGWINCH is handled by the status-bar actor, but reader ownership
@@ -173,7 +173,7 @@ extension TerminalChat {
             Task(name: "ZenCODE.TUI.voice-state-clear") { [interactiveReader, statusBar] in
                 await voiceStateObservation.value
                 await interactiveReader.setPanelVoiceState(.off)
-                await statusBar.update(voiceModeOn: false)
+                await statusBar.update(voiceMode: .off)
             }
         }
 
@@ -921,7 +921,7 @@ extension TerminalChat {
         voiceStateObservation.cancel()
         await voiceStateObservation.value
         await interactiveReader.setPanelVoiceState(.off)
-        await statusBar.update(voiceModeOn: false)
+        await statusBar.update(voiceMode: .off)
 
         await stopPanelInput()
     }

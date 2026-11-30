@@ -10,6 +10,16 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Changed
+
+- Terminal: the voice-mode indicator of the status bar follows what voice mode
+  is doing, as the app's does: `🎤` while it listens, `🎙️` while it starts and
+  does not hear the microphone yet, the barred microphone `🎤⃠` while it is
+  paused, and `🔊` while it reads aloud, which wins over the pause. It stayed
+  `🎤` whatever voice mode was doing, and the status bar now takes the whole
+  state of the session (`TerminalStatusBar.update(voiceMode:)`), with
+  `update(voiceModeOn:)` left as the on/off form.
+
 ## [6.3.2] - 2026-11-30
 
 ### Changed

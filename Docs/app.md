@@ -654,14 +654,14 @@ application.
 The status bar is the last line of the composer, under a separator that runs
 from edge to edge, as in the terminal's input panel. It has the fragments of
 the terminal status bar, in its order and separated by ` · `, with the voice
-indicator after the first one, drawn with an emoji for each state:
+indicator after the first one, drawn with an SF Symbol for each state:
 
 - a red dot (`●`) while **Full Access** is on (see
   [Toolbar and menus](#toolbar-and-menus));
 - while voice mode is on, its state, in every window, since it is one for the
-  whole app (see [Voice](#voice)): `🎤` while it listens, `🎙️` while it starts
-  and does not hear the microphone yet, `🔇` while it is paused, and `🔊` while
-  it reads aloud, which wins over the pause; the tooltip says
+  whole app (see [Voice](#voice)): `mic.fill` while it listens, `mic` while it
+  starts and does not hear the microphone yet, `mic.slash` while it is paused,
+  and `waveform` while it reads aloud, which wins over the pause; the tooltip is
   `Voice mode: listening`, `Voice mode: starting`, `Voice mode: paused`, or
   `Voice mode: reading aloud`;
 - the selected agent's name, the model, and the thinking level, with a spinner

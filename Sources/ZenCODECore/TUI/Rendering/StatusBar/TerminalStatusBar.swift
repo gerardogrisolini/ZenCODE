@@ -73,10 +73,10 @@ public actor TerminalStatusBar {
         /// from a retired stream may clear only its own overlay.
         var sharedChatReaderObservationID: UUID?
         var localExecAccessMode: AgentLocalExecAccessMode = .standard
-        /// Whether voice mode of this terminal session is on; drives the
-        /// microphone indicator, which does not follow the voice state.
-        /// It survives agent and session switches, so ``reset`` keeps it.
-        var isVoiceModeOn = false
+        /// What voice mode of this terminal session is doing; drives the
+        /// status bar's indicator. It survives agent and session switches, so
+        /// ``reset`` keeps it.
+        var voiceModeState = VoiceModeSessionState.off
         var latestAgentName: String?
         var latestModelID: String?
         var latestThinkingSelection: AgentThinkingSelection?
@@ -510,17 +510,28 @@ public actor TerminalStatusBar {
     }
 
     /// Updates the voice-mode indicator, the first fragment after the
-    /// full-access dot (see ``TerminalStatusBar/voiceStatusFragment(isVoiceModeOn:)``);
-    /// `false` hides it.
-    public func update(voiceModeOn isOn: Bool) {
-        guard state.isVoiceModeOn != isOn else {
+    /// full-access dot (see
+    /// ``TerminalStatusBar/voiceStatusFragment(voiceMode:)``);
+    /// ``VoiceModeSessionState/off`` hides it.
+    public func update(voiceMode voiceModeState: VoiceModeSessionState) {
+        guard state.voiceModeState != voiceModeState else {
             return
         }
-        state.isVoiceModeOn = isOn
+        state.voiceModeState = voiceModeState
         guard state.isStarted else {
             return
         }
         renderStatusLocked(state: &state)
+    }
+
+    /// Turns the voice-mode indicator on as a listening session or off, for a
+    /// caller that knows only whether voice mode is on.
+    public func update(voiceModeOn isOn: Bool) {
+        update(
+            voiceMode: isOn
+                ? VoiceModeSessionState(isOn: true, isPaused: false, isSpeaking: false)
+                : .off
+        )
     }
 
     /// Updates the selected agent's name shown right before the model.

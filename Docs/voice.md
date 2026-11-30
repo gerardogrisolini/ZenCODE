@@ -49,10 +49,12 @@ While voice mode is on, the input panel names what it does at the end of its
 mode text, for example `Prompt · voice on`: `voice starting` until it hears the
 microphone (on Linux also while the speech recognizer loads again after a
 reading), `voice on` while it listens, `voice reading` while it reads aloud,
-which wins over the pause, and `voice paused`. The status bar shows a
-microphone too, first after the full-access dot, whenever voice mode is on,
-whatever it is doing; the app's status bar names the state with `🎤`, `🎙️`,
-`🔇`, and `🔊`.
+which wins over the pause, and `voice paused`. The status bar shows the same
+state too, first after the full-access dot: `🎤` while it listens, `🎙️` while
+it starts and does not hear the microphone yet, `🎤⃠` while it is paused, and
+`🔊` while it reads aloud, which wins over the pause. The app's status bar
+names the same states with its own symbols (`mic.fill`, `mic`, `mic.slash`,
+`waveform`).
 
 ### A conversation
 

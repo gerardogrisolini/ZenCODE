@@ -2,8 +2,8 @@
 //  TerminalStatusBarVoiceTests.swift
 //  ZenCODE
 //
-//  The voice-mode indicator of the terminal status bar: always the
-//  microphone while voice mode is on, in its position.
+//  The voice-mode indicator of the terminal status bar: the state of voice
+//  mode, in its position.
 //
 
 import Foundation
@@ -17,6 +17,18 @@ struct TerminalStatusBarVoiceTests {
         isOn: true, isPaused: false, isSpeaking: false
     )
 
+    private static let starting = VoiceModeSessionState(
+        isOn: true, isPaused: false, isSpeaking: false, isStarting: true
+    )
+
+    private static let paused = VoiceModeSessionState(
+        isOn: true, isPaused: true, isSpeaking: false
+    )
+
+    private static let reading = VoiceModeSessionState(
+        isOn: true, isPaused: true, isSpeaking: true
+    )
+
     /// The status text of `voice` (and `accessMode`) without its styles.
     private func statusText(
         voice: VoiceModeSessionState,
@@ -24,7 +36,7 @@ struct TerminalStatusBarVoiceTests {
     ) -> String {
         let bar = TerminalStatusBar(isEnabled: false) { _ in }
         var state = TerminalStatusBar.State()
-        state.isVoiceModeOn = voice.isOn
+        state.voiceModeState = voice
         state.localExecAccessMode = accessMode
         state.latestAgentName = "Developer"
         state.latestModelID = "deepseek/deepseek-flash"
@@ -49,28 +61,53 @@ struct TerminalStatusBarVoiceTests {
         )
     }
 
-    @Test("the microphone stays whatever voice mode does")
-    func indicatorIgnoresVoiceState() {
-        let starting = VoiceModeSessionState(
-            isOn: true, isPaused: false, isSpeaking: false, isStarting: true
-        )
-        #expect(statusText(voice: starting).hasPrefix("🎤 · "))
-
-        let paused = VoiceModeSessionState(isOn: true, isPaused: true, isSpeaking: false)
-        #expect(statusText(voice: paused).hasPrefix("🎤 · "))
-
-        let reading = VoiceModeSessionState(isOn: true, isPaused: true, isSpeaking: true)
-        #expect(statusText(voice: reading).hasPrefix("🎤 · "))
+    @Test("a starting voice mode shows the outline microphone")
+    func startingShowsOutlineMicrophone() {
+        #expect(statusText(voice: Self.starting).hasPrefix("🎙️ · "))
     }
 
-    @Test("an update reaches the bar and its end hides the indicator")
+    @Test("a paused voice mode shows the barred microphone")
+    func pausedShowsBarredMicrophone() {
+        #expect(statusText(voice: Self.paused).hasPrefix("\(TerminalStatusBar.pausedVoiceGlyph) · "))
+    }
+
+    @Test("the barred microphone is one wide cluster")
+    func barredMicrophoneIsOneWideCluster() {
+        #expect(TerminalStatusBar.pausedVoiceGlyph.count == 1)
+        #expect(TerminalTextMetrics.displayWidth(TerminalStatusBar.pausedVoiceGlyph) == 2)
+    }
+
+    @Test("reading aloud shows the speaker and wins over the pause")
+    func readingAloudShowsSpeaker() {
+        #expect(statusText(voice: Self.reading).hasPrefix("🔊 · "))
+
+        let readingWhileListening = VoiceModeSessionState(
+            isOn: true, isPaused: false, isSpeaking: true
+        )
+        #expect(statusText(voice: readingWhileListening).hasPrefix("🔊 · "))
+    }
+
+    @Test("an update reaches the bar and its off hides the indicator")
     func updatesReplaceTheState() async {
         let bar = TerminalStatusBar(isEnabled: false) { _ in }
-        await bar.update(voiceModeOn: true)
-        #expect(await bar.state.isVoiceModeOn)
+        await bar.update(voiceMode: Self.paused)
+        #expect(await bar.state.voiceModeState == Self.paused)
+
+        await bar.update(voiceMode: Self.reading)
+        #expect(await bar.state.voiceModeState == Self.reading)
 
         // The end of the panel loop clears the indicator.
+        await bar.update(voiceMode: .off)
+        #expect(await bar.state.voiceModeState == .off)
+    }
+
+    @Test("the on/off update shows the listening microphone")
+    func onOffUpdateShowsListening() async {
+        let bar = TerminalStatusBar(isEnabled: false) { _ in }
+        await bar.update(voiceModeOn: true)
+        #expect(await bar.state.voiceModeState == Self.listening)
+
         await bar.update(voiceModeOn: false)
-        #expect(!(await bar.state.isVoiceModeOn))
+        #expect(await bar.state.voiceModeState == .off)
     }
 }

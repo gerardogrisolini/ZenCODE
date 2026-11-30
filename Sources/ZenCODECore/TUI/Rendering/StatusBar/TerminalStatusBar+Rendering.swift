@@ -460,7 +460,7 @@ extension TerminalStatusBar {
         if let accessModeFragment = Self.accessModeStatusFragment(state.localExecAccessMode) {
             fragments.append(accessModeFragment)
         }
-        if let voiceFragment = Self.voiceStatusFragment(isVoiceModeOn: state.isVoiceModeOn) {
+        if let voiceFragment = Self.voiceStatusFragment(voiceMode: state.voiceModeState) {
             fragments.append(voiceFragment)
         }
         if state.latestModelID != nil, state.isProcessing {
@@ -524,13 +524,33 @@ extension TerminalStatusBar {
         }
     }
 
+    /// The microphone with U+20E0 COMBINING ENCLOSING CIRCLE BACKSLASH: the
+    /// terminal's barred microphone for a paused voice mode, the app's
+    /// `mic.slash`.
+    static let pausedVoiceGlyph = "🎤\u{20E0}"
+
     /// The voice-mode indicator, the first fragment after the full-access dot:
-    /// the microphone whenever voice mode is on, whatever it is doing. The
-    /// status bar does not follow the voice state; `nil` while voice mode is
+    /// voice mode's state, as the app's indicator names it. Reading aloud wins
+    /// over the pause, the pause over the start; `nil` while voice mode is
     /// off.
-    static func voiceStatusFragment(isVoiceModeOn: Bool) -> String? {
-        guard isVoiceModeOn else { return nil }
-        return "\(TerminalStyle.Status.active)🎤\(TerminalStyle.reset)"
+    static func voiceStatusFragment(voiceMode: VoiceModeSessionState) -> String? {
+        guard voiceMode.isOn else { return nil }
+        let glyph: String
+        let style: String
+        if voiceMode.isSpeaking {
+            glyph = "🔊"
+            style = TerminalStyle.Status.active
+        } else if voiceMode.isPaused {
+            glyph = Self.pausedVoiceGlyph
+            style = TerminalStyle.Text.muted
+        } else if voiceMode.isStarting {
+            glyph = "🎙️"
+            style = TerminalStyle.Text.muted
+        } else {
+            glyph = "🎤"
+            style = TerminalStyle.Status.active
+        }
+        return "\(style)\(glyph)\(TerminalStyle.reset)"
     }
 
 }
