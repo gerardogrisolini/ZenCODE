@@ -10,6 +10,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+## [6.3.1] - 2026-11-30
+
 ### Changed
 
 - `/voice`: the spoken send word returns, in the terminal and the macOS app:
@@ -7208,7 +7210,8 @@ First stable release.
 - Removed local inference in favor of remote providers.
 - Removed the dedicated Xcode agent profile.
 
-[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.3.0...HEAD
+[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.3.1...HEAD
+[6.3.1]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.3.0...v6.3.1
 [6.3.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.2.5...v6.3.0
 [6.2.5]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.2.4...v6.2.5
 [6.2.4]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.2.3...v6.2.4
