@@ -70,7 +70,7 @@ struct ZenTalkKeyMonitorTests {
         field.stringValue = "typed draft"
         field.selectText(nil)
         let editor = try #require(window.firstResponder as? NSTextView)
-        #require(editor.isEditable)
+        try #require(editor.isEditable)
 
         var edges: [Bool] = []
         var cancellations = 0
@@ -95,7 +95,7 @@ struct ZenTalkKeyMonitorTests {
         // An ordinary character still reaches the field editor.
         let x = try keyEvent(.keyDown, windowNumber: window.windowNumber, keyCode: 7, characters: "x")
         NSApplication.shared.sendEvent(x)
-        #require(editor.string.contains("x"))
+        try #require(editor.string.contains("x"))
         let before = editor.string
 
         try send(.keyDown)
