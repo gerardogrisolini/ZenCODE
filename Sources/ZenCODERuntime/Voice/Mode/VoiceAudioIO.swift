@@ -37,10 +37,12 @@ import CoreAudio
 ///
 /// Capture and playback share one `AVAudioEngine` whose I/O nodes run in the
 /// system voice-processing mode, so the echo of everything played through the
-/// engine is cancelled from the microphone signal and the user can talk over
-/// the assistant. When voice processing is unavailable, or the engine cannot
-/// start with it on the current output, the device runs without echo
-/// cancellation and `start` reports it.
+/// engine is cancelled from the microphone signal and the reading never enters
+/// the recognition. Voice mode also drops the microphone's samples while an
+/// answer is read (`setCaptureEnabled(_:)`), and the engine has to keep
+/// capturing then, since playback goes through it. When voice processing is
+/// unavailable, or the engine cannot start with it on the current output, the
+/// device runs without echo cancellation and `start` reports it.
 ///
 /// The engine stops itself when the audio hardware changes, e.g. when
 /// headphones are connected or disconnected; while the device runs, `start`'s
@@ -76,6 +78,9 @@ final class VoiceAudioDevice: @unchecked Sendable {
     private let player = AVAudioPlayerNode()
     private var converter: AVAudioConverter?
     private var onSamples: (@Sendable ([Float]) -> Void)?
+    /// Whether the microphone's samples reach `onSamples`: voice mode turns
+    /// it off while an answer is read, without stopping capture or playback.
+    private var isCaptureEnabled = true
     private var playbackGeneration: UInt64 = 0
     private var isRunning = false
     private var isVoiceProcessingActive = false
@@ -115,6 +120,7 @@ final class VoiceAudioDevice: @unchecked Sendable {
         guard !isRunning else {
             return isVoiceProcessingActive
         }
+        lock.withLock { isCaptureEnabled = true }
         isVoiceProcessingActive = enableVoiceProcessing()
         do {
             try startEngine(onSamples: onSamples)
@@ -289,6 +295,15 @@ final class VoiceAudioDevice: @unchecked Sendable {
         }
     }
 
+    /// Whether the microphone's samples reach `onSamples`. The device keeps
+    /// capturing and its engine keeps running, since playback goes through it
+    /// and its echo cancellation hears the reading as its own output: while
+    /// `false` the samples are dropped, so what is said over a reading is
+    /// never recognized.
+    func setCaptureEnabled(_ enabled: Bool) {
+        lock.withLock { isCaptureEnabled = enabled }
+    }
+
     /// Stops capture and playback and the observation of configuration
     /// changes; scheduled buffers are dropped.
     func stop() {
@@ -296,6 +311,7 @@ final class VoiceAudioDevice: @unchecked Sendable {
             playbackGeneration &+= 1
             converter = nil
             onSamples = nil
+            isCaptureEnabled = true
         }
         engineLock.lock()
         defer {
@@ -344,8 +360,8 @@ final class VoiceAudioDevice: @unchecked Sendable {
     }
 
     private func capture(_ buffer: AVAudioPCMBuffer) {
-        let state = lock.withLock { (converter, onSamples) }
-        guard let converter = state.0, let handler = state.1 else {
+        let state = lock.withLock { (isCaptureEnabled, converter, onSamples) }
+        guard state.0, let converter = state.1, let handler = state.2 else {
             return
         }
         let samples = Self.monoSamples(from: buffer, converter: converter)
@@ -449,6 +465,8 @@ final class VoiceAudioDevice: Sendable {
     }
 
     func interruptPlayback() {}
+
+    func setCaptureEnabled(_ enabled: Bool) {}
 
     func stop() {}
 }

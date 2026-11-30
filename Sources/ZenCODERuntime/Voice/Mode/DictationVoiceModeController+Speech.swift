@@ -38,6 +38,9 @@ extension DictationVoiceModeController {
             // yes or no said to it must not become a prompt.
             strayAnswerGuard.answerReadingStarted(awaitingShortAnswer: isAwaitingShortAnswer, at: .now)
         }
+        // Nothing said over the reading is dictated: the microphone stops
+        // being heard before the first buffer plays.
+        suspendListening()
         device.interruptPlayback()
         await speaker.speak(spoken)
         await reportSpeakingState()
@@ -71,9 +74,13 @@ extension DictationVoiceModeController {
 
     /// Tells the terminal when reading aloud starts or ends, so `Esc` stops
     /// it. Polled by the silence task because the synthesizer reports the end
-    /// of speech only through its played buffers.
+    /// of speech only through its played buffers. The end of a reading also
+    /// makes voice mode hear the microphone again.
     func reportSpeakingState() async {
         let isSpeaking = speaker?.state.isSpeaking() ?? false
+        if !isSpeaking {
+            resumeListening()
+        }
         guard isSpeaking != reportedSpeaking else {
             return
         }

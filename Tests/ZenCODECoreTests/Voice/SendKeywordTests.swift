@@ -8,6 +8,7 @@
 
 import Foundation
 import Testing
+@testable import ZenCODECore
 @testable import ZenCODERuntime
 
 @Suite("Voice send keyword")
@@ -65,5 +66,28 @@ struct SendKeywordTests {
         collector.reset()
         #expect(collector.pending.isEmpty)
         #expect(collector.receive("sì, ma prima vai", awaitingShortAnswer: true) == .send("sì, ma prima"))
+    }
+
+    @Test("The word leaves the prompt before the model sees it")
+    func theWordLeavesThePromptBeforeTheModelSeesIt() throws {
+        var collector = VoiceKeywordCollector(keyword: try #require(VoiceModeSendKeyword("vai")))
+        let sent = try #require({
+            if case let .send(text) = collector.receive("Cerca il file, vai", awaitingShortAnswer: false) {
+                return text
+            }
+            return nil
+        }())
+        #expect(sent == "Cerca il file")
+
+        // The draft previews the speech as it comes, the word included; the
+        // send takes the typed text and the dictation without it.
+        var dictation = TerminalPromptDictation()
+        var editor = TerminalPromptEditor()
+        editor.buffer = Array("Nota:")
+        editor.cursorIndex = editor.buffer.count
+        #expect(dictation.show(id: 1, text: "Cerca il file, vai", in: &editor))
+        #expect(String(editor.buffer) == "Nota: Cerca il file, vai")
+        #expect(dictation.take(id: 1, text: sent, from: &editor) == "Nota: Cerca il file")
+        #expect(editor.buffer.isEmpty)
     }
 }

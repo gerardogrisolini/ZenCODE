@@ -19,7 +19,7 @@ extension DictationVoiceModeController {
     static func echoCancellationUnavailableMessage(outputDeviceName: String?) -> String {
         let output = outputDeviceName.map { "the current audio output (\($0))" }
             ?? "the current audio output"
-        return "Voice: echo cancellation is unavailable with \(output); switch to a local output or use headphones so you can talk over the assistant without it hearing itself.\n"
+        return "Voice: echo cancellation is unavailable with \(output); switch to a local output or use headphones if the answer comes back through the microphone.\n"
     }
 
     /// The echo-cancellation notice after the voice device started: shown

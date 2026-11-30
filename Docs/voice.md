@@ -22,7 +22,7 @@ The architecture and persistence contract behind this guide is in
 | --- | --- | --- |
 | Speech recognition | Apple speech recognition (SpeechAnalyzer), on the Mac | Parakeet TDT 0.6B v3 behind the Silero voice activity detector (sherpa-onnx), on the machine |
 | Spoken answers | A system voice: the one chosen in `zen --setup` > Voice mode, or the best installed one | The Piper voice downloaded in `zen --setup` > Voice mode |
-| Talking over an answer | Yes: echo cancellation keeps the microphone open, and speaking interrupts the reading | No: the microphone is off while an answer or a comment is read; `Esc` stops the reading |
+| Talking over an answer | No: the microphone is not heard while an answer or a comment is read, so nothing said over it is dictated; `Esc` stops the reading | No: the microphone is off while an answer or a comment is read; `Esc` stops the reading |
 | Download | The language's speech model, the first time it is needed; nothing for installed languages | About 580 MB from `zen --setup` > Voice mode |
 | Language | The response language, else the system language, else English | Recognized automatically among 25 European languages; answers are read in the language of the installed voice |
 | Telegram voice messages | Apple speech recognition, on the Mac | The Voice mode files plus `opusdec` or `ffmpeg` |
@@ -85,7 +85,10 @@ whatever it is doing; the app's status bar names the state with `🎤`, `🎙️
 4. The final answer of every completed turn is read aloud in full, however
    long it is, including turns started from Telegram and the coordinator turns
    that report the results of delegated agents, while the main conversation
-   is the voice source. Answers are read as plain
+   is the voice source. While it is read, voice mode does not listen: what is
+   said then, the answer's own echo included, never becomes part of the
+   prompt, and the dictation already in the draft stays. Answers are read as
+   plain
    text: Markdown markers are dropped, links are read by their text, URLs by
    their host name, table rows cell by cell, and every code block is replaced
    by a short notice such as "Code block omitted." (in English, Italian,
@@ -147,6 +150,11 @@ dictation together, without the word, and the draft is cleared. Saying the word
 alone sends the draft as it stands; with an empty draft it does nothing. For
 example, type `@reviewer ` and say "controlla il diff, vai": the message goes
 to Reviewer as a live message.
+
+While an answer or a comment is read aloud, voice mode does not listen: what is
+said over a reading is not dictated, so the answer's own voice cannot reach the
+prompt. The words already dictated stay in the draft, and listening resumes as
+soon as the reading ends; `Esc` stops the reading if you want to speak at once.
 
 - Sent by voice, the draft follows the voice rules: a "message to …" phrase
   or a leading `@` mention sends a live message, a yes or no answers a
@@ -326,6 +334,12 @@ The send mode is saved with the other settings when setup finishes
 default next to the Voice mode status, for example `automatic voice · send on
 “vai”`.
 
+Version 6.3.0 saved `walkieTalkie` in place of `keyword`, keeping the word.
+That value selects **On a word** again when a word is saved with it, so a
+configuration that had the word before 6.3.0 keeps it, and it is written back
+as `keyword` the next time the settings are saved. A `walkieTalkie` mode without
+a word selects **After a pause**.
+
 Earlier versions (2.4.0) also saved `voice.maximumSpokenCharacters`, a length
 limit for reading answers that voice mode no longer has. That key is ignored
 when the settings are read and is removed the next time they are saved.
@@ -343,11 +357,13 @@ when the settings are read and is removed the next time they are saved.
   from Apple (`Voice: downloading the speech recognition model for …`); later
   starts use the installed model at once.
 - **Echo cancellation.** Capture and playback share one audio engine with
-  system echo cancellation, so the microphone stays open while an answer is
-  read and speaking interrupts the reading. A residual-echo filter also discards
-  recognized text that repeats, in order, a passage of the answer being read,
-  so the assistant neither interrupts nor answers itself; words of yours that
-  merely also occur somewhere in a long answer are kept. When the current
+  system echo cancellation, so the reading does not come back through the
+  microphone. While an answer or a comment is read voice mode also stops
+  feeding the microphone to the recognizer, so nothing said over a reading is
+  dictated, and speaking no longer interrupts it: `Esc` does. A residual-echo
+  filter also discards recognized text that repeats, in order, a passage of the
+  text just read, which covers the echo tail after the reading; words of yours
+  that merely also occur somewhere in a long answer are kept. When the current
   output cannot run echo cancellation, for example an AirPlay device, voice
   mode starts without it and names the output: switch to a local output or use
   headphones.
@@ -513,7 +529,7 @@ open the Telegram section of `zen --setup` again; you can keep the current pairi
 | --- | --- |
 | `microphone access is not granted` | macOS: allow the terminal app under *Privacy & Security > Microphone*, then `/voice on`. |
 | `speech recognition is not allowed` | macOS: allow the terminal app under *Privacy & Security > Speech Recognition*, then `/voice on`. |
-| `echo cancellation is unavailable with the current audio output (…)` | macOS: switch to a local output or use headphones, so the assistant does not hear itself. |
+| `echo cancellation is unavailable with the current audio output (…)` | macOS: switch to a local output or use headphones if the answer comes back through the microphone. |
 | `The speech recognition model for … could not be downloaded` | macOS: check the network connection, then run `/voice on` again or resend the voice note. |
 | `speech recognition stopped repeatedly` | Run `/voice on` to retry. On Linux, check the audio device. |
 | `Voice mode files are not installed` | Linux: download them from `zen --setup` > Voice mode. |

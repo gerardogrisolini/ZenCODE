@@ -105,6 +105,10 @@ public struct AgentVoiceSettingsManifest: Codable, Equatable, Sendable {
         case keyword
     }
 
+    /// The mode 6.3.0 wrote in place of `keyword` while keeping the word: it
+    /// never asked the operator to choose it.
+    private static let legacyWalkieTalkieMode = "walkieTalkie"
+
     /// Telegram voice-message transcription.
     public let enabled: Bool
     /// The `AVSpeechSynthesisVoice` identifier chosen in `zen --setup` > Voice mode
@@ -137,6 +141,7 @@ public struct AgentVoiceSettingsManifest: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        let sendKeyword = try container.decodeIfPresent(String.self, forKey: .sendKeyword)
         self.init(
             enabled: try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false,
             macOSVoiceIdentifier: try container.decodeIfPresent(
@@ -147,11 +152,31 @@ public struct AgentVoiceSettingsManifest: Codable, Equatable, Sendable {
                 Int.self,
                 forKey: .utteranceSilenceSeconds
             ),
-            // An unknown mode written by a newer version falls back to pause.
-            sendMode: try container.decodeIfPresent(String.self, forKey: .sendMode)
-                .flatMap(SendMode.init(rawValue:)),
-            sendKeyword: try container.decodeIfPresent(String.self, forKey: .sendKeyword)
+            sendMode: Self.sendMode(
+                from: try container.decodeIfPresent(String.self, forKey: .sendMode),
+                sendKeyword: sendKeyword
+            ),
+            sendKeyword: sendKeyword
         )
+    }
+
+    /// The mode a saved value stands for. 6.3.0 saved `walkieTalkie` in place
+    /// of `keyword`, keeping the word, so that value is the word mode again
+    /// while a word is saved; without one it is "After a pause", as is a value
+    /// this version does not know.
+    private static func sendMode(from raw: String?, sendKeyword: String?) -> SendMode? {
+        guard let raw else {
+            return nil
+        }
+        if let mode = SendMode(rawValue: raw) {
+            return mode
+        }
+        guard raw == legacyWalkieTalkieMode,
+              let sendKeyword,
+              VoiceModeSendKeyword(sendKeyword) != nil else {
+            return nil
+        }
+        return .keyword
     }
 
     public func encode(to encoder: Encoder) throws {

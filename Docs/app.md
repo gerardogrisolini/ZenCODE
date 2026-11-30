@@ -562,7 +562,9 @@ The final answer of every turn of the active window is read aloud as in the
 terminal: your prompts, the coordinator turns that the shared chat asks for,
 and a turn from Telegram still running when `/telegram off` takes the session
 back. The comments that the main agent writes before a tool call are read
-while its turn runs. Answers that complete while voice mode is paused are not
+while its turn runs. While an answer or a comment is read, voice mode does not
+listen: what is said over a reading is not dictated, and the dictation already
+in the draft stays. Answers that complete while voice mode is paused are not
 read later.
 
 Esc in the Chat tab stops the reading; while a turn runs, it stops the turn

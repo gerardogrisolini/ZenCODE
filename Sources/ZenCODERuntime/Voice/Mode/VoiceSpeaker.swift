@@ -13,8 +13,9 @@ import AVFoundation
 
 #if canImport(Speech) && canImport(AVFoundation)
 /// Speaks assistant answers with the system synthesizer. Speech is rendered to
-/// buffers and played through the voice device, so the engine's echo
-/// cancellation hears it as its own output and the user can talk over it.
+/// buffers and played through the voice device, whose echo cancellation hears
+/// it as its own output and keeps it out of the microphone signal; voice mode
+/// drops that signal while an answer is read.
 @MainActor
 final class VoiceSpeaker {
     nonisolated let state = VoiceSpeechState()

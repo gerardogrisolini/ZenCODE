@@ -10,6 +10,23 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Changed
+
+- `/voice` on macOS no longer listens while an answer or a comment is read:
+  what is said over a reading, the assistant's own voice included, never
+  becomes part of the prompt. The dictation already in the draft stays, and
+  voice mode hears the microphone again as soon as the reading ends, in a new
+  recognition session. `Esc` stops the reading, also in the macOS app.
+
+### Fixed
+
+- `/voice`: a `walkieTalkie` mode saved by 6.3.0 selects "On a word" again
+  with the word saved with it, since 6.3.0 wrote that value in place of
+  `keyword` when it saved the settings. That value was read as "After a
+  pause", so the word neither sent the utterance nor was removed from the
+  prompt. A `walkieTalkie` mode without a word stays "After a pause", and the
+  migrated mode is written back as `keyword` on the next save.
+
 ## [6.3.1] - 2026-11-30
 
 ### Changed

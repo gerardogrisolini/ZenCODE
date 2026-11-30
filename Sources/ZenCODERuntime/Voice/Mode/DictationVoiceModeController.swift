@@ -76,6 +76,10 @@ actor DictationVoiceModeController: VoiceModeController {
     private(set) var phase: Phase = .idle
     /// A paused voice mode neither listens nor reads answers aloud.
     private(set) var isPaused = false
+    /// Voice mode is reading aloud and does not hear the microphone, so
+    /// nothing said over a reading is dictated: the audio device keeps
+    /// running for playback, and its samples are dropped.
+    private(set) var isListeningSuspended = false
 
     init(
         languageCode: String,
@@ -99,6 +103,7 @@ actor DictationVoiceModeController: VoiceModeController {
         }
         phase = .starting
         hasEchoCancellation = true
+        isListeningSuspended = false
         audioRestarts.reset()
         guard VoiceAudioDevice.isSupported, VoiceDictationRecognizer.isSupported else {
             await fail("ZenCODE: \(VoiceDictationError.unsupportedPlatform.localizedDescription)\n")
@@ -215,6 +220,8 @@ actor DictationVoiceModeController: VoiceModeController {
         }
         isPaused = paused
         if paused {
+            isListeningSuspended = false
+            device.setCaptureEnabled(true)
             segmenter.reset()
             keywordCollector?.reset()
             await interruptPlayback()
@@ -246,6 +253,7 @@ actor DictationVoiceModeController: VoiceModeController {
 
     func stop() async {
         phase = .stopped
+        isListeningSuspended = false
         eventTask?.cancel()
         eventTask = nil
         silenceTask?.cancel()
@@ -317,6 +325,36 @@ actor DictationVoiceModeController: VoiceModeController {
         isAudioRunning = false
     }
 
+    /// Voice mode stops hearing the microphone while it reads aloud: the
+    /// device keeps running, since playback goes through it, and the samples
+    /// of what is said over the reading are dropped instead. The dictation
+    /// collected so far stays in the draft.
+    func suspendListening() {
+        guard !isListeningSuspended else {
+            return
+        }
+        isListeningSuspended = true
+        device.setCaptureEnabled(false)
+    }
+
+    /// The reading ended: the microphone is heard again, in a new recognition
+    /// session, since the analyzer of the suspended one may have gone stale
+    /// while no audio reached it.
+    func resumeListening() {
+        guard isListeningSuspended else {
+            return
+        }
+        isListeningSuspended = false
+        device.setCaptureEnabled(true)
+        guard phase == .listening, !isPaused, isAudioRunning, let recognizer else {
+            return
+        }
+        // Only the recognition session is new: the text of the dictation in
+        // progress stays in the draft.
+        generation = recognizer.restart()
+        generationStartedAt = .now
+    }
+
     /// The audio hardware changed, e.g. headphones were connected, and the
     /// engine stopped itself. A device change posts a burst of notifications:
     /// once it settles, only the last one, and only if the engine really
@@ -376,7 +414,9 @@ actor DictationVoiceModeController: VoiceModeController {
     // MARK: - Recognition
 
     private func handle(_ event: VoiceDictationEvent) async {
-        guard phase == .listening, !isPaused else {
+        // While an answer is read nothing is heard, and what the suspended
+        // session still reports is not part of the dictation.
+        guard phase == .listening, !isPaused, !isListeningSuspended else {
             return
         }
         switch event {
@@ -580,6 +620,7 @@ actor DictationVoiceModeController: VoiceModeController {
 
     private func fail(_ message: String) async {
         phase = .failed
+        isListeningSuspended = false
         eventTask?.cancel()
         eventTask = nil
         silenceTask?.cancel()
