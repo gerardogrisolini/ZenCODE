@@ -318,7 +318,7 @@ extension ChatSessionController {
     /// `/skills`: the uninstall picker, an install from a GitHub URL or a
     /// local path, the skill menu without arguments, otherwise the selection
     /// the arguments name.
-    func runSkillsCommand(line: String) async -> ChatCommandOutcome {
+    package func runSkillsCommand(line: String) async -> ChatCommandOutcome {
         let rawArguments = ChatCommandRegistry.arguments(from: line, commandPrefix: "/skills")
 
         if Self.isSkillUninstallRequest(rawArguments) {

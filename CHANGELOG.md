@@ -10,6 +10,20 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Added
+
+- ACP: `/skills` is advertised with the session's commands, so an editor
+  without a skill menu lists and selects the session's prompt skills, and
+  installs one from a GitHub URL or a local path. A bare `/skills` answers the
+  installed catalog — one numbered row per skill, the selected ones ticked, then
+  the usage line — and never reaches the model; `all`, `none`, a skill name, a
+  number, and `install <url|path>` run the shared command (`uninstall` keeps its
+  terminal menu). The selection it applies belongs to the session: the following
+  turns run it instead of the ones the agent profile declares, it is saved with
+  the session and comes back when the client reloads the conversation, and a
+  leading `@Agent` mention drops it, because the profile the session is routed
+  to brings its own.
+
 ### Changed
 
 - Terminal: the voice-mode indicator of the status bar follows what voice mode

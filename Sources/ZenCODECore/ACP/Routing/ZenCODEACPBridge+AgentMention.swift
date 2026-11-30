@@ -178,6 +178,10 @@ extension ZenCODEACPBridge {
                 selectedAgent: agent,
                 inheriting: live
             )
+            // The profile the session is routed to brings its own skills: the
+            // selection a `/skills` line made for the previous agent does not
+            // survive the mention.
+            live.skillOverride = nil
         }
         guard isLive else {
             return nil

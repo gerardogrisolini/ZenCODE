@@ -204,9 +204,12 @@ extension ZenCODEACPBridge {
             agentID: configuration.agentID,
             agentName: configuration.agentName,
             selectedTools: live.selectedAgent?.tools ?? [],
-            selectedSkillNames: live.selectedAgent.map { agent in
-                selectedAgentSkills(for: agent).map(\.canonicalName).sorted()
-            } ?? [],
+            // The skills the session ran with, which are the agent's unless a
+            // `/skills` line selected others.
+            selectedSkillNames: effectiveAgentSkills(
+                sessionID: sessionID,
+                selectedAgent: live.selectedAgent
+            ).map(\.canonicalName).sorted(),
             thinkingSelection: configuration.thinkingSelection?.rawValue,
             contextWindow: nil,
             systemPrompt: snapshot.systemPrompt,

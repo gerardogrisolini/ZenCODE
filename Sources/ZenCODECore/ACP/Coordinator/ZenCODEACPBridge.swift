@@ -54,6 +54,15 @@ public actor ZenCODEACPBridge {
         /// session, closed with it.
         let slotID: ChatSlotID
         public var selectedAgent: AgentProfile?
+        /// The prompt skills the session's `/skills` set, in catalog order;
+        /// `nil` until one does, and then the ones `selectedAgent` declares
+        /// apply. The selection belongs to this incarnation: a same-epoch
+        /// reconstruction (refresh, model change) keeps it, and an agent
+        /// mention drops it, because the profile the session is routed to
+        /// brings its own. Never part of the system prompt, the allowlist, or
+        /// the cache key: only the runner's session-scoped skill provider
+        /// reads it.
+        var skillOverride: [PromptSkill]?
         /// ACP presentation only: never persisted or added to model history.
         /// A loaded/resumed session is a new incarnation and announces again.
         var hasPresentedInitialConfiguration = false

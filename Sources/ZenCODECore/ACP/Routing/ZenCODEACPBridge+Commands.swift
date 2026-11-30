@@ -64,6 +64,7 @@ enum ACPCommandNoticeContext: Sendable {
     case goal
     case review
     case tasks
+    case skills
     case workspace
     case approvalReply
     case plannerReply
@@ -172,6 +173,19 @@ extension ZenCODEACPBridge {
         // the model (see `routeACPWorkspaceCommand`).
         if Self.isWorkspaceCommand(operatorLine) {
             return try await routeACPWorkspaceCommand(
+                operatorLine,
+                sessionID: sessionID,
+                epoch: epoch,
+                promptID: promptID,
+                fence: fence
+            )
+        }
+
+        // `/skills` answers with the skill catalog and applies the selection it
+        // names, which is the only skill surface a client with no menu has (see
+        // `routeACPSkillsCommand`).
+        if ChatCommandRegistry.commandToken(from: operatorLine) == Self.skillsCommandToken {
+            return try await routeACPSkillsCommand(
                 operatorLine,
                 sessionID: sessionID,
                 epoch: epoch,

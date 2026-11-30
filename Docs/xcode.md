@@ -115,12 +115,21 @@ Do not confuse it with:
 | `@agent-name …` in the terminal or in Telegram | Sends a live message to an active agent in the shared chat. It does not change the agent. |
 
 Commands picked from the Xcode command menu (`/goal`, `/plan`, `/review`,
-`/tasks`, `/changes`, `/undo`, and `/telegram` while the settings enable it)
-run as commands and never reach the model as plain text. Xcode sends its
-context (a `<system-reminder>` and the `Project structure …` block) as separate
-text blocks before your text, so ZenCODE reads the command, or the mention,
-from your own text. A command that starts a turn still passes Xcode's context
-to the model before its prompt.
+`/tasks`, `/changes`, `/undo`, `/skills`, and `/telegram` while the settings
+enable it) run as commands and never reach the model as plain text. Xcode sends
+its context (a `<system-reminder>` and the `Project structure …` block) as
+separate text blocks before your text, so ZenCODE reads the command, or the
+mention, from your own text. A command that starts a turn still passes Xcode's
+context to the model before its prompt.
+
+ACP has no skill menu, so `/skills` is the only way to see and choose the
+session's prompt skills from the editor. A bare `/skills` answers the installed
+catalog as text: one numbered row per skill, the selected ones marked
+`[selected]`, then the usage line. The selection is the session's: the following
+messages run with it instead of the ones the agent profile declares, it is saved
+with the conversation and comes back when you reopen it, and a leading `@Agent`
+mention drops it, because the profile the conversation is routed to brings its
+own skills.
 
 ## Troubleshooting
 
@@ -137,8 +146,11 @@ ZenCODE emits standard ACP v1 `plan`, `tool_call`, `tool_call_update` and
 messaging tools it routes through), and `telegram` while the settings enable
 it. `tasks` is advertised too, which reads and controls the session task graph
 (`/tasks`, `/tasks show <id>`, `/tasks get <id>`, `/tasks retry <id>`,
-`/tasks cancel <id>`, `/tasks clear`), as are `changes` and `undo`; textual
-command responses remain the fallback. The client's Tasks section follows the
+`/tasks cancel <id>`, `/tasks clear`), as are `changes` and `undo`, and
+`skills`, which lists and selects the session's prompt skills (`/skills`,
+`/skills all`, `/skills none`, `/skills <name>`, `/skills <number>`,
+`/skills install <url|path>`; `/skills uninstall` still needs the terminal's
+menu); textual command responses remain the fallback. The client's Tasks section follows the
 graph by itself. A turn publishes it through
 its own update pipeline, so the `plan` update never overtakes the content that
 turn produced; outside a turn the session keeps an observer of its task-graph

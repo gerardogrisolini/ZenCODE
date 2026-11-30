@@ -46,6 +46,14 @@ extension ZenCODEACPBridge {
             "name": .string("undo"),
             "description": .string("Revert the file changes of the last turn")
         ]))
+        // The client has no skill menu of its own: this is the only way to see
+        // and select the session's prompt skills from the editor (see
+        // `ZenCODEACPBridge+SkillsCommand.swift`).
+        commands.append(.object([
+            "name": .string("skills"),
+            "description": .string("List the installed prompt skills, and select them"),
+            "input": .object(["hint": .string("all, none, a skill name or number, or install <url|path>")])
+        ]))
         if Self.isTelegramCommandVisible() {
             commands.append(.object([
                 "name": .string("telegram"),

@@ -531,6 +531,23 @@ extension ChatSessionController {
         return availableSkills.filter { skillNames.contains($0.canonicalName) }
     }
 
+    /// The skills among `availableSkills` that `skillNames` names, compared as
+    /// the selection compares them: with the normalized, case-insensitive
+    /// ``selectionKey(_:)``, so a name a saved session holds still matches an
+    /// installed skill. A name matching no installed skill selects nothing.
+    /// Shared with ACP, which adopts the selection a restored session was
+    /// saved with.
+    package nonisolated static func promptSkills(
+        matching skillNames: some Sequence<String>,
+        in availableSkills: [PromptSkill]
+    ) -> [PromptSkill] {
+        let tokens = Set(skillNames.map(selectionKey).filter { !$0.isEmpty })
+        guard !tokens.isEmpty else {
+            return []
+        }
+        return availableSkills.filter { tokens.contains(selectionKey($0.canonicalName)) }
+    }
+
     public func applyInitialSkillSelectionIfNeeded() throws {
         guard let initialSkillSelection = environment.initialSkillSelection else {
             return

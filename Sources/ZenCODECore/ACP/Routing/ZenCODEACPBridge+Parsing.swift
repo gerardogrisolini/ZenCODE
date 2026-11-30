@@ -459,17 +459,58 @@ extension ZenCODEACPBridge {
     }
 
     /// Points the runner's prompt-skill selection of `sessionID` at the skills
-    /// `selectedAgent` declares (``selectedAgentSkills(for:)``). The turns the
-    /// session runs begin with it, whichever channel starts them: the editor's
-    /// prompts and the turns of the slot's Telegram channel.
+    /// the session runs with (``effectiveAgentSkills(sessionID:selectedAgent:)``).
+    /// The turns the session runs begin with it, whichever channel starts them:
+    /// the editor's prompts and the turns of the slot's Telegram channel.
     func applySelectedAgentSkills(
         sessionID: String,
         selectedAgent: AgentProfile?
     ) async {
         await sessionRunner.updatePromptSkillSelection(
-            selectedAgentSkills(for: selectedAgent),
+            effectiveAgentSkills(sessionID: sessionID, selectedAgent: selectedAgent),
             sessionID: sessionID
         )
+    }
+
+    /// The prompt skills the turns of `sessionID` run with: the selection its
+    /// `/skills` made (``SessionState/skillOverride``), else the ones
+    /// `selectedAgent` declares. `session/new` and every prompt resolve them
+    /// here, so a `/skills` line is not overwritten by the profile at the next
+    /// prompt.
+    func effectiveAgentSkills(
+        sessionID: String,
+        selectedAgent: AgentProfile?
+    ) -> [PromptSkill] {
+        sessions[sessionID]?.skillOverride
+            ?? selectedAgentSkills(for: selectedAgent)
+    }
+
+    /// The `/skills` selection a restored session keeps: the skills it was
+    /// saved with, when they differ from the ones its agent declares. An empty
+    /// selection keeps the agent's, because a saved session written before ACP
+    /// recorded the field decodes as empty, so emptiness is no evidence that
+    /// the operator deselected everything.
+    func restoredSkillOverride(
+        savedSkillNames: [String],
+        selectedAgent: AgentProfile?
+    ) -> [PromptSkill]? {
+        guard !savedSkillNames.isEmpty else {
+            return nil
+        }
+        let availableSkills = PromptSkillCatalog.discoverSkills(
+            searchRoots: PromptSkillCatalog.appCatalogSearchRoots()
+        )
+        let savedSkills = ChatSessionController.promptSkills(
+            matching: savedSkillNames,
+            in: availableSkills
+        )
+        // A selection of skills that are no longer installed is no selection:
+        // the profile's own skills apply.
+        guard !savedSkills.isEmpty,
+              savedSkills != selectedAgentSkills(for: selectedAgent) else {
+            return nil
+        }
+        return savedSkills
     }
 
 }

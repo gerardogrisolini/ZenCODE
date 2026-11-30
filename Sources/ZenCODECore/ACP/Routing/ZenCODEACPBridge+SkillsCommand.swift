@@ -1,0 +1,126 @@
+//
+//  ZenCODEACPBridge+SkillsCommand.swift
+//  ZenCODE
+//
+//  ACP answer to /skills: the installed prompt skills, the selection a client
+//  with no skill menu makes by naming one, and the usage line.
+//
+
+import Foundation
+import ZenCODERuntime
+
+/// `/skills` in an ACP session, on the shared command
+/// (``ChatSessionController/runSkillsCommand(line:)``).
+///
+/// ACP has no skill menu: the interaction host of an ACP slot offers consent
+/// only, so the shared command would answer its non-interactive text — the
+/// selected skills and the usage line — for every line that carries no
+/// argument, leaving a client unable to name a skill it cannot see. A bare
+/// `/skills` therefore answers the installed catalog here, as the terminal's
+/// menu lists it: one row per installed skill, numbered as the shared parser
+/// numbers them, the selected ones ticked, then the usage line. Every line
+/// with arguments runs the shared command, so `all`, `none`, a skill name, a
+/// number, and `install <url|path>` mean what they mean in the terminal, and
+/// `uninstall` answers the refusal of the menu an ACP host cannot show.
+///
+/// The selection a line applies is kept for the incarnation
+/// (``ZenCODEACPBridge/SessionState/skillOverride``), so the turn that follows
+/// runs it instead of the ones the profile declares
+/// (``ZenCODEACPBridge/effectiveAgentSkills(sessionID:selectedAgent:)``), and
+/// the command list is published again, because a client that shows the skills
+/// of the session has to see a change.
+extension ZenCODEACPBridge {
+    static let skillsCommandToken = "/skills"
+
+    /// The answer to the `/skills` line `line` of the prompt that holds the
+    /// reservation `promptID`.
+    func routeACPSkillsCommand(
+        _ line: String,
+        sessionID: String,
+        epoch: UInt64,
+        promptID: UUID,
+        fence: ChatCommandFence
+    ) async throws -> ACPCommandTurnRoute {
+        guard let session = await reservedPromptSession(sessionID: sessionID, epoch: epoch, promptID: promptID) else {
+            throw CancellationError()
+        }
+        let controller = session.controller
+        let arguments = ChatCommandRegistry.arguments(from: line, commandPrefix: Self.skillsCommandToken)
+        guard !arguments.isEmpty else {
+            // The selection is what the turns run with, not the controller's
+            // menu state: ACP applies the profile's skills to the runner
+            // without ever filling that menu.
+            return .immediate(Self.skillsCatalogText(
+                available: await controller.availableSkills(),
+                selected: effectiveAgentSkills(
+                    sessionID: sessionID,
+                    selectedAgent: session.selectedAgent
+                )
+            ))
+        }
+
+        let outcome = try await Self.performFenced(fence, on: controller) {
+            await controller.runSkillsCommand(line: line)
+        }
+        if Self.appliesSkillSelection(outcome.notices) {
+            let selectedSkills = await controller.selectedPromptSkills()
+            // The selection outlives this answer: the next prompt applies it
+            // instead of the profile's skills.
+            updateLiveSession(id: sessionID, epoch: epoch) { live in
+                live.skillOverride = selectedSkills
+            }
+            await publishAvailableCommands(sessionID: sessionID, epoch: epoch)
+        }
+        return .immediate(outcome.notices
+            .map { Self.acpText(for: $0, context: .skills) }
+            .joined(separator: "\n"))
+    }
+
+    /// Whether the notices of a `/skills` line report a selection it applied,
+    /// as opposed to the refusals of a menu it cannot show, or a failure.
+    static func appliesSkillSelection(_ notices: [ChatSessionNotice]) -> Bool {
+        notices.contains { notice in
+            switch notice {
+            case .selectedSkills, .skillInstalled, .skillsUninstalled:
+                return true
+            default:
+                return false
+            }
+        }
+    }
+
+    /// `/skills` as ACP answers it: the selected skills, the installed ones
+    /// numbered and ticked, and the usage line.
+    ///
+    /// The numbers are the shared parser's: `/skills <number>` names the row
+    /// with that number in `available`, which is the catalog order a selection
+    /// is parsed against.
+    static func skillsCatalogText(
+        available: [PromptSkill],
+        selected: [PromptSkill]
+    ) -> String {
+        var lines = [sharedText(for: .selectedSkills(selected))]
+        if available.isEmpty {
+            lines.append(sharedText(for: .noPromptSkillsInstalled))
+        } else {
+            let selectedNames = Set(selected.map(\.canonicalName))
+            lines.append("Installed prompt skills:")
+            for (index, skill) in available.enumerated() {
+                let canonicalName = skill.canonicalName == skill.title
+                    ? ""
+                    : " (\(skill.canonicalName))"
+                let marker = selectedNames.contains(skill.canonicalName) ? " [selected]" : ""
+                lines.append("  \(index + 1). \(skill.title)\(canonicalName)\(marker)")
+            }
+        }
+        lines.append(sharedText(for: .skillSelectionUsage))
+        return lines.joined(separator: "\n")
+    }
+
+    /// The shared text of `notice`, without the trailing newline the terminal
+    /// writes after it.
+    private static func sharedText(for notice: ChatSessionNotice) -> String {
+        ChatSessionNoticeText.text(for: notice)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}

@@ -181,6 +181,9 @@ extension ZenCODEACPBridge {
             controller: live.controller
         )
         session.baseAllowedToolNames = live.baseAllowedToolNames
+        // The `/skills` selection is the incarnation's, not the agent's: a
+        // refresh or a model change keeps it.
+        session.skillOverride = live.skillOverride
         return session
     }
 

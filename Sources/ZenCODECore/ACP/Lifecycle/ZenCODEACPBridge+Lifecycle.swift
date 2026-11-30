@@ -480,6 +480,17 @@ extension ZenCODEACPBridge {
                 sessionTitle: title,
                 operation: operation
             )
+            // The `/skills` selection the session was saved with, if it is not
+            // the one its agent declares: a reloaded conversation keeps the
+            // skills it ran with.
+            if let restoredSkillOverride = restoredSkillOverride(
+                savedSkillNames: savedSession?.selectedSkillNames ?? [],
+                selectedAgent: selectedAgent
+            ) {
+                _ = updateLiveSession(id: sessionID, epoch: incarnation.epoch) { live in
+                    live.skillOverride = restoredSkillOverride
+                }
+            }
             try await sessionRunner.restoreSession(configuration: configuration)
             try await ensureLifecycleOperationLiveAfterSessionWrite(
                 operation,
