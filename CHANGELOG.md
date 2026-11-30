@@ -10,6 +10,17 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Added
+
+- Terminal: while voice mode is on, the status bar shows a microphone first,
+  after the full-access dot, whatever voice mode is doing: it listens, starts,
+  pauses or reads aloud, the indicator stays `🎤`. The input panel keeps naming
+  the state at the end of its mode text.
+- macOS app: the voice indicator of the status bar shows the voice state as an
+  emoji for each state, after the full-access dot: `🎤` listening, `🎙️`
+  starting, `🔇` paused, `🔊` reading aloud, with the tooltip and the VoiceOver
+  label of the state.
+
 ### Changed
 
 - `/voice`: Walkie-talkie replaces the spoken send word. Hold F5 to stop
@@ -27,6 +38,13 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- macOS app: F5 of the walkie-talkie works again in the composer. A focused
+  text field binds F5 to the word completion of AppKit, so the key opened the
+  completion menu instead of opening the microphone and voice mode never saw
+  it. The window now takes F5 before the text system, for the press and the
+  release, and drops it: the microphone opens while the key is held and the
+  dictation is sent when it is released. A cancelled hold (another window
+  becomes key, voice mode pauses) closes the microphone without sending.
 - Linux: voice mode setup downloads the speech recognition model again. The
   Parakeet TDT 0.6B v3 archive grew upstream from 487,170,055 to 487,211,443
   bytes and its SHA-256 changed, so the pinned size stopped matching: the

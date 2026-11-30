@@ -73,11 +73,13 @@ extension TerminalChat {
         // `/voice on` feeds dictated utterances into this FIFO.
         voiceEventQueue = eventQueue
         // The panel's mode text names what voice mode does while the loop
-        // runs; the teardown ends the observation and clears the name.
+        // runs, and the status bar shows its indicator first; the teardown
+        // ends the observation and clears both.
         let voiceStates = voiceSession.stateUpdates()
-        let voiceStateObservation = Task(name: "ZenCODE.TUI.voice-state") { [interactiveReader] in
+        let voiceStateObservation = Task(name: "ZenCODE.TUI.voice-state") { [interactiveReader, statusBar] in
             for await voiceState in voiceStates {
                 await interactiveReader.setPanelVoiceState(voiceState)
+                await statusBar.update(voiceModeOn: voiceState.isOn)
             }
         }
         // SIGWINCH is handled by the status-bar actor, but reader ownership
@@ -168,9 +170,10 @@ extension TerminalChat {
             // A state the observation still forwards never lands after the
             // cleared one.
             voiceStateObservation.cancel()
-            Task(name: "ZenCODE.TUI.voice-state-clear") { [interactiveReader] in
+            Task(name: "ZenCODE.TUI.voice-state-clear") { [interactiveReader, statusBar] in
                 await voiceStateObservation.value
                 await interactiveReader.setPanelVoiceState(.off)
+                await statusBar.update(voiceModeOn: false)
             }
         }
 
@@ -924,6 +927,7 @@ extension TerminalChat {
         voiceStateObservation.cancel()
         await voiceStateObservation.value
         await interactiveReader.setPanelVoiceState(.off)
+        await statusBar.update(voiceModeOn: false)
 
         await stopPanelInput()
     }

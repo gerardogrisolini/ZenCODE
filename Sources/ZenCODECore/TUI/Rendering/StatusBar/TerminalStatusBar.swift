@@ -73,6 +73,10 @@ public actor TerminalStatusBar {
         /// from a retired stream may clear only its own overlay.
         var sharedChatReaderObservationID: UUID?
         var localExecAccessMode: AgentLocalExecAccessMode = .standard
+        /// Whether voice mode of this terminal session is on; drives the
+        /// microphone indicator, which does not follow the voice state.
+        /// It survives agent and session switches, so ``reset`` keeps it.
+        var isVoiceModeOn = false
         var latestAgentName: String?
         var latestModelID: String?
         var latestThinkingSelection: AgentThinkingSelection?
@@ -499,6 +503,20 @@ public actor TerminalStatusBar {
             return
         }
         state.localExecAccessMode = localExecAccessMode
+        guard state.isStarted else {
+            return
+        }
+        renderStatusLocked(state: &state)
+    }
+
+    /// Updates the voice-mode indicator, the first fragment after the
+    /// full-access dot (see ``TerminalStatusBar/voiceStatusFragment(isVoiceModeOn:)``);
+    /// `false` hides it.
+    public func update(voiceModeOn isOn: Bool) {
+        guard state.isVoiceModeOn != isOn else {
+            return
+        }
+        state.isVoiceModeOn = isOn
         guard state.isStarted else {
             return
         }

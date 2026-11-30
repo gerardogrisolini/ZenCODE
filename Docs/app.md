@@ -494,7 +494,12 @@ word, and the reading voice are the ones chosen in `zen --setup` >
 
 There is one voice mode for the whole app, with one microphone. Every window
 shows its state in the status bar, and `/voice` in any window turns it on or
-off, pauses it, or resumes it for all of them. Voice mode follows the active
+off, pauses it, or resumes it for all of them. In **Walkie-talkie** mode (see
+[voice.md](voice.md#options)) hold **F5**, or **Fn+F5** on Apple keyboards with
+media shortcuts, to interrupt the reading and talk, and release it to send: the
+window takes the key before the composer's text field, which would otherwise
+open its word completion.
+Voice mode follows the active
 window: the window you last brought to the front, or the last one that ran
 `/voice`. Only that window gets the dictation, reads aloud the answers and
 comments of its main agent or the live comments of its selected sub-agent tab,
@@ -650,17 +655,17 @@ application.
 
 The status bar is the last line of the composer, under a separator that runs
 from edge to edge, as in the terminal's input panel. It has the fragments of
-the terminal status bar, in its order and separated by ` · `, with the app's
-voice indicator after the first one:
+the terminal status bar, in its order and separated by ` · `, with the voice
+indicator after the first one, drawn with an emoji for each state:
 
 - a red dot (`●`) while **Full Access** is on (see
   [Toolbar and menus](#toolbar-and-menus));
 - while voice mode is on, its state, in every window, since it is one for the
-  whole app (see [Voice](#voice)): a microphone while it listens, an outlined
-  microphone while it starts and does not hear the microphone yet, a
-  crossed-out microphone while it is paused, and a waveform while it reads
-  aloud, which wins over the pause; the tooltip says `Voice mode: listening`,
-  `Voice mode: starting`, `Voice mode: paused`, or `Voice mode: reading aloud`;
+  whole app (see [Voice](#voice)): `🎤` while it listens, `🎙️` while it starts
+  and does not hear the microphone yet, `🔇` while it is paused, and `🔊` while
+  it reads aloud, which wins over the pause; the tooltip says
+  `Voice mode: listening`, `Voice mode: starting`, `Voice mode: paused`, or
+  `Voice mode: reading aloud`;
 - the selected agent's name, the model, and the thinking level, with a spinner
   while a turn runs; the model is named as in the terminal, by the provider's
   model id (`claude-opus-5-5`, not the settings' `claude:claude-opus-5-5`);

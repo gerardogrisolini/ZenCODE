@@ -49,7 +49,10 @@ While voice mode is on, the input panel names what it does at the end of its
 mode text, for example `Prompt · voice on`: `voice starting` until it hears the
 microphone (on Linux also while the speech recognizer loads again after a
 reading), `voice on` while it listens, `voice reading` while it reads aloud,
-which wins over the pause, and `voice paused`.
+which wins over the pause, and `voice paused`. The status bar shows a
+microphone too, first after the full-access dot, whenever voice mode is on,
+whatever it is doing; the app's status bar names the state with `🎤`, `🎙️`,
+`🔇`, and `🔊`.
 
 ### A conversation
 
@@ -298,11 +301,13 @@ menu discards it (see [Esc in Setup](zen.md#esc-in-setup)).
   - **Walkie-talkie (F5)**: press and hold F5 to interrupt spoken comments or
     answers without cancelling the agent turn. Release it to close the microphone
     and send. On Apple keyboards with media shortcuts, use **Fn+F5**. ZenApp
-    uses the same key. Local Terminal.app verifies the physical key state with
-    macOS; Linux and SSH need a terminal reporting key releases via the kitty
-    keyboard protocol. If release cannot be verified, the microphone stays
-    closed: choose **After a pause** instead. Linux recording uses `arecord`
-    (`alsa-utils`) and an anonymous WAV in `/dev/shm` for local transcription.
+    uses the same key, taken before its composer: there F5 no longer opens the
+    word-completion menu of the text field. Local Terminal.app verifies the
+    physical key state with macOS; Linux and SSH need a terminal reporting key
+    releases via the kitty keyboard protocol. If release cannot be verified,
+    the microphone stays closed: choose **After a pause** instead. Linux
+    recording uses `arecord` (`alsa-utils`) and an anonymous WAV in `/dev/shm`
+    for local transcription.
 
 The choice applies the next time `/voice on` starts. A saved `keyword` mode
 selects `walkieTalkie`; the former `sendKeyword` is no longer used.
@@ -509,6 +514,7 @@ open the Telegram section of `zen --setup` again; you can keep the current pairi
 | Telegram: `Transcribing voice messages needs opusdec (package opus-tools) or ffmpeg` | Linux: install one, for example `sudo apt install opus-tools`. |
 | `/voice is available only in the interactive terminal` | Run `/voice` from the `zen` terminal UI, or from the macOS app (see [app.md](app.md#voice)). |
 | An utterance is never sent | Pause for about 5 seconds after speaking (or the pause chosen with the Send mode "After a pause" in `zen --setup` > Voice mode), and reduce background noise. In walkie-talkie mode, release F5 to send. |
+| F5 opens a suggestion menu instead of the microphone | That was the word completion of the composer's text field; ZenApp now takes the key before it. Update the app, and on Apple keyboards with media shortcuts hold **Fn+F5**. In a terminal that does not report key releases the microphone stays closed: choose **After a pause**. |
 | An utterance is sent before you finish | Choose the Send mode "After a pause" with a longer pause in `zen --setup` > Voice mode, or choose Walkie-talkie to send only on release. |
 | `Voice: the dictation was not sent` | The terminal refused what voice sent, and the line above says why: Telegram drives the session (`/telegram off` takes it back), the prompt queue is full, or a live mention has no message. Press `↑` to recall the text, then `Enter`. |
 | Answers are read in the wrong language | Set the Response language in `zen --setup`; on Linux, also choose a voice of that language in `zen --setup` > Voice mode. |

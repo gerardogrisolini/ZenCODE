@@ -460,6 +460,9 @@ extension TerminalStatusBar {
         if let accessModeFragment = Self.accessModeStatusFragment(state.localExecAccessMode) {
             fragments.append(accessModeFragment)
         }
+        if let voiceFragment = Self.voiceStatusFragment(isVoiceModeOn: state.isVoiceModeOn) {
+            fragments.append(voiceFragment)
+        }
         if state.latestModelID != nil, state.isProcessing {
             let loader = Self.spinnerFrames[state.spinnerIndex % Self.spinnerFrames.count]
             fragments.append(loader)
@@ -519,6 +522,15 @@ extension TerminalStatusBar {
         case .fullAccess:
             return "\(TerminalStyle.Status.failure)●\(TerminalStyle.reset)"
         }
+    }
+
+    /// The voice-mode indicator, the first fragment after the full-access dot:
+    /// the microphone whenever voice mode is on, whatever it is doing. The
+    /// status bar does not follow the voice state; `nil` while voice mode is
+    /// off.
+    static func voiceStatusFragment(isVoiceModeOn: Bool) -> String? {
+        guard isVoiceModeOn else { return nil }
+        return "\(TerminalStyle.Status.active)🎤\(TerminalStyle.reset)"
     }
 
 }
