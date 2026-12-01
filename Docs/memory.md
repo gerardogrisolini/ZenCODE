@@ -51,6 +51,9 @@ read, parsed, imported, embedded, rewritten or deleted. Its contents cannot
 influence memory reads, searches or automatic recall. Previously persisted
 JSON graph entries remain available; JSON version compatibility is unchanged.
 The file-specific template, filename constant and document errors are removed.
+A configured shared memory directory is the one exception to this read-only
+opening: its merged device logs are applied during the open (see
+[Shared memory directory](#shared-memory-directory)).
 
 The persistence layer keeps the last decoded graph together with the identity
 of the files it was read from — the JSON and, when it exists, the vectors
@@ -685,6 +688,221 @@ state on close/reset/rebuild. The engine has no extraction layer of its own:
 selective product consolidation uses the runner-owned same-backend path
 described below, and opening a store alone never performs an extraction
 request.
+
+## Shared memory directory
+
+Memory can also be shared through a directory: an opt-in layer that appends the
+local graph to a plain JSONL log of this installation and applies the merged
+logs of every installation when a graph is opened. The graph file stays the
+authoritative store — the directory is a synchronization and backup target, not
+a second source of truth. When `settings.json` does not configure it,
+`MemoryDirectorySync` resolves to `nil`, no file of the shared directory is
+created or read, the project identity is never derived (so no git command
+runs), `MemoryGraphStore.open` stays read-only, and the mutations do no
+additional I/O. The bridge is `MemoryDirectorySync`, the storage actor
+`JSONLMemoryStore`, the identity `MemoryProjectIdentifier`, all `package`
+symbols under `Sources/ZenCODERuntime/Memory/Directory`; only the settings
+value `AgentMemoryDirectorySettingsManifest` is public API.
+
+### Configuration
+
+The feature turns on with a `memory` object in `settings.json`:
+
+```json
+{
+  "memory": {
+    "directory": "~/Syncthing/zencode-memory",
+    "deviceId": "macbook-a1b2"
+  }
+}
+```
+
+`AgentSettingsManifest.memory` is `AgentMemoryDirectorySettingsManifest`, an
+additive optional field: manifests written before it existed decode with `nil`
+and encode again without it, and the manifest version stays 15. A blank or
+missing `directory` is dropped, on decode as in the initializer, like an invalid
+`memoryEmbedding`: it never invalidates the rest of `settings.json` and is not
+written again; only a value of the wrong JSON type fails the decode, as for
+every other field. `directory` accepts a leading `~`, expanded when it is used;
+`deviceId` is trimmed and omitted when absent.
+
+`zen --setup` › **Memory directory**, a recommended section, configures both.
+**Set shared directory** asks for the path — no default is proposed, and a
+directory saved before is proposed again — and expands `~`. It refuses a path
+that is the local memory folder (`<supportDirectory>/memory`), lies inside it or
+contains it, comparing whole path components with symbolic links resolved:
+synchronizing that folder would merge the `memory.graph.json` file of every
+machine. It then creates the folder when it is missing, owner-only (0700), and
+proves it writable with a `.zencode-write-test-<uuid>` probe file that is
+removed again; an existing folder keeps its permissions. When a check fails,
+the reason is printed and the path is asked again instead of aborting. A
+missing device id is generated — the host name plus four random hexadecimal
+digits, for example `macbook-a1b2` — and an id already saved survives a
+directory change, because it names the only log the installation writes.
+**Disable shared directory** removes the configuration and keeps the files
+already in the folder: nothing there is deleted.
+
+`deviceId` is stable per installation. When the manifest carries none — an
+installation that never ran setup, or a hand-written file — the runtime reads
+`<supportDirectory>/memory/device-id`, creating it owner-only (0600, in a 0700
+directory) on first use, so the identifier survives sessions without the runtime
+ever rewriting `settings.json`.
+
+### Layout
+
+Every installation writes only its own log, in append:
+
+```
+<directory>/projects/<projectId>/log-<deviceId>.jsonl
+```
+
+A reader merges every `log-*.jsonl` of the project. The base directory, its
+`projects` container and the project folder are created owner-only (0700) when
+ZenCODE creates them — an existing folder keeps its permissions — the logs are
+0600, and a pre-existing log is hardened to 0600 when it is opened. An append
+takes `flock(LOCK_EX)` on the descriptor, writes the batch as one uninterrupted
+run and `fsync`s it, so two ZenCODE processes never interleave lines and a
+reader sees either the whole batch or none of it. Compaction takes the same
+lock, and once a writer holds it, it checks that its descriptor is still the
+file at the log's path and opens the log again when a compaction replaced it, so
+a line is never written to a replaced log. The descriptors are close-on-exec, so
+a child process never inherits one together with its lock. When the log does
+not end with a newline — an interrupted write, or a synchronization tool that
+copied the file mid-append — the next append starts a new line instead of gluing
+its event to the fragment, which a reader would skip together with the event.
+Reads are tolerant for the same reason: a blank, corrupt or truncated line is
+skipped and never fails the whole merge.
+
+A line carries the operation (`upsert` or `delete`), the kind of record
+(`node`), the entry id, the timestamp, the writer's device id and, for an
+upsert, the entry JSON. Next to the graph, `<graphDirectory>/memory.project-id`
+records the project the graph directory was synchronized with, so an open that
+has no project of its own — the setup maintenance flows, which address a graph
+by its directory — keeps appending to the same device log, which is what keeps a
+cleaned entry from coming back on the next merge. Also next to the graph,
+`<graphDirectory>/memory.directory-outbox.jsonl` (0600) holds the events the
+shared directory refused (see below).
+
+### Project identity
+
+`projectId` is the first 32 hexadecimal characters of a SHA-256 digest, taken
+from the first available source:
+
+1. the URL of the `origin` remote, normalized to `host/path` in lowercase —
+   credentials, port, a `.git` suffix, a trailing slash, a query or fragment and
+   every spelling difference between HTTPS, SSH and the scp-like syntax are
+   removed, so `https://user:token@GitHub.com/Owner/Repo.git/` and
+   `git@github.com:Owner/Repo.git` both become `github.com/owner/repo`;
+2. the root commit of the history (`git rev-list --max-parents=0 HEAD`, the
+   lexicographically smallest when a history has more than one root);
+3. the folder name of the workspace root.
+
+Only a network remote counts in the first step, and only an existing directory
+is asked git anything: a missing git binary, a missing repository or a failing
+command fall through to the next source. The root commit, whose history walk can
+take a while in a large repository, is asked for only when there is no usable
+`origin` remote, and the identity is derived only when a shared directory is
+configured. It never depends on the local path, so the same repository reaches
+the same folder on every machine, and the global graph is the project `global`
+of its own.
+
+### Merging
+
+Merging is last-write-wins, and every event carries the instant of the change
+it describes: an upsert is timestamped with the entry's `updatedAt` — not with
+the moment its line was appended, which can be later than a concurrent change
+on another device — and a delete with the moment of the deletion, or just after
+the `updatedAt` of the state it removes when that is later (an entry imported
+from a device whose clock runs ahead), so a deletion always wins over what it
+deletes. The store's merge picks the winning event of each id by that
+timestamp, the greater device identifier breaking an exact tie, and applying it
+compares the same timestamp with the local entry's `updatedAt`, so every device
+converges on the same record. An event of this device never wins over its own
+local record, so re-reading the log cannot drop a locally computed vector or the
+retrieval counters; an incoming upsert is applied
+only when it differs in something the directory carries
+(`MemoryDirectorySync.sameRecord`: category, content, tags, creation and update
+dates, the automatic-learning timestamp, active flag, scope, source, trust,
+strength, supersession and author). Confidence, counters and vectors are
+local-only state and are never taken from a log; when the content and the
+embedding model did not change, the local vector is kept with the entry.
+
+The winning event of a record is the current state of that record, deletes
+included, and the tombstones are what let a deletion reach the other
+installations: they are kept by compaction too, so a deleted entry does not
+resurrect on the next merge.
+
+Vectors are deliberately not replicated: the payload of an event is the entry
+JSON, which from graph version 4 has no `embedding` key. An imported entry is
+therefore BM25-only until a local embedder computes its vector again.
+
+### Opening, migration and compaction
+
+With a directory configured, opening applies the merged logs to the graph in one
+transaction (`MemoryEngine.transaction`), which reloads the graph under the file
+lock — so a concurrent writer is merged instead of overwritten — and writes to
+disk only when the imported state actually changed. In this mode, unlike the
+read-only opening described above, `open` can therefore persist.
+
+On every open with a shared directory, the outbox is delivered first (see
+below), and the events it still holds are folded into the merged view, so a
+deletion waiting there is never undone by an older record of another log. Then
+every local entry whose current state no log describes — no log knows its id,
+or the winning event of its id is older than its `updatedAt` — is written to the
+local log as one batch of upserts, each timestamped with the entry's own
+`updatedAt` (`seedEntries`), and only then are the records of the other devices
+applied. That covers the migration of a graph that predates the feature and an
+upsert or update whose append was lost, for example in a crash between the graph
+save and the append. A record imported from another device carries that
+device's `updatedAt`, the timestamp of its winning event, so it is left in the
+log it came from and never duplicated into this one, and a steady-state open
+writes nothing. One case stays uncovered: a deletion lost in a crash between
+the graph save and the append leaves nothing behind, so the entry comes back
+from the logs on the next open.
+
+When the shared directory refuses a batch — an unmounted share, a folder that
+is not writable at that moment — the batch waits in the outbox next to the graph
+instead of being lost. The outbox is delivered after the next append that
+succeeds, on the next open and when a session closes; it stays locked while it is
+delivered, and it is removed once its events are in the log.
+
+The log is append-only, so it grows with every mutation. When a session closes,
+`MemoryGraphStoreRegistry.flushAll()` delivers the outbox and compacts the log of
+the current device — and only that one — when it holds at least 1000 lines:
+under the log lock, the last event of every id is kept, deletes included, sorted
+by timestamp and then by identifier, written to an owner-only staging file,
+`fsync`ed and renamed over the log. The logs of the other devices are never
+touched.
+
+Cleanup ([Memory cleanup](#memory-cleanup)) records what it produced in one
+batch: an upsert for every entry it rewrote and a tombstone for every entry it
+removed, so a cleaned entry stays removed on the other installations.
+
+`zen --setup` › Data management › Clean memory › **Delete project memory
+folder** records the deletion in the shared directory before it removes the
+folder of a synchronized graph (one with a `memory.project-id` marker):
+`MemoryDirectorySync.recordDeletion(ofGraphAt:)` delivers the outbox and appends
+a tombstone for every id whose winning event is an upsert, newer than that
+event. The confirmation says so, because the entries are then removed from every
+installation that shares the directory; without the tombstones, the records
+still in the logs would bring the whole graph back the next time the project
+opens. When they cannot be appended, the folder is kept and the error says why.
+
+Every other error of the shared directory is best effort. An unreadable log, an
+unwritable folder, a failed append or a failed compaction is swallowed: never
+does it fail opening the memory, a mutation that already committed, or a session
+teardown.
+
+### Network-free
+
+The directory layer has no network code at all. It writes files, merges them and
+compacts them; moving them to the other machines is left to the tool the user
+chooses — Syncthing, iCloud Drive, Dropbox, an SMB/NAS share — and ZenCODE never
+writes a file that another installation also writes, which is what makes
+concurrent appends safe in the first place. A log is plain-text JSONL holding
+the same entry JSON that is already stored locally, so the directory stays
+readable with `cat`, `jq` or a diff, and restoring it is a matter of putting the
+files back.
 
 ## Ownership
 

@@ -348,6 +348,11 @@ directory between machines in one step:
   another project only (not the current project and not the global graph),
   removes that project's whole memory directory after a confirmation that shows
   the exact path. No copy is kept: export a backup first if you may need it.
+  When the graph is shared through a **Memory directory**, the confirmation
+  says so and the deletion is first recorded in that directory, so the entries
+  are removed from every installation that shares it instead of coming back
+  from its logs; if the directory cannot record it, the folder is kept. See
+  [Docs/memory.md](memory.md#shared-memory-directory).
 - **Clean support directory** frees disk space in the support directory
   (`~/.zencode/`, or `ZENCODE_SUPPORT_DIRECTORY`) by deleting only data that is
   regenerated when needed. It measures six groups (this can take a few

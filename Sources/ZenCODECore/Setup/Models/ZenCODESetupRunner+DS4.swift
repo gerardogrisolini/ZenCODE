@@ -366,7 +366,8 @@ extension ZenCODESetupRunner {
             chatGPTSubscriptionCredentials: existingManifest?.chatGPTSubscriptionCredentials,
             anthropicSubscriptionCredentials: existingManifest?.anthropicSubscriptionCredentials,
             responseLanguage: existingManifest?.responseLanguage,
-            memoryEmbedding: existingManifest?.memoryEmbedding
+            memoryEmbedding: existingManifest?.memoryEmbedding,
+            memory: existingManifest?.memory
         )
     }
 

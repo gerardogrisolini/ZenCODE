@@ -395,6 +395,10 @@ public enum ZenCODESetupRunner {
             return SetupSectionConfigurationResult(
                 manifest: try await configureMemoryEmbedding(in: manifest)
             )
+        case .memoryDirectory:
+            return SetupSectionConfigurationResult(
+                manifest: try configureMemoryDirectory(in: manifest)
+            )
         case .agentModels:
             let currentManifest = try requireExistingManifest(manifest)
             let agentProfiles = try ZenCODEAgentProfileSetupRunner.configureAgentModels(

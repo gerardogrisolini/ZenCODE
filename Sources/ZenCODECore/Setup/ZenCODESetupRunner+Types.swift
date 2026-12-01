@@ -142,6 +142,7 @@ struct SetupSession {
 enum SetupSection: Equatable, Hashable {
     case providersAndModels
     case telegram, features, agents, agentModels, responseLanguage, memoryEmbedding
+    case memoryDirectory
     case ds4Runtime
     case voiceMode
     case scheduledPrompts
@@ -162,6 +163,7 @@ enum SetupSection: Equatable, Hashable {
         .agentModels: .init(title: "Agent model bindings", category: .recommended, requiresConfiguredModels: true),
         .responseLanguage: .init(title: "Response language", category: .recommended, requiresConfiguredModels: false),
         .memoryEmbedding: .init(title: "Memory embeddings", category: .recommended, requiresConfiguredModels: false),
+        .memoryDirectory: .init(title: "Memory directory", category: .recommended, requiresConfiguredModels: false),
         .ds4Runtime: .init(title: "DS4 local runtime (in-process engine)", category: .optional, requiresConfiguredModels: false),
         .voiceMode: .init(title: "Voice mode", category: .optional, requiresConfiguredModels: false),
         .scheduledPrompts: .init(title: "Scheduled prompts (ZenCRON)", category: .optional, requiresConfiguredModels: false),
@@ -185,7 +187,8 @@ enum SetupSection: Equatable, Hashable {
         case .features, .scheduledPrompts:
             return false
         case .providersAndModels, .telegram, .agents, .agentModels, .responseLanguage,
-             .memoryEmbedding, .ds4Runtime, .voiceMode, .dataManagement, .finish, .cancel:
+             .memoryEmbedding, .memoryDirectory, .ds4Runtime, .voiceMode, .dataManagement,
+             .finish, .cancel:
             return true
         }
     }
@@ -482,6 +485,13 @@ enum ZenCODESetupError: LocalizedError {
     case noModelsConfigured
     case noRemoteModelsReturned
     case invalidMemoryEmbeddingEndpoint
+    /// The shared memory directory cannot be created or written, so memory
+    /// could never be stored there.
+    case invalidMemoryDirectory(path: String, reason: String)
+    /// A shared project's memory folder was kept because its deletion could
+    /// not be recorded in the shared memory directory, which would otherwise
+    /// bring the entries back on the next open.
+    case memoryDeletionNotRecorded(directory: String, reason: String)
 
     var errorDescription: String? {
         switch self {
@@ -499,6 +509,10 @@ enum ZenCODESetupError: LocalizedError {
             return "The server did not return any models from /models."
         case .invalidMemoryEmbeddingEndpoint:
             return "Memory embedding endpoint must be a non-empty absolute http:// or https:// URL without embedded credentials."
+        case let .invalidMemoryDirectory(path, reason):
+            return "Memory directory \(path) cannot be used: \(reason)"
+        case let .memoryDeletionNotRecorded(directory, reason):
+            return "The memory directory \(directory) could not record the deletion (\(reason)), so nothing was deleted: removing only the local folder would bring its entries back on the next open. Retry when the directory is available, or disable Memory directory in setup to delete only the local folder."
         }
     }
 }

@@ -111,6 +111,8 @@ extension ZenCODESetupRunner {
             return setupStatusMarker(featuresAreEnabled(), optional: true)
         case .memoryEmbedding:
             return setupStatusMarker(manifest?.memoryEmbedding != nil, optional: true)
+        case .memoryDirectory:
+            return setupStatusMarker(manifest?.memory?.isConfigured == true, optional: true)
         case .ds4Runtime:
             return setupStatusMarker(ds4RuntimeSetupDetail(manifest) != "not configured", optional: true)
         case .voiceMode:
@@ -154,6 +156,10 @@ extension ZenCODESetupRunner {
             SetupSectionOption(
                 section: .memoryEmbedding,
                 detail: memoryEmbeddingSetupDetail(manifest)
+            ),
+            SetupSectionOption(
+                section: .memoryDirectory,
+                detail: memoryDirectorySetupDetail(manifest)
             ),
             SetupSectionOption(
                 section: .ds4Runtime,

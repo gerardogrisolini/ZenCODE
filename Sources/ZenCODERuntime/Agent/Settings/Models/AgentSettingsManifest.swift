@@ -22,6 +22,7 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
         case anthropicSubscriptionCredentials
         case responseLanguage
         case memoryEmbedding
+        case memory
     }
 
     /// v15: providers are identified by stable string keys (`openrouter`,
@@ -52,6 +53,14 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
     /// environment variable; an explicit disabled value forces pure BM25
     /// retrieval.
     public let memoryEmbedding: AgentMemoryEmbeddingSettingsManifest?
+    /// Optional shared memory-directory configuration: the directory used by
+    /// every installation that shares the memory graph together with this
+    /// installation's `deviceId`. The field is additive, so manifests written
+    /// before it existed decode with `nil` and keep their version. A blank or
+    /// missing directory is dropped both on decode and in the initializer,
+    /// like an invalid ``memoryEmbedding``: it never invalidates the rest of
+    /// the manifest and is not encoded again.
+    public let memory: AgentMemoryDirectorySettingsManifest?
 
     public init(
         version: Int = Self.currentVersion,
@@ -66,7 +75,8 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
         chatGPTSubscriptionCredentials: CodexAgentCredentials? = nil,
         anthropicSubscriptionCredentials: AnthropicSubscriptionCredentials? = nil,
         responseLanguage: String? = nil,
-        memoryEmbedding: AgentMemoryEmbeddingSettingsManifest? = nil
+        memoryEmbedding: AgentMemoryEmbeddingSettingsManifest? = nil,
+        memory: AgentMemoryDirectorySettingsManifest? = nil
     ) {
         let normalizedProviders = Self.normalizedProviders(
             providers,
@@ -112,6 +122,8 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
         } else {
             self.memoryEmbedding = nil
         }
+        // Additive and optional: kept only when it carries a usable directory.
+        self.memory = memory?.isConfigured == true ? memory : nil
     }
 
     public init(from decoder: Decoder) throws {
@@ -162,6 +174,10 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
             memoryEmbedding: try container.decodeIfPresent(
                 AgentMemoryEmbeddingSettingsManifest.self,
                 forKey: .memoryEmbedding
+            ),
+            memory: try container.decodeIfPresent(
+                AgentMemoryDirectorySettingsManifest.self,
+                forKey: .memory
             )
         )
     }
@@ -200,6 +216,9 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
         }
         if let memoryEmbedding {
             try container.encode(memoryEmbedding, forKey: .memoryEmbedding)
+        }
+        if let memory {
+            try container.encode(memory, forKey: .memory)
         }
     }
 

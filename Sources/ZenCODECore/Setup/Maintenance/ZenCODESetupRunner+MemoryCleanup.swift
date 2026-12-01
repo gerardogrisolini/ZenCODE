@@ -452,7 +452,9 @@ extension ZenCODESetupRunner {
     }
 
     /// Deletes another project's whole memory directory after an explicit
-    /// confirmation naming the exact path. No copy is kept.
+    /// confirmation naming the exact path. No copy is kept. When the graph is
+    /// shared through a memory directory, the confirmation says so and the
+    /// deletion is recorded there first (``deleteMemoryFolder(_:fileManager:)``).
     private static func runMemoryFolderDeletion(
         _ item: MemoryGraphInventoryItem,
         fileManager: FileManager
@@ -460,14 +462,21 @@ extension ZenCODESetupRunner {
         guard !item.isCurrent, !item.isGlobal else {
             return
         }
-        AgentOutput.standardError.writeString(
-            """
+        var notice = """
             This removes the directory and every file in it:
               \(item.directoryURL.path)
             No copy is kept; export a backup from Data management first if needed.
 
             """
-        )
+        if let sharedDirectory = MemoryDirectorySync.sharedDirectory(forGraphAt: item.graphURL) {
+            notice += """
+                This project is shared through the memory directory \(sharedDirectory.path):
+                the deletion is recorded there, so its entries are removed from every
+                installation that shares that directory too.
+
+                """
+        }
+        AgentOutput.standardError.writeString(notice)
         guard try promptYesNo(
             "Delete this project's memory folder?",
             defaultValue: false
@@ -475,9 +484,39 @@ extension ZenCODESetupRunner {
             AgentOutput.standardError.writeString("Deletion cancelled.\n\n")
             return
         }
+        let recorded = try await deleteMemoryFolder(item, fileManager: fileManager)
+        var summary = "Deleted \(item.directoryURL.path)\n"
+        if recorded > 0 {
+            summary += "Recorded the deletion of \(recorded) shared entr\(recorded == 1 ? "y" : "ies") in the memory directory.\n"
+        }
+        AgentOutput.standardError.writeString(summary + "\n")
+    }
+
+    /// Removes a project's memory folder and returns how many shared entries
+    /// were recorded as deleted.
+    ///
+    /// A graph shared through a memory directory is recorded as deleted there
+    /// first; otherwise the records still in the device logs would bring it
+    /// back the next time the project opens. When that cannot be done, nothing
+    /// is removed and ``ZenCODESetupError/memoryDeletionNotRecorded(directory:reason:)``
+    /// explains why.
+    static func deleteMemoryFolder(
+        _ item: MemoryGraphInventoryItem,
+        fileManager: FileManager
+    ) async throws -> Int {
+        let recorded: Int
+        do {
+            recorded = try await MemoryDirectorySync.recordDeletion(ofGraphAt: item.graphURL)
+        } catch {
+            throw ZenCODESetupError.memoryDeletionNotRecorded(
+                directory: MemoryDirectorySync.sharedDirectory(forGraphAt: item.graphURL)?.path
+                    ?? "configured in settings.json",
+                reason: error.localizedDescription
+            )
+        }
         await MemoryGraphStoreRegistry.shared.remove(graphURL: item.graphURL)
         try fileManager.removeItem(at: item.directoryURL)
-        AgentOutput.standardError.writeString("Deleted \(item.directoryURL.path)\n\n")
+        return recorded
     }
 
     /// Asks for a whole number of days, repeating until it is valid.

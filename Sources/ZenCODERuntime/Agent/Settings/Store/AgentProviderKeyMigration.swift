@@ -296,7 +296,8 @@ public enum AgentProviderKeyMigration {
             chatGPTSubscriptionCredentials: manifest.chatGPTSubscriptionCredentials,
             anthropicSubscriptionCredentials: manifest.anthropicSubscriptionCredentials,
             responseLanguage: manifest.responseLanguage,
-            memoryEmbedding: memoryEmbedding
+            memoryEmbedding: memoryEmbedding,
+            memory: manifest.memory
         )
 
         var migratedAgentsData: Data?

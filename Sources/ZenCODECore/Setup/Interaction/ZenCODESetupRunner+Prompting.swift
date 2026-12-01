@@ -206,6 +206,7 @@ extension ZenCODESetupRunner {
         let agentsDetail = agentsSetupDetail()
         let responseLanguageDetail = responseLanguageSetupDetail(manifest)
         let memoryEmbeddingDetail = memoryEmbeddingSetupDetail(manifest)
+        let memoryDirectoryDetail = memoryDirectorySetupDetail(manifest)
 
         AgentOutput.standardError.writeString(
             """
@@ -216,6 +217,7 @@ extension ZenCODESetupRunner {
               Agents: \(agentsDetail)
               Response language: \(responseLanguageDetail)
               Memory embeddings: \(memoryEmbeddingDetail)
+              Memory directory: \(memoryDirectoryDetail)
               Telegram remote control: \(telegramStatus)\(voiceSummary)
 
             Files:

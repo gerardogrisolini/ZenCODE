@@ -63,4 +63,18 @@ package enum MemoryGraphLocation {
             globalGraphURL(fileManager: fileManager)
         }
     }
+
+    /// Canonical identity of `target` in the shared memory directory.
+    ///
+    /// It is derived from the project, not from the local path, so the same
+    /// repository contributes to the same shared folder on every machine. The
+    /// global graph is a single project of its own.
+    static func projectID(for target: MemoryGraphTarget) -> String {
+        switch target {
+        case .workspace(let workspaceRootURL):
+            MemoryProjectIdentifier.projectID(forWorkspaceRootURL: workspaceRootURL)
+        case .global:
+            MemoryProjectIdentifier.globalID
+        }
+    }
 }

@@ -49,6 +49,14 @@ extension MemoryGraphStore {
     func flushRecallMaintenance() async throws {
         try await engine.flushRecallMaintenance()
     }
+
+    /// Flushes the shared memory directory of this graph: the outbox is
+    /// delivered and the local device log is compacted when it grew past the
+    /// threshold. Best effort and idempotent; it never fails a session
+    /// teardown.
+    func flushDirectoryLog() async {
+        await directorySync?.flush()
+    }
 }
 
 // MARK: - Conservative automatic writer (manual mutation semantics are unchanged)
@@ -140,7 +148,10 @@ extension MemoryGraphStore {
         let visibility = snapshot.visibility
         if let existingID, !snapshot.entries.contains(where: { $0.id == existingID }) { return false }
         try Task.checkCancellation()
-        return try await engine.transaction { graph in
+        // The identifier of a new entry is generated here, so the committed
+        // record can be appended to the shared directory after the transaction.
+        let newEntryID = MemoryIdentifier.makeNew()
+        let committed = try await engine.transaction { graph in
             try Task.checkCancellation()
             let current = Dictionary(uniqueKeysWithValues: graph.memories.values
                 .filter { $0.active && (visibility?.allows($0) ?? true) }
@@ -178,7 +189,7 @@ extension MemoryGraphStore {
                 entry.refreshSearchText()
                 graph.addMemory(entry)
             } else {
-                var entry = GraphEntry(id: MemoryIdentifier.makeNew(), category: .fact,
+                var entry = GraphEntry(id: newEntryID, category: .fact,
                                        content: content, tags: ["automatic", "verified-project"],
                                        source: MemorySource.learn, trust: .medium, scope: .project,
                                        author: visibility?.author)
@@ -187,6 +198,12 @@ extension MemoryGraphStore {
             }
             return true
         }
+        guard committed else { return false }
+        if let directorySync,
+           let written = await engine.snapshot().memories[existingID ?? newEntryID] {
+            await directorySync.recordUpsert(written)
+        }
+        return true
     }
 
     private static func learningComparisonKey(_ text: String) -> String {

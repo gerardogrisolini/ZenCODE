@@ -160,7 +160,8 @@ actor MemoryTurnCoordinator {
 
     private static func store(graphTarget: MemoryGraphTarget) async throws -> MemoryGraphStore {
         try await MemoryGraphStoreRegistry.shared.store(
-            graphURL: MemoryGraphLocation.graphURL(for: graphTarget)
+            graphURL: MemoryGraphLocation.graphURL(for: graphTarget),
+            projectID: { MemoryGraphLocation.projectID(for: graphTarget) }
         )
     }
 

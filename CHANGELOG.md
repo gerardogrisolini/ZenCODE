@@ -23,6 +23,36 @@ Release tags follow the strict `vX.Y.Z` contract described in
   the session and comes back when the client reloads the conversation, and a
   leading `@Agent` mention drops it, because the profile the session is routed
   to brings its own.
+- Memory: **Memory directory** in `zen --setup` shares the memory graph through
+  a folder that an external tool keeps in sync — Syncthing, iCloud Drive,
+  Dropbox, an SMB/NAS share — and ZenCODE itself never opens a socket, so the
+  folder is a zero-network synchronization and backup layer. The feature is
+  opt-in and additive: nothing happens until `settings.json` carries
+  `"memory": { "directory": …, "deviceId": … }` (the manifest version stays 15;
+  a blank or missing directory is dropped without invalidating the file), and a
+  graph opened without it is still read-only and never runs git. Each
+  installation only appends to its own
+  `<directory>/projects/<projectId>/log-<deviceId>.jsonl`, under `flock` with
+  `fsync` and owner-only permissions; compaction takes the same lock, so no
+  concurrent line is lost. The logs are merged on open with last-write-wins on
+  one clock — an upsert carries the entry's `updatedAt`, a delete the moment of
+  the deletion, never earlier than the state it removes — so every device
+  converges and a deletion propagates through tombstones that compaction keeps.
+  `projectId` comes from the `origin` remote normalized to `host/path` (else
+  from the root commit, else from the folder name), so the same repository
+  shares one folder on every machine, and the global graph is the project
+  `global`. An existing graph is migrated into the log on first open, a newer
+  local state whose append was lost is contributed again, a batch the folder
+  refuses waits in a local outbox until it can be delivered, a device log is
+  compacted when a session closes and it exceeds 1000 lines, vectors are not
+  replicated (an imported entry stays BM25-only until the local embedder embeds
+  it again), and every error of the directory is best effort: it never fails
+  memory. The setup section proposes no default path, refuses a folder that
+  overlaps the local memory graphs, creates a missing folder owner-only and
+  checks that it is writable — a leading `~` is expanded; **Disable shared
+  directory** stops using it without deleting the files. **Delete project
+  memory folder** records the deletion in the shared directory first, so the
+  project does not come back from the logs.
 
 ### Changed
 

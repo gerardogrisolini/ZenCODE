@@ -25,6 +25,10 @@ package actor MemoryGraphStore {
     /// Whether recall on this store includes a request to an embedding
     /// endpoint; the turn coordinator sizes its deadline accordingly.
     nonisolated let hasEmbedder: Bool
+    /// Shared memory directory of this graph, or `nil` when the feature is not
+    /// configured. Every mutation is appended to the device log after it
+    /// committed, and opening re-applies the merged logs to the graph.
+    let directorySync: MemoryDirectorySync?
     /// Shared with the engine so mutation-time embedding degradation is
     /// observable without making the operation fail.
     private let semanticFailureReporter: @Sendable (String) -> Void
@@ -33,11 +37,13 @@ package actor MemoryGraphStore {
         graphURL: URL,
         engine: MemoryEngine,
         embedder: (any EmbeddingProvider)?,
+        directorySync: MemoryDirectorySync? = nil,
         semanticFailureReporter: @escaping @Sendable (String) -> Void = MemoryEmbeddingFallback.defaultReporter
     ) {
         self.graphURL = graphURL
         self.engine = engine
         self.embedder = embedder
+        self.directorySync = directorySync
         self.hasEmbedder = embedder != nil
         self.semanticFailureReporter = semanticFailureReporter
     }
@@ -45,9 +51,17 @@ package actor MemoryGraphStore {
     // MARK: - Opening
 
     /// Opens the persisted JSON graph, or an empty graph when it is absent.
-    /// Opening is read-only; the first mutation persists the graph atomically.
+    /// Opening is read-only unless a shared memory directory is configured:
+    /// the merged device logs are then applied to the graph in one transaction,
+    /// which persists only when the imported state actually changed.
+    ///
+    /// - Parameter projectID: canonical identity of the project in the shared
+    ///   directory; `nil` falls back to the project recorded beside the graph.
+    ///   It is evaluated only when a shared directory is configured, because
+    ///   deriving a workspace's identity runs git.
     static func open(
         graphURL: URL,
+        projectID: @autoclosure () -> String? = nil,
         semanticFailureReporter: @escaping @Sendable (String) -> Void = MemoryEmbeddingFallback.defaultReporter
     ) async throws -> MemoryGraphStore {
         let embedder = MemoryEmbedding.provider()
@@ -58,6 +72,10 @@ package actor MemoryGraphStore {
         } else {
             initialGraph = MemoryGraph()
         }
+        let directorySync = MemoryDirectorySync.resolved(
+            graphURL: graphURL,
+            projectID: projectID
+        )
 
         // The engine persists the full graph atomically on the first mutation.
         let engine = MemoryEngine(
@@ -67,10 +85,29 @@ package actor MemoryGraphStore {
             selector: ScoreThresholdMemorySelector(),
             semanticFailureReporter: semanticFailureReporter
         )
+
+        if let directorySync {
+            if MemoryDirectorySync.storedProjectID(forGraphURL: graphURL) != directorySync.projectID {
+                directorySync.persistProjectID(forGraphURL: graphURL)
+            }
+            // Deliver the outbox and contribute the local entries the logs do
+            // not describe in their current state — a graph that predates the
+            // feature, or an append that was lost — before importing the
+            // records of the other devices.
+            if let events = await directorySync.synchronizeOnOpen(localGraph: initialGraph) {
+                // The transaction reloads the graph under the file lock, so a
+                // concurrent writer is merged instead of overwritten.
+                _ = try? await engine.transaction { graph in
+                    directorySync.apply(events, to: &graph)
+                }
+            }
+        }
+
         return MemoryGraphStore(
             graphURL: graphURL,
             engine: engine,
             embedder: embedder,
+            directorySync: directorySync,
             semanticFailureReporter: semanticFailureReporter
         )
     }
@@ -266,6 +303,9 @@ package actor MemoryGraphStore {
         guard created else {
             return WriteResult(entry: entry, created: false, similar: [], tagHints: [])
         }
+        if let directorySync {
+            await directorySync.recordUpsert(entry)
+        }
         // Outside the lock, on the graph that now contains the new entry,
         // restricted to the writer's entries.
         let snapshot = await engine.snapshot().restricted(to: visibility)
@@ -417,6 +457,9 @@ package actor MemoryGraphStore {
 
             switch outcome {
             case let .updated(entry):
+                if let directorySync {
+                    await directorySync.recordUpsert(entry)
+                }
                 return entry
             case .missing:
                 throw MemoryServiceError.entryNotFound(rawIdentifier)
@@ -456,6 +499,9 @@ package actor MemoryGraphStore {
             entry.updatedAt = updatedAt
             graph.addMemory(entry)
             return entry
+        }
+        if let directorySync {
+            await directorySync.recordUpsert(entry)
         }
         guard !isArchived else {
             return entry
@@ -513,15 +559,18 @@ package actor MemoryGraphStore {
 
     func delete(id rawIdentifier: String, visibility: MemoryAuthorScope? = nil) async throws {
         let id = try MemoryIdentifier.validated(rawIdentifier)
-        let removed = try await engine.transaction { graph -> Bool in
+        let removed = try await engine.transaction { graph -> GraphEntry? in
             guard let entry = graph.memories[id], visibility?.allows(entry) ?? true else {
-                return false
+                return nil
             }
             graph.removeMemory(id: id)
-            return true
+            return entry
         }
-        guard removed else {
+        guard let removed else {
             throw MemoryServiceError.entryNotFound(rawIdentifier)
+        }
+        if let directorySync {
+            await directorySync.recordDelete(of: removed)
         }
     }
 
@@ -560,7 +609,8 @@ package actor MemoryGraphStore {
     ) async throws -> MemoryCleanupReport {
         let embeddingModel = embedder?.modelID
         let graphURL = graphURL
-        return try await engine.transaction { graph in
+        let before = await engine.snapshot()
+        let report = try await engine.transaction { graph in
             let (cleaned, report) = MemoryCleanup.plan(
                 graph,
                 policy: policy,
@@ -572,6 +622,13 @@ package actor MemoryGraphStore {
             graph = cleaned
             return report
         }
+        if !report.isEmpty, let directorySync {
+            await directorySync.recordChanges(
+                from: before,
+                to: await engine.snapshot()
+            )
+        }
+        return report
     }
 
     // MARK: - Helpers

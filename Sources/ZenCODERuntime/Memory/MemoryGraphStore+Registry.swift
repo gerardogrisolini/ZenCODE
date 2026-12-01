@@ -46,8 +46,15 @@ package actor MemoryGraphStoreRegistry {
 
     private var stores: [URL: Task<MemoryGraphStore, Error>] = [:]
 
+    /// The store of `graphURL`, opened on first use.
+    ///
+    /// - Parameter projectID: canonical identity of the project in the shared
+    ///   memory directory, evaluated only on a cold open and only when a
+    ///   shared directory is configured, so the git lookup it may perform
+    ///   never runs on a cached store or for a disabled feature.
     package func store(
-        graphURL: URL
+        graphURL: URL,
+        projectID: @escaping @Sendable () -> String? = { nil }
     ) async throws -> MemoryGraphStore {
         if let pending = stores[graphURL] {
             return try await pending.value
@@ -55,7 +62,8 @@ package actor MemoryGraphStoreRegistry {
 
         let task = Task(executorPreference: Self.openTaskExecutor) {
             try await MemoryGraphStore.open(
-                graphURL: graphURL
+                graphURL: graphURL,
+                projectID: projectID()
             )
         }
         stores[graphURL] = task
@@ -93,7 +101,9 @@ package actor MemoryGraphStoreRegistry {
         var firstError: (any Error)?
         for task in pendingTasks {
             do {
-                try await task.value.flushRecallMaintenance()
+                let store = try await task.value
+                try await store.flushRecallMaintenance()
+                await store.flushDirectoryLog()
             } catch {
                 if firstError == nil { firstError = error }
             }

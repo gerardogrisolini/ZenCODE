@@ -254,7 +254,8 @@ public final class MemoryService: @unchecked Sendable {
             graphURL: MemoryGraphLocation.graphURL(
                 for: target,
                 fileManager: fileManager
-            )
+            ),
+            projectID: { MemoryGraphLocation.projectID(for: target) }
         )
         return (store, MemoryAuthorScope(profileName: author, graphTarget: target))
     }
