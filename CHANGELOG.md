@@ -44,6 +44,11 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `🎤` whatever voice mode was doing, and the status bar now takes the whole
   state of the session (`TerminalStatusBar.update(voiceMode:)`), with
   `update(voiceModeOn:)` left as the on/off form.
+- Terminal: the preview of a file change drawn while the model streams its tool
+  call paints the background of every row of an addition and of a removal, as
+  the file artifacts that follow the call do, instead of coloring only the `+`
+  and `-` in front of it. The tint reaches the right edge of the terminal, and a
+  row that does not fit it is still drawn plain, as before.
 
 ## [6.3.2] - 2026-11-30
 

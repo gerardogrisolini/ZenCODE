@@ -168,6 +168,23 @@ extension TerminalCodeBlockRenderer {
         return state.classify(line)
     }
 
+    /// The tint that fills the whole row of an addition or a removal, the one
+    /// the artifact rows carry; `nil` for every other kind of diff line. A
+    /// caller painting a code surface falls back to
+    /// ``TerminalMarkdownPalette/codeBackground``, while a surface that keeps
+    /// the terminal background (the live preview of a file change) paints no
+    /// background at all, so the signs of a patch look the same in both.
+    static func diffRowTint(
+        _ kind: DiffLineKind,
+        palette: TerminalMarkdownPalette
+    ) -> String? {
+        switch kind {
+        case .addition: palette.diffAdditionBackground
+        case .removal: palette.diffRemovalBackground
+        case .header, .hunk, .context, .plain: nil
+        }
+    }
+
     static func renderDiffLine(
         _ line: String,
         sourceLanguage: String? = nil,

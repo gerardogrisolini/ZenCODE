@@ -140,11 +140,7 @@ enum TerminalCodeBlockRenderer {
                 kind: kind,
                 palette: palette
             )
-            switch kind {
-            case .addition: background = palette.diffAdditionBackground
-            case .removal: background = palette.diffRemovalBackground
-            default: background = palette.codeBackground
-            }
+            background = diffRowTint(kind, palette: palette) ?? palette.codeBackground
         } else {
             highlighted = renderLine(line, language: language, palette: palette)
             background = palette.codeBackground

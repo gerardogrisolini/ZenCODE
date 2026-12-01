@@ -32,9 +32,10 @@ import ZenCODERuntime
 /// row is repainted with the syntax colors only when the repaint covers exactly
 /// the cells already written: a carriage return, the same inset and diff
 /// marker, and the same printable-ASCII text, on a row narrower than the
-/// terminal. Nothing is erased, so the repaint needs no erase sequence and no
-/// vertical cursor movement. There is no row limit, no elision, no background,
-/// and no line number.
+/// terminal. A row of an addition or a removal also carries the tint of the
+/// whole row that the file artifacts show, from its marker to the right edge;
+/// the `ESC[K` that fills that blank tail is the only thing the repaint erases.
+/// There is no row limit, no elision, and no line number.
 ///
 /// Other output interrupts a call without ending it (``interrupt(columns:)``):
 /// its rows are closed, but the call is remembered, and its next drawn source
@@ -59,12 +60,13 @@ struct TerminalToolCallPreviewFormatter: Sendable {
         /// and in order by one ``TerminalCodeBlockRenderer/DiffState`` kept
         /// across the lines of the argument, as a diff fence of the Markdown
         /// stream does, the rows that are not repainted (not ASCII, too wide,
-        /// empty) included, and its row is repainted with the diff colors of
-        /// its kind. The source of an addition, removal, or context line is
-        /// highlighted in the language of the file of the current section: the
-        /// path of the last completed `*** Add File: `, `*** Update File: `, or
-        /// `*** Delete File: ` line, or of a `+++ ` line classified as a file
-        /// header; before any of them only the diff colors apply.
+        /// empty) included, and its row is repainted with the diff colors and
+        /// the row tint of its kind. The source of an addition, removal, or
+        /// context line is highlighted in the language of the file of the
+        /// current section: the path of the last completed
+        /// `*** Add File: `, `*** Update File: `, or `*** Delete File: ` line,
+        /// or of a `+++ ` line classified as a file header; before any of them
+        /// only the diff colors apply.
         ///
         /// An interruption ends the row of a line on screen, not the line: the
         /// line is still classified once, whole, when it ends, but none of its
@@ -481,7 +483,11 @@ struct TerminalToolCallPreviewFormatter: Sendable {
             resetRow()
             return ""
         }
-        let output = repaint(marker: marker, columns: columns) + "\n"
+        let output = repaint(
+            marker: marker,
+            background: rowBackground(marker),
+            columns: columns
+        ) + "\n"
         resetRow()
         return output
     }
@@ -589,7 +595,11 @@ struct TerminalToolCallPreviewFormatter: Sendable {
         } else {
             let language = language
             let palette = palette
-            output = repaint(marker: nil, columns: columns) {
+            output = repaint(
+                marker: nil,
+                background: TerminalCodeBlockRenderer.diffRowTint(kind, palette: palette),
+                columns: columns
+            ) {
                 TerminalCodeBlockRenderer.renderDiffLine(
                     $0,
                     sourceLanguage: language,
@@ -698,8 +708,10 @@ struct TerminalToolCallPreviewFormatter: Sendable {
         case "\n", "\r":
             // CRLF and a lone CR break the row like LF, as the tool blocks
             // normalize them; neither reaches the terminal as a cursor move.
-            let output = (row.isEmpty ? markerText(marker) : repaint(marker: marker, columns: columns))
-                + "\n"
+            let rowText = row.isEmpty
+                ? markerText(marker)
+                : repaint(marker: marker, background: rowBackground(marker), columns: columns)
+            let output = rowText + "\n"
             resetRow()
             swallowsLineFeed = scalar == "\r"
             return output
@@ -747,21 +759,28 @@ struct TerminalToolCallPreviewFormatter: Sendable {
     }
 
     /// The colored copy of the current row, written over the plain one from
-    /// its first cell, or nothing when that copy could cover different cells
-    /// or would look the same. The width is read last, only for a row that
-    /// would otherwise be repainted.
-    private func repaint(marker: CodeMarker?, columns: () -> Int) -> String {
+    /// its first cell, or nothing when that copy could cover different cells.
+    /// The width is read last, only for a row that would otherwise be
+    /// repainted.
+    private func repaint(
+        marker: CodeMarker?,
+        background: String?,
+        columns: () -> Int
+    ) -> String {
         let language = language
         let palette = palette
-        return repaint(marker: marker, columns: columns) {
+        return repaint(marker: marker, background: background, columns: columns) {
             TerminalCodeBlockRenderer.renderLine($0, language: language, palette: palette)
         }
     }
 
-    /// ``repaint(marker:columns:)`` with the colored copy of the row that
-    /// `highlight` returns, called only for a row that may be repainted.
+    /// ``repaint(marker:background:columns:)`` with the colored copy of the row
+    /// that `highlight` returns, called only for a row that may be repainted.
+    /// A row with a `background` tint is repainted even when its colors would
+    /// look the same, since the tint alone changes it.
     private func repaint(
         marker: CodeMarker?,
+        background: String?,
         columns: () -> Int,
         highlight: (String) -> String
     ) -> String {
@@ -769,7 +788,7 @@ struct TerminalToolCallPreviewFormatter: Sendable {
             return ""
         }
         let highlighted = highlight(row)
-        guard highlighted != row,
+        guard background != nil || highlighted != row,
               TerminalANSIText.stripANSI(highlighted) == row else {
             return ""
         }
@@ -778,7 +797,28 @@ struct TerminalToolCallPreviewFormatter: Sendable {
         guard rowCells < columns() else {
             return ""
         }
-        return "\r\(lineInset)\(markerText(marker))\(highlighted)\(TerminalStyle.reset)"
+        let content = markerText(marker) + highlighted
+        guard let background else {
+            return "\r\(lineInset)\(content)\(TerminalStyle.reset)"
+        }
+        // The tint covers the whole row, as the background of an artifact row
+        // does: every style reset of the row restores it, and `ESC[K` reaches
+        // the right edge without writing cells a later resize could wrap.
+        let tinted = content.replacingOccurrences(
+            of: TerminalStyle.reset,
+            with: "\(TerminalStyle.reset)\(background)"
+        )
+        return "\r\(lineInset)\(background)\(tinted)\u{1B}[K\(TerminalStyle.reset)"
+    }
+
+    /// The tint of a whole row of an edit's old or new text: the one the
+    /// artifact rows of a removal or an addition carry.
+    private func rowBackground(_ marker: CodeMarker?) -> String? {
+        switch marker {
+        case .removal: palette.diffRemovalBackground
+        case .addition: palette.diffAdditionBackground
+        case nil: nil
+        }
     }
 
     private func markerText(_ marker: CodeMarker?) -> String {
