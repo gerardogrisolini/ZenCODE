@@ -15,10 +15,10 @@
 //  that block before the result. A completion that changed files names the
 //  tool that changed each one before its diff, so a file edited, created, or
 //  deleted always says which tool (and which agent) did it. The `kind` is the
-//  one the call's presentation declares
-//  (``ZenCODEACPBridge/acpToolKind(_:toolName:hasFileLocations:)``): a client
-//  that draws its own label for a kind and builds a file artifact from a
-//  mutation receives the kind of what the call really changes.
+//  one ``ACPToolKind`` gives the call: `edit` only for a call that changes
+//  files of the project, with their locations, so the client builds the
+//  artifact of the changed file and its diff badge, and `other` for every
+//  other row, whose label the client takes from the title.
 //
 
 import Foundation

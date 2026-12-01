@@ -24,6 +24,9 @@ public actor ACPPermissionBroker {
 
     public init(writer: ACPWriter) {
         self.writer = writer
+        // No presentation: these requests belong to a session no slot presents,
+        // so the host knows no call of the client and always describes the call
+        // on its own.
         self.consentAuthorizer = ChatToolConsentAuthorizer(
             host: ACPConsentHost(writer: writer)
         )

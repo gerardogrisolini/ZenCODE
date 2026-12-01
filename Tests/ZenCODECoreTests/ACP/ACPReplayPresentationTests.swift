@@ -19,10 +19,11 @@ struct ACPReplayPresentationTests {
     private static let workspace = URL(fileURLWithPath: "/tmp/acp-replay-workspace")
 
     /// A `session/load` of a client history replays both the start and the
-    /// completion of every call with the kind and title of its known
-    /// descriptor, as the live turn wrote them: `search.grep` searches and
-    /// `local.exec` executes, and the built-in descriptors are there even
-    /// though the scripted backend knows none.
+    /// completion of every call with the kind and title the live turn gave it,
+    /// from the descriptors the process already knows: `search.grep` and
+    /// `local.exec` are the open `other` kind, whose row shows the title, and
+    /// the built-in descriptors are there even though the scripted backend
+    /// knows none.
     @Test
     func sessionLoadReplaysTheDescriptorsTheProcessAlreadyKnows() async throws {
         try await ACPPresentationFixture.withHarness { harness in
@@ -75,7 +76,7 @@ struct ACPReplayPresentationTests {
                 $0["sessionUpdate"] == .string("tool_call")
                     && $0["toolCallId"] == .string("call_grep")
             })
-            #expect(searchStart["kind"] == .string("search"))
+            #expect(searchStart["kind"] == .string("other"))
             let searchTitle = try #require(searchStart["title"]?.acpStringValue)
             #expect(searchTitle.hasPrefix("search.grep"))
 
@@ -83,14 +84,14 @@ struct ACPReplayPresentationTests {
                 $0["sessionUpdate"] == .string("tool_call_update")
                     && $0["toolCallId"] == .string("call_grep")
             })
-            #expect(searchCompletion["kind"] == .string("search"))
+            #expect(searchCompletion["kind"] == .string("other"))
             #expect(searchCompletion["status"] == .string("completed"))
 
             let execStart = try #require(updates.first {
                 $0["sessionUpdate"] == .string("tool_call")
                     && $0["toolCallId"] == .string("call_exec")
             })
-            #expect(execStart["kind"] == .string("execute"))
+            #expect(execStart["kind"] == .string("other"))
             let execTitle = try #require(execStart["title"]?.acpStringValue)
             #expect(execTitle.hasPrefix("local.exec"))
 
@@ -98,14 +99,15 @@ struct ACPReplayPresentationTests {
                 $0["sessionUpdate"] == .string("tool_call_update")
                     && $0["toolCallId"] == .string("call_exec")
             })
-            #expect(execCompletion["kind"] == .string("execute"))
+            #expect(execCompletion["kind"] == .string("other"))
             #expect(execCompletion["status"] == .string("completed"))
         }
     }
 
     /// A call rebuilt from a transcript takes the presentation of a known
     /// feature descriptor as well, on its start and on its completion: the
-    /// replay is not limited to the built-ins.
+    /// replay is not limited to the built-ins, and a file tool is an `edit`
+    /// because it names the file it writes.
     @Test
     func aKnownFeatureDescriptorPresentsTheRebuiltStartAndCompletion() throws {
         let descriptor = DirectToolDescriptor(

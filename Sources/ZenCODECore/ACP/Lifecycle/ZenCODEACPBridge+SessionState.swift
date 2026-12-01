@@ -165,6 +165,7 @@ extension ZenCODEACPBridge {
             hasPresentedInitialConfiguration: live.hasPresentedInitialConfiguration,
             presentedCommands: live.presentedCommands,
             promptUpdatePipeline: live.promptUpdatePipeline,
+            promptPresentedToolCalls: live.promptPresentedToolCalls,
             delegatedToolCalls: live.delegatedToolCalls,
             presentedSharedChatMessages: live.presentedSharedChatMessages,
             sharedChatPresentationStart: live.sharedChatPresentationStart,

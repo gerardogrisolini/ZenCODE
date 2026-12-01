@@ -14,14 +14,20 @@ import ZenCODERuntime
 ///
 /// ACP relates a `tool_call_update` to the `tool_call` of the same id, so a
 /// completion for a call whose creation never reached the client (a call
-/// cancelled before it was shown) writes the creation first. Only
-/// presentation state: nothing of it is persisted.
+/// cancelled before it was shown) writes the creation first. The presenter of
+/// a prompt shares it with the session while the turn runs
+/// (`SessionState.promptPresentedToolCalls`), so a permission request of a call
+/// the client already shows carries the consent alone. Only presentation state:
+/// nothing of it is persisted.
 struct ACPPresentedToolCalls: Sendable {
     private final class Storage: Sendable {
         let ids = Mutex<Set<String>>(Set())
     }
 
     private let storage = Storage()
+
+    /// An empty registry: no call reached the client yet.
+    init() {}
 
     /// Registers `id` and tells whether the client had not received its
     /// `tool_call` yet.
@@ -56,8 +62,32 @@ struct ACPPromptPresenter: ChatSessionPresenter {
     /// Presents the live shared-chat messages of the session's room not
     /// presented yet (``ZenCODEACPBridge/presentSharedChatMessages(sessionID:epoch:)``).
     let presentSharedChatMessages: @Sendable () async -> Void
-    /// The tool calls this turn already showed, by id.
-    private let presentedToolCalls = ACPPresentedToolCalls()
+    /// The tool calls this turn already showed, by id: the registry the
+    /// session keeps while the turn presents
+    /// (`SessionState.promptPresentedToolCalls`), so a permission request of
+    /// the root session knows whether the client already shows the call
+    /// (`ZenCODEACPBridge.clientKnowsPermissionToolCall(_:)`).
+    let presentedToolCalls: ACPPresentedToolCalls
+
+    init(
+        sessionID: String,
+        workspaceURL: URL,
+        writer: ACPWriter,
+        updatePipeline: ACPPromptUpdatePipeline?,
+        ensureTasklessObserver: @escaping @Sendable () async -> Void,
+        presentDelegatedToolEvent: @escaping @Sendable (DirectSubAgentToolEvent) async -> Void,
+        presentSharedChatMessages: @escaping @Sendable () async -> Void,
+        presentedToolCalls: ACPPresentedToolCalls = ACPPresentedToolCalls()
+    ) {
+        self.sessionID = sessionID
+        self.workspaceURL = workspaceURL
+        self.writer = writer
+        self.updatePipeline = updatePipeline
+        self.ensureTasklessObserver = ensureTasklessObserver
+        self.presentDelegatedToolEvent = presentDelegatedToolEvent
+        self.presentSharedChatMessages = presentSharedChatMessages
+        self.presentedToolCalls = presentedToolCalls
+    }
 
     private func send(_ update: JSONValue) async {
         if let updatePipeline {

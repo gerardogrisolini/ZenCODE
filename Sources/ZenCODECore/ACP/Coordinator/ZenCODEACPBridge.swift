@@ -68,6 +68,14 @@ public actor ZenCODEACPBridge {
         var hasPresentedInitialConfiguration = false
         var presentedCommands: JSONValue?
         var promptUpdatePipeline: ACPPromptUpdatePipeline?
+        /// The tool calls of the session's own agent the prompt now running
+        /// showed the client, by id (`ACPPresentedToolCalls`): presentation
+        /// only, so a permission request that arrives while that prompt runs
+        /// knows whether the client already shows the call
+        /// (`clientKnowsPermissionToolCall(_:)`). Set and cleared with
+        /// ``promptUpdatePipeline``: `nil` while no prompt presents the
+        /// session, and then no root call is known.
+        var promptPresentedToolCalls: ACPPresentedToolCalls?
         /// The delegated tool calls (`acp:tool:<agent>:<call>`) the client was
         /// announced with a `tool_call`, by a delegated agent's tool event or
         /// by a permission request, and whether each still owes the client its
@@ -566,7 +574,7 @@ public actor ZenCODEACPBridge {
             ),
             interaction: .host(ACPConsentHost(
                 writer: writer,
-                delegatedPresentation: delegatedPermissionPresentation()
+                presentation: permissionPresentation()
             )),
             authorizer: permissionBroker.consentAuthorizer,
             channelHooks: slotChannelHooks,

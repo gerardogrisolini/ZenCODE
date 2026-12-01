@@ -63,7 +63,7 @@ actor ACPTaskPresentation {
                 let fields: [String: JSONValue] = [
                     "toolCallId": .string(id),
                     "title": .string("\(task.title) — \(attempt.agentID ?? "delegated agent") · attempt \(attempt.ordinal)"),
-                    "kind": .string("other"),
+                    "kind": .string(ACPToolKind.other.rawValue),
                     "status": .string(status),
                     "content": .array([.object([
                         "type": .string("content"),

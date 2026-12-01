@@ -33,7 +33,7 @@ extension ACPCompatibilityTests {
             "toolCallId": .string("call_wire"),
             "name": .string("local.exec"),
             "title": .string("local.exec swift test"),
-            "kind": .string("execute"),
+            "kind": .string("other"),
             "status": .string("pending"),
             "content": .array([Self.textBlock("""
             Tool: local.exec
@@ -156,7 +156,7 @@ extension ACPCompatibilityTests {
             let expected = JSONValue.object([
                 "sessionUpdate": .string("tool_call_update"),
                 "toolCallId": .string("call_wire"),
-                "kind": .string("execute"),
+                "kind": .string("other"),
                 "status": .string(fixture.wireStatus),
                 "locations": .array(
                     (fixture.fileChanges.isEmpty
@@ -222,11 +222,8 @@ extension ACPCompatibilityTests {
     }
 
     @Test
-    func toolCallUpdatesOnlyUseProtocolToolKinds() {
-        let acpToolKinds: Set<String> = [
-            "read", "edit", "delete", "move", "search",
-            "execute", "think", "fetch", "switch_mode", "other"
-        ]
+    func toolCallUpdatesOnlyUseTheKindsTheClientKnows() {
+        let clientKinds: Set<String> = ["edit", "other"]
         let inspectToolCall = presentedToolCall(
             id: "call_inspect",
             name: "local.inspect",
@@ -238,6 +235,12 @@ extension ACPCompatibilityTests {
             name: "local.mkdir",
             argumentsObject: ["path": "/tmp/workspace/new"],
             argumentsJSON: #"{"path":"/tmp/workspace/new"}"#
+        )
+        let fileWriteToolCall = presentedToolCall(
+            id: "call_write",
+            name: "local.write",
+            argumentsObject: ["path": "/tmp/workspace/alpha.swift", "content": "let a = 1\n"],
+            argumentsJSON: #"{"path":"/tmp/workspace/alpha.swift","content":"let a = 1\n"}"#
         )
         let taskCreationToolCall = presentedToolCall(
             id: "call_tasks",
@@ -258,18 +261,17 @@ extension ACPCompatibilityTests {
             argumentsJSON: #"{"id":"git-tools"}"#
         )
 
-        #expect(ZenCODEACPBridge.toolCallCreateUpdate(for: inspectToolCall)["kind"] as? String == "read")
-        #expect(ZenCODEACPBridge.toolCallCreateUpdate(for: directoryCreationToolCall)["kind"] as? String == "edit")
+        #expect(ZenCODEACPBridge.toolCallCreateUpdate(for: inspectToolCall)["kind"] as? String == "other")
+        #expect(ZenCODEACPBridge.toolCallCreateUpdate(for: directoryCreationToolCall)["kind"] as? String == "other")
+        #expect(ZenCODEACPBridge.toolCallCreateUpdate(for: fileWriteToolCall)["kind"] as? String == "edit")
         #expect(ZenCODEACPBridge.toolCallCreateUpdate(for: taskCreationToolCall)["kind"] as? String == "other")
         #expect(ZenCODEACPBridge.toolCallCreateUpdate(for: taskUpdateToolCall)["kind"] as? String == "other")
         #expect(ZenCODEACPBridge.toolCallCreateUpdate(for: featureToolCall)["kind"] as? String == "other")
-        #expect(ZenCODEACPBridge.acpToolKind("destructive") == "delete")
-        #expect(ZenCODEACPBridge.acpToolKind("communicate") == "other")
-        #expect(ZenCODEACPBridge.acpToolKind("search") == "search")
 
         for toolCall in [
             inspectToolCall,
             directoryCreationToolCall,
+            fileWriteToolCall,
             taskCreationToolCall,
             taskUpdateToolCall,
             featureToolCall
@@ -281,7 +283,7 @@ extension ACPCompatibilityTests {
             )
             for update in [create, completion] {
                 let kind = update["kind"] as? String ?? ""
-                #expect(acpToolKinds.contains(kind))
+                #expect(clientKinds.contains(kind))
             }
         }
     }

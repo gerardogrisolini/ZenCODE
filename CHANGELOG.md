@@ -26,6 +26,17 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- ACP: a tool call is `edit` only when it changes files of the project and
+  names their locations (`ACPToolKind`), and `other` for everything else. Xcode
+  draws a label of its own for any other kind and ignores our title
+  (`AgentSearch`, `AgentRead`, `Terminal Command`), so a row now shows the
+  tool's title, and only a changed file keeps the artifact and the diff badge.
+  A directory creation is `other`, a `git.restore` is `edit` only when it
+  discards worktree changes, and a permission request no longer sends a kind
+  that could change the row's own. For a call the client already shows, the
+  permission sends the details of the consent alone, so the row keeps the
+  title, the location, and the arguments it was shown with, which the
+  completion never repeats.
 - Terminal: the voice-mode indicator of the status bar follows what voice mode
   is doing, as the app's does: `🎤` while it listens, `🎙️` while it starts and
   does not hear the microphone yet, the barred microphone `🎤⃠` while it is

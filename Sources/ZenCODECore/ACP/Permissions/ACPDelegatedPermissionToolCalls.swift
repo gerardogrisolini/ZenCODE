@@ -2,7 +2,14 @@
 //  ACPDelegatedPermissionToolCalls.swift
 //  ZenCODE
 //
-//  The delegated tool calls a permission request refers to.
+//  What a permission request refers to, and what the client knows of it.
+//
+//  A permission never changes the description of a call the client already
+//  shows: its `toolCall` then carries the id and the consent text only, and
+//  the row keeps the title, the locations, and the `rawInput` it was presented
+//  with (the completion of the call does not repeat them, so a value written
+//  here would stay for good). Only a call the client does not know is
+//  described by the permission itself (see `ACPConsentHost`).
 //
 //  A delegated agent's tool calls are presented in the session that owns the
 //  agent (see `ACPDelegatedToolPresentation.swift`), and a call that asks the
@@ -11,9 +18,10 @@
 //  event wrote already announced it; when no event did (the session's slot was
 //  driven by another channel when the call started), the session's consent
 //  host announces it with a `tool_call` right before the
-//  `session/request_permission`; that announcement claims no file of the
-//  project, even for an irreversible request, whose permission keeps
-//  declaring `delete` (see `ACPConsentHost.delegatedToolCallAnnouncement`).
+//  `session/request_permission`, and from then on the client knows it; that
+//  announcement is the open `other` kind and claims no file of the project, an
+//  irreversible request included, because the request names the workspace and
+//  not the file it changes (see `ACPConsentHost.delegatedToolCallAnnouncement`).
 //  The root session then reports the transitions the answer implies:
 //
 //  - refused, dismissed, or not answered: a `tool_call_update` with
@@ -39,27 +47,59 @@ import ToolCore
 import ZenCODERuntime
 
 /// What the consent host of an ACP session does around the permission request
-/// of a delegated agent's tool call (see ``ACPConsentHost``).
-struct ACPDelegatedPermissionPresentation: Sendable {
+/// of a tool call (see ``ACPConsentHost``).
+struct ACPPermissionPresentation: Sendable {
     /// Announces the call with a `tool_call`, before the request is written,
     /// when the client does not know it yet.
     let announce: @Sendable (AgentToolAuthorizationRequest) async -> Void
+    /// `true` when the client already shows the call of the request: the
+    /// permission then carries the consent alone and changes nothing of the
+    /// row.
+    let knowsToolCall: @Sendable (AgentToolAuthorizationRequest) async -> Bool
     /// Gives the announced call the state the operator's answer implies.
     let settle: @Sendable (AgentToolAuthorizationRequest, ChatConsentDecision?) async -> Void
 }
 
 extension ZenCODEACPBridge {
     /// The presentation the consent host of an ACP session runs around a
-    /// delegated permission request.
-    func delegatedPermissionPresentation() -> ACPDelegatedPermissionPresentation {
-        ACPDelegatedPermissionPresentation(
+    /// permission request.
+    func permissionPresentation() -> ACPPermissionPresentation {
+        ACPPermissionPresentation(
             announce: { [weak self] request in
                 await self?.announceDelegatedPermissionToolCall(request)
+            },
+            knowsToolCall: { [weak self] request in
+                await self?.clientKnowsPermissionToolCall(request) ?? false
             },
             settle: { [weak self] request, decision in
                 await self?.settleDelegatedPermissionToolCall(request, decision: decision)
             }
         )
+    }
+
+    /// Whether the client already shows the tool call `request` asks a
+    /// permission for, and so must not be described again by the permission.
+    ///
+    /// A delegated call is known when the ledger of the live root session has
+    /// it open (`acp:tool:<agent>:<call>`): the announcement of the agent's
+    /// tool event, or the one the consent host wrote before an earlier
+    /// request, put it there. A session that is not live announced nothing, so
+    /// the client does not know the call.
+    ///
+    /// The root session's own call is known when the registry of the prompt
+    /// presenting the session has it (`promptPresentedToolCalls`): the prompt
+    /// writes the `tool_call` and waits for it before the tool runs, so a
+    /// request of a tool that asks consent finds it there. A request that
+    /// reaches the host while no prompt presents the session (the slot was
+    /// driven by Telegram when the call started, and the request came back to
+    /// ACP after the switch) is not known.
+    func clientKnowsPermissionToolCall(_ request: AgentToolAuthorizationRequest) async -> Bool {
+        guard let identity = request.delegatedIdentity else {
+            let registry = sessions[request.sessionID ?? ""]?.promptPresentedToolCalls
+            return registry?.contains(request.toolCallID) == true
+        }
+        let id = Self.delegatedToolCallID(agentID: identity.agentID, toolCallID: request.toolCallID)
+        return sessions[identity.rootSessionID]?.delegatedToolCalls.isOpen(id) == true
     }
 
     /// Writes the `tool_call` of the delegated call `request` is about to the

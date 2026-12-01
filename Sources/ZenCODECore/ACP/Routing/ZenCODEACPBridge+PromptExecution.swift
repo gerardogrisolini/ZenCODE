@@ -36,6 +36,11 @@ extension ZenCODEACPBridge {
             controller.additionalToolNames(for: chatPurpose)
         )
         let updatePipeline = makePromptUpdatePipeline(turn, modelID: promptConfiguration.modelID)
+        // The calls the turn's presenter shows the client, so a permission
+        // request that arrives while it runs knows whether the client already
+        // has the call of the root session
+        // (`clientKnowsPermissionToolCall(_:)`).
+        let presentedToolCalls = ACPPresentedToolCalls()
         // ACP locations must be absolute. Relative tool arguments are resolved
         // by the tools against the session workspace, not against the agent
         // process directory chosen by the launching client.
@@ -47,7 +52,12 @@ extension ZenCODEACPBridge {
             throw CancellationError()
         }
 
-        let presentation = await startPromptTurnPresentation(turn, session: session, pipeline: updatePipeline)
+        let presentation = await startPromptTurnPresentation(
+            turn,
+            session: session,
+            pipeline: updatePipeline,
+            presentedToolCalls: presentedToolCalls
+        )
         let clientFiles = clientTextFileSystem(sessionID: turn.sessionID, epoch: turn.epoch)
         let presenter = ACPPromptPresenter(
             sessionID: turn.sessionID,
@@ -62,7 +72,8 @@ extension ZenCODEACPBridge {
             },
             presentSharedChatMessages: { [weak self] in
                 await self?.presentSharedChatMessages(sessionID: turn.sessionID, epoch: turn.epoch)
-            }
+            },
+            presentedToolCalls: presentedToolCalls
         )
         let activePromptTask = Task(name: "ZenCODEACPBridge.prompt") {
             try await ClientTextFileSystem.$current.withValue(clientFiles) {
@@ -216,15 +227,18 @@ extension ZenCODEACPBridge {
         await pipeline.enqueue(.init(kind: .flush)).value
     }
 
-    /// Gives the live incarnation the turn's update `pipeline` and starts
-    /// presenting through it the taskless agents and the task graph.
+    /// Gives the live incarnation the turn's update `pipeline`, the registry
+    /// of the calls its presenter shows, and starts presenting through it the
+    /// taskless agents and the task graph.
     private func startPromptTurnPresentation(
         _ turn: ACPPromptTurn,
         session: SessionState,
-        pipeline: ACPPromptUpdatePipeline
+        pipeline: ACPPromptUpdatePipeline,
+        presentedToolCalls: ACPPresentedToolCalls
     ) async -> ACPPromptTurnPresentation {
         updateLiveSession(id: turn.sessionID, epoch: turn.epoch) { live in
             live.promptUpdatePipeline = pipeline
+            live.promptPresentedToolCalls = presentedToolCalls
         }
         // Persistent taskless agents may run during a text-only follow-up.
         await ensureTasklessObserver(sessionID: turn.sessionID, epoch: turn.epoch, promptID: turn.promptID)
@@ -261,11 +275,12 @@ extension ZenCODEACPBridge {
     /// the plan, so a turn that lost its incarnation to `session/cancel`, a
     /// close, or a shutdown writes neither.
     ///
-    /// The turn gives its pipeline back only once all of that is written. Until
-    /// then the session's own observer stays silent (see
-    /// `ACPTaskGraphObserver.swift`): the plan is published by the turn, so the
-    /// two never write one side by side, and a plan cannot overtake content the
-    /// turn still has buffered.
+    /// The turn gives its pipeline and the registry of the calls it showed back
+    /// only once all of that is written; a permission asked after the turn then
+    /// describes the call itself. Until then the session's own observer stays
+    /// silent (see `ACPTaskGraphObserver.swift`): the plan is published by the
+    /// turn, so the two never write one side by side, and a plan cannot
+    /// overtake content the turn still has buffered.
     private func finishPromptTurnPresentation(
         _ turn: ACPPromptTurn,
         _ presentation: ACPPromptTurnPresentation,
@@ -285,6 +300,7 @@ extension ZenCODEACPBridge {
             let tasklessObserver = sessions[turn.sessionID]?.tasklessObserver
             sessions[turn.sessionID]?.tasklessObserver = nil
             sessions[turn.sessionID]?.promptUpdatePipeline = nil
+            sessions[turn.sessionID]?.promptPresentedToolCalls = nil
             tasklessObserver?.cancel()
             await tasklessObserver?.value
         }

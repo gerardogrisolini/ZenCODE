@@ -163,36 +163,45 @@ labelled because ACP's plan status enum has no matching failure values.
 Taskless idle or standby alone is not evidence of successful execution. A tool
 call is described with standard ACP v1 fields only, because clients read `_meta`
 for nothing. The `tool_call` carries a readable `title`, the programmatic `name`
-(`local.exec`, `xcode-tools.XcodeRead`), the `kind`, the `locations`, and the
+(`local.exec`, `xcode.XcodeRead`), the `kind`, the `locations`, and the
 tool's arguments as `rawInput`. The title always names the tool, as the one
 Telegram shows does: `<tool name> <target>` (`local.exec git diff --check HEAD`,
-`local.read Sources/App.swift`, `xcode-tools.XcodeRead App/main.swift`), or the
+`local.read Sources/App.swift`, `xcode.XcodeRead App/main.swift`), or the
 name alone when the call has no safe target; a payload such as a file's content
 or a message is never in it. Xcode draws its own label for a call of a specific
-`kind` — every `search` row reads `AgentSearch`, a reading row `AgentRead`, a
-command row `Bash`, and a file mutation shows the bare file names — and shows
-the `title` only for the open `other` kind (the row of a `tasks.create` call
-reads `tasks.create <title>`). The kind is therefore the one the call really
-is, for every client and with no detection of the client
-(`ZenCODEACPBridge.acpToolKind(_:toolName:hasFileLocations:)`): a reading tool
-and an `inspect` are `read`, a search is `search`, a command is `execute`, and
-`web.fetch` is `fetch`. A file mutation (`edit`, `delete`, `move`) keeps its
-kind only for a tool that changes files of the project — `local.edit`,
-`local.write`, `local.append`, `local.replace`, `local.multiEdit`,
-`local.applyPatch`, `local.mkdir`, `local.delete`, `local.move`, and the
-`xcode.*` file tools — and only when the call names a location, because Xcode
-builds the artifact of a changed file and its diff badge from it. This includes
-`xcode.XcodeMV` with its canonical `sourcePath`/`destinationPath`, or the
-aliases `from`/`to` and `source_path`/`destination_path`. A
-`git.restore` that discards changes to named worktree files is also `edit`;
-staging alone is not. ACP has no `create` kind, so a file a tool creates is
-presented as `edit` (its diff has no `oldText`). A mutation of a task, memory
-entry, sub-agent, feature package, the Git index, or a browser page is `other`
-even when it names a path. If a delegated destructive operation needs an
-announcement before the permission prompt, its row is `other` without a file
-location; the prompt still describes the operation being authorized. Reloading
-a conversation uses the descriptors already known to ZenCODE, so a built-in
-search still appears as a search without rediscovering tools. Clients show
+`kind` and ignores the `title` we send — every `search` row reads
+`AgentSearch`, a reading row is only the chip of its file (or is not shown
+without one), a
+command row reads `Terminal Command` — while with the open `other` kind it
+shows our title (the row of a `tasks.create` call reads its tool and the task
+title). The kind is therefore not a classification of the tool but the one
+bit the client cannot do without, and one rule decides it
+(`ACPToolKind.of(_:hasFileLocations:)`): `edit` when the call names a location
+and the tool changes files of the project — `local.write`, `local.append`,
+`local.replace`, `local.edit`, `local.multiEdit`, `local.applyPatch`,
+`local.delete`, `local.move`, `xcode.XcodeWrite`, `xcode.XcodeUpdate`,
+`xcode.XcodeRM`, and `xcode.XcodeMV`, the last with its canonical
+`sourcePath`/`destinationPath` or
+the aliases `from`/`to` and `source_path`/`destination_path` — because Xcode
+builds the artifact of a changed file and its diff badge from an `edit` with
+those locations. A `git.restore` that discards changes to named worktree
+files (`worktree` and `discardChanges`) is `edit` too, since it rewrites them.
+Every other call is `other`: a reading, searching, or running tool, a web
+fetch, a task, a to-do, a memory entry, a sub-agent, a feature package, the
+Git index, a browser page, and a directory creation (`local.mkdir`,
+`xcode.XcodeMakeDir`), which tracks no file of the project. A file a tool
+creates is an `edit` whose diff has no `oldText`. A `session/request_permission`
+sends no `kind` at all: its `toolCall` is an update the client merges into the
+call announced before it, and it must not change the kind of that row. For the
+same reason it does not change the description of a call the client already
+shows: then it carries the call's id, `status: pending`, and the consent text,
+and nothing else, so the row keeps its title, its location, and its arguments.
+A call the client does not show is described by the request itself, as if it
+announced it. If a delegated destructive operation needs an announcement before
+the permission prompt, its row is `other` without a file location; the prompt
+still describes the operation being authorized. Reloading a conversation uses
+the descriptors already known to ZenCODE, so a built-in search still shows the
+title of its tool without rediscovering tools. Clients show
 neither `name` nor `rawInput`, so the `content` of the `tool_call` is a readable
 block: `Tool: <name>`, `Agent: <name>`
 for a delegated agent's call, and `Arguments:` with one `key: value` line per
@@ -205,10 +214,13 @@ tool that changed files, `Files changed by <tool> [(agent <name>)]:` with one
 line per file (`added`, `modified`, or `deleted`, with its line counts), and then
 the diffs, so each changed file says which tool and which agent changed it. It
 has no `title` (the one of the `tool_call` stays, with no elapsed time), and
-neither `rawInput` nor a `rawOutput` that would repeat it. The `rawInput` of a
-`session/request_permission` is `command`, `workingDirectory`,
-and `description`; a permission for a tool other than the shell has no original
-arguments and describes the operation in `command` (`delete -r /tmp/x`).
+neither `rawInput` nor a `rawOutput` that would repeat it. The `toolCall` of a
+`session/request_permission` carries `rawInput` only when the client does not
+show the call: `command`, `workingDirectory`, and `description`,
+`Run shell command in <dir>` for a shell command and `<title> in <dir>` for
+every other request (`Push to remote in /tmp/project`). Such a permission has no
+original arguments of its own either and describes the operation in `command`
+(`delete -r /tmp/x`).
 
 The conversation text is described with standard fields as well. ZenCODE does not
 echo your prompt back (Xcode already shows the message you sent), and the session
@@ -301,29 +313,31 @@ refers to a call the client knows: the one the agent's tool event announced with
 its `tool_call` (see above). Only when the client does not know it (another
 channel drove the session when the call started) does the session announce it,
 right before the `session/request_permission`, with a `tool_call` whose id is
-agent-qualified (`acp:tool:<agent>:<call>`), the fields of the request's
-`toolCall` (the title, the `kind`, the `locations`, the `rawInput`), the tool's
-`name`, and `status: pending`. The title of a request names the tool, as the
-title of a tool call does: `local.exec git diff --check HEAD` for the shell,
-`local.delete: Delete /x` for another tool, and the agent first for a delegated
-agent's request (`[agent Worker] local.exec swift build`); the request's text
-names the agent too (`Requested by <agent>`). The call then always receives a
-final state: a refused, dismissed, or unanswered request ends it with a
-`tool_call_update` with `status: failed`, final, so the completion of the refused
-tool writes nothing more; an allowed one sets it `in_progress`, and the
-completion of the tool closes it with the ordinary completing `tool_call_update`
-(status and content). This holds inside a prompt, after its cancellation, and
-outside any prompt, because the agent keeps working after the prompt that started
-it. A delegated call that needs no consent (an earlier `Allow Always`, full
-access) has no request and is presented like any other delegated call. The calls
-belong to the session's incarnation: a closed or replaced session receives no
-update of a call an older incarnation presented. Two cases leave a call open
-(`pending` or `in_progress`), because the completion of the tool never reaches
-the session: an agent closed while its tool runs (the runtime drops the events of
-a closed agent), and a session whose slot Telegram drives when the tool completes
-(Telegram presents it). The updates of a permission's answer go to the client
-directly, as the permission request does, after the text the running prompt has
-buffered.
+agent-qualified (`acp:tool:<agent>:<call>`), the title, the `locations`, and the
+`rawInput` that describe the call, the tool's `name`, the open `other` `kind`,
+and `status: pending`. The permission that follows describes the call only when
+the client still does not show it, and carries the consent alone otherwise. The
+title of a call a permission describes, or an announcement presents, names the
+tool as the title of a tool call does: `local.exec git diff --check HEAD` for
+the shell, `local.delete: Delete /x` for another tool, and the agent first for
+a delegated agent's request (`[agent Worker] local.exec swift build`); the
+request's text names the agent too (`Requested by <agent>`). The call then
+always receives a final state: a refused, dismissed, or unanswered request ends
+it with a `tool_call_update` with `status: failed`, final, so the completion of
+the refused tool writes nothing more; an allowed one sets it `in_progress`, and
+the completion of the tool closes it with the ordinary completing
+`tool_call_update` (status and content). This holds inside a prompt, after its
+cancellation, and outside any prompt, because the agent keeps working after the
+prompt that started it. A delegated call that needs no consent (an earlier
+`Allow Always`, full access) has no request and is presented like any other
+delegated call. The calls belong to the session's incarnation: a closed or
+replaced session receives no update of a call an older incarnation presented.
+Two cases leave a call open (`pending` or `in_progress`), because the completion
+of the tool never reaches the session: an agent closed while its tool runs (the
+runtime drops the events of a closed agent), and a session whose slot Telegram
+drives when the tool completes (Telegram presents it). The updates of a
+permission's answer go to the client directly, as the permission request does,
+after the text the running prompt has buffered.
 
 Wire/schema tests **do not demonstrate that Xcode renders these views**. Rendering
 must be verified independently in a real Xcode session (plan replacement/clear,

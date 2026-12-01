@@ -2,11 +2,11 @@
 //  ACPToolKindMappingTests.swift
 //  ZenCODE
 //
-//  The ACP `kind` of a tool call: the kind its presentation declares, mapped
-//  onto the closed ACP set. A mutation keeps its kind only for a tool that
-//  changes files of the project, because a client builds the artifact of a
-//  changed file (and its diff badge) from it; every other mutation is the open
-//  `other` kind, whose row shows the title.
+//  The ACP `kind` of a tool call: `edit` only for a call that changes files of
+//  the project and names their locations, because a client builds the artifact
+//  of a changed file (and its diff badge) from it; `other` for every other
+//  call, whose row shows the title (``ACPToolKind``). Xcode draws a label of
+//  its own for every kind other than `other` and ignores the title.
 //
 
 import Foundation
@@ -27,6 +27,14 @@ struct ACPToolKindMappingTests {
         )["kind"] as? String
     }
 
+    private static func completionKind(of toolCall: DirectAgentToolCall) -> String? {
+        ZenCODEACPBridge.toolCallCompletionUpdate(
+            for: toolCall,
+            result: DirectAgentToolResult(output: "done", summary: "done"),
+            workingDirectory: workspace
+        )["kind"] as? String
+    }
+
     private static func locations(of toolCall: DirectAgentToolCall) -> [String] {
         let update = ZenCODEACPBridge.toolCallCreateUpdate(
             for: toolCall,
@@ -36,7 +44,32 @@ struct ACPToolKindMappingTests {
             .compactMap { $0["path"] as? String }
     }
 
-    /// The presentation the `xcode-tools` feature gives `XcodeMV`: a move whose
+    /// The tools that change files of the project, as ``ACPToolKind`` declares
+    /// them, each with arguments that name one file of the workspace.
+    private static func fileEditingTools() -> [(name: String, arguments: [String: Any])] {
+        [
+            ("local.write", ["path": "Sources/New.swift", "content": "let value = 1\n"]),
+            ("local.append", ["path": "Sources/App.swift", "content": "\nlet value = 2\n"]),
+            ("local.replace", ["path": "Sources/App.swift", "old": "let a = 1", "new": "let a = 2"]),
+            ("local.edit", ["path": "Sources/App.swift", "old": "let a = 1", "new": "let a = 2"]),
+            ("local.multiEdit", ["path": "Sources/App.swift", "edits": [["old": "a", "new": "b"]]]),
+            ("local.applyPatch", ["patch": "*** Begin Patch\n*** Update File: Sources/App.swift\n*** End Patch"]),
+            ("local.delete", ["path": "Sources/Old.swift"]),
+            ("local.move", [
+                "sourcePath": "Sources/Old.swift",
+                "destinationPath": "Sources/New.swift",
+            ]),
+            ("xcode.XcodeWrite", ["filePath": "Sources/New.swift", "content": "let value = 1\n"]),
+            ("xcode.XcodeUpdate", ["filePath": "Sources/App.swift", "content": "let value = 2\n"]),
+            ("xcode.XcodeRM", ["filePath": "Sources/Old.swift"]),
+            ("xcode.XcodeMV", [
+                "sourcePath": "Sources/Old.swift",
+                "destinationPath": "Sources/New.swift",
+            ]),
+        ]
+    }
+
+    /// The presentation the `xcode` feature gives `XcodeMV`: a move whose
     /// target is the destination and whose source is the `from` metadata.
     private static let xcodeMovePresentation = ToolPresentationDefinition(
         title: "Xcode file",
@@ -59,57 +92,68 @@ struct ACPToolKindMappingTests {
         target: .argument(["paths", "path"], format: .path)
     )
 
-    /// The tools that change files of the project keep the kind of their
-    /// presentation, so the client builds the artifact of every changed file,
-    /// a deletion and a move included.
+    /// Every tool that changes files of the project is an `edit` when the call
+    /// names a location, and the completion of the call repeats the same kind:
+    /// a deletion and a move included, since the client builds the artifact of
+    /// every changed file, of a removed one too.
     @Test
-    func theFileToolsKeepTheKindOfTheirPresentation() {
-        let edit = presentedToolCall(
-            id: "call_edit",
-            name: "local.edit",
-            argumentsObject: ["path": "Sources/App.swift", "old": "let a = 1", "new": "let a = 2"],
-            argumentsJSON: #"{"path":"Sources/App.swift","old":"let a = 1","new":"let a = 2"}"#
-        )
-        let write = presentedToolCall(
-            id: "call_write",
-            name: "local.write",
-            argumentsObject: ["path": "Sources/New.swift", "content": "let value = 1\n"],
-            argumentsJSON: #"{"path":"Sources/New.swift","content":"let value = 1\n"}"#
-        )
+    func everyFileEditingToolIsAnEditWhenItNamesALocation() {
+        for tool in Self.fileEditingTools() {
+            let call = presentedToolCall(
+                id: "call_\(tool.name)",
+                name: tool.name,
+                argumentsObject: tool.arguments,
+                argumentsJSON: "{}"
+            )
+            #expect(Self.kind(of: call) == "edit", "\(tool.name)")
+            #expect(Self.completionKind(of: call) == "edit", "\(tool.name)")
+            #expect(!Self.locations(of: call).isEmpty, "\(tool.name)")
+        }
+    }
+
+    /// The same tools without a location cannot name a changed file, so the
+    /// client is given the open kind and shows the title.
+    @Test
+    func aFileEditingToolWithoutALocationIsOther() {
+        for tool in Self.fileEditingTools() {
+            let call = presentedToolCall(
+                id: "call_no_location_\(tool.name)",
+                name: tool.name,
+                argumentsObject: ["description": "No file path here"],
+                argumentsJSON: #"{"description":"No file path here"}"#
+            )
+            #expect(Self.kind(of: call) == "other", "\(tool.name)")
+            #expect(Self.completionKind(of: call) == "other", "\(tool.name)")
+        }
+    }
+
+    /// A directory is not a file the client tracks as modified, so the tools
+    /// that create one stay `other` even when the call names a path.
+    @Test
+    func aDirectoryCreationIsNotAnEdit() {
         let mkdir = presentedToolCall(
             id: "call_mkdir",
             name: "local.mkdir",
             argumentsObject: ["path": "Sources/Generated"],
             argumentsJSON: #"{"path":"Sources/Generated"}"#
         )
-        let delete = presentedToolCall(
-            id: "call_delete",
-            name: "local.delete",
-            argumentsObject: ["path": "Sources/Old.swift"],
-            argumentsJSON: #"{"path":"Sources/Old.swift"}"#
-        )
-        let move = presentedToolCall(
-            id: "call_move",
-            name: "local.move",
-            argumentsObject: [
-                "sourcePath": "Sources/Old.swift",
-                "destinationPath": "Sources/New.swift",
-            ],
-            argumentsJSON: #"{"sourcePath":"Sources/Old.swift","destinationPath":"Sources/New.swift"}"#
+        let xcodeMakeDir = presentedToolCall(
+            id: "call_xcode_make_dir",
+            name: "xcode.XcodeMakeDir",
+            argumentsObject: ["filePath": "Sources/Generated"],
+            argumentsJSON: #"{"filePath":"Sources/Generated"}"#
         )
 
-        #expect(Self.kind(of: edit) == "edit")
-        #expect(Self.kind(of: write) == "edit")
-        // ACP has no `create`: a file a tool creates is an `edit`.
-        #expect(Self.kind(of: mkdir) == "edit")
-        #expect(Self.kind(of: delete) == "delete")
-        #expect(Self.kind(of: move) == "move")
+        #expect(Self.kind(of: mkdir) == "other")
+        #expect(Self.completionKind(of: mkdir) == "other")
+        #expect(Self.kind(of: xcodeMakeDir) == "other")
+        #expect(Self.locations(of: mkdir) == ["/tmp/acp-workspace/Sources/Generated"])
     }
 
-    /// The `xcode.*` file tools are file mutations as well, so a file they
-    /// write keeps the artifact, a creation included.
+    /// The `xcode.*` file tools are `edit` as well, so a file they write keeps
+    /// the artifact, a creation included.
     @Test
-    func theXcodeFileToolsKeepTheEditKind() {
+    func theXcodeFileToolsAreEdits() {
         let write = presentedToolCall(
             id: "call_xcode_write",
             name: "xcode.XcodeWrite",
@@ -137,7 +181,7 @@ struct ACPToolKindMappingTests {
         )
 
         #expect(Self.kind(of: write) == "edit")
-        #expect(Self.kind(of: remove) == "delete")
+        #expect(Self.kind(of: remove) == "edit")
         let locations = ZenCODEACPBridge.toolCallCreateUpdate(
             for: write,
             workingDirectory: Self.workspace
@@ -148,10 +192,10 @@ struct ACPToolKindMappingTests {
     /// The Xcode move accepts its two paths as the canonical `sourcePath` and
     /// `destinationPath` or as the `from`/`to` and snake_case aliases. The call
     /// keeps the arguments the model issued, so every spelling must resolve to
-    /// the file the move touches, and the `move` kind must survive both the
+    /// the file the move touches, and the `edit` kind must survive both the
     /// start and the completion with the real on-disk paths.
     @Test
-    func theXcodeMoveKeepsTheMoveKindAndBothLocationsWithEveryAlias() throws {
+    func theXcodeMoveIsAnEditAndKeepsBothLocationsWithEveryAlias() throws {
         let fromTo = presentedToolCall(
             id: "call_xcode_mv",
             name: "xcode.XcodeMV",
@@ -174,19 +218,19 @@ struct ACPToolKindMappingTests {
             presentation: Self.xcodeMovePresentation
         )
 
-        #expect(Self.kind(of: fromTo) == "move")
+        #expect(Self.kind(of: fromTo) == "edit")
         #expect(Self.locations(of: fromTo) == [
             "/tmp/acp-workspace/App/Old.swift",
             "/tmp/acp-workspace/App/New.swift",
         ])
-        #expect(Self.kind(of: snakeCase) == "move")
+        #expect(Self.kind(of: snakeCase) == "edit")
         #expect(Self.locations(of: snakeCase) == [
             "/tmp/acp-workspace/App/Snake.swift",
             "/tmp/acp-workspace/App/SnakeMoved.swift",
         ])
 
         // The same move once recorded: the completion publishes the deleted
-        // source and the added destination and keeps the `move` kind.
+        // source and the added destination and keeps the `edit` kind.
         let result = DirectAgentToolResult(
             output: "Moved App/Old.swift to App/New.swift",
             summary: "Moved App/Old.swift to App/New.swift",
@@ -200,7 +244,7 @@ struct ACPToolKindMappingTests {
             result: result,
             workingDirectory: Self.workspace
         )
-        #expect(completion["kind"] as? String == "move")
+        #expect(completion["kind"] as? String == "edit")
         let completionLocations = try #require(completion["locations"] as? [[String: Any]])
         #expect(completionLocations.compactMap { $0["path"] as? String } == [
             "/tmp/acp-workspace/App/Old.swift",
@@ -211,7 +255,7 @@ struct ACPToolKindMappingTests {
         #expect(texts.contains { $0.hasPrefix("Files changed by xcode.XcodeMV:") })
     }
 
-    /// A file the turn creates is a mutation too: its completion publishes the
+    /// A file the turn creates is an `edit` too: its completion publishes the
     /// diff of a file with no previous text, which the client shows as a new
     /// file.
     @Test
@@ -244,11 +288,11 @@ struct ACPToolKindMappingTests {
         #expect(diff["newText"] as? String == "let value = 1\n")
     }
 
-    /// Reading, searching, and running keep the kind the client draws: an
-    /// inspection is a read, a command is an execution, and a web page is a
-    /// fetch even though the tool reads a URL.
+    /// Reading, searching, and running change no file of the project: the
+    /// client shows our title on their rows instead of a label of its own
+    /// (`AgentSearch`, `AgentRead`, `Terminal Command`), which would ignore it.
     @Test
-    func theReadsSearchesCommandsAndFetchesKeepTheirKind() {
+    func theReadsSearchesCommandsAndFetchesAreOther() {
         let read = presentedToolCall(
             id: "call_read",
             name: "local.read",
@@ -287,17 +331,17 @@ struct ACPToolKindMappingTests {
             )
         )
 
-        #expect(Self.kind(of: read) == "read")
-        #expect(Self.kind(of: inspect) == "read")
-        #expect(Self.kind(of: search) == "search")
-        #expect(Self.kind(of: command) == "execute")
-        #expect(Self.kind(of: fetch) == "fetch")
+        #expect(Self.kind(of: read) == "other")
+        #expect(Self.kind(of: inspect) == "other")
+        #expect(Self.kind(of: search) == "other")
+        #expect(Self.kind(of: command) == "other")
+        #expect(Self.kind(of: fetch) == "other")
     }
 
-    /// A mutation that changes no file of the project is the open `other`
-    /// kind, even when its call names a path: a client that trusted the kind
-    /// would build an artifact for a task, a memory entry, a sub-agent, a
-    /// feature, or the git index.
+    /// A mutation that changes no file of the project is `other` as well, even
+    /// when its call names a path: a client that trusted the kind would build
+    /// an artifact for a task, a to-do, a memory entry, a sub-agent, a feature,
+    /// or the git index.
     @Test
     func aMutationThatChangesNoProjectFileStaysGeneric() {
         let taskCreation = presentedToolCall(
@@ -317,6 +361,12 @@ struct ACPToolKindMappingTests {
             name: "tasks.cancel",
             argumentsObject: ["id": "task-1"],
             argumentsJSON: #"{"id":"task-1"}"#
+        )
+        let todoWrite = presentedToolCall(
+            id: "call_todo",
+            name: "todo.write",
+            argumentsObject: ["id": "step-1", "status": "completed"],
+            argumentsJSON: #"{"id":"step-1","status":"completed"}"#
         )
         let memoryWrite = presentedToolCall(
             id: "call_memory",
@@ -358,6 +408,7 @@ struct ACPToolKindMappingTests {
         #expect(Self.kind(of: taskCreation) == "other")
         #expect(Self.kind(of: taskUpdate) == "other")
         #expect(Self.kind(of: taskCancel) == "other")
+        #expect(Self.kind(of: todoWrite) == "other")
         #expect(Self.kind(of: memoryWrite) == "other")
         #expect(Self.kind(of: agentClose) == "other")
         #expect(Self.kind(of: gitAdd) == "other")
@@ -373,7 +424,7 @@ struct ACPToolKindMappingTests {
     }
 
     /// A `git.restore` that discards worktree changes rewrites the named files,
-    /// so it is an `edit`; a staged-only restore changes the git index and stays
+    /// so it is an `edit`; a staged-only restore changes the git index and is
     /// `other`. The pathspecs are resolved where git resolves them (the
     /// repository directory, `workingDirectory`), a collective pathspec never
     /// becomes a file, and the repository directory is never one either.
@@ -555,8 +606,8 @@ struct ACPToolKindMappingTests {
             workingDirectory: Self.workspace
         )
         let live = ZenCODEACPBridge.toolCallCreateUpdate(for: search)
-        #expect(replay.objectValue?["kind"] == .string("search"))
-        #expect(live["kind"] as? String == "search")
+        #expect(replay.objectValue?["kind"] == .string("other"))
+        #expect(live["kind"] as? String == "other")
     }
 
     /// The presenter of a turn writes the kind of the call on the `tool_call`
@@ -587,52 +638,57 @@ struct ACPToolKindMappingTests {
         let kinds = updates.compactMap { $0["kind"] as? String }
         let sessionUpdates = updates.compactMap { $0["sessionUpdate"] as? String }
         #expect(sessionUpdates == ["tool_call", "tool_call_update"])
-        #expect(kinds == ["search", "search"])
+        #expect(kinds == ["other", "other"])
         let title = try #require(updates.first?["title"] as? String)
         #expect(title.hasPrefix("search.grep"))
     }
 
-    /// Every internal presentation kind reaches the client as one of the
-    /// closed ACP kinds, and a kind alone never claims a project file.
+    /// The client knows two kinds only: `edit` for a call that changes files of
+    /// the project, `other` for everything else.
     @Test
-    func thePresentationKindsMapOntoTheClosedProtocolSet() {
-        let acpToolKinds: Set<String> = [
-            "read", "edit", "delete", "move", "search",
-            "execute", "think", "fetch", "switch_mode", "other",
+    func everyToolCallIsAnEditOrAnOther() {
+        let clientKinds: Set<String> = [ACPToolKind.edit.rawValue, ACPToolKind.other.rawValue]
+        let calls = Self.fileEditingTools().flatMap { tool in
+            [
+                presentedToolCall(
+                    id: "call_\(tool.name)",
+                    name: tool.name,
+                    argumentsObject: tool.arguments,
+                    argumentsJSON: "{}"
+                ),
+                presentedToolCall(
+                    id: "call_no_location_\(tool.name)",
+                    name: tool.name,
+                    argumentsObject: ["description": "No file path here"],
+                    argumentsJSON: "{}"
+                ),
+            ]
+        } + [
+            presentedToolCall(
+                id: "call_mkdir",
+                name: "local.mkdir",
+                argumentsObject: ["path": "Sources/Generated"],
+                argumentsJSON: #"{"path":"Sources/Generated"}"#
+            ),
+            presentedToolCall(
+                id: "call_exec",
+                name: "local.exec",
+                argumentsObject: ["command": "swift build"],
+                argumentsJSON: #"{"command":"swift build"}"#
+            ),
         ]
-        for kind in ["read", "search", "execute", "think", "fetch", "switch_mode"] {
-            #expect(ZenCODEACPBridge.acpToolKind(kind) == kind)
-        }
-        #expect(ZenCODEACPBridge.acpToolKind("inspect") == "read")
-        #expect(ZenCODEACPBridge.acpToolKind("communicate") == "other")
-        #expect(ZenCODEACPBridge.acpToolKind("manage") == "other")
-        #expect(ZenCODEACPBridge.acpToolKind("create") == "other")
-        #expect(ZenCODEACPBridge.acpToolKind("destructive") == "delete")
-
-        // A kind alone (a permission request) is never attributed to a file.
-        #expect(ZenCODEACPBridge.acpToolKind("edit", hasFileLocations: true) == "other")
-        #expect(
-            ZenCODEACPBridge.acpToolKind("create", toolName: "local.mkdir", hasFileLocations: true)
-                == "edit"
-        )
-        #expect(
-            ZenCODEACPBridge.acpToolKind("create", toolName: "tasks.create", hasFileLocations: true)
-                == "other"
-        )
-        #expect(
-            ZenCODEACPBridge.acpToolKind("edit", toolName: "git.add", hasFileLocations: true)
-                == "other"
-        )
-        #expect(
-            ZenCODEACPBridge.acpToolKind("edit", toolName: "local.edit", hasFileLocations: true)
-                == "edit"
-        )
-        #expect(
-            ZenCODEACPBridge.acpToolKind("read", toolName: "web.fetch") == "fetch"
-        )
-
-        for kind in ["read", "edit", "delete", "move", "search", "execute", "think", "fetch", "switch_mode", "other"] {
-            #expect(acpToolKinds.contains(ZenCODEACPBridge.acpToolKind(kind)))
+        for call in calls {
+            for update in [
+                ZenCODEACPBridge.toolCallCreateUpdate(for: call, workingDirectory: Self.workspace),
+                ZenCODEACPBridge.toolCallCompletionUpdate(
+                    for: call,
+                    result: DirectAgentToolResult(output: "done", summary: "done"),
+                    workingDirectory: Self.workspace
+                ),
+            ] {
+                let kind = update["kind"] as? String ?? ""
+                #expect(clientKinds.contains(kind), "\(call.name)")
+            }
         }
     }
 }

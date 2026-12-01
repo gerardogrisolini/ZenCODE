@@ -42,13 +42,6 @@ public enum ToolCallPresentation {
         return "\(toolCall.name) \(target)"
     }
 
-    public static func toolKind(for toolCall: DirectAgentToolCall) -> String {
-        guard toolCall.presentation != nil else {
-            return ToolPresentationKind.other.rawValue
-        }
-        return resolved(for: toolCall, mode: .compact).kind.rawValue
-    }
-
     public static func toolIcon(for toolName: String) -> String {
         "🛠️"
     }

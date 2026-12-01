@@ -15,22 +15,36 @@ import ZenCODERuntime
 /// The client renders its own UI, so dialogs are not serialized here and the
 /// host only declares ``ChatChannelCapabilities/toolConsent``.
 ///
-/// A delegated agent's tool calls are presented in the session, so a
-/// delegated request refers to the call its tool event announced; the host of
-/// an ACP session (``delegatedPresentation``) announces it with a `tool_call`
-/// before asking when the client does not know it yet, and gives it the state
-/// the answer implies afterwards (see `ACPDelegatedPermissionToolCalls.swift`).
-/// The announcement claims no file of the project (see
-/// ``delegatedToolCallAnnouncement(for:)``).
-/// The broker's own host, which asks only for a session no slot runs, has none
-/// and asks as it always did.
+/// A permission never changes the description of a tool call the client
+/// already shows: its `toolCall` is a `ToolCallUpdate` the client merges into
+/// the row of the same `toolCallId`, and the completion of the call does not
+/// repeat the title, the locations, or the `rawInput` the row was presented
+/// with, so a value written here would stay for good. The request then carries
+/// the `status` the client shows while it waits and the text of the consent
+/// (``permissionText(for:)``) alone. Only a call the client does not know is
+/// described by the request itself: the id, the readable title, the workspace,
+/// the operation the runtime described for consent, and the consent text.
+///
+/// Neither form carries a `kind`: the call keeps the kind of the `tool_call`
+/// that announced it (``ACPToolKind``).
+///
+/// The host of an ACP session knows the client through ``presentation``: it
+/// announces a delegated agent's call the client does not have yet with a
+/// `tool_call` before asking (``delegatedToolCallAnnouncement(for:)``, which
+/// claims no file of the project), so the request that follows finds it known
+/// and asks the consent alone, and it gives the announced call the state the
+/// answer implies afterwards (see `ACPDelegatedPermissionToolCalls.swift`).
+/// The root session's own calls are known through the registry of the prompt
+/// that shows them (``ZenCODEACPBridge/clientKnowsPermissionToolCall(_:)``).
+/// The broker's own host, which asks only for a session no slot runs, has no
+/// presentation and always describes the call on its own.
 struct ACPConsentHost: ChatInteractionHost {
     private let writer: ACPWriter
-    private let delegatedPresentation: ACPDelegatedPermissionPresentation?
+    private let presentation: ACPPermissionPresentation?
 
-    init(writer: ACPWriter, delegatedPresentation: ACPDelegatedPermissionPresentation? = nil) {
+    init(writer: ACPWriter, presentation: ACPPermissionPresentation? = nil) {
         self.writer = writer
-        self.delegatedPresentation = delegatedPresentation
+        self.presentation = presentation
     }
 
     var capabilities: ChatChannelCapabilities {
@@ -43,21 +57,25 @@ struct ACPConsentHost: ChatInteractionHost {
         // A cancelled request is never written (see `ACPWriter.request`), so
         // there is no call to announce either.
         guard !Task.isCancelled else { return nil }
-        let delegated = request.delegatedIdentity == nil ? nil : delegatedPresentation
-        await delegated?.announce(request)
-        let decision = await askClient(request)
-        await delegated?.settle(request, decision)
+        await presentation?.announce(request)
+        let clientKnowsCall = await presentation?.knowsToolCall(request) ?? false
+        let decision = await askClient(request, clientKnowsCall: clientKnowsCall)
+        await presentation?.settle(request, decision)
         return decision
     }
 
     private func askClient(
-        _ request: AgentToolAuthorizationRequest
+        _ request: AgentToolAuthorizationRequest,
+        clientKnowsCall: Bool
     ) async -> ChatConsentDecision? {
         let result: JSONValue?
         do {
             result = try await writer.request(
                 method: "session/request_permission",
-                params: JSONValue.acpValue(from: Self.permissionParams(for: request))
+                params: JSONValue.acpValue(from: Self.permissionParams(
+                    for: request,
+                    clientKnowsCall: clientKnowsCall
+                ))
             )
         } catch {
             return nil
@@ -85,27 +103,25 @@ struct ACPConsentHost: ChatInteractionHost {
         }
     }
 
-    /// The `session/request_permission` params. The `toolCall` carries standard
-    /// ACP v1 fields only (no `_meta`): `kind`, `status: pending`, a readable
-    /// `title`, and `rawInput`.
+    /// The `session/request_permission` params. The `toolCall` carries
+    /// standard ACP v1 fields only (no `_meta` and no `kind`), with
+    /// `status: pending` and the text of the consent
+    /// (``permissionText(for:)``) as its content.
     ///
-    /// The title names the tool, as the title of every tool call does: the
-    /// tool and the bare command for a shell command
-    /// (`local.exec git diff --check HEAD`), the tool and the request's own
-    /// readable title otherwise (`local.delete: Delete /x`), and, for a
-    /// delegated agent's request, the agent first, as its tool calls are
-    /// titled (`[agent Worker] local.exec swift build`). The content names the
-    /// agent too (`Requested by <agent>`).
-    ///
-    /// `rawInput` is `command`, `workingDirectory`, and `description`. The
-    /// request does not carry the arguments of the original tool call, so for
-    /// a tool other than the shell `command` is the operation the runtime
-    /// described for consent (for instance `git push origin main`).
+    /// When the client already shows the call (`clientKnowsCall`) the
+    /// `toolCall` is its id alone: the row keeps the title, the locations, and
+    /// the `rawInput` it was presented with. When it does not, the request
+    /// describes the call on its own
+    /// (``selfDescribingToolCallFields(for:)``), the way the `tool_call` that
+    /// announces a delegated call does.
     static func permissionParams(
-        for request: AgentToolAuthorizationRequest
+        for request: AgentToolAuthorizationRequest,
+        clientKnowsCall: Bool
     ) -> [String: Any] {
         let sessionID = request.delegatedIdentity?.rootSessionID ?? request.sessionID ?? ""
-        var toolCall = toolCallFields(for: request)
+        var toolCall = clientKnowsCall
+            ? consentOnlyToolCallFields(for: request)
+            : selfDescribingToolCallFields(for: request)
         toolCall["status"] = "pending"
         toolCall["content"] = [
             [
@@ -145,24 +161,28 @@ struct ACPConsentHost: ChatInteractionHost {
     }
 
     /// The `tool_call` that announces the call of a delegated `request` right
-    /// before its permission request: the fields of the request's `toolCall`
-    /// (id, title, kind, locations, `rawInput`), the programmatic tool `name`,
-    /// `status: pending`, and no content yet, as a call starts.
+    /// before its permission request: the fields that describe the call on its
+    /// own (id, title, locations, `rawInput`), the programmatic tool `name`,
+    /// `status: pending`, no content yet, as a call starts, and the open `other`
+    /// kind, whose row shows the title. From then on the client knows the call,
+    /// so the permission that follows carries the consent alone.
     ///
+    /// The announcement claims no changed file, because the consent host knows
+    /// the operation but not the files it will touch: an `edit` without those
+    /// locations would leave the client with an artifact it cannot complete.
     /// For a destructive request, the consent host knows the working directory
-    /// but not a target file. Announce `other` without locations rather than
-    /// presenting (for example) a push as deleting the workspace. The separate
-    /// `session/request_permission` retains the declared permission kind.
+    /// but not a target file either, so it announces `other` without locations
+    /// rather than presenting (for example) a push as deleting the workspace.
     static func delegatedToolCallAnnouncement(
         for request: AgentToolAuthorizationRequest
     ) -> [String: Any] {
-        var update = toolCallFields(for: request)
+        var update = selfDescribingToolCallFields(for: request)
         update["sessionUpdate"] = "tool_call"
         update["name"] = request.toolName
+        update["kind"] = ACPToolKind.other.rawValue
         update["status"] = "pending"
         update["content"] = [Any]()
         if request.kind == "destructive" {
-            update["kind"] = "other"
             update["locations"] = [Any]()
         }
         return update
@@ -179,33 +199,76 @@ struct ACPConsentHost: ChatInteractionHost {
         )
     }
 
-    /// What the permission's `toolCall` and the announcing `tool_call` share:
-    /// the id, the readable title, the kind the request declares
-    /// (``ZenCODEACPBridge/acpToolKind(_:toolName:hasFileLocations:)``), the
-    /// workspace, and the operation the runtime described for consent.
-    private static func toolCallFields(
+    /// The `toolCall` of a permission for a call the client already shows: the
+    /// id alone, so the request reaches the row without changing any of its
+    /// fields.
+    private static func consentOnlyToolCallFields(
         for request: AgentToolAuthorizationRequest
     ) -> [String: Any] {
-        let kind = ZenCODEACPBridge.acpToolKind(request.kind)
-        return [
+        [
+            "toolCallId": toolCallID(for: request)
+        ]
+    }
+
+    /// The fields that describe the call of `request` on its own: the id, the
+    /// readable title, the workspace as its location, and the operation the
+    /// runtime described for consent. The permission of a call the client does
+    /// not know and the `tool_call` that announces it share them. No `kind`:
+    /// the call keeps the one it was announced with.
+    private static func selfDescribingToolCallFields(
+        for request: AgentToolAuthorizationRequest
+    ) -> [String: Any] {
+        [
             "toolCallId": toolCallID(for: request),
             "title": permissionTitle(for: request),
-            "kind": kind,
             "locations": [
                 [
                     "path": request.workingDirectory
                 ]
             ],
-            "rawInput": [
-                "command": request.command,
-                "description": "Run shell command in \(request.workingDirectory)",
-                "workingDirectory": request.workingDirectory
-            ]
+            "rawInput": rawInput(for: request)
         ]
     }
 
+    /// `rawInput` is `command`, `workingDirectory`, and a `description` of the
+    /// operation. The request does not carry the arguments of the original
+    /// tool call, so for a tool other than the shell `command` is the operation
+    /// the runtime described for consent (for instance `git push origin main`),
+    /// and `description` names that operation instead of a shell command.
+    private static func rawInput(for request: AgentToolAuthorizationRequest) -> [String: Any] {
+        [
+            "command": request.command,
+            "description": rawInputDescription(for: request),
+            "workingDirectory": request.workingDirectory
+        ]
+    }
+
+    /// What `rawInput.description` says the call does, the way the other
+    /// channels describe it: a shell command (`Run shell command in <dir>`), or
+    /// the request's own readable title for every other request
+    /// (`Push to remote in <dir>`).
+    private static func rawInputDescription(
+        for request: AgentToolAuthorizationRequest
+    ) -> String {
+        let operation = isShellCommand(request) ? "Run shell command" : request.titleWithoutDelegatedAgent
+        return "\(operation) in \(request.workingDirectory)"
+    }
+
+    /// The requests whose operation is the shell command they carry, which
+    /// the title and the `description` of the `rawInput` show as such.
+    private static func isShellCommand(_ request: AgentToolAuthorizationRequest) -> Bool {
+        request.kind == "execute" && request.command.nilIfBlank != nil
+    }
+
+    /// The readable title of the self-describing form, which names the tool as
+    /// the title of every tool call does: the tool and the bare command for a
+    /// shell command (`local.exec git diff --check HEAD`), the tool and the
+    /// request's own readable title otherwise (`local.delete: Delete /x`), the
+    /// title alone when it already starts with the tool's name, and, for a
+    /// delegated agent's request, the agent first, as its tool calls are
+    /// titled (`[agent Worker] local.exec swift build`).
     private static func permissionTitle(for request: AgentToolAuthorizationRequest) -> String {
-        let isShellCommand = request.kind == "execute" && request.command.nilIfBlank != nil
+        let isShellCommand = isShellCommand(request)
         let operation = isShellCommand ? request.command : request.titleWithoutDelegatedAgent
         let title: String
         if let toolName = request.toolName.nilIfBlank, !operation.hasPrefix(toolName) {

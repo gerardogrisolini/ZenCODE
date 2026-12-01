@@ -270,72 +270,23 @@ extension ZenCODEACPBridge {
     /// The fields `tool_call` and `tool_call_update` share: the id, the ACP
     /// kind, and the locations the arguments point at.
     ///
-    /// The kind is the one the call's presentation declares, mapped onto the
-    /// closed ACP set (``acpToolKind(_:toolName:hasFileLocations:)``): a
-    /// mutation keeps its own kind only when the tool changes files of the
-    /// project, so a client builds the artifact of a changed file (and its
-    /// diff badge) from it, while a mutation that changes no file (a task, a
-    /// memory entry, the git index, a feature install) is presented as the open
-    /// `other` kind.
+    /// The kind is ``ACPToolKind/of(_:hasFileLocations:)``: `edit` only for a
+    /// call that changes files of the project and names their locations, so the
+    /// client builds the artifact of the changed file (and its diff badge) and
+    /// shows our title on every other row. The completion repeats this kind
+    /// because it repeats the same fields of the same call: same function, same
+    /// input, so the kind never changes between a call and its completion.
     private static func toolCallCommonFields(
         for toolCall: DirectAgentToolCall,
         workingDirectory: URL?
     ) -> [String: Any] {
         let locations = toolLocations(for: toolCall, workingDirectory: workingDirectory)
-        let kind = acpToolKind(
-            acpPresentationKind(for: toolCall),
-            toolName: toolCall.name,
-            hasFileLocations: !locations.isEmpty
-        )
         return [
             "toolCallId": toolCall.id,
-            "kind": kind,
+            "kind": ACPToolKind.of(toolCall, hasFileLocations: !locations.isEmpty).rawValue,
             "locations": locations
         ]
     }
-
-    /// The tools that change files of the project. Their presentation kind is
-    /// sent as it is, because a client builds the artifact of the changed file
-    /// (and its diff badge) from it. Every other mutation is presented as
-    /// `other`: a task graph, a memory entry, a sub-agent, a feature package,
-    /// the git index, and a browser page change no file of the project, and a
-    /// client that trusted their kind would show an artifact that does not
-    /// exist. `git.restore` is here for the worktree it may discard;
-    /// ``acpPresentationKind(for:)`` keeps a staged-only restore on the index
-    /// and presents it as `other`.
-    private static let fileMutationToolNames: Set<String> = [
-        "local.write", "local.append", "local.replace",
-        "local.edit", "local.multiEdit", "local.applyPatch",
-        "local.mkdir", "local.delete", "local.move",
-        "xcode.XcodeWrite", "xcode.XcodeUpdate", "xcode.XcodeMakeDir",
-        "xcode.XcodeRM", "xcode.XcodeMV",
-        "git.restore",
-    ]
-
-    /// The presentation kind an ACP row publishes for `toolCall`.
-    ///
-    /// A `git.restore` rewrites a worktree file only when it discards changes
-    /// (`worktree` and `discardChanges`), so only that call keeps the `edit`
-    /// kind of its presentation; a staged-only restore changes the git index,
-    /// as `git.add` does, and is presented as the open `other` kind. Every
-    /// other call keeps the kind of its presentation.
-    private static func acpPresentationKind(for toolCall: DirectAgentToolCall) -> String {
-        guard toolCall.name == "git.restore" else {
-            return ToolCallPresentation.toolKind(for: toolCall)
-        }
-        let arguments = toolCall.argumentsObject
-        let discardsWorktreeChanges = arguments.bool("worktree") == true
-            && arguments.bool("discardChanges") == true
-        return discardsWorktreeChanges ? ToolCallPresentation.toolKind(for: toolCall) : "other"
-    }
-
-    /// The ACP kind of a tool whose presentation does not describe it: ACP has
-    /// no kind of its own for a web fetch, while the tool reads a URL, and a
-    /// client that knows `fetch` shows it as such. Every other tool keeps the
-    /// kind of its presentation.
-    private static let acpToolKindOverrides: [String: String] = [
-        "web.fetch": "fetch",
-    ]
 
     private static func toolCallTextContent(_ text: String) -> [String: Any] {
         [
@@ -387,7 +338,7 @@ extension ZenCODEACPBridge {
     /// The ACP `title` of a tool call: readable, set once on the `tool_call`
     /// and never changed by the completion, and always naming the tool that
     /// runs: `<tool.name> <target>` (`local.exec git diff --check HEAD`,
-    /// `local.read Sources/App.swift`, `xcode-tools.XcodeRead App/main.swift`),
+    /// `local.read Sources/App.swift`, `xcode.XcodeRead App/main.swift`),
     /// or the name alone when no safe argument target exists. It is the
     /// title every other channel shows (``ToolCallPresentation/toolTitle(for:)``):
     /// the target keeps the safe fallbacks of the compact presentation, and
@@ -405,58 +356,6 @@ extension ZenCODEACPBridge {
         let title = toolTitle(for: toolCall)
         guard let delegatedAgentName else { return title }
         return ACPToolCallPresentation.delegatedTitle(agentName: delegatedAgentName, title: title)
-    }
-
-    /// ACP v1 defines a closed tool-kind set: `read`, `edit`, `delete`, `move`,
-    /// `search`, `execute`, `think`, `fetch`, `switch_mode`, and `other`. The
-    /// internal presentation taxonomy is richer, so every value without a
-    /// protocol counterpart is mapped onto the nearest valid kind: a client that
-    /// decodes `kind` into that closed set cannot render an unknown value, and
-    /// the tool call degrades to an unlabeled row.
-    ///
-    /// A mutation (`create`, `edit`, `delete`, `move`) is sent as such only for
-    /// a `toolName` that changes files of the project
-    /// (``fileMutationToolNames``) and only when the call names a location; any
-    /// other mutation is `other`, so a client never builds a file artifact for
-    /// a task, a memory entry, a sub-agent, a feature, the git index, or a
-    /// browser page. ACP has no `create` kind: a named file creation is an
-    /// `edit`, whose diff carries no `oldText`. `inspect` reads without
-    /// changing, and `destructive` (the internal kind of an irreversible
-    /// permission request) is `delete`, the only protocol kind that conveys it.
-    ///
-    /// `toolName` is `nil` for a caller that presents a kind alone, such as a
-    /// permission request: without a name no mutation can be attributed to a
-    /// file of the project.
-    public static func acpToolKind(
-        _ presentationKind: String,
-        toolName: String? = nil,
-        hasFileLocations: Bool = false
-    ) -> String {
-        if let toolName, let override = acpToolKindOverrides[toolName] {
-            return override
-        }
-        switch presentationKind {
-        case "create", "edit", "delete", "move":
-            guard hasFileLocations,
-                  let toolName,
-                  fileMutationToolNames.contains(toolName) else {
-                return "other"
-            }
-            // ACP has no `create`: a file it creates is an `edit` whose diff
-            // has no old text.
-            return presentationKind == "create" ? "edit" : presentationKind
-        case "inspect":
-            // Inspecting a file or a resource reads it without mutating it.
-            return "read"
-        case "destructive":
-            // Permission requests use this internal kind for irreversible
-            // operations; `delete` is the only protocol kind that conveys it.
-            return "delete"
-        case "read", "search", "execute", "think", "fetch", "switch_mode":
-            return presentationKind
-        default:
-            return "other"
-        }
     }
 
     public static func toolLocations(

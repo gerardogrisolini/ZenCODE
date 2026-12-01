@@ -37,7 +37,7 @@ actor ACPTasklessPresentation {
                         agent.latestError].compactMap { $0 }.joined(separator: "\n\n")
             var fields: [String: JSONValue] = [
                 "toolCallId": .string(id), "title": .string(agent.name),
-                "kind": .string("other"), "status": .string(status),
+                "kind": .string(ACPToolKind.other.rawValue), "status": .string(status),
                 "content": .array([.object(["type": .string("content"), "content": .object([
                     "type": .string("text"), "text": .string(text)
                 ])])])
