@@ -35,6 +35,8 @@ import ZenCODERuntime
 /// terminal. A row of an addition or a removal also carries the tint of the
 /// whole row that the file artifacts show, from its marker to the right edge;
 /// the `ESC[K` that fills that blank tail is the only thing the repaint erases.
+/// An empty row of an addition or a removal carries the same tint, from its
+/// marker alone.
 /// There is no row limit, no elision, and no line number.
 ///
 /// Other output interrupts a call without ending it (``interrupt(columns:)``):
@@ -708,9 +710,25 @@ struct TerminalToolCallPreviewFormatter: Sendable {
         case "\n", "\r":
             // CRLF and a lone CR break the row like LF, as the tool blocks
             // normalize them; neither reaches the terminal as a cursor move.
-            let rowText = row.isEmpty
-                ? markerText(marker)
-                : repaint(marker: marker, background: rowBackground(marker), columns: columns)
+            // An empty row still carries its marker and, when it has one, the
+            // tint of the whole row: the repaint reaches the right edge from
+            // the marker alone. A channel that is not interactive, or a row
+            // too narrow to repaint, keeps the plain marker.
+            let rowText: String
+            if row.isEmpty {
+                let repainted = repaint(
+                    marker: marker,
+                    background: rowBackground(marker),
+                    columns: columns
+                )
+                rowText = repainted.isEmpty ? markerText(marker) : repainted
+            } else {
+                rowText = repaint(
+                    marker: marker,
+                    background: rowBackground(marker),
+                    columns: columns
+                )
+            }
             let output = rowText + "\n"
             resetRow()
             swallowsLineFeed = scalar == "\r"
@@ -784,7 +802,9 @@ struct TerminalToolCallPreviewFormatter: Sendable {
         columns: () -> Int,
         highlight: (String) -> String
     ) -> String {
-        guard isInteractive, !row.isEmpty, rowIsPrintableASCII else {
+        // A row with a tint is repainted even when it holds no source text:
+        // an empty line of an addition or a removal is still a tinted row.
+        guard isInteractive, rowIsPrintableASCII, !row.isEmpty || background != nil else {
             return ""
         }
         let highlighted = highlight(row)

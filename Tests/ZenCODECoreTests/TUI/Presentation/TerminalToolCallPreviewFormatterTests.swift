@@ -63,6 +63,32 @@ struct TerminalToolCallPreviewFormatterTests {
         #expect(text.contains(addition))
     }
 
+    /// An empty row of an edit still carries its marker and the tint of the
+    /// whole row, from the marker to the right edge.
+    @Test
+    func anEmptyEditRowCarriesTheTintOfItsMarker() {
+        let text = drawn([
+            .toolStarted(name: "local.edit"),
+            .parameterStarted(name: "path"),
+            .parameterText("/work/notes.txt"),
+            .parameterStarted(name: "old"),
+            .parameterText("alpha\n\n"),
+            .parameterStarted(name: "new"),
+            .parameterText("beta\n\n")
+        ])
+
+        let emptyRemoval = "\r  " + palette.diffRemovalBackground
+            + palette.diffRemoval + "- " + reset
+            + palette.diffRemovalBackground
+            + eraseToEndOfLine + reset
+        let emptyAddition = "\r  " + palette.diffAdditionBackground
+            + palette.diffAddition + "+ " + reset
+            + palette.diffAdditionBackground
+            + eraseToEndOfLine + reset
+        #expect(text.contains(emptyRemoval))
+        #expect(text.contains(emptyAddition))
+    }
+
     /// The rows of a patch: the signs are part of the model's text, and the
     /// rows they start carry the tints of the same artifact rows.
     @Test

@@ -102,6 +102,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- Terminal: the live preview of a file edit tints an empty row of an addition
+  or a removal from its marker to the right edge, as it already did for a row
+  with source text.
 - macOS app: the composer suggests `on` and `off` after `/telegram`, as the
   terminal's prompt editor does.
 
