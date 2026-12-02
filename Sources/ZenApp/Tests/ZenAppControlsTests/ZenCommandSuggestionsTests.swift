@@ -98,6 +98,136 @@ struct ZenCommandArgumentSuggestionsTests {
         #expect(accepted.submits)
     }
 
+    /// The app's own `/telegram` (`ZenAppCommands.telegram`), which runs
+    /// `/telegram on|off`.
+    private let telegram = ChatCommandDescriptor(
+        command: "/telegram",
+        summary: "turn Telegram on/off",
+        help: "/telegram"
+    )
+
+    @Test("/telegram completes on and off, and Return sends the complete line")
+    func telegramSubcommands() throws {
+        let commands = [telegram]
+        #expect(names("/telegram ", in: commands) == ["on", "off"])
+        #expect(names("/telegram of", in: commands) == ["off"])
+        let accepted = try #require(acceptFirst("/telegram o", in: commands, submitting: true))
+        #expect(accepted.draft == "/telegram on")
+        #expect(accepted.submits)
+        // Hidden while the settings do not enable Telegram.
+        #expect(names("/telegram ", in: []).isEmpty)
+    }
+
+    /// `/feature` and `/cron` as the app declares them.
+    private let feature = ChannelFeatureCommand.descriptor
+    private let cron = ChannelCronCommand.descriptor
+
+    @Test("/feature completes its subcommands, and an action that needs an id parks the cursor")
+    func featureSubcommands() throws {
+        let commands = [feature]
+        #expect(names("/feature ", in: commands) == [
+            "list", "ls", "status", "reload", "enable", "disable", "edit", "modify", "update",
+            "promote", "delete", "build", "validate"
+        ])
+        #expect(names("/feature en", in: commands) == ["enable"])
+        let enable = try #require(acceptFirst("/feature en", in: commands, submitting: true))
+        #expect(enable.draft == "/feature enable ")
+        #expect(!enable.submits)
+        let status = try #require(acceptFirst("/feature st", in: commands, submitting: true))
+        #expect(status.draft == "/feature status")
+        #expect(status.submits)
+        // The feature id and the later operands are free-form.
+        #expect(names("/feature enable ", in: commands).isEmpty)
+        // Hidden (no Builder agent), its subcommands are not offered either.
+        #expect(names("/feature ", in: []).isEmpty)
+    }
+
+    @Test("/cron completes its subcommands")
+    func cronSubcommands() throws {
+        let commands = [cron]
+        #expect(names("/cron ", in: commands) == ["list", "add", "remove", "run", "mailto"])
+        let add = try #require(acceptFirst("/cron a", in: commands, submitting: true))
+        #expect(add.draft == "/cron add ")
+        #expect(!add.submits)
+        #expect(names("/cron ", in: []).isEmpty)
+        #expect(names("/cron add ", in: []).isEmpty)
+    }
+
+    @Test("/cron add completes the options, the schedule, -f, and guides every slot")
+    func cronAddSlots() {
+        let commands = [cron]
+        let schedules = [
+            "@hourly", "@daily", "@weekly", "@monthly", "@yearly", "@reboot",
+            "0 9 * * 1-5", "*/15 * * * *", "30 18 * * *"
+        ]
+        #expect(names("/cron add ", in: commands) == schedules + ["-json", "-agent"])
+        #expect(names("/cron ADD ", in: commands) == schedules + ["-json", "-agent"])
+        #expect(names("/cron add -", in: commands) == ["-json", "-agent"])
+        #expect(names("/cron add -j", in: commands) == ["-json"])
+        #expect(names("/cron add -J", in: commands) == ["<minute>"])
+        #expect(names("/cron add @mid", in: commands) == ["@midnight"])
+        #expect(names("/cron add 3", in: commands) == ["<minute>"])
+
+        // After -json only -agent is offered; after -agent the name is guided,
+        // then skipped (quoted names included).
+        #expect(names("/cron add -json ", in: commands) == schedules + ["-agent"])
+        #expect(names("/cron add -json -", in: commands) == ["-agent"])
+        #expect(names("/cron add -agent ", in: commands) == ["<agent>"])
+        #expect(names("/cron add -agent 'Code ", in: commands) == ["<agent>"])
+        #expect(names("/cron add -agent 'Code Reviewer' ", in: commands) == schedules)
+        #expect(names("/cron add -json -agent Builder -", in: commands) == ["<minute>"])
+
+        // The five fields, one slot each, then the prompt or -f.
+        #expect(names("/cron add 0 ", in: commands) == ["<hour>"])
+        #expect(names("/cron add 0 9 ", in: commands) == ["<day-of-month>"])
+        #expect(names("/cron add 0 9 * ", in: commands) == ["<month>"])
+        #expect(names("/cron add 0 9 * * ", in: commands) == ["<day-of-week>"])
+        #expect(names("/cron add 0 9 * * 1-5 ", in: commands) == ["<prompt>", "-f"])
+        #expect(names("/cron add @daily ", in: commands) == ["<prompt>", "-f"])
+        #expect(names("/cron add @daily -", in: commands) == ["-f"])
+        #expect(names("/cron add @daily Sum", in: commands) == ["<prompt>"])
+        #expect(names("/cron add @daily Summarize the ", in: commands) == ["<prompt>"])
+        #expect(names("/cron add @daily -f ", in: commands) == ["<path>"])
+        #expect(names("/cron add @daily -f /tmp/prompt.md ", in: commands) == ["<prompt>"])
+    }
+
+    @Test("/cron remove, run, and mailto guide their operand; list takes none")
+    func cronOtherSlots() {
+        let commands = [cron]
+        #expect(names("/cron remove ", in: commands) == ["<n>"])
+        #expect(names("/cron run ", in: commands) == ["<n>"])
+        #expect(names("/cron run 2 ", in: commands).isEmpty)
+        #expect(names("/cron mailto ", in: commands) == ["<address>", "none", "default"])
+        #expect(names("/cron mailto n", in: commands) == ["none"])
+        #expect(names("/cron mailto me@example.com", in: commands) == ["<address>"])
+        #expect(names("/cron list ", in: commands).isEmpty)
+        // Only /cron completes its later slots.
+        #expect(names("/tasks show ", in: shared).isEmpty)
+    }
+
+    @Test("A /cron value parks the cursor for the next operand; a guide is never inserted")
+    func cronAcceptance() throws {
+        let commands = [cron]
+        let daily = try #require(acceptFirst("/cron add @d", in: commands, submitting: true))
+        #expect(daily.draft == "/cron add @daily ")
+        #expect(daily.cursor == 17)
+        #expect(!daily.submits)
+        let json = try #require(acceptFirst("/cron add -j", in: commands, submitting: false))
+        #expect(json.draft == "/cron add -json ")
+
+        // `<prompt>` is a guide: accepting it does nothing, whatever the key,
+        // and Return over it sends the draft as typed (ZenComposer).
+        let guide = try #require(ZenCommandSuggestions.matches(for: "/cron add @daily ", in: commands).first)
+        #expect(guide.command == "<prompt>")
+        #expect(ZenCommandSuggestions.isGuide(guide))
+        #expect(ZenCommandSuggestions.accept(guide, in: "/cron add @daily ", submitting: true) == nil)
+        #expect(ZenCommandSuggestions.accept(guide, in: "/cron add @daily ", submitting: false) == nil)
+        let row = try #require(ZenSuggestionRow.rows(for: "/cron mailto ", commands: commands, mentions: []).first)
+        #expect(row.isGuide)
+        #expect(row.accept(in: "/cron mailto ", submitting: true) == nil)
+        #expect(!ZenCommandSuggestions.isGuide(cron))
+    }
+
 
 
 

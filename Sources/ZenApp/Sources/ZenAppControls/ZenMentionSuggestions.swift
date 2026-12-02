@@ -198,6 +198,15 @@ struct ZenSuggestionRow: Equatable, Sendable {
         return false
     }
 
+    /// A guide row of a command slot (``ZenCommandSuggestions/isGuide(_:)``):
+    /// accepting it does nothing, and Return over it sends the draft.
+    var isGuide: Bool {
+        if case let .command(descriptor) = source {
+            return ZenCommandSuggestions.isGuide(descriptor)
+        }
+        return false
+    }
+
     /// The rows for the token under the cursor: the leading mention takes
     /// precedence, as in the terminal editor (a draft cannot be both, because
     /// a slash command starts with `/` and a mention with `@`).

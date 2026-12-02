@@ -22,9 +22,14 @@ import ZenCODECore
 ///   and still replaces `/feature`).
 /// - The leading token completes the command; the slot after it completes
 ///   the command's first argument from a static catalog
-///   (``argumentsByCommand``), for commands the operator can run only; later
-///   slots are never completed.
+///   (``argumentsByCommand``), for commands the operator can run only. Later
+///   slots are completed only for `/cron`, whose operands form a small static
+///   grammar (`ZenCommandSuggestions+Cron.swift`); the later operands of every
+///   other command are free-form ids, paths or text.
 /// - Matching is case-sensitive, with the exact match first.
+/// - A guide row (``isGuide(_:)``, such as `<minute>`) names what a slot
+///   expects and is never inserted: accepting it does nothing, and Return
+///   over it sends the draft as typed, like the terminal editor.
 public enum ZenCommandSuggestions {
     /// What the cursor is completing in a draft.
     struct CompletionContext: Equatable, Sendable {
@@ -33,6 +38,11 @@ public enum ZenCommandSuggestions {
             case command
             /// The first argument of `command`, i.e. its subcommand slot.
             case argument(command: String)
+            /// A slot after the first argument of a command with a static
+            /// later vocabulary (only `/cron`). The arguments already typed
+            /// before the token under the cursor travel with it, because what
+            /// a slot means depends on them.
+            case laterArgument(command: String, precedingArguments: [String])
         }
 
         let kind: Kind
@@ -84,7 +94,29 @@ public enum ZenCommandSuggestions {
                 return []
             }
             return ordered(candidates: argumentSuggestions(for: command), prefix: context.prefix)
+        case let .laterArgument(command, precedingArguments):
+            // Same guard as above. The catalog matches the prefix itself and
+            // returns the final list: its guide rows are placeholders such as
+            // `<minute>` that the typed prefix must not filter out.
+            guard commands.contains(where: { $0.command == command }) else {
+                return []
+            }
+            return laterArgumentSuggestions(
+                for: command,
+                precedingArguments: precedingArguments,
+                prefix: context.prefix
+            )
         }
+    }
+
+    /// Whether `suggestion` is a guide row: a placeholder in angle brackets
+    /// (`<minute>`, `<prompt>`, …) that names what the slot expects and is
+    /// never inserted (the terminal's `TerminalCommandSuggestion.isHint`).
+    /// No command or argument the app completes is written that way.
+    static func isGuide(_ suggestion: ChatCommandDescriptor) -> Bool {
+        suggestion.command.count > 2
+            && suggestion.command.hasPrefix("<")
+            && suggestion.command.hasSuffix(">")
     }
 
     /// Accepts `suggestion` for the token under the cursor
@@ -94,13 +126,17 @@ public enum ZenCommandSuggestions {
     /// after a separating space. Any other suggestion submits when
     /// `submitting` (Return) and only completes otherwise (Tab, click).
     ///
-    /// `nil` when nothing in the draft is being completed.
+    /// `nil` when nothing in the draft is being completed, or when
+    /// `suggestion` is a guide row (``isGuide(_:)``), which is never inserted.
     static func accept(
         _ suggestion: ChatCommandDescriptor,
         in draft: String,
         cursor: Int? = nil,
         submitting: Bool
     ) -> Acceptance? {
+        guard !isGuide(suggestion) else {
+            return nil
+        }
         var buffer = Array(draft)
         guard let context = completionContext(in: buffer, cursor: cursor) else {
             return nil
@@ -156,11 +192,21 @@ public enum ZenCommandSuggestions {
         }
 
         let command = String(buffer[0..<commandEnd])
-        let precedingArguments = buffer[commandEnd..<start].split(separator: " ")
+        let precedingArguments = buffer[commandEnd..<start]
+            .split(separator: " ")
+            .map { String($0) }
         guard precedingArguments.isEmpty else {
-            // Later slots are free-form ids, paths or text for every command
-            // the app offers.
-            return nil
+            // Later slots depend on the arguments before them, which only a
+            // command with its own static vocabulary can interpret; for every
+            // other command they are free-form ids, paths or text.
+            guard completesLaterArguments(of: command) else {
+                return nil
+            }
+            return CompletionContext(
+                kind: .laterArgument(command: command, precedingArguments: precedingArguments),
+                replacementRange: start..<end,
+                prefix: String(buffer[start..<cursor])
+            )
         }
         return CompletionContext(
             kind: .argument(command: command),
@@ -195,12 +241,35 @@ public enum ZenCommandSuggestions {
         argumentsByCommand[command] ?? []
     }
 
+    /// Whether `command` also completes the slots after its first argument
+    /// (`TerminalPromptCompletionCatalog.completesLaterArguments`): only
+    /// `/cron` does.
+    static func completesLaterArguments(of command: String) -> Bool {
+        command == "/cron"
+    }
+
+    /// The suggestions for a slot after the first argument: final, already
+    /// matched against `prefix` and ordered, because their guide rows are
+    /// placeholders the prefix must not filter out. Empty for every command
+    /// other than `/cron`.
+    static func laterArgumentSuggestions(
+        for command: String,
+        precedingArguments: [String],
+        prefix: String
+    ) -> [ChatCommandDescriptor] {
+        guard completesLaterArguments(of: command) else {
+            return []
+        }
+        return cronLaterArgumentSuggestions(precedingArguments: precedingArguments, prefix: prefix)
+    }
+
     /// The first arguments of the commands the app offers, ported from
     /// `TerminalPromptCompletionCatalog.argumentsByCommand` of the terminal
-    /// UI (the app's own `/voice` completes the same subcommands as the
-    /// terminal's). Entries that need a further operand are marked
-    /// `requiresArgument`, so accepting them types a separator instead of
-    /// sending an incomplete line.
+    /// UI (the app's own `/voice` and `/telegram` complete the same
+    /// subcommands as the terminal's). Every command of the terminal catalog
+    /// that the app offers has its entry. Entries that need a further operand
+    /// are marked `requiresArgument`, so accepting them types a separator
+    /// instead of sending an incomplete line.
     ///
     /// Deliberately left out, because they do not work in the app:
     /// - `/tools logs`: the terminal's log viewer, a channel command the app
@@ -209,8 +278,9 @@ public enum ZenCommandSuggestions {
     ///   handler runs them, so the shared `/sessions` would save the session
     ///   under that name.
     ///
-    /// No command of the app completes the slots after its first argument
-    /// (in the terminal only `/cron` does, and the app does not offer it).
+    /// Only `/cron` also completes the slots after its first argument
+    /// (``laterArgumentSuggestions(for:precedingArguments:prefix:)``), as in
+    /// the terminal.
     static let argumentsByCommand: [String: [ChatCommandDescriptor]] = [
         "/sessions": [
             argument("/sessions", "save", "save the current session"),
@@ -251,6 +321,21 @@ public enum ZenCommandSuggestions {
             argument("/tools", "clear", "clear the tool selection"),
             argument("/tools", "disabled", "clear the tool selection")
         ],
+        "/feature": [
+            argument("/feature", "list", "enable/disable features"),
+            argument("/feature", "ls", "enable/disable features"),
+            argument("/feature", "status", "print known features"),
+            argument("/feature", "reload", "reload feature packages"),
+            argument("/feature", "enable", "enable a feature by id", requiresArgument: true),
+            argument("/feature", "disable", "disable a feature by id", requiresArgument: true),
+            argument("/feature", "edit", "edit a feature by id", requiresArgument: true),
+            argument("/feature", "modify", "edit a feature by id", requiresArgument: true),
+            argument("/feature", "update", "edit a feature by id", requiresArgument: true),
+            argument("/feature", "promote", "promote a feature by id", requiresArgument: true),
+            argument("/feature", "delete", "delete a feature by id", requiresArgument: true),
+            argument("/feature", "build", "build a feature by id", requiresArgument: true),
+            argument("/feature", "validate", "validate a feature by id", requiresArgument: true)
+        ],
         "/attach": [
             argument("/attach", "list", "show pending attachments"),
             argument("/attach", "delete", "remove pending attachments", requiresArgument: true)
@@ -258,6 +343,22 @@ public enum ZenCommandSuggestions {
         "/changes": [
             argument("/changes", "diff", "include patches"),
             argument("/changes", "--diff", "include patches")
+        ],
+        "/telegram": [
+            argument("/telegram", "on", "start Telegram control"),
+            argument("/telegram", "off", "stop Telegram control")
+        ],
+        "/cron": [
+            argument("/cron", "list", "show scheduled prompts with their numbers"),
+            argument(
+                "/cron",
+                "add",
+                "[-json] [-agent <name>] <schedule> [-f <path>] <prompt>",
+                requiresArgument: true
+            ),
+            argument("/cron", "remove", "<n> · delete entry n from /cron list", requiresArgument: true),
+            argument("/cron", "run", "<n> · run entry n now, as cron would", requiresArgument: true),
+            argument("/cron", "mailto", "[address|none|default] · where cron mails results")
         ],
         "/voice": [
             argument("/voice", "on", "start voice mode"),

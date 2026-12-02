@@ -20,7 +20,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
   modification prompt runs at once when you gave the requirements, otherwise
   it is put in the composer for you to complete. The command runs on
   `ChannelFeatureCommand`, a public runner of `ZenCODECore` for channels
-  without a terminal, with the terminal's reports and prompts.
+  without a terminal, with the terminal's reports and prompts. The composer
+  suggests its subcommands, as the terminal's prompt editor does.
 - macOS app: `/cron` schedules prompts in your crontab as in the terminal,
   with the same `list`, `add`, `remove`, `run`, and `mailto` on the same
   ZenCODE block, so the app and the terminal share the entries. `/cron add`
@@ -28,7 +29,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
   arrives in the window that started it when the job ends, one run at a time
   in the app. The command runs on `ChannelCronCommand`, a public runner of
   `ZenCODECore`, which the terminal and the app declare with the same
-  descriptor.
+  descriptor. The composer suggests its subcommands and, like the terminal's
+  prompt editor, the operands of `add` (`-json`, `-agent`, the schedule
+  aliases and examples, `-f`), of `remove`, `run`, and `mailto`, with guide
+  rows such as `<minute>` or `<prompt>` that are never inserted.
 - ACP: `/skills` is advertised with the session's commands, so an editor
   without a skill menu lists and selects the session's prompt skills, and
   installs one from a GitHub URL or a local path. A bare `/skills` answers the
@@ -92,6 +96,11 @@ Release tags follow the strict `vX.Y.Z` contract described in
   members of `AgentDS4RuntimeManifest` and `AgentDS4RuntimeTuning`, and the
   `invalidPower`, `invalidSteeringFFN`, and `invalidSteeringAttn` cases of
   `AgentDS4RuntimeConfigurationError`.
+
+### Fixed
+
+- macOS app: the composer suggests `on` and `off` after `/telegram`, as the
+  terminal's prompt editor does.
 
 ## [6.3.2] - 2026-11-30
 

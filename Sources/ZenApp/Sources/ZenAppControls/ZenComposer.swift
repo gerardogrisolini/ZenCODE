@@ -499,9 +499,11 @@ public struct ZenComposer<Footer: View>: View {
 
     private func handleReturn(modifiers: EventModifiers) -> KeyPress.Result {
         let highlighted = navigator.highlighted(in: visibleSuggestions)
+        // A guide row (`<prompt>`, …) is never inserted: Return over it sends
+        // the draft as typed, like the terminal editor.
         switch ZenComposerLogic.returnAction(
             modifiers: modifiers,
-            hasSuggestion: highlighted != nil,
+            hasSuggestion: highlighted.map { !$0.isGuide } ?? false,
             hasMarkedText: ZenComposerLogic.focusedInputHasMarkedText()
         ) {
         case .insertNewline:
