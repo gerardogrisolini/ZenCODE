@@ -32,9 +32,9 @@ public enum AgentDS4PathValidationError: LocalizedError, Equatable, Sendable {
     case modelPathEscapesRoot(String)
     case modelPathContainsSymbolicLink(String)
     case modelPathNotRegularFile(String)
-    /// An auxiliary file (vision projector, MTP/DSpark GGUF, steering file)
-    /// failed the same checks as the model path. `reason` is the description
-    /// of the underlying path error.
+    /// An auxiliary file (vision projector, MTP/DSpark GGUF) failed the same
+    /// checks as the model path. `reason` is the description of the
+    /// underlying path error.
     case auxiliaryFileInvalid(option: String, reason: String)
 
     public var errorDescription: String? {
@@ -69,13 +69,10 @@ public enum AgentDS4PathValidationError: LocalizedError, Equatable, Sendable {
 
 public enum AgentDS4RuntimeConfigurationError: LocalizedError, Equatable, Sendable {
     case invalidContextWindow(Int)
-    case invalidPower(Int)
     case invalidMTPDraftTokens(Int)
     case invalidMTPMargin(Double)
     case invalidThreads(Int)
     case invalidPrefillChunk(Int)
-    case invalidSteeringFFN(Double)
-    case invalidSteeringAttn(Double)
     case invalidEngineSessions(Int)
     /// `option` is `cudaArch` or `rocmArch`.
     case invalidArchitecture(option: String, value: String)
@@ -85,8 +82,6 @@ public enum AgentDS4RuntimeConfigurationError: LocalizedError, Equatable, Sendab
         switch self {
         case let .invalidContextWindow(value):
             return "The DS4 context window must be between 1 and 1048576 tokens (got \(value))."
-        case let .invalidPower(value):
-            return "The DS4 power must be between 1 and 100 (got \(value))."
         case let .invalidMTPDraftTokens(value):
             return "The DS4 MTP draft tokens must be between 1 and 16 (got \(value))."
         case let .invalidMTPMargin(value):
@@ -95,10 +90,6 @@ public enum AgentDS4RuntimeConfigurationError: LocalizedError, Equatable, Sendab
             return "The DS4 thread count must be greater than 0 (got \(value))."
         case let .invalidPrefillChunk(value):
             return "The DS4 prefill chunk must be greater than 0 (got \(value))."
-        case let .invalidSteeringFFN(value):
-            return "The DS4 FFN steering scale must be between -100 and 100 (got \(value))."
-        case let .invalidSteeringAttn(value):
-            return "The DS4 attention steering scale must be between -100 and 100 (got \(value))."
         case let .invalidEngineSessions(value):
             return "The DS4 engine session count must be between 1 and 8 (got \(value))."
         case let .invalidArchitecture(option, value):
@@ -260,15 +251,14 @@ public enum AgentDS4PathGuard {
 ///
 /// The setup runner uses this value both for the defaults shown to the user
 /// and as a test seam, while ``AgentDS4RuntimeManifest`` remains the persisted
-/// source of truth. It carries every scalar launch option plus the steering
-/// file; the vision and MTP/DSpark GGUFs are chosen from the DS4 folder
-/// listing instead, so they have no field here.
+/// source of truth. It carries every scalar launch option; the vision and
+/// MTP/DSpark GGUFs are chosen from the DS4 folder listing instead, so they
+/// have no field here.
 public struct AgentDS4RuntimeTuning: Codable, Equatable, Hashable, Sendable {
     public let contextWindow: Int
     public let ssdStreaming: Bool
     /// GLM internal MTP (`--mtp`); the MTP/DSpark support GGUF is separate.
     public let mtp: Bool
-    public let power: Int
     public let dspark: Bool
     public let mtpDraftTokens: Int?
     public let mtpMargin: Double?
@@ -276,10 +266,6 @@ public struct AgentDS4RuntimeTuning: Codable, Equatable, Hashable, Sendable {
     public let threads: Int?
     public let prefillChunk: Int?
     public let warmWeights: Bool
-    /// Steering direction file, relative to the DS4 folder.
-    public let steeringRelativePath: String?
-    public let steeringFFN: Double?
-    public let steeringAttn: Double?
     public let cudaArch: String?
     public let rocmArch: String?
     public let engineSessions: Int
@@ -289,7 +275,6 @@ public struct AgentDS4RuntimeTuning: Codable, Equatable, Hashable, Sendable {
         contextWindow: Int = 65_536,
         ssdStreaming: Bool = false,
         mtp: Bool = false,
-        power: Int = 100,
         dspark: Bool = false,
         mtpDraftTokens: Int? = nil,
         mtpMargin: Double? = nil,
@@ -297,9 +282,6 @@ public struct AgentDS4RuntimeTuning: Codable, Equatable, Hashable, Sendable {
         threads: Int? = nil,
         prefillChunk: Int? = nil,
         warmWeights: Bool = false,
-        steeringRelativePath: String? = nil,
-        steeringFFN: Double? = nil,
-        steeringAttn: Double? = nil,
         cudaArch: String? = nil,
         rocmArch: String? = nil,
         engineSessions: Int = AgentDS4RuntimeManifest.defaultEngineSessions,
@@ -308,7 +290,6 @@ public struct AgentDS4RuntimeTuning: Codable, Equatable, Hashable, Sendable {
         self.contextWindow = contextWindow
         self.ssdStreaming = ssdStreaming
         self.mtp = mtp
-        self.power = power
         self.dspark = dspark
         self.mtpDraftTokens = mtpDraftTokens
         self.mtpMargin = mtpMargin
@@ -316,9 +297,6 @@ public struct AgentDS4RuntimeTuning: Codable, Equatable, Hashable, Sendable {
         self.threads = threads
         self.prefillChunk = prefillChunk
         self.warmWeights = warmWeights
-        self.steeringRelativePath = steeringRelativePath
-        self.steeringFFN = steeringFFN
-        self.steeringAttn = steeringAttn
         self.cudaArch = cudaArch
         self.rocmArch = rocmArch
         self.engineSessions = engineSessions

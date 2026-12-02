@@ -262,8 +262,17 @@ extension ZenWindowSession {
                 purpose = commandPurpose
                 typedByOperator = locksResponseLanguage
             case .channelCommand:
-                await runChannelCommand(line)
-                return
+                switch await runChannelCommand(line, controller: controller) {
+                case .none:
+                    return
+                case let .runPrompt(commandPrompt):
+                    // The Builder's prompt `/feature` built, run as one the
+                    // operator typed, as the terminal runs it.
+                    prompt = commandPrompt
+                case let .prefillPrompt(commandPrompt):
+                    prefillDraft(with: commandPrompt)
+                    return
+                }
             default:
                 return
             }
@@ -289,16 +298,26 @@ extension ZenWindowSession {
 
     /// The commands only the window runs: `/exit`, `/artifacts`, which
     /// toggles the artifacts sidebar (with arguments it answers the core's
-    /// notice and toggles nothing), `/telegram`
+    /// notice and toggles nothing), `/feature`
+    /// (``runFeatureCommand(_:controller:)``), `/cron`
+    /// (``runCronCommand(_:controller:)``), `/telegram`
     /// (``runTelegramCommand(_:)``), and `/voice`, which the app's voice
     /// session runs once this window became the one it follows
     /// (``ZenAppRuntime/runVoiceCommand(_:from:)``); every other channel
     /// command of the shared layer is not offered by the app. While Telegram
     /// drives the slot, `/voice` never gets here: the host refuses it, as
     /// every line but `/telegram`, `/telegram off`, and `/exit`, before it
-    /// runs (``perform(_:stop:)``).
-    private func runChannelCommand(_ line: String) async {
+    /// runs (``perform(_:stop:)``). The result is what the line does next:
+    /// only `/feature` builds a prompt.
+    private func runChannelCommand(
+        _ line: String,
+        controller: ChatSessionController
+    ) async -> ChannelCommandFollowUp {
         switch ZenAppCommands.registry.descriptor(forLine: line)?.command {
+        case ZenAppCommands.feature.command:
+            return await runFeatureCommand(line, controller: controller)
+        case ZenAppCommands.cron.command:
+            await runCronCommand(line, controller: controller)
         case ZenAppCommands.exit.command:
             closeRequested = true
         case ZenAppCommands.artifacts.command:
@@ -315,6 +334,7 @@ extension ZenWindowSession {
         default:
             await appendLocal(.local(text: "`\(line)` is not available in the app.", isFailure: true))
         }
+        return .none
     }
 
     /// Shows the artifacts sidebar when it is hidden, hides it otherwise.

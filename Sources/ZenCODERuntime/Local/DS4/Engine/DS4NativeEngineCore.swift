@@ -296,14 +296,6 @@ final class DS4NativeEngineCore: @unchecked Sendable {
                 }
                 return session
             },
-            configure: { session, settings in
-                if let percent = settings.powerPercent {
-                    try check(symbols.sessionSetPower(session, Int32(percent)))
-                }
-                if let scale = settings.steeringFFNScale {
-                    try check(symbols.sessionSetDirectionalSteeringFFN(session, scale))
-                }
-            },
             free: { [symbols] _, session in
                 symbols.sessionFree(session)
             }
@@ -478,28 +470,6 @@ final class DS4NativeEngineCore: @unchecked Sendable {
     /// Sessions alive in the pool (0 once the engine is closed).
     var liveSessionCount: Int {
         isOpen ? pool.count : 0
-    }
-
-    func setPower(sessionID: String, percent: Int) throws {
-        _ = try requireEngine()
-        guard (1...100).contains(percent) else {
-            throw DS4EngineError.invalidArgument("power must be between 1 and 100, got \(percent)")
-        }
-        if let session = pool.peekHandle(for: sessionID) {
-            try check(symbols.sessionSetPower(session, Int32(percent)))
-        }
-        pool.updateSettings(for: sessionID) { $0.powerPercent = percent }
-    }
-
-    func setSteeringFFN(sessionID: String, scale: Double) throws {
-        _ = try requireEngine()
-        guard scale.isFinite, (-100.0...100.0).contains(scale) else {
-            throw DS4EngineError.invalidArgument("steering scale must be between -100 and 100, got \(scale)")
-        }
-        if let session = pool.peekHandle(for: sessionID) {
-            try check(symbols.sessionSetDirectionalSteeringFFN(session, scale))
-        }
-        pool.updateSettings(for: sessionID) { $0.steeringFFNScale = scale }
     }
 
     func saveCheckpoint(sessionID: String, to url: URL, trailer: Data?) throws -> DS4CheckpointSaveOutcome {

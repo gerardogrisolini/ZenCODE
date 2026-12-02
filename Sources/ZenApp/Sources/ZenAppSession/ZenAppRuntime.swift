@@ -108,6 +108,10 @@ public final class ZenAppRuntime {
     @ObservationIgnored private var accessModeToggle: Task<Void, Never>?
     /// Voice mode, for every window.
     @ObservationIgnored let voice: ZenAppVoice
+    /// `/cron` of every window, on the user's crontab: one for the app, as
+    /// one for the terminal's process, so at most one `/cron run` runs at a
+    /// time; its report goes to the window that started it.
+    @ObservationIgnored let cronCommand = ChannelCronCommand()
     /// The windows that became active, the most recent last.
     @ObservationIgnored private var voiceActivations: [UUID] = []
     @ObservationIgnored private var voiceStateObservation: Task<Void, Never>?
@@ -675,6 +679,8 @@ public final class ZenAppRuntime {
         for window in closing {
             window.cancelWork()
         }
+        // A `/cron run` in flight ends with the app, its job terminated.
+        await cronCommand.cancelActiveRun()
         // The shell stream ends with the host, after its last snapshot.
         await shellObservation?.value
         shellObservation = nil

@@ -9,7 +9,8 @@
 //  only thanks to the private `ds4_*` keys of the messages (`DS4MessageKeys`:
 //  the raw assistant text, the frozen user content with the memory block, the
 //  tool-call replays, the malformed-call observation, the think mode, the
-//  system-prompt reminder flag, the `/ds4 hints` note before a user message
+//  system-prompt reminder flag, the hints note before a user message
+//  (`DS4HintsNote.swift`)
 //  and the token ids of the turns the engine generated). Those keys never
 //  reach the `.session` file
 //  (snapshots go through `agentRuntimeMessages`, which reads only the known

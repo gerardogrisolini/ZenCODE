@@ -3,8 +3,9 @@
 //  ZenCODE
 //
 //  Preparation of a DS4 engine round, outside the generation lease: images,
-//  frozen current-turn user content, prompt rendering and tokenization,
-//  compaction and the reserved output tokens.
+//  frozen current-turn user content, the hints note of a restored context,
+//  prompt rendering and tokenization, compaction and the reserved output
+//  tokens.
 //
 
 import Foundation
@@ -42,7 +43,7 @@ extension RemoteGenerationClient {
 
         try await prepareDS4Images(lease: lease, visionConfigured: visionConfigured, onEvent: onEvent)
         try freezeDS4UserContent(lease: lease)
-        // `/ds4 hints`: the note of this conversation boundary, if the setting changed.
+        // A context restored with old hints notes is told, once, that hints are off.
         try applyDS4HintsBoundary(lease: lease)
 
         guard let session = currentSession(for: lease) else {
@@ -127,8 +128,9 @@ extension RemoteGenerationClient {
                 ) != nil else {
                     break
                 }
-                // The compacted context forgot the hints instructions (`compactSession`
-                // marked the state); the note is decided again for the kept user message.
+                // The compaction may have kept an old hints note in the tail
+                // (`compactSession` marked the state); the note is decided
+                // again for the kept user message.
                 try applyDS4HintsBoundary(lease: lease, replacingRecordedNote: true)
                 guard let compacted = currentSession(for: lease) else {
                     throw RemoteGenerationClientError.missingSession
@@ -309,5 +311,42 @@ extension RemoteGenerationClient {
         )
         ds4State.reserveTokensByIdentity[identity] = reserve
         return reserve
+    }
+
+    /// `agent_worker_append_hints_context`: at the start of a user turn (the
+    /// last message is the new user message) asks the session's hints state
+    /// for a note (``DS4HintsState/nextNote()``) and records it on that
+    /// message. `replacingRecordedNote` re-decides a message that already
+    /// carries a note, after a compaction kept it in the tail.
+    func applyDS4HintsBoundary(lease: SessionLease, replacingRecordedNote: Bool = false) throws {
+        guard let session = currentSession(for: lease) else {
+            throw RemoteGenerationClientError.missingSession
+        }
+        guard var state = ds4State.hintsBySessionID[lease.id],
+              let index = session.messages.indices.last,
+              DS4TranscriptRenderer.role(of: session.messages[index]) == "user" else {
+            return
+        }
+        let hasRecordedNote = session.messages[index][DS4MessageKeys.hintsNote] != nil
+        if hasRecordedNote, !replacingRecordedNote {
+            return
+        }
+        let note = state.nextNote()
+        if note != nil {
+            ds4State.hintsBySessionID[lease.id] = state
+        }
+        guard note != nil || hasRecordedNote else {
+            return
+        }
+        mutateSession(for: lease) { session in
+            guard index < session.messages.count else {
+                return
+            }
+            if let note {
+                session.messages[index][DS4MessageKeys.hintsNote] = note
+            } else {
+                session.messages[index].removeValue(forKey: DS4MessageKeys.hintsNote)
+            }
+        }
     }
 }

@@ -2,7 +2,7 @@
 //  DS4EngineABI+Symbols.swift
 //  ZenCODE
 //
-//  Swift mirror of `zencode_ds4_abi.h` (ABI v2): one `@convention(c)`
+//  Swift mirror of `zencode_ds4_abi.h` (ABI v3): one `@convention(c)`
 //  typealias per exported function, the callback types and every constant.
 //  `zen` never links DS4: `DS4EngineLibrary` resolves each symbol with
 //  `dlsym` and casts it to these types, so a signature here must match the
@@ -163,8 +163,6 @@ extension DS4EngineABI {
         UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, ProgressFunction?, CancelFunction?,
         UnsafeMutableRawPointer?, UnsafeMutablePointer<Int32>?, UnsafeMutablePointer<Int32>?
     ) -> Int32
-    typealias SessionSetPowerFunction = @convention(c) (UnsafeMutableRawPointer?, Int32) -> Int32
-    typealias SessionSetSteeringFunction = @convention(c) (UnsafeMutableRawPointer?, Double) -> Int32
     typealias SessionGenerateFunction = @convention(c) (
         UnsafeMutableRawPointer?, Int32, Int32, Double, Int32, Double, Double, UInt64,
         EmitFunction?, CancelFunction?, UnsafeMutableRawPointer?
@@ -184,7 +182,7 @@ extension DS4EngineABI {
         UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?, UnsafeMutablePointer<Int>?
     ) -> Int32
 
-    /// Every function exported by ABI v2, in header order. `DS4EngineSymbols`
+    /// Every function exported by ABI v3, in header order. `DS4EngineSymbols`
     /// resolves exactly this list.
     static let symbolNames: [String] = [
         "zencode_ds4_abi_version",
@@ -225,8 +223,6 @@ extension DS4EngineABI {
         "zencode_ds4_session_sync",
         "zencode_ds4_session_pos",
         "zencode_ds4_session_ctx",
-        "zencode_ds4_session_set_power",
-        "zencode_ds4_session_set_directional_steering_ffn",
         "zencode_ds4_session_generate",
         "zencode_ds4_stat",
         "zencode_ds4_session_transcript_len",

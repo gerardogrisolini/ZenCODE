@@ -1176,13 +1176,15 @@ switch.
   never asked, and `ChatToolConsentAuthorizer` refuses the gated tools
   (`ChatToolConsentAuthorizer.gatedToolNames`: `local.exec` and the
   destructive direct tools) with a diagnostic.
-- **Channel commands.** `/voice`, `/ds4`, the optional features
-  (`/feature`), ZenCRON, and `/cron` are commands of the terminal channel,
-  outside the API; an app runs `/voice` lines through its own
-  `VoiceModeSession` (see [Voice Mode](#voice-mode)). With the default
-  `commandRegistry` (`ChatCommandRegistry.sharedDescriptors`) those lines
-  answer as unknown commands, and `/tools logs` answers `.channelCommand`.
-  The Chat layer starts no process.
+- **Channel commands.** `/voice`, the optional features (`/feature`),
+  ZenCRON, and `/cron` are channel commands, outside the Chat API; an app
+  runs `/voice` lines through its own `VoiceModeSession` (see
+  [Voice Mode](#voice-mode)), and `/feature` and `/cron` lines through the
+  `ChannelFeatureCommand` and `ChannelCronCommand` runners of `ZenCODECore`,
+  as the macOS app does (see [architecture.md](architecture.md)). With the
+  default `commandRegistry` (`ChatCommandRegistry.sharedDescriptors`) those
+  lines answer as unknown commands, and `/tools logs` answers
+  `.channelCommand`. The Chat layer starts no process.
 
 ## Compatibility
 

@@ -203,14 +203,6 @@ final class DS4NativeEngine: DS4Engine {
         (try? await perform { core in core.liveSessionCount }) ?? 0
     }
 
-    func setPower(sessionID: String, percent: Int) async throws {
-        try await perform { core in try core.setPower(sessionID: sessionID, percent: percent) }
-    }
-
-    func setSteeringFFN(sessionID: String, scale: Double) async throws {
-        try await perform { core in try core.setSteeringFFN(sessionID: sessionID, scale: scale) }
-    }
-
     func saveCheckpoint(sessionID: String, to url: URL, trailer: Data?) async throws -> DS4CheckpointSaveOutcome {
         try await perform { core in try core.saveCheckpoint(sessionID: sessionID, to: url, trailer: trailer) }
     }

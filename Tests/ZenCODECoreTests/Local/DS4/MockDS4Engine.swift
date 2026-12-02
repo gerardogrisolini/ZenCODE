@@ -213,7 +213,6 @@ final class MockDS4Engine: DS4Engine {
         _ = try? state.pool.acquire(
             sessionID,
             create: { handle },
-            configure: { _, _ in },
             free: { id, _ in evicted.append(id) }
         )
         for id in evicted {
@@ -501,22 +500,6 @@ final class MockDS4Engine: DS4Engine {
 
     func liveSessionCount() async -> Int {
         state.withLock { $0.pool.count }
-    }
-
-    func setPower(sessionID: String, percent: Int) async throws {
-        try record(.setPower(sessionID: sessionID, percent: percent))
-        guard (1...100).contains(percent) else {
-            throw DS4EngineError.invalidArgument("power must be between 1 and 100")
-        }
-        state.withLock { $0.pool.updateSettings(for: sessionID) { $0.powerPercent = percent } }
-    }
-
-    func setSteeringFFN(sessionID: String, scale: Double) async throws {
-        try record(.setSteeringFFN(sessionID: sessionID, scale: scale))
-        guard scale.isFinite, (-100.0...100.0).contains(scale) else {
-            throw DS4EngineError.invalidArgument("steering scale must be between -100 and 100")
-        }
-        state.withLock { $0.pool.updateSettings(for: sessionID) { $0.steeringFFNScale = scale } }
     }
 
     /// Writes `checkpointMagic + trailer` to `url` and remembers the operations.

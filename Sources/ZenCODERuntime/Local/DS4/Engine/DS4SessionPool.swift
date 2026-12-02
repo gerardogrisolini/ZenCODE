@@ -16,20 +16,7 @@
 //  - The pinned session (last successful sync / load, until its generate
 //    returns) is skipped by LRU and evicted only when it is the sole
 //    candidate: under the generation lease that means its turn is over.
-//  - Power / steering settings are remembered per sessionID, survive
-//    eviction (reapplied to the recreated session) and are dropped by
-//    `remove` (session released).
 //
-
-/// Per-session evaluation settings reapplied when a session is recreated.
-struct DS4SessionSettings: Sendable, Hashable {
-    var powerPercent: Int?
-    var steeringFFNScale: Double?
-
-    var isEmpty: Bool {
-        powerPercent == nil && steeringFFNScale == nil
-    }
-}
 
 struct DS4SessionPool<Handle> {
     let capacity: Int
@@ -40,7 +27,6 @@ struct DS4SessionPool<Handle> {
     }
 
     private var entries: [String: Entry] = [:]
-    private var settings: [String: DS4SessionSettings] = [:]
     private var clock: UInt64 = 0
     private(set) var pinnedSessionID: String?
 
@@ -75,12 +61,10 @@ struct DS4SessionPool<Handle> {
 
     /// Returns the live handle of `sessionID`, or creates one: evicts the LRU
     /// session first when the pool is full (`free` releases its handle),
-    /// then calls `create` and `configure` with the remembered settings (when
-    /// any). A failing `configure` frees the new handle and rethrows.
+    /// then calls `create`.
     mutating func acquire(
         _ sessionID: String,
         create: () throws -> Handle,
-        configure: (Handle, DS4SessionSettings) throws -> Void,
         free: (_ sessionID: String, _ handle: Handle) -> Void
     ) throws -> (handle: Handle, created: Bool) {
         if let handle = existingHandle(for: sessionID) {
@@ -95,14 +79,6 @@ struct DS4SessionPool<Handle> {
             }
         }
         let handle = try create()
-        if let stored = settings[sessionID], !stored.isEmpty {
-            do {
-                try configure(handle, stored)
-            } catch {
-                free(sessionID, handle)
-                throw error
-            }
-        }
         clock += 1
         entries[sessionID] = Entry(handle: handle, lastUse: clock)
         return (handle, true)
@@ -127,25 +103,17 @@ struct DS4SessionPool<Handle> {
         }
     }
 
-    mutating func updateSettings(for sessionID: String, _ update: (inout DS4SessionSettings) -> Void) {
-        var value = settings[sessionID] ?? DS4SessionSettings()
-        update(&value)
-        settings[sessionID] = value.isEmpty ? nil : value
-    }
-
     /// Removes the session (released for good): returns its handle, when
-    /// live, for the caller to free, and forgets its settings.
+    /// live, for the caller to free.
     mutating func remove(_ sessionID: String) -> Handle? {
-        settings[sessionID] = nil
         unpin(sessionID)
         return entries.removeValue(forKey: sessionID)?.handle
     }
 
-    /// Removes every session and setting; returns the live handles.
+    /// Removes every session; returns the live handles.
     mutating func removeAll() -> [Handle] {
         let handles = sessionIDsByRecency.compactMap { entries[$0]?.handle }
         entries.removeAll()
-        settings.removeAll()
         pinnedSessionID = nil
         return handles
     }

@@ -903,30 +903,73 @@ starts in the default mode.
 ## Commands
 
 The app runs the shared slash commands of the Chat API, with its own
-`/artifacts`, `/telegram`, `/voice`, and `/exit`:
+`/artifacts`, `/telegram`, `/voice`, and `/exit`, and the terminal's
+`/feature` and `/cron`:
 
 | Commands | Notes |
 | --- | --- |
 | `/help` | Lists the commands the window runs |
 | `/models`, `/think`, `/agents` | Selection popovers; `/models` and `/think` change the session of the window only and are not saved as defaults |
 | `/tools`, `/skills` | Selection popovers; `/skills` also installs and uninstalls |
+| `/feature` | Swift feature packages, with the Builder agent only, as in the terminal; see [Features](#features) |
 | `/sessions` | List, save, new (this window only), compact, delete, restore |
 | `/attach`, `/open` | Attachment picker and files, default application |
 | `/artifacts` | Shows or hides the artifacts sidebar; runs while a turn runs |
 | `/changes`, `/undo`, `/review` | Changes (`/changes diff`), undo, review |
 | `/tasks`, `/plan`, `/goal` | Task graph, planning, and goals |
+| `/cron` | Prompts scheduled in your crontab, as in the terminal; see [Scheduled prompts](#scheduled-prompts) |
 | `/telegram` | Status, `on`, `off` of the Telegram remote control; offered once Telegram is set up; `/telegram` and `/telegram off` run while a turn runs; see [Telegram](#telegram) |
 | `/voice` | `on`, `off`, `pause`, `resume`, and alone to pause or resume voice mode, one for the whole app; runs while a turn runs; see [Voice](#voice) |
 | `/exit` | Closes the window; refused while a turn runs |
+
+### Features
+
+`/feature` manages the Swift feature packages as the terminal's does (see
+[builder.md](builder.md)), with the same actions, reports, and prompts, and
+only while the window's agent is the Builder (`/agents Builder`); with any
+other agent it answers that the command belongs to the Builder. It does not
+run while a turn runs. Its questions open as the window's other requests: the
+texts in the request sheet, where an empty answer takes the default shown in
+brackets, the choices and the confirmations (Yes or No) in the menu popover,
+and the enable/disable menu of `/feature list` as a menu with checkboxes.
+Cancelling a question cancels the command.
+
+- `/feature` alone starts the creation wizard: the goal, the template (basic
+  Swift feature or MCP bridge), the id, the names, and the transport of a
+  bridge. A basic feature is scaffolded as a disabled draft and handed to the
+  Builder: with a goal, its implementation prompt runs at once, as a prompt
+  you typed; without one, the prompt is put in the composer, ending with
+  `Goal / requirements:`, for you to complete and send. A bridge is built at
+  once, and enabled and selected when you asked for it; one that does not
+  build is handed to the Builder, with its repair prompt, in the same way.
+- `/feature edit <id> [requirements]` does the same with the modification
+  prompt; what you typed in the composer meanwhile is kept after the prompt.
+- `/feature list`, `status`, `reload`, `enable`, `disable`, `build`,
+  `validate`, `delete`, and `promote` work as in the terminal; `delete` and
+  `promote` ask for a confirmation first.
+
+### Scheduled prompts
+
+`/cron` schedules headless prompts in the crontab of your user, as the
+terminal's does (see [Scheduled Prompts](zen.md#scheduled-prompts-crontab)):
+the same `list`, `add`, `remove`, `run`, and `mailto`, with the same checks and
+messages, on the same ZenCODE block of the crontab, so the app and the terminal
+see and change the same entries. `/cron add` schedules the prompt in the
+window's workspace, and `-agent` names one of the agents the window offers.
+ZenCRON must be built first, from `zen --setup`, as for the terminal. It is
+offered with every agent, and does not run while a turn runs.
+
+`/cron run <n>` starts the entry as cron would and answers at once; its report
+is a message of the window that started it when the job ends, and the window
+stays usable meanwhile. One `/cron run` runs at a time in the app, whichever
+window started it; quitting the app ends it.
 
 ## Limits
 
 Some features of the terminal chat are not in the app. They stay in the
 terminal:
 
-- `/feature`, `/cron`, and `/ds4` are not offered, and answer as
-  unknown commands. `/tools logs` answers that it is not available in the
-  app.
+- `/tools logs` answers that it is not available in the app.
 - Telegram differs from the terminal in two points: `/telegram on` is refused
   while the window runs a line, and `/telegram off` shows no `Catch-up from
   Telegram:` block (see [Telegram](#telegram)).

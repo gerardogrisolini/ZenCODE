@@ -12,6 +12,23 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Added
 
+- macOS app: `/feature` manages the Swift feature packages as in the
+  terminal, with the Builder agent only (any other agent answers that the
+  command belongs to the Builder). The creation wizard, the enable/disable menu
+  of `/feature list`, and the confirmations of `delete` and `promote` open as
+  the window's request sheets and menus; the Builder's implementation or
+  modification prompt runs at once when you gave the requirements, otherwise
+  it is put in the composer for you to complete. The command runs on
+  `ChannelFeatureCommand`, a public runner of `ZenCODECore` for channels
+  without a terminal, with the terminal's reports and prompts.
+- macOS app: `/cron` schedules prompts in your crontab as in the terminal,
+  with the same `list`, `add`, `remove`, `run`, and `mailto` on the same
+  ZenCODE block, so the app and the terminal share the entries. `/cron add`
+  schedules the prompt in the window's workspace; the report of `/cron run`
+  arrives in the window that started it when the job ends, one run at a time
+  in the app. The command runs on `ChannelCronCommand`, a public runner of
+  `ZenCODECore`, which the terminal and the app declare with the same
+  descriptor.
 - ACP: `/skills` is advertised with the session's commands, so an editor
   without a skill menu lists and selects the session's prompt skills, and
   installs one from a GitHub URL or a local path. A bare `/skills` answers the
@@ -49,6 +66,32 @@ Release tags follow the strict `vX.Y.Z` contract described in
   the file artifacts that follow the call do, instead of coloring only the `+`
   and `-` in front of it. The tint reaches the right edge of the terminal, and a
   row that does not fit it is still drawn plain, as before.
+
+### Removed
+
+- Terminal: `/ds4` (`status`, `power`, `steer`, `hints`) is gone, and so are
+  the DS4 power throttle and directional steering. DS4 itself applies the
+  power throttle only to DeepSeek V4 on a GPU backend and refuses it for
+  DeepSeek V4.1, GLM 5.2, and Qwen 3.8, and the values were lost whenever the
+  session was rebuilt. The `power`, `steeringRelativePath`, `steeringFFN`, and
+  `steeringAttn` keys of a model's `ds4Runtime` are retired: a settings file
+  that still has them loads, they are ignored, and they are dropped on the next
+  write, so the engine always runs at full power and without steering; setup
+  no longer carries them. A KV checkpoint saved with `/ds4 hints on` still
+  restores, and the next prompt tells the model that hints are disabled. The
+  engine shim moves to ABI v3, without `zencode_ds4_session_set_power`,
+  `zencode_ds4_session_set_directional_steering_ffn`, and the `power_percent`
+  and `directional_steering_*` engine options: rebuild the DS4 engine library
+  once (`zen --setup` > **DS4 local runtime (in-process engine)** > **Rebuild
+  the DS4 engine**, or the command shown when the model loads). The runtime
+  API behind the command is removed with it:
+  `AgentCoreSessionRunner.ds4Control(_:sessionID:)`, the `ds4Control`
+  requirement of `AgentRuntimeBackend` and its implementations,
+  `AgentDS4ControlCommand`, `AgentDS4ControlResult`, `AgentDS4ControlError`,
+  `AgentDS4Status`, and `AgentDS4LibraryState`, the `power` and steering
+  members of `AgentDS4RuntimeManifest` and `AgentDS4RuntimeTuning`, and the
+  `invalidPower`, `invalidSteeringFFN`, and `invalidSteeringAttn` cases of
+  `AgentDS4RuntimeConfigurationError`.
 
 ## [6.3.2] - 2026-11-30
 

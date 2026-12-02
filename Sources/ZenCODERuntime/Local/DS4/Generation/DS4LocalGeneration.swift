@@ -15,25 +15,18 @@ import Foundation
 
 struct DS4LocalGeneration: Sendable {
     typealias ConfigurationResolver = @Sendable (AgentDS4RuntimeManifest) throws -> DS4EngineConfiguration
-    /// State of the engine library of a manifest (`/ds4 status`).
-    typealias LibraryStatusResolver = @Sendable (AgentDS4RuntimeManifest) -> DS4EngineLibraryStatus
 
     /// Registry and configuration resolver shared by a backend and its sub-agents.
     struct Environment: Sendable {
         let registry: DS4EngineRegistry
         let resolveConfiguration: ConfigurationResolver
-        let libraryStatus: LibraryStatusResolver
 
         init(
             registry: DS4EngineRegistry,
-            resolveConfiguration: @escaping ConfigurationResolver,
-            libraryStatus: @escaping LibraryStatusResolver = { manifest in
-                DS4EngineConfigurationMapping.libraryStatus(for: manifest)
-            }
+            resolveConfiguration: @escaping ConfigurationResolver
         ) {
             self.registry = registry
             self.resolveConfiguration = resolveConfiguration
-            self.libraryStatus = libraryStatus
         }
 
         /// `DS4EngineRegistry.shared` and the real manifest mapping.
@@ -186,7 +179,6 @@ enum DS4EngineConfigurationMapping {
         }
         add("glm_mtp", flag: manifest.mtp)
         add("dspark", flag: manifest.dspark)
-        add("power_percent", String(manifest.power))
         add("quality", flag: manifest.quality)
         add("warm_weights", flag: manifest.warmWeights)
         add("ssd_streaming", flag: manifest.ssdStreaming)
@@ -199,15 +191,6 @@ enum DS4EngineConfigurationMapping {
         }
         if let preload = manifest.ssdStreamingPreloadExperts {
             add("ssd_streaming_preload_experts", String(preload))
-        }
-        if let url = try manifest.resolvedSteeringURL(fileManager: fileManager) {
-            add("directional_steering_file", url.path)
-        }
-        if let ffn = manifest.steeringFFN {
-            add("directional_steering_ffn", format(ffn))
-        }
-        if let attn = manifest.steeringAttn {
-            add("directional_steering_attn", format(attn))
         }
         for argument in manifest.extraEngineArguments {
             add("extra_arg", argument)

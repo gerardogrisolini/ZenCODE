@@ -125,14 +125,6 @@ final class RecordingDS4Engine: DS4Engine {
         await base.liveSessionCount()
     }
 
-    func setPower(sessionID: String, percent: Int) async throws {
-        try await base.setPower(sessionID: sessionID, percent: percent)
-    }
-
-    func setSteeringFFN(sessionID: String, scale: Double) async throws {
-        try await base.setSteeringFFN(sessionID: sessionID, scale: scale)
-    }
-
     func saveCheckpoint(sessionID: String, to url: URL, trailer: Data?) async throws -> DS4CheckpointSaveOutcome {
         try await base.saveCheckpoint(sessionID: sessionID, to: url, trailer: trailer)
     }
@@ -221,10 +213,7 @@ final class DS4ClientHarness: Sendable {
         visionRelativePath: String? = nil,
         syncDelay: Duration = .zero,
         chunkDelay: Duration = .zero,
-        generationGate: MockDS4Gate? = nil,
-        steeringRelativePath: String? = nil,
-        power: Int = 100,
-        libraryStatus: DS4EngineLibraryStatus? = nil
+        generationGate: MockDS4Gate? = nil
     ) throws {
         let base = FileManager.default.temporaryDirectory
             .appendingPathComponent("zencode-ds4-generation-\(UUID().uuidString)", isDirectory: true)
@@ -234,9 +223,7 @@ final class DS4ClientHarness: Sendable {
             rootDirectory: base.path,
             modelRelativePath: "model.gguf",
             contextWindow: contextSize,
-            power: power,
-            visionRelativePath: visionRelativePath,
-            steeringRelativePath: steeringRelativePath
+            visionRelativePath: visionRelativePath
         )
         let configuration = DS4EngineConfiguration.mock(
             model: base.appendingPathComponent("model.gguf").path,
@@ -267,8 +254,7 @@ final class DS4ClientHarness: Sendable {
         self.registry = registry
         environment = DS4LocalGeneration.Environment(
             registry: registry,
-            resolveConfiguration: { _ in configuration },
-            libraryStatus: { _ in libraryStatus ?? .built(configuration.libraryURL) }
+            resolveConfiguration: { _ in configuration }
         )
     }
 

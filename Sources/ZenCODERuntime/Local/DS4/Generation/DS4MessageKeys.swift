@@ -46,10 +46,11 @@ enum DS4MessageKeys {
     /// Any role: the system prompt reminder (every
     /// `AGENT_SYSTEM_PROMPT_REMINDER_TOKENS`) is rendered after this message.
     static let systemReminder = "ds4_system_reminder"
-    /// User: system note rendered just before this message, recorded when the
-    /// `/ds4 hints` setting changed at this conversation boundary
-    /// (`agent_worker_append_hints_context`, ds4_agent.c:1524-1534). The text
-    /// is stored so later renders reproduce it byte for byte.
+    /// User: system note rendered just before this message, recorded at this
+    /// conversation boundary (`agent_worker_append_hints_context`,
+    /// ds4_agent.c:1524-1534; see `DS4HintsNote.swift`). The text is stored,
+    /// and carried by the checkpoint trailer, so later renders reproduce it
+    /// byte for byte.
     static let hintsNote = "ds4_hints_note"
 
     static func isPrivate(_ key: String) -> Bool {

@@ -13,8 +13,9 @@ import Foundation
 enum DS4EngineABI {
     /// Must equal `ZENCODE_DS4_ABI_VERSION` in `zencode_ds4_abi.h`. A library
     /// reporting a different value is treated as stale and must be rebuilt.
-    /// Version 2 added `zencode_ds4_tokens_push` (exact token replay).
-    static let expectedVersion: Int32 = 2
+    /// Version 2 added `zencode_ds4_tokens_push` (exact token replay); version
+    /// 3 removed the power and directional-steering functions and options.
+    static let expectedVersion: Int32 = 3
 
     /// Base name of the dynamic library produced by `Scripts/build-ds4-engine.sh`.
     static let libraryBaseName = "libzencode-ds4"

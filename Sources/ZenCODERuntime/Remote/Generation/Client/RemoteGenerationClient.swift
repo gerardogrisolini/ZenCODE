@@ -306,8 +306,8 @@ public actor RemoteGenerationClient: LeasedSessionRuntimeBackend {
         sessions[id] = session
         // The calibration described the history that was just rewritten.
         contextCalibrationBySessionID[id] = nil
-        // The compacted context forgot the `/ds4 hints` instructions and its tail
-        // may still hold an old on/off note: the next boundary states it again.
+        // The retained tail may still hold an old hints note: the next
+        // boundary states again that hints are off.
         ds4State.hintsBySessionID[id]?.contextCompacted()
         return result
     }

@@ -13,7 +13,7 @@
 //    GLM/Qwen send it as a system message; then the ZenCODE system prompt as
 //    a system message prefixed by "\n\n";
 //  - user messages, preceded by the system note recorded with
-//    `DS4MessageKeys.hintsNote` when `/ds4 hints` changed at that boundary;
+//    `DS4MessageKeys.hintsNote` at that boundary (see `DS4HintsNote.swift`);
 //    tool results of one round as a single `tool` observation
 //    with `Tool result N (name):` headers (`agent_execute_tool_observation`,
 //    9515-9536);
@@ -79,9 +79,9 @@ enum DS4TranscriptRenderer {
         var toolsPrompt: String
         /// Replay the reasoning of synthesized assistant turns.
         var preserveThinking: Bool
-        /// Extra system text after the system prompt. Not used for `/ds4 hints`:
-        /// that note must not alter the initial KV prefix, so it is recorded on
-        /// a user message (`DS4MessageKeys.hintsNote`).
+        /// Extra system text after the system prompt. Not used for the hints
+        /// notes: they must not alter the initial KV prefix, so they are
+        /// recorded on a user message (`DS4MessageKeys.hintsNote`).
         var systemNote: String?
         /// Set when the model has a vision encoder: images of user messages
         /// and tool results are rendered as multimodal messages with the files
@@ -156,7 +156,7 @@ enum DS4TranscriptRenderer {
                 lastMessageIndex = index
                 index += 1
             default:
-                // `/ds4 hints`: the note recorded at this boundary, as ds4-agent
+                // The hints note recorded at this boundary, as ds4-agent
                 // appends it to the transcript before the user message.
                 if let note = hintsNote(of: message) {
                     operations.append(.message(role: "system", content: note))
@@ -384,7 +384,7 @@ enum DS4TranscriptRenderer {
         message[DS4MessageKeys.systemReminder] as? Bool == true
     }
 
-    /// The `/ds4 hints` note recorded on a user message, if any.
+    /// The hints note recorded on a user message, if any.
     static func hintsNote(of message: [String: Any]) -> String? {
         guard let note = message[DS4MessageKeys.hintsNote] as? String, !note.isEmpty else {
             return nil

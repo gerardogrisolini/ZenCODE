@@ -66,8 +66,11 @@ extern "C" {
 
 /* Version history
  * 1 - first version.
- * 2 - zencode_ds4_tokens_push (replay of exact token ids). */
-#define ZENCODE_DS4_ABI_VERSION 2
+ * 2 - zencode_ds4_tokens_push (replay of exact token ids).
+ * 3 - removes zencode_ds4_session_set_power,
+ *     zencode_ds4_session_set_directional_steering_ffn and the power_percent
+ *     and directional_steering_* engine options. */
+#define ZENCODE_DS4_ABI_VERSION 3
 
 #if defined(__GNUC__) || defined(__clang__)
 #define ZENCODE_DS4_EXPORT __attribute__((visibility("default")))
@@ -248,7 +251,6 @@ ZENCODE_DS4_EXPORT int32_t zencode_ds4_think_mode_for_context(int32_t think_mode
  *   dspark_strict=<bool>        true also enables dspark.
  *   dspark_exact_sampling=<bool> (--mtp-exact-sampling)
  *   dspark_confidence_threshold=<0..1>  also enables dspark.
- *   power_percent=<1..100>
  *   quality=<bool>
  *   warm_weights=<bool>
  *   ssd_streaming=<bool>
@@ -256,10 +258,6 @@ ZENCODE_DS4_EXPORT int32_t zencode_ds4_think_mode_for_context(int32_t think_mode
  *   ssd_streaming_cache_experts=<count>|<N>GB
  *   ssd_streaming_full_layers=<int >= 0>
  *   ssd_streaming_preload_experts=<int > 0>
- *   directional_steering_file=<path>   ffn scale defaults to 1.0 when no
- *                               directional_steering_ffn/attn key is given.
- *   directional_steering_ffn=<-100..100>
- *   directional_steering_attn=<-100..100>
  *   extra_arg=<token>           repeatable; the tokens, in order, form an argv
  *                               parsed like ds4-agent: distributed options
  *                               (--role, --layers, --listen, --coordinator,
@@ -468,17 +466,6 @@ ZENCODE_DS4_EXPORT int32_t zencode_ds4_session_pos(void *session);
 /* Context size, or a negative error. */
 ZENCODE_DS4_EXPORT int32_t zencode_ds4_session_ctx(void *session);
 
-/* Changes the power percentage (1...100) for future evaluation
- * (ds4_session_set_power).  Unsupported models return
- * ZENCODE_DS4_ERR_UNSUPPORTED with the DS4 reason. */
-ZENCODE_DS4_EXPORT int32_t zencode_ds4_session_set_power(void *session, int32_t power_percent);
-
-/* Changes the directional-steering FFN scale (-100...100) for future
- * evaluation (ds4_session_set_directional_steering_ffn).  Requires a steering
- * file loaded at engine_open and a non-distributed session. */
-ZENCODE_DS4_EXPORT int32_t zencode_ds4_session_set_directional_steering_ffn(void *session,
-                                                                            double scale);
-
 /* Generates up to `max_tokens` tokens (clamped to ctx - pos - 1) after a
  * successful session_sync or kv_load, replicating the ds4-agent assistant
  * loop (ds4_agent.c generation round):
@@ -618,8 +605,8 @@ ZENCODE_DS4_EXPORT int32_t zencode_ds4_session_kv_load(void *session, const char
  *     caller-provided: /proc/self/oom_score_adj (Linux), /tmp/ds4.lock or
  *     $DS4_LOCK_FILE, /tmp/ds4-session-payload.XXXXXX (payload staging),
  *     librdma.dylib / libibverbs.so.1 (dlopen by name, TP RDMA only).
- *     Model, MTP, vision and steering paths are passed verbatim: callers use
- *     absolute paths.
+ *     Model, MTP and vision paths are passed verbatim: callers use absolute
+ *     paths.
  *
  * Process-global effects
  *   - Instance lock: ds4_engine_open() calls ds4_acquire_instance_lock()
@@ -629,10 +616,10 @@ ZENCODE_DS4_EXPORT int32_t zencode_ds4_session_kv_load(void *session, const char
  *     ZENCODE_DS4_ERR_INSTANCE_LOCKED instead.  Residual race: another
  *     process may take the lock between the shim's unlock and DS4's flock;
  *     DS4 then still exits the process.
- *   - stderr: engine_open, session_create, set_power, set_directional_steering
- *     and kv save/load temporarily point fd 2 at a tmpfile() (dup/dup2,
- *     restored on every path) to turn DS4 diagnostics into error messages.
- *     Output of other threads during those calls is captured too.
+ *   - stderr: engine_open, session_create and kv save/load temporarily point
+ *     fd 2 at a tmpfile() (dup/dup2, restored on every path) to turn DS4
+ *     diagnostics into error messages.  Output of other threads during those
+ *     calls is captured too.
  *   - setenv() of the Metal source variables is not synchronized with
  *     getenv() on other threads.
  *
@@ -1171,7 +1158,7 @@ static bool zds4_seen_key(const char **seen, size_t n, const char *key) {
 
 /* Applies one "key=value" option.  `value` is owned by the engine. */
 static int32_t zds4_apply_option(zds4_engine *ze, const char *key, char *value,
-                                 const char **ds4_root, bool *steering_scale_set) {
+                                 const char **ds4_root) {
     ds4_engine_options *o = &ze->opt;
     long iv = 0;
     float fv = 0.0f;
@@ -1244,9 +1231,6 @@ static int32_t zds4_apply_option(zds4_engine *ze, const char *key, char *value,
         o->dspark = true;
         o->dspark_confidence_threshold = fv;
         o->dspark_confidence_threshold_set = true;
-    } else if (!strcmp(key, "power_percent")) {
-        if (!zds4_parse_long(value, 1, 100, &iv)) return ZDS4_BAD_VALUE();
-        o->power_percent = (int)iv;
     } else if (!strcmp(key, "quality")) {
         if (!zds4_parse_bool(value, &bv)) return ZDS4_BAD_VALUE();
         o->quality = bv;
@@ -1276,17 +1260,6 @@ static int32_t zds4_apply_option(zds4_engine *ze, const char *key, char *value,
     } else if (!strcmp(key, "ssd_streaming_preload_experts")) {
         if (!zds4_parse_long(value, 1, INT32_MAX, &iv)) return ZDS4_BAD_VALUE();
         o->ssd_streaming_preload_experts = (uint32_t)iv;
-    } else if (!strcmp(key, "directional_steering_file")) {
-        if (!value[0]) return ZDS4_BAD_VALUE();
-        o->directional_steering_file = value;
-    } else if (!strcmp(key, "directional_steering_ffn")) {
-        if (!zds4_parse_float(value, -100.0f, 100.0f, &fv)) return ZDS4_BAD_VALUE();
-        o->directional_steering_ffn = fv;
-        *steering_scale_set = true;
-    } else if (!strcmp(key, "directional_steering_attn")) {
-        if (!zds4_parse_float(value, -100.0f, 100.0f, &fv)) return ZDS4_BAD_VALUE();
-        o->directional_steering_attn = fv;
-        *steering_scale_set = true;
     } else if (!strcmp(key, "extra_arg")) {
         char **grown = realloc(ze->argv, (size_t)(ze->argc + 2) * sizeof(*grown));
         if (!grown) return zds4_fail(ze, ZENCODE_DS4_ERR_OUT_OF_MEMORY, "out of memory");
@@ -1390,7 +1363,6 @@ int32_t zencode_ds4_engine_open(const char *const *kv, size_t kv_count, void **o
     ze->opt.mtp_margin = 3.0f;
 
     const char *ds4_root = NULL;
-    bool steering_scale_set = false;
     const char **seen = kv_count ? calloc(kv_count, sizeof(*seen)) : NULL;
     size_t seen_len = 0;
     int32_t rc = 0;
@@ -1423,7 +1395,7 @@ int32_t zencode_ds4_engine_open(const char *const *kv, size_t kv_count, void **o
             }
             seen[seen_len++] = key;
         }
-        rc = zds4_apply_option(ze, key, value, &ds4_root, &steering_scale_set);
+        rc = zds4_apply_option(ze, key, value, &ds4_root);
     }
     free(seen);
 
@@ -1436,8 +1408,6 @@ int32_t zencode_ds4_engine_open(const char *const *kv, size_t kv_count, void **o
 
     /* ds4-agent parse_options post-processing. */
     char perr[256] = {0};
-    if (rc == 0 && ze->opt.directional_steering_file && !steering_scale_set)
-        ze->opt.directional_steering_ffn = 1.0f;
     if (rc == 0 && !ds4_tp_adopt_distributed_options(&ze->opt.tp, &ze->opt.distributed,
                                                      perr, sizeof(perr))) {
         rc = zds4_fail(NULL, ZENCODE_DS4_ERR_INVALID_OPTION, "%s",
@@ -2092,46 +2062,6 @@ int32_t zencode_ds4_session_ctx(void *session) {
     const int32_t rc = zds4_session_arg(session, &s);
     if (rc != 0) return rc;
     return (int32_t)ds4_session_ctx(s->session);
-}
-
-int32_t zencode_ds4_session_set_power(void *session, int32_t power_percent) {
-    zds4_session *s = NULL;
-    int32_t rc = zds4_session_arg(session, &s);
-    if (rc != 0) return rc;
-    if (power_percent < 1 || power_percent > 100) {
-        return zds4_fail(s->owner, ZENCODE_DS4_ERR_INVALID_ARGUMENT,
-                         "power must be between 1 and 100");
-    }
-    zds4_capture cap;
-    zds4_capture_begin(&cap);
-    const int set_rc = ds4_session_set_power(s->session, (int)power_percent);
-    char *log = zds4_capture_end(&cap);
-    if (set_rc != 0) {
-        rc = zds4_fail_with_log(s->owner, ZENCODE_DS4_ERR_UNSUPPORTED,
-                                "failed to change session power", log);
-    }
-    free(log);
-    return rc;
-}
-
-int32_t zencode_ds4_session_set_directional_steering_ffn(void *session, double scale) {
-    zds4_session *s = NULL;
-    int32_t rc = zds4_session_arg(session, &s);
-    if (rc != 0) return rc;
-    if (!isfinite(scale) || scale < -100.0 || scale > 100.0) {
-        return zds4_fail(s->owner, ZENCODE_DS4_ERR_INVALID_ARGUMENT,
-                         "steering scale must be between -100 and 100");
-    }
-    zds4_capture cap;
-    zds4_capture_begin(&cap);
-    const int set_rc = ds4_session_set_directional_steering_ffn(s->session, (float)scale);
-    char *log = zds4_capture_end(&cap);
-    if (set_rc != 0) {
-        rc = zds4_fail_with_log(s->owner, ZENCODE_DS4_ERR_UNSUPPORTED,
-                                "failed to change directional steering", log);
-    }
-    free(log);
-    return rc;
 }
 
 /* agent_worker_rewind (ds4_agent.c): rewind, then rebuild the retained

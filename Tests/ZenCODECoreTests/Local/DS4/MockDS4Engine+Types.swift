@@ -20,8 +20,6 @@ extension MockDS4Engine {
         case sync(sessionID: String, cached: Int, suffix: Int)
         case generate(sessionID: String)
         case stats(sessionID: String)
-        case setPower(sessionID: String, percent: Int)
-        case setSteeringFFN(sessionID: String, scale: Double)
         case saveCheckpoint(sessionID: String, url: URL)
         case loadCheckpoint(sessionID: String, url: URL)
         case releaseSession(String)

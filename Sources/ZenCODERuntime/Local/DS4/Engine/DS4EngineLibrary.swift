@@ -3,7 +3,7 @@
 //  ZenCODE
 //
 //  Loads `libzencode-ds4.{dylib,so}` with `dlopen(RTLD_NOW | RTLD_LOCAL)` and
-//  resolves every ABI v2 symbol into `DS4EngineSymbols`. The library is never
+//  resolves every ABI v3 symbol into `DS4EngineSymbols`. The library is never
 //  unloaded once accepted: DS4 registers `atexit` handlers (instance lock) and
 //  Metal/ObjC images cannot be unloaded anyway, so a library rebuilt at the
 //  same path is picked up only by a new process. Rejected libraries (ABI
@@ -18,7 +18,7 @@ import Darwin
 import Glibc
 #endif
 
-/// Function pointers of every ABI v2 symbol. The pointers stay valid for the
+/// Function pointers of every ABI v3 symbol. The pointers stay valid for the
 /// process lifetime (the library is never unloaded). Engine-bound functions
 /// must only be called on the engine thread of `DS4NativeEngine`.
 struct DS4EngineSymbols: @unchecked Sendable {
@@ -62,8 +62,6 @@ struct DS4EngineSymbols: @unchecked Sendable {
     let sessionSync: DS4EngineABI.SessionSyncFunction
     let sessionPos: DS4EngineABI.HandleInt32Function
     let sessionCtx: DS4EngineABI.HandleInt32Function
-    let sessionSetPower: DS4EngineABI.SessionSetPowerFunction
-    let sessionSetDirectionalSteeringFFN: DS4EngineABI.SessionSetSteeringFunction
     let sessionGenerate: DS4EngineABI.SessionGenerateFunction
     let stat: DS4EngineABI.StatFunction
     let sessionTranscriptLen: DS4EngineABI.HandleInt32Function
@@ -114,8 +112,6 @@ struct DS4EngineSymbols: @unchecked Sendable {
         sessionSync = try symbol("zencode_ds4_session_sync")
         sessionPos = try symbol("zencode_ds4_session_pos")
         sessionCtx = try symbol("zencode_ds4_session_ctx")
-        sessionSetPower = try symbol("zencode_ds4_session_set_power")
-        sessionSetDirectionalSteeringFFN = try symbol("zencode_ds4_session_set_directional_steering_ffn")
         sessionGenerate = try symbol("zencode_ds4_session_generate")
         stat = try symbol("zencode_ds4_stat")
         sessionTranscriptLen = try symbol("zencode_ds4_session_transcript_len")

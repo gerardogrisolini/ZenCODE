@@ -88,8 +88,8 @@ extension TerminalChat {
 
     /// The commands only the terminal runs (`/exit`, `/feature`,
     /// `/tools logs`, `/artifacts`, `/subagent`, `/telegram`, `/cron`,
-    /// `/voice`, `/ds4`), once the shared dispatcher resolved them as visible
-    /// channel commands.
+    /// `/voice`), once the shared dispatcher resolved them as visible channel
+    /// commands.
     private func channelCommandAction(_ command: String) async -> TerminalSubmittedLineAction {
         switch command {
         case "/exit":
@@ -120,9 +120,6 @@ extension TerminalChat {
             return .continueChat
         case let command where command == "/voice" || command.hasPrefix("/voice "):
             await handleVoiceCommand(command)
-            return .continueChat
-        case let command where command == "/ds4" || command.hasPrefix("/ds4 "):
-            await handleDS4Command(command)
             return .continueChat
         default:
             await writeFailureMessage(Self.unknownCommandMessage(for: command))

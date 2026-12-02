@@ -19,10 +19,10 @@ extension ZenCODESetupRunner {
     /// it is not asked for a DeepSeek model (`usesDSpark`), which uses DSpark
     /// instead (chosen with its support model) and gets MTP off.
     ///
-    /// Every other value of the tuning (power, quality, warm weights, threads,
-    /// prefill chunk, MTP draft and margin, steering, engine sessions, extra
-    /// engine arguments) is returned as it is in `defaults`: setup no longer
-    /// asks it, and a model keeps the value it has.
+    /// Every other value of the tuning (quality, warm weights, threads,
+    /// prefill chunk, MTP draft and margin, engine sessions, extra engine
+    /// arguments) is returned as it is in `defaults`: setup no longer asks it,
+    /// and a model keeps the value it has.
     static func promptDS4RuntimeTuning(
         modelTitle: String,
         defaults: AgentDS4RuntimeTuning,
@@ -80,7 +80,6 @@ extension ZenCODESetupRunner {
             contextWindow: contextWindow,
             ssdStreaming: ssdStreaming,
             mtp: mtp,
-            power: defaults.power,
             dspark: defaults.dspark,
             mtpDraftTokens: defaults.mtpDraftTokens,
             mtpMargin: defaults.mtpMargin,
@@ -88,9 +87,6 @@ extension ZenCODESetupRunner {
             threads: defaults.threads,
             prefillChunk: defaults.prefillChunk,
             warmWeights: defaults.warmWeights,
-            steeringRelativePath: defaults.steeringRelativePath,
-            steeringFFN: defaults.steeringFFN,
-            steeringAttn: defaults.steeringAttn,
             cudaArch: cudaArch,
             rocmArch: rocmArch,
             engineSessions: defaults.engineSessions,

@@ -131,9 +131,9 @@ extension RemoteGenerationClient {
                 mutateSession(for: lease) { session in
                     trailer.apply(to: &session.messages)
                 }
-                // The restored context holds hints notes of the earlier run
-                // (the preference itself is not saved): whatever the setting is
-                // now, the next conversation boundary states it again.
+                // The restored context holds hints notes of a run that had
+                // `/ds4 hints` (no longer offered): the next conversation
+                // boundary states that hints are off.
                 if trailer.messages.contains(where: { $0.ds4.hintsNote != nil }) {
                     ds4State.hintsBySessionID[sessionID, default: DS4HintsState()].contextRestoredWithNotes()
                 }

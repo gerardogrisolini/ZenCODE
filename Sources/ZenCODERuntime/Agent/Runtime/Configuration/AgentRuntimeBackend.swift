@@ -168,26 +168,9 @@ public protocol AgentRuntimeBackend: Actor {
         from url: URL,
         onEvent: @escaping @Sendable (DirectAgentEvent) async -> Void
     ) async -> AgentEngineCheckpointRestoreOutcome
-
-    /// Runtime control of the in-process DS4 engine (`/ds4`): status, power,
-    /// directional steering and programming hints for `sessionID`. Values are
-    /// never persisted. The default implementation rejects every command with
-    /// `AgentDS4ControlError.unavailable`: only the backend of a DS4 model
-    /// implements it.
-    func ds4Control(
-        _ command: AgentDS4ControlCommand,
-        sessionID: String
-    ) async throws -> AgentDS4ControlResult
 }
 
 extension AgentRuntimeBackend {
-    public func ds4Control(
-        _: AgentDS4ControlCommand,
-        sessionID _: String
-    ) async throws -> AgentDS4ControlResult {
-        throw AgentDS4ControlError.unavailable
-    }
-
     public func saveEngineCheckpoint(
         sessionID _: String,
         to _: URL

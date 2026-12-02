@@ -50,10 +50,8 @@ struct DS4ClientState: Sendable {
     var engineSessionIDs: Set<String> = []
     /// Compaction reserve (`agent_compact_reserve_tokens`) per engine identity.
     var reserveTokensByIdentity: [String: Int] = [:]
-    /// `/ds4 power` and `/ds4 steer` values per session. Runtime only: never
-    /// persisted, dropped with the session (`RemoteGenerationClient+DS4Control.swift`).
-    var controlsBySessionID: [String: DS4SessionControls] = [:]
-    /// `/ds4 hints` preference and note state per session. Runtime only.
+    /// Hints-note state of the sessions whose context was restored with the
+    /// notes of an earlier run (``DS4HintsState``). Runtime only.
     var hintsBySessionID: [String: DS4HintsState] = [:]
 }
 
@@ -172,8 +170,6 @@ private struct DS4LeaseResult: Sendable {
     let sync: DS4SyncResult
     let generated: DS4GenerateResult
     let syncStartedAt: Date
-    /// Stored `/ds4` controls applied before the sync, if any were pending.
-    let controls: DS4ControlApplication?
 }
 
 extension RemoteGenerationClient {
@@ -206,9 +202,8 @@ extension RemoteGenerationClient {
 
     /// Frees the engine session of `id` when this client created it.
     func releaseDS4EngineSession(id: String) async {
-        // Runtime-only `/ds4` values belong to the session even when it never
-        // reached the engine.
-        ds4State.controlsBySessionID[id] = nil
+        // The hints state belongs to the session even when it never reached
+        // the engine.
         ds4State.hintsBySessionID[id] = nil
         guard let ds4Generation, ds4State.engineSessionIDs.remove(id) != nil else {
             return
@@ -219,7 +214,6 @@ extension RemoteGenerationClient {
     /// Frees every engine session of this client; the engine itself stays open
     /// for the other clients sharing it.
     func releaseDS4EngineSessions() async {
-        ds4State.controlsBySessionID.removeAll()
         ds4State.hintsBySessionID.removeAll()
         guard let ds4Generation else {
             return
@@ -282,8 +276,6 @@ extension RemoteGenerationClient {
         let throughput = DS4ThroughputReporter(continuation: continuation)
         ds4State.engineSessionIDs.insert(prepared.sessionID)
         let requestStartedAt = Date()
-        // `/ds4 power|steer` values not yet applied to this engine instance.
-        let storedControls = ds4State.controlsBySessionID[prepared.sessionID]
 
         let leaseResult: DS4LeaseResult
         do {
@@ -292,12 +284,6 @@ extension RemoteGenerationClient {
                 sessionID: prepared.sessionID,
                 onStatus: statusHandler
             ) { engine in
-                let controls = await Self.applyDS4Controls(
-                    storedControls, to: engine, sessionID: prepared.sessionID
-                )
-                for warning in controls?.warnings ?? [] {
-                    continuation.yield(.diagnostic(warning))
-                }
                 let syncStartedAt = Date()
                 let sync: DS4SyncResult
                 do {
@@ -334,9 +320,7 @@ extension RemoteGenerationClient {
                     throughput.recordGeneratedToken()
                     return bridge.consume(text)
                 }
-                return DS4LeaseResult(
-                    sync: sync, generated: generated, syncStartedAt: syncStartedAt, controls: controls
-                )
+                return DS4LeaseResult(sync: sync, generated: generated, syncStartedAt: syncStartedAt)
             }
         } catch {
             // The lease may have failed before the sync ran.
@@ -345,9 +329,6 @@ extension RemoteGenerationClient {
             continuation.finish()
             await consumer.value
             throw error
-        }
-        if let controls = leaseResult.controls {
-            recordDS4ControlApplication(controls, sessionID: prepared.sessionID)
         }
         let parsed = bridge.finish()
         continuation.finish()

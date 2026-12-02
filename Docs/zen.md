@@ -947,7 +947,6 @@ Commands start with `/`:
 - `/help` — show command help.
 - `/models` — show every configured model and choose the model for the current session.
 - `/think` — open a menu to select the thinking level of the current model.
-- `/ds4 status|power <1-100>|steer <scale>|hints on|off` — inspect and tune the in-process DS4 engine; available only when the current model has a DS4 runtime. Values are not persisted. See [DS4 local runtime](ds4.md).
 - `/agents [list|<name>|<number>]` — open the agent menu: `Enter` switches the active agent, `Space`/`X` associates profiles with the current project (the only ones the sub-agents tool can delegate to); `list`, `<name>`, and `<number>` select directly. See [Agent Profiles](#agent-profiles).
 - `/tools [all|none|tool-name|package-name|number]` — select exposed tool groups; `/tools logs` opens the platform system log viewer (Console.app on macOS). A generated feature that a Builder sub-agent built for the session is shown ticked: see [builder.md](builder.md#autonomous-feature-development).
 - `/skills` — select or install prompt skills; `/skills uninstall` opens a multi-selection menu for removing app-installed skills.
@@ -1296,8 +1295,10 @@ no launchd or systemd unit, and no lock against overlapping runs: cron starts
 each entry when it is due, so if one run is still going when the next one is
 due, the next run starts anyway, as with any cron job.
 
-`/cron` is a command of the interactive terminal; its subcommands are listed
-under [Terminal TUI Commands](#terminal-tui-commands). It is the only surface:
+`/cron` is a command of the interactive terminal and of the macOS app (see
+[app.md](app.md#scheduled-prompts)), which run it the same way on the same
+crontab; its subcommands are listed under
+[Terminal TUI Commands](#terminal-tui-commands). These are the only surfaces:
 Telegram and ACP do not offer it, there is no `zen` subcommand for scheduling,
 and the model has no tool to create or change scheduled prompts.
 
@@ -1798,11 +1799,12 @@ the last `error` record, or `No JSONL result on stdout.`. The last 20 lines of
 standard error follow, when there are any. Use it to check that ZenCRON finds
 `zen` and that the working directory and the approvals work in the cron
 environment.
-The report is shown only in the terminal; it is not forwarded to Telegram.
+The report is shown only in the terminal (in the macOS app, in the window that
+started the run); it is not forwarded to Telegram.
 
 Leaving the chat with `/exit` or the end of input stops a run in
 progress: ZenCODE sends it SIGTERM, then SIGKILL after 3 seconds, and prints no
-report.
+report. In the macOS app, quitting the app does the same.
 
 ### Platform notes
 

@@ -8,14 +8,11 @@
 import Foundation
 import ZenCODERuntime
 
-/// The facts of the terminal chat that hide some of its own commands. They
-/// occupy bits 16 and 17 of ``ChatCommandContext``, above the facts Chat
-/// defines.
+/// The fact of the terminal chat that hides one of its own commands. It
+/// occupies bit 16 of ``ChatCommandContext``, above the facts Chat defines.
 extension ChatCommandContext {
     /// Telegram is configured (`/telegram`).
     static let telegramEnabled = ChatCommandContext(rawValue: 1 << 16)
-    /// The current model has a DS4 runtime (in-process engine) (`/ds4`).
-    static let ds4Model = ChatCommandContext(rawValue: 1 << 17)
 }
 
 struct TerminalOptionalCommandAvailability: Sendable, Equatable {
@@ -94,15 +91,13 @@ extension TerminalChat {
     func currentCommandContext() -> ChatCommandContext {
         Self.commandContext(
             builderAgentEnabled: AgentProfileStore.isBuilderAgent(selectedAgent),
-            telegramEnabled: optionalCommandAvailability.telegramEnabled,
-            ds4ModelEnabled: currentModelUsesDS4Runtime()
+            telegramEnabled: optionalCommandAvailability.telegramEnabled
         )
     }
 
     nonisolated static func commandContext(
         builderAgentEnabled: Bool,
-        telegramEnabled: Bool,
-        ds4ModelEnabled: Bool
+        telegramEnabled: Bool
     ) -> ChatCommandContext {
         var context: ChatCommandContext = []
         if builderAgentEnabled {
@@ -110,9 +105,6 @@ extension TerminalChat {
         }
         if telegramEnabled {
             context.insert(.telegramEnabled)
-        }
-        if ds4ModelEnabled {
-            context.insert(.ds4Model)
         }
         return context
     }
@@ -143,30 +135,8 @@ extension TerminalChat {
     nonisolated static let commandRegistry = ChatCommandRegistry(
         shared: sharedCommandDescriptors,
         channel: [
-            (after: "/think", descriptors: [
-                ChatCommandDescriptor(
-                    command: "/ds4",
-                    summary: "DS4 engine status and runtime controls",
-                    help: """
-                    /ds4 status             Show model, backend, library, context, KV cache and runtime values (DS4 models only)
-                    /ds4 power <1-100>      Set the engine power for this session
-                    /ds4 steer <-100..100>  Set the FFN directional steering scale (needs a steering file)
-                    /ds4 hints on|off       Brief programming hints, from the next conversation boundary
-                    DS4 values last for this session only and are never saved.
-                    """,
-                    scope: .channel,
-                    availability: .ds4Model
-                ),
-            ]),
             (after: "/tools", descriptors: [
-                ChatCommandDescriptor(
-                    command: "/feature",
-                    summary: "list/manage features",
-                    help: "/feature creates and manages Swift feature packages (Builder agent only). /feature list opens the enable/disable menu, /feature status prints known feature packages, and /feature promote <id> (--linux|--no-linux) [--repository path] prepares a generated package for a Git checkout without committing or pushing.",
-                    scope: .channel,
-                    availability: .builderAgent,
-                    hiddenMessage: renderFeatureCommandUnavailableForAgent()
-                ),
+                ChannelFeatureCommand.descriptor,
             ]),
             (after: "/tasks", descriptors: [
                 ChatCommandDescriptor(
@@ -178,18 +148,7 @@ extension TerminalChat {
                 ),
             ]),
             (after: "/review", descriptors: [
-                ChatCommandDescriptor(
-                    command: "/cron",
-                    summary: "schedule prompts with crontab: list, add, remove, run, mailto",
-                    help: """
-                    /cron [list]                                                       List the prompts scheduled in your crontab
-                    /cron add [-json] [-agent <name>] <schedule> [-f <path>] <prompt>  Schedule a headless prompt that runs in the working directory of this session (five cron fields or an @alias); -json mails JSONL instead of text; -agent runs it with that agent profile (default: Developer); -f reads the prompt from a file (absolute path)
-                    /cron remove <n>                                                   Remove scheduled prompt number n
-                    /cron run <n>                                                      Run scheduled prompt number n now
-                    /cron mailto [address|none|default]                                Show or set where cron mails results (none disables mail)
-                    """,
-                    scope: .channel
-                ),
+                ChannelCronCommand.descriptor,
                 ChatCommandDescriptor(
                     command: "/telegram",
                     summary: "turn Telegram on/off",

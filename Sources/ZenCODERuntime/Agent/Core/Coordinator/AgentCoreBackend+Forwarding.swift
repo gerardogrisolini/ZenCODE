@@ -77,16 +77,6 @@ extension AgentCoreBackend {
         return await activeBackend.restoreEngineCheckpoint(sessionID: sessionID, from: url, onEvent: onEvent)
     }
 
-    /// Forwards to the active backend; rejects while none is resolved (a DS4
-    /// control never builds a backend nor opens a model).
-    public func ds4Control(
-        _ command: AgentDS4ControlCommand,
-        sessionID: String
-    ) async throws -> AgentDS4ControlResult {
-        guard let activeBackend else { throw AgentDS4ControlError.noActiveBackend }
-        return try await activeBackend.ds4Control(command, sessionID: sessionID)
-    }
-
     public func subAgentSnapshots() async -> [DirectSubAgentRuntime.AgentSnapshot] {
         if let backend = activeBackend {
             return await backend.subAgentSnapshots()

@@ -31,6 +31,11 @@ Switching agents resets the conversation so the Builder system prompt and intrin
 /feature promote <id|name|#> (--linux|--no-linux) [--repository path] [--overwrite]
 ```
 
+The macOS app runs the same commands, with the same reports and prompts, in a
+window whose agent is the Builder: the wizard's questions open as the window's
+request sheets and menus, and `/feature list` as a menu with checkboxes (see
+[app.md](app.md#features)).
+
 ## Creating A Feature
 
 Run `/feature` to start the wizard. This remains the single entry point for both

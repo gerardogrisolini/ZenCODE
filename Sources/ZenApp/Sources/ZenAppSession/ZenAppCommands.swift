@@ -3,7 +3,8 @@
 //  ZenApp
 //
 //  The slash commands of an app window: the shared ones, with `/artifacts`
-//  run by the window, then `/telegram`, `/voice`, and `/exit`.
+//  run by the window, `/feature` after `/tools`, and `/cron` after
+//  `/review`, then `/telegram`, `/voice`, and `/exit`.
 //
 
 import Foundation
@@ -35,6 +36,19 @@ public enum ZenAppCommands {
         scope: .channel,
         availableDuringGeneration: true
     )
+
+    /// `/feature`, the terminal's, which the window runs through
+    /// ``ChannelFeatureCommand``: its questions open as the menus and the
+    /// sheets of the session's requests. Visible with the Builder agent only
+    /// (`.builderAgent`); hidden, it answers that the Builder runs it. It
+    /// does not run while a prompt is generating.
+    public static let feature = ChannelFeatureCommand.descriptor
+
+    /// `/cron`, the terminal's, which the window runs through the app's
+    /// ``ChannelCronCommand``: the prompts scheduled in the user's crontab,
+    /// added in the window's workspace. Always visible; it does not run while
+    /// a prompt is generating.
+    public static let cron = ChannelCronCommand.descriptor
 
     /// `/telegram`, which the window runs itself, as the terminal does: the
     /// status of the link, `on` hands the window's slot to the linked chat,
@@ -72,16 +86,40 @@ public enum ZenAppCommands {
         descriptor.command == artifacts.command ? artifacts : descriptor
     }
 
+    /// The window's own commands and where they go among the shared ones,
+    /// as the terminal places them: ``feature`` after `/tools`, ``cron``
+    /// after `/review`, then ``telegram``, ``voice``, and ``exit`` after every
+    /// shared command.
+    static let channelGroups: [(after: String, descriptors: [ChatCommandDescriptor])] = [
+        (after: "/tools", descriptors: [feature]),
+        (after: "/review", descriptors: [cron]),
+        (after: "", descriptors: [telegram, voice, exit]),
+    ]
+
     /// The registry of every window: the shared commands (``artifacts`` in
-    /// place of the shared `/artifacts`), then `/telegram`, `/voice`, and
-    /// `/exit`.
+    /// place of the shared `/artifacts`) with ``channelGroups`` placed among
+    /// them.
     public static let registry = ChatCommandRegistry(
         shared: sharedDescriptors,
-        channel: [(after: "", descriptors: [telegram, voice, exit])]
+        channel: channelGroups
     )
 
-    /// Every command of ``registry``, in display order, hidden ones included.
-    public static let descriptors: [ChatCommandDescriptor] = sharedDescriptors + [telegram, voice, exit]
+    /// Every command of ``registry``, in display order, hidden ones included:
+    /// the placement of ``ChatCommandRegistry/init(shared:channel:)``.
+    public static let descriptors: [ChatCommandDescriptor] = {
+        let sharedCommands = Set(sharedDescriptors.map(\.command))
+        var descriptors: [ChatCommandDescriptor] = []
+        for descriptor in sharedDescriptors {
+            descriptors.append(descriptor)
+            for group in channelGroups where group.after == descriptor.command {
+                descriptors.append(contentsOf: group.descriptors)
+            }
+        }
+        for group in channelGroups where !sharedCommands.contains(group.after) {
+            descriptors.append(contentsOf: group.descriptors)
+        }
+        return descriptors
+    }()
 
     /// The commands the operator sees in `context`, in display order.
     public static func visibleDescriptors(in context: ChatCommandContext) -> [ChatCommandDescriptor] {

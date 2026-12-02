@@ -45,8 +45,11 @@ extern "C" {
 
 /* Version history
  * 1 - first version.
- * 2 - zencode_ds4_tokens_push (replay of exact token ids). */
-#define ZENCODE_DS4_ABI_VERSION 2
+ * 2 - zencode_ds4_tokens_push (replay of exact token ids).
+ * 3 - removes zencode_ds4_session_set_power,
+ *     zencode_ds4_session_set_directional_steering_ffn and the power_percent
+ *     and directional_steering_* engine options. */
+#define ZENCODE_DS4_ABI_VERSION 3
 
 #if defined(__GNUC__) || defined(__clang__)
 #define ZENCODE_DS4_EXPORT __attribute__((visibility("default")))
@@ -227,7 +230,6 @@ ZENCODE_DS4_EXPORT int32_t zencode_ds4_think_mode_for_context(int32_t think_mode
  *   dspark_strict=<bool>        true also enables dspark.
  *   dspark_exact_sampling=<bool> (--mtp-exact-sampling)
  *   dspark_confidence_threshold=<0..1>  also enables dspark.
- *   power_percent=<1..100>
  *   quality=<bool>
  *   warm_weights=<bool>
  *   ssd_streaming=<bool>
@@ -235,10 +237,6 @@ ZENCODE_DS4_EXPORT int32_t zencode_ds4_think_mode_for_context(int32_t think_mode
  *   ssd_streaming_cache_experts=<count>|<N>GB
  *   ssd_streaming_full_layers=<int >= 0>
  *   ssd_streaming_preload_experts=<int > 0>
- *   directional_steering_file=<path>   ffn scale defaults to 1.0 when no
- *                               directional_steering_ffn/attn key is given.
- *   directional_steering_ffn=<-100..100>
- *   directional_steering_attn=<-100..100>
  *   extra_arg=<token>           repeatable; the tokens, in order, form an argv
  *                               parsed like ds4-agent: distributed options
  *                               (--role, --layers, --listen, --coordinator,
@@ -446,17 +444,6 @@ ZENCODE_DS4_EXPORT int32_t zencode_ds4_session_pos(void *session);
 
 /* Context size, or a negative error. */
 ZENCODE_DS4_EXPORT int32_t zencode_ds4_session_ctx(void *session);
-
-/* Changes the power percentage (1...100) for future evaluation
- * (ds4_session_set_power).  Unsupported models return
- * ZENCODE_DS4_ERR_UNSUPPORTED with the DS4 reason. */
-ZENCODE_DS4_EXPORT int32_t zencode_ds4_session_set_power(void *session, int32_t power_percent);
-
-/* Changes the directional-steering FFN scale (-100...100) for future
- * evaluation (ds4_session_set_directional_steering_ffn).  Requires a steering
- * file loaded at engine_open and a non-distributed session. */
-ZENCODE_DS4_EXPORT int32_t zencode_ds4_session_set_directional_steering_ffn(void *session,
-                                                                            double scale);
 
 /* Generates up to `max_tokens` tokens (clamped to ctx - pos - 1) after a
  * successful session_sync or kv_load, replicating the ds4-agent assistant

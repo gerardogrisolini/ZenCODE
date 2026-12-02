@@ -283,9 +283,7 @@ enum DS4CheckpointSaveOutcome: Sendable, Hashable {
 /// prefill time). The session of the last successful `sync` /
 /// `loadCheckpoint` is pinned until its `generate` returns: it is evicted only
 /// when it is the sole candidate, which under the registry's generation lease
-/// means its turn is already over. Power and steering values set with
-/// `setPower` / `setSteeringFFN` are remembered per `sessionID` and reapplied
-/// when the session is recreated after an eviction.
+/// means its turn is already over.
 ///
 /// Concurrency: callers must run `sync` + `generate` (and checkpoint
 /// save/load) of a turn inside `DS4EngineRegistry.withGenerationLease`, which
@@ -358,10 +356,6 @@ protocol DS4Engine: AnyObject, Sendable {
     func stats(sessionID: String) async -> DS4SessionStats
     /// Number of sessions alive in the engine pool (at most `sessionCapacity`).
     func liveSessionCount() async -> Int
-    /// Power percentage (1...100) for future evaluation of the session.
-    func setPower(sessionID: String, percent: Int) async throws
-    /// Directional-steering FFN scale (-100...100) for future evaluation of the session.
-    func setSteeringFFN(sessionID: String, scale: Double) async throws
 
     /// Saves the live KV of the session to `url` (atomic). `trailer` is opaque
     /// caller data stored after the payload.

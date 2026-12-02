@@ -12,7 +12,7 @@ The architecture and persistence contract behind this guide is in
 
 | Part | What it is | Where |
 | --- | --- | --- |
-| Engine library | `libzencode-ds4.dylib` (macOS) or `libzencode-ds4.so` (Linux): a ZenCODE C shim (ABI v2) compiled against the `ds4.h` of your checkout and linked with the objects of the DS4 Makefile | `<support>/ds4/engines/<backend>-<hash16>/` |
+| Engine library | `libzencode-ds4.dylib` (macOS) or `libzencode-ds4.so` (Linux): a ZenCODE C shim (ABI v3) compiled against the `ds4.h` of your checkout and linked with the objects of the DS4 Makefile | `<support>/ds4/engines/<backend>-<hash16>/` |
 | Build | `Scripts/build-ds4-engine.sh`, run by `zen --setup` or by hand | Writes the library and `build.json` next to it |
 | Runtime | Loaded at runtime with `dlopen` (`RTLD_NOW` and `RTLD_LOCAL`); every engine call runs on one dedicated thread | One engine per `zen` process |
 | Provider | The DS4 provider, with a `ds4Runtime` on each of its models | `settings.json` |
@@ -242,12 +242,11 @@ from the GGUF files of the folder (step 4). Choosing a DSpark support model
 sets `dspark` and stores the file as `mtpRelativePath`; the other families get
 `dspark` off and no `mtpRelativePath`.
 
-Setup does not ask power, quality mode, warm weights, CPU threads, prefill
-chunk, MTP draft tokens and margin, directional steering, engine sessions,
-extra engine arguments, or the SSD cache, preload, and cold options. A model
-keeps the values it already has, and a new model gets the defaults: power 100,
-2 engine sessions, the DS4 defaults for the others. They remain in the settings
-file (see below).
+Setup does not ask quality mode, warm weights, CPU threads, prefill chunk, MTP
+draft tokens and margin, engine sessions, extra engine arguments, or the SSD
+cache, preload, and cold options. A model keeps the values it already has,
+and a new model gets the defaults: 2 engine sessions, the DS4 defaults for the
+others. They remain in the settings file (see below).
 
 ## What is persisted
 
@@ -262,10 +261,9 @@ unchanged.
 | `backend` | `metal`, `cuda`, `rocm`, or `cpu` |
 | `contextWindow` | Context window (`--ctx`) and the context size ZenCODE uses for the model |
 | `ssdStreaming`, `ssdStreamingCacheExperts`, `ssdStreamingCacheBytes`, `ssdStreamingPreloadExperts`, `ssdStreamingCold` | SSD streaming and its cache, preload, and cold options |
-| `mtp`, `power` | Built-in MTP of the GLM and Qwen GGUFs and the power duty cycle (1 to 100) |
+| `mtp` | Built-in MTP of the GLM and Qwen GGUFs |
 | `visionRelativePath` | Vision projector GGUF, relative to the checkout |
 | `mtpRelativePath` | MTP/DSpark support GGUF, relative to the checkout; setup stores the DSpark support model of a DeepSeek model here |
-| `steeringRelativePath`, `steeringFFN`, `steeringAttn` | Directional steering file and its FFN and attention scales (-100 to 100) |
 | `dspark`, `mtpDraftTokens`, `mtpMargin` | DSpark, draft tokens (1 to 16), and MTP margin (0 to 1000) |
 | `quality`, `threads`, `prefillChunk`, `warmWeights` | Engine options |
 | `cudaArch`, `rocmArch` | Architecture used when the library is built |
@@ -273,13 +271,15 @@ unchanged.
 | `extraEngineArguments` | Opaque tokens for DS4's distributed, tensor-parallel, or multi-GPU options; the shim validates them with DS4's public parsers |
 
 Auxiliary files are relative to the checkout and must not be symlinks. The
-`batchedSessions` key is retired: it is ignored when decoding and never written.
+retired keys are ignored when decoding and never written: `batchedSessions`,
+and `power`, `steeringRelativePath`, `steeringFFN`, and `steeringAttn`, so the
+engine always runs at full power and without directional steering.
 
 The provider base URL, `http://127.0.0.1:8000/v1`, is a compatibility
 placeholder. The engine runs in-process and does not use it.
 
-Nothing else is stored: not the process or engine state, the KV cache, or the
-values changed with `/ds4`. The only DS4 state that reaches disk is the optional
+Nothing else is stored: not the process or engine state, or the KV cache.
+The only DS4 state that reaches disk is the optional
 checkpoint described in [KV checkpoints](#kv-checkpoints-ds4kv).
 
 ## Runtime
@@ -312,9 +312,8 @@ checkpoint described in [KV checkpoints](#kv-checkpoints-ds4kv).
 
 ### Errors and limits of DS4
 
-- The stderr of DS4 is captured while the engine opens, while a session is
-  created, and while power and steering are set. The captured text is included
-  in the error message.
+- The stderr of DS4 is captured while the engine opens and while a session is
+  created. The captured text is included in the error message.
 - DS4 calls `exit()` when a GGUF is malformed or unsupported, and that ends
   `zen`. This is an accepted limit.
 - The Metal kernel sources are found in the checkout. The shim exports
@@ -324,17 +323,8 @@ Closing an agent backend (for example on an agent switch) releases only its DS4 
 
 ## Using DS4 in ZenCODE
 
-### `/ds4`
-
-The `/ds4` command is available only while a DS4 model is selected. Its values
-last for the session and are never saved.
-
-| Command | Effect |
-| --- | --- |
-| `/ds4 status` | Shows the model, engine, backend, library state and path, context used and total, KV tokens reused at the last sync, sessions in the pool, power, steering, and hints. It does not open the model. |
-| `/ds4 power <1-100>` | Sets the engine power for this session. If the engine is not open yet, the value applies when the model loads. |
-| `/ds4 steer <-100..100>` | Sets the FFN directional steering scale. It needs a steering file (`steeringRelativePath`). |
-| `/ds4 hints on` or `/ds4 hints off` | Turns brief programming hints on or off, with the texts of ds4-agent. They start off and take effect from the next conversation boundary. |
+The runtime values of the model (the keys above) come from its settings and
+apply when the engine opens; no command changes them while a session runs.
 
 ### Thinking (`/think`)
 
@@ -525,7 +515,10 @@ differ from the defaults of ds4-agent.
 - The checkpoint carries a versioned JSON trailer (version 1) with the DS4
   metadata of each message, including the token ids of the turns the model
   generated. A trailer written before the token ids were added still loads: those
-  turns are replayed from their text.
+  turns are replayed from their text. A checkpoint saved while ZenCODE offered
+  `/ds4 hints` may carry the hints notes of its context: they are rendered
+  again, so the KV still matches, and the next prompt tells the model that
+  hints are disabled.
 - A checkpoint is not part of session snapshots or task checkpoints. It can be
   several GB, and it is included in backups of the support directory.
 

@@ -12,21 +12,21 @@ import Foundation
 /// Persisted configuration for the optional local DS4 runtime.
 ///
 /// The root is canonicalized at construction time. The model and the optional
-/// auxiliary files (vision projector, MTP/DSpark GGUF, steering file) are
-/// stored only as relative paths below that root. Runtime process identity,
-/// ports and hardware handles intentionally have no representation here.
+/// auxiliary files (vision projector, MTP/DSpark GGUF) are stored only as
+/// relative paths below that root. Runtime process identity, ports and
+/// hardware handles intentionally have no representation here.
 ///
 /// The engine runs in-process, so these values map one-to-one to the
 /// `key=value` options of `zencode_ds4_engine_open`. The format is additive:
 /// every key introduced after the first release is optional when decoding, and
-/// the retired `batchedSessions` key is ignored.
+/// the retired keys (`batchedSessions`; `power`, `steeringRelativePath`,
+/// `steeringFFN`, and `steeringAttn`) are ignored.
 public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
     /// Default number of sessions the engine keeps (`session_count`).
     public static let defaultEngineSessions = 2
     public static let engineSessionsRange = 1...8
     public static let mtpDraftTokensRange = 1...16
     public static let mtpMarginRange = 0.0...1000.0
-    public static let steeringScaleRange = -100.0...100.0
 
     private enum CodingKeys: String, CodingKey {
         case rootDirectory
@@ -39,10 +39,8 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
         case ssdStreamingPreloadExperts
         case ssdStreamingCold
         case mtp
-        case power
         case visionRelativePath
         case mtpRelativePath
-        case steeringRelativePath
         case dspark
         case mtpDraftTokens
         case mtpMargin
@@ -50,8 +48,6 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
         case threads
         case prefillChunk
         case warmWeights
-        case steeringFFN
-        case steeringAttn
         case cudaArch
         case rocmArch
         case engineSessions
@@ -70,14 +66,10 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
     /// GLM internal MTP (`glm_mtp`, `--mtp`). The MTP/DSpark support GGUF is
     /// `mtpRelativePath`.
     public let mtp: Bool
-    public let power: Int
     /// Vision projector GGUF (`vision_path`), relative to `rootDirectory`.
     public let visionRelativePath: String?
     /// MTP / DSpark support GGUF (`mtp_path`, `--mtp-model`), relative to `rootDirectory`.
     public let mtpRelativePath: String?
-    /// Directional steering file (`directional_steering_file`), relative to
-    /// `rootDirectory`. Not necessarily a GGUF.
-    public let steeringRelativePath: String?
     /// `dspark` (`--dspark`).
     public let dspark: Bool
     /// `mtp_draft_tokens` (`--mtp-draft`), 1...16.
@@ -90,10 +82,6 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
     /// `prefill_chunk`, greater than zero.
     public let prefillChunk: Int?
     public let warmWeights: Bool
-    /// `directional_steering_ffn`, -100...100.
-    public let steeringFFN: Double?
-    /// `directional_steering_attn`, -100...100.
-    public let steeringAttn: Double?
     /// CUDA architecture the engine library is built for (for example `sm_120` or `native`).
     public let cudaArch: String?
     /// ROCm target the engine library is built for (for example `gfx1151`).
@@ -115,10 +103,8 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
         ssdStreamingPreloadExperts: UInt32? = nil,
         ssdStreamingCold: Bool = false,
         mtp: Bool = false,
-        power: Int = 100,
         visionRelativePath: String? = nil,
         mtpRelativePath: String? = nil,
-        steeringRelativePath: String? = nil,
         dspark: Bool = false,
         mtpDraftTokens: Int? = nil,
         mtpMargin: Double? = nil,
@@ -126,8 +112,6 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
         threads: Int? = nil,
         prefillChunk: Int? = nil,
         warmWeights: Bool = false,
-        steeringFFN: Double? = nil,
-        steeringAttn: Double? = nil,
         cudaArch: String? = nil,
         rocmArch: String? = nil,
         engineSessions: Int = AgentDS4RuntimeManifest.defaultEngineSessions,
@@ -136,9 +120,6 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
     ) throws {
         guard (1...1_048_576).contains(contextWindow) else {
             throw AgentDS4RuntimeConfigurationError.invalidContextWindow(contextWindow)
-        }
-        guard (1...100).contains(power) else {
-            throw AgentDS4RuntimeConfigurationError.invalidPower(power)
         }
         if let mtpDraftTokens, !Self.mtpDraftTokensRange.contains(mtpDraftTokens) {
             throw AgentDS4RuntimeConfigurationError.invalidMTPDraftTokens(mtpDraftTokens)
@@ -151,12 +132,6 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
         }
         if let prefillChunk, prefillChunk < 1 {
             throw AgentDS4RuntimeConfigurationError.invalidPrefillChunk(prefillChunk)
-        }
-        if let steeringFFN, !Self.steeringScaleRange.contains(steeringFFN) {
-            throw AgentDS4RuntimeConfigurationError.invalidSteeringFFN(steeringFFN)
-        }
-        if let steeringAttn, !Self.steeringScaleRange.contains(steeringAttn) {
-            throw AgentDS4RuntimeConfigurationError.invalidSteeringAttn(steeringAttn)
         }
         guard Self.engineSessionsRange.contains(engineSessions) else {
             throw AgentDS4RuntimeConfigurationError.invalidEngineSessions(engineSessions)
@@ -186,12 +161,6 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
             rootDirectory: canonicalRoot,
             fileManager: fileManager
         )
-        let normalizedSteeringPath = try Self.validatedAuxiliaryPath(
-            steeringRelativePath,
-            option: "steering",
-            rootDirectory: canonicalRoot,
-            fileManager: fileManager
-        )
 
         self.rootDirectory = canonicalRoot
         self.modelRelativePath = normalizedModelPath
@@ -203,10 +172,8 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
         self.ssdStreamingPreloadExperts = ssdStreamingPreloadExperts
         self.ssdStreamingCold = ssdStreamingCold
         self.mtp = mtp
-        self.power = power
         self.visionRelativePath = normalizedVisionPath
         self.mtpRelativePath = normalizedMTPPath
-        self.steeringRelativePath = normalizedSteeringPath
         self.dspark = dspark
         self.mtpDraftTokens = mtpDraftTokens
         self.mtpMargin = mtpMargin
@@ -214,8 +181,6 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
         self.threads = threads
         self.prefillChunk = prefillChunk
         self.warmWeights = warmWeights
-        self.steeringFFN = steeringFFN
-        self.steeringAttn = steeringAttn
         self.cudaArch = normalizedCUDAArch
         self.rocmArch = normalizedROCmArch
         self.engineSessions = engineSessions
@@ -234,9 +199,10 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        // `batchedSessions` (retired with the external ds4-server) is not a
-        // coding key, so a stored value is skipped here and dropped on the
-        // next write.
+        // The retired keys (`batchedSessions`, retired with the external
+        // ds4-server; `power` and the steering keys, retired with `/ds4`) are
+        // not coding keys, so a stored value is skipped here and dropped on
+        // the next write.
         let container = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
             rootDirectory: try container.decode(String.self, forKey: .rootDirectory),
@@ -261,10 +227,8 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
             ),
             ssdStreamingCold: try container.decodeIfPresent(Bool.self, forKey: .ssdStreamingCold) ?? false,
             mtp: try container.decodeIfPresent(Bool.self, forKey: .mtp) ?? false,
-            power: try container.decodeIfPresent(Int.self, forKey: .power) ?? 100,
             visionRelativePath: try container.decodeIfPresent(String.self, forKey: .visionRelativePath),
             mtpRelativePath: try container.decodeIfPresent(String.self, forKey: .mtpRelativePath),
-            steeringRelativePath: try container.decodeIfPresent(String.self, forKey: .steeringRelativePath),
             dspark: try container.decodeIfPresent(Bool.self, forKey: .dspark) ?? false,
             mtpDraftTokens: try container.decodeIfPresent(Int.self, forKey: .mtpDraftTokens),
             mtpMargin: try container.decodeIfPresent(Double.self, forKey: .mtpMargin),
@@ -272,8 +236,6 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
             threads: try container.decodeIfPresent(Int.self, forKey: .threads),
             prefillChunk: try container.decodeIfPresent(Int.self, forKey: .prefillChunk),
             warmWeights: try container.decodeIfPresent(Bool.self, forKey: .warmWeights) ?? false,
-            steeringFFN: try container.decodeIfPresent(Double.self, forKey: .steeringFFN),
-            steeringAttn: try container.decodeIfPresent(Double.self, forKey: .steeringAttn),
             cudaArch: try container.decodeIfPresent(String.self, forKey: .cudaArch),
             rocmArch: try container.decodeIfPresent(String.self, forKey: .rocmArch),
             engineSessions: try container.decodeIfPresent(Int.self, forKey: .engineSessions)
@@ -297,10 +259,8 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
         try container.encodeIfPresent(ssdStreamingPreloadExperts, forKey: .ssdStreamingPreloadExperts)
         try container.encode(ssdStreamingCold, forKey: .ssdStreamingCold)
         try container.encode(mtp, forKey: .mtp)
-        try container.encode(power, forKey: .power)
         try container.encodeIfPresent(visionRelativePath, forKey: .visionRelativePath)
         try container.encodeIfPresent(mtpRelativePath, forKey: .mtpRelativePath)
-        try container.encodeIfPresent(steeringRelativePath, forKey: .steeringRelativePath)
         try container.encode(dspark, forKey: .dspark)
         try container.encodeIfPresent(mtpDraftTokens, forKey: .mtpDraftTokens)
         try container.encodeIfPresent(mtpMargin, forKey: .mtpMargin)
@@ -308,8 +268,6 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
         try container.encodeIfPresent(threads, forKey: .threads)
         try container.encodeIfPresent(prefillChunk, forKey: .prefillChunk)
         try container.encode(warmWeights, forKey: .warmWeights)
-        try container.encodeIfPresent(steeringFFN, forKey: .steeringFFN)
-        try container.encodeIfPresent(steeringAttn, forKey: .steeringAttn)
         try container.encodeIfPresent(cudaArch, forKey: .cudaArch)
         try container.encodeIfPresent(rocmArch, forKey: .rocmArch)
         try container.encode(engineSessions, forKey: .engineSessions)
@@ -364,18 +322,6 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
         try Self.resolvedAuxiliaryURL(
             mtpRelativePath,
             option: "MTP",
-            rootDirectory: rootDirectory,
-            fileManager: fileManager
-        )
-    }
-
-    /// Resolves the directional steering file like ``resolvedModelURL(fileManager:)``.
-    public func resolvedSteeringURL(
-        fileManager: FileManager = .default
-    ) throws -> URL? {
-        try Self.resolvedAuxiliaryURL(
-            steeringRelativePath,
-            option: "steering",
             rootDirectory: rootDirectory,
             fileManager: fileManager
         )
