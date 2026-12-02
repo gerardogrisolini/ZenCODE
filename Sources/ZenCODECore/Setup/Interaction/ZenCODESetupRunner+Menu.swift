@@ -16,8 +16,9 @@ extension ZenCODESetupRunner {
         let modelsConfigured = manifest?.models.isEmpty == false
         while true {
             let options = setupSectionOptions(currentManifest: manifest, zenCRON: zenCRON)
-            let defaultSection: SetupSection = modelsConfigured ? .finish : .providersAndModels
-            let defaultIndex = options.firstIndex { $0.section == defaultSection } ?? 0
+            // The menu opens on the first entry so the top of the list is
+            // highlighted instead of the finish action at the bottom.
+            let defaultIndex = 0
 
             let items = setupSectionMenuItems(
                 options: options,

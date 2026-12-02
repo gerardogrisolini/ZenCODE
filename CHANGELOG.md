@@ -96,6 +96,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
   members of `AgentDS4RuntimeManifest` and `AgentDS4RuntimeTuning`, and the
   `invalidPower`, `invalidSteeringFFN`, and `invalidSteeringAttn` cases of
   `AgentDS4RuntimeConfigurationError`.
+- Setup: the main menu opens on its first entry, **Providers and models**,
+  instead of **Finish setup** at the bottom, so the top of the list is
+  highlighted when the menu appears.
 
 ### Fixed
 
