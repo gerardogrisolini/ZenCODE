@@ -342,6 +342,26 @@ extension ZenWindowSession {
         isArtifactsSidebarPresented.toggle()
     }
 
+    /// The artifact entries of ``fileArtifacts`` the operator did not open
+    /// yet, for the badge of the toolbar's Artifacts button. It reads
+    /// ``fileArtifacts``, so it is observed with it.
+    public var unreadArtifactCount: Int {
+        ZenArtifactTurnGroup.unreadCount(in: fileArtifacts)
+    }
+
+    /// Records that the operator opened the detail of the artifact entry
+    /// `id` (``ZenArtifactEntry/id``): the entry is read from now on, for as
+    /// long as the session lasts, whatever happens to its row. Idempotent: an
+    /// entry already read, or one that is not in ``fileArtifacts``, changes
+    /// nothing. ``fileArtifacts`` is reassigned only when an entry changes.
+    public func markArtifactRead(id: String) {
+        guard fileArtifacts.contains(where: { group in
+            group.entries.contains { $0.id == id && !$0.readed }
+        }) else { return }
+        readArtifactIDs.insert(id)
+        fileArtifacts = fileArtifacts.map { $0.markingRead([id]) }
+    }
+
     /// Runs one turn in one chat-actor step (see
     /// ``ZenWindowSteps/runTurn(_:controller:in:slotID:hooks:presenter:voiceHost:hiddenPrompts:didReserve:)``),
     /// then shows how it ended, and returns it.

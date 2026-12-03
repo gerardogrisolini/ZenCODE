@@ -34,7 +34,13 @@ import ZenCODECore
 ///
 /// The file artifacts of the transcript show in the artifacts sidebar
 /// (``fileArtifacts``), which only the operator shows and hides
-/// (``toggleArtifactsSidebar()``, `/artifacts`).
+/// (``toggleArtifactsSidebar()``, `/artifacts`). Each entry starts unread
+/// and stays so until the operator opens its card
+/// (``markArtifactRead(id:)``); showing or scrolling the sidebar is not
+/// reading. ``unreadArtifactCount`` counts them, for the toolbar's badge. The
+/// state belongs to the presentation: transient, never saved, kept when the
+/// sidebar closes and when a row updates, and emptied with a new or loaded
+/// session.
 ///
 /// The window observes its session's shared-chat room (``sharedChat``): the
 /// messages for the operator show in the reader, one at a time
@@ -233,9 +239,14 @@ public final class ZenWindowSession: Identifiable {
     /// `nil` before the first.
     public internal(set) var voiceDictationUpdate: ZenVoiceDictationUpdate?
     /// The file artifacts of the transcript's `.fileArtifacts` rows, grouped
-    /// by artifact turn (``ZenArtifactTurnGroup/groups(in:)``), for the
+    /// by artifact turn (``ZenArtifactTurnGroup/groups(in:readIDs:)``), for the
     /// artifacts sidebar; reassigned only when they change.
     public internal(set) var fileArtifacts: [ZenArtifactTurnGroup] = []
+    /// The ids of the artifact entries whose card the operator opened
+    /// (``markArtifactRead(id:)``), applied to ``fileArtifacts`` each time
+    /// they are rebuilt (``ZenArtifactEntry/readed``). Transient state of the
+    /// window: never saved, and emptied with a new or loaded session.
+    @ObservationIgnored var readArtifactIDs: Set<String> = []
     /// The artifacts sidebar shows. Transient state of the window: never
     /// saved, kept across new and loaded sessions, and changed only by the
     /// operator (``toggleArtifactsSidebar()``, `/artifacts`, the sidebar).

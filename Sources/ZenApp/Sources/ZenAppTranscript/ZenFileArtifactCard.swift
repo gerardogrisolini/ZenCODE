@@ -4,7 +4,8 @@
 //
 //  One file artifact as a card of the artifacts sidebar, like the file rows
 //  of Xcode's navigators: the file name and its folder, the counts, and the
-//  explanation and diff behind a disclosure, collapsed at first.
+//  explanation and diff behind a disclosure, collapsed at first. A card the
+//  operator did not open yet stands out until it opens.
 //
 
 import Foundation
@@ -16,10 +17,16 @@ import ZenAppTheme
 /// disclosure chevron, the status icon, the file name with its folder dimmed
 /// after it, and the line counts (or `binary`); the agent that produced the
 /// artifact follows when it was a sub-agent. The card starts collapsed: the
-/// header reveals the explanation and the diff.
+/// header reveals the explanation and the diff, or why there is no diff (every
+/// card opens). While the card is unread (`readed` is `false`) it carries a
+/// dot in the accent color and an accent border, and `Unread` as its
+/// accessibility value; opening it is what reads it, and the card tells its
+/// owner through `onOpen`.
 public struct ZenFileArtifactCard: View {
     private let artifact: FileChangeArtifact
     private let agentID: String?
+    private let readed: Bool
+    private let onOpen: (() -> Void)?
 
     @State private var isExpanded = false
     @Environment(\.zenPalette) private var palette
@@ -28,25 +35,36 @@ public struct ZenFileArtifactCard: View {
     ///   - artifact: The file artifact.
     ///   - agentID: The sub-agent that produced the artifact, or `nil` for
     ///     the coordinator.
-    public init(artifact: FileChangeArtifact, agentID: String?) {
+    ///   - readed: Whether the operator opened the artifact. `true` by
+    ///     default: a card whose owner does not track reading never shows as
+    ///     unread. The card does not remember it: the owner passes it.
+    ///   - onOpen: Runs each time the card goes from closed to open, not when
+    ///     it closes; the owner marks the artifact read in it.
+    public init(
+        artifact: FileChangeArtifact,
+        agentID: String?,
+        readed: Bool = true,
+        onOpen: (() -> Void)? = nil
+    ) {
         self.artifact = artifact
         self.agentID = agentID
+        self.readed = readed
+        self.onOpen = onOpen
     }
 
     public var body: some View {
         let explanation = ZenFileArtifactPresentation.explanation(of: artifact)
-        let canExpand = ZenFileArtifactPresentation.canExpand(artifact, explanation: explanation)
         VStack(alignment: .leading, spacing: 6) {
             Button {
                 withAnimation(.snappy(duration: 0.2)) {
-                    isExpanded.toggle()
+                    ZenFileArtifactPresentation.toggle(&isExpanded, onOpen: onOpen)
                 }
             } label: {
-                header(canExpand: canExpand)
+                header
             }
             .buttonStyle(.plain)
-            .disabled(!canExpand)
             .help(artifact.absolutePath)
+            .accessibilityValue(Text(ZenFileArtifactPresentation.accessibilityValue(readed: readed)))
 
             if let agent = agentID.flatMap({ ZenTranscriptText.inline($0, limit: 120) }) {
                 Text(AttributedString.zen([
@@ -66,18 +84,38 @@ public struct ZenFileArtifactCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .zenContentCard(cornerRadius: 10, padding: 10)
+        .overlay {
+            // The accent border of an unread card, over the card's own.
+            if !readed {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(palette.accent.opacity(0.6), lineWidth: 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            // The dot sits in the card's leading padding, level with the
+            // header's first line, so the unread state moves nothing.
+            if !readed {
+                ZenUnreadDot()
+                    .padding(.leading, 2)
+                    .padding(.top, 15)
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: readed)
     }
 
     /// The indent of the lines under the header: past the disclosure
     /// chevron.
     private static let detailIndent: CGFloat = 18
 
-    /// The header row: the disclosure (or its placeholder), the status icon,
-    /// the name and folder on one line, and the counts.
-    private func header(canExpand: Bool) -> some View {
+    /// The header row: the disclosure chevron, the status icon, the name and
+    /// folder on one line, and the counts.
+    private var header: some View {
         let path = Self.nameAndDirectory(of: ZenFileChangeFormatting.displayPath(of: artifact))
         return HStack(alignment: .firstTextBaseline, spacing: 6) {
-            ZenFileArtifactDisclosure(canExpand: canExpand, isExpanded: isExpanded)
+            ZenDisclosureChevron(isExpanded: isExpanded)
             ZenFileArtifactStatusIcon(status: artifact.status)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(ZenTranscriptText.inline(path.name, limit: 1_000) ?? "")

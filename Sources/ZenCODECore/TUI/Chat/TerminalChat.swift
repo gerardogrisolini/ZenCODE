@@ -182,6 +182,12 @@ public final class TerminalChat {
     /// reported (``fileArtifactsDidChange()``), so an `/artifacts` panel
     /// opened from a read older than a change reads again. Transient.
     var fileArtifactsRevision: UInt64 = 0
+    /// The `/artifacts` rows whose detail the operator opened, for the
+    /// incarnation of ``currentIncarnation`` (bound to its
+    /// ``ChatSessionIncarnation/epoch``): a panel closed and opened again
+    /// still shows them as read, and `/sessions new` or `/sessions load`, whose
+    /// turn numbers start over, do not inherit them. Transient: never saved.
+    var fileArtifactsReadState = TerminalArtifactsReadState()
     var optionalCommandAvailability = TerminalOptionalCommandAvailability.load()
     /// Reads and replaces the user's crontab for `/cron`. Tests install a
     /// stand-in so no command ever touches the real crontab.

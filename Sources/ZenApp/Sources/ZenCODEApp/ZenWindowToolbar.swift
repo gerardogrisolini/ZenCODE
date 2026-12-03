@@ -4,7 +4,8 @@
 //
 //  The glass toolbar of a window: one group with the agent, the model, and the
 //  thinking level as icons, then the session's capabilities and work (tools,
-//  skills, tasks, changes), and, always last, the artifacts sidebar toggle.
+//  skills, tasks, changes), and, always last, the artifacts sidebar toggle,
+//  badged with the number of artifact entries not opened yet.
 //  The status bar shows the agent's name, the model, and the level. Every
 //  other item runs a slash command; the menus a command needs arrive as
 //  pending requests and open in a popover under the button that launched

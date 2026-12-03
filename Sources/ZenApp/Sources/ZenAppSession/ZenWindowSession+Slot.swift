@@ -21,6 +21,9 @@ extension ZenWindowSession {
         // A slot without session keeps showing the last one.
         guard !isClosed, let incarnation, incarnation.epoch != current.epoch else { return }
         current = incarnation
+        // The new session does not inherit what the operator opened of the
+        // earlier one's artifacts: its entries all start unread.
+        readArtifactIDs.removeAll()
         // A sidebar load that ended waits for its own incarnation only.
         if let anchor = savedSessionLoadAnchor, anchor.epoch != incarnation.epoch {
             clearSavedSessionLoad()
@@ -78,7 +81,9 @@ extension ZenWindowSession {
         updateTaskGraphCard(from: snapshot)
         if projection.update(with: snapshot) {
             transcript = projection.items
-            let groups = ZenArtifactTurnGroup.groups(in: transcript)
+            // The entries the operator opened stay read: an updated row
+            // keeps its ids, a new one has ids of its own.
+            let groups = ZenArtifactTurnGroup.groups(in: transcript, readIDs: readArtifactIDs)
             if fileArtifacts != groups {
                 fileArtifacts = groups
             }

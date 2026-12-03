@@ -259,7 +259,13 @@ of the sub-agents included, grouped by turn (`Turn N · K files`), oldest
 first, one card per file operation with the status icon, the file name and
 its folder, the line counts, and the sub-agent that made the change, if any.
 A card starts collapsed; its disclosure reveals the explanation and the
-diff. As in the terminal, the diff, a captured patch included, numbers its
+diff, or says that there is no diff to show (a binary file, or a change
+without evidence of a diff), so every card opens. A card you have not opened
+yet shows an accent dot and border until you open it: showing or scrolling
+the sidebar does not count, a new card of the same file starts unread, and a
+new or loaded session starts over; the badge of the **Artifacts** button
+counts these cards, also while the sidebar is closed. Nothing of it is saved.
+As in the terminal, the diff, a captured patch included, numbers its
 lines in one column (the old line of a removed line, the new line of the
 others) and colors the source of each line in the language of the file,
 chosen from its extension (Swift, Python, TypeScript, and the other
@@ -837,7 +843,8 @@ thinking level, as icons only (the status bar shows the agent, the model, and
 the level), the buttons for the tools, the skills, and the task graph, and a
 **Changes** menu (show changes, show changes with the diff, undo changes,
 review changes). Always last comes the **Artifacts** button, which shows and
-hides the artifacts sidebar. The menus of the command a button runs (the
+hides the artifacts sidebar; its badge counts the artifacts you have not
+opened yet, and disappears at zero. The menus of the command a button runs (the
 agent, the model, the thinking level, the tools, the skills, the task
 graph) open in a popover under that button, with the arrow pointing at it;
 when the window is too narrow and you choose the button from the toolbar's

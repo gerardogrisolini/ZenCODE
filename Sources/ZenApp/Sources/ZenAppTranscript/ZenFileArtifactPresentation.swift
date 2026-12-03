@@ -3,7 +3,8 @@
 //  ZenApp
 //
 //  The presentation the sidebar's artifact cards share: the status icon, the
-//  disclosure, and what it reveals (explanation and diff).
+//  disclosure, what it reveals (explanation and diff, or why there is no
+//  diff), and how an unread card shows.
 //
 
 import Foundation
@@ -41,33 +42,47 @@ enum ZenFileArtifactPresentation {
         ZenTranscriptText.nonBlank(artifact.explanation)
     }
 
-    /// Whether the artifact carries the evidence of a diff, checked without
-    /// computing it.
-    static func hasDiffEvidence(_ artifact: FileChangeArtifact) -> Bool {
-        guard !artifact.isBinary else { return false }
-        return artifact.oldText != nil || artifact.newText != nil
-            || ZenTranscriptText.nonBlank(artifact.patch) != nil
+    /// The body of a binary file's detail, as the terminal's artifacts panel
+    /// words it.
+    static let binaryMessage = "Binary file: no diff to show."
+    /// The body of the detail of a file without a diff to show, as the
+    /// terminal's artifacts panel words it.
+    static let noDiffMessage = "No diff to show for this file."
+
+    /// What the detail says in place of a diff the artifact does not have:
+    /// ``binaryMessage`` for a binary file, ``noDiffMessage`` otherwise.
+    static func diffUnavailableMessage(for artifact: FileChangeArtifact) -> String {
+        artifact.isBinary ? binaryMessage : noDiffMessage
     }
 
-    /// Whether a disclosure has something to reveal: the explanation
-    /// (``explanation(of:)``, passed in) or the evidence of a diff.
-    static func canExpand(_ artifact: FileChangeArtifact, explanation: String?) -> Bool {
-        explanation != nil || hasDiffEvidence(artifact)
+    /// The accessibility value of a card: `Unread` until it was opened,
+    /// nothing after.
+    static func accessibilityValue(readed: Bool) -> String {
+        readed ? "" : "Unread"
+    }
+
+    /// Opens a closed disclosure and closes an open one. `onOpen` runs only
+    /// when the disclosure goes from closed to open, never when it closes.
+    static func toggle(_ isExpanded: inout Bool, onOpen: (() -> Void)?) {
+        isExpanded.toggle()
+        if isExpanded {
+            onOpen?()
+        }
     }
 }
 
-/// The disclosure chevron of a file artifact, or a placeholder of the same
-/// width when nothing can expand, so the icons stay aligned.
-struct ZenFileArtifactDisclosure: View {
-    let canExpand: Bool
-    let isExpanded: Bool
+/// The mark of a card that was not opened yet: a small dot in the accent
+/// color, like the unread dot of Mail and of the terminal's artifacts panel
+/// (`●`). Decorative: the card carries the state as its accessibility value
+/// (``ZenFileArtifactPresentation/accessibilityValue(readed:)``).
+struct ZenUnreadDot: View {
+    @Environment(\.zenPalette) private var palette
 
     var body: some View {
-        if canExpand {
-            ZenDisclosureChevron(isExpanded: isExpanded)
-        } else {
-            Color.clear.frame(width: 12, height: 1)
-        }
+        Circle()
+            .fill(palette.accent)
+            .frame(width: 6, height: 6)
+            .accessibilityHidden(true)
     }
 }
 
@@ -85,7 +100,9 @@ struct ZenFileArtifactStatusIcon: View {
 
 /// What the disclosure of a file artifact reveals: its explanation, then the
 /// diff its evidence establishes (``ZenFileChangeFormatting/artifactDiff(_:)``),
-/// computed only while it shows. As in the terminal, the diff numbers its
+/// computed only while it shows, or, when it has none, the reason
+/// (``ZenFileArtifactPresentation/diffUnavailableMessage(for:)``): every card opens, even
+/// one with nothing else to show. As in the terminal, the diff numbers its
 /// lines in one column and colors the source in the file's language
 /// (``ZenFileChangeFormatting/sourceLanguage(of:)``).
 struct ZenFileArtifactDetails: View {
@@ -110,7 +127,9 @@ struct ZenFileArtifactDetails: View {
             case let .patch(lines):
                 ZenPatchLinesView(lines: lines, language: language)
             case nil:
-                EmptyView()
+                Text(ZenFileArtifactPresentation.diffUnavailableMessage(for: artifact))
+                    .font(.callout)
+                    .foregroundStyle(palette.textMuted)
             }
         }
     }

@@ -10,6 +10,23 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Added
+
+- Terminal `/artifacts`: the rows of the files whose diff you have not opened
+  yet carry a `●` in their first column until you open them. Opening the
+  panel, moving the focus, and the panel's live updates do not count as
+  reading; closing and reopening the panel keeps what you read, a new row of
+  the same file starts unread, and a new or loaded session starts over. The
+  state is never saved, and the output without the interactive layout is
+  unchanged.
+
+- macOS app: the artifact cards you have not opened yet show an accent dot and
+  border until you open them, and the **Artifacts** toolbar button shows a
+  badge with the number of unread artifacts, also while the sidebar is closed
+  (hidden at zero, read by VoiceOver). A new card of the same file starts
+  unread, and a new or loaded session starts over. Cards without a diff or an
+  explanation now open too and say that there is no diff to show.
+
 ### Changed
 
 - `/plan <goal>`: the coordinator only starts and waits for the Planner, whose

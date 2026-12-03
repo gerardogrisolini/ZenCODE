@@ -153,6 +153,37 @@ struct ZenTranscriptViewRenderTests {
             )),
             AnyView(ZenFileArtifactCard(artifact: Self.artifactTurn.artifacts[0], agentID: nil)),
             AnyView(ZenFileArtifactCard(artifact: Self.artifactTurn.artifacts[0], agentID: "agent_1")),
+            // Unread, with the owner told when it opens.
+            AnyView(ZenFileArtifactCard(
+                artifact: Self.artifactTurn.artifacts[0],
+                agentID: nil,
+                readed: false,
+                onOpen: {}
+            )),
+            // Nothing to show behind the disclosure but why: no diff, then binary.
+            AnyView(ZenFileArtifactCard(
+                artifact: FileChangeArtifact(
+                    absolutePath: "/p/empty.swift", displayPath: "empty.swift", status: .modified,
+                    hasLineCounts: false
+                ),
+                agentID: nil,
+                readed: false
+            )),
+            AnyView(ZenFileArtifactDetails(
+                artifact: FileChangeArtifact(
+                    absolutePath: "/p/empty.swift", displayPath: "empty.swift", status: .modified,
+                    hasLineCounts: false
+                ),
+                explanation: nil
+            )),
+            AnyView(ZenFileArtifactDetails(
+                artifact: FileChangeArtifact(
+                    absolutePath: "/p/logo.png", displayPath: "logo.png", status: .added,
+                    hasLineCounts: false, isBinary: true
+                ),
+                explanation: "Added the logo."
+            )),
+            AnyView(ZenUnreadDot()),
             AnyView(ZenFileArtifactCard(
                 artifact: FileChangeArtifact(
                     absolutePath: "/p/logo.png", displayPath: "logo.png", status: .added,

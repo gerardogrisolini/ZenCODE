@@ -1296,6 +1296,16 @@ controller's `fileArtifactSnapshot()` again at each live or sealed artifact and
 at the end of the turn; nothing is written in the transcript, so an active
 thinking/assistant stream is never interrupted. Without the interactive layout
 `/artifacts` prints the history through the same Markdown renderer.
+Whether the operator opened an artifact row (`readed`) is presentation state of
+the session as well, kept by each channel and never by the runtime: the TUI
+keeps the ids of the `/artifacts` rows whose diff was shown
+(`TerminalArtifactsReadState` in `TerminalChat`, bound to the epoch of the
+current incarnation, so `/sessions new` and `/sessions load` start unread) and
+the macOS app those of the sidebar cards opened (`ZenWindowSession`, emptied
+when the window follows a new incarnation), each by the id of the single row,
+so a new row of the same file starts unread. Neither `FileChangeArtifact` in
+`ToolCore`, `SessionFileArtifactHistory`, saved sessions, snapshots, nor ACP
+carries it, and the non-interactive `/artifacts` output is unchanged.
 The history reserves a stable turn number on the first live or final artifact;
 it still stores only net-final turns, so reverted live turns can leave number
 gaps. Pending turn tokens and per-turn agent/call deduplication are runtime-only

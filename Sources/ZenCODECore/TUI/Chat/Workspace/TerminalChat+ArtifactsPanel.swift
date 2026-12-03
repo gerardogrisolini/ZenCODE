@@ -91,12 +91,19 @@ extension TerminalChat {
     /// routes the panel keys to it and opens it on `snapshot`, on the diff of
     /// the only file or on the list. A change reported since `revision`, the
     /// revision `snapshot` was read at, is read again at once.
+    ///
+    /// The panel marks the rows the operator opened as read, in
+    /// ``fileArtifactsReadState`` under the epoch of the incarnation the panel
+    /// opened in, so the list flags the rows not opened yet, also after the
+    /// panel was closed and opened again, and a panel of an incarnation that
+    /// ended records nothing in the next one.
     func openArtifactsPanel(
         _ snapshot: ChatFileArtifactSnapshot,
         revision: UInt64,
         in session: TerminalModalSession
     ) async {
         let chatSession = chatSession
+        let epoch = currentIncarnation.epoch
         let controller = TerminalArtifactsPanelController(environment: .init(
             snapshot: {
                 await chatSession.fileArtifactSnapshot()
@@ -113,6 +120,8 @@ extension TerminalChat {
                 await self?.detailPanelModeDidChange(isChoosing: isChoosing, session: session)
             },
             sharedChatUnreadCount: { [weak self] in self?.sharedChatUnreadCount ?? 0 },
+            readEntryIDs: { [weak self] in self?.fileArtifactsReadState.readEntryIDs(epoch: epoch) ?? [] },
+            markEntryRead: { [weak self] entryID in self?.fileArtifactsReadState.markRead(entryID, epoch: epoch) },
             standardErrorIsTerminal: AgentOutput.standardErrorIsTerminal
         ))
         detailPanel = TerminalDetailPanel(content: .artifacts(controller), session: session)

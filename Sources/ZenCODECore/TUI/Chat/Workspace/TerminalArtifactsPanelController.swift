@@ -30,6 +30,16 @@ import ZenCODERuntime
 /// file, and closes the panel from there; in the diff the panel opened on
 /// directly (the only file) `Esc` closes the panel.
 ///
+/// A row opens unread, flagged by ``unreadMarker`` in its first column, and
+/// stays so until the operator opens the file's diff (``Entry/readed``):
+/// opening the panel, scrolling the list, moving its focus and reading again
+/// never count. The controller records the reading through
+/// ``Environment/markEntryRead`` when it shows the diff, also in the panel
+/// that opened directly on the only file, and takes the ids already read from
+/// ``Environment/readEntryIDs`` at every opening and every read, so the state
+/// outlives the panel and the reads of the same row. It keeps none of its own
+/// and saves none.
+///
 /// A read keeps the list's focus on the entry it was on (by ``Entry/id``) and
 /// a diff's scroll position. A file's diff opens at its first rows and never
 /// follows its end, so a read that changes the diff leaves the rows the
@@ -61,6 +71,10 @@ final class TerminalArtifactsPanelController {
         /// Whether the turn is the one in progress.
         let isInProgress: Bool
         let artifact: FileChangeArtifact
+        /// Whether the operator opened the file's diff (``show(entryID:)``).
+        /// An entry is born unread, and so is every new one, also of a file
+        /// already read in an earlier turn.
+        var readed = false
     }
 
     /// Everything the controller reads, waits for, and draws through.
@@ -84,6 +98,12 @@ final class TerminalArtifactsPanelController {
         /// badge of the bottom border
         /// (``TerminalSubAgentDetailPanel/BorderStatus/unreadSharedChatCount``).
         var sharedChatUnreadCount: @ChatSessionActor () -> Int
+        /// The ids of the entries already read (``Entry/readed``), read at every
+        /// opening and every read of the snapshot. None by default.
+        var readEntryIDs: @ChatSessionActor () -> Set<String>
+        /// Records that the entry `entryID` was read: the controller calls it
+        /// when it shows the entry's diff, and only then. Nothing by default.
+        var markEntryRead: @ChatSessionActor (_ entryID: String) -> Void
         /// Whether the rows carry ANSI styling.
         var standardErrorIsTerminal: Bool
         /// Waits for a duration; throws when its task is cancelled.
@@ -104,6 +124,8 @@ final class TerminalArtifactsPanelController {
             onClosed: @escaping @ChatSessionActor (CloseReason) async -> Void,
             modeDidChange: @escaping @ChatSessionActor (_ isChoosing: Bool) async -> Void = { _ in },
             sharedChatUnreadCount: @escaping @ChatSessionActor () -> Int = { 0 },
+            readEntryIDs: @escaping @ChatSessionActor () -> Set<String> = { [] },
+            markEntryRead: @escaping @ChatSessionActor (_ entryID: String) -> Void = { _ in },
             standardErrorIsTerminal: Bool,
             sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
             reloadInterval: Duration = .milliseconds(500),
@@ -118,6 +140,8 @@ final class TerminalArtifactsPanelController {
             self.onClosed = onClosed
             self.modeDidChange = modeDidChange
             self.sharedChatUnreadCount = sharedChatUnreadCount
+            self.readEntryIDs = readEntryIDs
+            self.markEntryRead = markEntryRead
             self.standardErrorIsTerminal = standardErrorIsTerminal
             self.sleep = sleep
             self.reloadInterval = reloadInterval
@@ -132,6 +156,10 @@ final class TerminalArtifactsPanelController {
     nonisolated static let binaryRow = "Binary file: no diff to show."
     /// The body of the detail of a file without a diff to show.
     nonisolated static let noDiffRow = "No diff to show for this file."
+    /// The glyph in the first column of the list's rows whose file was not
+    /// opened yet. It is not the `▸` the panel draws before the focused row,
+    /// and one column wide, as the space that takes its place on a row read.
+    nonisolated static let unreadMarker = "●"
 
     // MARK: State
 
@@ -181,30 +209,31 @@ final class TerminalArtifactsPanelController {
 
     // MARK: - Opening and closing
 
-    /// Shows the list of the files of `snapshot` (``entries(_:)``), focused on
-    /// the first; a file's diff opened from it goes back to it with `Esc`.
-    /// Does nothing after ``stop()``.
+    /// Shows the list of the files of `snapshot` (``entries(_:readEntryIDs:)``),
+    /// focused on the first; a file's diff opened from it goes back to it with
+    /// `Esc`. Records no reading. Does nothing after ``stop()``.
     func open(choosing snapshot: ChatFileArtifactSnapshot) {
         guard !isStopped else { return }
-        entries = Self.entries(snapshot)
+        entries = Self.entries(snapshot, readEntryIDs: environment.readEntryIDs())
         returnsToList = true
         showList(focusing: nil)
         watchViewport()
     }
 
-    /// Shows the diff of the file `entryID` of `snapshot`; `Esc` closes the
-    /// panel there, which has no list to go back to. Does nothing after
-    /// ``stop()``.
+    /// Shows the diff of the file `entryID` of `snapshot`, which counts as a
+    /// reading of the file; `Esc` closes the panel there, which has no list to
+    /// go back to. Does nothing after ``stop()``.
     func open(entryID: String, in snapshot: ChatFileArtifactSnapshot) {
         guard !isStopped else { return }
-        entries = Self.entries(snapshot)
+        entries = Self.entries(snapshot, readEntryIDs: environment.readEntryIDs())
         returnsToList = false
         show(entryID: entryID)
         watchViewport()
     }
 
-    /// Applies a key of the panel. In the file list ↑/↓ move the focus,
-    /// Enter shows the focused file and Esc/`q` close; in a file's diff the
+    /// Applies a key of the panel. In the file list ↑/↓ move the focus (no
+    /// reading is recorded), Enter shows the focused file (the reading is
+    /// recorded) and Esc/`q` close; in a file's diff the
     /// scrolling keys scroll and Esc goes back to the list when the panel
     /// opened on it (``returnsToList``, with the focus on that file, and
     /// ``Environment/modeDidChange`` told), otherwise, or when no file is
@@ -314,13 +343,25 @@ final class TerminalArtifactsPanelController {
         render()
     }
 
+    /// Shows the diff of the entry `entryID` and records its reading: the
+    /// only place a reading is recorded.
     private func show(entryID: String) {
         self.entryID = entryID
+        markRead(entryID)
         entry = entries.first { $0.id == entryID }
         panel = TerminalSubAgentDetailPanel(mode: .showing, availability: .available, title: Self.title)
         // A diff opens at its first rows.
         panel.isFollowing = false
         render()
+    }
+
+    /// Records the reading of the entry `entryID` and flags it read in the
+    /// entries, so that the list drawn when the diff is left shows it so. An
+    /// id no entry has records nothing.
+    private func markRead(_ entryID: String) {
+        guard let index = entries.firstIndex(where: { $0.id == entryID }), !entries[index].readed else { return }
+        entries[index].readed = true
+        environment.markEntryRead(entryID)
     }
 
     /// Runs the read asked, if any. `false` ends the reads: none was asked
@@ -351,7 +392,7 @@ final class TerminalArtifactsPanelController {
     /// keeps its focus on the same entry (on the same position when that
     /// entry is gone), a file's diff takes the file's new entry, if any.
     private func apply(_ snapshot: ChatFileArtifactSnapshot) {
-        entries = Self.entries(snapshot)
+        entries = Self.entries(snapshot, readEntryIDs: environment.readEntryIDs())
         switch panel.mode {
         case let .choosing(choices, focusedIndex):
             let focusedID = choices.indices.contains(focusedIndex) ? choices[focusedIndex].id : nil
@@ -449,8 +490,12 @@ final class TerminalArtifactsPanelController {
     /// first, then the finished turns, the most recent first; within a turn,
     /// the files in the order of the snapshot. An entry's id joins the turn
     /// number and the file's absolute path, with `#2`, `#3`… on a path a turn
-    /// lists more than once.
-    nonisolated static func entries(_ snapshot: ChatFileArtifactSnapshot) -> [Entry] {
+    /// lists more than once. An entry is read (``Entry/readed``) when its id is
+    /// in `readEntryIDs`, none by default: every entry is unread.
+    nonisolated static func entries(
+        _ snapshot: ChatFileArtifactSnapshot,
+        readEntryIDs: Set<String> = []
+    ) -> [Entry] {
         let turns = snapshot.turns.enumerated().sorted { lhs, rhs in
             let lhsInProgress = lhs.element.number == snapshot.activeTurnNumber
             let rhsInProgress = rhs.element.number == snapshot.activeTurnNumber
@@ -465,11 +510,13 @@ final class TerminalArtifactsPanelController {
                 let base = "\(turn.number):\(artifact.absolutePath)"
                 let occurrence = occurrences[base, default: 0] + 1
                 occurrences[base] = occurrence
+                let id = occurrence == 1 ? base : "\(base)#\(occurrence)"
                 entries.append(Entry(
-                    id: occurrence == 1 ? base : "\(base)#\(occurrence)",
+                    id: id,
                     turnNumber: turn.number,
                     isInProgress: turn.number == snapshot.activeTurnNumber,
-                    artifact: artifact
+                    artifact: artifact,
+                    readed: readEntryIDs.contains(id)
                 ))
             }
         }
@@ -480,8 +527,13 @@ final class TerminalArtifactsPanelController {
     /// are the lines of a table whose columns are completed to the widest cell
     /// of the list, so that each column starts at the same place in every row:
     ///
-    /// - the turn (``turnText(_:standardErrorIsTerminal:)``), first because the
-    ///   list is ordered by it;
+    /// - the read marker, first: ``unreadMarker`` (accent-colored on a terminal)
+    ///   on a file whose diff was not opened (``Entry/readed``), a space on one
+    ///   that was; both one column wide and followed by a space, so that the
+    ///   others do not move, and none of them the focus cursor the panel draws
+    ///   before it, which this table does not know;
+    /// - the turn (``turnText(_:standardErrorIsTerminal:)``), because the list
+    ///   is ordered by it;
     /// - the file's status (`added`, `modified`, `deleted`, `unknown`);
     /// - the `+`/`-` counts, their numbers aligned on the right; blank for a
     ///   file whose evidence has none, and no column when no file has them;
@@ -523,8 +575,20 @@ final class TerminalArtifactsPanelController {
                 cells.append(countsCell(entry.artifact))
             }
             cells.append(pathText(entry.artifact))
-            return TerminalSubAgentDetailPanel.ChoiceEntry(id: entry.id, title: cells.joined(separator: "  "))
+            let marker = readMarker(entry, standardErrorIsTerminal: standardErrorIsTerminal)
+            return TerminalSubAgentDetailPanel.ChoiceEntry(
+                id: entry.id,
+                title: marker + " " + cells.joined(separator: "  ")
+            )
         }
+    }
+
+    /// The first column of a list row: ``unreadMarker`` for an unread entry,
+    /// styled on a terminal, a space for a read one.
+    private nonisolated static func readMarker(_ entry: Entry, standardErrorIsTerminal: Bool) -> String {
+        guard !entry.readed else { return " " }
+        guard standardErrorIsTerminal else { return unreadMarker }
+        return "\(TerminalStyle.Status.active)\(unreadMarker)\(TerminalStyle.reset)"
     }
 
     /// The header of a file's diff: the file's title, its turn, then its
