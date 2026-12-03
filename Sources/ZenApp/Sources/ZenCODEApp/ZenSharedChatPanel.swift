@@ -296,11 +296,7 @@ struct ZenSharedChatPanel: View {
                     .textSelection(.enabled)
                 ZenSharedChatMessageText(message: message, scroller: scroller)
                 if let footer = ZenSharedChatPanelLogic.footer(for: state) {
-                    Text(verbatim: footer)
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(palette.chatBody)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                    footerRow(message, footer: footer)
                 }
             }
         }
@@ -351,34 +347,41 @@ struct ZenSharedChatPanel: View {
             .help("Read the chat messages (⌃Y)")
             .accessibilityLabel(Text("Read chat messages"))
             .accessibilityValue(Text(header))
-        case .empty:
+        case .empty, .message:
             HStack(spacing: 8) {
                 title(header)
                 Spacer(minLength: 8)
                 hintText(hint)
                 closeButton
             }
-        case let .message(message):
-            HStack(spacing: 8) {
-                title(header)
-                Spacer(minLength: 8)
-                hintText(hint)
-                navigationButton(
-                    systemImage: "chevron.left",
-                    label: "Previous message",
-                    help: "Previous message (←)",
-                    isEnabled: message.canShowPrevious,
-                    navigation: .previous
-                )
-                navigationButton(
-                    systemImage: "chevron.right",
-                    label: "Next message",
-                    help: "Next message (→)",
-                    isEnabled: message.canShowNext,
-                    navigation: .next
-                )
-                closeButton
-            }
+        }
+    }
+
+    /// The line of the reader's keys, with the message buttons at its right
+    /// end: ‹ and › move the reader's selection without taking the focus from
+    /// the composer.
+    private func footerRow(_ message: ZenSharedChatPanelMessage, footer: String) -> some View {
+        HStack(spacing: 8) {
+            Text(verbatim: footer)
+                .font(.system(.caption, design: .monospaced))
+                .foregroundStyle(palette.chatBody)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 8)
+            navigationButton(
+                systemImage: "chevron.left",
+                label: "Previous message",
+                help: "Previous message (←)",
+                isEnabled: message.canShowPrevious,
+                navigation: .previous
+            )
+            navigationButton(
+                systemImage: "chevron.right",
+                label: "Next message",
+                help: "Next message (→)",
+                isEnabled: message.canShowNext,
+                navigation: .next
+            )
         }
     }
 

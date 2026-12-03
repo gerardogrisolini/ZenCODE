@@ -23,6 +23,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `/agents`; even its old mandatory question phase now works as an ordinary
   discussion.
 
+- macOS app: the ‹ and › buttons of the chat panel moved from its header to
+  the right end of the line of the reader's keys, under the message. The header
+  keeps the `⌃Y close` hint and the close button.
+
 ## [6.3.3] - 2026-12-03
 
 ### Added

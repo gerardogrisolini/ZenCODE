@@ -451,14 +451,15 @@ has four states:
 - One row, `Chat · 0 messages`, while the reader is open on an empty history,
   with a close button.
 - Expanded, while the reader is open on messages. It shows one message at a
-  time: the header `Chat · i/N · U new` with the ‹ and › buttons and a close
+  time: the header `Chat · i/N · U new` with the `⌃Y close` hint and a close
   button, then `Author: <route>`, for example `Worker [18:05:09] →
   Coordinator`, the label of the terminal reader (the recipient reads
   `Coordinator`, `All`, `Operator`, the name of the agent, or `Agent`), the
   text, and under it the line of the reader's keys, `↑/↓ scroll · ←/→ message ·
-  Home/End first/last`, as the footer of the terminal's reader. The text is
-  plain, never Markdown, and selectable; it grows to 12 lines and then
-  scrolls. The whole panel is set in a monospaced font, as in the terminal.
+  Home/End first/last`, as the footer of the terminal's reader, with the ‹ and
+  › buttons at its right end. The text is plain, never Markdown, and
+  selectable; it grows to 12 lines and then scrolls. The whole panel is set in
+  a monospaced font, as in the terminal.
 
 Opening the reader selects the first unread message, else the newest, and
 reads it. Moving onto an unread message marks it and the messages before it
