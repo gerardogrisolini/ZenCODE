@@ -92,14 +92,97 @@ private func shown(_ state: ZenSharedChatPanelState) -> ZenSharedChatPanelMessag
 
 @Suite("Shared-chat panel states")
 struct ZenSharedChatPanelStateTests {
+    @Test("A closed reader shows nothing, with messages unread or not, and with none")
+    func closedReaderIsHidden() throws {
+        #expect(state(ZenSharedChatReader()) == .hidden)
 
+        let unread = reader([try message("First"), try message("Second")])
+        #expect(!unread.isReaderOpen)
+        #expect(unread.unreadCount == 2)
+        #expect(state(unread) == .hidden)
 
+        // Read, then closed again: still nothing.
+        var closed = unread
+        closed.openReader()
+        closed.navigate(.last)
+        closed.closeReader()
+        #expect(closed.unreadCount == 0)
+        #expect(state(closed) == .hidden)
+    }
 
+    @Test("A message that arrives while the reader is closed leaves the panel hidden")
+    func arrivalDoesNotShowThePanel() throws {
+        var closed = ZenSharedChatReader()
+        closed.append([try message("Early")])
+        closed.openReader()
+        closed.closeReader()
+        #expect(state(closed) == .hidden)
 
+        closed.append([try message("Late", from: reviewer)])
+        #expect(closed.unreadCount == 1)
+        #expect(!closed.isReaderOpen)
+        #expect(state(closed) == .hidden)
+    }
 
+    @Test("An open reader on an empty history shows its title and the close hint")
+    func openOnNothing() {
+        var empty = ZenSharedChatReader()
+        empty.openReader()
+        let panel = state(empty)
+        #expect(panel == .empty(header: "Chat · 0 messages"))
+        #expect(ZenSharedChatPanelLogic.header(for: panel) == "Chat · 0 messages")
+        #expect(ZenSharedChatPanelLogic.hint(for: panel) == "⌃Y close")
+        #expect(ZenSharedChatPanelLogic.footer(for: panel) == nil)
+    }
 
+    @Test("An open reader shows the selected message, its position and its unread count")
+    func openOnMessages() throws {
+        let open = reader([try message("First"), try message("Second", from: reviewer)], open: true)
+        let current = try #require(shown(state(open)))
+        // Opening selected the first unread message and read it.
+        #expect(current.header == "Chat · 1/2 · 1 new")
+        #expect(current.text == "First")
+        #expect(current.author.hasPrefix("Author: "))
+        #expect(!current.canShowPrevious)
+        #expect(current.canShowNext)
+        #expect(ZenSharedChatPanelLogic.header(for: .message(current)) == "Chat · 1/2 · 1 new")
+        #expect(ZenSharedChatPanelLogic.hint(for: .message(current)) == "⌃Y close")
+        #expect(ZenSharedChatPanelLogic.footer(for: .message(current)) == ZenSharedChatPanelLogic.readerKeysFooter)
+    }
 
+    @Test("The reader's ‹ and › are enabled by the neighbours of the message shown")
+    func neighbours() throws {
+        var open = reader([try message("A"), try message("B"), try message("C")], open: true)
+        open.navigate(.next)
+        let middle = try #require(shown(state(open)))
+        #expect(middle.text == "B")
+        #expect(middle.canShowPrevious)
+        #expect(middle.canShowNext)
 
+        open.navigate(.last)
+        let last = try #require(shown(state(open)))
+        #expect(last.text == "C")
+        #expect(last.header == "Chat · 3/3 · 0 new")
+        #expect(last.canShowPrevious)
+        #expect(!last.canShowNext)
+    }
+
+    @Test("Closing the reader hides the panel again, and reopening shows the message")
+    func closeAndReopen() throws {
+        var open = reader([try message("Only")], open: true)
+        #expect(shown(state(open))?.text == "Only")
+        open.closeReader()
+        #expect(state(open) == .hidden)
+        open.openReader()
+        #expect(shown(state(open))?.text == "Only")
+    }
+
+    @Test("The hidden panel has no title, hint, or footer")
+    func hiddenHasNoText() {
+        #expect(ZenSharedChatPanelLogic.header(for: .hidden) == nil)
+        #expect(ZenSharedChatPanelLogic.hint(for: .hidden) == nil)
+        #expect(ZenSharedChatPanelLogic.footer(for: .hidden) == nil)
+    }
 }
 
 // MARK: - Keys

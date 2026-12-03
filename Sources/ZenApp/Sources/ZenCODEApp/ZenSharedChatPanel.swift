@@ -3,13 +3,14 @@
 //  ZenApp
 //
 //  The shared-chat panel of a window, above the composer in the
-//  conversation: the terminal's reader dock. Closed, it shows
-//  one row while messages wait unread; open, it shows one message at a time,
-//  with its author and route, and the reader keys of the terminal (← → Home
-//  End between messages, ↑ ↓ to scroll the message), even while the composer
-//  has the focus, listed under the message as the terminal's footer does.
-//  The panel's text is monospaced, as in the terminal. ⌃Y and the Session
-//  menu open and close it.
+//  conversation: the terminal's reader dock, open only. It shows while the
+//  reader is open, one message at a time, with its author and route, and the
+//  reader keys of the terminal (← → Home End between messages, ↑ ↓ to scroll
+//  the message), even while the composer has the focus, listed under the
+//  message as the terminal's footer does. A closed reader shows nothing: the
+//  messages not read yet are the badge of the toolbar's Chat button
+//  (ZenChatToolbarButton.swift). The panel's text is monospaced, as in the
+//  terminal. ⌃Y, the Session menu, and the Chat button open and close it.
 //
 
 import Foundation
@@ -22,10 +23,8 @@ import ZenCODECore
 
 /// What the shared-chat panel shows.
 enum ZenSharedChatPanelState: Equatable {
-    /// Nothing: the reader is closed and every message is read.
+    /// Nothing: the reader is closed, whatever it holds or has unread.
     case hidden
-    /// The reader is closed and messages wait unread: one row that opens it.
-    case unread(header: String)
     /// The reader is open on an empty history.
     case empty(header: String)
     /// The reader shows a message.
@@ -122,8 +121,6 @@ struct ZenSharedChatScrollMetrics: Equatable {
 
 /// What the shared-chat panel decides, apart from the views.
 enum ZenSharedChatPanelLogic {
-    /// The hint of the closed panel.
-    static let readHint = "⌃Y read"
     /// The hint of the open panel.
     static let closeHint = "⌃Y close"
     /// The reader keys, under the open panel's message, in the terminal's
@@ -132,16 +129,16 @@ enum ZenSharedChatPanelLogic {
     /// The lines of text the message shows at most before it scrolls.
     static let maximumVisibleLines = 12
 
-    /// The panel for `reader`: hidden unless the reader is open or messages
-    /// wait unread; the open reader shows its selected message (the newest
-    /// when nothing is selected, as its header counts).
+    /// The panel for `reader`: hidden while the reader is closed, even with
+    /// messages unread (the toolbar's Chat button counts them); the open
+    /// reader shows its selected message (the newest when nothing is
+    /// selected, as its header counts).
     static func state(
         for reader: ZenSharedChatReader,
         participants: [String: AgentSharedChat.Participant],
         timeZone: TimeZone = .current
     ) -> ZenSharedChatPanelState {
-        guard reader.isPresented else { return .hidden }
-        guard reader.isReaderOpen else { return .unread(header: reader.headerText) }
+        guard reader.isReaderOpen else { return .hidden }
         let messages = reader.messages
         guard !messages.isEmpty else { return .empty(header: reader.headerText) }
         let index = reader.selectedIndex ?? messages.count - 1
@@ -160,17 +157,15 @@ enum ZenSharedChatPanelLogic {
     static func header(for state: ZenSharedChatPanelState) -> String? {
         switch state {
         case .hidden: nil
-        case let .unread(header), let .empty(header): header
+        case let .empty(header): header
         case let .message(message): message.header
         }
     }
 
-    /// The shortcut hint next to the title: `⌃Y read` closed, `⌃Y close`
-    /// open.
+    /// The shortcut hint next to the title: `⌃Y close` while the panel shows.
     static func hint(for state: ZenSharedChatPanelState) -> String? {
         switch state {
         case .hidden: nil
-        case .unread: readHint
         case .empty, .message: closeHint
         }
     }
@@ -179,7 +174,7 @@ enum ZenSharedChatPanelLogic {
     /// one, as the terminal's footer.
     static func footer(for state: ZenSharedChatPanelState) -> String? {
         switch state {
-        case .hidden, .unread, .empty: nil
+        case .hidden, .empty: nil
         case .message: readerKeysFooter
         }
     }
@@ -260,10 +255,12 @@ enum ZenSharedChatPanelLogic {
     }
 }
 
-/// The shared-chat panel of a window: nothing while hidden, otherwise one
-/// glass card in the chrome's container. It reads the reader and the
-/// participants in its own body. Its buttons never take the focus, so the
-/// composer keeps it.
+/// The shared-chat panel of a window: nothing while hidden (the reader is
+/// closed), otherwise one glass card in the chrome's container. It reads the
+/// reader and the participants in its own body, and only while the reader is
+/// open, so a message that arrives with it closed does not run it (the
+/// toolbar's Chat button shows the count). Its buttons never take the focus,
+/// so the composer keeps it.
 struct ZenSharedChatPanel: View {
     let session: ZenWindowSession
     let scroller: ZenSharedChatScroller
@@ -274,12 +271,14 @@ struct ZenSharedChatPanel: View {
     @Environment(\.zenPalette) private var palette
 
     var body: some View {
-        let state = ZenSharedChatPanelLogic.state(
-            for: session.sharedChat,
-            participants: session.sharedChatParticipants
-        )
-        if state != .hidden {
-            card(state)
+        if session.isSharedChatReaderOpen {
+            let state = ZenSharedChatPanelLogic.state(
+                for: session.sharedChat,
+                participants: session.sharedChatParticipants
+            )
+            if state != .hidden {
+                card(state)
+            }
         }
     }
 
@@ -330,23 +329,6 @@ struct ZenSharedChatPanel: View {
         switch state {
         case .hidden:
             EmptyView()
-        case .unread:
-            // The whole row opens the reader.
-            Button {
-                session.toggleSharedChatReader()
-            } label: {
-                HStack(spacing: 8) {
-                    title(header)
-                    Spacer(minLength: 8)
-                    hintText(hint)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .focusable(false)
-            .help("Read the chat messages (⌃Y)")
-            .accessibilityLabel(Text("Read chat messages"))
-            .accessibilityValue(Text(header))
         case .empty, .message:
             HStack(spacing: 8) {
                 title(header)

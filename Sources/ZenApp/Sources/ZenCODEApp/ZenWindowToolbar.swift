@@ -4,8 +4,10 @@
 //
 //  The glass toolbar of a window: one group with the agent, the model, and the
 //  thinking level as icons, then the session's capabilities and work (tools,
-//  skills, tasks, changes), and, always last, the artifacts sidebar toggle,
-//  badged with the number of artifact entries not opened yet.
+//  skills, tasks, changes), and, after a spacer, a group of its own with the
+//  Chat button (the shared-chat reader, badged with the number of messages not
+//  read yet) and, always last, the artifacts sidebar toggle, badged with the
+//  number of artifact entries not opened yet.
 //  The status bar shows the agent's name, the model, and the level. Every
 //  other item runs a slash command; the menus a command needs arrive as
 //  pending requests and open in a popover under the button that launched
@@ -13,8 +15,8 @@
 //  Changes menu, the overflow menu of the toolbar). While a line runs, the
 //  buttons whose command the window would refuse then, and the Changes menu
 //  when it would refuse all its items, show disabled
-//  (`ZenWindowSession.refusesNow(_:)`); Tasks and Artifacts, which run during
-//  a line, stay enabled.
+//  (`ZenWindowSession.refusesNow(_:)`); Tasks, Chat, and Artifacts, which act
+//  during a line, stay enabled.
 //
 
 import AppKit
@@ -45,9 +47,11 @@ enum ZenSessionCommand {
 
 /// The toolbar items of a window. The labels that show the status read it in
 /// their own bodies. One group holds the agent, model, and thinking buttons as
-/// icons only, followed by the tools, skills, tasks, and changes. The
-/// artifacts sidebar toggle, preceded by its own spacer, is always the
-/// trailing item. The buttons that run a command present its menus under
+/// icons only, followed by the tools, skills, tasks, and changes. After its
+/// own spacer, a second group holds the Chat button, which shows and hides the
+/// shared-chat reader, and the artifacts sidebar toggle, which is always the
+/// trailing item; both are badged with their unread count and share one glass
+/// capsule. The buttons that run a command present its menus under
 /// themselves (``ZenToolbarCommandButton``), and show disabled while the
 /// window would refuse their command; the Changes menu does while it would
 /// refuse all its items (``ZenToolbarChangesAvailability``). Modifiers of
@@ -97,7 +101,9 @@ struct ZenWindowToolbar: ToolbarContent {
 
         ToolbarSpacer(.fixed, placement: .primaryAction)
 
-        ToolbarItem(placement: .primaryAction) {
+        ToolbarItemGroup(placement: .primaryAction) {
+            ZenChatToolbarButton(session: session)
+
             ZenArtifactsToolbarButton(session: session)
         }
     }

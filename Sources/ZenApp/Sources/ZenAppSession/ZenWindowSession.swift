@@ -48,8 +48,11 @@ import ZenCODECore
 /// the coordinator runs a hidden coordinator turn once the window is idle, as
 /// any line of the executor; and a line that starts with a live `@mention`
 /// (``mentionSuggestions``) is sent to the room at once, even while a line
-/// runs, never queued. The reader and the roster are transient state of the
-/// window: never saved, and reset with a new or loaded session.
+/// runs, never queued. The reader shows only while the operator opens it; the
+/// messages not read yet are counted (``sharedChatUnreadCount``), for the
+/// badge of the toolbar's Chat button, and never open it. The reader and the
+/// roster are transient state of the window: never saved, and reset with a new
+/// or loaded session.
 ///
 /// The window has tabs (``tabs``): the conversation (``ZenWindowTab/chat``),
 /// always first and never closed, then the transcript of each sub-agent the
@@ -269,6 +272,14 @@ public final class ZenWindowSession: Identifiable {
     /// only when it changes, so a view that needs just this bit (the menu) is
     /// not invalidated by every room message.
     public internal(set) var isSharedChatReaderOpen = false
+    /// The shared-chat messages the operator did not read yet, ``sharedChat``'s
+    /// ``ZenSharedChatReader/unreadCount`` observed on its own, the number on
+    /// the toolbar's Chat button: assigned only when it changes, so the
+    /// button is not invalidated by a message that leaves it as it is (one
+    /// from the operator, or one that arrives while the reader is open on the
+    /// newest), and it counts also with the reader closed and from a
+    /// sub-agent tab.
+    public internal(set) var sharedChatUnreadCount = 0
     /// The active participants of the current session's room by id, the
     /// operator included, for the route labels of the reader.
     public internal(set) var sharedChatParticipants: [String: AgentSharedChat.Participant] = [:]

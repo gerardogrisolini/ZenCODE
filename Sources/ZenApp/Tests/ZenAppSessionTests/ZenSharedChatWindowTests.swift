@@ -155,6 +155,51 @@ struct ZenSharedChatWindowTests {
     }
 
 
+    @Test("A message that arrives raises the unread count and leaves the reader closed; reading it, or a new session, brings the count down")
+    func arrivalRaisesTheUnreadCountWithoutOpeningTheReader() async throws {
+        try await withRoom { _, _, window, room, chat in
+            _ = try await Self.agentHandle(in: window)
+            #expect(window.sharedChatUnreadCount == 0)
+
+            try await chat.send(roomID: room, senderID: Self.agentID, destination: .operator, text: "First")
+            await waitUntil("the first message is counted") { window.sharedChatUnreadCount == 1 }
+            try await chat.send(roomID: room, senderID: Self.agentID, destination: .operator, text: "Second")
+            await waitUntil("the second message is counted") { window.sharedChatUnreadCount == 2 }
+            #expect(window.sharedChat.messages.map(\.text) == ["First", "Second"])
+            #expect(window.sharedChatUnreadCount == window.sharedChat.unreadCount)
+            // The reader never opens by itself.
+            #expect(!window.isSharedChatReaderOpen)
+            #expect(!window.sharedChat.isReaderOpen)
+
+            // Opening it reads the first message; moving to the last reads
+            // the rest.
+            window.toggleSharedChatReader()
+            #expect(window.sharedChatUnreadCount == 1)
+            window.navigateSharedChat(.last)
+            #expect(window.sharedChatUnreadCount == 0)
+            window.toggleSharedChatReader()
+            #expect(!window.isSharedChatReaderOpen)
+
+            // A message that arrives after reading, with the reader closed,
+            // counts again.
+            try await chat.send(roomID: room, senderID: Self.agentID, destination: .operator, text: "Third")
+            await waitUntil("the third message is counted") { window.sharedChatUnreadCount == 1 }
+            #expect(!window.isSharedChatReaderOpen)
+
+            // A new session forgets the messages and their count.
+            let firstEpoch = window.current.epoch
+            window.startNewSession()
+            await waitUntil("the new session is followed") {
+                window.current.epoch != firstEpoch
+                    && window.sharedChatObservation.observation != nil
+                    && window.sharedChatObservation.roomID != room
+            }
+            #expect(await window.waitUntilIdle())
+            #expect(window.sharedChatUnreadCount == 0)
+            #expect(window.sharedChat == ZenSharedChatReader())
+        }
+    }
+
     @Test("A stream that ends on its own is replaced while the room is current; close detaches")
     func recoveryAndClose() async throws {
         try await withRoom { _, _, window, room, chat in

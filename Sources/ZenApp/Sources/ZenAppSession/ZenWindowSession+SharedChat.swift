@@ -57,7 +57,8 @@ extension ZenWindowSession {
     }
 
     /// Applies `change` to ``sharedChat``, assigned only when it changes, and
-    /// keeps ``isSharedChatReaderOpen`` in step with it.
+    /// keeps ``isSharedChatReaderOpen`` and ``sharedChatUnreadCount`` in step
+    /// with it, each assigned only when it changes.
     func updateSharedChat(_ change: (inout ZenSharedChatReader) -> Void) {
         var reader = sharedChat
         change(&reader)
@@ -66,6 +67,9 @@ extension ZenWindowSession {
         }
         if reader.isReaderOpen != isSharedChatReaderOpen {
             isSharedChatReaderOpen = reader.isReaderOpen
+        }
+        if reader.unreadCount != sharedChatUnreadCount {
+            sharedChatUnreadCount = reader.unreadCount
         }
     }
 

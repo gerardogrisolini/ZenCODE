@@ -6,7 +6,8 @@
 //  the file artifacts of the session grouped by turn with a sticky header
 //  per turn, one collapsed card per file (unread ones stand out until the
 //  operator opens them), and the toolbar button that shows and hides it,
-//  with the number of unread entries as its badge.
+//  with the number of unread entries as its badge (the toolbar's, shared with
+//  the Chat button, in ZenToolbarBadge.swift).
 //
 
 import Foundation
@@ -93,31 +94,16 @@ struct ZenArtifactTurnHeader: View {
 }
 
 /// What the toolbar's Artifacts button says about the unread entries, apart
-/// from the view.
+/// from the view: the badge and the accessibility value are the toolbar's
+/// (``ZenToolbarBadgeLogic``); the help is the sidebar's.
 enum ZenArtifactsToolbarLogic {
-    /// The most the badge counts: a larger number shows as `99+`.
-    static let badgeLimit = 99
-
-    /// The text of the badge: the number of unread entries, `99+` past
-    /// ``badgeLimit``; `nil` at zero, when the badge does not show.
-    static func badgeText(unreadCount: Int) -> String? {
-        guard unreadCount > 0 else { return nil }
-        return unreadCount > badgeLimit ? "\(badgeLimit)+" : "\(unreadCount)"
-    }
-
-    /// The accessibility value of the button: `N unread`; empty at zero.
-    static func accessibilityValue(unreadCount: Int) -> String {
-        unreadCount > 0 ? "\(unreadCount) unread" : ""
-    }
-
     /// The help of the button: what a click does, then how many entries are
     /// unread, when some are.
     static func help(isPresented: Bool, unreadCount: Int) -> String {
         let action = isPresented
             ? "Hide the artifacts sidebar (/artifacts)"
             : "Show the artifacts sidebar (/artifacts)"
-        guard unreadCount > 0 else { return action }
-        return "\(action): \(unreadCount) unread"
+        return ZenToolbarBadgeLogic.help(action: action, unreadCount: unreadCount)
     }
 }
 
@@ -126,11 +112,8 @@ enum ZenArtifactsToolbarLogic {
 /// (``ZenWindowSession/unreadArtifactCount``), hidden at zero. It reads
 /// whether the sidebar shows and the count in its own body, so a toggle or a
 /// new artifact does not rebuild the toolbar, and the badge updates with the
-/// sidebar closed too.
-///
-/// `.badge(_:)` is for list rows and tab items: it does nothing on a toolbar
-/// button, so the badge is a small capsule over the icon's top corner, in
-/// the palette's accent color, inside the button's bounds.
+/// sidebar closed too. The badge is the toolbar's
+/// (``View/zenToolbarUnreadBadge(_:)``), the one of the Chat button.
 struct ZenArtifactsToolbarButton: View {
     let session: ZenWindowSession
 
@@ -140,38 +123,12 @@ struct ZenArtifactsToolbarButton: View {
             session.toggleArtifactsSidebar()
         } label: {
             Label("Artifacts", systemImage: "sidebar.right")
-                .overlay(alignment: .topTrailing) {
-                    if let text = ZenArtifactsToolbarLogic.badgeText(unreadCount: unreadCount) {
-                        ZenUnreadCountBadge(text: text)
-                            .offset(x: 4, y: -4)
-                    }
-                }
+                .zenToolbarUnreadBadge(unreadCount)
         }
         .help(ZenArtifactsToolbarLogic.help(
             isPresented: session.isArtifactsSidebarPresented,
             unreadCount: unreadCount
         ))
-        .accessibilityValue(Text(ZenArtifactsToolbarLogic.accessibilityValue(unreadCount: unreadCount)))
-    }
-}
-
-/// The count of the toolbar's badge: a capsule in the accent color with the
-/// number in the surface color (the contrast the palette gives both
-/// variants). Decorative: the button carries the count as its accessibility
-/// value.
-struct ZenUnreadCountBadge: View {
-    let text: String
-
-    @Environment(\.zenPalette) private var palette
-
-    var body: some View {
-        Text(text)
-            .font(.system(size: 9, weight: .bold).monospacedDigit())
-            .foregroundStyle(palette.surface)
-            .padding(.horizontal, 4)
-            .frame(minWidth: 14, minHeight: 14)
-            .background(palette.accent, in: Capsule())
-            .fixedSize()
-            .accessibilityHidden(true)
+        .accessibilityValue(Text(ZenToolbarBadgeLogic.accessibilityValue(unreadCount: unreadCount)))
     }
 }

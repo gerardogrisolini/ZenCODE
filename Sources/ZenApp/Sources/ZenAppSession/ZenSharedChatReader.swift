@@ -62,19 +62,11 @@ public struct ZenSharedChatReader: Sendable, Equatable {
         return messages.firstIndex { $0.id == selectedMessageID }
     }
 
-    /// The panel shows: the reader is open, or there are unread messages.
-    public var isPresented: Bool {
-        isReaderOpen || unreadCount > 0
-    }
-
-    /// The panel's title, the terminal's: `Chat · N messages · U new` while
-    /// the reader is closed, `Chat · 0 messages` while it is open on nothing,
-    /// `Chat · i/N · U new` while it shows the `i`-th message.
+    /// The title of the open reader's panel, the terminal's: `Chat · 0
+    /// messages` while it is open on nothing, `Chat · i/N · U new` while it
+    /// shows the `i`-th message. The closed reader has no panel: its unread
+    /// messages are the badge of the toolbar's Chat button (``unreadCount``).
     public var headerText: String {
-        guard isReaderOpen else {
-            let label = messages.count == 1 ? "message" : "messages"
-            return "Chat · \(messages.count) \(label) · \(unreadCount) new"
-        }
         guard !messages.isEmpty else {
             return "Chat · 0 messages"
         }

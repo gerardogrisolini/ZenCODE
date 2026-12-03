@@ -329,7 +329,7 @@ opens again when you select the Chat tab. The commands you launch (the
 toolbar buttons, the menu items, Save Session, loading or deleting a saved
 session) select the Chat tab before they start, so you see their result.
 **New Session** adds a session to the same window instead. **Show Chat Reader** (⌃Y)
-selects the Chat tab and opens the reader. Esc works
+and the **Chat** button of the toolbar select the Chat tab and open the reader. Esc works
 in the Chat tab only: in a sub-agent tab it does nothing. ⌘. (**Stop** in the
 **Session** menu) stops the turn from any tab, without changing tab. The
 toolbar and the artifacts sidebar belong to the window. The tabs are a state
@@ -396,7 +396,9 @@ again after a new or loaded session and after an agent switch.
 While sub-agents work, the coordinator and the active agents share a live chat
 room (see [agents.md](agents.md#messages)), the same one that the terminal
 shows in its `Chat` reader. Each window follows the room of its own session:
-it shows the room's messages in a panel, sends your messages to it, and runs
+it counts the messages you have not read on the toolbar's **Chat** button, shows
+the room's messages in a panel when you open the reader, sends your messages to
+it, and runs
 the coordinator turns that the messages for the coordinator ask for. The room
 is transient, as in the terminal: nothing of it is saved with the session, and
 a new or loaded session starts with an empty reader. For a reused session id
@@ -447,13 +449,12 @@ While Telegram drives the session the window takes none: Telegram runs them.
 ### The chat panel
 
 The panel is titled `Chat` and sits in the Chat tab, above the composer. It
-has four states:
+shows only while the reader is open, and has three states:
 
-- Hidden, while the reader is closed and every message is read, as the
-  terminal's compact reader disappears once every message is read.
-- One row, while the reader is closed and messages are unread:
-  `Chat · N messages · U new` and `⌃Y read`. A click on the row, or ⌃Y, opens
-  the reader.
+- Hidden, while the reader is closed, whether messages are unread or not: the
+  panel has no compact row, and a message that arrives never opens the reader
+  by itself. The signal of the messages you have not read is the badge of the
+  **Chat** button of the toolbar (see below).
 - One row, `Chat · 0 messages`, while the reader is open on an empty history,
   with a close button.
 - Expanded, while the reader is open on messages. It shows one message at a
@@ -473,6 +474,13 @@ as read, and moving back never makes one unread again. A message that arrives
 while the reader is open leaves the selection where it is and counts as new.
 Your own messages stay in the history and never count as new.
 
+The **Chat** button of the toolbar shows and hides the reader, as ⌃Y does, and
+its badge counts the messages you have not read: it follows them while the
+reader is closed and from a sub-agent tab, disappears at zero, shows `99+`
+past 99, and VoiceOver reads the exact number (`N unread`). Opening the reader
+or moving onto an unread message lowers it; a new or loaded session resets it
+to zero. The button stays available while a turn runs.
+
 While the reader is open in the Chat tab, the keys without modifiers belong to
 it, even when the composer has the focus: ← and → show the previous and the
 next message, Home and End the first and the last, ↑ and ↓ scroll the text by
@@ -480,9 +488,10 @@ a line. They do not move the cursor, recall the history, or move the highlight
 of the suggestions. With Shift, Option, Command, or Control a key keeps its
 editing meaning, an input method that is composing keeps priority, and Esc is
 unchanged. **Show Chat Reader** (**Hide Chat Reader** while the reader is open
-in the Chat tab) in the Session menu, and ⌃Y, open and close the reader; ⌃Y
-works with the focus in the composer. From a sub-agent tab the item selects the
-Chat tab and opens the reader.
+in the Chat tab) in the Session menu, ⌃Y, and the **Chat** button of the
+toolbar open and close the reader; ⌃Y works with the focus in the composer.
+From a sub-agent tab the item and the button select the Chat tab and open the
+reader.
 
 ## Voice
 
@@ -842,9 +851,12 @@ The toolbar has one group with the buttons for the agent, the model, and the
 thinking level, as icons only (the status bar shows the agent, the model, and
 the level), the buttons for the tools, the skills, and the task graph, and a
 **Changes** menu (show changes, show changes with the diff, undo changes,
-review changes). Always last comes the **Artifacts** button, which shows and
-hides the artifacts sidebar; its badge counts the artifacts you have not
-opened yet, and disappears at zero. The menus of the command a button runs (the
+review changes). After a gap, the last group holds the **Chat** button, which
+shows and hides the chat reader (as ⌃Y does), with a badge that counts the chat
+messages you have not read, and, always last, the **Artifacts** button, which
+shows and hides the artifacts sidebar, with a badge that counts the artifacts
+you have not opened yet. Each badge disappears at zero, shows `99+` past 99, and
+is read by VoiceOver as the exact number. The menus of the command a button runs (the
 agent, the model, the thinking level, the tools, the skills, the task
 graph) open in a popover under that button, with the arrow pointing at it;
 when the window is too narrow and you choose the button from the toolbar's
@@ -853,7 +865,7 @@ menu and of the **Session** menu open their menus above the composer.
 While a prompt is running in the window, the buttons whose command does not run
 during a prompt (the agent, the model, the thinking level, the tools, and the
 skills) and the **Changes** menu are disabled in that window until the line
-ends, and the other sessions are not affected; **Tasks** and
+ends, and the other sessions are not affected; **Tasks**, **Chat**, and
 **Artifacts** stay available. The same commands from the **Session** menu or
 typed in the composer are still refused, with the same message.
 The **Session** menu has Stop (⌘.), then **Show Chat Reader** (**Hide Chat
@@ -865,7 +877,7 @@ toolbar. Each of those items runs
 the slash command it names, so everything is also available from the
 composer. An item that runs a command selects the Chat tab first, so its
 result shows; Stop and the **Artifacts** button leave the tab as it is, and
-the chat reader item selects it only to open the reader (see
+the chat reader item and the **Chat** button select it only to open the reader (see
 [Shared chat](#shared-chat)). **Voice Mode**, checked while voice mode is on,
 runs `/voice on` or `/voice off`, and **Pause Voice** (**Resume Voice** while
 voice mode is paused), enabled while voice mode is on, runs `/voice pause` or

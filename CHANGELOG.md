@@ -27,6 +27,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
   unread, and a new or loaded session starts over. Cards without a diff or an
   explanation now open too and say that there is no diff to show.
 
+- macOS app: a **Chat** button joins the **Artifacts** button in the last group
+  of the toolbar, on its left. It shows and hides the chat reader, as ⌃Y and the
+  Session menu do (from a sub-agent tab it selects the Chat tab and opens the
+  reader), and its badge counts the shared-chat messages you have not read,
+  also while the reader is closed and from a sub-agent tab (hidden at zero,
+  `99+` past 99, read by VoiceOver). The button stays available while a turn
+  runs.
+
 ### Changed
 
 - `/plan <goal>`: the coordinator only starts and waits for the Planner, whose
@@ -43,6 +51,12 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - macOS app: the ‹ and › buttons of the chat panel moved from its header to
   the right end of the line of the reader's keys, under the message. The header
   keeps the `⌃Y close` hint and the close button.
+
+- macOS app: the compact row of the chat panel (`Chat · N messages · U new` and
+  `⌃Y read`, above the composer while messages were unread) is gone: the panel
+  shows only while the reader is open, and a message that arrives no longer
+  makes anything appear there. The unread messages are the badge of the new
+  **Chat** button of the toolbar. The open reader is unchanged.
 
 ## [6.3.3] - 2026-12-03
 
