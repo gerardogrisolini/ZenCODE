@@ -409,9 +409,45 @@ echo "  config: ${BUILD_CONFIG}"
 echo ""
 
 echo "Building ZenCODE (${BUILD_CONFIG})..."
-swift build -c "$BUILD_CONFIG" --product zen
+BUILD_LOG_DIR="$(mktemp -d "${INSTALLER_TMPDIR%/}/zencode-build-log.XXXXXX")"
+trap 'rm -rf "$BUILD_LOG_DIR"' EXIT
+BUILD_LOG="${BUILD_LOG_DIR}/build.log"
+BUILD_SYSTEM="default"
 
-BIN_PATH="$(swift build -c "$BUILD_CONFIG" --show-bin-path)"
+# Keep both streams live while retaining the diagnostic for this one probe.
+# Capture both statuses immediately: pipefail alone cannot distinguish a failed
+# build from a failed tee, and a partial log must never trigger a retry.
+if swift build -c "$BUILD_CONFIG" --product zen 2>&1 | tee "$BUILD_LOG"; then
+    BUILD_STATUSES=("${PIPESTATUS[@]}")
+else
+    BUILD_STATUSES=("${PIPESTATUS[@]}")
+fi
+if [ "${BUILD_STATUSES[1]}" -ne 0 ]; then
+    echo "Error: could not capture the build output." >&2
+    exit "${BUILD_STATUSES[1]}"
+fi
+if [ "${BUILD_STATUSES[0]}" -ne 0 ]; then
+    if grep -Eq 'Could not parse output of `([^[:space:]`]+/)?ld(\.lld|\.bfd)? -version_details` as JSON' "$BUILD_LOG"; then
+        echo "Linker version probe failed; retrying with the native build system..." >&2
+        BUILD_SYSTEM="native"
+    else
+        GREP_STATUS=$?
+        if [ "$GREP_STATUS" -ne 1 ]; then
+            echo "Error: could not inspect the captured build output." >&2
+            exit "$GREP_STATUS"
+        fi
+        exit "${BUILD_STATUSES[0]}"
+    fi
+fi
+rm -rf "$BUILD_LOG_DIR"
+trap - EXIT
+
+if [ "$BUILD_SYSTEM" = "native" ]; then
+    swift build --build-system native -c "$BUILD_CONFIG" --product zen
+    BIN_PATH="$(swift build --build-system native -c "$BUILD_CONFIG" --show-bin-path)"
+else
+    BIN_PATH="$(swift build -c "$BUILD_CONFIG" --show-bin-path)"
+fi
 if [ ! -x "${BIN_PATH}/zen" ]; then
     echo "Error: build did not produce ${BIN_PATH}/zen." >&2
     exit 1

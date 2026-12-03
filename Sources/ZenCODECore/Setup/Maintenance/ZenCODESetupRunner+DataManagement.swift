@@ -73,7 +73,7 @@ extension ZenCODESetupRunner {
             ),
             TerminalCheckboxMenuItem(
                 value: .reset,
-                title: "Reset remote configuration",
+                title: "Reset configuration",
                 detail: "remove provider settings and ZenCODE support files"
             ),
             TerminalCheckboxMenuItem(

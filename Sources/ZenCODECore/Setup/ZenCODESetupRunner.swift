@@ -352,7 +352,7 @@ public enum ZenCODESetupRunner {
         }
     ) throws -> Bool {
         try prompt(
-            "Reset remote configuration?",
+            "Reset configuration?",
             false,
             "This removes provider settings, profiles, permissions, global ZenCODE context, and the saved-session index (sessions.json). Per-project session files (.session) are not removed."
         )

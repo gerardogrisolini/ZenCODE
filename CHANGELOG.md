@@ -47,6 +47,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- Setup: the Data management action is now called **Reset configuration**.
+  What it resets has not changed.
 - ACP: a tool call is `edit` only when it changes files of the project and
   names their locations (`ACPToolKind`), and `other` for everything else. Xcode
   draws a label of its own for any other kind and ignores our title
@@ -102,6 +104,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- Linux installer: retry with SwiftPM's native build system when the default
+  build fails on the `ld -version_details` JSON probe, as observed on Omarchy
+  Arch ARM with Swift 6.4.3 and GNU binutils 2.46. Other failures are not retried.
 - Terminal: the live preview of a file edit tints an empty row of an addition
   or a removal from its marker to the right edge, as it already did for a row
   with source text.

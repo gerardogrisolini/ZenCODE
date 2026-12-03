@@ -109,6 +109,13 @@ uses its local checkout or, with `curl | bash`, keeps a source copy in
 `~/.zencode/source`. `install.sh` needs Swift 6.4 already installed;
 `install-linux.sh` installs it with Swiftly when it is missing.
 
+The Linux installer first builds with SwiftPM's default build system. If that
+build fails with the specific `ld -version_details` output-as-JSON probe error,
+it retries once with `--build-system native` and uses that build system to find
+the binary. This works around a failure observed with Swift 6.4.3 on Omarchy
+Arch ARM and GNU binutils 2.46; other build failures do not trigger a retry.
+The macOS installer and Swiftly bootstrap are unchanged.
+
 The Linux archives link the Swift runtime dynamically, so they need the Swift
 6.4 runtime libraries on the system.
 

@@ -399,7 +399,7 @@ directory between machines in one step:
   run it again to resume. Setup offers the same run right after "save and
   exit" when the embedding configuration changed. See
   [Docs/memory.md](memory.md#memory-re-embedding).
-- **Reset remote configuration** is the same reset previously found in the
+- **Reset configuration** is the same reset previously found in the
   main setup menu, now grouped here with the other data operations.
 - **Back**, or Esc on the Data management menu, returns to the main setup
   menu. Esc on a prompt of an action (Export, Import, Clean support directory,

@@ -160,7 +160,7 @@ extension ZenCODESetupRunner {
     private static func printRemoteConfigurationResetResult(
         _ result: RemoteConfigurationResetResult
     ) {
-        AgentOutput.standardError.writeString("Remote configuration reset completed.\n")
+        AgentOutput.standardError.writeString("Configuration reset completed.\n")
         printRemoteConfigurationURLs(title: "Removed", urls: result.removedURLs)
         if result.removedURLs.isEmpty {
             printRemoteConfigurationURLs(title: "Missing", urls: result.missingURLs)
