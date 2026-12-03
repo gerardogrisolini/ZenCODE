@@ -238,24 +238,6 @@ actor ScriptedACPCommandBackend: AgentRuntimeBackend {
                 output: finalPlan
             )
             await onEvent(.content("COORDINATOR INTERNAL FINAL"))
-            let todoWrite = DirectAgentToolCall(
-                id: "todo-acp-plan",
-                name: "todo.write",
-                argumentsObject: [
-                    "mode": "upsert",
-                    "todos": [[
-                        "id": "plan-acp12345-1",
-                        "content": "Route /plan through the shared command kernel.",
-                        "status": "pending",
-                        "dependsOn": [String](),
-                    ]],
-                ],
-                argumentsJSON: "{}"
-            )
-            await onEvent(.toolCallCompleted(
-                todoWrite,
-                DirectAgentToolResult(output: "updated", summary: "updated")
-            ))
             return DirectAgentResponse(
                 text: "COORDINATOR INTERNAL FINAL",
                 stopReason: "end_turn",

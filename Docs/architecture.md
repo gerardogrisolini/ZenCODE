@@ -1466,7 +1466,8 @@ specific to `/goal`, not unfinished Planner clarification.
 routing for `/plan`, `/goal`, and `/review`; `PlanningCommandKernel` owns the
 shared planning and workflow semantics consumed by the TUI, Telegram adapter, and
 ACP bridge: hidden coordination prompts, Planner identity and output-revision
-fencing, structured `todo.write` projection, and coordinator history replacement.
+fencing, reading structured points from the Planner's plan text, and coordinator
+history replacement.
 Frontends retain only transport-specific presentation and lifecycle adaptation. An
 unfinished Planner clarification is deliberately
 runtime-only, non-`Codable` state: it survives ordinary turns and agent/profile

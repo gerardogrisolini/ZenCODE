@@ -12,31 +12,60 @@ extension ChatSessionController {
     // MARK: - Planning
 
     /// The unapproved plan a Planner response records, or `nil` when the
-    /// response has no text. It is recorded as the active plan **without**
-    /// creating its task graph: the graph is created exclusively at plan
-    /// approval, so changing the plan before approval always produces a graph
-    /// that matches the final approved points.
+    /// response has no text. Without `points` it is a text-only plan that
+    /// receives a single task at approval. It is recorded as the active plan
+    /// **without** creating its task graph: the graph is created exclusively at
+    /// plan approval, so changing the plan before approval always produces a
+    /// graph that matches the final approved points.
     nonisolated static func structuredPlan(
         responseText: String,
         originalGoal: String,
         createdAt: Date = Date(),
-        points: [TerminalSessionPlanPoint]
-    ) throws(ChatPlanGenerationError) -> TerminalSessionPlan? {
+        points: [TerminalSessionPlanPoint] = []
+    ) -> TerminalSessionPlan? {
         let consolidatedText = responseText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !consolidatedText.isEmpty else {
             return nil
         }
-        guard !points.isEmpty else {
-            throw ChatPlanGenerationError.structuredTasksUnavailable
-        }
         return TerminalSessionPlan(
-            id: PlanningCommandKernel.planID(from: points),
+            id: points.isEmpty ? nil : PlanningCommandKernel.planID(from: points),
             originalGoal: originalGoal,
             consolidatedText: consolidatedText,
             createdAt: createdAt,
             isApproved: false,
             points: points
         )
+    }
+
+    /// The plans a final Planner output records: one plan per `Piano N/M`
+    /// section, with the strict points of each section, or one text-only plan
+    /// when the output carries no valid structured points. Nothing here can
+    /// fail: the Planner's text is always an acceptable plan.
+    nonisolated static func plans(
+        fromPlannerText text: String,
+        originalGoal: String,
+        createdAt: Date = Date()
+    ) -> [TerminalSessionPlan] {
+        if let sections = PlanningCommandKernel.planSections(derivedFromFinalText: text) {
+            let plans = sections.compactMap { section in
+                structuredPlan(
+                    responseText: section.text,
+                    originalGoal: PlanningCommandKernel.planGoal(originalGoal, for: section),
+                    createdAt: createdAt,
+                    points: section.points
+                )
+            }
+            if !plans.isEmpty {
+                return plans
+            }
+        }
+        return [
+            TerminalSessionPlan(
+                originalGoal: originalGoal,
+                consolidatedText: text,
+                createdAt: createdAt
+            ),
+        ]
     }
 
     /// Clears the planning discussion and closes the Planner agents that
@@ -74,28 +103,33 @@ extension ChatSessionController {
     }
 
     /// Replaces the coordinator output of a `/plan` turn with the Planner's
-    /// fresh output, records either the clarification or the structured plans,
-    /// and returns the Planner response. A multi-plan output makes its first
-    /// plan the active plan and queues the others in order; any final plan
-    /// replaces the previous queue.
+    /// fresh output, records either the discussion awaiting the user's reply or
+    /// the plans, and returns the Planner response. A multi-plan output makes
+    /// its first plan the active plan and queues the others in order; any final
+    /// plan replaces the previous queue.
     func finalizePlanningTurn(
         parentResponse: DirectAgentResponse,
         originalGoal: String,
         baseline: PlannerTurnBaseline?,
         collectionID: UUID?,
-        collector: PlanningPointCollector,
         transcriptTurn: ChatTranscriptTurn,
         observedHistory: [AgentRuntimeMessage]?,
         token: UUID,
         turnSessionID: String
     ) async throws -> DirectAgentResponse {
-        guard let baseline,
-              let plannerResult = PlanningCommandKernel.plannerResponse(
-                  parentResponse: parentResponse,
-                  snapshots: await runtime.subAgentSnapshots(),
-                  baseline: baseline,
-                  rootSessionID: turnSessionID
-              ) else {
+        guard let baseline else {
+            throw ChatPlanGenerationError.plannerOutputUnavailable
+        }
+        let snapshots = try await plannerSnapshotsAwaitingCompletion(
+            token: token,
+            turnSessionID: turnSessionID
+        )
+        guard let plannerResult = PlanningCommandKernel.plannerResponse(
+            parentResponse: parentResponse,
+            snapshots: snapshots,
+            baseline: baseline,
+            rootSessionID: turnSessionID
+        ) else {
             throw ChatPlanGenerationError.plannerOutputUnavailable
         }
         guard let collectionID,
@@ -110,21 +144,7 @@ extension ChatSessionController {
             revision: plannerResult.snapshot.latestOutputRevision
         )
         let response = plannerResult.response
-        let isQuestion = PlanningCommandKernel.isPlannerQuestionResponse(response.text)
-        let plannerSections: [PlanningCommandKernel.PlanSection]
-        if isQuestion {
-            guard !(await collector.hasObservedTodoWrites()) else {
-                throw ChatPlanGenerationError.unexpectedStructuredTasksForQuestions
-            }
-            plannerSections = []
-        } else {
-            guard let finalSections = await collector.finalPlanSections(
-                forFinalText: response.text
-            ) else {
-                throw ChatPlanGenerationError.structuredTasksUnavailable
-            }
-            plannerSections = finalSections
-        }
+        let isPlan = PlanningCommandKernel.isPlannerPlanResponse(response.text)
         guard let generation = await runtime.currentSessionGeneration(for: turnSessionID) else {
             throw ChatPlanGenerationError.sessionHistoryUnavailable
         }
@@ -163,33 +183,26 @@ extension ChatSessionController {
             throw CancellationError()
         }
         history = correctedPlanningHistory
-        // One plan per section, in sequence order. A heading-less single plan
-        // keeps the whole response text and the original goal.
-        var structuredPlans: [TerminalSessionPlan] = []
-        for section in plannerSections {
-            if let plan = try Self.structuredPlan(
-                responseText: section.text,
-                originalGoal: PlanningCommandKernel.planGoal(originalGoal, for: section),
-                points: section.points
-            ) {
-                structuredPlans.append(plan)
-            }
-        }
-        let recordedPlans = structuredPlans
+        // One plan per section, in sequence order. An output without valid
+        // structured points is one text-only plan; anything that is not a plan
+        // stays a discussion awaiting the user's reply.
+        let recordedPlans = isPlan
+            ? Self.plans(fromPlannerText: response.text, originalGoal: originalGoal)
+            : []
         let recordedBrainstorming = brainstorming
         let didCommit = stateStore.withLock { state in
             guard state.activeTurnToken == token,
                   state.commandState.planBrainstorming?.collectionID == collectionID else {
                 return false
             }
-            if isQuestion {
-                state.commandState.planBrainstorming = recordedBrainstorming
-            } else {
+            if isPlan {
                 if let firstPlan = recordedPlans.first {
                     state.commandState.activePlan = firstPlan
                 }
                 state.commandState.queuedPlans = Array(recordedPlans.dropFirst())
                 state.commandState.planBrainstorming = nil
+            } else {
+                state.commandState.planBrainstorming = recordedBrainstorming
             }
             return true
         }
@@ -198,6 +211,31 @@ extension ChatSessionController {
         }
         await transcriptTurn.appendAssistantContent(response.text)
         return response
+    }
+
+    /// The sub-agent snapshots of this turn, waiting while the Planner is still
+    /// working. The coordinator may end its turn before the Planner has
+    /// finished, and the Planner's own output is the result of the turn, so a
+    /// pending Planner is awaited once per second until it settles.
+    private func plannerSnapshotsAwaitingCompletion(
+        token: UUID,
+        turnSessionID: String
+    ) async throws -> [DirectSubAgentRuntime.AgentSnapshot] {
+        while true {
+            let snapshots = await runtime.subAgentSnapshots()
+            let plannerIsWorking = PlanningCommandKernel.plannerSnapshots(
+                snapshots,
+                rootSessionID: turnSessionID
+            ).contains { snapshot in
+                snapshot.pending && snapshot.status != .closed
+            }
+            guard plannerIsWorking else { return snapshots }
+            try Task.checkCancellation()
+            guard isCurrentTurn(token, sessionID: turnSessionID) else {
+                throw CancellationError()
+            }
+            try await Task.sleep(for: .seconds(1))
+        }
     }
 
     // MARK: - Plan progress
@@ -331,16 +369,15 @@ extension ChatSessionController {
         result: DirectAgentToolResult,
         turn: ChatTurnContext
     ) async {
-        let planPointUpdate = result.isFailure
-            ? nil
-            : PlanningCommandKernel.planPointUpdates(from: toolCall)
         switch turn.purpose {
         case .plan:
-            let request = DirectTodoTaskRuntime.normalizedToolRequest(for: toolCall)
-            if request.name == "todo.write" {
-                await turn.collector.recordTodoWrite(planPointUpdate)
-            }
+            // A `/plan` turn carries the Planner's own output only: the
+            // coordinator registers no task and writes no todo list.
+            break
         case .normal:
+            let planPointUpdate = result.isFailure
+                ? nil
+                : PlanningCommandKernel.planPointUpdates(from: toolCall)
             if planPointUpdate != nil, turn.isCurrent(in: self) {
                 if synchronizeActivePlanStatus(from: toolCall, result: result),
                    let plan = commandState.activePlan {

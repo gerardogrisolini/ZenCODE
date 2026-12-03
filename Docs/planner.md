@@ -4,24 +4,21 @@ The `Planner` profile is the read-only planning profile. It authors delegated pl
 
 ## What Planner Does
 
-Every new request addressed to the `Planner` profile begins with a mandatory
-brainstorming turn, including when it is sent directly after selecting that
-profile rather than through `/plan`. The Planner inspects only the context
-needed to make the request concrete, then returns one focused numbered
-`Planner questions` block; it does not produce a plan in that first turn. Its
-final response, after the discussion is complete, is a concise, self-contained
-functional analysis that an implementer can use with only the plan and the
-workspace. It provides an ordered,
-numbered implementation plan whose every point is self-contained as a
-specification and implementable from the plan and workspace after its declared
-dependencies.
+The `Planner` profile inspects the request, conversation, and workspace and
+prepares a plan directly when the evidence is sufficient, whether selected
+through `/plan` or addressed directly. It asks questions only when a material
+decision is genuinely blocking and cannot be resolved from that evidence. Its
+plan is a concise, self-contained functional analysis that an implementer can
+use with only the plan and the workspace. It provides an ordered, numbered
+implementation plan whose every point is self-contained as a specification and
+implementable from the plan and workspace after its declared dependencies.
 Each point states:
 
 - the concrete observable behavior and relevant flow;
 - verified components, files, or symbols involved;
 - applicable constraints and edge cases;
 - a concrete validation command or manual check; and
-- `Dependencies`, naming prerequisite point numbers or `none`.
+- a separate line beginning `Dependencies:`, followed by prerequisite point numbers or `none`.
 
 The plan begins with `Specifiche concordate` and then its numbered
 `Implementation plan`. The plan avoids generic formulations, placeholders, repetition, alternatives,
@@ -45,9 +42,8 @@ response with one section per plan. Each section starts with its own line
 numbering restarts at 1. `Dependencies:` may name only points of the same plan.
 Each plan is implementable and verifiable on its own once the previous plans are
 completed; the plans run in the order they appear, with no dependencies between
-plans. A single plan has no `Piano` heading and is unchanged. The coordinator
-registers all plans with one `todo.write`, using one fresh token per plan
-(`plan-<tokA>-1…`, `plan-<tokB>-1…`).
+plans. A single plan has no `Piano` heading and is unchanged. The runtime reads
+each plan's own points from the Planner's text.
 
 ## Running A Plan
 
@@ -76,16 +72,14 @@ while ACP keeps the client's original command visible and sends only the hidden
 operational prompt to the model. ACP resolves an optional leading `@agent` mention
 before command routing.
 
-Before finalizing, the first Planner turn always emits one numbered `Planner
-questions` block, even when the request appears fully specified. It first
-resolves what it can from the workspace and conversation so that question is
-specific and useful. Ordinary follow-up messages answer that block and return
-to the same Planner; it may emit one further question block per turn only when
-a material decision remains unknown. This profile policy also applies to direct
-Planner requests; `/plan` additionally supplies the managed continuation,
-validation, and task-bootstrap workflow. Slash commands and live-chat
-mentions retain their normal meanings. A new `/plan <goal>` closes the previous
-Planner and replaces the unfinished discussion, while `/plan clear` cancels it.
+When a material decision is genuinely blocking, the Planner returns only a
+numbered `Planner questions` block and no plan. A question block, or any output
+without a `Specifiche concordate`, `Implementation plan`, or `Piano N/M`
+heading, keeps the discussion open. Ordinary follow-up messages return to the
+same Planner, or to a new Planner with the goal and transcript if the previous
+one no longer exists. Slash commands and live-chat mentions retain their normal
+meanings. A new `/plan <goal>` closes the previous Planner and replaces the
+unfinished discussion, while `/plan clear` cancels it.
 The clarification control state and Planner ownership are runtime-only: neither is
 saved in sessions, checkpoints, or the plan library, and collection must restart
 after a new session, load/resume, close, or shutdown. Visible
@@ -104,8 +98,8 @@ recommended `Planner` with ID `planner`; see
 [agents.md](agents.md#profile-roles)). With several candidates the model may use
 any of them; with none, `/plan` stops with
 `ZenCODE: no agent profile with the planner role is available for this project. Tick one with /agents.`
-Selecting a planner profile directly uses the same runtime brainstorming and
-plan-authoring policy. The delegated
+Selecting the recommended Planner profile directly uses its plan-authoring
+policy. The delegated
 Planner receives exactly the tools configured on that profile, plus runtime-intrinsic tools;
 `agent.create` does not construct a separate tool list. The recommended profile has
 `readOnly: true`; the planner role also enforces that core read-only policy for
@@ -116,22 +110,22 @@ feature, MCP, and other external grants remain outside that classification.
 
 ## How Delegation Works
 
-1. The current agent stays as coordinator only — it cannot draft, consolidate, or rewrite the plan.
-2. One sub-agent named `plan-author` is created with a profile that has the `planner` role; the Planner output is accepted only from a sub-agent whose profile has that role.
-3. The Planner receives the complete goal and either asks its single question block or writes the final plan itself. Text it streams before its `Planner questions`, `Specifiche concordate`, or `Implementation plan` heading is progress commentary and is discarded; only the block from that heading onward is kept, and the heading and block rules are unchanged.
-4. Only a final answer copies the Planner's numbered points into a `todo.write` bootstrap. The shared kernel validates those in-memory todo items as a DAG and records them in the active, unapproved plan.
-5. If the output is incomplete, the coordinator asks the same Planner to revise — it never fills gaps itself. Follow-up turns accept only a fresh output revision from that Planner; recreation is allowed only when the previous instance is gone.
-6. The Planner-authored plan becomes the active, unapproved session plan.
+1. The current agent acts only as coordinator: it creates one sub-agent named `plan-author` with a profile that has the `planner` role, asks it to prepare the goal's plan, and never writes, summarizes, or registers the plan or calls `todo.write`.
+2. The coordinator waits with `agent.wait` calls of 900 seconds, repeating them while the Planner is running, queued, or pending. If the coordinator ends its turn while the Planner is still working, the runtime waits for it too.
+3. The runtime uses the Planner's own output as the turn response, hiding the coordinator's text and replacing it in history. Progress commentary before the Planner's headings is discarded. A question block or output without plan headings keeps the discussion open as described above.
+4. For a plan, the runtime reads points from the text with the same strict parser used by `/plan save`: `Specifiche concordate`, a numbered `Implementation plan`, and a separate `Dependencies:` line for every point, with closed and acyclic dependencies. For a `Piano N/M` sequence, the first plan becomes active and the others are queued, each with its own points. If the text does not satisfy the format, it becomes a text-only plan that `/plan approve` implements as one task.
 
-The coordinator waits for the Planner with `agent.wait` calls of 900 seconds, repeating them while the Planner is still running, queued, or pending, so a Planner that takes longer than the default 90 seconds does not end the turn early.
+If the Planner produces no output, the turn fails with:
 
-If no completed Planner output or valid graph is available, the turn fails rather than falling back to a plan from another profile.
+```text
+The Planner returned no output for this /plan turn; only the Planner's own output is used as the plan. Run /plan <goal> again.
+```
 
 ## Saving and Loading Plans
 
 `/plan save` writes a reusable copy of the active plan to a stable,
 project-scoped plan-library checkpoint owned by the existing task-graph store.
-The graph tasks contain the structured items produced through `todo.write`;
+The graph tasks contain the structured items read from the plan text;
 optional checkpoint metadata retains the original goal and complete plan text.
 The saved copy is reset to an unapproved draft with pending task statuses, so it
 does not carry execution progress or active attempts into another session. It

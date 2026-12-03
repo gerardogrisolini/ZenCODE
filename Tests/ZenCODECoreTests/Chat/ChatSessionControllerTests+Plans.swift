@@ -17,20 +17,22 @@ extension ChatSessionControllerTests {
     // MARK: - /plan
 
     @Test
-    func planTurnHidesCoordinatorContentCollectsTodoWritesAndRecordsAnUnapprovedPlan() async throws {
+    func firstPlanTurnWithoutTodoWritesRecordsThePlannerPlanAndHidesTheCoordinator() async throws {
         try await withHarness { harness in
-            try await seedPlannerDiscussion(harness)
+            // `/plan <goal>` opened the discussion: no Planner turn ran yet.
+            harness.controller.stateStore.withLock {
+                $0.commandState.planBrainstorming = PlanningCommandRuntimeState(goal: planGoal)
+            }
             let sessionID = harness.sessionID
             await harness.runtime.append { call in
                 await call.onEvent(.thought("Drafting the plan."))
                 await call.onEvent(.content("COORDINATOR INTERNAL FINAL"))
-                await call.onEvent(.toolCallStarted(planTodoWrite))
-                await call.onEvent(.toolCallCompleted(
-                    planTodoWrite,
-                    DirectAgentToolResult(output: "updated", summary: "updated")
-                ))
                 await call.runtime.setPlannerSnapshots([
-                    plannerSnapshot(rootSessionID: sessionID, revision: 2, output: plannerFinalPlan),
+                    plannerSnapshot(
+                        rootSessionID: sessionID,
+                        revision: 1,
+                        output: "Planner preamble that must not survive.\n\n" + plannerFinalPlan
+                    ),
                 ])
                 return DirectAgentResponse(
                     text: "COORDINATOR INTERNAL FINAL",
@@ -43,20 +45,19 @@ extension ChatSessionControllerTests {
                 harness.request("Plan the chat controller", purpose: .plan(originalGoal: planGoal))
             )
 
-            // Coordinator content is never presented; tools and thoughts still are.
+            // Coordinator content is never presented; thoughts still are.
             let events = await harness.presenter.events
             #expect(!events.contains { if case .content = $0 { true } else { false } })
             #expect(events == [
                 .turnWillStart(prompt: "Plan the chat controller"),
                 .thought("Drafting the plan."),
-                .toolStarted("todo-plan"),
-                .toolCompleted("todo-plan"),
-                .toolSettled("todo-plan"),
                 .modelTurnDidReturn,
                 .turnWillFinish,
             ])
 
-            // The Planner's final text replaces the coordinator response.
+            // The Planner's final plan needs no todo.write and no prior
+            // question: its own text replaces the coordinator response, with
+            // the progress preamble removed.
             #expect(result.response.text == plannerFinalPlan)
             #expect(result.response.modelID == "planner-model")
             #expect(result.finalAssistantBlock == plannerFinalPlan)
@@ -65,10 +66,17 @@ extension ChatSessionControllerTests {
             #expect(!plan.isApproved)
             #expect(plan.originalGoal == planGoal)
             #expect(plan.consolidatedText == plannerFinalPlan)
-            #expect(plan.points.map(\.id) == ["plan-chatctl01-1", "plan-chatctl01-2"])
+            #expect(plan.points.map(\.text) == [
+                "Extract the shared chat controller.",
+                "Cover the controller with scripted tests.",
+            ])
             #expect(plan.points.map(\.status) == [.pending, .pending])
-            #expect(plan.points[1].dependsOn == ["plan-chatctl01-1"])
+            let allExplicitDependencies = plan.points.allSatisfy { $0.hasExplicitDependencies }
+            #expect(allExplicitDependencies)
+            #expect(plan.points[1].dependsOn == [plan.points[0].id])
+            #expect(plan.id == PlanningCommandKernel.planID(from: plan.points))
             #expect(harness.controller.commandState.planBrainstorming == nil)
+            #expect(harness.controller.commandState.queuedPlans.isEmpty)
 
             // The runtime history carries the Planner output, not the coordinator's.
             let replaced = await harness.runtime.replacedHistories
@@ -83,16 +91,11 @@ extension ChatSessionControllerTests {
     }
 
     @Test
-    func multiPlanTurnRecordsTheFirstPlanAndQueuesTheOthersThenASinglePlanClearsTheQueue() async throws {
+    func multiPlanTurnWithoutTodoWritesRecordsTheFirstPlanAndQueuesTheOthersThenASinglePlanClearsTheQueue() async throws {
         try await withHarness { harness in
             try await seedPlannerDiscussion(harness)
             let sessionID = harness.sessionID
             await harness.runtime.append { call in
-                await call.onEvent(.toolCallStarted(twoPlanTodoWrite))
-                await call.onEvent(.toolCallCompleted(
-                    twoPlanTodoWrite,
-                    DirectAgentToolResult(output: "updated", summary: "updated")
-                ))
                 await call.runtime.setPlannerSnapshots([
                     plannerSnapshot(rootSessionID: sessionID, revision: 2, output: plannerTwoPlanFinalPlan),
                 ])
@@ -105,18 +108,21 @@ extension ChatSessionControllerTests {
 
             #expect(result.response.text == plannerTwoPlanFinalPlan)
             let active = try #require(harness.controller.activePlan)
-            #expect(active.id == "plan-chatctl01")
             #expect(!active.isApproved)
             #expect(active.originalGoal == "Piano 1/2: Shared controller — \(planGoal)")
             #expect(active.consolidatedText == plannerTwoPlanFirstSection)
-            #expect(active.points.map(\.id) == ["plan-chatctl01-1", "plan-chatctl01-2"])
-            #expect(active.points[1].dependsOn == ["plan-chatctl01-1"])
+            #expect(active.points.map(\.text) == [
+                "Extract the shared chat controller.",
+                "Cover the controller with scripted tests.",
+            ])
+            #expect(active.points[1].dependsOn == [active.points[0].id])
             let queued = harness.controller.queuedPlans
-            #expect(queued.map(\.id) == ["plan-chatctl02"])
+            #expect(queued.count == 1)
             #expect(queued.first?.originalGoal == "Piano 2/2: Channels — \(planGoal)")
             #expect(queued.first?.consolidatedText == plannerTwoPlanSecondSection)
-            #expect(queued.first?.points.map(\.id) == ["plan-chatctl02-1"])
+            #expect(queued.first?.points.map(\.text) == ["Wire the ACP bridge to the controller."])
             #expect(queued.first?.isApproved == false)
+            #expect(Set([active.id, queued.first?.id].compactMap { $0 }).count == 2)
             #expect(harness.controller.commandState.planBrainstorming == nil)
             // The whole sequence is the Planner output in the history.
             #expect(harness.controller.history.last?.content == plannerTwoPlanFinalPlan)
@@ -124,11 +130,6 @@ extension ChatSessionControllerTests {
             // A later single plan replaces the active plan and clears the queue.
             try await seedPlannerDiscussion(harness)
             await harness.runtime.append { call in
-                await call.onEvent(.toolCallStarted(planTodoWrite))
-                await call.onEvent(.toolCallCompleted(
-                    planTodoWrite,
-                    DirectAgentToolResult(output: "updated", summary: "updated")
-                ))
                 await call.runtime.setPlannerSnapshots([
                     plannerSnapshot(rootSessionID: sessionID, revision: 2, output: plannerFinalPlan),
                 ])
@@ -141,8 +142,120 @@ extension ChatSessionControllerTests {
             let single = try #require(harness.controller.activePlan)
             #expect(single.originalGoal == planGoal)
             #expect(single.consolidatedText == plannerFinalPlan)
-            #expect(single.points.map(\.id) == ["plan-chatctl01-1", "plan-chatctl01-2"])
+            #expect(single.points.map(\.text) == [
+                "Extract the shared chat controller.",
+                "Cover the controller with scripted tests.",
+            ])
             #expect(harness.controller.queuedPlans.isEmpty)
+        }
+    }
+
+    @Test
+    func planWithoutDependencyLinesIsRecordedAsATextOnlyPlanWithoutAnError() async throws {
+        try await withHarness { harness in
+            try await seedPlannerDiscussion(harness)
+            let sessionID = harness.sessionID
+            await harness.runtime.append { call in
+                await call.runtime.setPlannerSnapshots([
+                    plannerSnapshot(
+                        rootSessionID: sessionID,
+                        revision: 2,
+                        output: plannerPlanWithoutDependencies
+                    ),
+                ])
+                return DirectAgentResponse(text: "COORDINATOR", stopReason: "end_turn", modelID: "coordinator-model")
+            }
+
+            let result = try await harness.controller.runTurn(
+                harness.request("Plan the chat controller", purpose: .plan(originalGoal: planGoal))
+            )
+
+            #expect(result.response.text == plannerPlanWithoutDependencies)
+            let plan = try #require(harness.controller.activePlan)
+            #expect(!plan.isApproved)
+            #expect(plan.originalGoal == planGoal)
+            #expect(plan.consolidatedText == plannerPlanWithoutDependencies)
+            // A text-only plan receives its single task at approval.
+            #expect(plan.points.isEmpty)
+            #expect(harness.controller.queuedPlans.isEmpty)
+            #expect(harness.controller.commandState.planBrainstorming == nil)
+            #expect(harness.controller.history.last?.content == plannerPlanWithoutDependencies)
+        }
+    }
+
+    @Test
+    func plannerTextWithoutPlanHeadingsKeepsTheDiscussionAwaitingTheAnswer() async throws {
+        try await withHarness { harness in
+            try await seedPlannerDiscussion(harness)
+            let sessionID = harness.sessionID
+            await harness.runtime.append { call in
+                await call.runtime.setPlannerSnapshots([
+                    plannerSnapshot(
+                        rootSessionID: sessionID,
+                        revision: 2,
+                        output: plannerDiscussionOnly
+                    ),
+                ])
+                return DirectAgentResponse(text: "COORDINATOR", stopReason: "end_turn", modelID: "coordinator-model")
+            }
+
+            let result = try await harness.controller.runTurn(
+                harness.request("Plan the chat controller", purpose: .plan(originalGoal: planGoal))
+            )
+
+            // No plan is recorded: the Planner's message is a discussion.
+            #expect(result.response.text == plannerDiscussionOnly)
+            #expect(harness.controller.activePlan == nil)
+            let discussion = try #require(harness.controller.commandState.planBrainstorming)
+            #expect(discussion.isAwaitingReply)
+            #expect(discussion.pendingPlannerMessage == plannerDiscussionOnly)
+            #expect(discussion.exchanges.map(\.userReply) == ["All Apple platforms."])
+            #expect(harness.controller.history.last?.content == plannerDiscussionOnly)
+
+            // The next user line is relayed to that same Planner.
+            let outcome = await harness.controller.pendingReplyAction(
+                for: "Keep the ACP bridge compatible."
+            )
+            guard case let .startTurn(prompt, purpose, _) = try #require(outcome?.action) else {
+                Issue.record("a Planner discussion awaiting a reply must route the line to its Planner")
+                return
+            }
+            #expect(purpose == .plan(originalGoal: planGoal))
+            #expect(prompt.contains("using agent id \"plan-author-1\""))
+            #expect(prompt.contains("Keep the ACP bridge compatible."))
+            #expect(prompt.contains("Question block 1:"))
+        }
+    }
+
+    @Test
+    func aPlannerStillPendingAtTheEndOfTheTurnIsAwaitedAndItsOutputIsUsed() async throws {
+        try await withHarness { harness in
+            try await seedPlannerDiscussion(harness)
+            let sessionID = harness.sessionID
+            let settled = plannerSnapshot(rootSessionID: sessionID, revision: 2, output: plannerFinalPlan)
+            await harness.runtime.append { call in
+                await call.runtime.setPlannerSnapshots([
+                    plannerSnapshot(
+                        rootSessionID: sessionID,
+                        revision: 1,
+                        output: "",
+                        pending: true,
+                        status: .running
+                    ),
+                ])
+                return DirectAgentResponse(text: "COORDINATOR", stopReason: "end_turn", modelID: "coordinator-model")
+            }
+            await harness.runtime.setSubAgentSnapshotReadHook { _ in
+                await harness.runtime.setPlannerSnapshots([settled])
+            }
+
+            let result = try await harness.controller.runTurn(
+                harness.request("Plan the chat controller", purpose: .plan(originalGoal: planGoal))
+            )
+
+            #expect(result.response.text == plannerFinalPlan)
+            #expect(try #require(harness.controller.activePlan).consolidatedText == plannerFinalPlan)
+            #expect(await harness.runtime.subAgentSnapshotReadCount >= 2)
         }
     }
 
@@ -258,10 +371,6 @@ extension ChatSessionControllerTests {
             let gate = TurnGate()
             await harness.runtime.append { call in
                 try await gate.parkUntilReleased()
-                await call.onEvent(.toolCallCompleted(
-                    planTodoWrite,
-                    DirectAgentToolResult(output: "updated", summary: "updated")
-                ))
                 await call.runtime.setPlannerSnapshots([
                     plannerSnapshot(rootSessionID: sessionID, revision: 2, output: plannerFinalPlan),
                 ])
@@ -309,28 +418,20 @@ Implementation plan
    Dependencies: 1
 """
 
-private let planTodoWrite = DirectAgentToolCall(
-    id: "todo-plan",
-    name: "todo.write",
-    argumentsObject: [
-        "mode": "upsert",
-        "todos": [
-            [
-                "id": "plan-chatctl01-1",
-                "content": "Extract the shared chat controller.",
-                "status": "pending",
-                "dependsOn": [String](),
-            ],
-            [
-                "id": "plan-chatctl01-2",
-                "content": "Cover the controller with scripted tests.",
-                "status": "pending",
-                "dependsOn": ["plan-chatctl01-1"],
-            ],
-        ],
-    ],
-    argumentsJSON: "{}"
-)
+/// A final plan the strict point parser refuses: no `Dependencies:` line.
+private let plannerPlanWithoutDependencies = """
+Specifiche concordate
+- The controller is shared by the terminal, ACP, and headless channels.
+
+Implementation plan
+1. Extract the shared chat controller.
+2. Cover the controller with scripted tests.
+"""
+
+/// Planner text without any plan heading: a discussion awaiting the user.
+private let plannerDiscussionOnly = """
+Before drafting the plan I need to confirm the supported platforms.
+"""
 
 private let plannerTwoPlanFirstSection = """
 Piano 1/2: Shared controller
@@ -359,40 +460,12 @@ Implementation plan
 /// A two-plan Planner output: one `Piano N/2` section per plan.
 private let plannerTwoPlanFinalPlan = plannerTwoPlanFirstSection + "\n\n" + plannerTwoPlanSecondSection
 
-/// The `todo.write` of `plannerTwoPlanFinalPlan`: one ID prefix per plan.
-private let twoPlanTodoWrite = DirectAgentToolCall(
-    id: "todo-plans",
-    name: "todo.write",
-    argumentsObject: [
-        "mode": "upsert",
-        "todos": [
-            [
-                "id": "plan-chatctl01-1",
-                "content": "Extract the shared chat controller.",
-                "status": "pending",
-                "dependsOn": [String](),
-            ],
-            [
-                "id": "plan-chatctl01-2",
-                "content": "Cover the controller with scripted tests.",
-                "status": "pending",
-                "dependsOn": ["plan-chatctl01-1"],
-            ],
-            [
-                "id": "plan-chatctl02-1",
-                "content": "Wire the ACP bridge to the controller.",
-                "status": "pending",
-                "dependsOn": [String](),
-            ],
-        ],
-    ],
-    argumentsJSON: "{}"
-)
-
 private func plannerSnapshot(
     rootSessionID: String,
     revision: UInt64,
-    output: String
+    output: String,
+    pending: Bool = false,
+    status: DirectSubAgentRuntime.Status = .idle
 ) -> DirectSubAgentRuntime.AgentSnapshot {
     DirectSubAgentRuntime.AgentSnapshot(
         id: "plan-author-1",
@@ -400,8 +473,8 @@ private func plannerSnapshot(
         name: PlanningCommandKernel.planAuthorAgentName,
         profileID: AgentProfileRole.planner.rawValue,
         profileRole: .planner,
-        status: .idle,
-        pending: false,
+        status: status,
+        pending: pending,
         modelID: "planner-model",
         latestOutput: output,
         latestOutputRevision: revision,
@@ -411,9 +484,9 @@ private func plannerSnapshot(
     )
 }
 
-/// Leaves the controller in the middle of a `/plan` discussion: the Planner
-/// asked its mandatory first question and the user answered, so a final plan
-/// is acceptable. The Planner sub-agent is reported idle at revision 1.
+/// Leaves the controller in the middle of a `/plan` discussion: an earlier
+/// Planner turn asked a question and the user answered, so the next output
+/// belongs to the same Planner. The sub-agent is reported idle at revision 1.
 @ChatSessionActor
 private func seedPlannerDiscussion(_ harness: ChatControllerHarness) async throws {
     var discussion = PlanningCommandRuntimeState(goal: planGoal)

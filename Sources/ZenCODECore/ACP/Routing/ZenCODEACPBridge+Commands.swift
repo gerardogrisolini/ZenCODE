@@ -39,8 +39,6 @@ enum ACPCommandTurnRoute: Sendable {
 enum ACPPlanningCommandError: LocalizedError {
     case plannerOutputUnavailable
     case sessionHistoryUnavailable
-    case structuredTasksUnavailable
-    case unexpectedTasksForQuestions
 
     var errorDescription: String? {
         switch self {
@@ -48,10 +46,6 @@ enum ACPPlanningCommandError: LocalizedError {
             return "The Planner did not produce fresh output for this ACP planning turn."
         case .sessionHistoryUnavailable:
             return "The Planner output could not replace the coordinator output in ACP session history."
-        case .structuredTasksUnavailable:
-            return "The Planner declared a final plan without registering a valid task for every implementation point."
-        case .unexpectedTasksForQuestions:
-            return "The Planner asked questions, but the coordinator also registered plan tasks."
         }
     }
 }

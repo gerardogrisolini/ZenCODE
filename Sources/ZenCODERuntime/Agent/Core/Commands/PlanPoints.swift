@@ -32,9 +32,9 @@ extension PlanningCommandKernel {
         }
     }
 
-    /// Validates the coordinator's bootstrap independently of task-graph
-    /// creation. A final Planner turn must describe the same ordered points it
-    /// registered, with explicit, closed, acyclic dependencies.
+    /// Validates a structured plan independently of task-graph creation. The
+    /// Planner's text must describe the same ordered points, with explicit,
+    /// closed, acyclic dependencies.
     static func structuredPlanOutputIsCoherent(
         text: String,
         points: [TerminalSessionPlanPoint]
@@ -88,13 +88,10 @@ extension PlanningCommandKernel {
 
     /// Derives ordered plan points **strictly** from a final Planner message.
     ///
-    /// This is the shared fallback used when the coordinator produced a valid
-    /// final plan but never registered it through the expected `todo.write`
-    /// call. Nothing is relaxed: the text must still declare `Specifiche
-    /// concordate`, a numbered `Implementation plan` and an explicit
-    /// `Dependencies:` line for every point, and the derived points must pass
-    /// exactly the same coherence validation applied to registered points.
-    /// Any malformed or incoherent output yields `nil`.
+    /// The text must declare `Specifiche concordate`, a numbered
+    /// `Implementation plan` and an explicit `Dependencies:` line for every
+    /// point, and the derived points must pass the shared coherence
+    /// validation. Any malformed or incoherent output yields `nil`.
     static func planPoints(
         derivedFromFinalText text: String,
         identifierToken: String = UUID().uuidString.lowercased()
@@ -167,31 +164,6 @@ extension PlanningCommandKernel {
         }
     }
 
-    /// Matches registered points to the plan sections of a final Planner
-    /// output. Points are grouped by ID prefix in order, one group per section,
-    /// and every section must be coherent with its own group, so dependencies
-    /// across plans, interleaved groups, or a section/group count mismatch
-    /// yield `nil`. A heading-less output is equivalent to
-    /// `structuredPlanOutputIsCoherent(text:points:)` on the whole text.
-    static func planSections(
-        forFinalText text: String,
-        registeredPoints: [TerminalSessionPlanPoint]
-    ) -> [PlanSection]? {
-        guard let sectionTexts = planSectionTexts(in: text),
-              let groups = planPointGroups(registeredPoints),
-              groups.count == sectionTexts.count else {
-            return nil
-        }
-        var sections: [PlanSection] = []
-        for (section, points) in zip(sectionTexts, groups) {
-            guard structuredPlanOutputIsCoherent(text: section.text, points: points) else {
-                return nil
-            }
-            sections.append(PlanSection(heading: section.heading, text: section.text, points: points))
-        }
-        return sections
-    }
-
     /// Derives every plan section strictly from a final Planner output, each
     /// with its own fresh identifier token. Questions or any malformed section
     /// yield `nil`.
@@ -217,30 +189,6 @@ extension PlanningCommandKernel {
     static func planGoal(_ goal: String, for section: PlanSection) -> String {
         guard let heading = section.heading else { return goal }
         return "\(heading) — \(goal)"
-    }
-
-    /// Groups points by ID prefix (the ID without its trailing `-<Int>`),
-    /// preserving order. An ID without a numeric suffix, or a prefix that
-    /// reappears after another group, yields `nil`.
-    private static func planPointGroups(
-        _ points: [TerminalSessionPlanPoint]
-    ) -> [[TerminalSessionPlanPoint]]? {
-        var groups: [(prefix: String, points: [TerminalSessionPlanPoint])] = []
-        var seenPrefixes = Set<String>()
-        for point in points {
-            let components = point.id.split(separator: "-", omittingEmptySubsequences: false)
-            guard components.count > 1, let last = components.last, Int(last) != nil else {
-                return nil
-            }
-            let prefix = components.dropLast().joined(separator: "-")
-            if groups.last?.prefix == prefix {
-                groups[groups.count - 1].points.append(point)
-            } else {
-                guard seenPrefixes.insert(prefix).inserted else { return nil }
-                groups.append((prefix, [point]))
-            }
-        }
-        return groups.map(\.points)
     }
 
     private struct DescribedImplementationPoint {

@@ -2,6 +2,18 @@
     "version": 1,
     "providers": {
         "Claude Subscription": {
+            "builder": {
+                "modelBindings": [
+                    {
+                        "capability" : 9,
+                        "id" : "claude:claude-fable-5-2",
+                        "modelID" : "claude-fable-5-2",
+                        "modelProvider" : "Claude Subscription",
+                        "thinkingSelection" : "xhigh"
+                    }
+                ],
+                "defaultModelBindingID": "claude:claude-fable-5-2"
+            },
             "developer": {
                 "modelBindings": [
                     {
@@ -118,10 +130,22 @@
             }
         },
         "ChatGPT Subscription": {
+            "builder": {
+                "modelBindings": [
+                    {
+                        "capability" : 9,
+                        "id" : "chatgpt:gpt-6.2-astra",
+                        "modelID" : "gpt-6.2-astra",
+                        "modelProvider" : "ChatGPT Subscription",
+                        "thinkingSelection" : "xhigh"
+                    }
+                ],
+                "defaultModelBindingID": "chatgpt:gpt-6-astra"
+            },
             "developer": {
                 "modelBindings": [
                     {
-                        "capability" : 10,
+                        "capability" : 9,
                         "id" : "chatgpt:gpt-6.2-astra",
                         "modelID" : "gpt-6.2-astra",
                         "modelProvider" : "ChatGPT Subscription",
@@ -154,7 +178,7 @@
             "planner": {
                 "modelBindings": [
                     {
-                        "capability" : 10,
+                        "capability" : 9,
                         "id" : "chatgpt:gpt-6.2-astra",
                         "modelID" : "gpt-6.2-astra",
                         "modelProvider" : "ChatGPT Subscription",
@@ -173,7 +197,7 @@
             "reviewer": {
                 "modelBindings": [
                     {
-                        "capability" : 10,
+                        "capability" : 9,
                         "id" : "chatgpt:gpt-6.2-astra",
                         "modelID" : "gpt-6.2-astra",
                         "modelProvider" : "ChatGPT Subscription",
@@ -233,7 +257,105 @@
                 "defaultModelBindingID": "chatgpt:gpt-6.2-sol"
             }
         },
+        "DeepSeek": {
+            "builder": {
+                "modelBindings": [
+                    {
+                        "capability" : 7,
+                        "id" : "deepseek:deepseek-flash",
+                        "modelID" : "deepseek-flash",
+                        "modelProvider" : "DeepSeek",
+                        "thinkingSelection" : "max"
+                    }
+                ],
+                "defaultModelBindingID": "deepseek:deepseek-flash"
+            },
+            "developer": {
+                "modelBindings": [
+                    {
+                        "capability" : 7,
+                        "id" : "deepseek:deepseek-flash",
+                        "modelID" : "deepseek-flash",
+                        "modelProvider" : "DeepSeek",
+                        "thinkingSelection" : "xhigh"
+                    }
+                ],
+                "defaultModelBindingID": "deepseek:deepseek-flash"
+            },
+            "planner": {
+                "modelBindings": [
+                    {
+                        "capability" : 8,
+                        "id" : "deepseek:deepseek-v4-pro",
+                        "modelID" : "deepseek-v4-pro",
+                        "modelProvider" : "DeepSeek",
+                        "thinkingSelection" : "max"
+                    }
+                ],
+                "defaultModelBindingID": "deepseek:deepseek-v4-pro"
+            },
+            "reviewer": {
+                "modelBindings": [
+                    {
+                        "capability" : 8,
+                        "id" : "deepseek:deepseek-v4-pro",
+                        "modelID" : "deepseek-v4-pro",
+                        "modelProvider" : "DeepSeek",
+                        "thinkingSelection" : "high"
+                    }
+                ],
+                "defaultModelBindingID": "deepseek:deepseek-v4-pro"
+            },
+            "reporter": {
+                "modelBindings": [
+                    {
+                        "capability" : 7,
+                        "id" : "deepseek:deepseek-flash",
+                        "modelID" : "deepseek-flash",
+                        "modelProvider" : "DeepSeek",
+                        "thinkingSelection" : "low"
+                    }
+                ],
+                "defaultModelBindingID": "deepseek:deepseek-flash"
+            },
+            "tester": {
+                "modelBindings": [
+                    {
+                        "capability" : 7,
+                        "id" : "deepseek:deepseek-flash",
+                        "modelID" : "deepseek-flash",
+                        "modelProvider" : "DeepSeek",
+                        "thinkingSelection" : "low"
+                    }
+                ],
+                "defaultModelBindingID": "deepseek:deepseek-flash"
+            },
+            "organizer": {
+                "modelBindings": [
+                    {
+                        "capability" : 7,
+                        "id" : "deepseek:deepseek-flash",
+                        "modelID" : "deepseek-flash",
+                        "modelProvider" : "DeepSeek",
+                        "thinkingSelection" : "low"
+                    }
+                ],
+                "defaultModelBindingID": "deepseek:deepseek-flash"
+            }
+        },
         "OpenRouter": {
+            "builder": {
+                "modelBindings": [
+                    {
+                        "capability" : 9,
+                        "id" : "openrouter:moonshotai/kimi-k3.1-pro",
+                        "modelID" : "moonshotai/kimi-k3.1-pro",
+                        "modelProvider" : "OpenRouter",
+                        "thinkingSelection" : "xhigh"
+                    }
+                ],
+                "defaultModelBindingID": "openrouter:moonshotai/kimi-k3.1-pro"
+            },
             "developer": {
                 "modelBindings": [
                     {

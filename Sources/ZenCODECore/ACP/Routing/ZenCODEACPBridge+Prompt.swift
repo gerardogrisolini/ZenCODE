@@ -446,10 +446,6 @@ extension ZenCODEACPBridge {
             return ACPPlanningCommandError.plannerOutputUnavailable
         case .sessionHistoryUnavailable:
             return ACPPlanningCommandError.sessionHistoryUnavailable
-        case .structuredTasksUnavailable:
-            return ACPPlanningCommandError.structuredTasksUnavailable
-        case .unexpectedStructuredTasksForQuestions:
-            return ACPPlanningCommandError.unexpectedTasksForQuestions
         }
     }
 

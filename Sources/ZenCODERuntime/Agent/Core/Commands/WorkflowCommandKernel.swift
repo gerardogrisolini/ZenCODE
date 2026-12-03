@@ -15,7 +15,7 @@ extension PlanningCommandKernel {
     }
 
     /// Explicit heading a `/goal` coordinator must use to request clarification,
-    /// mirroring the Planner's mandatory "Planner questions" block. Only this
+    /// mirroring the Planner's own "Planner questions" block. Only this
     /// signal arms the conversational continuation round-trip.
     static let workflowClarificationHeading = "Workflow question"
 

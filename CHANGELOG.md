@@ -10,6 +10,19 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Changed
+
+- `/plan <goal>`: the coordinator only starts and waits for the Planner, whose
+  output becomes the turn response; questions are no longer mandatory before a
+  plan. Points are read from the plan text, or the plan remains text-only and is
+  implemented as one task. If the coordinator finishes while the Planner is
+  still running, the runtime waits for it. The former errors that a structured
+  task list was not registered or that clarification questions accompanied
+  registered tasks no longer occur. A Planner profile already saved in
+  `~/.zencode/agents.json` keeps its own instructions until edited with
+  `/agents`; even its old mandatory question phase now works as an ordinary
+  discussion.
+
 ## [6.3.3] - 2026-12-03
 
 ### Added

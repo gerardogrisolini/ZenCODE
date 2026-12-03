@@ -54,7 +54,7 @@ package struct PlanningCommandRuntimeState: Sendable, Equatable {
     ) {
         plannerAgentID = agentID
         plannerOutputRevision = revision
-        pendingPlannerMessage = PlanningCommandKernel.isPlannerQuestionResponse(text) ? text : nil
+        pendingPlannerMessage = PlanningCommandKernel.isPlannerPlanResponse(text) ? nil : text
     }
 }
 
@@ -172,9 +172,6 @@ struct PlannerTurnBaseline: Sendable, Equatable {
     let expectedRevision: UInt64?
     let expectedAgentWasAvailable: Bool
     let revisionsByAgentID: [String: UInt64]
-    /// A newly started `/plan` discussion must receive the Planner's mandatory
-    /// question block before it can accept a final plan.
-    let requiresInitialQuestion: Bool
 
     init(
         state: PlanningCommandRuntimeState?,
@@ -183,10 +180,6 @@ struct PlannerTurnBaseline: Sendable, Equatable {
     ) {
         expectedAgentID = state?.plannerAgentID
         expectedRevision = state?.plannerOutputRevision
-        requiresInitialQuestion = state?.plannerAgentID == nil
-            && state?.plannerOutputRevision == nil
-            && state?.exchanges.isEmpty == true
-            && state?.pendingPlannerMessage == nil
         let plannerSnapshots = PlanningCommandKernel.plannerSnapshots(
             snapshots,
             rootSessionID: rootSessionID

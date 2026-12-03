@@ -151,7 +151,6 @@ extension ChatSessionController {
                     originalGoal: originalGoal,
                     baseline: plannerTurnBaseline,
                     collectionID: planningCollectionID,
-                    collector: turn.collector,
                     transcriptTurn: transcriptTurn,
                     observedHistory: turn.observedHistory,
                     token: token,

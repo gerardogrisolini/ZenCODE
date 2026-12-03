@@ -122,7 +122,7 @@ extension PlanCommandTests {
             ),
         ]
 
-        let plan = try #require(try ChatSessionController.structuredPlan(
+        let plan = try #require(ChatSessionController.structuredPlan(
             responseText: "1. Implement model\n2. Run validation",
             originalGoal: "Ship graph",
             points: points

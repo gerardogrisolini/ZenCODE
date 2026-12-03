@@ -73,9 +73,6 @@ package enum PlanningCommandKernel {
            let text = plannerAuthoredBlock(output).nilIfBlank else {
             return nil
         }
-        guard !baseline.requiresInitialQuestion || isPlannerQuestionResponse(text) else {
-            return nil
-        }
         return (
             DirectAgentResponse(
                 text: text,
@@ -131,6 +128,14 @@ package enum PlanningCommandKernel {
                 options: .regularExpression
             ) != nil
         })
+    }
+
+    /// True when the Planner returned a plan: any output that is not its
+    /// `Planner questions` block and carries at least one plan heading. Every
+    /// other text is discussion awaiting the user's reply.
+    static func isPlannerPlanResponse(_ text: String) -> Bool {
+        guard !isPlannerQuestionResponse(text) else { return false }
+        return text.components(separatedBy: .newlines).contains { isPlannerPlanHeading($0) }
     }
 
     private static func normalizedPlannerHeading(_ line: String) -> String {

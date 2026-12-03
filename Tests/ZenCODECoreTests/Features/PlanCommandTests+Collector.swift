@@ -2,9 +2,9 @@
 //  PlanCommandTests+Collector.swift
 //  ZenCODE
 //
-//  Plan command tests for the shared planning kernel, structured planner
-//  responses, and the collector that derives plan points and sections from
-//  final planner text.
+//  Plan command tests for the shared planning kernel: structured planner
+//  responses, and the derivation of plan points and sections from the
+//  Planner's final text.
 //
 
 import Foundation
@@ -233,5 +233,50 @@ extension PlanCommandTests {
         #expect(Set(plans.map(\.id)).count == 2)
         #expect(plans.allSatisfy { $0.createdAt == createdAt && !$0.isApproved })
         #expect(plans[1].points.first?.dependsOn == [])
+    }
+
+    @Test
+    func plannerTextPlansKeepTheirStructureOrFallBackToASingleTextOnlyPlan() throws {
+        let createdAt = Date(timeIntervalSince1970: 2_000)
+
+        // Every plan section keeps its own strict points.
+        let sections = ChatSessionController.plans(
+            fromPlannerText: Self.twoPlanPlannerFinalText,
+            originalGoal: "Ship the shared routing",
+            createdAt: createdAt
+        )
+        #expect(sections.count == 2)
+        #expect(sections.map(\.originalGoal) == [
+            "Piano 1/2: Modello condiviso — Ship the shared routing",
+            "Piano 2/2: Validazione — Ship the shared routing",
+        ])
+        #expect(sections.map { $0.points.map(\.text) } == [
+            ["Add the shared model.", "Wire the TUI command."],
+            ["Validate the ACP bridge."],
+        ])
+        #expect(sections[0].points[1].dependsOn == [sections[0].points[0].id])
+
+        // A final plan the strict parser refuses is still a plan: one text-only
+        // plan, with no points and no error, that receives one task at approval.
+        let textOnly = """
+        Specifiche concordate
+        - Keep compatibility.
+
+        Implementation plan
+        1. Add the shared model.
+        2. Wire the TUI command.
+        """
+        let plans = ChatSessionController.plans(
+            fromPlannerText: textOnly,
+            originalGoal: "Ship the shared routing",
+            createdAt: createdAt
+        )
+        let plan = try #require(plans.first)
+        #expect(plans.count == 1)
+        #expect(plan.originalGoal == "Ship the shared routing")
+        #expect(plan.consolidatedText == textOnly)
+        #expect(plan.points.isEmpty)
+        #expect(!plan.isApproved)
+        #expect(plan.createdAt == createdAt)
     }
 }

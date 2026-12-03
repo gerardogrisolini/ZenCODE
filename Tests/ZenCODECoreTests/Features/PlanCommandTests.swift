@@ -132,8 +132,11 @@ struct PlanCommandTests {
     }
 
     @Test
-    func initialPlanningTurnRequiresPlannerQuestionsBeforeAcceptingFinalPlan() {
-        func snapshot(revision: UInt64, output: String) -> DirectSubAgentRuntime.AgentSnapshot {
+    func firstPlanningTurnAcceptsThePlannerFinalPlanAndDropsTheProgressPreamble() {
+        func snapshot(
+            revision: UInt64,
+            output: String
+        ) -> DirectSubAgentRuntime.AgentSnapshot {
             DirectSubAgentRuntime.AgentSnapshot(
                 id: "planner-initial",
                 rootSessionID: "planning-session",
@@ -160,29 +163,55 @@ struct PlanCommandTests {
             stopReason: "stop",
             modelID: "coordinator"
         )
-        let finalPlan = snapshot(
-            revision: 1,
-            output: "Specifiche concordate\n\nImplementation plan\n1. Implement"
-        )
-        #expect(PlanningCommandKernel.plannerResponse(
+        let planText = "Specifiche concordate\n\nImplementation plan\n1. Implement"
+        let finalPlan = snapshot(revision: 1, output: planText)
+
+        // No mandatory first question: the Planner's plan is the turn result.
+        let accepted = PlanningCommandKernel.plannerResponse(
             parentResponse: parentResponse,
             snapshots: [finalPlan],
             baseline: initialBaseline,
             rootSessionID: "planning-session"
-        ) == nil)
+        )
+        #expect(accepted?.response.text == planText)
+        #expect(accepted?.snapshot.id == "planner-initial")
+        #expect(PlanningCommandKernel.isPlannerPlanResponse(planText))
 
-        let question = snapshot(
-            revision: 2,
-            output: "Planner questions\n1. Which compatibility behavior is required?"
+        // The progress commentary before the plan headings is dropped.
+        let narratedPlan = "Working on it.\n\n" + planText
+        #expect(PlanningCommandKernel.plannerResponse(
+            parentResponse: parentResponse,
+            snapshots: [snapshot(revision: 2, output: narratedPlan)],
+            baseline: initialBaseline,
+            rootSessionID: "planning-session"
+        )?.response.text == planText)
+
+        // The same output revision the baseline already recorded is stale.
+        var followUpState = PlanningCommandRuntimeState(goal: "harden plan routing")
+        followUpState.recordPlannerOutput(planText, agentID: "planner-initial", revision: 2)
+        #expect(!followUpState.isAwaitingReply)
+        let followUpBaseline = PlannerTurnBaseline(
+            state: followUpState,
+            snapshots: [snapshot(revision: 2, output: planText)],
+            rootSessionID: "planning-session"
         )
         #expect(PlanningCommandKernel.plannerResponse(
             parentResponse: parentResponse,
-            snapshots: [question],
-            baseline: initialBaseline,
+            snapshots: [snapshot(revision: 2, output: planText)],
+            baseline: followUpBaseline,
             rootSessionID: "planning-session"
-        )?.snapshot.id == "planner-initial")
+        ) == nil)
+        #expect(PlanningCommandKernel.plannerResponse(
+            parentResponse: parentResponse,
+            snapshots: [snapshot(revision: 3, output: planText)],
+            baseline: followUpBaseline,
+            rootSessionID: "planning-session"
+        )?.response.text == planText)
+    }
 
-        let invalidInitialOutputs = [
+    @Test
+    func plannerQuestionsStayStrictAndTextWithoutPlanHeadingsIsADiscussion() {
+        let invalidQuestions = [
             "Planner questions",
             "Planner questions\nWhich compatibility behavior is required?",
             "Planner questions: choose a behavior\n1. Which one?",
@@ -190,52 +219,84 @@ struct PlanCommandTests {
             "Planner questions\n1. Which one?\n\nPlanner questions: duplicate\n2. Another?",
             "Planner questions\n1. Which one?\n\nSpecifiche concordate\nImplementation plan\n1. Implement",
             "Planner questions\n1. Which one?\n\n## Implementation plan:\n1. Implement",
+            "Intro\nPlanner questions\n1. Which one?",
         ]
-        for (offset, output) in invalidInitialOutputs.enumerated() {
+        for output in invalidQuestions {
             #expect(!PlanningCommandKernel.isPlannerQuestionResponse(output))
-            #expect(PlanningCommandKernel.plannerResponse(
-                parentResponse: parentResponse,
-                snapshots: [snapshot(revision: UInt64(offset + 10), output: output)],
-                baseline: initialBaseline,
-                rootSessionID: "planning-session"
-            ) == nil)
         }
         #expect(PlanningCommandKernel.isPlannerQuestionResponse(
             "\n# Planner questions:\n1) Which compatibility behavior is required?"
         ))
-        // The raw validation stays strict about a preamble; only the
-        // Planner-authored block extracted by `plannerResponse` is accepted.
-        let narratedQuestions = "Intro\nPlanner questions\n1. Which one?"
-        #expect(!PlanningCommandKernel.isPlannerQuestionResponse(narratedQuestions))
-        #expect(PlanningCommandKernel.plannerResponse(
-            parentResponse: parentResponse,
-            snapshots: [snapshot(revision: 30, output: narratedQuestions)],
-            baseline: initialBaseline,
-            rootSessionID: "planning-session"
-        )?.response.text == "Planner questions\n1. Which one?")
 
-        var followUpState = PlanningCommandRuntimeState(goal: "harden plan routing")
-        followUpState.recordPlannerOutput(
-            question.latestOutput!,
-            agentID: question.id,
-            revision: question.latestOutputRevision
+        let question = "Planner questions\n1. Which compatibility behavior is required?"
+        let discussion = "I need one more detail before drafting the plan."
+        #expect(!PlanningCommandKernel.isPlannerPlanResponse(question))
+        #expect(!PlanningCommandKernel.isPlannerPlanResponse(discussion))
+        #expect(PlanningCommandKernel.isPlannerPlanResponse(
+            "Piano 1/2: First\n\nSpecifiche concordate\nImplementation plan\n1. Implement"
+        ))
+        #expect(PlanningCommandKernel.isPlannerPlanResponse(
+            "## Implementation plan\n1. Implement"
+        ))
+
+        // Questions and headless text keep the discussion open; a plan closes it.
+        var state = PlanningCommandRuntimeState(goal: "harden plan routing")
+        state.recordPlannerOutput(question, agentID: "planner-1", revision: 1)
+        #expect(state.isAwaitingReply)
+        state.recordPlannerOutput(discussion, agentID: "planner-1", revision: 2)
+        #expect(state.isAwaitingReply)
+        #expect(state.pendingPlannerMessage == discussion)
+        state.recordPlannerOutput(
+            "Specifiche concordate\n\nImplementation plan\n1. Implement",
+            agentID: "planner-1",
+            revision: 3
         )
-        let recordedReply = followUpState.recordReply("Keep existing clients compatible.")
+        #expect(!state.isAwaitingReply)
+    }
+
+    @Test
+    func continuationPromptRelaysTheReplyToTheExistingPlannerAndRecreatesOnlyWhenMissing() {
+        let planners = [
+            AgentProfile(id: "planner", name: "Planner", role: .planner),
+        ]
+        var state = PlanningCommandRuntimeState(goal: "harden plan routing")
+        state.recordPlannerOutput(
+            "Planner questions\n1. Which compatibility behavior is required?",
+            agentID: "planner-1",
+            revision: 2
+        )
+        let recordedReply = state.recordReply("Keep existing clients compatible.")
         #expect(recordedReply)
-        let followUpBaseline = PlannerTurnBaseline(
-            state: followUpState,
-            snapshots: [question],
-            rootSessionID: "planning-session"
+
+        let continuation = PlanningCommandKernel.planContinuationPrompt(
+            state: state,
+            planners: planners
         )
-        #expect(PlanningCommandKernel.plannerResponse(
-            parentResponse: parentResponse,
-            snapshots: [snapshot(
-                revision: 3,
-                output: "Specifiche concordate\n\nImplementation plan\n1. Implement"
-            )],
-            baseline: followUpBaseline,
-            rootSessionID: "planning-session"
-        )?.response.text.hasPrefix("Specifiche concordate") == true)
+        #expect(continuation.contains("Original planning goal: harden plan routing"))
+        #expect(continuation.contains("Keep existing clients compatible."))
+        #expect(continuation.contains("using agent id \"planner-1\""))
+        #expect(continuation.contains(PlanningCommandKernel.plannerWaitInstruction))
+        #expect(continuation.contains("Question block 1:"))
+        #expect(continuation.contains("Operator reply 1:"))
+        #expect(!continuation.contains("mandatory"))
+
+        // Without a known Planner the runtime creates one and hands it the
+        // existing transcript.
+        var recreated = PlanningCommandRuntimeState(goal: "harden plan routing")
+        recreated.recordPlannerOutput(
+            "Planner questions\n1. Which compatibility behavior is required?",
+            agentID: "",
+            revision: 0
+        )
+        let recordedReplyWhenRecreating = recreated.recordReply("Keep existing clients compatible.")
+        #expect(recordedReplyWhenRecreating)
+        let recreation = PlanningCommandKernel.planContinuationPrompt(
+            state: recreated,
+            planners: planners
+        )
+        #expect(recreation.contains("Call agent.create once with one agent named \"plan-author\""))
+        #expect(recreation.contains("profile \"planner\""))
+        #expect(recreation.contains("Question block 1:"))
     }
 
     @Test

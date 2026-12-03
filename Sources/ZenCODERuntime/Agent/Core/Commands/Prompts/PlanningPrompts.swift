@@ -12,86 +12,30 @@ extension PlanningCommandKernel {
         Planner is still working.
         """
 
-    /// Format rule the Planner must follow in its final plan: the validator reads
-    /// a dependency line only when it begins its own line with `Dependencies:`.
-    static let plannerDependenciesFormatInstruction = """
-        Coordinator note for the Planner: if you return the final plan, every numbered implementation \
-        point must declare its dependencies on its own line that starts with "Dependencies:", followed \
-        by the point numbers or "none" (for example "Dependencies: 1, 3" or "Dependencies: none"). \
-        Never put the Dependencies line at the end of a bullet or of a paragraph.
-        """
-
-    /// Registration rule for a final Planner plan; it must stay in step with
-    /// `PlanningPointCollector` and `structuredPlanOutputIsCoherent`.
-    static let plannerFinalPlanRegistrationInstruction = """
-        Then call todo.write exactly once, with mode "upsert" and one item with status "pending" for \
-        every numbered implementation point, in the Planner's order. Use one fresh short alphanumeric \
-        token shared by all items and the IDs "plan-<token>-1", "plan-<token>-2", and so on. Set each \
-        item's content to the complete text of its point as the Planner wrote it: every line of the \
-        point, without the leading number and without its "Dependencies:" line. Translate each \
-        "Dependencies:" line into a dependsOn array of the IDs of the listed points, using an empty \
-        array for "none".
-        """
-
-    /// Format rule for a Planner output split into several plans to execute in
-    /// sequence; it must stay in step with `planSectionTexts(in:)`.
-    static let plannerPlanSequenceFormatInstruction = """
-        Coordinator note for the Planner: if the requested work is too large for one coherent plan, \
-        split it into several plans to execute in sequence instead of one oversized plan. Start each \
-        plan with its own line "Piano N/M: <title>" (N from 1, M the total number of plans), followed \
-        by its own "Specifiche concordate" and its own numbered "Implementation plan" whose numbering \
-        restarts from 1. Dependencies may name only points of the same plan; each plan must be \
-        implementable and verifiable on its own once the previous plans are completed. A single plan \
-        has no "Piano" heading.
-        """
-
-    /// Registration rule for a multi-plan Planner output; it must stay in step
-    /// with `planSections(forFinalText:registeredPoints:)`.
-    static let plannerPlanSequenceRegistrationInstruction = """
-        If the Planner's final output contains several plans, each headed by its own line \
-        "Piano N/M: <title>", register all of them in that single todo.write call, plan by plan in \
-        order, using a different fresh token for each plan, numbering the IDs from 1 within each \
-        plan, and translating dependencies only to IDs of the same plan.
-        """
-
-    /// With several Planner candidates the model may delegate to any of them.
+    /// The coordinator only starts the Planner and waits for it: the Planner's
+    /// own output is what the user sees as the result of this turn.
     static func planStartPrompt(goal: String, planners: [AgentProfile]) -> String {
         """
-        You are only the coordinator for this planning pass. Stay on your current agent \
-        profile, but do not author, draft, consolidate, rewrite, or improve the plan \
-        yourself. The Planner agent is the sole author of the final plan and of every question.
+        You only start the Planner for this /plan request and wait for it. Do not plan, draft, \
+        summarize, or rewrite a plan yourself: ZenCODE shows the Planner's own output to the user \
+        as the result of this turn.
 
         Planning goal requested by the user: \(goal)
-        Plan only this requested activity unless the conversation clearly provides required constraints.
 
-        Delegate and coordinate:
-        - Create exactly one sub-agent with agent.create. Use name \
-        "\(planAuthorAgentName)" and \(AgentProfileStore.delegationProfileClause(planners)).
-        - Give that Planner the complete requested goal and every relevant constraint from the \
-        conversation. Its runtime profile policy owns the brainstorming and plan-authoring protocol.
-        - Wait for the Planner with agent.wait. It returns early when the Planner \
-        asks you a question in chat: answer with agent.message, using only facts and constraints already \
-        present in the conversation, then call agent.wait again. Material decisions that belong to the \
-        operator must not be answered by you; tell the Planner in chat to put them in its \
-        "Planner questions" block. \(plannerWaitInstruction)
-        - The initial turn is valid only when the Planner returns the required "Planner questions" \
-        block. If it returns a final plan instead, use agent.message to require the same Planner to \
-        replace it with its required focused question block, then wait again.
-        - If output is failed, empty, or malformed, ask that same Planner to correct it with agent.message and wait again.
-        - If the Planner reports questions, return its latest output verbatim and do not call todo.write.
-        - If the Planner reports a final plan, call todo.write once with mode "upsert" and one pending item \
-        for every numbered implementation point. Copy wording/order without reinterpretation, use a fresh \
-        shared short token and stable IDs "plan-<token>-1", "plan-<token>-2", and so on, and \
-        translate every explicit dependency to those IDs (empty arrays for independent items). \
-        \(plannerPlanSequenceRegistrationInstruction)
-        - A claimed final response without a valid todo.write task for every point is a structural error; \
-        never disguise it as a clarification request or invent tasks yourself.
-        - Your final response is exactly the Planner's latest output, verbatim, with no wrapper. Freshness is \
-        enforced by the Planner id and output revision for this turn.
-        - Do not edit any files yourself in this planning turn.
+        1. Call agent.create once, with one agent named "\(planAuthorAgentName)" and \
+        \(AgentProfileStore.delegationProfileClause(planners)). In its prompt ask it to prepare an \
+        implementation plan for the goal above: quote the goal verbatim and add only constraints the \
+        user already stated in this conversation.
+        2. \(plannerWaitInstruction) If the Planner asks you something in chat, answer with agent.message \
+        using only facts already present in the conversation; when the answer is a decision for the \
+        user, tell the Planner to ask it in its final output.
+        3. When the Planner has finished, end your turn with one short sentence. Do not call todo.write \
+        and do not edit files.
         """
     }
 
+    /// The user's reply only travels to the Planner: the coordinator relays it
+    /// and waits again, without answering or summarizing.
     static func planContinuationPrompt(
         state: PlanningCommandRuntimeState,
         planners: [AgentProfile]
@@ -103,42 +47,41 @@ extension PlanningCommandKernel {
         let routing: String
         if let plannerAgentID = state.plannerAgentID?.nilIfBlank {
             routing = """
-            Send the operator's newest reply verbatim to the existing Planner with agent.message, \
-            using agent id "\(plannerAgentID)". In that same message, after the reply and on separate \
-            lines, include this coordinator note unchanged: \(plannerDependenciesFormatInstruction) \
-            \(plannerPlanSequenceFormatInstruction) \
-            Then wait for that same agent. \(plannerWaitInstruction) \
-            Do not reinterpret, summarize, or answer the reply yourself. If and only if that agent no \
-            longer exists, recreate exactly one agent named "\(planAuthorAgentName)" with \
-            \(profileClause), give it the original goal, the complete transcript below, and the \
-            coordinator note above, and wait for it the same way.
+            Send the user's reply verbatim to the existing Planner with agent.message, using agent id \
+            "\(plannerAgentID)", then wait for that agent. \(plannerWaitInstruction) If and only if that \
+            agent no longer exists, call agent.create once with one agent named \
+            "\(planAuthorAgentName)" and \(profileClause), give it the original goal and the transcript \
+            below, and wait for it the same way.
             """
         } else {
             routing = """
-            Recreate exactly one agent named "\(planAuthorAgentName)" with \
-            \(profileClause), give it the original goal, the complete transcript below, and this \
-            coordinator note unchanged: \(plannerDependenciesFormatInstruction) \
-            \(plannerPlanSequenceFormatInstruction) Then wait for it. \
-            \(plannerWaitInstruction) Do not reinterpret, summarize, or answer the operator replies yourself.
+            Call agent.create once with one agent named "\(planAuthorAgentName)" and \
+            \(profileClause), give it the original goal and the transcript below, then wait for it. \
+            \(plannerWaitInstruction)
             """
         }
 
-        return """
-        Continue the runtime-only planning discussion for this original goal:
-        \(state.goal)
+        let reply = state.exchanges.last?.userReply ?? ""
+        let transcriptSection = transcript.isEmpty ? "" : """
+
 
         Complete question/answer transcript:
         \(transcript)
+        """
+        return """
+        The user replied to the Planner of this /plan request. You only relay the reply and wait for \
+        the Planner; do not answer, plan, or summarize yourself: ZenCODE shows the Planner's own output \
+        to the user as the result of this turn.
+
+        Original planning goal: \(state.goal)
+
+        User's reply:
+        \(reply)
 
         \(routing)
 
-        The Planner again decides whether information is sufficient. If material decisions remain, \
-        return exactly one fresh numbered block headed "Planner questions" and do not call todo.write. \
-        Otherwise return "Specifiche concordate" followed by the numbered "Implementation plan". \
-        \(plannerFinalPlanRegistrationInstruction) \
-        \(plannerPlanSequenceRegistrationInstruction) \
-        A final answer without those structured tasks is an error. Return only the Planner's fresh latest \
-        output verbatim and do not edit files.
+        When the Planner has finished, end your turn with one short sentence. Do not call todo.write \
+        and do not edit files.\(transcriptSection)
         """
     }
 
