@@ -34,12 +34,27 @@ public actor TerminalStatusBar {
         let modeText: String
         let helpText: String
         let compactHelpText: String?
-        /// Picker selection must survive clipping even when the chat dock has
-        /// degraded to a badge in this same row.
+        /// Picker selection must survive clipping even when the open reader
+        /// has degraded to a badge in this same row.
         var prioritizesModeText = false
         let suggestionLines: [String]
         /// Relative to `suggestionLines`; nil preserves legacy prefix clipping.
         let suggestionSelectedIndex: Int?
+    }
+
+    /// The unread counters the composer's top border shows as badges
+    /// (``inputPanelTopBorder(width:badges:appearance:)``).
+    struct ComposerBadges: Equatable, Sendable {
+        var chatUnread = 0
+        var artifactsUnread = 0
+    }
+
+    /// One chip of the composer's top border: what it counts, the count, and
+    /// the colour of the accent the chip is drawn in.
+    struct ComposerBadge: Equatable, Sendable {
+        let label: String
+        let unreadCount: Int
+        let color: String
     }
 
     /// The process-wide resize broker owns SIGWINCH. Keeping only its
@@ -68,6 +83,11 @@ public actor TerminalStatusBar {
         var needsViewportRebuild = false
         var inputPanelRevision: UInt64 = 0
         var inputPanelState: InputPanelState?
+        /// The unread counts of the badges of the composer's top border,
+        /// drawn only with the footer visible.
+        var composerBadges = ComposerBadges()
+        /// The open shared-chat reader; `nil` while it is closed, which draws
+        /// nothing and reserves nothing (``setSharedChatReader(entries:unreadCount:selection:observationID:)``).
         var sharedChatReaderDock: TerminalSharedChatReaderDock?
         /// Identity of the observation that installed the dock. A completion
         /// from a retired stream may clear only its own overlay.
@@ -189,27 +209,26 @@ public actor TerminalStatusBar {
         }
     }
 
-    /// Hides, or shows again, the whole bottom layout: the shared-chat dock
-    /// (compact or expanded), the input panel (draft, suggestions and mode
-    /// row) and the status. A `/subagent` or `/artifacts` panel hides it from
-    /// its opening to its teardown, so that the panel takes every row of the
-    /// screen.
+    /// Hides, or shows again, the whole bottom layout: the open shared-chat
+    /// reader, the input panel (draft, suggestions and mode row) and the
+    /// status. A `/subagent` or `/artifacts` panel hides it from its opening to
+    /// its teardown, so that the panel takes every row of the screen.
     ///
     /// While it is hidden the layout reserves no row
     /// (``reservedRowsForOverlay()`` answers `0`) and draws nothing: the
     /// screen commits an empty footer once, and again only for a new
     /// geometry, so that the panel's frame follows a resize. Every update (the
-    /// draft, the dock, the metrics, the spinner, git, a resize) still lands
-    /// in the state, and showing the layout again draws it whole from that
-    /// state, for the geometry of the moment. The status-only cache is
-    /// dropped at both transitions: it describes rows that are not, or no
+    /// draft, the reader, the badges, the metrics, the spinner, git, a resize)
+    /// still lands in the state, and showing the layout again draws it whole
+    /// from that state, for the geometry of the moment. The status-only cache
+    /// is dropped at both transitions: it describes rows that are not, or no
     /// longer, on screen.
     ///
-    /// An expanded reader is never committed while the layout is hidden
-    /// (``expandSharedChatReader(entries:unreadCount:selection:observationID:availableTranscriptGapRows:)``
+    /// An open reader is never committed while the layout is hidden
+    /// (``expandSharedChatReader(entries:unreadCount:selection:observationID:)``
     /// answers `false`). When a resize was handled meanwhile, showing the
-    /// layout again collapses an expanded reader that the new geometry leaves
-    /// without a payload row and notifies the collapse handler
+    /// layout again closes a reader that the new geometry leaves without a
+    /// payload row and notifies the close handler
     /// (``setSharedChatReaderCollapseHandler(_:)``), as the resize would have
     /// done with the layout visible.
     func setFooterHidden(_ isHidden: Bool) async {
@@ -222,7 +241,7 @@ public actor TerminalStatusBar {
             state.lastStatusRender = nil
             if !isHidden, state.resizedWhileFooterHidden {
                 state.resizedWhileFooterHidden = false
-                if let observationID = collapseUnpaintableSharedChatReaderLocked(state: &state) {
+                if let observationID = closeUnpaintableSharedChatReaderLocked(state: &state) {
                     collapsedObservationID = observationID
                     collapseHandler = sharedChatReaderCollapseHandler
                 }
@@ -279,28 +298,20 @@ public actor TerminalStatusBar {
         }
     }
 
-    /// Shows or refreshes the shared-chat reader inside the existing bottom panel.
-    /// No raw-input loop, terminal ownership, or alternate screen is involved.
+    /// Shows or refreshes the open shared-chat reader inside the existing
+    /// bottom panel. No raw-input loop, terminal ownership, or alternate
+    /// screen is involved, and closing the reader (``removeSharedChatReader(ownedBy:)``)
+    /// leaves nothing on screen: there is no compact state any more.
     func setSharedChatReader(
         entries: [TerminalSharedChatReaderEntry],
         unreadCount: Int,
-        isExpanded: Bool,
         selection: TerminalSharedChatReaderDock.Selection = .preserve,
-        observationID: UUID? = nil,
-        availableTranscriptGapRows: Int = 0
+        observationID: UUID? = nil
     ) {
         withOutputBatch {
-            if entries.isEmpty, !isExpanded {
-                // A closed reader with no history has no visible state. An open
-                // empty reader is retained so Ctrl+Y can still paint its compact
-                // "0 messages" header and toggle it closed again.
-                state.sharedChatReaderDock = nil
-            } else {
-                var dock = state.sharedChatReaderDock ?? TerminalSharedChatReaderDock()
-                dock.replace(entries: entries, unreadCount: unreadCount, selection: selection)
-                dock.isExpanded = isExpanded
-                state.sharedChatReaderDock = dock
-            }
+            var dock = state.sharedChatReaderDock ?? TerminalSharedChatReaderDock()
+            dock.replace(entries: entries, unreadCount: unreadCount, selection: selection)
+            state.sharedChatReaderDock = dock
             if let observationID {
                 state.sharedChatReaderObservationID = observationID
             }
@@ -309,15 +320,16 @@ public actor TerminalStatusBar {
         }
     }
 
-    /// Removes the overlay when its observation is no longer active.
+    /// Removes the reader when its observation is no longer active.
     func removeSharedChatReader() {
         removeSharedChatReader(ownedBy: nil)
     }
 
-    /// Removes a dock only when it still belongs to the terminating observer.
-    /// This makes stream completion safe to handle directly from its producer,
-    /// while a replacement attachment is concurrently installing its compact
-    /// dock on this actor.
+    /// Removes the reader, which draws nothing and reserves no row from now
+    /// on, only when it still belongs to the terminating observer. This makes
+    /// stream completion safe to handle directly from its producer, while a
+    /// replacement attachment is concurrently installing its reader on this
+    /// actor.
     func removeSharedChatReader(ownedBy observationID: UUID?) {
         withOutputBatch {
             if let observationID,
@@ -332,38 +344,36 @@ public actor TerminalStatusBar {
         }
     }
 
-    /// Authoritatively returns the active observation's reader to its compact
-    /// dock. Unlike removal this retains the entries, unread count and compact
-    /// header; unlike the resize producer it is safe to run after a suspended
-    /// refresh has attempted a stale re-expansion.
+    /// Authoritatively closes the active observation's reader on screen, after
+    /// a resize or a suspended refresh installed it again; unlike the resize
+    /// producer it is safe to run from the FIFO reconciliation.
     ///
     /// This intentionally does not call `sharedChatReaderCollapseHandler`.
     /// That handler is producer-to-FIFO delivery only, and notifying from the
     /// FIFO reconciliation would create a callback cycle.
-    func collapseSharedChatReader(ownedBy observationID: UUID) {
+    func closeSharedChatReader(ownedBy observationID: UUID) {
         withOutputBatch {
             guard state.sharedChatReaderObservationID == observationID,
-                  var dock = state.sharedChatReaderDock,
-                  dock.isExpanded else {
+                  state.sharedChatReaderDock != nil else {
                 return
             }
-            dock.isExpanded = false
-            state.sharedChatReaderDock = dock
+            state.sharedChatReaderDock = nil
             guard state.isStarted else { return }
             repaintSharedChatLayoutLocked(state: &state)
         }
     }
 
-    /// Installs the one-way delivery used when a productive resize makes the
-    /// expanded reader impossible to display. The handler should enqueue work
-    /// only; calling this actor back from it would create a resize callback loop.
+    /// Installs the one-way delivery used when a productive resize makes an
+    /// open reader impossible to display. The handler should enqueue work
+    /// only; calling this actor back from it would create a resize callback
+    /// loop.
     func setSharedChatReaderCollapseHandler(
         _ handler: (@Sendable (UUID?) async -> Void)?
     ) {
         sharedChatReaderCollapseHandler = handler
     }
 
-    /// Expands the docked reader as one indivisible status-bar transaction.
+    /// Opens the reader as one indivisible status-bar transaction.
     ///
     /// Viewport validation, state commit and repaint happen in a single actor
     /// operation with no suspension point between them, so a concurrent
@@ -373,8 +383,8 @@ public actor TerminalStatusBar {
     ///
     /// Returns `true` when opening committed a visible reader state. With
     /// messages, at least one payload row must be paintable before unread state
-    /// may be consumed. With no messages, the compact `0 messages` header (or
-    /// its minimum-height mode-row fallback) is itself the visible open state.
+    /// may be consumed. With no messages, the `0 messages` header itself (or
+    /// its minimum-height mode-row fallback) is the visible open state.
     @discardableResult
     func expandSharedChatReader(
         entries: [TerminalSharedChatReaderEntry],
@@ -388,7 +398,6 @@ public actor TerminalStatusBar {
             let previousObservationID = state.sharedChatReaderObservationID
             var dock = previousDock ?? TerminalSharedChatReaderDock()
             dock.replace(entries: entries, unreadCount: unreadCount, selection: selection)
-            dock.isExpanded = true
             state.sharedChatReaderDock = dock
             if let observationID {
                 state.sharedChatReaderObservationID = observationID
@@ -397,7 +406,7 @@ public actor TerminalStatusBar {
             // the geometry the commit below would paint. A pending resize is a
             // known-stale measurement whose render is suppressed. A populated
             // reader therefore needs payload space; an empty reader only needs
-            // the input panel where its compact open state is rendered. A
+            // the input panel where its `0 messages` header is rendered. A
             // hidden bottom layout shows neither.
             let payloadRows = min(
                 sharedChatReaderViewportRowsLocked(state: &state),
@@ -424,6 +433,24 @@ public actor TerminalStatusBar {
             state.sharedChatReaderDock = dock
             guard state.isStarted else { return }
             repaintSharedChatLayoutLocked(state: &state)
+        }
+    }
+
+    /// Updates the unread counters of the composer's badges
+    /// (``inputPanelTopBorder(width:badges:appearance:)``). They belong to the
+    /// input panel, so the whole bottom layout is drawn again, and only when a
+    /// counter changed: with the footer hidden (a panel is open) nothing is
+    /// drawn, and the counters are kept for the layout to come back with.
+    func setComposerBadges(chatUnread: Int, artifactsUnread: Int) {
+        withOutputBatch {
+            let badges = ComposerBadges(
+                chatUnread: max(0, chatUnread),
+                artifactsUnread: max(0, artifactsUnread)
+            )
+            guard state.composerBadges != badges else { return }
+            state.composerBadges = badges
+            guard state.isStarted else { return }
+            renderLocked(state: &state)
         }
     }
 

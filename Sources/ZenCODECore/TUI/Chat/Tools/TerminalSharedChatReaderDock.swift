@@ -191,17 +191,16 @@ struct TerminalSharedChatReaderEntry: Sendable, Equatable {
     }
 }
 
-/// Pure layout/state model for the docked reader. Terminal drawing stays in
+/// Pure layout/state model for the open reader. Terminal drawing stays in
 /// `TerminalStatusBar`; this type makes selection, wrapping and scrolling
-/// deterministic and independent of TTY ownership.
+/// deterministic and independent of TTY ownership. A value of this type exists
+/// only while the reader is open: closing it removes the dock, which draws
+/// nothing and reserves no row.
 struct TerminalSharedChatReaderDock: Sendable, Equatable {
     var entries: [TerminalSharedChatReaderEntry] = []
     var selectedIndex = 0
     var scrollOffset = 0
     var unreadCount = 0
-    /// An attached shared-chat observation keeps this dock present while it is
-    /// compact; expanding it only changes how that same state is rendered.
-    var isExpanded = false
 
     enum Selection: Sendable, Equatable {
         /// Keep the entry the operator is reading when it remains retained.

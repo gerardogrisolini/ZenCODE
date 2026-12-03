@@ -188,6 +188,19 @@ public final class TerminalChat {
     /// still shows them as read, and `/sessions new` or `/sessions load`, whose
     /// turn numbers start over, do not inherit them. Transient: never saved.
     var fileArtifactsReadState = TerminalArtifactsReadState()
+    /// The `Artifacts N` badge of the composer: the finished turns of the
+    /// session history and the live paths of the turn in progress, counted as
+    /// the `/artifacts` panel lists them (``TerminalArtifactsUnreadCounter``).
+    /// Transient: never saved.
+    var artifactsUnreadCounter = TerminalArtifactsUnreadCounter()
+    /// The value of the `Artifacts N` badge as last published to the status
+    /// bar, for the incarnation the read was made in. Transient.
+    var artifactsUnreadCount = 0
+    /// A recompute of the badge was asked and not served yet; the one in
+    /// flight serves it (``refreshArtifactsUnreadBadge()``). Transient.
+    var artifactsUnreadRefreshRequested = false
+    /// The recompute in flight; one at a time, as the panel's `reload()`.
+    var artifactsUnreadRefreshTask: Task<Void, Never>?
     var optionalCommandAvailability = TerminalOptionalCommandAvailability.load()
     /// Reads and replaces the user's crontab for `/cron`. Tests install a
     /// stand-in so no command ever touches the real crontab.

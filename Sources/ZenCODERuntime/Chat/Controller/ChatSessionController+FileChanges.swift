@@ -115,6 +115,23 @@ extension ChatSessionController {
         return ChatFileArtifactSnapshot(turns: turns, activeTurnNumber: active.number)
     }
 
+    /// The file artifacts of the finished turns of the session, without the
+    /// turn in progress.
+    ///
+    /// Unlike ``fileArtifactSnapshot()`` this never views the turn in progress,
+    /// so it takes no reconciliation of it and reads no file of the worktree
+    /// (see ``TurnFileChangeCoordinator/peekNetSummary()``): it is what a badge
+    /// counts while no turn runs, or once the live paths of one were dropped. A
+    /// session change while this reads answers the turns of no session, as
+    /// ``fileArtifactSnapshot()`` does.
+    package func finishedFileArtifactTurns() async -> [SessionFileArtifactHistory.Turn] {
+        let observedSessionID = sessionID
+        let history = fileArtifactHistory
+        let turns = await history.snapshot()
+        guard sessionID == observedSessionID, fileArtifactHistory === history else { return [] }
+        return turns
+    }
+
     /// Records and presents the file changes of a completed tool call, then
     /// a workspace checkpoint of the turn. `toolName` names the completed
     /// tool: a core tool that only reads and reports no file change takes no

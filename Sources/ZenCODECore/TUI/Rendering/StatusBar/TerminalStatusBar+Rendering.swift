@@ -134,68 +134,87 @@ extension TerminalStatusBar {
         max(0, sharedChatReaderReservedRowsLocked(state: &state) - 2)
     }
 
-    /// Rows the docked reader may occupy inside the bottom-panel budget.
+    /// Rows the open reader may occupy inside the bottom-panel budget.
     ///
     /// The priority order at small heights is fixed: the minimum scrollable
     /// transcript first, then one editor row, then the dock, and suggestions
     /// last — `inputPanelSuggestionRowCountLocked` already yields its rows to an
-    /// attached observation. A dock gets header/body/footer together; when that
-    /// does not fit it degrades to its header only, never stealing scroll rows.
+    /// attached observation. An open reader gets header/body/footer together;
+    /// when that does not fit it degrades to its header only, never stealing
+    /// scroll rows.
     ///
     /// At the smallest geometry `minimumRowsLocked` accepts (8 rows with a
     /// panel) chrome (3) + status (2) + one editor row + two scrollable rows
-    /// already consume the screen, so no reserved row is left. The compact
-    /// indicator is not dropped there: it degrades into the existing mode row
-    /// (see `inputPanelRenderSequenceLocked`), which keeps the unread counter
-    /// visible without shrinking the transcript region below its minimum or
-    /// emitting a degenerate one-line scrolling region.
+    /// already consume the screen, so no reserved row is left. The open state
+    /// is not dropped there: its counter degrades into the existing mode row
+    /// (see `inputPanelRenderSequenceLocked`), which keeps it visible without
+    /// shrinking the transcript region below its minimum or emitting a
+    /// degenerate one-line scrolling region.
     ///
-    /// A compact dock is only an unread notification: it reserves its row while
-    /// unread traffic exists and disappears entirely — reclaiming the row —
-    /// once every retained message has been read. The status bar reinstalls it
-    /// on the next unread arrival through the same `setSharedChatReader` path.
+    /// A closed reader reserves no row at all, whatever the messages it
+    /// retains: the unread count is the `Chat` badge of the composer
+    /// (``inputPanelTopBorder(width:badges:appearance:)``).
     func sharedChatReaderReservedRowsLocked(state: inout State) -> Int {
         guard let dock = state.sharedChatReaderDock,
-              state.inputPanelState != nil,
-              dock.isExpanded || dock.unreadCount > 0 else { return 0 }
-
+              state.inputPanelState != nil else { return 0 }
         let available = state.row
             - Self.minimumScrollableRows
             - Self.inputPanelChromeRows
             - Self.attachedStatusRows
             - inputPanelSuggestionRowCountLocked(state: &state)
             - 1
-        guard available > 0 else { return 0 }
-        guard dock.isExpanded else { return 1 }
-        let fullDockRows = min(
-            8,
-            max(1, dock.rows(width: statusBoxContentWidthLocked(state: &state)).count) + 2,
-            available
+        return Self.sharedChatReaderReservedRows(
+            isOpen: true,
+            availableRows: available,
+            dockRowCount: dock.rows(width: statusBoxContentWidthLocked(state: &state)).count
         )
+    }
+
+    /// The rows an open reader claims when `availableRows` are left in the
+    /// bottom-panel budget and its selected message needs `dockRowCount` rows:
+    /// header, body and footer together, or its header alone when those do not
+    /// fit, or nothing when the budget is gone. A closed reader has no visible
+    /// state at all, whatever the messages it retains: it claims no row.
+    static func sharedChatReaderReservedRows(
+        isOpen: Bool,
+        availableRows: Int,
+        dockRowCount: Int
+    ) -> Int {
+        guard isOpen, availableRows > 0 else { return 0 }
+        let fullDockRows = min(8, max(1, dockRowCount) + 2, availableRows)
         return fullDockRows >= 3 ? fullDockRows : 1
     }
 
-    /// Compact unread indicator folded into the input panel's mode row.
+    /// The open reader folded into the input panel's mode row.
     ///
-    /// Returned only when an attached observation cannot be given a reserved
-    /// row of its own, so the counter degrades instead of disappearing.
+    /// Returned only when an open reader cannot be given a reserved row of its
+    /// own, so its counter degrades instead of disappearing. A closed reader
+    /// has none: its signal is the `Chat` badge of the composer.
     func sharedChatReaderModeRowBadgeLocked(state: inout State) -> String? {
-        guard let dock = state.sharedChatReaderDock,
-              sharedChatReaderReservedRowsLocked(state: &state) == 0,
-              // The badge is the same unread notification as the reserved
-              // compact header: a fully read compact reader must not degrade
-              // into a permanent "0 new" fragment of the mode row.
-              dock.isExpanded || dock.unreadCount > 0 else {
-            return nil
-        }
-        if dock.isExpanded, dock.entries.isEmpty {
+        Self.sharedChatReaderModeRowBadge(
+            reservedRows: sharedChatReaderReservedRowsLocked(state: &state),
+            isOpen: state.sharedChatReaderDock != nil,
+            messageCount: state.sharedChatReaderDock?.entries.count ?? 0,
+            unreadCount: state.sharedChatReaderDock?.unreadCount ?? 0
+        )
+    }
+
+    static func sharedChatReaderModeRowBadge(
+        reservedRows: Int,
+        isOpen: Bool,
+        messageCount: Int,
+        unreadCount: Int
+    ) -> String? {
+        guard isOpen, reservedRows == 0 else { return nil }
+        if messageCount == 0 {
             return "Chat: 0 messages · Ctrl+Y close"
         }
-        return "Chat: \(dock.unreadCount) unread · Ctrl+Y \(dock.isExpanded ? "close" : "read")"
+        return "Chat: \(unreadCount) unread · Ctrl+Y close"
     }
 
     func sharedChatReaderRenderSequenceLocked(state: inout State) -> String {
-        guard var dock = state.sharedChatReaderDock else { return "" }
+        guard sharedChatReaderReservedRowsLocked(state: &state) > 0,
+              var dock = state.sharedChatReaderDock else { return "" }
         let width = statusBoxContentWidthLocked(state: &state)
         let viewport = sharedChatReaderViewportRowsLocked(state: &state)
         dock.clamp(viewportRows: viewport, width: width)
@@ -203,28 +222,16 @@ extension TerminalStatusBar {
         let top = max(1, state.row - reservedBottomRowsLocked(state: &state) + 1)
         let rows = dock.rows(width: width)
         let visible = Array(rows.enumerated().dropFirst(dock.scrollOffset).prefix(viewport))
-        let headerText: String
-        if !dock.isExpanded {
-            let messageLabel = dock.entries.count == 1 ? "message" : "messages"
-            headerText = "Chat · \(dock.entries.count) \(messageLabel) · \(dock.unreadCount) new"
-        } else if dock.entries.isEmpty {
-            headerText = "Chat · 0 messages"
-        } else {
-            headerText = "Chat · \(dock.selectedIndex + 1)/\(dock.entries.count) · \(dock.unreadCount) new"
-        }
-        guard sharedChatReaderReservedRowsLocked(state: &state) > 0 else { return "" }
-        // The collapsed reader keeps the same bordered compact header used by
-        // the expanded reader, rather than unframed body-coloured text.
+        let headerText = dock.entries.isEmpty
+            ? "Chat · 0 messages"
+            : "Chat · \(dock.selectedIndex + 1)/\(dock.entries.count) · \(dock.unreadCount) new"
+        // Use the dedicated muted shared-chat palette rather than the orange
+        // input chrome.
         let palette = TerminalStyle.SharedChat.palette(for: TerminalMarkdownPalette.detected.appearance)
         let boxWidth = statusBoxWidthLocked(state: &state)
         let topTitle = Self.fit(headerText, width: max(1, boxWidth - 5))
         let topRule = String(repeating: "─", count: max(0, boxWidth - TerminalTextMetrics.displayWidth(topTitle) - 5))
         let header = "\(palette.border)╭─ \(palette.title)\(topTitle)\(palette.border) \(topRule)╮\(TerminalStyle.reset)"
-        guard dock.isExpanded else {
-            return "\u{1B}7\u{1B}[\(top);1H\u{1B}[2K\(header)\u{1B}8"
-        }
-        // Use the dedicated muted shared-chat palette rather than the orange
-        // input chrome.
         let footerText = Self.fit("↑/↓ scroll · ←/→ message · Home/End first/last", width: max(1, boxWidth - 5))
         let footerRule = String(repeating: "─", count: max(0, boxWidth - TerminalTextMetrics.displayWidth(footerText) - 5))
         let footer = "\(palette.border)╰─ \(palette.body)\(footerText)\(palette.border) \(footerRule)╯\(TerminalStyle.reset)"
@@ -314,11 +321,7 @@ extension TerminalStatusBar {
             "\u{1B}7",
             "\u{1B}[\(topRow);1H",
             "\u{1B}[2K",
-            orange,
-            "╭",
-            horizontalRule,
-            "╮",
-            reset,
+            Self.inputPanelTopBorder(width: boxWidth, badges: state.composerBadges),
             inputSequence,
             suggestionSequence,
             "\u{1B}[\(modeRow);1H",
@@ -354,9 +357,10 @@ extension TerminalStatusBar {
         prioritizesModeText: Bool = false,
         width: Int
     ) -> String {
-        // Normally chat leads because this badge is the last indicator when the
-        // dock cannot fit. During the picker the selected accent takes priority:
-        // with zero suggestion rows the mode text is its only visible location.
+        // Normally chat leads because this badge is the last indicator when an
+        // open reader cannot fit. During the picker the selected accent takes
+        // priority: with zero suggestion rows the mode text is its only visible
+        // location.
         let modeAndBadge: String
         if let sharedChatBadge {
             modeAndBadge = prioritizesModeText
@@ -371,6 +375,114 @@ extension TerminalStatusBar {
             return fit(fullText, width: width)
         }
         return fit("\(modeAndBadge) · \(compactHelpText)", width: width)
+    }
+
+    /// The most a composer badge counts: a larger number reads `99+`, as in
+    /// the macOS toolbar.
+    static let composerBadgeLimit = 99
+
+    /// SGR 7: the chip of a composer badge is reverse video, so it reads as a
+    /// filled block whose text is the terminal's own background colour. It
+    /// therefore contrasts with the accent of the badge on a dark and on a
+    /// light appearance without a second palette.
+    static let composerBadgeReverseVideo = "\u{1B}[7m"
+
+    /// The top border of the input panel, exactly `width` columns wide, with
+    /// the unread counters of the shared chat and of the artifacts as badges
+    /// at its right end.
+    ///
+    /// Without a count the border is the plain frame, as it always was. With
+    /// counts it reads `╭──────── Chat 2 ─ Artifacts 4 ─╮`: each chip is
+    /// ` Chat 2 ` with the label and the count the macOS toolbar shows, in
+    /// reverse video, in the colour of what it counts — the shared-chat
+    /// palette's title for Chat, the artifacts' accent for Artifacts. A count
+    /// above ``composerBadgeLimit`` reads `99+`, zero hides its chip, and a
+    /// border that would not fit loses the Artifacts chip first and then the
+    /// Chat one: the frame keeps both corners, the rule before the first chip
+    /// and the one before the right corner, and never abbreviates a label.
+    static func inputPanelTopBorder(
+        width: Int,
+        badges: ComposerBadges,
+        appearance: TerminalMarkdownPalette.Appearance = TerminalMarkdownPalette.detected.appearance
+    ) -> String {
+        let boxWidth = max(2, width)
+        var chips = [
+            ComposerBadge(
+                label: "Chat",
+                unreadCount: badges.chatUnread,
+                color: TerminalStyle.SharedChat.palette(for: appearance).title
+            ),
+            ComposerBadge(
+                label: "Artifacts",
+                unreadCount: badges.artifactsUnread,
+                color: TerminalStyle.Status.active
+            )
+        ].filter { $0.unreadCount > 0 }
+        while !chips.isEmpty, !inputPanelTopBorderFits(width: boxWidth, badges: chips) {
+            chips.removeLast()
+        }
+        return composedTopBorder(width: boxWidth, badges: chips)
+    }
+
+    /// The chip of a badge: ` Chat 2 `, or ` Chat 99+ ` past
+    /// ``composerBadgeLimit``; `nil` at zero, when the badge is hidden. The
+    /// spaces are part of the chip.
+    static func composerBadgeText(_ badge: ComposerBadge) -> String? {
+        guard badge.unreadCount > 0 else { return nil }
+        let count = badge.unreadCount > composerBadgeLimit
+            ? "\(composerBadgeLimit)+"
+            : "\(badge.unreadCount)"
+        return " \(badge.label) \(count) "
+    }
+
+    /// Whether a top border of `width` columns holds `badges` with a rule
+    /// before the first chip, one between two chips, and one before the right
+    /// corner.
+    static func inputPanelTopBorderFits(width: Int, badges: [ComposerBadge]) -> Bool {
+        guard !badges.isEmpty else { return width >= 2 }
+        return width >= composedTopBorderWidth(badges: badges)
+    }
+
+    /// The narrowest top border that holds `badges`.
+    static func composedTopBorderWidth(badges: [ComposerBadge]) -> Int {
+        let chipsWidth = badges.compactMap(composerBadgeText).reduce(0) { width, chip in
+            width + TerminalTextMetrics.displayWidth(chip)
+        }
+        // The two corners, the rule before the first chip, and one rule after
+        // each chip (between two chips, and before the right corner).
+        return 2 + 1 + chipsWidth + badges.count
+    }
+
+    /// `╭──── <chip> ─ <chip> ─╮`: the frame in the composer's colour with
+    /// `badges` at its right end.
+    static func composedTopBorder(width: Int, badges: [ComposerBadge]) -> String {
+        let frame = TerminalStyle.Chrome.promptBorder
+        let reset = TerminalStyle.reset
+        let chips = badges.compactMap { badge in
+            composerBadgeText(badge).map { (text: $0, color: badge.color) }
+        }
+        guard !chips.isEmpty else {
+            return frame + "╭" + String(repeating: "─", count: max(0, width - 2)) + "╮" + reset
+        }
+        let chipsWidth = chips.reduce(0) { width, chip in
+            width + TerminalTextMetrics.displayWidth(chip.text)
+        }
+        let leadingRule = width - 2 - chipsWidth - chips.count
+        var border = frame + "╭" + String(repeating: "─", count: max(0, leadingRule))
+        for (index, chip) in chips.enumerated() {
+            if index > 0 {
+                border += frame + "─"
+            }
+            border += reset
+                + chip.color
+                + TerminalStyle.Attribute.bold
+                + composerBadgeReverseVideo
+                + chip.text
+                + reset
+                + frame
+        }
+        border += "─" + "╮" + reset
+        return border
     }
 
     func statusRenderSequenceLocked(state: inout State) -> String {
@@ -446,8 +558,8 @@ extension TerminalStatusBar {
             minimumReservedRows = Self.standaloneStatusRows
         } else {
             // Geometry must remain valid for short (8-row) terminals even
-            // when a dock is open: at that height the dock claims no reserved
-            // row and its unread counter is folded into the mode row instead.
+            // when the reader is open: at that height it claims no reserved
+            // row and its counter is folded into the mode row instead.
             minimumReservedRows = Self.inputPanelChromeRows + Self.attachedStatusRows + 1
         }
         return max(5, minimumReservedRows + Self.minimumScrollableRows)

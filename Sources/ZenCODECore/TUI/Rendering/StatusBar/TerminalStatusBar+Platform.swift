@@ -131,7 +131,7 @@ extension TerminalStatusBar {
                 // Nothing of the reader is on screen: showing the layout again
                 // checks it against the geometry of that moment.
                 state.resizedWhileFooterHidden = true
-            } else if let observationID = collapseUnpaintableSharedChatReaderLocked(state: &state) {
+            } else if let observationID = closeUnpaintableSharedChatReaderLocked(state: &state) {
                 collapsedObservationID = observationID
                 collapseHandler = sharedChatReaderCollapseHandler
             }
@@ -143,19 +143,24 @@ extension TerminalStatusBar {
         }
     }
 
-    /// The compact header alone is not a reader viewport: collapses an
-    /// expanded dock that the current geometry leaves without a payload row,
-    /// keeping its unread badge, so that the runtime FIFO can close its
-    /// matching input and buffer reader states. Returns the observation that
-    /// owns the collapsed dock, for the caller to notify once its batch is
-    /// written; `nil` when nothing collapsed or no observation owns the dock.
-    func collapseUnpaintableSharedChatReaderLocked(state: inout State) -> UUID? {
-        guard var dock = state.sharedChatReaderDock, dock.isExpanded,
+    /// Closes a reader the current geometry leaves without a payload row: its
+    /// header alone is not a reader viewport, and there is no compact state to
+    /// fall back to. Returns the observation that owned the closed reader, for
+    /// the caller to notify once its batch is written; `nil` when nothing was
+    /// closed or no observation owned the reader.
+    ///
+    /// At the minimum heights the bottom-panel budget holds no reader row at
+    /// all (``sharedChatReaderReservedRowsLocked(state:)`` answers `0`) and the
+    /// mode row carries the open state instead, so the reader stays open there.
+    func closeUnpaintableSharedChatReaderLocked(state: inout State) -> UUID? {
+        guard let dock = state.sharedChatReaderDock,
+              sharedChatReaderReservedRowsLocked(state: &state) > 0,
               sharedChatReaderViewportRowsLocked(state: &state) < 1 else {
             return nil
         }
-        dock.isExpanded = false
-        state.sharedChatReaderDock = dock
+        // An empty reader is its header: it is paintable wherever that row is.
+        guard !dock.entries.isEmpty else { return nil }
+        state.sharedChatReaderDock = nil
         return state.sharedChatReaderObservationID
     }
 

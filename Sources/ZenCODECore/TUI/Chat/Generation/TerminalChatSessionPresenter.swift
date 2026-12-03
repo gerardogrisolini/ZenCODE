@@ -130,12 +130,16 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
     }
 
     /// The terminal writes no live artifact in the transcript: they are seen
-    /// in the `/artifacts` panel, which reads them again when it is open.
+    /// in the `/artifacts` panel, which reads them again when it is open, and
+    /// in the `Artifacts N` badge of the composer, which counts their paths
+    /// while the turn in progress has no exact history yet.
     func presentLiveFileArtifacts(
         _ turns: [SessionFileArtifactHistory.Turn],
         agentID: String?
     ) async {
-        chat?.fileArtifactsDidChange()
+        guard let chat else { return }
+        chat.recordLiveFileArtifacts(turns)
+        chat.fileArtifactsDidChange()
     }
 
     /// The delegated tool row in the sub-agent section, and the status-bar
@@ -151,22 +155,31 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
     }
 
     /// Like the live artifacts, the sealed ones are seen only in the
-    /// `/artifacts` panel.
+    /// `/artifacts` panel. The turn they seal also ends the accumulation the
+    /// composer's badge counted it from, since the history now holds it
+    /// exactly.
     func presentSealedFileArtifacts(_ turn: SessionFileArtifactHistory.Turn) async {
-        chat?.fileArtifactsDidChange()
+        guard let chat else { return }
+        chat.finishArtifactsTurn()
+        chat.fileArtifactsDidChange()
     }
 
     func turnWillContinueAutomatically() async {
         guard let chat else { return }
+        // The same turn continues: its live artifacts stay accumulated for the
+        // composer's badge, which follows the next turn's report or the end.
         await chat.writeAssistantContent(await chat.activeAssistantOutput?.takePending() ?? "")
         await chat.finishStreamingOutput()
     }
 
     /// The turn's file-change summary is collected: its files move from the
-    /// turn in progress to the finished turns of an open `/artifacts` panel.
+    /// turn in progress to the finished turns of an open `/artifacts` panel,
+    /// and out of the accumulation of the composer's badge, which counts the
+    /// finished turns from here on.
     func turnWillFinish() async {
         guard let chat else { return }
         await chat.stopSubAgentOverviewRefresh()
+        chat.finishArtifactsTurn()
         chat.fileArtifactsDidChange()
     }
 

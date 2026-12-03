@@ -115,10 +115,12 @@ extension TerminalChat {
         // affect transcripts or snapshots.
         var sharedChatReadingBuffer = TerminalSharedChatReadingBuffer()
         var isSharedChatReaderOpen = false
-        // An open `/subagent` or `/artifacts` panel hides the dock and shows
-        // the unread count in its own border: it reads this buffer, the one
-        // of the room the loop observes now.
+        // An open `/subagent` or `/artifacts` panel hides the bottom layout and
+        // shows the unread count in its own border, and the composer's Chat
+        // badge shows it in every state: both read this buffer, the one of the
+        // room the loop observes now.
         sharedChatUnreadCountReader = { sharedChatReadingBuffer.unreadCount }
+        await publishComposerBadges()
         // Readable mention handles for the current roster (handle → participant
         // id). Refreshed whenever the participant list changes so the parser
         // always routes by the latest stable id behind a readable `@handle`.
@@ -216,9 +218,9 @@ extension TerminalChat {
             let retiredObservation = sharedChatObservation
             retiredObservation.task.cancel()
             await sessionRunner.detachSharedChatObservation(retiredObservation.observation)
-            // A finished stream is not an active observation. Remove rather
-            // than collapse its dock; a replacement attachment below restores
-            // the intentionally persistent compact zero-message dock.
+            // A finished stream is not an active observation: the reader of
+            // the retired room is removed, and the replacement attachment
+            // below opens nothing until the operator does.
             await statusBar.removeSharedChatReader()
             sharedChatRoomID = sessionID
             let voiceAnnouncementsSince = Date.now
@@ -228,25 +230,15 @@ extension TerminalChat {
             )
             sharedChatReadingBuffer = TerminalSharedChatReadingBuffer()
             isSharedChatReaderOpen = false
-            sharedChatUnreadCountDidChange()
+            await sharedChatUnreadCountDidChange()
             // The retired room's messages are never announced in the new one,
             // and an announcement of its being read stops here.
             await voiceSession.targetDidChange(announcingMessagesSince: voiceAnnouncementsSince)
-            await showCompactSharedChatDock()
             interactiveReader.setSharedChatReaderOpen(false)
             readableSharedChatMentionHandles = await sessionRunner.sharedChatMentionHandles(
                 rootSessionID: sharedChatRoomID
             )
             await synchronizeSharedChatConsumerBusyState()
-        }
-
-        func showCompactSharedChatDock() async {
-            await statusBar.setSharedChatReader(
-                entries: [],
-                unreadCount: 0,
-                isExpanded: false,
-                observationID: sharedChatObservation.observation.id
-            )
         }
 
         func refreshQueuedPromptCount() async {
@@ -377,9 +369,6 @@ extension TerminalChat {
             await statusBar.stop()
             throw TerminalChatError.interactivePromptUnavailable
         }
-        // An attached observation is the active-chat signal. Show its compact
-        // indicator even before the first message arrives.
-        await showCompactSharedChatDock()
         func handleSubmittedPanelLine(
             _ line: String,
             origin: TerminalPromptOrigin = .local
@@ -548,20 +537,26 @@ extension TerminalChat {
             return .handled
         }
 
-        /// Repaints the dock from the reading buffer, e.g. after new messages
-        /// or once voice mode consumed one, and the unread badge of an open
-        /// panel, which hides the dock.
+        /// Repaints the open reader from the reading buffer, e.g. after new
+        /// messages or once voice mode consumed one, and publishes the unread
+        /// counts the panel's border and the composer's badges show. A closed
+        /// reader has nothing to repaint.
         func refreshSharedChatDock() async {
-            let entries = await sharedChatReaderEntries()
-            await withBottomOverlayTransition {
-                await statusBar.setSharedChatReader(
-                    entries: entries,
-                    unreadCount: sharedChatReadingBuffer.unreadCount,
-                    isExpanded: isSharedChatReaderOpen,
-                    observationID: sharedChatObservation.observation.id
-                )
+            if isSharedChatReaderOpen {
+                let entries = await sharedChatReaderEntries()
+                await withBottomOverlayTransition {
+                    // Checked again after the suspensions: a reader closed
+                    // meanwhile (Ctrl+Y while voice mode consumed a message)
+                    // must not be installed open on screen again.
+                    guard isSharedChatReaderOpen else { return }
+                    await statusBar.setSharedChatReader(
+                        entries: entries,
+                        unreadCount: sharedChatReadingBuffer.unreadCount,
+                        observationID: sharedChatObservation.observation.id
+                    )
+                }
             }
-            sharedChatUnreadCountDidChange()
+            await sharedChatUnreadCountDidChange()
         }
 
         // What voice mode asks of this loop (see `TerminalVoiceModeHost`):
@@ -635,23 +630,22 @@ extension TerminalChat {
                     // the reader and owns the keys, changes nothing: opening
                     // the reader would consume an unread message unseen.
                     guard !isDetailPanelOpen else { continue }
-                    let entries = await sharedChatReaderEntries()
-                    // The dock is rendered by the status bar in the panel's
-                    // reserved rows; generation and the normal input loop keep running.
+                    // The reader is rendered by the status bar in the panel's
+                    // reserved rows; generation and the normal input loop keep
+                    // running. Closing it removes those rows and leaves no
+                    // compact trace: the unread count is the composer's badge.
                     guard !isSharedChatReaderOpen else {
                         sharedChatReadingBuffer.closeReader()
                         await withBottomOverlayTransition {
-                            await statusBar.setSharedChatReader(
-                                entries: entries,
-                                unreadCount: sharedChatReadingBuffer.unreadCount,
-                                isExpanded: false,
-                                observationID: sharedChatObservation.observation.id
+                            await statusBar.removeSharedChatReader(
+                                ownedBy: sharedChatObservation.observation.id
                             )
                         }
                         isSharedChatReaderOpen = false
                         interactiveReader.setSharedChatReaderOpen(false)
                         continue
                     }
+                    let entries = await sharedChatReaderEntries()
                     // Opening is a single status-bar transaction that reports whether
                     // a payload row was actually shown; only then is it committed
                     // as a reader action, so selection/read state follows a visible
@@ -665,17 +659,19 @@ extension TerminalChat {
                         )
                     }
                     guard didExpand else {
-                        // Nothing was committed: the compact dock keeps
-                        // advertising the unread traffic instead of hiding it.
+                        // Nothing was committed: the reader stays closed and
+                        // its unread messages stay the composer's badge.
                         continue
                     }
                     sharedChatReadingBuffer.openReader()
                     isSharedChatReaderOpen = true
                     interactiveReader.setSharedChatReaderOpen(true)
+                    await sharedChatUnreadCountDidChange()
                 case let .sharedChatReaderNavigation(action):
                     // Typed ahead of an opening panel: the hidden reader does
                     // not move, and consumes no unread message unseen.
                     guard isSharedChatReaderOpen, !isDetailPanelOpen else { continue }
+                    var didConsumeUnreadMessage = false
                     await withBottomOverlayTransition {
                         let unreadCountBeforeNavigation = sharedChatReadingBuffer.unreadCount
                         sharedChatReadingBuffer.navigate(action)
@@ -686,14 +682,17 @@ extension TerminalChat {
                         // `navigateSharedChatReader` has already applied the
                         // selection so `replace` preserves it by message ID.
                         if sharedChatReadingBuffer.unreadCount != unreadCountBeforeNavigation {
+                            didConsumeUnreadMessage = true
                             let entries = await sharedChatReaderEntries()
                             await statusBar.setSharedChatReader(
                                 entries: entries,
                                 unreadCount: sharedChatReadingBuffer.unreadCount,
-                                isExpanded: true,
                                 observationID: sharedChatObservation.observation.id
                             )
                         }
+                    }
+                    if didConsumeUnreadMessage {
+                        await sharedChatUnreadCountDidChange()
                     }
                 case let .subAgentDetail(action):
                     // The reader emits these only while a panel is open
@@ -705,17 +704,19 @@ extension TerminalChat {
                     break eventLoop
                 }
             case let .sharedChatReaderCollapsed(observationID):
-                // A resize already committed the compact dock. Apply the other
-                // three reader states in this serialized runtime loop, and
-                // ignore a late callback from a retired observer.
+                // A resize already closed the reader on screen; this loop
+                // applies the matching reader and input states in its
+                // serialized context. The close is re-applied through the
+                // status bar because a refresh suspended before it may have
+                // installed the reader again; that call is the FIFO
+                // reconciliation, so it does not notify the handler back.
                 guard let observationID, observationID == sharedChatObservation.observation.id else {
                     continue
                 }
-                // Reconcile on this FIFO after any suspended refresh so the collapse
-                // is authoritative. A resize can change wrapping, so unlike a
-                // manual toggle the old physical anchor cannot be kept.
+                // Reconcile on this FIFO after any suspended refresh so the
+                // close is authoritative.
                 await renderCoordinator.relinquishSubAgentOverviewOwnership()
-                await statusBar.collapseSharedChatReader(ownedBy: observationID)
+                await statusBar.closeSharedChatReader(ownedBy: observationID)
                 sharedChatReadingBuffer.closeReader()
                 isSharedChatReaderOpen = false
                 interactiveReader.setSharedChatReaderOpen(false)

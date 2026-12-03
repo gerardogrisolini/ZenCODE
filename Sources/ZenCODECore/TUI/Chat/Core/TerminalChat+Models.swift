@@ -121,8 +121,9 @@ enum TerminalChatRuntimeEvent: Sendable {
     /// An observation ended without the TUI cancelling it. Its UUID prevents a
     /// late termination from a retired stream rebinding the current one.
     case sharedChatObservationEnded(roomID: String, observationID: UUID)
-    /// The status-bar resize transaction collapsed the expanded dock before
-    /// repainting. The runtime loop owns the matching input/read-buffer state.
+    /// The status-bar resize transaction closed the open reader, which the new
+    /// geometry left without a payload row, before repainting. The runtime
+    /// loop owns the matching input/read-buffer state.
     case sharedChatReaderCollapsed(observationID: UUID?)
     /// The Core coordinator authorised exactly one synthetic coordinator turn.
     case sharedChatAutoTrigger(AgentSharedChatAutoTrigger)

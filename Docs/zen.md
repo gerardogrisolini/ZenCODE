@@ -43,6 +43,19 @@ listings, `search.*`, `text.*`, `memory` reads, skills, `todo.read`,
 `tasks.list`, `tasks.get`) completes without reporting file changes; any other
 completion still takes it, and the final turn summary always reconciles the
 whole worktree.
+The rows the panel would list unread are also the `Artifacts N` badge of the
+composer's top border, hidden at zero and `99+` past 99. While a turn runs the
+badge counts the paths its live artifacts reported, because the exact net
+changes of the turn in progress would need the worktree read and the `git
+diff` that only the panel takes (`ChatSessionController/fileArtifactSnapshot()`
+peeks the turn in progress): a file whose net balance went back to zero within
+the turn is still counted until the turn ends, and a change the final
+reconciliation attributes to the turn — an edit made by a shell command, for
+one — is counted only then. At the end of the turn the badge counts the
+finished turns of the history exactly, through
+`ChatSessionController/finishedFileArtifactTurns()`, which reads no file, and
+its accumulation of live paths is dropped, so a turn cancelled at a zero net
+balance leaves no trace. A new or loaded session starts the badge from zero.
 The history is scoped to the active
 session and is cleared by `/sessions new` and by loading/restoring a session;
 it is never written to saved snapshots, checkpoints, transcripts, or
@@ -969,7 +982,7 @@ Commands start with `/`:
 
 **Files and changes:**
 - `/open [file-or-url]` — list and open referenced files/URLs, or open one directly.
-- `/artifacts` — open the panel of the files changed in the current session; interactive terminal only, available even while a prompt is running, and it accepts no arguments. It uses the panel and the keys of `/subagent`: the list shows one row per file and turn, the turn in progress first, then the most recent turns, with aligned columns: the turn (`turn N`, followed by `in progress` for the turn in progress), the file's status, its `+`/`-` counts, and its path; a `●` before the turn marks a file whose diff you have not opened yet, until you open it (opening the panel, moving the focus, and the panel's updates do not count; closing and reopening the panel keeps it, a new row of the same file starts unread, and a new or loaded session starts over; nothing is saved); `↑`/`↓` choose, `Enter` opens the file, and `Esc` or `q` close. A file's detail shows its numbered diff (the changed lines with their context, as the artifacts are rendered; one line for a binary file or a file without a diff) above a header (the file's status, path, and counts, its turn, and the artifact's explanation, if any) fixed at the bottom, just above the bottom border, while the diff scrolls; it opens at the top, scrolls with `↑`/`↓`, `PgUp`/`PgDn`, `Home`/`End`, and `Esc` goes back to the list, on that file. Like the `/subagent` detail the panel is modal, in the list and in a file's detail: it hides the bottom of the screen, shows its keys (and the unread shared-chat messages) in its bottom border, and takes every key, swallowing those it does not bind, so the draft stays as you left it until the panel closes. With a single changed file the detail opens directly, and `Esc` closes the panel there. The panel follows the new artifacts and the end of the turn, keeping the focused file and the scroll position; only one panel is open at a time, so `/subagent` replaces it, and it closes like the `/subagent` detail (a consent request writes `Artifacts panel closed: a tool asks for consent.`). Without the interactive layout it prints the artifacts of the finished turns, grouped by turn. See [Session File Artifacts](#session-file-artifacts).
+- `/artifacts` — open the panel of the files changed in the current session; interactive terminal only, available even while a prompt is running, and it accepts no arguments. It uses the panel and the keys of `/subagent`: the list shows one row per file and turn, the turn in progress first, then the most recent turns, with aligned columns: the turn (`turn N`, followed by `in progress` for the turn in progress), the file's status, its `+`/`-` counts, and its path; a `●` before the turn marks a file whose diff you have not opened yet, until you open it (opening the panel, moving the focus, and the panel's updates do not count; closing and reopening the panel keeps it, a new row of the same file starts unread, and a new or loaded session starts over; nothing is saved), and the same rows are the `Artifacts N` badge of the composer, hidden at zero and `99+` past 99 (see [Session File Artifacts](#session-file-artifacts) for what it counts during a turn); `↑`/`↓` choose, `Enter` opens the file, and `Esc` or `q` close. A file's detail shows its numbered diff (the changed lines with their context, as the artifacts are rendered; one line for a binary file or a file without a diff) above a header (the file's status, path, and counts, its turn, and the artifact's explanation, if any) fixed at the bottom, just above the bottom border, while the diff scrolls; it opens at the top, scrolls with `↑`/`↓`, `PgUp`/`PgDn`, `Home`/`End`, and `Esc` goes back to the list, on that file. Like the `/subagent` detail the panel is modal, in the list and in a file's detail: it hides the bottom of the screen, shows its keys (and the unread shared-chat messages) in its bottom border, and takes every key, swallowing those it does not bind, so the draft stays as you left it until the panel closes. With a single changed file the detail opens directly, and `Esc` closes the panel there. The panel follows the new artifacts and the end of the turn, keeping the focused file and the scroll position; only one panel is open at a time, so `/subagent` replaces it, and it closes like the `/subagent` detail (a consent request writes `Artifacts panel closed: a tool asks for consent.`). Without the interactive layout it prints the artifacts of the finished turns, grouped by turn. See [Session File Artifacts](#session-file-artifacts).
 - `/changes` — show tracked file change summary.
 - `/changes diff` — include patches.
 - `/undo` — revert the most recent agent-tracked changes.
@@ -1057,25 +1070,46 @@ The terminal opens the reader with `Ctrl+Y` (`Ctrl+O` also works where the
 terminal does not intercept it). The reader is a status-bar panel, separate
 from the scrolling conversation transcript:
 
-- **Closed with no messages:** the `Chat` panel is invisible and consumes no
-  reserved rows.
-- **Closed with messages:** the panel stays compact and shows the retained
-  total plus the unread count, for example `Chat · 2 messages · 2 unread`.
-- **Opened with no messages:** the panel remains compact, showing
-  `Chat · 0 messages · Ctrl+Y close`; it does not create an empty body or
-  footer.
-- **Opened with messages:** the panel expands to show the selected message,
-  unread count, and navigation hints. `Ctrl+Y` closes it back to the compact
-  state.
+- **Closed:** the `Chat` panel is invisible and consumes no reserved rows,
+  whatever the messages it retains, and it leaves no trace in the input panel.
+  The unread messages are the `Chat N` badge of the composer (see the badges
+  below).
+- **Opened with no messages:** the panel shows its `Chat · 0 messages` header;
+  it does not create an empty body.
+- **Opened with messages:** the panel shows the selected message with its
+  header (position and unread count) and its footer (the navigation hints).
+  `Ctrl+Y` closes it, and the `Chat N` badge comes back with the messages not
+  read yet.
+- **Opened at the minimum heights:** when the screen leaves the reader no row,
+  its counter degrades into the input panel's mode row, as
+  `Chat: N unread · Ctrl+Y close`, so it stays visible without shrinking the
+  transcript region below its minimum.
 
 While a `/subagent` or `/artifacts` panel is open the reader is hidden in every
-state, and comes back in the same state when the panel closes (compact, if a
-resize meanwhile left an opened reader no room); meanwhile the panel's bottom
-border shows `Chat: N new` for the unread messages, and the messages that
-arrive stay unread, even for an opened reader.
+state, and comes back in the same state when the panel closes, unless a resize
+meanwhile left an opened reader no room: that reader closes, as it does when
+the resize happens on screen, and its unread messages are the `Chat N` badge
+again; meanwhile the panel's bottom border shows `Chat: N new` for the unread
+messages, and the messages that arrive stay unread, even for an opened reader.
 
 Messages in every state remain out of the main transcript: the reader is the
 only terminal rendering surface for these live chat entries.
+
+The composer carries the unread counts as two badges. The top border of the
+input panel ends, at its right, with a chip per counter, `Chat N` first and
+`Artifacts N` after it, in the order of the macOS app's toolbar: each chip
+simulates a badge in reverse video, in the colour of what it counts — the
+shared-chat title colour for Chat, the artifacts' accent orange for Artifacts —
+so it reads on a light and on a dark terminal. A chip is hidden at zero and
+reads `99+` past 99. The `Chat` count is the messages of the reader not read
+yet, also while the reader is closed, and it follows them as they arrive, as
+the reader consumes them, and as voice mode reads them aloud; the `Artifacts`
+count is the `/artifacts` rows not opened yet (see [Session File
+Artifacts](#session-file-artifacts)). Both badges are drawn only with the
+bottom layout on screen, and they are back, up to date, when a `/subagent` or
+`/artifacts` panel closes. On a narrow terminal the border gives up the
+Artifacts chip first, then the Chat one, keeping the frame whole; the labels
+are never abbreviated.
 
 ### Saving and Loading Plans
 

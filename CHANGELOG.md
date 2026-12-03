@@ -20,6 +20,18 @@ Release tags follow the strict `vX.Y.Z` contract described in
   state is never saved, and the output without the interactive layout is
   unchanged.
 
+- Terminal: the top border of the composer carries two unread badges at its
+  right end, `Chat N` for the shared-chat messages you have not read and
+  `Artifacts N` for the `/artifacts` rows whose diff you have not opened, in
+  the order of the app's toolbar. Each chip is reverse video in the colour of
+  what it counts, hidden at zero and `99+` past 99, and it keeps the frame
+  whole on a narrow terminal, giving up Artifacts first and then Chat. The Chat
+  count follows the reader while it is closed too; the Artifacts count is
+  exact for the finished turns and counts the live paths of the turn in
+  progress until it ends, so a file whose net balance went back to zero stays
+  counted meanwhile and a change attributed only by the final reconciliation is
+  counted at the end.
+
 - macOS app: the artifact cards you have not opened yet show an accent dot and
   border until you open them, and the **Artifacts** toolbar button shows a
   badge with the number of unread artifacts, also while the sidebar is closed
@@ -57,6 +69,13 @@ Release tags follow the strict `vX.Y.Z` contract described in
   shows only while the reader is open, and a message that arrives no longer
   makes anything appear there. The unread messages are the badge of the new
   **Chat** button of the toolbar. The open reader is unchanged.
+
+- Terminal: the compact shared-chat reader is gone, as in the macOS app. A
+  closed reader draws nothing and reserves no row, whatever the messages it
+  retains, and leaves no `Ctrl+Y read` hint in the mode row: its unread
+  messages are the `Chat N` badge of the composer. The open reader is
+  unchanged, and a resize that leaves it without a payload row now closes it
+  instead of falling back to the compact header.
 
 ## [6.3.3] - 2026-12-03
 

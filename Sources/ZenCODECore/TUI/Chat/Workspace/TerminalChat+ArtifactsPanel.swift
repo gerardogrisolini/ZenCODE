@@ -121,7 +121,12 @@ extension TerminalChat {
             },
             sharedChatUnreadCount: { [weak self] in self?.sharedChatUnreadCount ?? 0 },
             readEntryIDs: { [weak self] in self?.fileArtifactsReadState.readEntryIDs(epoch: epoch) ?? [] },
-            markEntryRead: { [weak self] entryID in self?.fileArtifactsReadState.markRead(entryID, epoch: epoch) },
+            markEntryRead: { [weak self] entryID in
+                self?.fileArtifactsReadState.markRead(entryID, epoch: epoch)
+                // The row is read: the composer's badge follows, from the
+                // history and the live paths, not from a new worktree read.
+                self?.refreshArtifactsUnreadBadge()
+            },
             standardErrorIsTerminal: AgentOutput.standardErrorIsTerminal
         ))
         detailPanel = TerminalDetailPanel(content: .artifacts(controller), session: session)
@@ -143,10 +148,84 @@ extension TerminalChat {
     /// artifact was recorded, or a turn finished after its file-change summary
     /// was collected. The terminal writes none of them in the transcript; an
     /// open `/artifacts` panel reads them again
-    /// (``TerminalArtifactsPanelController/reload()``).
+    /// (``TerminalArtifactsPanelController/reload()``) and the composer's
+    /// `Artifacts N` badge is counted again
+    /// (``refreshArtifactsUnreadBadge()``).
     func fileArtifactsDidChange() {
         fileArtifactsRevision &+= 1
+        refreshArtifactsUnreadBadge()
         guard case let .artifacts(controller)? = detailPanel?.content else { return }
         controller.reload()
+    }
+
+    // MARK: - Artifacts badge
+
+    /// Records the live artifacts of the turn in progress, for the
+    /// `Artifacts N` badge of the composer
+    /// (``TerminalArtifactsUnreadCounter``). The turn's number is the one it
+    /// reserved in the session history, which is the `activeTurnNumber` of the
+    /// snapshot in progress; the paths are all the badge needs, since an entry
+    /// id is the turn number and the path. Nothing is read from the worktree.
+    func recordLiveFileArtifacts(_ turns: [SessionFileArtifactHistory.Turn]) {
+        let epoch = currentIncarnation.epoch
+        for turn in turns {
+            artifactsUnreadCounter.recordLiveTurn(turn, epoch: epoch)
+        }
+    }
+
+    /// The turn in progress ended, with its summary sealed: its live paths go,
+    /// and the badge counts the finished turns of the history only, exactly.
+    /// The `/goal` turns that continue automatically do not end here.
+    func finishArtifactsTurn() {
+        artifactsUnreadCounter.endTurn(epoch: currentIncarnation.epoch)
+    }
+
+    /// A new incarnation (`/sessions new`, `/sessions load`) starts unread:
+    /// the accumulation of the previous one goes with its count.
+    func resetArtifactsUnreadBadge() async {
+        artifactsUnreadCounter.reset()
+        artifactsUnreadCount = 0
+        await publishComposerBadges()
+    }
+
+    /// Asks for the `Artifacts N` badge to be counted again: the request
+    /// coalesces with the count in flight, which then serves one more
+    /// (``updateArtifactsUnreadBadge()``), as the panel's `reload()` does.
+    func refreshArtifactsUnreadBadge() {
+        artifactsUnreadRefreshRequested = true
+        guard artifactsUnreadRefreshTask == nil else { return }
+        artifactsUnreadRefreshTask = Task(name: "ZenCODE.TUI.artifacts-unread-badge") {
+            [weak self] in
+            await self?.serveArtifactsUnreadRefreshes()
+        }
+    }
+
+    /// Serves the requested counts, one at a time, until none is left.
+    private func serveArtifactsUnreadRefreshes() async {
+        while artifactsUnreadRefreshRequested, !Task.isCancelled {
+            artifactsUnreadRefreshRequested = false
+            await updateArtifactsUnreadBadge()
+        }
+        artifactsUnreadRefreshTask = nil
+    }
+
+    /// Counts the rows the `/artifacts` panel would list unread and publishes
+    /// them. The finished turns come from the history, without the peek of the
+    /// turn in progress that ``ChatSessionController/fileArtifactSnapshot()``
+    /// takes; the turn in progress comes from the paths its live artifacts
+    /// reported. The epoch read here is the fence: a count that an incarnation
+    /// change overtook writes nothing.
+    private func updateArtifactsUnreadBadge() async {
+        let epoch = currentIncarnation.epoch
+        let finishedTurns = await chatSession.finishedFileArtifactTurns()
+        guard epoch == currentIncarnation.epoch else { return }
+        let count = artifactsUnreadCounter.unreadCount(
+            epoch: epoch,
+            finishedTurns: finishedTurns,
+            readEntryIDs: fileArtifactsReadState.readEntryIDs(epoch: epoch)
+        )
+        guard count != artifactsUnreadCount else { return }
+        artifactsUnreadCount = count
+        await publishComposerBadges()
     }
 }

@@ -73,21 +73,29 @@ extension TerminalChat {
             await closeDetailPanel(reason: .sessionEnded)
             await stopTaskGraphObserver()
             resetResponseLanguageLock()
+            await resetArtifactsUnreadBadge()
         case .newSessionDidStart:
             await startTaskGraphObserver()
             await statusBar.reset()
             await refreshInitialStatusBarContextWindow()
             pendingAttachments.removeAll()
             await renderCoordinator.resetOverview(.subAgents)
+            // Counted again under the new epoch: a count of the previous
+            // session that landed after the reset is overwritten, and a late
+            // one is fenced out by the epoch.
+            refreshArtifactsUnreadBadge()
             // Before the panel loop rebinds the shared-chat relay to the new room.
             await rebindTelegramTopicToCurrentSession()
         case .savedSessionWillLoad:
             await closeDetailPanel(reason: .sessionEnded)
+            await resetArtifactsUnreadBadge()
             await savedSessionLoadWillStart()
         case .savedSessionWillRestore:
             await savedSessionLoadWillRestore()
         case let .savedSessionDidRestore(transcript, contextWindow):
             await savedSessionLoadDidRestore(transcript: transcript, contextWindow: contextWindow)
+            // As after a new session: counted again under the new epoch.
+            refreshArtifactsUnreadBadge()
         case let .sessionDidCompact(contextWindow):
             _ = await statusBar.update(contextWindow: contextWindow)
         }

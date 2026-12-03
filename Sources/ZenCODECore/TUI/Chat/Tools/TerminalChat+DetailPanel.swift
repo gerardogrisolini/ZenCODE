@@ -247,6 +247,11 @@ extension TerminalChat {
         // The input panel loses the panel's mode while it is still hidden, so
         // the layout comes back in one frame, already without it.
         await setDetailPanelMode(.closed, kind: panel.kind)
+        if case .artifacts = panel.content {
+            // The panel is the only place a row is read: closing it counts the
+            // rows again, for the composer's badge, once the layout is back.
+            refreshArtifactsUnreadBadge()
+        }
         if !keepsFooterHidden {
             await statusBar.setFooterHidden(false)
         }
@@ -289,11 +294,25 @@ extension TerminalChat {
         sharedChatUnreadCountReader?() ?? 0
     }
 
+    /// Publishes the unread counts the composer's badges show
+    /// (``TerminalStatusBar/setComposerBadges(chatUnread:artifactsUnread:)``):
+    /// the shared-chat messages of the panel loop that runs
+    /// (``sharedChatUnreadCount``) and the `/artifacts` rows the panel would
+    /// list unread (``artifactsUnreadCount``).
+    func publishComposerBadges() async {
+        await statusBar.setComposerBadges(
+            chatUnread: sharedChatUnreadCount,
+            artifactsUnread: artifactsUnreadCount
+        )
+    }
+
     /// The shared-chat messages not read yet may have changed: the open
     /// panel, if any, draws its bottom border again, so its badge follows
-    /// them while no new data of its own arrives.
-    func sharedChatUnreadCountDidChange() {
+    /// them while no new data of its own arrives, and the composer's Chat
+    /// badge follows too.
+    func sharedChatUnreadCountDidChange() async {
         detailPanel?.redraw()
+        await publishComposerBadges()
     }
 
     /// Hands a key of the panel to the open panel; does nothing while none

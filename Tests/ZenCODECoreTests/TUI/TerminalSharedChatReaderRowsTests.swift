@@ -1,0 +1,161 @@
+//
+//  TerminalSharedChatReaderRowsTests.swift
+//  ZenCODE
+//
+//  The rows the shared-chat reader claims in the bottom layout: none while it
+//  is closed — no compact dock any more — its header, body and footer while it
+//  is open, and the mode-row fallback at the minimum heights.
+//
+
+import Foundation
+import Testing
+@testable import ZenCODECore
+import ZenCODERuntime
+
+@Suite("Terminal shared-chat reader rows")
+struct TerminalSharedChatReaderRowsTests {
+    @Test("a closed reader claims no row, whatever it retains")
+    func closedReaderClaimsNoRow() {
+        #expect(
+            TerminalStatusBar.sharedChatReaderReservedRows(
+                isOpen: false,
+                availableRows: 20,
+                dockRowCount: 6
+            ) == 0
+        )
+        #expect(
+            TerminalStatusBar.sharedChatReaderReservedRows(
+                isOpen: false,
+                availableRows: 0,
+                dockRowCount: 6
+            ) == 0
+        )
+    }
+
+    @Test("a closed reader leaves no fallback in the mode row")
+    func closedReaderHasNoModeRowBadge() {
+        #expect(
+            TerminalStatusBar.sharedChatReaderModeRowBadge(
+                reservedRows: 0,
+                isOpen: false,
+                messageCount: 4,
+                unreadCount: 3
+            ) == nil
+        )
+    }
+
+    @Test("an open reader keeps header, body and footer")
+    func openReaderRowsAreUnchanged() {
+        // Header and footer around the body of the selected message.
+        #expect(
+            TerminalStatusBar.sharedChatReaderReservedRows(
+                isOpen: true,
+                availableRows: 20,
+                dockRowCount: 5
+            ) == 7
+        )
+        // At most eight rows.
+        #expect(
+            TerminalStatusBar.sharedChatReaderReservedRows(
+                isOpen: true,
+                availableRows: 40,
+                dockRowCount: 20
+            ) == 8
+        )
+        // The budget wins over the body.
+        #expect(
+            TerminalStatusBar.sharedChatReaderReservedRows(
+                isOpen: true,
+                availableRows: 4,
+                dockRowCount: 9
+            ) == 4
+        )
+        // No room for the frame: the header alone.
+        #expect(
+            TerminalStatusBar.sharedChatReaderReservedRows(
+                isOpen: true,
+                availableRows: 2,
+                dockRowCount: 5
+            ) == 1
+        )
+        // The minimum heights: the mode row carries the open state instead.
+        #expect(
+            TerminalStatusBar.sharedChatReaderReservedRows(
+                isOpen: true,
+                availableRows: 0,
+                dockRowCount: 5
+            ) == 0
+        )
+    }
+
+    @Test("the mode row carries an open reader that cannot be given a row")
+    func modeRowFallbackIsTheOpenState() {
+        #expect(
+            TerminalStatusBar.sharedChatReaderModeRowBadge(
+                reservedRows: 0,
+                isOpen: true,
+                messageCount: 3,
+                unreadCount: 2
+            ) == "Chat: 2 unread · Ctrl+Y close"
+        )
+        #expect(
+            TerminalStatusBar.sharedChatReaderModeRowBadge(
+                reservedRows: 0,
+                isOpen: true,
+                messageCount: 0,
+                unreadCount: 0
+            ) == "Chat: 0 messages · Ctrl+Y close"
+        )
+        // An open reader with its own rows has nothing in the mode row.
+        #expect(
+            TerminalStatusBar.sharedChatReaderModeRowBadge(
+                reservedRows: 4,
+                isOpen: true,
+                messageCount: 3,
+                unreadCount: 2
+            ) == nil
+        )
+    }
+
+    @Test("the dock exists only while the reader is open")
+    func theDockExistsOnlyWhileOpen() async {
+        let bar = TerminalStatusBar(isEnabled: false) { _ in }
+        #expect(await bar.state.sharedChatReaderDock == nil)
+
+        await bar.setSharedChatReader(entries: [], unreadCount: 0)
+        #expect(await bar.state.sharedChatReaderDock != nil)
+
+        await bar.removeSharedChatReader()
+        #expect(await bar.state.sharedChatReaderDock == nil)
+    }
+
+    @Test("an open empty reader stays open with its header")
+    func anEmptyOpenReaderStays() async {
+        let bar = TerminalStatusBar(isEnabled: false) { _ in }
+        await bar.setSharedChatReader(entries: [], unreadCount: 0)
+        #expect(await bar.state.sharedChatReaderDock?.entries.isEmpty == true)
+    }
+
+    @Test("removing the reader is owned by the observation that installed it")
+    func removalIsOwnedByTheObservation() async {
+        let bar = TerminalStatusBar(isEnabled: false) { _ in }
+        let observation = UUID()
+        await bar.setSharedChatReader(entries: [], unreadCount: 0, observationID: observation)
+        await bar.removeSharedChatReader(ownedBy: UUID())
+        #expect(await bar.state.sharedChatReaderDock != nil)
+        await bar.removeSharedChatReader(ownedBy: observation)
+        #expect(await bar.state.sharedChatReaderDock == nil)
+    }
+
+    @Test("the FIFO reconciliation closes the reader of its own observation")
+    func theFIFOReconciliationClosesTheReader() async {
+        let bar = TerminalStatusBar(isEnabled: false) { _ in }
+        let observation = UUID()
+        await bar.setSharedChatReader(entries: [], unreadCount: 0, observationID: observation)
+        // A stale notification of another observation leaves it open.
+        await bar.closeSharedChatReader(ownedBy: UUID())
+        #expect(await bar.state.sharedChatReaderDock != nil)
+        await bar.closeSharedChatReader(ownedBy: observation)
+        #expect(await bar.state.sharedChatReaderDock == nil)
+    }
+}
