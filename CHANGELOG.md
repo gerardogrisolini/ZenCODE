@@ -10,6 +10,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+## [6.3.3] - 2026-12-03
+
 ### Added
 
 - macOS app: `/feature` manages the Swift feature packages as in the
@@ -7332,7 +7334,8 @@ First stable release.
 - Removed local inference in favor of remote providers.
 - Removed the dedicated Xcode agent profile.
 
-[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.3.2...HEAD
+[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.3.3...HEAD
+[6.3.3]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.3.2...v6.3.3
 [6.3.2]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.3.1...v6.3.2
 [6.3.1]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.3.0...v6.3.1
 [6.3.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.2.5...v6.3.0
