@@ -1252,8 +1252,9 @@ Logging on macOS; the systemd journal, or the syslog files on a machine without
 one, on Linux/WSL) and shows them, newest first, in a panel of the terminal
 itself: it starts no graphical viewer. The list has one line per record (time,
 tool, status, and duration). `↑`/`↓` choose a record, `Enter` opens its detail
-(the log metadata and the record as the writer redacted it, wrapped to the
-panel), `↑`/`↓`, `PgUp`, `PgDn`, `Home`, and `End` scroll the detail, `Esc` goes back to the list,
+(the log metadata and the record as the writer redacted it, then its `Result:`,
+wrapped to the panel), `↑`/`↓`, `PgUp`, `PgDn`, `Home`, and `End` scroll the
+detail, `Esc` goes back to the list,
 and `Esc` or `q` closes it; when only one record exists, its detail opens
 directly. Like `/subagent` and `/artifacts`, the panel is modal and hides the
 input panel while it is open, and it runs while a prompt is generating: the turn
@@ -1262,12 +1263,31 @@ the interactive input loop only, so it never contends for standard input. The
 panel shows the records read when it opened; run `/tools logs` again to read the
 log again.
 
+The system log holds no tool results, so the `Result:` of a record is read when
+the operator opens that record's detail, and released as the detail closes: the
+list reads nothing, and the panel holds the output of the open detail alone.
+What it reads is the history the session already keeps for the model — the live
+history of the session's backend, so a call of the turn that is running answers
+too, and the transcript of a delegated agent while the agent is in memory. A
+call is matched by its tool call id, and the record's session says where to look
+(the chat session's for the coordinator, the agent's own for a sub-agent), so
+the same id in another session or in an earlier run is never taken for it; an id
+a history carries twice answers nothing rather than the wrong call. A JSON
+result is indented, with sorted keys; any other result is shown as it is. Every
+result is redacted like the rest of the record, has its terminal controls made
+inert, and is cut at 12,000 characters. A record with no result to show says why
+instead: it ran in another session or an earlier run, its sub-agent ended, the
+system log cut the record short, or no history of this process holds the call.
+Nothing is read from disk, no copy of a result is kept for the rows, and the
+format of the log does not change.
+
 Without the interactive layout (the input is not a terminal, or the screen fell
 back to append-only output) `/tools logs` prints a bounded snapshot on standard
 error and waits for no input: the latest 20 records, each with its first six
 detail lines, every line cut at 160 columns, and a count of the older records
-left out. A log that cannot be read (no log source, no permission to read it, or
-a timeout) and a log without records are reported as a message in the terminal.
+left out; it does not look up the results of the calls. A log that cannot be
+read (no log source, no permission to read it, or a timeout) and a log without
+records are reported as a message in the terminal.
 
 For a longer history, or a saved search, open the platform viewer yourself. On
 macOS, paste `c:tool-execution` into Console's search field and press Return,

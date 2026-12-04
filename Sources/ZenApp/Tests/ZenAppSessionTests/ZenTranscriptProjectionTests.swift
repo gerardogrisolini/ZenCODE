@@ -62,12 +62,15 @@ struct ZenTranscriptProjectionTests {
         #expect(projection.compositionCount == compositions)
         #expect(projection.liveBlockID(for: snapshot) == "\(epoch)-live-1-0")
 
-        // A tool call closes the block; its result fills the call's row, with
-        // the time the Core measured for it.
+        // A tool call closes the block; its result fills the call's row with its
+        // display metadata, and the time the Core measured for it. The output of
+        // the call is not in the row: the detail of the call reads it when it
+        // opens.
         let call = toolCall("call-1", "local.read")
         let result = DirectAgentToolResult(
             output: "contents", summary: "read 1 file", elapsed: .milliseconds(1_250)
         )
+        let rowResult = result.metadataOnly
         await reducer.presentToolCallStarted(call)
         snapshot = await reducer.snapshot
         let changed3 = projection.update(with: snapshot)
@@ -106,7 +109,7 @@ struct ZenTranscriptProjectionTests {
             .userPrompt(text: "Hello", attachments: [], origin: .app),
             .thought("Planning the read", isStreaming: false),
             .assistantText("Let me read the file. More.", isStreaming: false),
-            .toolCall(call: call, result: result),
+            .toolCall(call: call, result: rowResult),
             .assistantText("Done.", isStreaming: false),
             .fileChangeSummary(summary),
             .notice(.sessionStarted),
@@ -120,7 +123,12 @@ struct ZenTranscriptProjectionTests {
             }
         }.map(\.sequence)
         #expect(items.filter { $0.id.hasPrefix("\(epoch)-log-") }.map(\.id) == rowSequences.map { "\(epoch)-log-\($0)" })
-        #expect(items.contains { $0.id == callRowID && $0.content == .toolCall(call: call, result: result) })
+        #expect(items.contains { $0.id == callRowID && $0.content == .toolCall(call: call, result: rowResult) })
+        // The payload of the call is not in the projection at all.
+        if case let .toolCall(_, projected)? = items.first(where: { $0.id == callRowID })?.content {
+            #expect(projected?.output.isEmpty == true)
+            #expect(projected?.summary == "read 1 file")
+        }
         if case let .toolCall(_, rowResult)? = items.first(where: { $0.id == callRowID })?.content {
             #expect(rowResult?.elapsed == .milliseconds(1_250))
         } else {

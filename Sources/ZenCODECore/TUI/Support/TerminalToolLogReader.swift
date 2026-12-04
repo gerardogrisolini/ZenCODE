@@ -11,14 +11,92 @@ import ZenCODERuntime
 
 /// One tool-execution record of the system log, ready for a terminal list.
 ///
-/// Both texts are redacted and safe to print: no terminal control, bidirectional
-/// control, or Unicode line separator survives in them.
+/// Every text it shows is redacted and safe to print: no terminal control,
+/// bidirectional control, or Unicode line separator survives in the title, the
+/// detail, the tool, and the result. The lookup keys (``toolCallID``,
+/// ``sessionID``, ``agentID``) are only compared, never drawn.
 struct TerminalToolLogRecord: Sendable, Equatable {
-    /// One line: when, which tool, and how it ended.
+    /// One line: when, which tool, and how it ended, joined by
+    /// ``TerminalToolLogReader/titleSeparator``.
     let title: String
-    /// The log metadata, then the record's JSON as the writer redacted it; the
-    /// raw text, marked incomplete, when the system logger cut the record short.
+    /// The log metadata as `Label: value` lines, a blank line, then the
+    /// record's JSON as the writer redacted it, indented; when the system
+    /// logger cut the record short, its text marked incomplete, indented as
+    /// far as it goes when it opens as JSON.
     let detail: String
+    /// The tool the title names, spelled as the title spells it; `nil` when
+    /// the record does not say (a record cut short, or one without a tool).
+    let tool: String?
+    /// The id of the tool call, as the writer logged it. A key to look the
+    /// call's result up with (``TerminalToolLogResults``), never drawn: unlike
+    /// the texts above it is not made inert. `nil` for a record that is not
+    /// complete JSON (a record cut short, or the writer's plain-text one).
+    let toolCallID: String?
+    /// The session whose executor ran the call, as the writer logged it: the
+    /// chat session for the coordinator, the agent's own session for a
+    /// delegated agent. A lookup key like ``toolCallID``; `nil` when the
+    /// record does not say.
+    let sessionID: String?
+    /// The agent that made the call, as the writer logged it: a delegated
+    /// agent's id, while the coordinator logs the selected profile's id, or
+    /// `coordinator`. A lookup key like ``toolCallID``; `nil` when the record
+    /// does not say.
+    let agentID: String?
+    /// Whether a delegated agent made the call; `nil` when the record does not
+    /// say.
+    let isSubAgent: Bool?
+    /// What the search of the call's result found; `nil` while no search was
+    /// made (the record as the reader returns it), which shows no result at
+    /// all.
+    let result: Result?
+
+    /// The outcome of the search of a tool call's result in the transcripts
+    /// the process holds in memory. The system log does not carry the result.
+    ///
+    /// Every text is redacted and safe to print, like the rest of the record
+    /// (see ``TerminalToolLogResults/resultText(for:)``).
+    enum Result: Sendable, Equatable {
+        /// The result of the call, redacted, bounded, and made inert; JSON
+        /// indented.
+        case found(String)
+        /// Why the result is not shown: a short English reason.
+        case unavailable(String)
+    }
+
+    init(
+        title: String,
+        detail: String,
+        tool: String? = nil,
+        toolCallID: String? = nil,
+        sessionID: String? = nil,
+        agentID: String? = nil,
+        isSubAgent: Bool? = nil,
+        result: Result? = nil
+    ) {
+        self.title = title
+        self.detail = detail
+        self.tool = tool
+        self.toolCallID = toolCallID
+        self.sessionID = sessionID
+        self.agentID = agentID
+        self.isSubAgent = isSubAgent
+        self.result = result
+    }
+
+    /// The same record with `result` as the outcome of the search of its
+    /// call's result.
+    func withResult(_ result: Result?) -> TerminalToolLogRecord {
+        TerminalToolLogRecord(
+            title: title,
+            detail: detail,
+            tool: tool,
+            toolCallID: toolCallID,
+            sessionID: sessionID,
+            agentID: agentID,
+            isSubAgent: isSubAgent,
+            result: result
+        )
+    }
 }
 
 /// Why the tool logs could not be read. A log without records is not an error:

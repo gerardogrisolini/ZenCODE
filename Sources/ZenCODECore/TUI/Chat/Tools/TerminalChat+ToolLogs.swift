@@ -75,6 +75,10 @@ extension TerminalChat {
     /// bounded snapshot of the records on standard error
     /// (``toolLogsSnapshotText(_:)``) and waits for nothing. A log that cannot
     /// be read, and an empty one, are written as a message and open nothing.
+    ///
+    /// Only the panel shows the result of the calls (``toolLogResult(for:)``),
+    /// read when the detail of one record opens: the snapshot is the records as
+    /// they were read.
     func handleToolLogsCommand() async {
         let records: [TerminalToolLogRecord]
         do {
@@ -102,6 +106,24 @@ extension TerminalChat {
         await openDetailPanel(.toolLogs(records), on: screen)
     }
 
+    /// The result of the call of `record`, read when the panel opens its detail
+    /// and only then (``TerminalToolLogResults``): the record decides whether
+    /// the call is the coordinator's or a delegated agent's, and
+    /// ``ChatSessionController/toolCallDetail(callID:agentID:)`` reads that one
+    /// call from the history the session already holds. Nothing is read from
+    /// disk, nothing is kept for the record list, and the panel releases what it
+    /// read when the detail closes.
+    func toolLogResult(for record: TerminalToolLogRecord) async -> TerminalToolLogRecord.Result {
+        let chatSession = chatSession
+        return await TerminalToolLogResults.result(
+            for: record,
+            sessionID: chatSession.sessionID,
+            toolCallDetail: { callID, agentID in
+                await chatSession.toolCallDetail(callID: callID, agentID: agentID)
+            }
+        )
+    }
+
     /// The `/tools logs` part of ``openDetailPanel(_:on:)``: creates the
     /// controller of the panel drawn in `session`, makes it the open panel,
     /// routes the panel keys to it and opens it on `records`, on the only
@@ -123,6 +145,10 @@ extension TerminalChat {
                 await self?.detailPanelModeDidChange(isChoosing: isChoosing, session: session)
             },
             sharedChatUnreadCount: { [weak self] in self?.sharedChatUnreadCount ?? 0 },
+            resultLookup: { [weak self] record in
+                guard let self else { return .unavailable(TerminalToolLogResults.panelClosedReason) }
+                return await self.toolLogResult(for: record)
+            },
             standardErrorIsTerminal: AgentOutput.standardErrorIsTerminal
         ))
         detailPanel = TerminalDetailPanel(content: .toolLogs(controller), session: session)

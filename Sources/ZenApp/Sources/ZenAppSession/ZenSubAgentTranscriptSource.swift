@@ -23,6 +23,9 @@ struct ZenSubAgentTranscriptSource: Sendable {
     /// agent, the agent's backend was shut down, the session has no backend,
     /// or it is no longer the window's.
     var transcript: @Sendable () async -> ChatSubAgentTranscript?
+    /// The result of one of the agent's tool calls, read when its detail opens;
+    /// nothing is kept for it.
+    var toolCallDetail: @Sendable (_ callID: String) async -> DirectAgentToolResult?
 
     /// The agent `agentID` of the incarnation `epoch` of `slotID`, read on
     /// the chat actor for that incarnation only: once the slot runs another
@@ -39,6 +42,15 @@ struct ZenSubAgentTranscriptSource: Sendable {
             },
             transcript: {
                 await ZenSubAgentSteps.transcript(agentID: agentID, in: sessionHost, slotID: slotID, epoch: epoch)
+            },
+            toolCallDetail: { callID in
+                await ZenSubAgentSteps.toolCallDetail(
+                    callID: callID,
+                    agentID: agentID,
+                    in: sessionHost,
+                    slotID: slotID,
+                    epoch: epoch
+                )
             }
         )
     }
@@ -73,5 +85,19 @@ enum ZenSubAgentSteps {
     ) async -> ChatSubAgentTranscript? {
         guard let controller = controller(in: sessionHost, slotID: slotID, epoch: epoch) else { return nil }
         return await controller.subAgentTranscript(agentID: agentID)
+    }
+
+    /// The result of one tool call, read when its detail opens and never
+    /// before: `agentID` names the delegated agent that made it, `nil` the
+    /// coordinator's own calls.
+    static func toolCallDetail(
+        callID: String,
+        agentID: String?,
+        in sessionHost: ChatSessionHost,
+        slotID: ChatSlotID,
+        epoch: UInt64
+    ) async -> DirectAgentToolResult? {
+        guard let controller = controller(in: sessionHost, slotID: slotID, epoch: epoch) else { return nil }
+        return await controller.toolCallDetail(callID: callID, agentID: agentID)
     }
 }

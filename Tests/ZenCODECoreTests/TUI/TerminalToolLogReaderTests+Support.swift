@@ -22,17 +22,21 @@ enum ToolLogFixture {
         summary: String = "ok",
         durationMilliseconds: Int? = 235,
         agentName: String? = "Developer",
-        arguments: JSONValue = .object(["path": .string("Docs/security.md")])
+        arguments: JSONValue = .object(["path": .string("Docs/security.md")]),
+        toolCallID: String = "call_1",
+        sessionID: String = "terminal-1",
+        agentID: String = "developer",
+        isSubAgent: Bool = false
     ) -> String {
         var fields: [String: JSONValue] = [
             "event": .string("tool_execution"),
             "tool": .string(tool),
-            "toolCallID": .string("call_1"),
+            "toolCallID": .string(toolCallID),
             "arguments": arguments,
-            "agentID": .string("developer"),
+            "agentID": .string(agentID),
             "model": .string("test-model"),
-            "isSubAgent": .bool(false),
-            "sessionID": .string("terminal-1"),
+            "isSubAgent": .bool(isSubAgent),
+            "sessionID": .string(sessionID),
             "workingDirectory": .string("/work/project"),
             "status": .string(status),
             "summary": .string(summary)

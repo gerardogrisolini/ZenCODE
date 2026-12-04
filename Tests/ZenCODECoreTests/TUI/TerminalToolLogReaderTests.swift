@@ -156,7 +156,7 @@ struct TerminalToolLogReaderTests {
     }
 
     @Test
-    func unifiedLogShowsARecordTheLoggerCutAsItsRawIncompleteText() async throws {
+    func unifiedLogShowsARecordTheLoggerCutAsItsIndentedIncompleteText() async throws {
         // Unified Logging keeps about 1 KB of a message, and the arguments come
         // before the tool in it, so a cut record has lost its tool.
         let long = Fixture.message(arguments: .object(["content": .string(String(repeating: "x", count: 3_000))]))
@@ -173,7 +173,7 @@ struct TerminalToolLogReaderTests {
         #expect(record.title == "2026-12-04 08:50:45 · incomplete record")
         #expect(record.detail.contains("Note: the system log cut this record short"))
         #expect(record.detail.hasSuffix("<…>"))
-        #expect(record.detail.contains("{\"agentID\":\"developer\",\"agentName\":\"Developer\""))
+        #expect(record.detail.contains("\n\n{\n  \"agentID\" : \"developer\",\n  \"agentName\" : \"Developer\","))
     }
 
     @Test

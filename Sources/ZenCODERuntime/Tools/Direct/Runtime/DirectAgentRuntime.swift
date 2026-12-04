@@ -146,6 +146,12 @@ public struct DirectAgentToolResult: Sendable, Equatable {
         self.elapsed = elapsed
     }
 
+    /// The display metadata of this result, without the tool payload. Use it
+    /// for long-lived UI projections, not for transcripts or model input.
+    public var metadataOnly: DirectAgentToolResult {
+        DirectAgentToolResult(output: "", summary: summary, status: status, elapsed: elapsed)
+    }
+
     /// The same result with `elapsed` as its measured time (`nil` clears it).
     public func withElapsed(_ elapsed: Duration?) -> DirectAgentToolResult {
         copy(modelOutput: modelOutput, fileChanges: fileChanges, elapsed: elapsed)

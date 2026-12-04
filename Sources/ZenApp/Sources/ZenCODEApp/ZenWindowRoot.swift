@@ -162,6 +162,11 @@ struct ZenSessionWindow: View {
         } detail: {
             ZenConversationScreen(session: session)
         }
+        // A tool row reads the result of its call when its detail opens, and
+        // keeps nothing while it is closed.
+        .environment(\.zenToolCallDetail, ZenToolCallDetailLoader { callID, agentID in
+            await session.toolCallDetail(callID: callID, agentID: agentID)
+        })
         .zenPendingRequests(session.pendingRequest) { requestID, answer in
             session.answer(requestID, with: answer)
         }

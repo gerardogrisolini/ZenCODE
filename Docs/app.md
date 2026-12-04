@@ -217,7 +217,11 @@ The transcript shows what the terminal shows:
   a saved session you load has none), between a disclosure chevron at the
   start, as in the `Thinking` block, and a status glyph at the end. Click a
   line for the details the tool declares (parameters, code, diff, list) and
-  the bounded output of the result.
+  the bounded output of the result. The row itself keeps the metadata of the
+  call only (its status, its summary, its time): the output is read from the
+  session's history when the line opens, which shows `Reading the output…`
+  until it arrives, and is released as the line closes. A call of an earlier
+  run, or one the session's history no longer holds, opens without an output.
 - The file-change summary at the end of a turn, with the patch of each file
   behind a disclosure, its lines numbered like the artifacts' diffs, and the
   `/undo` hint. The file artifacts of the turns show in the artifacts sidebar

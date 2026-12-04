@@ -128,6 +128,37 @@ struct ZenSubAgentTranscriptModelTests {
 
 
 
+    @Test("A tab keeps the metadata of a call and reads its output only when a detail asks for it")
+    func keepsNoToolOutput() async {
+        let toolCall = call("call-1")
+        let kinds: [ChatTurnEntry.Kind] = [
+            .toolCallStarted(toolCall),
+            .toolCallCompleted(toolCall, result: result("the file contents")),
+        ]
+        let feed = ZenSubAgentFeed(transcript: transcript(kinds))
+        feed.setToolCallOutput("the file contents", forCallID: "call-1")
+        let model = model(feed, sleep: Self.quickSleep)
+        model.start()
+        await waitUntil("the transcript is applied") { !model.items.isEmpty }
+
+        // The row shows the call without its output: nothing read anything yet.
+        let row = model.items.compactMap { item -> DirectAgentToolResult? in
+            guard case let .toolCall(_, result) = item.content else { return nil }
+            return result
+        }.first
+        #expect(feed.toolCallDetailReads.isEmpty)
+        #expect(row?.output.isEmpty == true)
+        #expect(row?.status == DirectAgentToolResult.Status.completed)
+
+        // A detail reads the call's result, and only that one.
+        let detail = await model.toolCallDetail(callID: "call-1")
+        #expect(detail?.output == "the file contents")
+        #expect(feed.toolCallDetailReads == ["call-1"])
+        #expect(await model.toolCallDetail(callID: "call-2") == nil)
+        #expect(feed.toolCallDetailReads == ["call-1", "call-2"])
+        model.stop()
+    }
+
     @Test("A stream that finished is subscribed again after the interval; a session that is gone ends the model's work")
     func resubscribes() async {
         let feed = ZenSubAgentFeed(transcript: transcript([brief]), finishedStreams: 1)

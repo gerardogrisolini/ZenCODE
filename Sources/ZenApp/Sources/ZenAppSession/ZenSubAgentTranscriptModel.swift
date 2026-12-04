@@ -293,8 +293,11 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
         appliedRead = read
         let kindsChanged = kinds != transcript.kinds
         if kindsChanged {
-            kinds = transcript.kinds
-            let rows = ZenSubAgentTranscriptProjection.items(for: transcript.kinds, agentID: agentID)
+            // The rows show the metadata of a call; the output is read when its
+            // detail opens (``ZenToolCallDetailLoader``), so the tab keeps none.
+            let reducedKinds = transcript.kinds.map(ZenToolCallPayload.metadataOnly)
+            kinds = reducedKinds
+            let rows = ZenSubAgentTranscriptProjection.items(for: reducedKinds, agentID: agentID)
             if items != rows {
                 items = rows
             }
@@ -312,6 +315,14 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
         if availability != .available {
             availability = .available
         }
+    }
+
+    // MARK: - Tool calls
+
+    /// The result of the agent's call `callID`, read when its detail opens; the
+    /// tab keeps no output.
+    public func toolCallDetail(callID: String) async -> DirectAgentToolResult? {
+        await source.toolCallDetail(callID)
     }
 
     // MARK: - Keys

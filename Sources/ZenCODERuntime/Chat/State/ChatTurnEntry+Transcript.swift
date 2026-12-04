@@ -112,12 +112,7 @@ extension ChatTurnEntry {
                     kinds.append(.toolCallStarted(call))
                 }
                 openCalls[call.id] = nil
-                kinds.append(.toolCallCompleted(call, result: DirectAgentToolResult(
-                    output: message.content,
-                    summary: restoredToolResultSummary(message.content),
-                    status: message.toolResultIsError == true ? .failed : .completed,
-                    attachments: message.attachments
-                )))
+                kinds.append(.toolCallCompleted(call, result: restoredToolResult(message)))
             }
         }
         return kinds
@@ -208,6 +203,15 @@ extension ChatTurnEntry {
         }
         flushAssistantMessage()
         return messages
+    }
+
+    static func restoredToolResult(_ message: AgentRuntimeMessage) -> DirectAgentToolResult {
+        DirectAgentToolResult(
+            output: message.content,
+            summary: restoredToolResultSummary(message.content),
+            status: message.toolResultIsError == true ? .failed : .completed,
+            attachments: message.attachments
+        )
     }
 
     /// The first line of a restored tool output, which stands in for the

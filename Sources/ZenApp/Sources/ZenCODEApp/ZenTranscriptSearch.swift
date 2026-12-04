@@ -105,10 +105,11 @@ struct ZenTranscriptSearchState: Equatable {
             return text
         case let .toolCall(call, result):
             let line = ZenToolCallFormatting.compactLine(for: call)
+            // The output of a call is not in the row (it is read when the
+            // detail opens), so an open detail's text is not searched either.
             return [
                 line.title,
                 line.target ?? "",
-                result?.output ?? "",
                 result?.summary ?? "",
             ].joined(separator: "\n")
         case .fileArtifacts:

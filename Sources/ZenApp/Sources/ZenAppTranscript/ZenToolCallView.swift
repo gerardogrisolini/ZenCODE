@@ -18,13 +18,22 @@ import ZenCODECore
 /// status glyph at the end of the line. Clicking the line
 /// shows the expanded presentation the tool declares (metadata, parameters,
 /// code, diff, list, summary) and the bounded output of the result.
+///
+/// The result a row is given carries no output: the output of the call is read
+/// when the detail opens (``ZenToolCallDetailLoader``), and released when it
+/// closes.
 public struct ZenToolCallView: View {
     private let call: DirectAgentToolCall
     private let result: DirectAgentToolResult?
     private let duration: Duration?
 
     @State private var isExpanded = false
+    /// What the read of the open detail answered: the only tool output this row
+    /// holds, released as the detail closes.
+    @State private var loadedOutput: String?
+    @State private var isLoadingOutput = false
     @Environment(\.zenPalette) private var palette
+    @Environment(\.zenToolCallDetail) private var toolCallDetail
 
     /// - Parameters:
     ///   - call: The tool call.
@@ -51,12 +60,56 @@ public struct ZenToolCallView: View {
             .accessibilityHint(isExpanded ? "Hides the tool details" : "Shows the tool details")
 
             if isExpanded {
-                ZenToolCallDetailsView(call: call, result: result)
-                    .padding(.leading, 20)
-                    .transition(.opacity)
+                ZenToolCallDetailsView(
+                    call: call,
+                    result: detailedResult,
+                    isLoadingOutput: isLoadingOutput
+                )
+                .padding(.leading, 20)
+                .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // The read follows the detail: it starts as it opens and is abandoned,
+        // with what it answered, as it closes.
+        .task(id: isExpanded) {
+            await readOutputIfNeeded()
+        }
+    }
+
+    /// The result of the call with the output the read answered, for the open
+    /// detail. The metadata is the row's own, so the detail shows the status
+    /// and summary of the call even while its output is read.
+    private var detailedResult: DirectAgentToolResult? {
+        guard let loadedOutput else { return result }
+        guard let result else {
+            return DirectAgentToolResult(output: loadedOutput, summary: loadedOutput)
+        }
+        return DirectAgentToolResult(
+            output: loadedOutput,
+            summary: result.summary,
+            status: result.status,
+            attachments: result.attachments,
+            fileChanges: result.fileChanges,
+            elapsed: result.elapsed
+        )
+    }
+
+    /// Reads the output of the call when the detail is open and the row does
+    /// not carry it; a closed detail reads nothing and releases what it read.
+    private func readOutputIfNeeded() async {
+        guard isExpanded else {
+            loadedOutput = nil
+            isLoadingOutput = false
+            return
+        }
+        guard loadedOutput == nil, result?.output.isEmpty != false else { return }
+        guard let toolCallDetail else { return }
+        isLoadingOutput = true
+        let loaded = await toolCallDetail.call(call.id)
+        guard !Task.isCancelled, isExpanded else { return }
+        loadedOutput = loaded?.output
+        isLoadingOutput = false
     }
 
     private func compactLine(status: ZenToolCallStatus) -> some View {
@@ -92,6 +145,8 @@ public struct ZenToolCallView: View {
 struct ZenToolCallDetailsView: View {
     let call: DirectAgentToolCall
     let result: DirectAgentToolResult?
+    /// Whether the output of the call is being read.
+    var isLoadingOutput: Bool = false
 
     @Environment(\.zenPalette) private var palette
 
@@ -111,6 +166,8 @@ struct ZenToolCallDetailsView: View {
             }
             if let result {
                 outputView(result)
+            } else if isLoadingOutput {
+                outputPlaceholder
             }
         }
         .textSelection(.enabled)
@@ -196,10 +253,23 @@ struct ZenToolCallDetailsView: View {
                 ZenDetailLabel(text: result.isPermissionDenied ? "permission denied" : "output")
                 ZenToolOutputView(output: result.output, isFailure: isFailure)
             }
+        } else if isLoadingOutput {
+            outputPlaceholder
         } else if isFailure, let summary = ZenTranscriptText.nonBlank(result.summary) {
             Text(ZenTranscriptText.bounded(summary, limit: 2_000))
                 .font(ZenFonts.monoSmall)
                 .foregroundStyle(palette.failureMessage)
+        }
+    }
+
+    /// The row of an output that is being read: the detail opens at once, and
+    /// the output follows when the session's history answered.
+    private var outputPlaceholder: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ZenDetailLabel(text: "output")
+            Text("Reading the output…")
+                .font(ZenFonts.monoSmall)
+                .foregroundStyle(palette.textMuted)
         }
     }
 

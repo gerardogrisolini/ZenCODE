@@ -26,6 +26,11 @@ struct ZenSubAgentTabStack: View {
         let selectedTab = session.selectedTab
         ForEach(session.subAgentTabs) { model in
             ZenSubAgentTabView(model: model)
+                // The rows of the tab are the agent's calls: a detail reads
+                // them as that agent's, and keeps nothing once closed.
+                .environment(\.zenToolCallDetail, ZenToolCallDetailLoader { callID, _ in
+                    await model.toolCallDetail(callID: callID)
+                })
                 .zenTabContent(isSelected: selectedTab == .subAgent(model.agentID))
         }
     }
