@@ -87,13 +87,15 @@ struct DirectToolExecutorFeatureExposureTests {
         defer { try? FileManager.default.removeItem(at: rootURL) }
         let markerURL = rootURL.appendingPathComponent("ran")
         let executableURL = rootURL.appendingPathComponent("feature")
-        try """
-        #!/bin/sh
-        cat >/dev/null
-        touch '\(markerURL.path)'
-        printf '{"ok":true,"output":"pushed"}\\n'
-        """.write(to: executableURL, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executableURL.path)
+        try await ExecutableFixture.write(
+            """
+            #!/bin/sh
+            cat >/dev/null
+            touch '\(markerURL.path)'
+            printf '{"ok":true,"output":"pushed"}\\n'
+            """,
+            to: executableURL
+        )
         let runtime = SwiftFeatureRuntime(features: [
             SwiftFeatureBundle(
                 id: "pusher-fixture",
