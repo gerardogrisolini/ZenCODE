@@ -413,11 +413,23 @@ BUILD_LOG_DIR="$(mktemp -d "${INSTALLER_TMPDIR%/}/zencode-build-log.XXXXXX")"
 trap 'rm -rf "$BUILD_LOG_DIR"' EXIT
 BUILD_LOG="${BUILD_LOG_DIR}/build.log"
 BUILD_SYSTEM="default"
+LINKER_PROBE_ERROR_PATTERN='Could not parse output of `([^[:space:]`]+/)?ld(\.lld|\.bfd)? -version_details` as JSON'
+
+# Shows the build output except the linker probe error, which stays in the log:
+# the native retry below replaces it with one explanatory line.
+hide_linker_probe_error() {
+    local line
+    while IFS= read -r line || [ -n "$line" ]; do
+        if ! [[ "$line" =~ $LINKER_PROBE_ERROR_PATTERN ]]; then
+            printf '%s\n' "$line"
+        fi
+    done
+}
 
 # Keep both streams live while retaining the diagnostic for this one probe.
 # Capture both statuses immediately: pipefail alone cannot distinguish a failed
 # build from a failed tee, and a partial log must never trigger a retry.
-if swift build -c "$BUILD_CONFIG" --product zen 2>&1 | tee "$BUILD_LOG"; then
+if swift build -c "$BUILD_CONFIG" --product zen 2>&1 | tee "$BUILD_LOG" | hide_linker_probe_error; then
     BUILD_STATUSES=("${PIPESTATUS[@]}")
 else
     BUILD_STATUSES=("${PIPESTATUS[@]}")
@@ -427,7 +439,7 @@ if [ "${BUILD_STATUSES[1]}" -ne 0 ]; then
     exit "${BUILD_STATUSES[1]}"
 fi
 if [ "${BUILD_STATUSES[0]}" -ne 0 ]; then
-    if grep -Eq 'Could not parse output of `([^[:space:]`]+/)?ld(\.lld|\.bfd)? -version_details` as JSON' "$BUILD_LOG"; then
+    if grep -Eq "$LINKER_PROBE_ERROR_PATTERN" "$BUILD_LOG"; then
         echo "Linker version probe failed; retrying with the native build system..." >&2
         BUILD_SYSTEM="native"
     else

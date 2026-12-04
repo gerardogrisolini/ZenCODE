@@ -20,6 +20,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - Optional features: when a build fails, `zen --setup` and
   `zen --install-features` show the last lines of the SwiftPM output instead of
   the exit code alone.
+- Linux installer: the `ld -version_details` probe error of the first build is
+  no longer shown before the native build system retry; the retry message
+  explains it. Other build output is unchanged.
 
 ## [7.0.0] - 2026-12-04
 
