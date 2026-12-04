@@ -10,7 +10,38 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+## [7.0.0] - 2026-12-04
+
+### Breaking
+
+- `ChatPlanGenerationError` loses the cases `structuredTasksUnavailable` and
+  `unexpectedStructuredTasksForQuestions`: a `switch` or a `catch` that names
+  either one no longer compiles. `/plan` no longer emits them (see
+  **Changed**), so nothing replaces them: delete those branches and keep a
+  `default`, since the enum is not `@frozen`.
+- A `ChatSessionStateReducer` with `defaultOrigin: .app` now keeps only the
+  display metadata of each completed tool call (`summary`, `status`, and
+  `elapsed`) in its log and in the `log` and `activity` of its snapshot: the
+  `output` (and `modelOutput`), `attachments`, and `fileChanges` of the
+  `DirectAgentToolResult` are emptied, and a failed call keeps its `output`,
+  the description of the error, but still no attachments or file changes. The
+  other origins keep the complete results, and the controller's transcript
+  and the presenters are not reduced. A host that read those fields from the
+  snapshot must read them from its primary presenter instead:
+  `presentToolCallCompleted(_:result:)` for a live call and
+  `presentRestoredLog(_:)` for a restored session. See
+  [Migrating to 7.0.0](Docs/embedding.md#migrating-to-700).
+
 ### Added
+
+- Binding presets (`binding-presets.json`, applied from `zen --setup` > Agent
+  model bindings): a Builder preset for Claude Subscription, ChatGPT
+  Subscription, and OpenRouter, and a new DeepSeek block with presets for the
+  Builder, Developer, Planner, Reviewer, Reporter, Tester, and Organizer
+  (`deepseek-flash` and `deepseek-v4-pro`). The ChatGPT Subscription presets of
+  the Developer, Planner, and Reviewer now give `gpt-6.2-astra` capability 9
+  instead of 10. Presets are still applied only when you choose **Apply
+  binding presets**, for the providers you configured.
 
 - `/tools logs` opens Console.app in the macOS app and a keyboard-driven log
   viewer in the terminal, including over SSH. The terminal shows recent tool
@@ -7450,7 +7481,8 @@ First stable release.
 - Removed local inference in favor of remote providers.
 - Removed the dedicated Xcode agent profile.
 
-[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.3.3...HEAD
+[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v7.0.0...HEAD
+[7.0.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.3.3...v7.0.0
 [6.3.3]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.3.2...v6.3.3
 [6.3.2]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.3.1...v6.3.2
 [6.3.1]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.3.0...v6.3.1

@@ -21,20 +21,24 @@ contract of [release.md](release.md).
 
 ```swift
 // Package.swift of the app
-.package(url: "https://github.com/gerardogrisolini/ZenCODE.git", from: "6.1.3"),
+.package(url: "https://github.com/gerardogrisolini/ZenCODE.git", from: "7.0.0"),
 // in the target
 .product(name: "ZenCODECore", package: "ZenCODE"),
 ```
 
 The package uses Swift tools 6.4 and requires macOS 26.
 
-`6.1.3` is the latest published release (`ZenPackageMetadata.version`). A host
-that followed `from: "6.0.0"` met removals in 6.1.0, which removed the unused
-public Chat API as an announced exception (see "Announced migration: unused
-Chat API" under [Compatibility Contract](architecture.md#compatibility-contract)),
+The examples describe the API of 7.0.0, the version that
+`ZenPackageMetadata.version` carries; the `from:` floor resolves once the
+matching tag `v7.0.0` exists in the repository (see [release.md](release.md)).
+A host that followed `from: "6.0.0"` met removals in 6.1.0, which removed the
+unused public Chat API as an announced exception (see "Announced migration:
+unused Chat API" under [Compatibility Contract](architecture.md#compatibility-contract)),
 and in 6.1.1 and 6.1.2, which removed public symbols of `ZenCODECore` outside
-Chat. The semantic versioning promised by that contract covers only the public
-API of `Sources/ZenCODERuntime/Chat`. The guide also uses symbols outside it,
+Chat. 7.0.0 is a major release with two breaking changes in the Chat API, which
+[Migrating to 7.0.0](#migrating-to-700) describes. The semantic versioning
+promised by the Compatibility Contract covers only the public API of
+`Sources/ZenCODERuntime/Chat`. The guide also uses symbols outside it,
 for example `AppStorageDirectory`, `AgentConfiguration`, `AgentProfileStore`,
 and `AgentSettingsModelManifest`: the contract does not version them, and
 removals of such symbols are listed in the [CHANGELOG](../CHANGELOG.md) as
@@ -44,9 +48,8 @@ Two library products expose the runtime. `ZenCODECore` is the complete one: the
 terminal UI, the interactive setup, ACP, and the CLI launcher, and it
 re-exports `ZenCODERuntime`, so `import ZenCODECore` sees the whole public API
 of the runtime. `ZenCODERuntime` is only the shared runtime, for an integrator
-that needs none of those. It is on `main` but in no published release yet (see
-`## [Unreleased]` in the [CHANGELOG](../CHANGELOG.md)), so no release up to
-`6.1.3` has it; once released it is
+that needs none of those. It is available since 6.2.0 (see the
+[CHANGELOG](../CHANGELOG.md)) as
 `.product(name: "ZenCODERuntime", package: "ZenCODE")`. The macOS app still
 imports `ZenCODECore`, because it uses public helpers of the terminal UI:
 `TerminalSubAgentSnapshotMailbox` (with `TerminalSubAgentLifecycle` and
@@ -703,7 +706,10 @@ a presenter that implements nothing. The slot's `authorizer` is the consent
 policy of the gated tools, built over the host it asks for consent; the
 menus, text lines, attachments, and workspace access of the operations go to
 the incarnation's pending-request host. The `defaultOrigin` is the origin of
-the turns the app starts without naming one (`ChatTurnRequest(…, origin:)`). The
+the turns the app starts without naming one (`ChatTurnRequest(…, origin:)`). It
+also decides what the reducer keeps of a completed tool call: with `.app` only
+the display metadata of its result, with any other origin the complete result
+(see [Migrating to 7.0.0](#migrating-to-700)). The
 closing notices of an operation, which the app presents itself (see
 [Running a Line](#running-a-line)), go to `reducer.presentSessionNotice(_:)`
 like any other presentation. The reducer and the pending-request host can
@@ -1188,12 +1194,88 @@ switch.
   macOS app opens Console.app, `com.apple.Console`, with `NSWorkspace`). The
   Chat layer starts no process.
 
+## Migrating to 7.0.0
+
+7.0.0 is a major release with two breaking changes in the public Chat API (see
+the **Breaking** entries of the [CHANGELOG](../CHANGELOG.md) and *Breaking
+changes in 7.0.0: Chat API* under the
+[Compatibility Contract](architecture.md#compatibility-contract)).
+
+### `ChatPlanGenerationError`
+
+`ChatPlanGenerationError` has two cases left, `plannerOutputUnavailable` and
+`sessionHistoryUnavailable`. `structuredTasksUnavailable` and
+`unexpectedStructuredTasksForQuestions` are removed: a `switch` or a `catch`
+that names either one no longer compiles, and nothing replaces them, because no
+`/plan` turn emits them any more. The Planner's own output is the response of
+the turn; the controller reads the structured points from that text (one plan
+per `Piano N/M` section, see [planner.md](planner.md)), a plan without readable
+points stays text-only and receives one task at approval, and Planner questions
+stay a discussion that waits for the operator's answer. The coordinator
+registers no task in a `/plan` turn, and a Planner still working when the
+coordinator ends its turn is awaited. Delete the two branches and keep a
+`default` case, as for every public Chat enum:
+
+```swift
+switch error {
+case .plannerOutputUnavailable:
+    retryPlanning()
+case .sessionHistoryUnavailable:
+    reportPlanNotRecorded()
+default:
+    show(error.localizedDescription)
+}
+```
+
+### Tool results in the snapshot of an `.app` reducer
+
+A `ChatSessionStateReducer` whose `defaultOrigin` is `ChatTurnOrigin.app` (the
+reducer of a slot opened with `defaultOrigin: .app`, see
+[Observing a Session](#observing-a-session), or one composed by hand with it)
+keeps only the display metadata of each completed tool call in its log, and so
+in the `log` and `activity` of the snapshot it publishes:
+
+- the `summary`, the `status`, and the `elapsed` time of the
+  `DirectAgentToolResult` stay;
+- its `output` (and the `modelOutput` that follows it), its `attachments`, and
+  its `fileChanges` are emptied;
+- a call that failed keeps its `output`, the description of the error: a status
+  other than completed, a `Tool error:` output, or a `local.exec` that ended
+  with a non-zero exit code. Its attachments and file changes are still
+  emptied.
+
+The reduction applies where the reducer appends the entry, so a live completion
+and an entry of a restored log (`presentRestoredLog(_:)`) are reduced alike,
+before the log or its projections hold them. It follows the reducer's
+`defaultOrigin`, not the origin of each turn. A reducer with another origin
+(`.local`, `.acp`, `.telegram`, `.unknown`) keeps the complete results. Nothing
+else is reduced: the controller's transcript, what the presenters receive, the
+file artifacts of the snapshot (`fileChanges`, including `turnSummary` and
+`artifactHistory`), and the saved sessions are as before.
+`DirectAgentToolResult.metadataOnly(for:)` is the public function that applies
+the reduction.
+
+A host that read the output, the attachments, or the file changes of a
+completed call from `snapshot.log` or `snapshot.activity` must consume the
+result from its primary presenter, the slot's `presenter`, instead of from the
+snapshot that projects it. `presentToolCallCompleted(_:result:)` receives the
+original `DirectAgentToolResult` of each live call, whatever the reducer keeps
+of it, and `presentRestoredLog(_:)` the entries of a restored session. A
+restored result is only what the saved transcript kept: its output and
+attachments, a summary taken from the first line of the output, and no file
+changes or elapsed time. If the view needs to retain payloads, keep only the
+fields it uses in bounded host state, and render the rest from the snapshot.
+
+The macOS app of this repository is such a host: its conversation rows keep the
+metadata of a call and the description of the error of a failed one, and
+nothing else.
+
 ## Compatibility
 
 The public API of `Sources/ZenCODERuntime/Chat`, exposed both by
 `ZenCODERuntime` and, through the re-export, by `ZenCODECore`, follows
 semantic versioning (see
-[Compatibility Contract](architecture.md#compatibility-contract)). From 6.0.0
+[Compatibility Contract](architecture.md#compatibility-contract)). From 7.0.0
 it comprises:
 
 - the session host: `ChatSessionHost` (with `RuntimeSessionDisposition`),

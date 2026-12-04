@@ -97,6 +97,17 @@ or a state reducer. The cache key format `app-session-cache-v2:`, which no
 code produced any more, has been removed as well. The output of `zen` and the
 ACP wire are unchanged.
 
+**Breaking changes in 7.0.0: Chat API.** The major release 7.0.0 removes the
+cases `structuredTasksUnavailable` and `unexpectedStructuredTasksForQuestions`
+from `ChatPlanGenerationError`, which `/plan` no longer emits, and makes a
+`ChatSessionStateReducer` whose `defaultOrigin` is `ChatTurnOrigin.app` keep
+only the display metadata of the tool results in its log and snapshot (a failed
+call keeps the description of its error); the other origins, the controller's
+transcript, and the presenters keep the complete results. Both are breaking
+changes of the public Chat API, which the semantic versioning above allows only
+in a major release; [Migrating to 7.0.0](embedding.md#migrating-to-700)
+describes the migration of a host.
+
 **Announced migration: shared chat session controller.** The terminal chat,
 ACP sessions, and the headless runner (plain text and JSONL) run every session
 through one `ChatSessionController`, isolated to the `ChatSessionActor` global
@@ -1350,7 +1361,10 @@ its oldest entries whole; the notices keep the latest 64. The log and the
 snapshot live in memory only: they are never written to saved sessions (those
 ACP saves included), session snapshots, checkpoint trees, or task checkpoints,
 and they add nothing to the TUI output, the ACP wire, or the headless and JSONL
-records. A saved session's
+records. Since 7.0.0 a reducer with `ChatTurnOrigin.app` as its
+`defaultOrigin` keeps only the display metadata of tool results in that log
+(see *Breaking changes in 7.0.0: Chat API* under the Compatibility Contract). A
+saved session's
 log is rebuilt from its transcript when it is loaded, by the controller in one
 place, and a session change starts a new epoch of the log. That rebuild
 (`ChatTurnEntry.kinds(fromTranscript:)`) is also what ACP replays at
