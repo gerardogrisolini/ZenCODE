@@ -12,8 +12,8 @@ import ZenCODERuntime
 /// One tool-execution record of the system log, ready for a terminal list.
 ///
 /// Every text it shows is redacted and safe to print: no terminal control,
-/// bidirectional control, or Unicode line separator survives in the title, the
-/// detail, and the tool. The record is only what the system log holds: the log
+/// bidirectional control, or Unicode line separator survives in its text
+/// fields. The record is only what the system log holds: the log
 /// carries no tool result, and a failed call's error description is already in
 /// the `summary` of the record's JSON.
 struct TerminalToolLogRecord: Sendable, Equatable {
@@ -29,6 +29,8 @@ struct TerminalToolLogRecord: Sendable, Equatable {
     /// logger cut the record short, its text marked incomplete, indented as
     /// far as it goes when it opens as JSON.
     let detail: String
+    /// The timestamp as it appears in the title, or `nil` if absent.
+    let time: String?
     /// The tool the title names, spelled as the title spells it; `nil` when
     /// the record does not say (a record cut short, or one without a tool).
     let tool: String?
@@ -44,12 +46,14 @@ struct TerminalToolLogRecord: Sendable, Equatable {
     init(
         title: String,
         detail: String,
+        time: String? = nil,
         tool: String? = nil,
         parameter: String? = nil,
         callCompleted: Bool? = nil
     ) {
         self.title = title
         self.detail = detail
+        self.time = time
         self.tool = tool
         self.parameter = parameter
         self.callCompleted = callCompleted

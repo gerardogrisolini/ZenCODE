@@ -1249,13 +1249,13 @@ records use Unified Logging subsystem `com.zencode.zen` and category
 
 `/tools logs` reads the most recent records back from the system log (Unified
 Logging on macOS; the systemd journal, or the syslog files on a machine without
-one, on Linux/WSL) and shows them, newest first, in a panel of the terminal
-itself: it starts no graphical viewer. The list has one line per record: a
-small status dot, one column wide (dim green when the call completed, dim red
-for any other outcome, none when the record has no status), the time, the tool,
-the call's main parameter (the compact target the chat shows for it, such as
-the path or the command), and the duration; the status itself stays in the
-record's detail. `↑`/`↓` choose a
+one, on Linux/WSL) and shows them in a terminal panel, from oldest to newest,
+with focus on the newest record at the bottom. It starts no graphical viewer.
+The list has one line per record: a small status dot, one column wide (dim
+green when the call completed, dim red for any other outcome, none when the
+record has no status), the time, the tool, the call's main parameter (the
+compact target the chat shows for it, such as the path or the command), and
+the duration; the status itself stays in the record's detail. `↑`/`↓` choose a
 record and stop at the first and the last one, `Enter` opens its detail (the
 log metadata and the record as the writer redacted it, wrapped to the panel),
 `↑`/`↓`, `PgUp`, `PgDn`, `Home`, and `End` scroll the detail, `Esc` goes back
@@ -1280,9 +1280,9 @@ most in total).
 
 Without the interactive layout (the input is not a terminal, or the screen fell
 back to append-only output) `/tools logs` prints a bounded snapshot on standard
-error and waits for no input: the latest 20 records, each with its first six
-detail lines, every line cut at 160 columns, and a count of the older records
-left out. A log that cannot be
+error and waits for no input: the latest 20 records, newest first, each with its
+first six detail lines, every line cut at 160 columns, and a count of the older
+records left out. A log that cannot be
 read (no log source, no permission to read it, or a timeout) and a log without
 records are reported as a message in the terminal.
 

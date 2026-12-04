@@ -148,6 +148,7 @@ extension TerminalToolLogReader {
                 limit: 220
             ),
             detail: (header + ["", body]).joined(separator: "\n"),
+            time: time,
             tool: tool,
             parameter: parameter,
             callCompleted: callCompleted

@@ -46,6 +46,7 @@ struct TerminalToolLogReaderTests {
 
         let records = try await Reader.recent(in: environment)
 
+        #expect(records.map(\.time) == ["2026-12-04 08:51:02", "2026-12-04 08:50:45"])
         #expect(records.map(\.title) == [
             "● 2026-12-04 08:51:02 · search.locate · Docs/security.md · 1500 ms",
             "● 2026-12-04 08:50:45 · local.read · Docs/security.md · 235 ms"

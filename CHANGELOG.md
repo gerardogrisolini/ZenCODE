@@ -16,6 +16,11 @@ Release tags follow the strict `vX.Y.Z` contract described in
   one-column dot instead of the large emoji circles: a dim green for a call
   that completed, a dim red for any other outcome. The list rows are quieter
   next to the chat's accents.
+- Terminal `/tools logs` keeps one blank row between entries, even when the
+  list scrolls.
+- Terminal `/tools logs` lists records from oldest to newest and opens with
+  focus on the newest record at the bottom.
+- Terminal `/tools logs` shows timestamps in gray in the list.
 
 ### Fixed
 

@@ -10,16 +10,16 @@ import ZenCODERuntime
 
 /// Drives the `/tools logs` panel on the layout of the `/subagent` detail
 /// (``TerminalSubAgentDetailPanel``, titled ``title``): it lists the recent
-/// tool execution records (``TerminalToolLogReader/recent()``, newest first),
+/// tool execution records (``TerminalToolLogReader/recent()``) oldest first,
 /// lets the operator pick one, shows its detail wrapped to the panel, and
 /// presents the framed panel through its ``Environment``.
 ///
 /// The records are a snapshot taken when the panel opens: the controller polls
 /// nothing, and the operator reads the log again by running `/tools logs`
 /// again, which replaces the panel. A single record opens its detail directly,
-/// where `Esc` closes the panel; with more records the list comes first, a
-/// record's detail opened from it goes back to it with `Esc`, and `Esc` or `q`
-/// close the list.
+/// where `Esc` closes the panel; with more records the list opens focused on
+/// the newest (last) record, a record's detail opened from it goes back to it
+/// with `Esc`, and `Esc` or `q` close the list.
 ///
 /// The texts of a record are already redacted and free of terminal control
 /// characters (``TerminalToolLogRecord``), so the controller draws them as
@@ -110,7 +110,7 @@ final class TerminalToolLogPanelController {
     private let environment: Environment
     /// The panel as the last frame drew it.
     private(set) var panel = TerminalSubAgentDetailPanel(title: TerminalToolLogPanelController.title)
-    /// The records the panel was opened on, the most recent first.
+    /// The records in display order, the oldest first.
     private(set) var records: [TerminalToolLogRecord] = []
     /// Whether the panel opened on the list (``open(_:)`` with several
     /// records), so that `Esc` in a record's detail goes back to it. `false`
@@ -145,13 +145,12 @@ final class TerminalToolLogPanelController {
 
     // MARK: - Opening and closing
 
-    /// Opens the panel on `records`: the detail of the only record, which
-    /// `Esc` closes, or the list of the records focused on the first, from
-    /// which a record's detail goes back to it with `Esc`. Does nothing after
-    /// ``stop()``, or without records.
-    func open(_ records: [TerminalToolLogRecord]) {
-        guard !isStopped, !records.isEmpty else { return }
-        self.records = records
+    /// Takes the reader's newest-first records and opens the list on the
+    /// newest record at the bottom, or its detail directly if it is the only
+    /// record. Does nothing after ``stop()``, or without records.
+    func open(_ newestFirst: [TerminalToolLogRecord]) {
+        guard !isStopped, !newestFirst.isEmpty else { return }
+        records = Array(newestFirst.reversed())
         if records.count == 1 {
             returnsToList = false
             show(index: 0)
@@ -241,17 +240,19 @@ final class TerminalToolLogPanelController {
     // MARK: - Modes
 
     /// Draws the list of the records, focused on the record `focusedIndex`
-    /// (the first when `nil`), and leaves a record's detail, dropping its rows.
+    /// (the newest when `nil`), and leaves a record's detail, dropping its rows.
     private func showList(focusing focusedIndex: Int?) {
         detailRows = nil
         shownIndex = nil
+        let lastIndex = max(0, records.count - 1)
         panel = TerminalSubAgentDetailPanel(
             mode: .choosing(
                 entries: Self.choiceEntries(records, standardErrorIsTerminal: environment.standardErrorIsTerminal),
-                focusedIndex: min(max(0, focusedIndex ?? 0), max(0, records.count - 1))
+                focusedIndex: min(max(0, focusedIndex ?? lastIndex), lastIndex)
             ),
             availability: .available,
-            title: Self.title
+            title: Self.title,
+            keepsChoiceSpacingWhenClipped: true
         )
         render()
     }
@@ -344,7 +345,7 @@ final class TerminalToolLogPanelController {
     // MARK: - Rows
 
     /// The list's entries: one row per record, its title
-    /// (``styledTitle(_:standardErrorIsTerminal:)``), in the order of
+    /// (``styledTitle(_:standardErrorIsTerminal:mutesTime:)``), in the order of
     /// `records`. An entry's id is the index of its record. On a terminal the
     /// title opens with a reset: the panel draws the focused entry in its
     /// accent, which so colors its `▸` alone, not the time or any other text of
@@ -354,7 +355,7 @@ final class TerminalToolLogPanelController {
         standardErrorIsTerminal: Bool
     ) -> [TerminalSubAgentDetailPanel.ChoiceEntry] {
         records.enumerated().map { index, record in
-            let title = styledTitle(record, standardErrorIsTerminal: standardErrorIsTerminal)
+            let title = styledTitle(record, standardErrorIsTerminal: standardErrorIsTerminal, mutesTime: true)
             return TerminalSubAgentDetailPanel.ChoiceEntry(
                 id: String(index),
                 title: standardErrorIsTerminal ? TerminalStyle.reset + title : title
@@ -372,10 +373,13 @@ final class TerminalToolLogPanelController {
     /// ``TerminalToolLogReader/failedMarker``) stays in front, in the opaque
     /// green or red of its outcome (`TerminalStyle.Status.toolLogSucceeded`,
     /// `TerminalStyle.Status.toolLogFailed`), and the tool is colored whether
-    /// a time comes before it or not. The title as it is without a terminal,
-    /// without a tool, or when no part of the title is the tool (a title cut
-    /// before it ends).
-    nonisolated static func styledTitle(_ record: TerminalToolLogRecord, standardErrorIsTerminal: Bool) -> String {
+    /// a time comes before it or not. The timestamp is gray when `mutesTime`
+    /// is true (the list). Without a terminal, the title is unchanged.
+    nonisolated static func styledTitle(
+        _ record: TerminalToolLogRecord,
+        standardErrorIsTerminal: Bool,
+        mutesTime: Bool = false
+    ) -> String {
         guard standardErrorIsTerminal else { return record.title }
         let separator = TerminalToolLogReader.titleSeparator
         // The marker of the outcome, when the title opens with one, is set
@@ -394,6 +398,10 @@ final class TerminalToolLogPanelController {
             case nil:
                 prefix = marker + " "
             }
+        }
+        if mutesTime, let time = record.time, title.hasPrefix(time + separator) {
+            prefix += "\(TerminalStyle.Text.muted)\(time)\(TerminalStyle.reset)\(separator)"
+            title.removeFirst(time.count + separator.count)
         }
         guard let tool = record.tool, !tool.isEmpty else { return prefix + title }
         var parts = title.components(separatedBy: separator)
@@ -425,7 +433,7 @@ final class TerminalToolLogPanelController {
     }
 
     /// The header of a record's detail: its title
-    /// (``styledTitle(_:standardErrorIsTerminal:)``), in full (wrapped at
+    /// (``styledTitle(_:standardErrorIsTerminal:mutesTime:)``), in full (wrapped at
     /// `width`), then its place among the records, muted.
     nonisolated static func headerRows(
         _ record: TerminalToolLogRecord,

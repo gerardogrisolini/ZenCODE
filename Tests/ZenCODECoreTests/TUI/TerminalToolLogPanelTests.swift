@@ -15,9 +15,9 @@ private final class ToolLogPanelHarness {
     private(set) var modeChanges: [Bool] = []
     private(set) var closeReasons: [TerminalToolLogPanelController.CloseReason] = []
 
-    func makeController() -> TerminalToolLogPanelController {
+    func makeController(rows: Int = ToolLogPanelHarness.rows) -> TerminalToolLogPanelController {
         TerminalToolLogPanelController(environment: .init(
-            viewport: { (rows: Self.rows, columns: Self.columns) },
+            viewport: { (rows: rows, columns: Self.columns) },
             present: { [self] lines in frames.append(lines) },
             isCancelled: { false },
             onClosed: { [self] reason in closeReasons.append(reason) },
@@ -50,9 +50,9 @@ struct TerminalToolLogPanelTests {
         TerminalToolLogRecord(title: "2026-11-09 10:01:00 web.fetch completed 1.2 s", detail: ""),
     ]
 
-    private func choiceIDs(_ controller: TerminalToolLogPanelController) -> [String] {
+    private func choiceTitles(_ controller: TerminalToolLogPanelController) -> [String] {
         guard case let .choosing(choices, _) = controller.panel.mode else { return [] }
-        return choices.map(\.id)
+        return choices.map(\.title)
     }
 
     private func focusedIndex(_ controller: TerminalToolLogPanelController) -> Int? {
@@ -63,15 +63,15 @@ struct TerminalToolLogPanelTests {
     // MARK: Navigation
 
     @Test
-    func listOpensOnTheNewestRecordAndEnterShowsItsDetail() async {
+    func listOpensOnTheNewestRecordAtTheBottomAndEnterShowsItsDetail() async {
         let harness = ToolLogPanelHarness()
         let controller = harness.makeController()
         defer { controller.stop() }
 
         controller.open(Self.records)
 
-        #expect(choiceIDs(controller) == ["0", "1", "2"])
-        #expect(focusedIndex(controller) == 0)
+        #expect(choiceTitles(controller) == Self.records.reversed().map(\.title))
+        #expect(focusedIndex(controller) == 2)
         #expect(controller.returnsToList)
         for record in Self.records {
             #expect(harness.lastFrame.contains(record.title))
@@ -79,16 +79,13 @@ struct TerminalToolLogPanelTests {
         #expect(harness.lastFrame.contains("Tool logs"))
         #expect(harness.lastFrame.contains("Enter open"))
 
-        await controller.handle(.focusNext)
         await controller.handle(.confirm)
 
-        #expect(controller.shownIndex == 1)
+        #expect(controller.shownIndex == 2)
         #expect(harness.modeChanges == [false])
-        // The title in full, its place among the records, and the detail rows
-        // with their indentation.
-        #expect(harness.lastFrame.contains(Self.records[1].title))
-        #expect(harness.lastFrame.contains("Record 2 of 3"))
-        #expect(harness.lastFrame.contains("  \"tool\": \"file.read\","))
+        #expect(harness.lastFrame.contains(Self.records[0].title))
+        #expect(harness.lastFrame.contains("Record 3 of 3"))
+        #expect(harness.lastFrame.contains("Status: completed"))
         #expect(harness.lastFrame.contains("Esc back"))
     }
 
@@ -99,8 +96,9 @@ struct TerminalToolLogPanelTests {
         defer { controller.stop() }
 
         controller.open(Self.records)
-        await controller.handle(.focusNext)
+        await controller.handle(.focusPrevious)
         await controller.handle(.confirm)
+        #expect(harness.lastFrame.contains("  \"tool\": \"file.read\","))
         await controller.handle(.close)
 
         #expect(controller.shownIndex == nil)
@@ -124,7 +122,7 @@ struct TerminalToolLogPanelTests {
         await controller.handle(.confirm)
         await controller.handle(.closeList)
 
-        #expect(controller.shownIndex == 0)
+        #expect(controller.shownIndex == 2)
         #expect(harness.closeReasons.isEmpty)
 
         await controller.handle(.close)
@@ -192,6 +190,32 @@ struct TerminalToolLogPanelTests {
     // MARK: Rows
 
     @Test
+    func aScrollableListKeepsOneBlankRowBetweenRecords() async throws {
+        let harness = ToolLogPanelHarness()
+        let controller = harness.makeController(rows: 5)
+        defer { controller.stop() }
+
+        controller.open(Self.records)
+
+        let bottom = try #require(harness.frames.last).map(TerminalANSIText.stripANSI)
+        #expect(bottom.count == 5)
+        #expect(bottom[1].contains(Self.records[1].title))
+        #expect(bottom[2] == "│" + String(repeating: " ", count: ToolLogPanelHarness.columns - 2) + "│")
+        #expect(bottom[3].contains("▸ " + Self.records[0].title))
+        #expect(bottom[4].contains("2–3/3"))
+
+        await controller.handle(.focusPrevious)
+        await controller.handle(.focusPrevious)
+
+        let top = try #require(harness.frames.last).map(TerminalANSIText.stripANSI)
+        #expect(top.count == 5)
+        #expect(top[1].contains("▸ " + Self.records[2].title))
+        #expect(top[2] == bottom[2])
+        #expect(top[3].contains(Self.records[1].title))
+        #expect(top[4].contains("1–2/3"))
+    }
+
+    @Test
     func aDetailIsWrappedKeepingIndentationAndBlankLines() {
         let record = TerminalToolLogRecord(
             title: "t",
@@ -220,16 +244,19 @@ struct TerminalToolLogPanelTests {
     }
 
     @Test
-    func onATerminalTheListColorsTheToolAndTheParameterThatEachTitleNames() {
+    func onATerminalTheListColorsTheTimeToolAndParameter() {
         let tool = TerminalStyle.Tool.title + "local.read" + TerminalStyle.reset
         let parameter = TerminalStyle.Tool.value + "Docs/security.md" + TerminalStyle.reset
         let reset = TerminalStyle.reset
+        let time = "2026-12-04 08:50:45"
+        let grayTime = TerminalStyle.Text.muted + time + reset
         let succeeded = TerminalToolLogReader.succeededMarker
         let failed = TerminalToolLogReader.failedMarker
         let records = [
             TerminalToolLogRecord(
-                title: "\(succeeded) 2026-12-04 08:50:45 · local.read · Docs/security.md · 235 ms",
+                title: "\(succeeded) \(time) · local.read · Docs/security.md · 235 ms",
                 detail: "d",
+                time: time,
                 tool: "local.read",
                 parameter: "Docs/security.md",
                 callCompleted: true
@@ -248,11 +275,11 @@ struct TerminalToolLogPanelTests {
                 tool: "local.read",
                 callCompleted: true
             ),
-            // A record without marker (no status): the title is as it was.
+            // A missing marker does not affect the rest of the styling.
             TerminalToolLogRecord(title: "local.read · unknown status", detail: "d", tool: "local.read"),
-            TerminalToolLogRecord(title: "2026-12-04 08:50:45 · incomplete record", detail: "d"),
+            TerminalToolLogRecord(title: "\(time) · incomplete record", detail: "d", time: time),
             // A title cut before its tool ends: no part of it is the tool.
-            TerminalToolLogRecord(title: "2026-12-04 08:50:45 · local.re…", detail: "d", tool: "local.read"),
+            TerminalToolLogRecord(title: "\(time) · local.re…", detail: "d", time: time, tool: "local.read"),
             TerminalToolLogRecord(
                 title: "\(failed) local.re…",
                 detail: "d",
@@ -275,7 +302,6 @@ struct TerminalToolLogPanelTests {
             ),
         ]
         let exec = TerminalStyle.Tool.title + "local.exec" + TerminalStyle.reset
-        // The dot of the outcome is the one part the panel colors itself.
         let succeededDot = TerminalStyle.Status.toolLogSucceeded + succeeded + reset
         let failedDot = TerminalStyle.Status.toolLogFailed + failed + reset
 
@@ -286,19 +312,18 @@ struct TerminalToolLogPanelTests {
         // colors its `▸` alone, never the time.
         #expect(styled.allSatisfy { $0.hasPrefix(reset) })
         let titles = styled.map { String($0.dropFirst(reset.count)) }
-        #expect(titles[0] == "\(succeededDot) 2026-12-04 08:50:45 · \(tool) · \(parameter) · 235 ms")
+        #expect(titles[0] == "\(succeededDot) \(grayTime) · \(tool) · \(parameter) · 235 ms")
         #expect(titles[1] == "\(failedDot) \(tool) · \(parameter)")
         #expect(titles[2] == "\(succeededDot) \(tool)")
         #expect(titles[3] == "\(tool) · unknown status")
-        #expect(titles[4] == records[4].title)
-        #expect(titles[5] == records[5].title)
+        #expect(titles[4] == "\(grayTime) · incomplete record")
+        #expect(titles[5] == "\(grayTime) · local.re…")
         #expect(titles[6] == "\(failedDot) local.re…")
         #expect(titles[7] == "\(exec) · \(TerminalStyle.Tool.value)echo a · b\(reset) · 3 ms")
         #expect(titles[8] == "\(exec) · \(TerminalStyle.Tool.value)echo abc…\(reset)")
         #expect(plain == records.map(\.title))
         #expect(styled.map(TerminalANSIText.stripANSI) == plain)
-        // The header of the detail names the tool and the parameter in the
-        // same colors.
+        // The detail keeps its existing styling: the timestamp is not muted.
         let header = TerminalToolLogPanelController.headerRows(
             records[0],
             position: 1,
@@ -306,7 +331,7 @@ struct TerminalToolLogPanelTests {
             width: 80,
             standardErrorIsTerminal: true
         )
-        #expect(header.first == titles[0])
+        #expect(header.first == "\(succeededDot) \(time) · \(tool) · \(parameter) · 235 ms")
     }
 
     @Test
@@ -315,6 +340,9 @@ struct TerminalToolLogPanelTests {
         let controller = harness.makeController()
         defer { controller.stop() }
         controller.open(Self.records)
+
+        await controller.handle(.focusPrevious)
+        #expect(focusedIndex(controller) == 1)
 
         // More keys than records: the focus ends on the last one, and stays there.
         for action in [TerminalSubAgentDetailAction.focusNext, .scrollDown, .focusNext, .scrollDown, .focusNext] {
@@ -343,6 +371,8 @@ struct TerminalToolLogPanelTests {
         let controller = harness.makeController()
         defer { controller.stop() }
         controller.open(Self.records)
+        await controller.handle(.focusPrevious)
+        await controller.handle(.scrollUp)
         #expect(focusedIndex(controller) == 0)
 
         // On the first record nothing moves and nothing is drawn.
@@ -370,6 +400,7 @@ struct TerminalToolLogPanelTests {
         defer { controller.stop() }
         controller.open(Array(Self.records.prefix(2)))
 
+        #expect(focusedIndex(controller) == 1)
         await controller.handle(.focusPrevious)
         #expect(focusedIndex(controller) == 0)
         await controller.handle(.focusNext)
