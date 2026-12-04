@@ -105,6 +105,36 @@ extension SwiftFeatureRuntime {
         featureBuildExecutor = executor
     }
 
+    /// Arguments for retrying a failed `swift build` once with SwiftPM's
+    /// native build system, or `nil` when the failure is not the linker probe.
+    ///
+    /// Swift Build probes the linker with `ld -version_details` and aborts when
+    /// it cannot parse the answer as JSON, as observed with Swift 6.4.3 and GNU
+    /// binutils 2.46 on Omarchy (Arch ARM). The native build system has no such
+    /// probe. `Scripts/install-linux.sh` applies the same single retry to `zen`;
+    /// other failures, timeouts, and builds that already name a build system
+    /// are never retried.
+    static func nativeBuildSystemRetryArguments(
+        after commandArguments: [String],
+        exitCode: Int32,
+        timedOut: Bool,
+        output: String
+    ) -> [String]? {
+        guard exitCode != 0,
+              !timedOut,
+              commandArguments.first == "build",
+              !commandArguments.contains(where: {
+                  $0 == "--build-system" || $0.hasPrefix("--build-system=")
+              }),
+              output.range(
+                  of: #"Could not parse output of `([^\s`]+/)?ld(\.lld|\.bfd)? -version_details` as JSON"#,
+                  options: .regularExpression
+              ) != nil else {
+            return nil
+        }
+        return ["build", "--build-system", "native"] + commandArguments.dropFirst()
+    }
+
     /// The real build of `invocation`: `swift build`, then `strip` for a
     /// release build.
     private func runFeatureBuild(
@@ -114,7 +144,7 @@ extension SwiftFeatureRuntime {
         let packageDirectoryURL = invocation.packageDirectoryURL
         let executableURL = invocation.executableURL
         let configuration = invocation.configuration
-        let commandArguments = invocation.commandArguments
+        var commandArguments = invocation.commandArguments
         let timeout = invocation.timeout
         let baseEnvironment = ProcessInfo.processInfo.environment
         let swiftExecutableURL = try Self.swiftExecutableURL(
@@ -130,20 +160,42 @@ extension SwiftFeatureRuntime {
             processEnvironment["PATH"] = ([swiftBinPath] + processSearchPaths)
                 .joined(separator: ":")
         }
-        let result: AsyncProcessResult
-        do {
-            result = try await AsyncProcessRunner.run(
-                executableURL: swiftExecutableURL,
-                arguments: commandArguments,
-                workingDirectory: packageDirectoryURL,
-                environment: processEnvironment,
-                timeout: timeout
-            )
-        } catch {
-            throw DirectToolError.processFailed(
-                "Could not launch Swift at \(swiftExecutableURL.path) to build feature "
-                    + "'\(featureID)' in \(packageDirectoryURL.path): \(error.localizedDescription)"
-            )
+        let buildEnvironment = processEnvironment
+        let launchSwiftBuild = { (arguments: [String], timeout: TimeInterval) async throws -> AsyncProcessResult in
+            do {
+                return try await AsyncProcessRunner.run(
+                    executableURL: swiftExecutableURL,
+                    arguments: arguments,
+                    workingDirectory: packageDirectoryURL,
+                    environment: buildEnvironment,
+                    timeout: timeout
+                )
+            } catch {
+                throw DirectToolError.processFailed(
+                    "Could not launch Swift at \(swiftExecutableURL.path) to build feature "
+                        + "'\(featureID)' in \(packageDirectoryURL.path): \(error.localizedDescription)"
+                )
+            }
+        }
+        let buildStartedAt = Date()
+        var result = try await launchSwiftBuild(commandArguments, timeout)
+        var buildStdout = result.stdout
+        var buildStderr = result.stderr
+        if let nativeArguments = Self.nativeBuildSystemRetryArguments(
+            after: commandArguments,
+            exitCode: result.exitCode,
+            timedOut: result.timedOut,
+            output: result.stdout + "\n" + result.stderr
+        ) {
+            // The retry shares the original time budget.
+            let remainingTimeout = timeout - Date().timeIntervalSince(buildStartedAt)
+            if remainingTimeout > 0 {
+                commandArguments = nativeArguments
+                result = try await launchSwiftBuild(commandArguments, remainingTimeout)
+                buildStdout += result.stdout
+                buildStderr += "\nLinker version probe failed; retried with the native build system.\n"
+                    + result.stderr
+            }
         }
         let executableAvailable = fileManager.isExecutableFile(
             atPath: executableURL.path
@@ -160,10 +212,10 @@ extension SwiftFeatureRuntime {
                 executablePath: executableURL.path,
                 exitCode: result.exitCode,
                 timedOut: result.timedOut,
-                stdout: result.stdout,
+                stdout: buildStdout,
                 stderr: executableAvailable
-                    ? result.stderr
-                    : result.stderr + "\nExecutable not found after build: \(executableURL.path)"
+                    ? buildStderr
+                    : buildStderr + "\nExecutable not found after build: \(executableURL.path)"
             )
         }
 
@@ -177,8 +229,8 @@ extension SwiftFeatureRuntime {
                 executablePath: executableURL.path,
                 exitCode: 1,
                 timedOut: false,
-                stdout: result.stdout,
-                stderr: result.stderr + "\nRelease builds require strip at \(stripExecutableURL.path)."
+                stdout: buildStdout,
+                stderr: buildStderr + "\nRelease builds require strip at \(stripExecutableURL.path)."
             )
         }
 
@@ -200,8 +252,8 @@ extension SwiftFeatureRuntime {
                 executablePath: executableURL.path,
                 exitCode: 1,
                 timedOut: false,
-                stdout: result.stdout,
-                stderr: result.stderr + "\nCould not launch strip: \(error.localizedDescription)"
+                stdout: buildStdout,
+                stderr: buildStderr + "\nCould not launch strip: \(error.localizedDescription)"
             )
         }
 
@@ -213,8 +265,8 @@ extension SwiftFeatureRuntime {
             executablePath: executableURL.path,
             exitCode: stripResult.exitCode,
             timedOut: stripResult.timedOut,
-            stdout: result.stdout + stripResult.stdout,
-            stderr: result.stderr + stripResult.stderr
+            stdout: buildStdout + stripResult.stdout,
+            stderr: buildStderr + stripResult.stderr
         )
     }
 }

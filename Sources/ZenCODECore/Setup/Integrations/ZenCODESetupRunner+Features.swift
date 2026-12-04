@@ -205,11 +205,22 @@ extension ZenCODESetupRunner {
                 let details = report.errors.isEmpty
                     ? "The build or enable step did not complete."
                     : report.errors.joined(separator: " ")
-                AgentOutput.standardError.writeString(
-                    "Could not \(verb) optional feature \(id): \(details) "
-                        + "Resolve the reported issue, then retry with "
-                        + "zen --install-features \(id).\n"
-                )
+                let buildOutput = report.build.map { $0.ok ? [] : $0.outputTail() } ?? []
+                if buildOutput.isEmpty {
+                    AgentOutput.standardError.writeString(
+                        "Could not \(verb) optional feature \(id): \(details) "
+                            + "Resolve the reported issue, then retry with "
+                            + "zen --install-features \(id).\n"
+                    )
+                } else {
+                    AgentOutput.standardError.writeString(
+                        "Could not \(verb) optional feature \(id): \(details)\n"
+                            + "  Last lines of the build output:\n"
+                            + buildOutput.map { "    \($0)\n" }.joined()
+                            + "Resolve the reported issue, then retry with "
+                            + "zen --install-features \(id).\n"
+                    )
+                }
                 // A failed materialization still replaced the package contents,
                 // so report it as a change rather than claiming nothing moved.
                 return report.copied

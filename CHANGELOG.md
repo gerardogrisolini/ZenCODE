@@ -10,6 +10,17 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Fixed
+
+- Optional features: a feature build that fails on the Swift Build
+  `ld -version_details` JSON probe is retried once with SwiftPM's native build
+  system, as the Linux installer already does for `zen`. This works around the
+  failure observed on Omarchy Arch ARM with Swift 6.4.3 and GNU binutils 2.46.
+  Other failures are not retried.
+- Optional features: when a build fails, `zen --setup` and
+  `zen --install-features` show the last lines of the SwiftPM output instead of
+  the exit code alone.
+
 ## [7.0.0] - 2026-12-04
 
 ### Breaking

@@ -114,6 +114,8 @@ build fails with the specific `ld -version_details` output-as-JSON probe error,
 it retries once with `--build-system native` and uses that build system to find
 the binary. This works around a failure observed with Swift 6.4.3 on Omarchy
 Arch ARM and GNU binutils 2.46; other build failures do not trigger a retry.
+Optional feature builds (`zen --setup`, `zen --install-features`, and
+`feature.build`) apply the same single retry, within the same build timeout.
 The macOS installer and Swiftly bootstrap are unchanged.
 
 The Linux archives link the Swift runtime dynamically, so they need the Swift

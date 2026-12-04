@@ -139,6 +139,22 @@ public struct SwiftFeatureBuildReport: Codable, Sendable {
     public let stderr: String
 }
 
+extension SwiftFeatureBuildReport {
+    /// The last non-blank lines of the build output, standard output first and
+    /// standard error last, so a presenter can show the cause SwiftPM reported
+    /// without the whole log.
+    public func outputTail(maximumLines: Int = 20) -> [String] {
+        guard maximumLines > 0 else {
+            return []
+        }
+        let lines = (stdout + "\n" + stderr)
+            .split(whereSeparator: \.isNewline)
+            .map(String.init)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        return Array(lines.suffix(maximumLines))
+    }
+}
+
 public struct SwiftFeatureScaffoldReport: Codable, Sendable {
     public let id: String
     public let directoryPath: String

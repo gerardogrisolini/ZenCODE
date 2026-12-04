@@ -118,6 +118,9 @@ enum ZenCODEOptionalFeatureInstaller {
                     didFail = true
                     writeMessage("  ✗ \(title) was not installed completely.\n")
                     writeReportErrors(report.errors)
+                    if let build = report.build, !build.ok {
+                        writeBuildOutputTail(build)
+                    }
                     writeMessage(
                         "    Fix the reported issue, then retry: zen --install-features \(id)" +
                         sourcePathHint(request.zenPackagePath) + "\n"
@@ -260,6 +263,17 @@ enum ZenCODEOptionalFeatureInstaller {
         }
         for error in errors {
             writeMessage("    \(error)\n")
+        }
+    }
+
+    private static func writeBuildOutputTail(_ build: SwiftFeatureBuildReport) {
+        let lines = build.outputTail()
+        guard !lines.isEmpty else {
+            return
+        }
+        writeMessage("    Last lines of the build output:\n")
+        for line in lines {
+            writeMessage("      \(line)\n")
         }
     }
 
