@@ -45,6 +45,60 @@ struct ScheduledPromptsSetupTests {
         #expect(fixture.recorder.versionReads == [fixture.builtPath])
     }
 
+    private static let probeError = "error: Could not parse output of `/usr/bin/ld -version_details` as JSON"
+
+    @Test
+    func linuxRetriesTheLinkerProbeAndInstallsTheNativeBuild() async throws {
+        let fixture = try Fixture(
+            build: .exits(1, stderr: Self.probeError),
+            nativeBuild: .succeeds(version: "ZenCRON 1", label: "native")
+        )
+        defer { fixture.cleanUp() }
+
+        let outcome = await fixture.run(.linux, buildTimeout: 60)
+
+        let arguments = ["-c", "release", "--product", "ZenCRON", "--package-path", fixture.workingCopy.path]
+        #expect(fixture.recorder.builds == [["build"] + arguments, ["build", "--build-system", "native"] + arguments])
+        let timeouts = fixture.recorder.timeouts
+        #expect(timeouts.first == 60)
+        let remaining = try #require(timeouts.last)
+        #expect(remaining > 0 && remaining <= 60)
+        #expect(outcome == .installed(path: fixture.installedPath, version: "ZenCRON 1"))
+        #expect(fixture.installedLabel == "native")
+    }
+
+    @Test
+    func failedNativeBuildReportsItsOwnErrorAndKeepsTheInstalledHost() async throws {
+        let finalError = Self.probeError + ": still invalid on retry"
+        let fixture = try Fixture(build: .exits(1, stderr: Self.probeError), nativeBuild: .exits(2, stderr: finalError))
+        defer { fixture.cleanUp() }
+        try fixture.install(label: "original", version: "ZenCRON 1")
+
+        let outcome = await fixture.run(.linux)
+
+        #expect(fixture.recorder.builds.count == 2)
+        #expect(outcome == .buildFailed(summary: "swift build exited with status 2.", output: finalError))
+        #expect(fixture.installedLabel == "original")
+    }
+
+    @Test
+    func otherLinuxFailuresAndTheMacOSBuildAreNotRetried() async throws {
+        let cases: [(ZenCRONInstallation.Platform, Fixture.Build)] = [
+            (.linux, .exits(1, stderr: "unrelated error")), (.linux, .timesOut),
+            (.macOS, .exits(1, stderr: Self.probeError))
+        ]
+        for (platform, build) in cases {
+            let fixture = try Fixture(build: build)
+            defer { fixture.cleanUp() }
+            let outcome = await fixture.run(platform)
+            guard case .buildFailed = outcome else {
+                Issue.record("expected build failure, got \(outcome)")
+                continue
+            }
+            #expect(fixture.recorder.builds.count == 1)
+        }
+    }
+
     @Test
     func aFailedInstallationLeavesTheInstalledHostAndSaysSo() async throws {
         let fixture = try Fixture(build: .succeeds(version: "ZenCRON 2", label: "newer"))
@@ -78,7 +132,7 @@ struct ScheduledPromptsSetupTests {
 private final class Recorder: Sendable {
     private struct State {
         var values: [String] = []
-        var builds: [String] = []
+        var builds: [[String]] = []
         var timeouts: [TimeInterval] = []
         var versionReads: [String] = []
         var progress: [String] = []
@@ -87,9 +141,9 @@ private final class Recorder: Sendable {
     private let state = Mutex(State())
 
     func record(_ value: String) { state.withLock { $0.values.append(value) } }
-    func recordBuild(_ path: String, timeout: TimeInterval) {
+    func recordBuild(_ arguments: [String], timeout: TimeInterval) {
         state.withLock {
-            $0.builds.append(path)
+            $0.builds.append(arguments)
             $0.timeouts.append(timeout)
         }
     }
@@ -97,7 +151,7 @@ private final class Recorder: Sendable {
     func recordProgress(_ line: String) { state.withLock { $0.progress.append(line) } }
 
     var values: [String] { state.withLock { $0.values } }
-    var builds: [String] { state.withLock { $0.builds } }
+    var builds: [[String]] { state.withLock { $0.builds } }
     var timeouts: [TimeInterval] { state.withLock { $0.timeouts } }
     var versionReads: [String] { state.withLock { $0.versionReads } }
     var progress: [String] { state.withLock { $0.progress } }
@@ -135,14 +189,17 @@ private struct Fixture {
     let checkoutURL: URL
     let checkout: Checkout
     let build: Build
+    let nativeBuild: Build?
     let recorder = Recorder()
 
     init(
         checkout: Checkout = .valid,
-        build: Build = .succeeds(version: "ZenCRON 1", label: "build")
+        build: Build = .succeeds(version: "ZenCRON 1", label: "build"),
+        nativeBuild: Build? = nil
     ) throws {
         self.checkout = checkout
         self.build = build
+        self.nativeBuild = nativeBuild
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("ZenCRON-setup-\(UUID().uuidString)", isDirectory: true)
         support = root.appendingPathComponent("support", isDirectory: true)
@@ -212,10 +269,10 @@ private struct Fixture {
                 guard checkout != .missing else { throw FakeError(message: "no checkout") }
                 return checkoutURL
             },
-            build: { package, timeout, progress in
-                recorder.recordBuild(package.path, timeout: timeout)
+            build: { package, arguments, timeout, progress in
+                recorder.recordBuild(arguments, timeout: timeout)
                 progress("fake build output")
-                switch build {
+                switch arguments.contains("native") ? nativeBuild ?? build : build {
                 case let .exits(status, stderr):
                     return ZenCODESetupRunner.ZenCRONBuildResult(
                         exitCode: status, timedOut: false, stdout: "", stderr: stderr

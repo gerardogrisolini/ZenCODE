@@ -133,6 +133,7 @@ extension ZenCODESetupRunner {
         /// and reports progress lines while it runs.
         var build: @Sendable (
             _ packageDirectory: URL,
+            _ arguments: [String],
             _ timeout: TimeInterval,
             _ progress: @escaping @Sendable (String) -> Void
         ) async throws -> ZenCRONBuildResult
@@ -142,13 +143,7 @@ extension ZenCODESetupRunner {
 
         static let live = ZenCRONSetupTools(
             checkoutURL: { try SwiftFeatureRuntime.zenCODESourceCheckoutURL() },
-            build: { packageDirectory, timeout, progress in
-                try await ZenCODESetupRunner.runZenCRONSwiftBuild(
-                    packageDirectory: packageDirectory,
-                    timeout: timeout,
-                    progress: progress
-                )
-            },
+            build: ZenCODESetupRunner.runZenCRONSwiftBuild,
             readVersion: { try await ZenCRONInstallation.version(ofExecutableAt: $0) },
             platform: .current
         )
@@ -161,6 +156,7 @@ extension ZenCODESetupRunner {
     /// environment, a timeout, and a periodic "still building" line.
     private static func runZenCRONSwiftBuild(
         packageDirectory: URL,
+        arguments: [String],
         timeout: TimeInterval,
         progress: @escaping @Sendable (String) -> Void
     ) async throws -> ZenCRONBuildResult {
@@ -195,7 +191,7 @@ extension ZenCODESetupRunner {
 
         let result = try await AsyncProcessRunner.run(
             executableURL: swiftExecutableURL,
-            arguments: zenCRONBuildArguments(packageDirectory: packageDirectory),
+            arguments: arguments,
             workingDirectory: packageDirectory,
             environment: environment,
             timeout: timeout
@@ -322,10 +318,24 @@ extension ZenCODESetupRunner {
             )
         }
 
-        progress("Running: swift " + zenCRONBuildArguments(packageDirectory: workingCopy).joined(separator: " "))
-        let buildResult: ZenCRONBuildResult
+        let arguments = zenCRONBuildArguments(packageDirectory: workingCopy)
+        progress("Running: swift " + arguments.joined(separator: " "))
+        var buildResult: ZenCRONBuildResult
         do {
-            buildResult = try await tools.build(workingCopy, buildTimeout, progress)
+            let deadline = ProcessInfo.processInfo.systemUptime + buildTimeout
+            buildResult = try await tools.build(workingCopy, arguments, buildTimeout, progress)
+            if tools.platform == .linux,
+               let retry = SwiftFeatureRuntime.nativeBuildSystemRetryArguments(
+                   after: arguments, exitCode: buildResult.exitCode, timedOut: buildResult.timedOut,
+                   output: buildResult.stdout + "\n" + buildResult.stderr
+               ) {
+                let remaining = deadline - ProcessInfo.processInfo.systemUptime
+                if remaining > 0 {
+                    try Task.checkCancellation()
+                    progress("Linker version probe failed; retrying with SwiftPM's native build system.")
+                    buildResult = try await tools.build(workingCopy, retry, remaining, progress)
+                }
+            }
         } catch {
             return .buildFailed(
                 summary: "swift could not be run: \(error.localizedDescription)",

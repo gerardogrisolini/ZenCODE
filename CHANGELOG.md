@@ -23,6 +23,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
   Astra for Builder, Planner, and Reviewer, and to GPT-6.1 Terra for Reporter.
   The DeepSeek Developer preset now uses the supported `high` thinking level.
 
+- ZenCRON: on Linux, `zen --setup` retries the ZenCRON build once with SwiftPM's
+  native build system if the linker's `ld -version_details` probe cannot be
+  parsed as JSON. The retry uses the remaining build timeout.
 - Optional features: a feature build that fails on the Swift Build
   `ld -version_details` JSON probe is retried once with SwiftPM's native build
   system, as the Linux installer already does for `zen`. This works around the

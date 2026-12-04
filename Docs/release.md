@@ -118,6 +118,7 @@ retry message replaces it. This works around a failure observed with Swift
 trigger a retry.
 Optional feature builds (`zen --setup`, `zen --install-features`, and
 `feature.build`) apply the same single retry, within the same build timeout.
+On Linux, `zen --setup` also applies it when building ZenCRON.
 The macOS installer and Swiftly bootstrap are unchanged.
 
 The Linux archives link the Swift runtime dynamically, so they need the Swift

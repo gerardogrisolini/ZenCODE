@@ -114,7 +114,7 @@ extension SwiftFeatureRuntime {
     /// probe. `Scripts/install-linux.sh` applies the same single retry to `zen`;
     /// other failures, timeouts, and builds that already name a build system
     /// are never retried.
-    static func nativeBuildSystemRetryArguments(
+    package static func nativeBuildSystemRetryArguments(
         after commandArguments: [String],
         exitCode: Int32,
         timedOut: Bool,
