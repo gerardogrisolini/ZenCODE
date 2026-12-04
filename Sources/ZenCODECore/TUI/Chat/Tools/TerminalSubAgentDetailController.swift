@@ -160,7 +160,8 @@ final class TerminalSubAgentDetailController {
     }
 
     /// Applies a key of the panel. In the agent list ↑/↓ move the focus,
-    /// Enter shows the focused agent and Esc/`q` close; in an agent's detail
+    /// stopping at the first and last agents; Enter shows the focused agent
+    /// and Esc/`q` close; in an agent's detail
     /// the scrolling keys scroll and Esc goes back to the list when the panel
     /// opened on it (``returnsToList``, with the focus on that agent, the
     /// following ended, and ``Environment/modeDidChange`` told), otherwise it
@@ -176,10 +177,14 @@ final class TerminalSubAgentDetailController {
         case let .choosing(entries, focusedIndex):
             switch action {
             case .scrollUp, .focusPrevious:
+                let previousMode = panel.mode
                 panel.apply(.focusPrevious, frameRows: environment.viewport().rows)
+                guard panel.mode != previousMode else { return }
                 render()
             case .scrollDown, .focusNext:
+                let previousMode = panel.mode
                 panel.apply(.focusNext, frameRows: environment.viewport().rows)
+                guard panel.mode != previousMode else { return }
                 render()
             case .confirm:
                 guard !entries.isEmpty else { return }

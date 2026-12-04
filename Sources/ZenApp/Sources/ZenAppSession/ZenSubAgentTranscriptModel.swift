@@ -139,7 +139,8 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
     @ObservationIgnored private var selectionReloadTask: Task<Void, Never>?
     /// ``stop()`` ran: the model writes nothing from now on.
     @ObservationIgnored private(set) var isStopped = false
-    /// The kinds of the latest transcript applied.
+    /// The kinds of the latest transcript applied, reduced to what a row
+    /// keeps of a tool call (``ZenToolCallPayload``).
     @ObservationIgnored private var kinds: [ChatTurnEntry.Kind]?
     /// The tool durations of the latest transcript applied, by call id.
     @ObservationIgnored private var callDurations: [String: Duration] = [:]
@@ -291,11 +292,12 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
         }
         guard read > appliedRead else { return }
         appliedRead = read
-        let kindsChanged = kinds != transcript.kinds
+        // The rows keep the metadata of a call, and its output only when the
+        // call failed (``ZenToolCallPayload``). The kinds the model keeps are
+        // the reduced ones, so those are what the next read is compared with.
+        let reducedKinds = transcript.kinds.map(ZenToolCallPayload.metadataOnly)
+        let kindsChanged = kinds != reducedKinds
         if kindsChanged {
-            // The rows show the metadata of a call; the output is read when its
-            // detail opens (``ZenToolCallDetailLoader``), so the tab keeps none.
-            let reducedKinds = transcript.kinds.map(ZenToolCallPayload.metadataOnly)
             kinds = reducedKinds
             let rows = ZenSubAgentTranscriptProjection.items(for: reducedKinds, agentID: agentID)
             if items != rows {
@@ -315,14 +317,6 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
         if availability != .available {
             availability = .available
         }
-    }
-
-    // MARK: - Tool calls
-
-    /// The result of the agent's call `callID`, read when its detail opens; the
-    /// tab keeps no output.
-    public func toolCallDetail(callID: String) async -> DirectAgentToolResult? {
-        await source.toolCallDetail(callID)
     }
 
     // MARK: - Keys

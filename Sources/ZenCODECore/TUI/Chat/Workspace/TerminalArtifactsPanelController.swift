@@ -232,9 +232,10 @@ final class TerminalArtifactsPanelController {
         watchViewport()
     }
 
-    /// Applies a key of the panel. In the file list ↑/↓ move the focus (no
-    /// reading is recorded), Enter shows the focused file (the reading is
-    /// recorded) and Esc/`q` close; in a file's diff the
+    /// Applies a key of the panel. In the file list ↑/↓ move the focus,
+    /// stopping at the first and last files (no reading is recorded), Enter
+    /// shows the focused file (the reading is recorded) and Esc/`q` close;
+    /// in a file's diff the
     /// scrolling keys scroll and Esc goes back to the list when the panel
     /// opened on it (``returnsToList``, with the focus on that file, and
     /// ``Environment/modeDidChange`` told), otherwise, or when no file is
@@ -249,10 +250,14 @@ final class TerminalArtifactsPanelController {
         case let .choosing(choices, focusedIndex):
             switch action {
             case .scrollUp, .focusPrevious:
+                let previousMode = panel.mode
                 panel.apply(.focusPrevious, frameRows: environment.viewport().rows)
+                guard panel.mode != previousMode else { return }
                 render()
             case .scrollDown, .focusNext:
+                let previousMode = panel.mode
                 panel.apply(.focusNext, frameRows: environment.viewport().rows)
+                guard panel.mode != previousMode else { return }
                 render()
             case .confirm:
                 guard !choices.isEmpty else { return }

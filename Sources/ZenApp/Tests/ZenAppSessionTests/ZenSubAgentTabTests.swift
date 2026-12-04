@@ -66,10 +66,6 @@ final class ZenSubAgentFeed: Sendable {
         var subscriptionCount = 0
         var terminationCount = 0
         var readCount = 0
-        /// The call ids a detail asked the result of, in order.
-        var toolCallDetailReads: [String] = []
-        /// What the history answers for a call id.
-        var toolCallOutputs: [String: String] = [:]
     }
 
     private let state: Mutex<State>
@@ -81,25 +77,8 @@ final class ZenSubAgentFeed: Sendable {
     var source: ZenSubAgentTranscriptSource {
         ZenSubAgentTranscriptSource(
             snapshotEvents: { [self] in subscribe() },
-            transcript: { [self] in read() },
-            toolCallDetail: { [self] callID in readToolCallDetail(callID) }
+            transcript: { [self] in read() }
         )
-    }
-
-    /// The reads of one tool call's result, by call id: what a detail of the tab
-    /// would ask for.
-    var toolCallDetailReads: [String] { state.withLock { $0.toolCallDetailReads } }
-
-    func setToolCallOutput(_ output: String, forCallID callID: String) {
-        state.withLock { $0.toolCallOutputs[callID] = output }
-    }
-
-    private func readToolCallDetail(_ callID: String) -> DirectAgentToolResult? {
-        state.withLock { state in
-            state.toolCallDetailReads.append(callID)
-            guard let output = state.toolCallOutputs[callID] else { return nil }
-            return DirectAgentToolResult(output: output, summary: "ok")
-        }
     }
 
     var subscriptionCount: Int { state.withLock { $0.subscriptionCount } }

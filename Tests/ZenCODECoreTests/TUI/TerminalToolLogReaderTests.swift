@@ -47,8 +47,8 @@ struct TerminalToolLogReaderTests {
         let records = try await Reader.recent(in: environment)
 
         #expect(records.map(\.title) == [
-            "2026-12-04 08:51:02 · search.locate · failed · 1500 ms",
-            "2026-12-04 08:50:45 · local.read · completed · 235 ms"
+            "🔴 2026-12-04 08:51:02 · search.locate · Docs/security.md · 1500 ms",
+            "🟢 2026-12-04 08:50:45 · local.read · Docs/security.md · 235 ms"
         ])
         let detail = try #require(records.first).detail
         #expect(detail.hasPrefix(
@@ -115,6 +115,58 @@ struct TerminalToolLogReaderTests {
         #expect(recorder.calls.map(\.arguments.last) == ["1d", "1h", "5m"])
         #expect(records.count == 1)
         #expect(records.first?.title.contains("· latest ·") == true)
+    }
+
+    @Test
+    func unifiedLogRetriesANarrowerWindowAfterATimeout() async throws {
+        let recorder = Fixture.Recorder()
+        let environment = Fixture.environment(
+            backend: .unifiedLog,
+            executables: [Reader.logPath],
+            recorder: recorder
+        ) { call in
+            if call.arguments.last == "1d" { return Fixture.result(timedOut: true) }
+            return Fixture.result([Fixture.unifiedLine(message: Fixture.message(tool: "found"))])
+        }
+
+        let records = try await Reader.recent(in: environment)
+
+        #expect(recorder.calls.map(\.arguments.last) == ["1d", "1h"])
+        #expect(recorder.calls.map(\.timeout) == [10, 6])
+        #expect(records.count == 1)
+        #expect(records.first?.title.contains("· found ·") == true)
+    }
+
+    @Test
+    func unifiedLogReportsTimeoutAfterAllWindowsTimeOut() async {
+        let recorder = Fixture.Recorder()
+        let environment = Fixture.environment(
+            backend: .unifiedLog,
+            executables: [Reader.logPath],
+            recorder: recorder
+        ) { _ in Fixture.result(timedOut: true) }
+
+        await #expect(throws: TerminalToolLogError.timedOut) {
+            try await Reader.recent(in: environment)
+        }
+        #expect(recorder.calls.map(\.arguments.last) == ["1d", "1h", "5m"])
+        #expect(recorder.calls.map(\.timeout) == [10, 6, 4])
+    }
+
+    @Test
+    func unifiedLogDoesNotRetryAnExitFailure() async {
+        let recorder = Fixture.Recorder()
+        let environment = Fixture.environment(
+            backend: .unifiedLog,
+            executables: [Reader.logPath],
+            recorder: recorder
+        ) { _ in Fixture.result(stderr: "usage error", exitCode: 64) }
+
+        await #expect(throws: TerminalToolLogError.failed("log exited with status 64: usage error")) {
+            try await Reader.recent(in: environment)
+        }
+        #expect(recorder.calls.map(\.arguments.last) == ["1d"])
+        #expect(recorder.calls.map(\.timeout) == [10])
     }
 
     @Test

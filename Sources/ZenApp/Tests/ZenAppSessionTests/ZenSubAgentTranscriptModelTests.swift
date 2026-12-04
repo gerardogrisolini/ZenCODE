@@ -118,44 +118,41 @@ struct ZenSubAgentTranscriptModelTests {
         try? await Task.sleep(for: .milliseconds(80))
     }
 
-
-
-
-
-
-
-
-
-
-
-    @Test("A tab keeps the metadata of a call and reads its output only when a detail asks for it")
-    func keepsNoToolOutput() async {
-        let toolCall = call("call-1")
+    @Test("A tab keeps the metadata of a call, and the output of a failed one only")
+    func keepsOnlyFailureOutput() async {
+        let succeeded = call("call-1")
+        let failed = call("call-2")
         let kinds: [ChatTurnEntry.Kind] = [
-            .toolCallStarted(toolCall),
-            .toolCallCompleted(toolCall, result: result("the file contents")),
+            .toolCallStarted(succeeded),
+            .toolCallCompleted(succeeded, result: result("the file contents")),
+            .toolCallStarted(failed),
+            .toolCallCompleted(failed, result: DirectAgentToolResult(
+                output: "Tool error: boom",
+                summary: "Tool error: boom",
+                status: .failed
+            )),
         ]
         let feed = ZenSubAgentFeed(transcript: transcript(kinds))
-        feed.setToolCallOutput("the file contents", forCallID: "call-1")
         let model = model(feed, sleep: Self.quickSleep)
         model.start()
         await waitUntil("the transcript is applied") { !model.items.isEmpty }
 
-        // The row shows the call without its output: nothing read anything yet.
-        let row = model.items.compactMap { item -> DirectAgentToolResult? in
-            guard case let .toolCall(_, result) = item.content else { return nil }
-            return result
-        }.first
-        #expect(feed.toolCallDetailReads.isEmpty)
-        #expect(row?.output.isEmpty == true)
-        #expect(row?.status == DirectAgentToolResult.Status.completed)
+        func row(_ callID: String) -> DirectAgentToolResult? {
+            model.items.compactMap { item -> DirectAgentToolResult? in
+                guard case let .toolCall(call, result) = item.content, call.id == callID else { return nil }
+                return result
+            }.first
+        }
 
-        // A detail reads the call's result, and only that one.
-        let detail = await model.toolCallDetail(callID: "call-1")
-        #expect(detail?.output == "the file contents")
-        #expect(feed.toolCallDetailReads == ["call-1"])
-        #expect(await model.toolCallDetail(callID: "call-2") == nil)
-        #expect(feed.toolCallDetailReads == ["call-1", "call-2"])
+        // A call that succeeded keeps its metadata and no output.
+        #expect(row("call-1")?.output.isEmpty == true)
+        #expect(row("call-1")?.summary == "the file contents")
+        #expect(row("call-1")?.status == DirectAgentToolResult.Status.completed)
+
+        // A call that failed keeps the description of its error.
+        #expect(row("call-2")?.output == "Tool error: boom")
+        #expect(row("call-2")?.summary == "Tool error: boom")
+        #expect(row("call-2")?.status == DirectAgentToolResult.Status.failed)
         model.stop()
     }
 

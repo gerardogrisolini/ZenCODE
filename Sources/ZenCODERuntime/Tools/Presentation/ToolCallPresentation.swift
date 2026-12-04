@@ -26,20 +26,30 @@ public enum ToolCallPresentation {
     /// Keeps the exact tool identity visible to compact clients such as ACP,
     /// while appending the safest available target context when one exists.
     public static func toolTitle(for toolCall: DirectAgentToolCall) -> String {
-        let target: String?
-        if toolCall.presentation != nil {
-            target = compactDisplayTarget(
-                for: toolCall,
-                presentation: resolved(for: toolCall, mode: .compact)
-            )
-        } else {
-            target = fallbackArgumentTarget(for: toolCall)
-        }
-
-        guard let target else {
+        guard let target = compactTarget(for: toolCall) else {
             return toolCall.name
         }
         return "\(toolCall.name) \(target)"
+    }
+
+    /// The compact target a client shows next to a call's tool name, the one
+    /// ``toolTitle(for:)`` appends to it: the tool-owned compact target (with a
+    /// safe scalar argument or the tool's semantic title when it has none) for
+    /// a call that carries a presentation, and a safe scalar argument alone
+    /// (`path`, `command`, and the like) for one that does not.
+    ///
+    /// - Parameter toolCall: The call, completed with its descriptor's
+    ///   presentation when the caller knows it.
+    /// - Returns: The target, or `nil` when the call has none, as for a tool
+    ///   without arguments.
+    public static func compactTarget(for toolCall: DirectAgentToolCall) -> String? {
+        if toolCall.presentation != nil {
+            return compactDisplayTarget(
+                for: toolCall,
+                presentation: resolved(for: toolCall, mode: .compact)
+            )
+        }
+        return fallbackArgumentTarget(for: toolCall)
     }
 
     public static func toolIcon(for toolName: String) -> String {

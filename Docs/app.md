@@ -216,12 +216,12 @@ The transcript shows what the terminal shows:
   that ran in the window's session, the duration the Core measured (a call of
   a saved session you load has none), between a disclosure chevron at the
   start, as in the `Thinking` block, and a status glyph at the end. Click a
-  line for the details the tool declares (parameters, code, diff, list) and
-  the bounded output of the result. The row itself keeps the metadata of the
-  call only (its status, its summary, its time): the output is read from the
-  session's history when the line opens, which shows `Reading the output…`
-  until it arrives, and is released as the line closes. A call of an earlier
-  run, or one the session's history no longer holds, opens without an output.
+  line for the details the tool declares (parameters, code, diff, list). The
+  row itself keeps the metadata of the call (its status, its summary, its
+  time) and nothing the tool returned, except for a call that failed: it
+  keeps its output, the description of the error, which the details show.
+  Opening a line reads nothing more, and a call that succeeded opens without
+  an output.
 - The file-change summary at the end of a turn, with the patch of each file
   behind a disclosure, its lines numbered like the artifacts' diffs, and the
   `/undo` hint. The file artifacts of the turns show in the artifacts sidebar
@@ -253,7 +253,8 @@ then the commands the window runs.
 
 **Find in Transcript…** (⌘F) opens a search bar above the conversation. It
 searches the visible rows and the live block, including attachment names, tool
-targets and output, notices, and task titles. Return or the down arrow selects
+targets and the error descriptions of the failed calls, notices, and task
+titles. Return or the down arrow selects
 the next match, the up arrow selects the previous one, and Esc closes the
 search. The current match is highlighted and centered in the list.
 
@@ -299,7 +300,8 @@ and its latest error. The card has the glass of the composer and stays still
 while the conversation scrolls under it. Above it is the agent's
 conversation, with the rows of the chat: the brief and the
 messages it received, as prompts, its reasoning, its text, and its tool calls
-with their results. While the agent works, the last row is the `Thinking`
+with their metadata, as in the conversation (a call that failed also keeps the
+description of its error). While the agent works, the last row is the `Thinking`
 block of the current phase: it appears as soon as the phase starts, even
 before its reasoning streams, and the whole reasoning grows inside it,
 paragraph after paragraph, until the conversation has it, so it is never

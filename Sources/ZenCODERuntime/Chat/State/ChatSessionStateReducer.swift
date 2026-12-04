@@ -34,9 +34,11 @@ import ToolCore
 /// (``ChatSessionPresenter/presentRestoredLog(_:)``).
 ///
 /// With ``ChatTurnOrigin/app`` as its default origin the reducer publishes
-/// only the display metadata of tool results. The controller's transcript
-/// and presenter events still carry their original data. Other origins
-/// retain full results, including the terminal's Telegram catch-up log.
+/// only the display metadata of tool results: a failed call keeps its
+/// output, the description of the error, and every other call keeps none.
+/// The controller's transcript and presenter events still carry their
+/// original data. Other origins retain full results, including the
+/// terminal's Telegram catch-up log.
 ///
 /// It is isolated to ``ChatSessionActor``, the controller's isolation, so it
 /// receives the controller's calls in order without hopping, and the
@@ -478,11 +480,13 @@ public final class ChatSessionStateReducer: ChatSessionObserver {
     /// The one place that assigns a sequence: appends the entry to the log
     /// and to its projection, then bounds the log. Discarding app payloads
     /// here covers both live completions and restored log entries, before
-    /// either the log or its projections can keep the payload alive.
+    /// either the log or its projections can keep the payload alive. A
+    /// failed call keeps its output, the description of the error; every
+    /// other call keeps only its display metadata.
     private func append(_ presentedKind: ChatTurnEntry.Kind, turnID: Int?) {
         let kind: ChatTurnEntry.Kind
         if defaultOrigin == .app, case let .toolCallCompleted(call, result) = presentedKind {
-            kind = .toolCallCompleted(call, result: result.metadataOnly)
+            kind = .toolCallCompleted(call, result: result.metadataOnly(for: call))
         } else {
             kind = presentedKind
         }

@@ -22,21 +22,17 @@ enum ToolLogFixture {
         summary: String = "ok",
         durationMilliseconds: Int? = 235,
         agentName: String? = "Developer",
-        arguments: JSONValue = .object(["path": .string("Docs/security.md")]),
-        toolCallID: String = "call_1",
-        sessionID: String = "terminal-1",
-        agentID: String = "developer",
-        isSubAgent: Bool = false
+        arguments: JSONValue = .object(["path": .string("Docs/security.md")])
     ) -> String {
         var fields: [String: JSONValue] = [
             "event": .string("tool_execution"),
             "tool": .string(tool),
-            "toolCallID": .string(toolCallID),
+            "toolCallID": .string("call_1"),
             "arguments": arguments,
-            "agentID": .string(agentID),
+            "agentID": .string("developer"),
             "model": .string("test-model"),
-            "isSubAgent": .bool(isSubAgent),
-            "sessionID": .string(sessionID),
+            "isSubAgent": .bool(false),
+            "sessionID": .string("terminal-1"),
             "workingDirectory": .string("/work/project"),
             "status": .string(status),
             "summary": .string(summary)
@@ -139,6 +135,7 @@ enum ToolLogFixture {
     struct Call: Sendable, Equatable {
         let executable: String
         let arguments: [String]
+        var timeout: TimeInterval = Reader.processTimeout
     }
 
     final class Recorder: Sendable {
@@ -177,8 +174,8 @@ enum ToolLogFixture {
             backend: backend,
             timeZone: TimeZone(secondsFromGMT: 0)!,
             isExecutableFile: { executables.contains($0) },
-            run: { executable, arguments in
-                let call = Call(executable: executable, arguments: arguments)
+            run: { executable, arguments, timeout in
+                let call = Call(executable: executable, arguments: arguments, timeout: timeout)
                 recorder.record(call)
                 return try run(call)
             },

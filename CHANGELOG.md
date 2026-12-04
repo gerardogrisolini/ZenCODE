@@ -14,15 +14,18 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 - `/tools logs` opens Console.app in the macOS app and a keyboard-driven log
   viewer in the terminal, including over SSH. The terminal shows recent tool
-  executions from the system log, newest first. Use `↑`/`↓` to select a record,
-  `Enter` to inspect it, and `Esc` to return. The list shows each tool's name
-  in color, and a record's detail shows its JSON indented and highlighted,
-  including records the system log cut short. For the calls of the current
-  session and of the sub-agents still in memory, the detail also shows the
-  tool's result, read when that record's detail opens and released when it
-  closes (the system log does not carry results); any other record says why it
-  has none. Without an interactive layout, it prints a bounded snapshot to
-  stderr. See
+  executions from the system log, newest first. Use `↑`/`↓` to select a record
+  (the selection stops at the first and the last record), `Enter` to inspect
+  it, and `Esc` to return. Each row shows the tool's name and its main
+  parameter in the colors the chat gives them (the selection colors only its
+  `▸`), and a green (succeeded) or red (failed) dot in place of the
+  status; a record's detail shows its JSON indented and highlighted,
+  including records the system log cut short. The record of a failed call
+  carries the description of its error in its `summary`, cut to fit the roughly
+  1 KB the system log keeps of a message; the log does not carry results. On
+  macOS a read that times out retries with narrower windows (1d → 1h → 5m, 20 s
+  at most in total). Without an interactive layout, it prints a bounded
+  snapshot to stderr. See
   [Docs/zen.md](Docs/zen.md) and [Docs/app.md](Docs/app.md#tool-logs).
 
 - Terminal `/artifacts`: the rows of the files whose diff you have not opened
@@ -62,14 +65,17 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- Terminal `/subagent` and `/artifacts`: `↑`/`↓` in the list stop at the
+  first and last entry instead of wrapping around, as in `/tools logs`.
+
 - macOS app: a conversation row keeps the display metadata of a tool call
   (status, summary, elapsed time) and no longer holds what the tool returned.
-  Expanding a call reads that one result from the session's history, releases it
-  as the row closes, and shows `Reading the output…` meanwhile. The state the
-  app publishes stops carrying the outputs, attachments, and file changes of a
-  tool result, so a long session costs its metadata alone; the terminal, ACP,
-  and the headless runner keep their full results. The transcript search no
-  longer matches inside a tool output, which is not in the rows.
+  A call that failed keeps the description of its error, which shows when you
+  expand it; expanding a call reads nothing more. The state the app publishes
+  stops carrying the attachments and file changes of a tool result, and the
+  output of a call that succeeded, so a long session costs its metadata and its
+  errors alone; the terminal, ACP, and the headless runner keep their full
+  results. The transcript search finds the descriptions of the errors.
 
 - macOS app: the Artifacts sidebar groups turns in an accordion with at most
   one turn open. It follows the latest turn as artifacts arrive: while a new

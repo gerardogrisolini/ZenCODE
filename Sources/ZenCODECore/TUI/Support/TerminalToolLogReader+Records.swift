@@ -24,6 +24,18 @@ extension TerminalToolLogReader {
     /// What joins the parts of a record's title.
     static let titleSeparator = " · "
 
+    /// The marker that opens the title of a record whose call completed.
+    static let succeededMarker = "🟢"
+    /// The marker that opens the title of a record whose call ended in any
+    /// other status (`failed`, `permissionDenied`, …).
+    static let failedMarker = "🔴"
+
+    /// The status the writer logs for a call that completed.
+    private static let completedStatus = "completed"
+
+    /// The most scalars of the parameter in a record's title.
+    private static let maximumParameterScalars = 120
+
     private static let maximumMessageBytes = 65_536
     private static let maximumDetailScalars = 8_000
     /// The deepest level ``indentedPartialJSON(_:)`` indents further.
@@ -44,17 +56,35 @@ extension TerminalToolLogReader {
 
     /// The record of one log entry's message, with the entry's time and source.
     ///
-    /// A complete message gives the tool and its outcome for the title and its
-    /// JSON, formatted, for the detail, and the keys the result of its call is
-    /// looked up with (``TerminalToolLogRecord/toolCallID``,
-    /// ``TerminalToolLogRecord/sessionID``, ``TerminalToolLogRecord/agentID``,
-    /// ``TerminalToolLogRecord/isSubAgent``). One the system logger cut short
-    /// (Unified Logging keeps about 1 KB) is shown as its text, marked
-    /// incomplete, and indented as far as it goes when it opens as JSON
-    /// (``indentedPartialJSON(_:)``); it has no lookup key, since the ones the
-    /// writer sorts last, `toolCallID` among them, are the first it loses. The
-    /// record has no result: ``TerminalToolLogResults`` adds it.
-    static func makeRecord(message: String, time: String?, source: String) -> TerminalToolLogRecord {
+    /// A complete message gives the title and its JSON, formatted, for the
+    /// detail; the record's `summary`, which holds the error description of a
+    /// failed call, is part of that JSON. The title opens with the marker of
+    /// the outcome (``succeededMarker`` for
+    /// `completed`, ``failedMarker`` for any other status; none when the record
+    /// has no status), then the time, the tool, the call's main parameter, and
+    /// the duration, joined by ``titleSeparator``. The parameter is the compact
+    /// target the chat shows for the call
+    /// (`ToolCallPresentation.compactTarget(for:)`), found with the
+    /// descriptor of the tool in `toolDescriptors` when there is one and from
+    /// the call's own arguments otherwise, and kept as the record's
+    /// `parameter`; a record without tool, or whose
+    /// `arguments` are not an object (the writer cuts long ones to a string),
+    /// has none. The status itself is only in the detail, and a record without
+    /// one says `unknown status` in its title.
+    ///
+    /// The writer's plain-text record (`tool_execution status=… tool=…`) keeps
+    /// its text as the title, with the marker of its status in front. One the
+    /// system logger cut short (Unified Logging keeps about 1 KB) is shown as
+    /// its text, marked incomplete, and indented as far as it goes when it
+    /// opens as JSON (``indentedPartialJSON(_:)``); it has no marker. The
+    /// record carries nothing but the log's own metadata and JSON: the log holds
+    /// no tool result.
+    static func makeRecord(
+        message: String,
+        time: String?,
+        source: String,
+        toolDescriptors: [String: DirectToolDescriptor] = [:]
+    ) -> TerminalToolLogRecord {
         let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
         let time = time.map { oneLine($0, limit: 40) }.flatMap { $0.isEmpty ? nil : $0 }
         var header = ["Source: \(oneLine(source, limit: 300))"]
@@ -62,23 +92,28 @@ extension TerminalToolLogReader {
             header.insert("Time: \(time)", at: 0)
         }
         var titleParts = time.map { [$0] } ?? []
+        var marker: String?
         var tool: String?
-        var toolCallID: String?
-        var sessionID: String?
-        var agentID: String?
-        var isSubAgent: Bool?
+        var parameter: String?
         let body: String
         if text.utf8.count <= maximumMessageBytes, let object = jsonObject(text) {
             let named = scalarText(object["tool"]).map { oneLine($0, limit: 120) }
             tool = named.flatMap { $0.isEmpty ? nil : $0 }
-            toolCallID = scalarText(object["toolCallID"])
-            sessionID = scalarText(object["sessionID"])
-            agentID = scalarText(object["agentID"])
-            if case let .bool(flag)? = object["isSubAgent"] {
-                isSubAgent = flag
-            }
             titleParts.append(named ?? "unknown tool")
-            titleParts.append(oneLine(scalarText(object["status"]) ?? "unknown status", limit: 60))
+            if let rawTool = scalarText(object["tool"]) {
+                parameter = parameterText(
+                    tool: rawTool,
+                    toolCallID: scalarText(object["toolCallID"]),
+                    arguments: object["arguments"],
+                    toolDescriptors: toolDescriptors
+                )
+                titleParts += parameter.map { [$0] } ?? []
+            }
+            if let status = scalarText(object["status"]) {
+                marker = statusMarker(status)
+            } else {
+                titleParts.append("unknown status")
+            }
             if case let .number(milliseconds)? = object["durationMilliseconds"],
                milliseconds >= 0, let duration = Int(exactly: milliseconds) {
                 titleParts.append("\(duration) ms")
@@ -88,6 +123,7 @@ extension TerminalToolLogReader {
         } else {
             if text.hasPrefix(fallbackPrefix) {
                 // The writer's own plain-text record: its tool and status are in it.
+                marker = fallbackStatus(of: text).map(statusMarker)
                 titleParts.append(oneLine(text, limit: 120))
             } else {
                 titleParts.append("incomplete record")
@@ -99,14 +135,48 @@ extension TerminalToolLogReader {
             body = safe.hasPrefix("{") ? indentedPartialJSON(safe) : safe
         }
         return TerminalToolLogRecord(
-            title: oneLine(titleParts.joined(separator: titleSeparator), limit: 220),
+            title: oneLine(
+                (marker.map { $0 + " " } ?? "") + titleParts.joined(separator: titleSeparator),
+                limit: 220
+            ),
             detail: (header + ["", body]).joined(separator: "\n"),
             tool: tool,
-            toolCallID: toolCallID,
-            sessionID: sessionID,
-            agentID: agentID,
-            isSubAgent: isSubAgent
+            parameter: parameter
         )
+    }
+
+    /// The marker of a call that ended in `status`: ``succeededMarker`` for
+    /// `completed`, ``failedMarker`` for any other.
+    private static func statusMarker(_ status: String) -> String {
+        status == completedStatus ? succeededMarker : failedMarker
+    }
+
+    /// The status in the writer's plain-text record (`tool_execution
+    /// status=<status> tool=<tool>`), or `nil` when it has none.
+    private static func fallbackStatus(of text: String) -> String? {
+        let status = text.dropFirst(fallbackPrefix.count).prefix { !$0.isWhitespace }
+        return status.isEmpty ? nil : String(status)
+    }
+
+    /// The parameter of a call for the title: the compact target the chat shows
+    /// (`ToolCallPresentation.compactTarget(for:)`) on one line, or `nil` when
+    /// the arguments are not an object or the call has no target.
+    private static func parameterText(
+        tool: String,
+        toolCallID: String?,
+        arguments: JSONValue?,
+        toolDescriptors: [String: DirectToolDescriptor]
+    ) -> String? {
+        guard case let .object(arguments)? = arguments else { return nil }
+        let call = DirectAgentToolCall(
+            id: toolCallID ?? "",
+            name: tool,
+            argumentsObject: arguments.mapValues { $0.jsonObject },
+            argumentsJSON: ""
+        ).presented(withKnown: toolDescriptors)
+        guard let target = ToolCallPresentation.compactTarget(for: call) else { return nil }
+        let parameter = oneLine(target, limit: maximumParameterScalars)
+        return parameter.isEmpty ? nil : parameter
     }
 
     /// The JSON object `text` holds, or `nil` when it is not one.

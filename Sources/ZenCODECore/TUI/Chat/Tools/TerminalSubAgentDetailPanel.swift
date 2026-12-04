@@ -174,7 +174,8 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
     /// the body and follow mode is re-derived after every scroll: it is on
     /// exactly when the window ends at the last body row. In
     /// ``Mode/choosing(entries:focusedIndex:)`` only the focus moves,
-    /// cyclically. Every other action leaves the panel unchanged.
+    /// stopping at the first and last entries. Every other action leaves the
+    /// panel unchanged.
     mutating func apply(_ action: TerminalSubAgentDetailAction, frameRows: Int) {
         switch mode {
         case let .choosing(entries, focusedIndex):
@@ -182,9 +183,9 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
             let current = min(max(0, focusedIndex), entries.count - 1)
             switch action {
             case .focusPrevious:
-                mode = .choosing(entries: entries, focusedIndex: current == 0 ? entries.count - 1 : current - 1)
+                mode = .choosing(entries: entries, focusedIndex: max(0, current - 1))
             case .focusNext:
-                mode = .choosing(entries: entries, focusedIndex: current == entries.count - 1 ? 0 : current + 1)
+                mode = .choosing(entries: entries, focusedIndex: min(entries.count - 1, current + 1))
             case .scrollUp, .scrollDown, .pageUp, .pageDown, .top, .bottom, .confirm, .close, .closeList:
                 return
             }

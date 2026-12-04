@@ -64,13 +64,13 @@ struct ZenTranscriptProjectionTests {
 
         // A tool call closes the block; its result fills the call's row with its
         // display metadata, and the time the Core measured for it. The output of
-        // the call is not in the row: the detail of the call reads it when it
-        // opens.
+        // a call that succeeded is not in the row: only a failed call keeps its
+        // output, the description of the error.
         let call = toolCall("call-1", "local.read")
         let result = DirectAgentToolResult(
             output: "contents", summary: "read 1 file", elapsed: .milliseconds(1_250)
         )
-        let rowResult = result.metadataOnly
+        let rowResult = result.metadataOnly(for: call)
         await reducer.presentToolCallStarted(call)
         snapshot = await reducer.snapshot
         let changed3 = projection.update(with: snapshot)

@@ -96,7 +96,7 @@ extension TerminalToolLogReaderTests {
         let record = Reader.makeRecord(message: message, time: "2026-12-04 08:50:45", source: "test")
 
         #expect(Reader.isToolRecord(message))
-        #expect(record.title == "2026-12-04 08:50:45 · web.fetch · failed · 42 ms")
+        #expect(record.title == "\u{1F534} 2026-12-04 08:50:45 · web.fetch · https://[redacted]@example.com/x · 42 ms")
         #expect(record.detail.contains("\"message\" : \"network down\""))
         #expect(record.detail.contains("[redacted]"))
         for secret in ["hunter2", "sk-abcdefghijklmnopqrstuvwxyz", "abcdef0123456789"] {
@@ -170,7 +170,7 @@ extension TerminalToolLogReaderTests {
             source: "test"
         )
 
-        #expect(record.title == "2026-12-04 08:50:45 · tool_execution status=failed tool=local.read")
+        #expect(record.title == "🔴 2026-12-04 08:50:45 · tool_execution status=failed tool=local.read")
         #expect(record.tool == nil)
         #expect(!record.detail.contains("Note:"))
         #expect(record.detail.hasSuffix("\n\ntool_execution status=failed tool=local.read"))
@@ -199,73 +199,6 @@ extension TerminalToolLogReaderTests {
         #expect(cut.detail.hasSuffix("\n\n" + body))
         // The same layout as the complete record's, up to the cut.
         #expect(complete.detail.contains(String(body.dropLast("sec<…>".count))))
-    }
-
-    @Test
-    func aCompleteRecordKeepsTheKeysOfItsCallAndACutOneHasNone() throws {
-        let message = Fixture.message(
-            toolCallID: "call_7",
-            sessionID: "agent_a_session",
-            agentID: "agent_a",
-            isSubAgent: true
-        )
-
-        let complete = Reader.makeRecord(message: message, time: nil, source: "test")
-
-        #expect(complete.toolCallID == "call_7")
-        #expect(complete.sessionID == "agent_a_session")
-        #expect(complete.agentID == "agent_a")
-        #expect(complete.isSubAgent == true)
-        // The search of the result is not made by the reader.
-        #expect(complete.result == nil)
-        #expect(Reader.makeRecord(message: Fixture.message(), time: nil, source: "test").isSubAgent == false)
-
-        // A cut message is text, not JSON: none of its keys is a lookup key, even
-        // those the writer sorts first (`agentID`). The writer's plain-text
-        // record never had them.
-        let end = try #require(message.range(of: "urity.md")).lowerBound
-        let cutMessages = [
-            String(message[..<end]) + "<…>",
-            Fixture.cut(message, bytes: 200),
-            "tool_execution status=failed tool=local.read"
-        ]
-        for cutMessage in cutMessages {
-            let record = Reader.makeRecord(message: cutMessage, time: nil, source: "test")
-            #expect(record.toolCallID == nil)
-            #expect(record.sessionID == nil)
-            #expect(record.agentID == nil)
-            #expect(record.isSubAgent == nil)
-            #expect(record.result == nil)
-        }
-    }
-
-    @Test
-    func aCompleteRecordWithoutTheKeysOfItsCallHasNoneEither() {
-        let record = Reader.makeRecord(
-            message: #"{"event":"tool_execution","tool":"local.read","status":"completed","toolCallID":"","sessionID":7}"#,
-            time: nil,
-            source: "test"
-        )
-
-        #expect(record.tool == "local.read")
-        #expect(record.toolCallID == nil)
-        #expect(record.sessionID == nil)
-        #expect(record.agentID == nil)
-        #expect(record.isSubAgent == nil)
-    }
-
-    @Test
-    func theKeysOfACallDoNotChangeTheTitleOrTheDetail() {
-        let plain = Reader.makeRecord(message: Fixture.message(), time: "2026-12-04 08:50:45", source: "test")
-        let other = Reader.makeRecord(
-            message: Fixture.message(toolCallID: "call_2", sessionID: "terminal-2", agentID: "x", isSubAgent: true),
-            time: "2026-12-04 08:50:45",
-            source: "test"
-        )
-
-        #expect(plain.title == other.title)
-        #expect(plain.detail.contains("\"toolCallID\" : \"call_1\""))
-        #expect(!plain.detail.contains("Result"))
     }
 
     /// Text cut short, and what ``TerminalToolLogReader/indentedPartialJSON(_:)``
@@ -332,7 +265,7 @@ extension TerminalToolLogReaderTests {
 
         let record = Reader.makeRecord(message: message, time: nil, source: "test")
 
-        #expect(record.title == "local.read · completed")
+        #expect(record.title == "🟢 local.read · Docs/security.md")
     }
 
     @Test

@@ -222,6 +222,39 @@ struct TerminalArtifactsPanelReadStateTests {
     // MARK: Focus and reload are not readings
 
     @Test
+    func listFocusStopsAtBothEndsWithoutRedrawing() async {
+        let harness = ArtifactsPanelHarness(snapshot: Self.threeFiles)
+        let controller = harness.makeController()
+        defer { controller.stop() }
+        controller.open(choosing: harness.snapshot)
+
+        let firstFrameCount = harness.frames.count
+        for action: TerminalSubAgentDetailAction in [.focusPrevious, .scrollUp, .focusPrevious, .scrollUp] {
+            await controller.handle(action)
+        }
+        #expect(focusedIndex(controller) == 0)
+        #expect(harness.frames.count == firstFrameCount)
+
+        await controller.handle(.focusNext)
+        #expect(focusedIndex(controller) == 1)
+        #expect(harness.frames.count == firstFrameCount + 1)
+        await controller.handle(.scrollDown)
+        #expect(focusedIndex(controller) == 2)
+        #expect(harness.frames.count == firstFrameCount + 2)
+
+        let lastFrameCount = harness.frames.count
+        for action: TerminalSubAgentDetailAction in [.focusNext, .scrollDown, .focusNext, .scrollDown] {
+            await controller.handle(action)
+        }
+        #expect(focusedIndex(controller) == 2)
+        #expect(harness.frames.count == lastFrameCount)
+
+        await controller.handle(.focusPrevious)
+        #expect(focusedIndex(controller) == 1)
+        #expect(harness.frames.count == lastFrameCount + 1)
+    }
+
+    @Test
     func focusAndScrollingDoNotMarkAnyRead() async {
         let harness = ArtifactsPanelHarness(snapshot: Self.threeFiles)
         let controller = harness.makeController()

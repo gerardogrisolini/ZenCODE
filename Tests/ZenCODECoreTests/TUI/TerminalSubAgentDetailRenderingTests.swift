@@ -6,6 +6,25 @@ import Testing
 @Suite
 struct TerminalSubAgentDetailRenderingTests {
     @Test
+    func choosingFocusStopsAtBothEnds() {
+        let entries = ["one", "two", "three"].map {
+            TerminalSubAgentDetailPanel.ChoiceEntry(id: $0, title: $0)
+        }
+        var panel = TerminalSubAgentDetailPanel(mode: .choosing(entries: entries, focusedIndex: 0))
+
+        panel.apply(.focusPrevious, frameRows: 24)
+        #expect(panel.mode == .choosing(entries: entries, focusedIndex: 0))
+        panel.apply(.focusNext, frameRows: 24)
+        #expect(panel.mode == .choosing(entries: entries, focusedIndex: 1))
+        panel.apply(.focusNext, frameRows: 24)
+        #expect(panel.mode == .choosing(entries: entries, focusedIndex: 2))
+        panel.apply(.focusNext, frameRows: 24)
+        #expect(panel.mode == .choosing(entries: entries, focusedIndex: 2))
+        panel.apply(.focusPrevious, frameRows: 24)
+        #expect(panel.mode == .choosing(entries: entries, focusedIndex: 1))
+    }
+
+    @Test
     func headerLeavesOneBlankRowAboveBottomBorder() {
         let snapshot = DirectSubAgentRuntime.AgentSnapshot(
             id: "agent-1",

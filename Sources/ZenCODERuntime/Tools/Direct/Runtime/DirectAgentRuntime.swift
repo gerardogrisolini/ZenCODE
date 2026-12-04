@@ -146,10 +146,21 @@ public struct DirectAgentToolResult: Sendable, Equatable {
         self.elapsed = elapsed
     }
 
-    /// The display metadata of this result, without the tool payload. Use it
-    /// for long-lived UI projections, not for transcripts or model input.
-    public var metadataOnly: DirectAgentToolResult {
-        DirectAgentToolResult(output: "", summary: summary, status: status, elapsed: elapsed)
+    /// The display metadata of this result, without the tool payload: its
+    /// summary, status and elapsed time. Only a failed call keeps its
+    /// `output`, which is the description of the error (a non-completed
+    /// status, a `Tool error:` output, or a `local.exec` that ended with a
+    /// non-zero exit code, as ``ToolRenderingPolicy`` decides for `call`);
+    /// every other call gets an empty one. Attachments and file changes are
+    /// always discarded. Use it for long-lived UI projections, not for
+    /// transcripts or model input.
+    public func metadataOnly(for call: DirectAgentToolCall) -> DirectAgentToolResult {
+        DirectAgentToolResult(
+            output: ToolRenderingPolicy.toolResultIsFailure(for: call, result: self) ? output : "",
+            summary: summary,
+            status: status,
+            elapsed: elapsed
+        )
     }
 
     /// The same result with `elapsed` as its measured time (`nil` clears it).

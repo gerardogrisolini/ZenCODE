@@ -51,9 +51,6 @@ actor ScriptedChatRuntime: ChatSessionManagementRuntime {
     private(set) var queries: [Query] = []
     private var sessionConfigurations: [String: AgentCoreSessionConfiguration] = [:]
     private var sessionHistories: [String: [AgentRuntimeMessage]] = [:]
-    /// The sessions that answer ``snapshotSession`` as a live one does.
-    private var liveSessionHistories: [String: [AgentRuntimeMessage]] = [:]
-    private var subAgentTranscripts: [String: ChatSubAgentTranscript] = [:]
     private var sessionPromptSkills: [String: [PromptSkill]] = [:]
     private var preloadedModelID: String?
     /// What ``activeToolDescriptors(sessionID:)`` answers; none by default.
@@ -238,41 +235,8 @@ actor ScriptedChatRuntime: ChatSessionManagementRuntime {
         try await taskOrchestrator.removeGraph(id: id, sessionID: sessionID)
     }
 
-    /// Makes the runtime answer ``snapshotSession`` for `sessionID` with
-    /// `history`, as a session whose turns are running does before its messages
-    /// reach the controller's transcript.
-    func startLiveSession(_ sessionID: String, history: [AgentRuntimeMessage]) {
-        liveSessionHistories[sessionID] = history
-    }
-
-    /// Makes ``subAgentTranscript(agentID:rootSessionID:)`` answer `transcript`.
-    func setSubAgentTranscript(_ transcript: ChatSubAgentTranscript) {
-        subAgentTranscripts[transcript.agentID] = transcript
-    }
-
-    /// Makes the agent's transcript unavailable, as it is once the agent ended.
-    func removeSubAgentTranscript(agentID: String) {
-        subAgentTranscripts[agentID] = nil
-    }
-
-    func subAgentTranscript(agentID: String, rootSessionID _: String) async -> ChatSubAgentTranscript? {
-        subAgentTranscripts[agentID]
-    }
-
     func snapshotSession(id sessionID: String) async -> AgentRuntimeSessionSnapshot? {
         queries.append(.snapshotSession(sessionID))
-        if let history = liveSessionHistories[sessionID] {
-            return AgentRuntimeSessionSnapshot(
-                sessionID: sessionID,
-                workingDirectoryPath: "/",
-                systemPrompt: nil,
-                cacheKey: nil,
-                history: history,
-                allowedToolNames: nil,
-                thinkingSelection: nil,
-                preserveThinking: false
-            )
-        }
         guard let configuration = sessionConfigurations[sessionID] else {
             return nil
         }
