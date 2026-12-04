@@ -12,6 +12,13 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Added
 
+- `/tools logs` opens Console.app in the macOS app and a keyboard-driven log
+  viewer in the terminal, including over SSH. The terminal shows recent tool
+  executions from the system log, newest first. Use `↑`/`↓` to select a record,
+  `Enter` to inspect it, and `Esc` to return. Without an interactive layout,
+  it prints a bounded snapshot to stderr. See [Docs/zen.md](Docs/zen.md) and
+  [Docs/app.md](Docs/app.md#tool-logs).
+
 - Terminal `/artifacts`: the rows of the files whose diff you have not opened
   yet carry a `●` in their first column until you open them. Opening the
   panel, moving the focus, and the panel's live updates do not count as
@@ -23,8 +30,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - Terminal: the top border of the composer carries two unread badges at its
   right end, `Chat N` for the shared-chat messages you have not read and
   `Artifacts N` for the `/artifacts` rows whose diff you have not opened, in
-  the order of the app's toolbar. Each chip is reverse video in the colour of
-  what it counts, hidden at zero and `99+` past 99, and it keeps the frame
+  the order of the app's toolbar. Each badge uses coloured text without a
+  background fill, is hidden at zero and shows `99+` past 99. The frame stays
   whole on a narrow terminal, giving up Artifacts first and then Chat. The Chat
   count follows the reader while it is closed too; the Artifacts count is
   exact for the finished turns and counts the live paths of the turn in
@@ -64,18 +71,22 @@ Release tags follow the strict `vX.Y.Z` contract described in
   the right end of the line of the reader's keys, under the message. The header
   keeps the `⌃Y close` hint and the close button.
 
+- Terminal and macOS app: the open chat reader's title shows the position in
+  the history (`Chat · i/N`), not the unread count; the count stays on the
+  Chat badge.
+
 - macOS app: the compact row of the chat panel (`Chat · N messages · U new` and
   `⌃Y read`, above the composer while messages were unread) is gone: the panel
   shows only while the reader is open, and a message that arrives no longer
   makes anything appear there. The unread messages are the badge of the new
-  **Chat** button of the toolbar. The open reader is unchanged.
+  **Chat** button of the toolbar.
 
 - Terminal: the compact shared-chat reader is gone, as in the macOS app. A
   closed reader draws nothing and reserves no row, whatever the messages it
   retains, and leaves no `Ctrl+Y read` hint in the mode row: its unread
-  messages are the `Chat N` badge of the composer. The open reader is
-  unchanged, and a resize that leaves it without a payload row now closes it
-  instead of falling back to the compact header.
+  messages are the `Chat N` badge of the composer. A resize that leaves the
+  open reader without a payload row closes it instead of switching to the
+  compact header.
 
 ## [6.3.3] - 2026-12-03
 

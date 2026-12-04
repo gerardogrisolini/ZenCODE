@@ -62,8 +62,9 @@ extension TerminalChat {
         guard commandToken(from: line) != nil else {
             return false
         }
-        // `/tools logs` only opens the system log viewer, so it runs while a
-        // prompt is generating even though `/tools` does not.
+        // `/tools logs` only reads the system log and shows it in a panel that
+        // owns its keys, so it runs while a prompt is generating even though
+        // `/tools` does not.
         let arguments = line
             .split(whereSeparator: \.isWhitespace)
             .map { $0.lowercased() }
@@ -186,10 +187,28 @@ extension TerminalChat {
         availableDuringGeneration: true
     )
 
-    /// The shared commands, with ``artifactsCommandDescriptor`` in place of
-    /// the shared `/artifacts`.
+    /// `/tools` as the terminal runs it (``handleToolsCommand(_:)``): the
+    /// shared tool selection, and `/tools logs`, which opens the terminal's own
+    /// viewer of the recent tool execution records
+    /// (``handleToolLogsCommand()``) instead of the platform's system log
+    /// viewer. The descriptor keeps the shared command's scope, so
+    /// `/tools logs` is the one form that runs while a prompt is generating
+    /// (``isAvailableDuringGeneration(for:)``).
+    nonisolated static let toolsCommandDescriptor = ChatCommandDescriptor(
+        command: "/tools",
+        summary: "select tool groups",
+        help: "/tools selects which tool groups are available to the model. /tools logs opens a viewer of the recent tool execution logs (↑↓ choose, Enter opens a record, Esc or q closes the list; ↑↓ PgUp PgDn Home End scroll a record, Esc goes back); without the interactive terminal layout it prints the latest records."
+    )
+
+    /// The shared commands, with ``artifactsCommandDescriptor`` and
+    /// ``toolsCommandDescriptor`` in place of the shared `/artifacts` and
+    /// `/tools`.
     nonisolated static let sharedCommandDescriptors: [ChatCommandDescriptor] =
         ChatCommandRegistry.sharedDescriptors.map { descriptor in
-            descriptor.command == artifactsCommandDescriptor.command ? artifactsCommandDescriptor : descriptor
+            switch descriptor.command {
+            case artifactsCommandDescriptor.command: artifactsCommandDescriptor
+            case toolsCommandDescriptor.command: toolsCommandDescriptor
+            default: descriptor
+            }
         }
 }

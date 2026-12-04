@@ -298,7 +298,8 @@ extension ZenWindowSession {
 
     /// The commands only the window runs: `/exit`, `/artifacts`, which
     /// toggles the artifacts sidebar (with arguments it answers the core's
-    /// notice and toggles nothing), `/feature`
+    /// notice and toggles nothing), `/tools logs`, which opens the system
+    /// log viewer (``runToolLogsCommand()``), `/feature`
     /// (``runFeatureCommand(_:controller:)``), `/cron`
     /// (``runCronCommand(_:controller:)``), `/telegram`
     /// (``runTelegramCommand(_:)``), and `/voice`, which the app's voice
@@ -327,6 +328,8 @@ extension ZenWindowSession {
             } else {
                 await ZenWindowSteps.present([.artifactsTakeNoArguments], in: sessionHost, slotID: slotID)
             }
+        case ZenAppCommands.toolsCommand where ZenAppCommands.isToolLogsRequest(line):
+            await runToolLogsCommand()
         case ZenAppCommands.telegram.command:
             await runTelegramCommand(line)
         case ZenAppCommands.voice.command:

@@ -34,7 +34,7 @@ enum ZenSharedChatPanelState: Equatable {
 /// The message the open reader shows, ready for the panel.
 struct ZenSharedChatPanelMessage: Equatable {
     let id: UUID
-    /// The panel's title: `Chat · i/N · U new`.
+    /// The panel's title: `Chat · i/N`.
     let header: String
     /// `Author: <route>` on one line, made inert.
     let author: String

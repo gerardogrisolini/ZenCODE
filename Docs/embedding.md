@@ -1184,7 +1184,9 @@ switch.
   as the macOS app does (see [architecture.md](architecture.md)). With the
   default `commandRegistry` (`ChatCommandRegistry.sharedDescriptors`) those
   lines answer as unknown commands, and `/tools logs` answers
-  `.channelCommand`. The Chat layer starts no process.
+  `.channelCommand`: the host opens its platform's log viewer itself (the
+  macOS app opens Console.app, `com.apple.Console`, with `NSWorkspace`). The
+  Chat layer starts no process.
 
 ## Compatibility
 

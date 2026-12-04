@@ -305,7 +305,7 @@ enum TerminalPromptCompletionCatalog {
             TerminalCommandSuggestion(command: "off", summary: "clear the tool selection"),
             TerminalCommandSuggestion(command: "clear", summary: "clear the tool selection"),
             TerminalCommandSuggestion(command: "disabled", summary: "clear the tool selection"),
-            TerminalCommandSuggestion(command: "logs", summary: "open the system log viewer")
+            TerminalCommandSuggestion(command: "logs", summary: "view the recent tool execution logs")
         ],
         "/feature": [
             TerminalCommandSuggestion(command: "list", summary: "enable/disable features"),

@@ -135,17 +135,18 @@ struct ZenSharedChatPanelStateTests {
         #expect(ZenSharedChatPanelLogic.footer(for: panel) == nil)
     }
 
-    @Test("An open reader shows the selected message, its position and its unread count")
+    @Test("An open reader shows the selected message and its position without duplicating the unread count")
     func openOnMessages() throws {
         let open = reader([try message("First"), try message("Second", from: reviewer)], open: true)
         let current = try #require(shown(state(open)))
         // Opening selected the first unread message and read it.
-        #expect(current.header == "Chat · 1/2 · 1 new")
+        #expect(open.unreadCount == 1)
+        #expect(current.header == "Chat · 1/2")
         #expect(current.text == "First")
         #expect(current.author.hasPrefix("Author: "))
         #expect(!current.canShowPrevious)
         #expect(current.canShowNext)
-        #expect(ZenSharedChatPanelLogic.header(for: .message(current)) == "Chat · 1/2 · 1 new")
+        #expect(ZenSharedChatPanelLogic.header(for: .message(current)) == "Chat · 1/2")
         #expect(ZenSharedChatPanelLogic.hint(for: .message(current)) == "⌃Y close")
         #expect(ZenSharedChatPanelLogic.footer(for: .message(current)) == ZenSharedChatPanelLogic.readerKeysFooter)
     }
@@ -162,7 +163,8 @@ struct ZenSharedChatPanelStateTests {
         open.navigate(.last)
         let last = try #require(shown(state(open)))
         #expect(last.text == "C")
-        #expect(last.header == "Chat · 3/3 · 0 new")
+        #expect(open.unreadCount == 0)
+        #expect(last.header == "Chat · 3/3")
         #expect(last.canShowPrevious)
         #expect(!last.canShowNext)
     }

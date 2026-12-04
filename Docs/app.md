@@ -458,8 +458,8 @@ shows only while the reader is open, and has three states:
 - One row, `Chat · 0 messages`, while the reader is open on an empty history,
   with a close button.
 - Expanded, while the reader is open on messages. It shows one message at a
-  time: the header `Chat · i/N · U new` with the `⌃Y close` hint and a close
-  button, then `Author: <route>`, for example `Worker [18:05:09] →
+  time: the header `Chat · i/N` with the `⌃Y close` hint and a close button,
+  then `Author: <route>`, for example `Worker [18:05:09] →
   Coordinator`, the label of the terminal reader (the recipient reads
   `Coordinator`, `All`, `Operator`, the name of the agent, or `Agent`), the
   text, and under it the line of the reader's keys, `↑/↓ scroll · ←/→ message ·
@@ -475,8 +475,8 @@ while the reader is open leaves the selection where it is and counts as new.
 Your own messages stay in the history and never count as new.
 
 The **Chat** button of the toolbar shows and hides the reader, as ⌃Y does, and
-its badge counts the messages you have not read: it follows them while the
-reader is closed and from a sub-agent tab, disappears at zero, shows `99+`
+its badge counts the messages you have not read, even while the reader is
+closed or from a sub-agent tab. It disappears at zero, shows `99+`
 past 99, and VoiceOver reads the exact number (`N unread`). Opening the reader
 or moving onto an unread message lowers it; a new or loaded session resets it
 to zero. The button stays available while a turn runs.
@@ -931,6 +931,7 @@ The app runs the shared slash commands of the Chat API, with its own
 | `/help` | Lists the commands the window runs |
 | `/models`, `/think`, `/agents` | Selection popovers; `/models` and `/think` change the session of the window only and are not saved as defaults |
 | `/tools`, `/skills` | Selection popovers; `/skills` also installs and uninstalls |
+| `/tools logs` | Opens Console.app for the tool execution logs; runs while a turn runs; see [Tool logs](#tool-logs) |
 | `/feature` | Swift feature packages, with the Builder agent only, as in the terminal; see [Features](#features) |
 | `/sessions` | List, save, new (this window only), compact, delete, restore |
 | `/attach`, `/open` | Attachment picker and files, default application |
@@ -984,12 +985,24 @@ is a message of the window that started it when the job ends, and the window
 stays usable meanwhile. One `/cron run` runs at a time in the app, whichever
 window started it; quitting the app ends it.
 
+### Tool logs
+
+`/tools logs` opens Console.app (bundle identifier `com.apple.Console`) with
+the system and answers in the conversation with where the tool execution
+records are: Unified Logging subsystem `com.zencode.zen`, category
+`tool-execution` (see [zen.md](zen.md) for the records and how to filter and
+save the search in Console). Console takes no preconfigured filter when it is
+opened this way, so type `c:tool-execution` in its search field. When Console
+cannot be opened, the answer is a failure with the reason. The line only opens
+the viewer: it changes no selection and runs while a turn runs, whereas every
+other `/tools` line is a tool selection and does not. In the composer, `/tools`
+completes `logs` among its arguments.
+
 ## Limits
 
 Some features of the terminal chat are not in the app. They stay in the
 terminal:
 
-- `/tools logs` answers that it is not available in the app.
 - Telegram differs from the terminal in two points: `/telegram on` is refused
   while the window runs a line, and `/telegram off` shows no `Catch-up from
   Telegram:` block (see [Telegram](#telegram)).

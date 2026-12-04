@@ -12,6 +12,10 @@ import ZenCODECore
 
 /// The slash commands of a window.
 public enum ZenAppCommands {
+    /// The shared `/tools`, whose `logs` argument is the only line of it that
+    /// the dispatcher leaves to the channel (``isToolLogsRequest(_:)``).
+    static let toolsCommand = "/tools"
+
     /// The settings enable Telegram (`telegram.isEnabled` of the settings
     /// manifest): the operator sees ``telegram``. A fact of the app, from bit
     /// 16 up, as ``ChatCommandContext`` asks of a channel's facts.
@@ -121,6 +125,16 @@ public enum ZenAppCommands {
         return descriptors
     }()
 
+    /// `true` when `line` is `/tools logs`: the line the shared `/tools`
+    /// answers with `.channelCommand`, which the window runs by opening the
+    /// system log viewer (``ZenWindowSession/runToolLogsCommand()``). Read as
+    /// the core reads it: one word after `/tools`, whose case does not
+    /// matter; any other argument is a tool selection.
+    static func isToolLogsRequest(_ line: String) -> Bool {
+        let words = line.split(whereSeparator: \.isWhitespace)
+        return words.count == 2 && words[0] == toolsCommand && words[1].lowercased() == "logs"
+    }
+
     /// The commands the operator sees in `context`, in display order.
     public static func visibleDescriptors(in context: ChatCommandContext) -> [ChatCommandDescriptor] {
         descriptors.filter { context.isSuperset(of: $0.availability) }
@@ -151,9 +165,11 @@ public enum ZenAppCommands {
     ]
 
     /// `true` when `line` runs one of ``statusFactCommands`` (the `/session`
-    /// alias included).
+    /// alias included). `/tools logs` selects nothing: it only opens the
+    /// system log viewer, so it changes no fact.
     public static func changesStatusFacts(_ line: String) -> Bool {
-        guard let command = registry.descriptor(forLine: line)?.command else { return false }
+        guard !isToolLogsRequest(line),
+              let command = registry.descriptor(forLine: line)?.command else { return false }
         return statusFactCommands.contains(command)
     }
 }

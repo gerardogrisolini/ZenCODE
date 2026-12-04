@@ -272,8 +272,6 @@ public enum ZenCommandSuggestions {
     /// instead of sending an incomplete line.
     ///
     /// Deliberately left out, because they do not work in the app:
-    /// - `/tools logs`: the terminal's log viewer, a channel command the app
-    ///   answers as not available;
     /// - `/sessions tree`, `/sessions branches`, `/sessions checkpoint`: no
     ///   handler runs them, so the shared `/sessions` would save the session
     ///   under that name.
@@ -319,7 +317,8 @@ public enum ZenCommandSuggestions {
             argument("/tools", "none", "clear the tool selection"),
             argument("/tools", "off", "clear the tool selection"),
             argument("/tools", "clear", "clear the tool selection"),
-            argument("/tools", "disabled", "clear the tool selection")
+            argument("/tools", "disabled", "clear the tool selection"),
+            argument("/tools", "logs", "open the system log viewer")
         ],
         "/feature": [
             argument("/feature", "list", "enable/disable features"),

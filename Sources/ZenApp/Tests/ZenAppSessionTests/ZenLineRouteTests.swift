@@ -42,6 +42,25 @@ struct ZenLineRouteTests {
         #expect(route("Next prompt", running: true, queued: true) == .queue)
     }
 
+    @Test("/tools logs only opens the log viewer: it runs beside a line, as in the terminal; the rest of /tools does not")
+    func toolLogsRunBeside() {
+        for line in ["/tools logs", "/tools LOGS", "  /tools   logs  "] {
+            #expect(route(line, running: true) == .runBeside, "\(line)")
+            #expect(route(line, running: true, queued: true) == .runBeside, "\(line)")
+        }
+        let refused = ZenLineRoute.refuse("ZenCODE: command '/tools' is unavailable while a prompt is running.")
+        for line in ["/tools", "/tools all", "/tools logs extra", "/tools log"] {
+            #expect(route(line, running: true) == refused, "\(line)")
+        }
+        // Nothing runs: it runs now, or waits for the lines before it.
+        #expect(route("/tools logs", running: false) == .run)
+        #expect(route("/tools logs", running: false, queued: true) == .queue)
+        // A registry that does not name /tools answers as for any unknown command.
+        let withoutTools = ChatCommandRegistry(shared: [])
+        #expect(route("/tools logs", running: true, registry: withoutTools)
+            == .refuse("ZenCODE: unknown command '/tools'."))
+    }
+
 
 
     @Test("A line runs: a hidden command answers as hidden")

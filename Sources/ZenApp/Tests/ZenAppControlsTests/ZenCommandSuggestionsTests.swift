@@ -98,6 +98,32 @@ struct ZenCommandArgumentSuggestionsTests {
         #expect(accepted.submits)
     }
 
+    @Test("/tools completes its selections and logs; Return on logs sends the line, Tab only completes it")
+    func toolsSubcommands() throws {
+        #expect(names("/tools ", in: shared) == ["all", "none", "off", "clear", "disabled", "logs"])
+        #expect(names("/tools lo", in: shared) == ["logs"])
+        // Case-sensitive, as every other completion.
+        #expect(names("/tools LO", in: shared).isEmpty)
+        let logs = ZenCommandSuggestions.argumentSuggestions(for: "/tools").last
+        #expect(logs?.command == "logs")
+        #expect(logs?.summary == "open the system log viewer")
+        #expect(logs?.requiresArgument == false)
+
+        // `logs` is complete as typed: Return sends `/tools logs`, which the
+        // app answers by opening the system log viewer.
+        let sent = try #require(acceptFirst("/tools lo", in: shared, submitting: true))
+        #expect(sent.draft == "/tools logs")
+        #expect(sent.cursor == 11)
+        #expect(sent.submits)
+        let completed = try #require(acceptFirst("/tools lo", in: shared, submitting: false))
+        #expect(completed.draft == "/tools logs")
+        #expect(!completed.submits)
+        // Hidden, a command offers none of its arguments.
+        #expect(names("/tools ", in: []).isEmpty)
+        // The later slots of /tools are free-form.
+        #expect(names("/tools logs ", in: shared).isEmpty)
+    }
+
     /// The app's own `/telegram` (`ZenAppCommands.telegram`), which runs
     /// `/telegram on|off`.
     private let telegram = ChatCommandDescriptor(

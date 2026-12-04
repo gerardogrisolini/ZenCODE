@@ -146,19 +146,17 @@ struct TerminalComposerBadgeTests {
         return stripped.contains(" Chat 1 ") && stripped.contains(" Artifacts 1 ")
     }
 
-    @Test("a chip is a reverse-video block in the colour of what it counts")
-    func chipsAreReverseVideoBlocks() {
-        let dark = border(chat: 2, artifacts: 3, appearance: .dark)
-        let light = border(chat: 2, artifacts: 3, appearance: .light)
-
-        for styled in [dark, light] {
-            #expect(styled.contains(TerminalStatusBar.composerBadgeReverseVideo))
-            // The artifacts' accent is the `●` of the panel, in both themes.
-            #expect(styled.contains(TerminalStyle.Status.active))
+    @Test("chips use their accent as foreground without a filled background")
+    func chipsUseAccentForeground() {
+        let reset = TerminalStyle.reset
+        let bold = TerminalStyle.Attribute.bold
+        for appearance in [TerminalMarkdownPalette.Appearance.dark, .light] {
+            let styled = border(chat: 2, artifacts: 3, appearance: appearance)
+            let chatColor = TerminalStyle.SharedChat.palette(for: appearance).title
+            #expect(styled.contains(reset + chatColor + bold + " Chat 2 " + reset))
+            #expect(styled.contains(reset + TerminalStyle.Status.active + bold + " Artifacts 3 " + reset))
+            #expect(!styled.contains("\u{1B}[7m"))
         }
-        // The chat chip takes the shared-chat title of the detected appearance.
-        #expect(dark.contains(TerminalStyle.SharedChat.palette(for: .dark).title))
-        #expect(light.contains(TerminalStyle.SharedChat.palette(for: .light).title))
         #expect(
             TerminalStyle.SharedChat.palette(for: .dark).title
                 != TerminalStyle.SharedChat.palette(for: .light).title

@@ -38,8 +38,7 @@ struct TerminalSharedChatReaderRowsTests {
             TerminalStatusBar.sharedChatReaderModeRowBadge(
                 reservedRows: 0,
                 isOpen: false,
-                messageCount: 4,
-                unreadCount: 3
+                messageCount: 4
             ) == nil
         )
     }
@@ -94,16 +93,14 @@ struct TerminalSharedChatReaderRowsTests {
             TerminalStatusBar.sharedChatReaderModeRowBadge(
                 reservedRows: 0,
                 isOpen: true,
-                messageCount: 3,
-                unreadCount: 2
-            ) == "Chat: 2 unread · Ctrl+Y close"
+                messageCount: 3
+            ) == "Chat · Ctrl+Y close"
         )
         #expect(
             TerminalStatusBar.sharedChatReaderModeRowBadge(
                 reservedRows: 0,
                 isOpen: true,
-                messageCount: 0,
-                unreadCount: 0
+                messageCount: 0
             ) == "Chat: 0 messages · Ctrl+Y close"
         )
         // An open reader with its own rows has nothing in the mode row.
@@ -111,10 +108,25 @@ struct TerminalSharedChatReaderRowsTests {
             TerminalStatusBar.sharedChatReaderModeRowBadge(
                 reservedRows: 4,
                 isOpen: true,
-                messageCount: 3,
-                unreadCount: 2
+                messageCount: 3
             ) == nil
         )
+    }
+
+    @Test("the reader header keeps the position without the unread count")
+    func readerHeaderOmitsUnreadCount() {
+        var dock = TerminalSharedChatReaderDock()
+        #expect(TerminalStatusBar.sharedChatReaderHeaderText(dock) == "Chat · 0 messages")
+        dock.entries = [
+            TerminalSharedChatReaderEntry(id: UUID(), route: "one", text: "first"),
+            TerminalSharedChatReaderEntry(id: UUID(), route: "two", text: "second"),
+            TerminalSharedChatReaderEntry(id: UUID(), route: "three", text: "third")
+        ]
+        dock.selectedIndex = 1
+        dock.unreadCount = 2
+        #expect(TerminalStatusBar.sharedChatReaderHeaderText(dock) == "Chat · 2/3")
+        dock.unreadCount = 0
+        #expect(TerminalStatusBar.sharedChatReaderHeaderText(dock) == "Chat · 2/3")
     }
 
     @Test("the dock exists only while the reader is open")

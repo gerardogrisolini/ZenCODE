@@ -188,28 +188,32 @@ extension TerminalStatusBar {
     /// The open reader folded into the input panel's mode row.
     ///
     /// Returned only when an open reader cannot be given a reserved row of its
-    /// own, so its counter degrades instead of disappearing. A closed reader
-    /// has none: its signal is the `Chat` badge of the composer.
+    /// own. A closed reader has none: its signal is the `Chat` badge of the
+    /// composer.
     func sharedChatReaderModeRowBadgeLocked(state: inout State) -> String? {
         Self.sharedChatReaderModeRowBadge(
             reservedRows: sharedChatReaderReservedRowsLocked(state: &state),
             isOpen: state.sharedChatReaderDock != nil,
-            messageCount: state.sharedChatReaderDock?.entries.count ?? 0,
-            unreadCount: state.sharedChatReaderDock?.unreadCount ?? 0
+            messageCount: state.sharedChatReaderDock?.entries.count ?? 0
         )
     }
 
     static func sharedChatReaderModeRowBadge(
         reservedRows: Int,
         isOpen: Bool,
-        messageCount: Int,
-        unreadCount: Int
+        messageCount: Int
     ) -> String? {
         guard isOpen, reservedRows == 0 else { return nil }
         if messageCount == 0 {
             return "Chat: 0 messages · Ctrl+Y close"
         }
-        return "Chat: \(unreadCount) unread · Ctrl+Y close"
+        return "Chat · Ctrl+Y close"
+    }
+
+    static func sharedChatReaderHeaderText(_ dock: TerminalSharedChatReaderDock) -> String {
+        dock.entries.isEmpty
+            ? "Chat · 0 messages"
+            : "Chat · \(dock.selectedIndex + 1)/\(dock.entries.count)"
     }
 
     func sharedChatReaderRenderSequenceLocked(state: inout State) -> String {
@@ -222,9 +226,7 @@ extension TerminalStatusBar {
         let top = max(1, state.row - reservedBottomRowsLocked(state: &state) + 1)
         let rows = dock.rows(width: width)
         let visible = Array(rows.enumerated().dropFirst(dock.scrollOffset).prefix(viewport))
-        let headerText = dock.entries.isEmpty
-            ? "Chat · 0 messages"
-            : "Chat · \(dock.selectedIndex + 1)/\(dock.entries.count) · \(dock.unreadCount) new"
+        let headerText = Self.sharedChatReaderHeaderText(dock)
         // Use the dedicated muted shared-chat palette rather than the orange
         // input chrome.
         let palette = TerminalStyle.SharedChat.palette(for: TerminalMarkdownPalette.detected.appearance)
@@ -381,12 +383,6 @@ extension TerminalStatusBar {
     /// the macOS toolbar.
     static let composerBadgeLimit = 99
 
-    /// SGR 7: the chip of a composer badge is reverse video, so it reads as a
-    /// filled block whose text is the terminal's own background colour. It
-    /// therefore contrasts with the accent of the badge on a dark and on a
-    /// light appearance without a second palette.
-    static let composerBadgeReverseVideo = "\u{1B}[7m"
-
     /// The top border of the input panel, exactly `width` columns wide, with
     /// the unread counters of the shared chat and of the artifacts as badges
     /// at its right end.
@@ -394,8 +390,9 @@ extension TerminalStatusBar {
     /// Without a count the border is the plain frame, as it always was. With
     /// counts it reads `╭──────── Chat 2 ─ Artifacts 4 ─╮`: each chip is
     /// ` Chat 2 ` with the label and the count the macOS toolbar shows, in
-    /// reverse video, in the colour of what it counts — the shared-chat
-    /// palette's title for Chat, the artifacts' accent for Artifacts. A count
+    /// bold foreground on the neutral terminal background, in the colour of
+    /// what it counts — the shared-chat palette's title for Chat, the
+    /// artifacts' accent for Artifacts. A count
     /// above ``composerBadgeLimit`` reads `99+`, zero hides its chip, and a
     /// border that would not fit loses the Artifacts chip first and then the
     /// Chat one: the frame keeps both corners, the rule before the first chip
@@ -476,7 +473,6 @@ extension TerminalStatusBar {
             border += reset
                 + chip.color
                 + TerminalStyle.Attribute.bold
-                + composerBadgeReverseVideo
                 + chip.text
                 + reset
                 + frame

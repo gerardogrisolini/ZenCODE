@@ -38,7 +38,7 @@ extension ZenDoctor {
                     title: "Diagnostic logging",
                     status: .info,
                     detail: "Disabled (default). No diagnostic output is produced and stdout stays clean.",
-                    remedy: "Set ZENCODE_LOG=debug to emit redacted diagnostics to the system log (view it with /tools logs)."
+                    remedy: "Set ZENCODE_LOG=debug to emit redacted diagnostics to the platform system log."
                 )
             )
         }

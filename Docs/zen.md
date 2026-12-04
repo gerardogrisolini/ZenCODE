@@ -855,9 +855,9 @@ Linux/WSL — with `ZENCODE_LOG` selecting the threshold (for example, `debug`,
 `info`, `warning`, or `error`). They never write
 to stdout, stderr, or an application-owned file, so ACP JSON-RPC output remains
 clean. The legacy `ZENCODE_LOG_FILE` and `ZENCODE_LOG=stderr` destinations have
-been removed and are reported as invalid by `zen --doctor`. Use `/tools logs`
-to open the native system log viewer (Console.app on macOS). See
-[security.md](security.md) for the protection model.
+been removed and are reported as invalid by `zen --doctor`. Consult the platform
+system log for diagnostics. The terminal's `/tools logs` viewer shows only tool
+execution records. See [security.md](security.md) for the protection model.
 
 ## Agent Profiles
 
@@ -961,7 +961,7 @@ Commands start with `/`:
 - `/models` — show every configured model and choose the model for the current session.
 - `/think` — open a menu to select the thinking level of the current model.
 - `/agents [list|<name>|<number>]` — open the agent menu: `Enter` switches the active agent, `Space`/`X` associates profiles with the current project (the only ones the sub-agents tool can delegate to); `list`, `<name>`, and `<number>` select directly. See [Agent Profiles](#agent-profiles).
-- `/tools [all|none|tool-name|package-name|number]` — select exposed tool groups; `/tools logs` opens the platform system log viewer (Console.app on macOS). A generated feature that a Builder sub-agent built for the session is shown ticked: see [builder.md](builder.md#autonomous-feature-development).
+- `/tools [all|none|tool-name|package-name|number]` — select exposed tool groups; `/tools logs` opens a viewer of the recent tool execution logs (see **Tool execution logs** below). A generated feature that a Builder sub-agent built for the session is shown ticked: see [builder.md](builder.md#autonomous-feature-development).
 - `/skills` — select or install prompt skills; `/skills uninstall` opens a multi-selection menu for removing app-installed skills.
 - `/exit` — close the session.
 
@@ -1077,13 +1077,11 @@ from the scrolling conversation transcript:
 - **Opened with no messages:** the panel shows its `Chat · 0 messages` header;
   it does not create an empty body.
 - **Opened with messages:** the panel shows the selected message with its
-  header (position and unread count) and its footer (the navigation hints).
-  `Ctrl+Y` closes it, and the `Chat N` badge comes back with the messages not
-  read yet.
+  position (`Chat · i/N`) in the header and the navigation hints in the
+  footer. The unread count stays on the composer's `Chat N` badge.
 - **Opened at the minimum heights:** when the screen leaves the reader no row,
-  its counter degrades into the input panel's mode row, as
-  `Chat: N unread · Ctrl+Y close`, so it stays visible without shrinking the
-  transcript region below its minimum.
+  the `Chat · Ctrl+Y close` hint appears in the input panel's mode row without
+  shrinking the transcript region below its minimum.
 
 While a `/subagent` or `/artifacts` panel is open the reader is hidden in every
 state, and comes back in the same state when the panel closes, unless a resize
@@ -1097,12 +1095,11 @@ only terminal rendering surface for these live chat entries.
 
 The composer carries the unread counts as two badges. The top border of the
 input panel ends, at its right, with a chip per counter, `Chat N` first and
-`Artifacts N` after it, in the order of the macOS app's toolbar: each chip
-simulates a badge in reverse video, in the colour of what it counts — the
-shared-chat title colour for Chat, the artifacts' accent orange for Artifacts —
-so it reads on a light and on a dark terminal. A chip is hidden at zero and
-reads `99+` past 99. The `Chat` count is the messages of the reader not read
-yet, also while the reader is closed, and it follows them as they arrive, as
+`Artifacts N` after it, in the order of the macOS app's toolbar. Each badge
+uses coloured text without a background fill: the shared-chat title colour
+for Chat and the artifacts' accent orange for Artifacts. A badge is hidden at
+zero and reads `99+` past 99. The `Chat` count is the number of messages not
+read yet, also while the reader is closed, and it follows them as they arrive, as
 the reader consumes them, and as voice mode reads them aloud; the `Artifacts`
 count is the `/artifacts` rows not opened yet (see [Session File
 Artifacts](#session-file-artifacts)). Both badges are drawn only with the
@@ -1248,12 +1245,36 @@ record through the platform system logger. Records include agent ID/name, model,
 session, tool arguments, status, optional execution duration, and detailed typed
 error causes; delegated agents are logged with the child's identity. On macOS the
 records use Unified Logging subsystem `com.zencode.zen` and category
-`tool-execution`. Use the exact command `/tools logs` to open Console.app. Console
-does not accept a preconfigured filter when ZenCODE opens it, so paste
-`c:tool-execution` into Console's search field and press Return. Then click
-**Save**, give the search a name such as **ZenCODE**, and reuse it from Console's
-Favorites whenever needed. Launcher failures are reported in the terminal and
-never written to ACP stdout.
+`tool-execution`.
+
+`/tools logs` reads the most recent records back from the system log (Unified
+Logging on macOS; the systemd journal, or the syslog files on a machine without
+one, on Linux/WSL) and shows them, newest first, in a panel of the terminal
+itself: it starts no graphical viewer. The list has one line per record (time,
+tool, status, and duration). `↑`/`↓` choose a record, `Enter` opens its detail
+(the log metadata and the record as the writer redacted it, wrapped to the
+panel), `↑`/`↓`, `PgUp`, `PgDn`, `Home`, and `End` scroll the detail, `Esc` goes back to the list,
+and `Esc` or `q` closes it; when only one record exists, its detail opens
+directly. Like `/subagent` and `/artifacts`, the panel is modal and hides the
+input panel while it is open, and it runs while a prompt is generating: the turn
+goes on and its output is held until the panel closes. It reads the keys through
+the interactive input loop only, so it never contends for standard input. The
+panel shows the records read when it opened; run `/tools logs` again to read the
+log again.
+
+Without the interactive layout (the input is not a terminal, or the screen fell
+back to append-only output) `/tools logs` prints a bounded snapshot on standard
+error and waits for no input: the latest 20 records, each with its first six
+detail lines, every line cut at 160 columns, and a count of the older records
+left out. A log that cannot be read (no log source, no permission to read it, or
+a timeout) and a log without records are reported as a message in the terminal.
+
+For a longer history, or a saved search, open the platform viewer yourself. On
+macOS, paste `c:tool-execution` into Console's search field and press Return,
+then click **Save**, give the search a name such as **ZenCODE**, and reuse it
+from Console's Favorites whenever needed. The macOS app's `/tools logs` opens
+Console.app (see [app.md](app.md#tool-logs)); Console does not accept a
+preconfigured filter when it is opened that way either.
 
 **Interactive shortcuts:**
 - `Ctrl+G` — toggle default/full access mode (temporary, never persisted).
@@ -1975,7 +1996,7 @@ being silently resumed. See
 ## Skills
 
 ```text
-/tools logs                       # open the platform system log viewer
+/tools logs                       # browse the recent tool execution logs
 /skills                          # select or install skills
 /skills uninstall                # remove app-installed skills
 zen --skills all                 # initial selection at launch

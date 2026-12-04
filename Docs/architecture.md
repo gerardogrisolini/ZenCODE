@@ -141,7 +141,11 @@ replies they wait for stay in `+PlanningCommands.swift`. The commands a
 channel runs itself answer `.channelCommand`, for the channel to run: the
 terminal's `/telegram`, `/voice`, `/feature`, `/cron`, and
 `/exit`, which its registry declares with the `.channel` scope, and
-`/tools logs`, which the shared `/tools` leaves to the channel. The macOS
+`/tools logs`, which the shared `/tools` leaves to the channel: the macOS app
+opens Console.app (bundle identifier `com.apple.Console`) natively, with
+`NSWorkspace`, through a closure its shell (`ZenCODEApp`) gives `ZenAppRuntime`
+(`openSystemLogViewer`), and answers where the tool execution records are or
+why Console did not open. The macOS
 app runs `/feature` and `/cron` too, on `ChannelFeatureCommand` and
 `ChannelCronCommand` (`Sources/ZenCODECore/ChannelCommands`): the terminal's
 actions, validations, reports, and Builder prompts run on the controller, the
@@ -1320,8 +1324,8 @@ cancelled at a zero net balance leaves no trace; until then it is an
 approximation: a file whose net balance went back to zero is still counted, and
 a change attributed only by the final reconciliation is counted once the turn
 ends. The badge sits beside `Chat N` at the right end of the input panel's top
-border, and neither is drawn while a `/subagent` or `/artifacts` panel hides the
-bottom layout.
+border, and neither is drawn while a `/subagent`, `/artifacts`, or `/tools logs`
+panel hides the bottom layout.
 Neither `FileChangeArtifact` in
 `ToolCore`, `SessionFileArtifactHistory`, saved sessions, snapshots, nor ACP
 carries the reading state, and the non-interactive `/artifacts` output is

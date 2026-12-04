@@ -71,16 +71,25 @@ retention are consequently governed by the host logging service rather than by
 ZenCODE.
 
 Logging is local-only, performs no telemetry, never writes to ACP stdout, and is
-best-effort so a logging failure cannot alter a tool result. `/tools logs` opens
-the native system log viewer (Console.app on macOS, or an available platform
-viewer elsewhere) and reports a missing viewer, timeout, or nonzero launcher
-exit status in the terminal.
+best-effort so a logging failure cannot alter a tool result. In the terminal,
+`/tools logs` starts no graphical viewer: it asks the system logger for the
+recent tool-execution records, with the same access as the user who runs `zen`
+(`log show` on macOS, `journalctl` or the syslog files on Linux/WSL), and shows
+them in a panel of its own. ZenCODE stores and indexes nothing, and the reading
+is bounded in time, in the output it keeps, and in the number of records. The
+writer redacts tool data before logging it. The viewer also treats log text as
+untrusted: terminal control characters and bidirectional controls are made inert
+before display. A log the user may not read, a missing log source,
+or a timeout is reported as a message on the terminal's standard error. See
+**Tool execution logs** in [zen.md](zen.md) for the panel's keys and the output
+without the interactive layout.
 
-Console.app does not provide ZenCODE with a supported way to preset its search
-when it opens. On macOS, paste `c:tool-execution` into Console's search field and
-press Return to show the ZenCODE tool-execution category. Click **Save**, name the
-search (for example, **ZenCODE**), and it will remain available in Console's
-Favorites for subsequent sessions.
+The macOS app's `/tools logs` opens Console.app instead. Console.app does not
+provide ZenCODE with a supported way to preset its search when it opens. On
+macOS, paste `c:tool-execution` into Console's search field and press Return to
+show the ZenCODE tool-execution category. Click **Save**, name the search (for
+example, **ZenCODE**), and it will remain available in Console's Favorites for
+subsequent sessions.
 
 ## Opt-in diagnostics
 

@@ -2,10 +2,11 @@
 //  ZenWindowSession+ChannelCommands.swift
 //  ZenApp
 //
-//  The terminal's channel commands that the window runs through the shared
-//  runners of ZenCODECore: `/feature` and `/cron`. Their texts are rows of
-//  the window, their notices go to the session's log, and their questions
-//  open as the menus and the sheets of the session's requests.
+//  The channel commands that the window runs through the shared runners of
+//  ZenCODECore: `/feature` and `/cron`; and `/tools logs`, through the
+//  runtime's opener. Their texts are rows of the window, their notices go to
+//  the session's log, and their questions open as the menus and the sheets of
+//  the session's requests.
 //
 
 import Foundation
@@ -36,6 +37,25 @@ extension ZenWindowSession {
     func runCronCommand(_ line: String, controller: ChatSessionController) async {
         guard let runtime else { return }
         await runtime.cronCommand.run(line, controller: controller, output: channelCommandOutputSink())
+    }
+
+    /// `/tools logs`, which the shared `/tools` leaves to the channel: opens
+    /// the system log viewer through the runtime's ``ZenAppRuntime/openSystemLogViewer``
+    /// (Console.app in the app) and answers where the tool execution records
+    /// are, or why the viewer did not open. Nothing else changes in the
+    /// window, and it runs while a prompt is generating.
+    func runToolLogsCommand() async {
+        guard let runtime else { return }
+        guard let openSystemLogViewer = runtime.openSystemLogViewer else {
+            await appendLocal(.local(text: Self.noSystemLogViewerText, isFailure: true))
+            return
+        }
+        do {
+            try await openSystemLogViewer()
+            await appendLocal(.local(text: Self.toolLogsOpenedText, isFailure: false))
+        } catch {
+            await appendLocal(.local(text: Self.toolLogsFailureText(for: error), isFailure: true))
+        }
     }
 
     /// What a channel command shows goes to this window, while it is open:

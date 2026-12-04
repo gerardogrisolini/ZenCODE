@@ -1,0 +1,302 @@
+import Foundation
+import Testing
+@testable import ZenCODECore
+@testable import ZenCODERuntime
+
+/// Everything a `TerminalToolLogPanelController` draws through, faked: the
+/// frames, mode changes, and closings it reports. Nothing touches the terminal
+/// or the system log.
+@ChatSessionActor
+private final class ToolLogPanelHarness {
+    static let columns = 100
+    static let rows = 24
+
+    private(set) var frames: [[String]] = []
+    private(set) var modeChanges: [Bool] = []
+    private(set) var closeReasons: [TerminalToolLogPanelController.CloseReason] = []
+
+    func makeController() -> TerminalToolLogPanelController {
+        TerminalToolLogPanelController(environment: .init(
+            viewport: { (rows: Self.rows, columns: Self.columns) },
+            present: { [self] lines in frames.append(lines) },
+            isCancelled: { false },
+            onClosed: { [self] reason in closeReasons.append(reason) },
+            modeDidChange: { [self] isChoosing in modeChanges.append(isChoosing) },
+            standardErrorIsTerminal: false,
+            // The viewport poll waits until `stop()` cancels it.
+            viewportPollInterval: .seconds(3600),
+            subscribeResize: { _ in { } }
+        ))
+    }
+
+    /// The visible text of the last frame.
+    var lastFrame: String {
+        (frames.last ?? []).map(TerminalANSIText.stripANSI).joined(separator: "\n")
+    }
+}
+
+@ChatSessionActor
+@Suite("Terminal tool logs panel")
+struct TerminalToolLogPanelTests {
+    private static let records = [
+        TerminalToolLogRecord(
+            title: "2026-11-09 10:03:00 shell completed 12 ms",
+            detail: "Tool: shell\nStatus: completed"
+        ),
+        TerminalToolLogRecord(
+            title: "2026-11-09 10:02:00 file.read failed 3 ms",
+            detail: "{\n  \"tool\": \"file.read\",\n  \"status\": \"failed\"\n}"
+        ),
+        TerminalToolLogRecord(title: "2026-11-09 10:01:00 web.fetch completed 1.2 s", detail: ""),
+    ]
+
+    private func choiceIDs(_ controller: TerminalToolLogPanelController) -> [String] {
+        guard case let .choosing(choices, _) = controller.panel.mode else { return [] }
+        return choices.map(\.id)
+    }
+
+    private func focusedIndex(_ controller: TerminalToolLogPanelController) -> Int? {
+        guard case let .choosing(_, focusedIndex) = controller.panel.mode else { return nil }
+        return focusedIndex
+    }
+
+    // MARK: Navigation
+
+    @Test
+    func listOpensOnTheNewestRecordAndEnterShowsItsDetail() async {
+        let harness = ToolLogPanelHarness()
+        let controller = harness.makeController()
+        defer { controller.stop() }
+
+        controller.open(Self.records)
+
+        #expect(choiceIDs(controller) == ["0", "1", "2"])
+        #expect(focusedIndex(controller) == 0)
+        #expect(controller.returnsToList)
+        for record in Self.records {
+            #expect(harness.lastFrame.contains(record.title))
+        }
+        #expect(harness.lastFrame.contains("Tool logs"))
+        #expect(harness.lastFrame.contains("Enter open"))
+
+        await controller.handle(.focusNext)
+        await controller.handle(.confirm)
+
+        #expect(controller.shownIndex == 1)
+        #expect(harness.modeChanges == [false])
+        // The title in full, its place among the records, and the detail rows
+        // with their indentation.
+        #expect(harness.lastFrame.contains(Self.records[1].title))
+        #expect(harness.lastFrame.contains("Record 2 of 3"))
+        #expect(harness.lastFrame.contains("  \"tool\": \"file.read\","))
+        #expect(harness.lastFrame.contains("Esc back"))
+    }
+
+    @Test
+    func escGoesBackToTheListOnTheRecordThenClosesIt() async {
+        let harness = ToolLogPanelHarness()
+        let controller = harness.makeController()
+        defer { controller.stop() }
+
+        controller.open(Self.records)
+        await controller.handle(.focusNext)
+        await controller.handle(.confirm)
+        await controller.handle(.close)
+
+        #expect(controller.shownIndex == nil)
+        #expect(focusedIndex(controller) == 1)
+        #expect(harness.modeChanges == [false, true])
+        #expect(harness.closeReasons.isEmpty)
+
+        await controller.handle(.close)
+
+        #expect(harness.closeReasons == [.dismissed])
+        #expect(controller.isStopped)
+    }
+
+    @Test
+    func theListsQIsIgnoredInADetailAndClosesTheList() async {
+        let harness = ToolLogPanelHarness()
+        let controller = harness.makeController()
+        defer { controller.stop() }
+
+        controller.open(Self.records)
+        await controller.handle(.confirm)
+        await controller.handle(.closeList)
+
+        #expect(controller.shownIndex == 0)
+        #expect(harness.closeReasons.isEmpty)
+
+        await controller.handle(.close)
+        await controller.handle(.closeList)
+
+        #expect(harness.closeReasons == [.dismissed])
+    }
+
+    @Test
+    func theOnlyRecordOpensItsDetailAndEscClosesThePanel() async {
+        let harness = ToolLogPanelHarness()
+        let controller = harness.makeController()
+        defer { controller.stop() }
+
+        controller.open([Self.records[0]])
+
+        #expect(controller.shownIndex == 0)
+        #expect(!controller.returnsToList)
+        #expect(harness.lastFrame.contains("Status: completed"))
+        #expect(harness.lastFrame.contains("Esc close"))
+
+        await controller.handle(.close)
+
+        #expect(harness.closeReasons == [.dismissed])
+    }
+
+    @Test
+    func aStoppedControllerDrawsAndReportsNothing() async {
+        let harness = ToolLogPanelHarness()
+        let controller = harness.makeController()
+        controller.open(Self.records)
+        controller.stop()
+        let frames = harness.frames.count
+
+        await controller.handle(.confirm)
+        await controller.handle(.close)
+        controller.redraw()
+
+        #expect(harness.frames.count == frames)
+        #expect(harness.modeChanges.isEmpty)
+        #expect(harness.closeReasons.isEmpty)
+    }
+
+    @Test
+    func aDetailScrollsAndIsRenderedOncePerWidth() async {
+        let harness = ToolLogPanelHarness()
+        let controller = harness.makeController()
+        defer { controller.stop() }
+        let detail = (1...60).map { "line \($0)" }.joined(separator: "\n")
+
+        controller.open([TerminalToolLogRecord(title: "long", detail: detail)])
+        #expect(harness.lastFrame.contains("line 1\n") || harness.lastFrame.contains("line 1 "))
+        #expect(!harness.lastFrame.contains("line 60"))
+
+        await controller.handle(.bottom)
+        #expect(harness.lastFrame.contains("line 60"))
+        #expect(!harness.lastFrame.contains("line 1 "))
+
+        await controller.handle(.top)
+        #expect(harness.lastFrame.contains("line 2"))
+        #expect(controller.detailRenderCount == 1)
+        #expect(harness.frames.allSatisfy { $0.count == ToolLogPanelHarness.rows })
+    }
+
+    // MARK: Rows
+
+    @Test
+    func aDetailIsWrappedKeepingIndentationAndBlankLines() {
+        let record = TerminalToolLogRecord(
+            title: "t",
+            detail: "first\n\n  indented " + String(repeating: "word ", count: 12) + "\nlast"
+        )
+
+        let rows = TerminalToolLogPanelController.bodyRows(record, width: 20)
+
+        #expect(rows.first == "first")
+        #expect(rows[1].isEmpty)
+        #expect(rows[2].hasPrefix("  indented"))
+        #expect(rows.last == "last")
+        #expect(rows.allSatisfy { TerminalANSIText.visibleWidth($0) <= 20 })
+        #expect(rows.count > 5)
+    }
+
+    @Test
+    func aRecordWithoutDetailSaysSo() {
+        for detail in ["", " \n  "] {
+            let record = TerminalToolLogRecord(title: "t", detail: detail)
+            #expect(TerminalToolLogPanelController.bodyRows(record, width: 40)
+                == [TerminalToolLogPanelController.noDetailRow])
+        }
+    }
+
+    @Test
+    func aLongTitleIsWrappedInTheHeaderAboveItsPlace() {
+        let record = TerminalToolLogRecord(title: String(repeating: "title ", count: 10), detail: "d")
+
+        let header = TerminalToolLogPanelController.headerRows(
+            record,
+            position: 4,
+            count: 12,
+            width: 30,
+            standardErrorIsTerminal: false
+        )
+
+        #expect(header.last == "Record 4 of 12")
+        #expect(header.count > 2)
+        #expect(header.allSatisfy { TerminalANSIText.visibleWidth($0) <= 30 })
+    }
+
+    // MARK: Snapshot without the interactive layout
+
+    @Test
+    func theSnapshotIsBoundedInRecordsDetailLinesAndWidth() {
+        let wide = String(repeating: "x", count: 400)
+        let detail = (1...10).map { "detail \($0)" }.joined(separator: "\n") + "\n" + wide
+        let records = (1...(TerminalChat.toolLogsSnapshotRecordLimit + 5)).map {
+            TerminalToolLogRecord(title: "record \($0) " + wide, detail: detail)
+        }
+
+        let text = TerminalChat.toolLogsSnapshotText(records)
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+
+        #expect(text.hasSuffix("\n"))
+        #expect(lines.first == "Tool execution logs, newest first (20 of 25):")
+        #expect(text.contains("20. record 20 "))
+        #expect(!text.contains("21. record 21"))
+        #expect(text.contains("    detail 6"))
+        #expect(!text.contains("detail 7"))
+        #expect(text.contains("    … 5 more detail lines"))
+        #expect(lines.contains("… 5 older records not shown."))
+        #expect(lines.allSatisfy { TerminalANSIText.visibleWidth($0) <= TerminalChat.toolLogsSnapshotLineWidth })
+    }
+
+    @Test
+    func aShortSnapshotListsEveryRecordWithoutCounts() {
+        let text = TerminalChat.toolLogsSnapshotText([Self.records[0], Self.records[2]])
+
+        #expect(text == """
+        Tool execution logs, newest first (2):
+        1. 2026-11-09 10:03:00 shell completed 12 ms
+            Tool: shell
+            Status: completed
+        2. 2026-11-09 10:01:00 web.fetch completed 1.2 s
+
+        """)
+    }
+
+    // MARK: Command wiring
+
+    @Test
+    func toolLogsRunsWhileGeneratingAndIsOfferedByTheCompletion() {
+        #expect(TerminalChat.isAvailableDuringGeneration(for: "/tools logs"))
+        #expect(TerminalChat.isAvailableDuringGeneration(for: "/tools   LOGS"))
+        #expect(!TerminalChat.isAvailableDuringGeneration(for: "/tools"))
+        #expect(!TerminalChat.isAvailableDuringGeneration(for: "/tools all"))
+
+        let logs = TerminalPromptCompletionCatalog.argumentSuggestions(for: "/tools")
+            .first { $0.command == "logs" }
+        #expect(logs?.summary == "view the recent tool execution logs")
+        let help = TerminalChat.commandRegistry.descriptor(forLine: "/tools logs")?.help
+        #expect(help?.contains("viewer of the recent tool execution logs") == true)
+    }
+
+    @Test
+    func theToolLogsPanelModesShowTheKeysOfTheModeTheyDraw() {
+        let kind = TerminalDetailPanel.Kind.toolLogs
+
+        #expect(kind.panelModeOverride(for: .closed) == nil)
+        #expect(kind.panelModeOverride(for: .list)?.helpText == "↑↓ choose · Enter open · Esc close")
+        #expect(kind.panelModeOverride(for: .detail)?.helpText == "↑↓ PgUp PgDn Home End scroll · Esc close")
+        #expect(kind.panelModeOverride(for: .detail, detailReturnsToList: true)?.helpText
+            == "↑↓ PgUp PgDn Home End scroll · Esc back")
+        #expect(kind.panelModeOverride(for: .list)?.modeText == "Tool logs")
+    }
+}
