@@ -4,10 +4,11 @@
 //
 //  The artifacts sidebar of a window, on the right like Xcode's inspectors:
 //  the file artifacts of the session grouped by turn with a sticky header
-//  per turn, one collapsed card per file (unread ones stand out until the
-//  operator opens them), and the toolbar button that shows and hides it,
-//  with the number of unread entries as its badge (the toolbar's, shared with
-//  the Chat button, in ZenToolbarBadge.swift).
+//  per turn, at most one turn open (the latest, followed as it changes, or an
+//  earlier one the operator chose), one collapsed card per file (unread ones
+//  stand out until the operator opens them), and the toolbar button that
+//  shows and hides it, with the number of unread entries as its badge (the
+//  toolbar's, shared with the Chat button, in ZenToolbarBadge.swift).
 //
 
 import Foundation
@@ -19,8 +20,12 @@ import ZenAppTranscript
 /// The file artifacts of a window's session (``ZenWindowSession/fileArtifacts``),
 /// oldest turn first: one `List` section per turn, whose header
 /// (`Turn N · K files`) sticks at the top of the list while its section
-/// scrolls, and one ``ZenFileArtifactCard`` per artifact. A card is unread
-/// until the operator opens it (``ZenWindowSession/markArtifactRead(id:)``);
+/// scrolls, and one ``ZenFileArtifactCard`` per artifact in the open turn.
+/// The open turn is the latest one (the last group), which the sidebar follows
+/// as artifacts and new turns arrive, unless the operator chose an earlier
+/// turn (``ZenArtifactTurnExpansion``); opening a turn closes the open one.
+/// A card is unread until the operator opens it
+/// (``ZenWindowSession/markArtifactRead(id:)``);
 /// showing or scrolling the sidebar does not read it. It reads the
 /// artifacts in its own body, so they update live without running the
 /// conversation's body.
@@ -28,6 +33,7 @@ struct ZenArtifactsSidebar: View {
     let session: ZenWindowSession
 
     @Environment(\.zenPalette) private var palette
+    @State private var expansion = ZenArtifactTurnExpansion()
 
     /// The insets of every row of the list, headers included: the 12 pt
     /// leading and trailing margins the `ScrollView` gave the cards, and a
@@ -37,54 +43,196 @@ struct ZenArtifactsSidebar: View {
 
     var body: some View {
         let groups = session.fileArtifacts
-        if groups.isEmpty {
-            Text("No file artifacts in this session.")
-                .font(.callout)
-                .foregroundStyle(palette.systemMessage)
-                .multilineTextAlignment(.center)
-                .padding(12)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            List {
-                ForEach(groups) { group in
-                    Section(header: ZenArtifactTurnHeader(number: group.number, fileCount: group.entries.count)
-                        .listRowInsets(Self.rowInsets)) {
-                        ForEach(group.entries) { entry in
-                            ZenFileArtifactCard(
-                                artifact: entry.artifact,
-                                agentID: entry.agentID,
-                                readed: entry.readed,
-                                onOpen: { session.markArtifactRead(id: entry.id) }
-                            )
-                                .listRowInsets(Self.rowInsets)
-                                .listRowSeparator(.hidden)
+        let ids = groups.map(\.id)
+        let latestID = ids.last
+        let openID = expansion.openID(in: ids)
+        Group {
+            if groups.isEmpty {
+                Text("No file artifacts in this session.")
+                    .font(.callout)
+                    .foregroundStyle(palette.systemMessage)
+                    .multilineTextAlignment(.center)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List {
+                    ForEach(groups) { group in
+                        Section(header: ZenArtifactTurnHeader(
+                            number: group.number,
+                            fileCount: group.entries.count,
+                            disclosure: ZenArtifactTurnExpansion.disclosure(
+                                of: group.id, latestID: latestID, openID: openID
+                            ),
+                            onSelect: { expansion.select(group.id, in: ids) }
+                        )
+                            .listRowInsets(Self.rowInsets)) {
+                            if openID == group.id {
+                                ForEach(group.entries) { entry in
+                                    ZenFileArtifactCard(
+                                        artifact: entry.artifact,
+                                        agentID: entry.agentID,
+                                        readed: entry.readed,
+                                        onOpen: { session.markArtifactRead(id: entry.id) }
+                                    )
+                                        .listRowInsets(Self.rowInsets)
+                                        .listRowSeparator(.hidden)
+                                }
+                            }
                         }
                     }
                 }
+                .listStyle(.plain)
             }
-            .listStyle(.plain)
+        }
+        .onChange(of: ids) { _, current in
+            expansion.retain(in: current)
         }
     }
 }
 
-/// The header of a turn in the artifacts sidebar: `Turn N · K files`.
+/// Which turn of the artifacts sidebar is open: at most one, and exactly one
+/// while the session has artifacts.
+///
+/// A turn first appears in the sidebar when it has artifacts; its artifact
+/// number is independent of the chat turn ID. Follow the latest group until
+/// the operator pins an earlier one, then resume following when they select
+/// the latest or close the pin. The pin uses the group ID (derived from its
+/// transcript row), not the turn number, so it never carries across sessions.
+struct ZenArtifactTurnExpansion {
+    /// How the header of a turn presents itself, and what selecting it does.
+    enum Disclosure: Equatable {
+        /// The latest turn, open because the sidebar follows it. Selecting it
+        /// does nothing: it is already the followed one.
+        case following
+        /// An earlier turn the operator chose, open. Selecting it closes it
+        /// and goes back to following the latest turn.
+        case pinned
+        /// The latest turn, closed because an earlier one is pinned.
+        /// Selecting it opens it and goes back to following.
+        case latest
+        /// An earlier turn, closed. Selecting it opens it, closing the open
+        /// one, and pins it.
+        case collapsed
+
+        /// The turn shows its files.
+        var isExpanded: Bool {
+            self == .following || self == .pinned
+        }
+
+        /// Selecting the header changes something.
+        var isActionable: Bool {
+            self != .following
+        }
+
+        /// What the accessibility hint of the header says its action does;
+        /// empty when it has none.
+        var actionHint: String {
+            switch self {
+            case .following: ""
+            case .pinned: "Hides the files and follows the latest turn"
+            case .latest: "Shows the files and follows the latest turn"
+            case .collapsed: "Shows the files"
+            }
+        }
+    }
+
+    /// The earlier turn the operator chose, by group id; `nil` while the
+    /// sidebar follows the latest turn.
+    private(set) var pinnedID: String?
+
+    init() {}
+
+    /// The pin, when it still is an earlier turn of `ids`: the latest turn is
+    /// the followed one, whatever pins it.
+    private func effectivePinnedID(in ids: [String]) -> String? {
+        guard let pinnedID, pinnedID != ids.last, ids.contains(pinnedID) else { return nil }
+        return pinnedID
+    }
+
+    /// The group of `ids` (oldest first) that is open: the pinned one, else
+    /// the latest; `nil` without groups. It does not depend on ``retain(in:)``
+    /// having run, so a view never shows the pin of another session.
+    func openID(in ids: [String]) -> String? {
+        effectivePinnedID(in: ids) ?? ids.last
+    }
+
+    /// Projects the already resolved open turn onto a single header.
+    static func disclosure(of id: String, latestID: String?, openID: String?) -> Disclosure {
+        if id == latestID {
+            return id == openID ? .following : .latest
+        }
+        return id == openID ? .pinned : .collapsed
+    }
+
+    /// The operator selected the header of group `id` of `ids` (oldest
+    /// first): the latest turn, or the pinned one, goes back to following;
+    /// any other turn is pinned, replacing the pinned one. A group that is
+    /// not in `ids` changes nothing.
+    mutating func select(_ id: String, in ids: [String]) {
+        guard ids.contains(id) else { return }
+        let backToFollowing = id == ids.last || id == effectivePinnedID(in: ids)
+        pinnedID = backToFollowing ? nil : id
+    }
+
+    /// Forgets the pin when its group is not in `ids` any more: the session
+    /// changed, or its log dropped the turn.
+    mutating func retain(in ids: [String]) {
+        if let pinnedID, !ids.contains(pinnedID) {
+            self.pinnedID = nil
+        }
+    }
+}
+
+/// The header of a turn in the artifacts sidebar: `Turn N · K files`. A turn
+/// that can be selected is a button; the followed turn, open and not closed on
+/// its own, is a plain header without an action.
 struct ZenArtifactTurnHeader: View {
     let number: UInt64
     let fileCount: Int
+    let disclosure: ZenArtifactTurnExpansion.Disclosure
+    let onSelect: () -> Void
 
     @Environment(\.zenPalette) private var palette
 
     var body: some View {
+        if disclosure.isActionable {
+            Button {
+                withAnimation(.snappy(duration: 0.2)) {
+                    onSelect()
+                }
+            } label: {
+                label
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityValue(disclosure.isExpanded ? "Expanded" : "Collapsed")
+            .accessibilityHint(disclosure.actionHint)
+        } else {
+            label
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityValue("Expanded")
+        }
+    }
+
+    private var label: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "chevron.right")
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(palette.textMuted)
+                .rotationEffect(.degrees(disclosure.isExpanded ? 90 : 0))
+                .frame(width: 12)
+                .accessibilityHidden(true)
             Text("Turn \(number)")
                 .fontWeight(.bold)
                 .foregroundStyle(palette.fileSummaryHeader)
             Text("· \(Self.fileCountText(fileCount))")
                 .foregroundStyle(palette.textMuted)
+            Spacer(minLength: 0)
         }
         .font(ZenFonts.monoSmall)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+        .contentShape(Rectangle())
     }
 
     /// `1 file` or `N files`.

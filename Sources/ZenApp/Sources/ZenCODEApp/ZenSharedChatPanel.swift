@@ -269,6 +269,7 @@ struct ZenSharedChatPanel: View {
     let readerKey: @MainActor (ZenReaderKey) -> Bool
 
     @Environment(\.zenPalette) private var palette
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         if session.isSharedChatReaderOpen {
@@ -284,6 +285,7 @@ struct ZenSharedChatPanel: View {
 
     private func card(_ state: ZenSharedChatPanelState) -> some View {
         let header = ZenSharedChatPanelLogic.header(for: state) ?? ""
+        let shape = RoundedRectangle(cornerRadius: 16)
         return VStack(alignment: .leading, spacing: 6) {
             headerRow(state, header: header)
             if case let .message(message) = state {
@@ -302,9 +304,10 @@ struct ZenSharedChatPanel: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular.tint(palette.chatBorder.opacity(0.12)), in: .rect(cornerRadius: 16))
+        .background(palette.surface.opacity(colorScheme == .dark ? 0.8 : 0), in: shape)
+        .glassEffect(.regular.tint(palette.chatBorder.opacity(0.12)), in: shape)
         .overlay {
-            RoundedRectangle(cornerRadius: 16)
+            shape
                 .strokeBorder(palette.chatBorder.opacity(0.8), lineWidth: 1)
                 .allowsHitTesting(false)
         }

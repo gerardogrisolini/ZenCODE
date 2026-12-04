@@ -30,7 +30,8 @@ import ZenCODERuntime
 /// file, and closes the panel from there; in the diff the panel opened on
 /// directly (the only file) `Esc` closes the panel.
 ///
-/// A row opens unread, flagged by ``unreadMarker`` in its first column, and
+/// The list title counts its unread entries and its total entries. A row opens
+/// unread, flagged by ``unreadMarker`` in its first column, and
 /// stays so until the operator opens the file's diff (``Entry/readed``):
 /// opening the panel, scrolling the list, moving its focus and reading again
 /// never count. The controller records the reading through
@@ -338,9 +339,15 @@ final class TerminalArtifactsPanelController {
                 focusedIndex: focusedID.flatMap { id in choices.firstIndex { $0.id == id } } ?? 0
             ),
             availability: .available,
-            title: Self.title
+            title: listTitle
         )
         render()
+    }
+
+    /// The counts come from the entries currently displayed, not the composer badge.
+    private var listTitle: String {
+        let unread = entries.filter { !$0.readed }.count
+        return " 🪬 Artifacts (\(unread) unread / \(entries.count) total) "
     }
 
     /// Shows the diff of the entry `entryID` and records its reading: the
@@ -400,6 +407,7 @@ final class TerminalArtifactsPanelController {
             let index = focusedID.flatMap { id in refreshed.firstIndex { $0.id == id } }
                 ?? min(max(0, focusedIndex), max(0, refreshed.count - 1))
             panel.mode = .choosing(entries: refreshed, focusedIndex: index)
+            panel.title = listTitle
         case .showing:
             if let entryID, let refreshed = entries.first(where: { $0.id == entryID }) {
                 entry = refreshed

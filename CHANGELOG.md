@@ -56,6 +56,20 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- macOS app: the Artifacts sidebar groups turns in an accordion with at most
+  one turn open. It follows the latest turn as artifacts arrive: while a new
+  turn has none yet, the previous latest stays open, and when the turn ends the
+  last one stays. An earlier turn you open stays open across new artifacts and
+  new turns; selecting the latest turn, or closing the chosen one, follows
+  again, and the followed turn is not closed on its own. File cards and unread
+  tracking are unchanged.
+
+- Terminal `/artifacts`: the list title shows the number of unread artifacts
+  and the total, updating as the list changes and after returning from a diff.
+
+- Terminal: the composer's `Artifacts` badge uses a more muted orange in both
+  light and dark themes.
+
 - `/plan <goal>`: the coordinator only starts and waits for the Planner, whose
   output becomes the turn response; questions are no longer mandatory before a
   plan. Points are read from the plan text, or the plan remains text-only and is
@@ -66,6 +80,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `~/.zencode/agents.json` keeps its own instructions until edited with
   `/agents`; even its old mandatory question phase now works as an ordinary
   discussion.
+
+- macOS app: the chat panel has a darker background in Dark Mode, with its
+  lighter border unchanged.
 
 - macOS app: the ‹ and › buttons of the chat panel moved from its header to
   the right end of the line of the reader's keys, under the message. The header

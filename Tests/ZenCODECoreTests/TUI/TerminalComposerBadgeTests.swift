@@ -146,15 +146,17 @@ struct TerminalComposerBadgeTests {
         return stripped.contains(" Chat 1 ") && stripped.contains(" Artifacts 1 ")
     }
 
-    @Test("chips use their accent as foreground without a filled background")
-    func chipsUseAccentForeground() {
+    @Test("chips use muted foreground colors without a filled background")
+    func chipsUseMutedForeground() {
         let reset = TerminalStyle.reset
         let bold = TerminalStyle.Attribute.bold
         for appearance in [TerminalMarkdownPalette.Appearance.dark, .light] {
             let styled = border(chat: 2, artifacts: 3, appearance: appearance)
             let chatColor = TerminalStyle.SharedChat.palette(for: appearance).title
+            let artifactsColor = TerminalStyle.Chrome.composerArtifactsBadge(for: appearance)
             #expect(styled.contains(reset + chatColor + bold + " Chat 2 " + reset))
-            #expect(styled.contains(reset + TerminalStyle.Status.active + bold + " Artifacts 3 " + reset))
+            #expect(styled.contains(reset + artifactsColor + bold + " Artifacts 3 " + reset))
+            #expect(artifactsColor != TerminalStyle.Status.active)
             #expect(!styled.contains("\u{1B}[7m"))
         }
         #expect(

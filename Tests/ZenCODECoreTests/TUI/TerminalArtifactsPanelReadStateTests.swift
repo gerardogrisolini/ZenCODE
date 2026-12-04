@@ -147,6 +147,10 @@ struct TerminalArtifactsPanelReadStateTests {
         Dictionary(uniqueKeysWithValues: controller.entries.map { ($0.id, $0.readed) })
     }
 
+    private func titleFrame(_ harness: ArtifactsPanelHarness) -> String {
+        TerminalANSIText.stripANSI(harness.frames.last?.first ?? "")
+    }
+
     // MARK: Born unread
 
     @Test
@@ -172,6 +176,31 @@ struct TerminalArtifactsPanelReadStateTests {
         #expect(readFlags(controller) == [Self.cID: false, Self.aID: false, Self.bID: false])
         #expect(harness.markedEntryIDs.isEmpty)
         #expect(harness.readState.readEntryIDs(epoch: 1).isEmpty)
+        #expect(titleFrame(harness).contains("Artifacts (3 unread / 3 total)"))
+    }
+
+    @Test
+    func listCountsOnlyItsCurrentEntriesIncludingAfterReload() async {
+        let harness = ArtifactsPanelHarness(snapshot: Self.threeFiles)
+        harness.readState.markRead(Self.aID, epoch: 1)
+        harness.readState.markRead("9:/gone", epoch: 1)
+        let controller = harness.makeController()
+        defer { controller.stop() }
+        controller.open(choosing: harness.snapshot)
+
+        #expect(titleFrame(harness).contains("Artifacts (2 unread / 3 total)"))
+
+        harness.snapshot = Self.snapshot([(number: 1, artifacts: [Self.artifact("a.swift")])])
+        await harness.reload(controller)
+        #expect(titleFrame(harness).contains("Artifacts (0 unread / 1 total)"))
+
+        harness.snapshot = Self.snapshot([])
+        await harness.reload(controller)
+        #expect(titleFrame(harness).contains("Artifacts (0 unread / 0 total)"))
+
+        harness.snapshot = Self.threeFiles
+        await harness.reload(controller)
+        #expect(titleFrame(harness).contains("Artifacts (2 unread / 3 total)"))
     }
 
     @Test
@@ -258,6 +287,8 @@ struct TerminalArtifactsPanelReadStateTests {
 
         await controller.handle(.focusNext)
         await controller.handle(.confirm)
+        #expect(titleFrame(harness).contains("Artifacts"))
+        #expect(!titleFrame(harness).contains("unread /"))
         await controller.handle(.close)
 
         #expect(isChoosing(controller))
@@ -267,6 +298,7 @@ struct TerminalArtifactsPanelReadStateTests {
         #expect(harness.markedEntryIDs == [Self.aID])
         #expect(harness.modeChanges == [false, true])
         #expect(harness.closeReasons.isEmpty)
+        #expect(titleFrame(harness).contains("Artifacts (2 unread / 3 total)"))
     }
 
     @Test

@@ -111,6 +111,11 @@ package enum TerminalStyle {
         // SGR 22 still clears inherited bold.
         package static let startupLogo = TerminalStyle.sequence(22, 38, 5, 130)
         package static let suggestion = Text.muted
+
+        // A quieter orange than the active accent, with contrast on both backgrounds.
+        package static func composerArtifactsBadge(for appearance: TerminalMarkdownPalette.Appearance) -> String {
+            TerminalStyle.sequence(38, 5, appearance == .dark ? 137 : 94)
+        }
     }
 
     package enum Permission {

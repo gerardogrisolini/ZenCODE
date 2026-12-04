@@ -391,12 +391,12 @@ extension TerminalStatusBar {
     /// counts it reads `╭──────── Chat 2 ─ Artifacts 4 ─╮`: each chip is
     /// ` Chat 2 ` with the label and the count the macOS toolbar shows, in
     /// bold foreground on the neutral terminal background, in the colour of
-    /// what it counts — the shared-chat palette's title for Chat, the
-    /// artifacts' accent for Artifacts. A count
-    /// above ``composerBadgeLimit`` reads `99+`, zero hides its chip, and a
-    /// border that would not fit loses the Artifacts chip first and then the
-    /// Chat one: the frame keeps both corners, the rule before the first chip
-    /// and the one before the right corner, and never abbreviates a label.
+    /// what it counts — the shared-chat palette's title for Chat and a muted
+    /// orange for Artifacts. A count above ``composerBadgeLimit`` reads `99+`,
+    /// zero hides its chip, and a border that would not fit loses the Artifacts
+    /// chip first and then the Chat one. The frame keeps both corners, the rule
+    /// before the first chip and the one before the right corner, and never
+    /// abbreviates a label.
     static func inputPanelTopBorder(
         width: Int,
         badges: ComposerBadges,
@@ -412,7 +412,7 @@ extension TerminalStatusBar {
             ComposerBadge(
                 label: "Artifacts",
                 unreadCount: badges.artifactsUnread,
-                color: TerminalStyle.Status.active
+                color: TerminalStyle.Chrome.composerArtifactsBadge(for: appearance)
             )
         ].filter { $0.unreadCount > 0 }
         while !chips.isEmpty, !inputPanelTopBorderFits(width: boxWidth, badges: chips) {
