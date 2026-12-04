@@ -1251,10 +1251,11 @@ records use Unified Logging subsystem `com.zencode.zen` and category
 Logging on macOS; the systemd journal, or the syslog files on a machine without
 one, on Linux/WSL) and shows them, newest first, in a panel of the terminal
 itself: it starts no graphical viewer. The list has one line per record: a
-status dot (🟢 when the call completed, 🔴 for any other outcome, none when the
-record has no status), the time, the tool, the call's main parameter (the
-compact target the chat shows for it, such as the path or the command), and the
-duration; the status itself stays in the record's detail. `↑`/`↓` choose a
+small status dot, one column wide (dim green when the call completed, dim red
+for any other outcome, none when the record has no status), the time, the tool,
+the call's main parameter (the compact target the chat shows for it, such as
+the path or the command), and the duration; the status itself stays in the
+record's detail. `↑`/`↓` choose a
 record and stop at the first and the last one, `Enter` opens its detail (the
 log metadata and the record as the writer redacted it, wrapped to the panel),
 `↑`/`↓`, `PgUp`, `PgDn`, `Home`, and `End` scroll the detail, `Esc` goes back

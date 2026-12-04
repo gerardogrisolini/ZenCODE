@@ -366,28 +366,38 @@ final class TerminalToolLogPanelController {
     /// (``TerminalToolLogRecord/tool``) in the color of the tool names of the
     /// chat (`TerminalStyle.Tool.title`) and the parameter that follows it
     /// (``TerminalToolLogRecord/parameter``) in the color of the chat's tool
-    /// targets (`TerminalStyle.Tool.value`), as far as the title shows it; the
+    /// targets (`TerminalStyle.Tool.value`), as far as the title shows it. The
     /// marker of the outcome that opens the title
     /// (``TerminalToolLogReader/succeededMarker``,
-    /// ``TerminalToolLogReader/failedMarker``) stays in front, uncolored, and
-    /// the tool is colored whether a time comes before it or not. The title as
-    /// it is without a terminal, without a tool, or when no part of the title
-    /// is the tool (a title cut before it ends).
+    /// ``TerminalToolLogReader/failedMarker``) stays in front, in the opaque
+    /// green or red of its outcome (`TerminalStyle.Status.toolLogSucceeded`,
+    /// `TerminalStyle.Status.toolLogFailed`), and the tool is colored whether
+    /// a time comes before it or not. The title as it is without a terminal,
+    /// without a tool, or when no part of the title is the tool (a title cut
+    /// before it ends).
     nonisolated static func styledTitle(_ record: TerminalToolLogRecord, standardErrorIsTerminal: Bool) -> String {
-        guard standardErrorIsTerminal, let tool = record.tool, !tool.isEmpty else { return record.title }
+        guard standardErrorIsTerminal else { return record.title }
         let separator = TerminalToolLogReader.titleSeparator
         // The marker of the outcome, when the title opens with one, is set
         // apart: with no time before it, it would stick to the tool's part.
+        // The panel colors it with the outcome of the record.
         var title = record.title
         var prefix = ""
-        for marker in [TerminalToolLogReader.succeededMarker, TerminalToolLogReader.failedMarker]
-        where title.hasPrefix(marker + " ") {
-            prefix = marker + " "
-            title.removeFirst(prefix.count)
-            break
+        let marker = TerminalToolLogReader.succeededMarker
+        if title.hasPrefix(marker + " ") {
+            title.removeFirst(marker.count + 1)
+            switch record.callCompleted {
+            case true?:
+                prefix = "\(TerminalStyle.Status.toolLogSucceeded)\(marker)\(TerminalStyle.reset) "
+            case false?:
+                prefix = "\(TerminalStyle.Status.toolLogFailed)\(marker)\(TerminalStyle.reset) "
+            case nil:
+                prefix = marker + " "
+            }
         }
+        guard let tool = record.tool, !tool.isEmpty else { return prefix + title }
         var parts = title.components(separatedBy: separator)
-        guard let index = parts.firstIndex(of: tool) else { return record.title }
+        guard let index = parts.firstIndex(of: tool) else { return prefix + title }
         parts[index] = TerminalStyle.Tool.title + tool + TerminalStyle.reset
         let head = prefix + parts[...index].joined(separator: separator)
         guard index + 1 < parts.count else { return head }

@@ -21,10 +21,10 @@ extension TerminalToolLogReaderTests {
     }
 
     static let markerCases = [
-        MarkerCase(status: "completed", marker: "\u{1F7E2}"),
-        MarkerCase(status: "failed", marker: "\u{1F534}"),
-        MarkerCase(status: "permissionDenied", marker: "\u{1F534}"),
-        MarkerCase(status: "anythingElse", marker: "\u{1F534}")
+        MarkerCase(status: "completed", marker: "\u{25CF}"),
+        MarkerCase(status: "failed", marker: "\u{25CF}"),
+        MarkerCase(status: "permissionDenied", marker: "\u{25CF}"),
+        MarkerCase(status: "anythingElse", marker: "\u{25CF}")
     ]
 
     /// The built-in descriptors by name, as the session's known-descriptor
@@ -34,9 +34,10 @@ extension TerminalToolLogReaderTests {
     }
 
     @Test
-    func theMarkerConstantsAreTheGreenAndTheRedCircle() {
-        #expect(Reader.succeededMarker == "\u{1F7E2}")
-        #expect(Reader.failedMarker == "\u{1F534}")
+    func theMarkerIsTheOneColumnDotThatThePanelColorsByOutcome() {
+        #expect(Reader.succeededMarker == "\u{25CF}")
+        #expect(Reader.failedMarker == "\u{25CF}")
+        #expect(TerminalANSIText.visibleWidth(Reader.succeededMarker) == 1)
     }
 
     @Test(arguments: markerCases)
@@ -106,12 +107,12 @@ extension TerminalToolLogReaderTests {
         )
         let unknown = Reader.makeRecord(message: Self.multiReadMessage, time: nil, source: "test")
 
-        #expect(read.title == "\u{1F7E2} local.read · Docs/security.md · 235 ms")
+        #expect(read.title == "\u{25CF} local.read · Docs/security.md · 235 ms")
         // Only the descriptor's presentation knows where the paths are.
         #expect(!Self.multiReadTarget.isEmpty)
-        #expect(multiRead.title == "\u{1F7E2} local.multiRead · \(Self.multiReadTarget) · 235 ms")
+        #expect(multiRead.title == "\u{25CF} local.multiRead · \(Self.multiReadTarget) · 235 ms")
         // Without the descriptor the arguments hold no scalar the fallback knows.
-        #expect(unknown.title == "\u{1F7E2} local.multiRead · 235 ms")
+        #expect(unknown.title == "\u{25CF} local.multiRead · 235 ms")
         // The record keeps the parameter its title shows, for the list's color.
         #expect(read.parameter == "Docs/security.md")
         #expect(multiRead.parameter == Self.multiReadTarget)
@@ -133,8 +134,8 @@ extension TerminalToolLogReaderTests {
             let record = Reader.makeRecord(message: message, time: nil, source: "test")
 
             let expected = example.parameter.isEmpty
-                ? "\u{1F7E2} \(example.tool) · 235 ms"
-                : "\u{1F7E2} \(example.tool) · \(example.parameter) · 235 ms"
+                ? "\u{25CF} \(example.tool) · 235 ms"
+                : "\u{25CF} \(example.tool) · \(example.parameter) · 235 ms"
             #expect(record.title == expected)
         }
     }
@@ -151,7 +152,7 @@ extension TerminalToolLogReaderTests {
                 toolDescriptors: Self.builtInDescriptors
             )
 
-            #expect(record.title == "\u{1F7E2} local.read · 235 ms")
+            #expect(record.title == "\u{25CF} local.read · 235 ms")
         }
     }
 
@@ -165,7 +166,7 @@ extension TerminalToolLogReaderTests {
         )
 
         #expect(record.tool == nil)
-        #expect(record.title == "\u{1F7E2} unknown tool · 235 ms")
+        #expect(record.title == "\u{25CF} unknown tool · 235 ms")
     }
 
     @Test
@@ -198,9 +199,9 @@ extension TerminalToolLogReaderTests {
     @Test
     func theWritersPlainTextRecordOpensWithTheMarkerOfItsStatus() {
         let cases = [
-            ("tool_execution status=completed tool=local.read", "\u{1F7E2} "),
-            ("tool_execution status=failed tool=local.read", "\u{1F534} "),
-            ("tool_execution status=permissionDenied tool=local.read", "\u{1F534} "),
+            ("tool_execution status=completed tool=local.read", "\u{25CF} "),
+            ("tool_execution status=failed tool=local.read", "\u{25CF} "),
+            ("tool_execution status=permissionDenied tool=local.read", "\u{25CF} "),
             // No status token: no marker.
             ("tool_execution status= tool=local.read", "")
         ]

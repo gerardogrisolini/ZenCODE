@@ -39,7 +39,7 @@ extension TerminalToolLogReaderTests {
         let records = try await Reader.recent(in: environment)
 
         #expect(records.count == 3)
-        #expect(records[0].title == "🟢 2026-12-04 11:30:45 · newest · Docs/security.md · 235 ms")
+        #expect(records[0].title == "● 2026-12-04 11:30:45 · newest · Docs/security.md · 235 ms")
         #expect(records[0].detail.hasPrefix("Time: 2026-12-04 11:30:45\nSource: systemd journal (tag zen)\n\n{"))
         #expect(records[1].title.contains("· from.bytes ·"))
         #expect(records[2].title == "2026-12-04 11:30:45 · incomplete record")
@@ -62,7 +62,7 @@ extension TerminalToolLogReaderTests {
 
         let records = try await Reader.recent(in: environment)
 
-        #expect(records.map(\.title) == ["🟢 local.read · Docs/security.md · 235 ms"])
+        #expect(records.map(\.title) == ["● local.read · Docs/security.md · 235 ms"])
         #expect(records.first?.detail.hasPrefix("Source: systemd journal (tag zen)\n\n{") == true)
     }
 
@@ -90,8 +90,8 @@ extension TerminalToolLogReaderTests {
         let records = try await Reader.recent(in: environment)
 
         #expect(records.map(\.title) == [
-            "🟢 2026-12-04T11:31:00.123456+01:00 · new · Docs/security.md · 235 ms",
-            "🟢 Dec 4 11:30:45 · old · Docs/security.md · 235 ms"
+            "● 2026-12-04T11:31:00.123456+01:00 · new · Docs/security.md · 235 ms",
+            "● Dec 4 11:30:45 · old · Docs/security.md · 235 ms"
         ])
         #expect(records[1].detail.hasPrefix("Time: Dec 4 11:30:45\nSource: /var/log/user.log\n\n{"))
         #expect(recorder.calls.isEmpty)

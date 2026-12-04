@@ -24,11 +24,14 @@ extension TerminalToolLogReader {
     /// What joins the parts of a record's title.
     static let titleSeparator = " · "
 
-    /// The marker that opens the title of a record whose call completed.
-    static let succeededMarker = "🟢"
+    /// The marker that opens the title of a record whose call completed: a
+    /// one-column dot, colored by the panel that draws the list
+    /// (`TerminalStyle.Status.toolLogSucceeded`).
+    static let succeededMarker = "\u{25CF}"
     /// The marker that opens the title of a record whose call ended in any
-    /// other status (`failed`, `permissionDenied`, …).
-    static let failedMarker = "🔴"
+    /// other status (`failed`, `permissionDenied`, …): the same dot, which the
+    /// panel colors with `TerminalStyle.Status.toolLogFailed`.
+    static let failedMarker = "\u{25CF}"
 
     /// The status the writer logs for a call that completed.
     private static let completedStatus = "completed"
@@ -93,6 +96,7 @@ extension TerminalToolLogReader {
         }
         var titleParts = time.map { [$0] } ?? []
         var marker: String?
+        var callCompleted: Bool?
         var tool: String?
         var parameter: String?
         let body: String
@@ -111,6 +115,7 @@ extension TerminalToolLogReader {
             }
             if let status = scalarText(object["status"]) {
                 marker = statusMarker(status)
+                callCompleted = status == completedStatus
             } else {
                 titleParts.append("unknown status")
             }
@@ -123,7 +128,10 @@ extension TerminalToolLogReader {
         } else {
             if text.hasPrefix(fallbackPrefix) {
                 // The writer's own plain-text record: its tool and status are in it.
-                marker = fallbackStatus(of: text).map(statusMarker)
+                if let status = fallbackStatus(of: text) {
+                    marker = statusMarker(status)
+                    callCompleted = status == completedStatus
+                }
                 titleParts.append(oneLine(text, limit: 120))
             } else {
                 titleParts.append("incomplete record")
@@ -141,7 +149,8 @@ extension TerminalToolLogReader {
             ),
             detail: (header + ["", body]).joined(separator: "\n"),
             tool: tool,
-            parameter: parameter
+            parameter: parameter,
+            callCompleted: callCompleted
         )
     }
 

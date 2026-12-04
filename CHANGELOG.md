@@ -10,7 +10,18 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Changed
+
+- Terminal tool logs: each record's outcome is marked by a small, opaque
+  one-column dot instead of the large emoji circles: a dim green for a call
+  that completed, a dim red for any other outcome. The list rows are quieter
+  next to the chat's accents.
+
 ### Fixed
+
+- Binding presets: the ChatGPT Subscription defaults now point to GPT-6.2
+  Astra for Builder, Planner, and Reviewer, and to GPT-6.1 Terra for Reporter.
+  The DeepSeek Developer preset now uses the supported `high` thinking level.
 
 - Optional features: a feature build that fails on the Swift Build
   `ld -version_details` JSON probe is retried once with SwiftPM's native build

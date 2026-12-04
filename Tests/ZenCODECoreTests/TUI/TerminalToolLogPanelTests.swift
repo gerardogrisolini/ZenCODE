@@ -231,22 +231,34 @@ struct TerminalToolLogPanelTests {
                 title: "\(succeeded) 2026-12-04 08:50:45 · local.read · Docs/security.md · 235 ms",
                 detail: "d",
                 tool: "local.read",
-                parameter: "Docs/security.md"
+                parameter: "Docs/security.md",
+                callCompleted: true
             ),
             // Without a time the marker and the tool share the first part.
             TerminalToolLogRecord(
                 title: "\(failed) local.read · Docs/security.md",
                 detail: "d",
                 tool: "local.read",
-                parameter: "Docs/security.md"
+                parameter: "Docs/security.md",
+                callCompleted: false
             ),
-            TerminalToolLogRecord(title: "\(succeeded) local.read", detail: "d", tool: "local.read"),
+            TerminalToolLogRecord(
+                title: "\(succeeded) local.read",
+                detail: "d",
+                tool: "local.read",
+                callCompleted: true
+            ),
             // A record without marker (no status): the title is as it was.
             TerminalToolLogRecord(title: "local.read · unknown status", detail: "d", tool: "local.read"),
             TerminalToolLogRecord(title: "2026-12-04 08:50:45 · incomplete record", detail: "d"),
             // A title cut before its tool ends: no part of it is the tool.
             TerminalToolLogRecord(title: "2026-12-04 08:50:45 · local.re…", detail: "d", tool: "local.read"),
-            TerminalToolLogRecord(title: "\(failed) local.re…", detail: "d", tool: "local.read"),
+            TerminalToolLogRecord(
+                title: "\(failed) local.re…",
+                detail: "d",
+                tool: "local.read",
+                callCompleted: false
+            ),
             // A parameter that holds the separator is colored whole.
             TerminalToolLogRecord(
                 title: "local.exec · echo a · b · 3 ms",
@@ -263,6 +275,9 @@ struct TerminalToolLogPanelTests {
             ),
         ]
         let exec = TerminalStyle.Tool.title + "local.exec" + TerminalStyle.reset
+        // The dot of the outcome is the one part the panel colors itself.
+        let succeededDot = TerminalStyle.Status.toolLogSucceeded + succeeded + reset
+        let failedDot = TerminalStyle.Status.toolLogFailed + failed + reset
 
         let styled = TerminalToolLogPanelController.choiceEntries(records, standardErrorIsTerminal: true).map(\.title)
         let plain = TerminalToolLogPanelController.choiceEntries(records, standardErrorIsTerminal: false).map(\.title)
@@ -271,13 +286,13 @@ struct TerminalToolLogPanelTests {
         // colors its `▸` alone, never the time.
         #expect(styled.allSatisfy { $0.hasPrefix(reset) })
         let titles = styled.map { String($0.dropFirst(reset.count)) }
-        #expect(titles[0] == "\(succeeded) 2026-12-04 08:50:45 · \(tool) · \(parameter) · 235 ms")
-        #expect(titles[1] == "\(failed) \(tool) · \(parameter)")
-        #expect(titles[2] == "\(succeeded) \(tool)")
+        #expect(titles[0] == "\(succeededDot) 2026-12-04 08:50:45 · \(tool) · \(parameter) · 235 ms")
+        #expect(titles[1] == "\(failedDot) \(tool) · \(parameter)")
+        #expect(titles[2] == "\(succeededDot) \(tool)")
         #expect(titles[3] == "\(tool) · unknown status")
         #expect(titles[4] == records[4].title)
         #expect(titles[5] == records[5].title)
-        #expect(titles[6] == records[6].title)
+        #expect(titles[6] == "\(failedDot) local.re…")
         #expect(titles[7] == "\(exec) · \(TerminalStyle.Tool.value)echo a · b\(reset) · 3 ms")
         #expect(titles[8] == "\(exec) · \(TerminalStyle.Tool.value)echo abc…\(reset)")
         #expect(plain == records.map(\.title))

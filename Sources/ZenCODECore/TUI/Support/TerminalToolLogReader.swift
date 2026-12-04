@@ -36,12 +36,23 @@ struct TerminalToolLogRecord: Sendable, Equatable {
     /// as the title spells it (unless the title is cut inside it); `nil` when
     /// the title names none.
     let parameter: String?
+    /// Whether the call completed: `true` for `completed`, `false` for any
+    /// other status, `nil` when the record does not say (its title opens with
+    /// no marker). The panel colors the marker of the title with it.
+    let callCompleted: Bool?
 
-    init(title: String, detail: String, tool: String? = nil, parameter: String? = nil) {
+    init(
+        title: String,
+        detail: String,
+        tool: String? = nil,
+        parameter: String? = nil,
+        callCompleted: Bool? = nil
+    ) {
         self.title = title
         self.detail = detail
         self.tool = tool
         self.parameter = parameter
+        self.callCompleted = callCompleted
     }
 }
 

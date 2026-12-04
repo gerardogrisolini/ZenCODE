@@ -140,7 +140,7 @@
                         "thinkingSelection" : "xhigh"
                     }
                 ],
-                "defaultModelBindingID": "chatgpt:gpt-6-astra"
+                "defaultModelBindingID": "chatgpt:gpt-6.2-astra"
             },
             "developer": {
                 "modelBindings": [
@@ -192,7 +192,7 @@
                         "thinkingSelection" : "max"
                     }
                 ],
-                "defaultModelBindingID": "chatgpt:gpt-6-astra"
+                "defaultModelBindingID": "chatgpt:gpt-6.2-astra"
             },
             "reviewer": {
                 "modelBindings": [
@@ -211,7 +211,7 @@
                         "thinkingSelection" : "xhigh"
                     }
                 ],
-                "defaultModelBindingID": "chatgpt:gpt-6-astra"
+                "defaultModelBindingID": "chatgpt:gpt-6.2-astra"
             },
             "reporter": {
                 "modelBindings": [
@@ -230,7 +230,7 @@
                         "thinkingSelection" : "xhigh"
                     }
                 ],
-                "defaultModelBindingID": "chatgpt:gpt-6.2-terra"
+                "defaultModelBindingID": "chatgpt:gpt-6.1-terra"
             },
             "tester": {
                 "modelBindings": [
@@ -277,7 +277,7 @@
                         "id" : "deepseek:deepseek-flash",
                         "modelID" : "deepseek-flash",
                         "modelProvider" : "DeepSeek",
-                        "thinkingSelection" : "xhigh"
+                        "thinkingSelection" : "high"
                     }
                 ],
                 "defaultModelBindingID": "deepseek:deepseek-flash"

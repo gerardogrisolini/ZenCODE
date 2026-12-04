@@ -96,7 +96,7 @@ extension TerminalToolLogReaderTests {
         let record = Reader.makeRecord(message: message, time: "2026-12-04 08:50:45", source: "test")
 
         #expect(Reader.isToolRecord(message))
-        #expect(record.title == "\u{1F534} 2026-12-04 08:50:45 · web.fetch · https://[redacted]@example.com/x · 42 ms")
+        #expect(record.title == "\u{25CF} 2026-12-04 08:50:45 · web.fetch · https://[redacted]@example.com/x · 42 ms")
         #expect(record.detail.contains("\"message\" : \"network down\""))
         #expect(record.detail.contains("[redacted]"))
         for secret in ["hunter2", "sk-abcdefghijklmnopqrstuvwxyz", "abcdef0123456789"] {
@@ -170,7 +170,7 @@ extension TerminalToolLogReaderTests {
             source: "test"
         )
 
-        #expect(record.title == "🔴 2026-12-04 08:50:45 · tool_execution status=failed tool=local.read")
+        #expect(record.title == "● 2026-12-04 08:50:45 · tool_execution status=failed tool=local.read")
         #expect(record.tool == nil)
         #expect(!record.detail.contains("Note:"))
         #expect(record.detail.hasSuffix("\n\ntool_execution status=failed tool=local.read"))
@@ -265,7 +265,7 @@ extension TerminalToolLogReaderTests {
 
         let record = Reader.makeRecord(message: message, time: nil, source: "test")
 
-        #expect(record.title == "🟢 local.read · Docs/security.md")
+        #expect(record.title == "● local.read · Docs/security.md")
     }
 
     @Test
