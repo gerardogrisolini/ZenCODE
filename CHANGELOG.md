@@ -12,6 +12,18 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- Terminal `/tools logs` and its non-interactive snapshot show only the tool
+  execution records of the current session, instead of the recent history of
+  the whole system log. The records of the session's sub-agents (nested ones
+  included, also once they have ended) appear with the session's own: a
+  delegated agent's record gains the optional `rootSessionID` key, the root
+  session that owns it, next to its private `sessionID` (unchanged); a
+  coordinator's record and every record written before the key are read as
+  they are. Records cut short by the system logger, not JSON, or without a
+  certain owner are left out, and so are the records of another session even
+  if recent. Unified Logging, the journal, and the syslog files are read as
+  before, with the same bounds, and the limit of 100 records applies to the
+  session's records after the filter.
 - Terminal tool logs: each record's outcome is marked by a small, opaque
   one-column dot instead of the large emoji circles: a dim green for a call
   that completed, a dim red for any other outcome. The list rows are quieter

@@ -10,7 +10,8 @@ import ZenCODERuntime
 
 /// Drives the `/tools logs` panel on the layout of the `/subagent` detail
 /// (``TerminalSubAgentDetailPanel``, titled ``title``): it lists the recent
-/// tool execution records (``TerminalToolLogReader/recent()``) oldest first,
+/// tool execution records of the session, oldest first
+/// (``TerminalToolLogReader/recent(sessionID:toolDescriptors:)``),
 /// lets the operator pick one, shows its detail wrapped to the panel, and
 /// presents the framed panel through its ``Environment``.
 ///
@@ -52,7 +53,7 @@ final class TerminalToolLogPanelController {
 
     /// Why a read of ``load(_:)`` shows no record.
     enum LoadFailure: Sendable, Equatable {
-        /// The log holds no tool execution record yet.
+        /// The log holds no tool execution record of the session yet.
         case empty
         /// The log could not be read: the description of the error.
         case unreadable(String)

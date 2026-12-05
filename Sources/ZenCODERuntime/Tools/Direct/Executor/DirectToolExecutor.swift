@@ -386,9 +386,13 @@ public actor DirectToolExecutor {
         // result carries it to every surface that shows a call's time.
         let duration = started.duration(to: clock.now)
         let result = deliveredResult.withElapsed(duration)
+        // A delegated agent logs under its own private session ID; the root
+        // room is the session that owns it (see `DirectSubAgentRuntime`), however
+        // deeply the agent is nested and even after it ended.
         ToolExecutionLog.record(
             context: toolExecutionContext,
             sessionID: sessionID,
+            rootSessionID: sharedChatRootSessionID,
             toolCall: toolCall,
             workingDirectory: workingDirectory,
             result: result,

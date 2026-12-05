@@ -14,7 +14,7 @@ extension TerminalToolLogReaderTests {
     static let journalctl = Reader.journalctlPaths[0]
 
     @Test
-    func journalKeepsOnlyToolRecordsAmongTheEntriesOfTheSharedTag() async throws {
+    func journalKeepsOnlyCompleteToolRecordsAmongTheEntriesOfTheSharedTag() async throws {
         let recorder = Fixture.Recorder()
         let cut = Fixture.cut(Fixture.message(summary: String(repeating: "x", count: 3_000)), bytes: 300)
         let environment = Fixture.environment(
@@ -38,11 +38,10 @@ extension TerminalToolLogReaderTests {
 
         let records = try await Reader.recent(in: environment)
 
-        #expect(records.count == 3)
+        #expect(records.map(\.tool) == ["newest", "from.bytes"])
         #expect(records[0].title == "● 2026-12-04 11:30:45 · newest · Docs/security.md · 235 ms")
         #expect(records[0].detail.hasPrefix("Time: 2026-12-04 11:30:45\nSource: systemd journal (tag zen)\n\n{"))
         #expect(records[1].title.contains("· from.bytes ·"))
-        #expect(records[2].title == "2026-12-04 11:30:45 · incomplete record")
         #expect(recorder.calls == [
             Fixture.Call(
                 executable: Self.journalctl,

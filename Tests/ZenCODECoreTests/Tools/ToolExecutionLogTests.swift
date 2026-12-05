@@ -513,4 +513,135 @@ struct ToolExecutionLogTests {
         #expect(record.toolCallID == entry.toolCallID)
         #expect(record.status == entry.status)
     }
+
+    // MARK: The owner of the record
+
+    private static func ownedEntry(
+        sessionID: String?,
+        rootSessionID: String?,
+        summary: String = "ok"
+    ) -> ToolExecutionLogEntry {
+        ToolExecutionLog.makeEntry(
+            context: ToolExecutionContext(agentID: "developer", agentName: "Developer", modelID: "model"),
+            sessionID: sessionID,
+            rootSessionID: rootSessionID,
+            toolCall: call("local.read"),
+            workingDirectory: URL(fileURLWithPath: "/work"),
+            status: .completed,
+            summary: summary,
+            duration: .milliseconds(42),
+            error: nil
+        )
+    }
+
+    private static func keys(of entry: ToolExecutionLogEntry) throws -> Set<String> {
+        let message = ToolExecutionLog.encodedMessage(for: entry)
+        return Set(try #require(
+            try JSONSerialization.jsonObject(with: Data(message.utf8)) as? [String: Any]
+        ).keys)
+    }
+
+    @Test
+    func aCoordinatorRecordHasNoRootSessionAndIsAsItAlwaysWas() throws {
+        let plain = Self.ownedEntry(sessionID: "terminal-1", rootSessionID: nil)
+        // The executor of a coordinator has no root room; one that names its own
+        // session as the root, or a blank one, says nothing more either.
+        for root in [nil, "terminal-1", "", " \n"] {
+            let entry = Self.ownedEntry(sessionID: "terminal-1", rootSessionID: root)
+            #expect(entry == plain)
+            #expect(entry.rootSessionID == nil)
+            #expect(!ToolExecutionLog.encodedMessage(for: entry).contains("rootSessionID"))
+        }
+        #expect(plain.sessionID == "terminal-1")
+        #expect(try Self.keys(of: plain).contains("sessionID"))
+    }
+
+    @Test
+    func aDelegatedAgentRecordNamesTheRootSessionNextToItsOwn() throws {
+        let entry = Self.ownedEntry(sessionID: "dev_session", rootSessionID: " terminal-1 ")
+        let message = ToolExecutionLog.encodedMessage(for: entry)
+        let record = try Self.decoded(entry)
+
+        // `sessionID` keeps its meaning, the session that ran the call.
+        #expect(record.sessionID == "dev_session")
+        #expect(record.rootSessionID == "terminal-1")
+        #expect(message.contains("\"rootSessionID\":\"terminal-1\""))
+        #expect(try Self.keys(of: entry) == Self.keys(of: Self.ownedEntry(sessionID: "s", rootSessionID: nil)).union(["rootSessionID"]))
+        // A root with no session of its own is still the owner.
+        let withoutSession = Self.ownedEntry(sessionID: nil, rootSessionID: "terminal-1")
+        #expect(withoutSession.sessionID == nil)
+        #expect(withoutSession.rootSessionID == "terminal-1")
+    }
+
+    @Test
+    func aRecordWrittenBeforeTheRootSessionStillReads() throws {
+        let legacy = """
+        {"agentID":"developer","arguments":{},"event":"tool_execution","isSubAgent":false,\
+        "model":"model","sessionID":"terminal-1","status":"completed","summary":"ok",\
+        "tool":"local.read","toolCallID":"call_1","workingDirectory":"/work"}
+        """
+        let record = try JSONDecoder().decode(ToolExecutionLogEntry.self, from: Data(legacy.utf8))
+
+        #expect(record.sessionID == "terminal-1")
+        #expect(record.rootSessionID == nil)
+        // Writing it back adds nothing.
+        #expect(!ToolExecutionLog.encodedMessage(for: record).contains("rootSessionID"))
+    }
+
+    @Test
+    func theRootSessionOfALongRecordSurvivesTheBudgetIntact() throws {
+        let entry = Self.ownedEntry(
+            sessionID: "dev_session",
+            rootSessionID: "terminal-1",
+            summary: String(repeating: "done ", count: 800)
+        )
+        let withLongArguments = Self.entry(
+            Self.call("web.fetch", arguments: ["body": String(repeating: "payload ", count: 400)]),
+            status: .failed, summary: "failed", output: "boom",
+            error: SomeError(text: String(repeating: "failure ", count: 700))
+        )
+        var long = withLongArguments
+        long.sessionID = "dev_session"
+        long.rootSessionID = "terminal-1"
+
+        for candidate in [entry, long] {
+            let record = try Self.decoded(candidate)
+            #expect(Self.bytes(of: candidate) <= ToolExecutionLog.maximumMessageBytes)
+            #expect(record.sessionID == "dev_session")
+            #expect(record.rootSessionID == "terminal-1")
+            #expect(record.tool.isEmpty == false)
+        }
+    }
+
+    @Test
+    func theOwnerIsTheLastFieldToBeCut() throws {
+        let huge = String(repeating: "🔴\"\n", count: 4_000)
+        var delegated = Self.entry(status: .failed, summary: "failed", output: "")
+        delegated.tool = huge
+        delegated.toolCallID = huge
+        delegated.agentID = huge
+        delegated.agentName = huge
+        delegated.model = huge
+        delegated.workingDirectory = huge
+        delegated.summary = huge
+        delegated.sessionID = huge
+        delegated.rootSessionID = "terminal-1"
+
+        // The private session of a delegated agent goes before its owner, and
+        // the owner is never converted into, or replaced by, the private session.
+        let record = try Self.decoded(delegated)
+        #expect(Self.bytes(of: delegated) <= ToolExecutionLog.maximumMessageBytes)
+        #expect(record.rootSessionID == "terminal-1")
+        #expect(record.sessionID?.hasSuffix("…") == true)
+        #expect(record.tool.hasSuffix("…"))
+
+        // The session of a coordinator is its owner: cut after everything else.
+        var coordinator = delegated
+        coordinator.sessionID = "terminal-1"
+        coordinator.rootSessionID = nil
+        let coordinatorRecord = try Self.decoded(coordinator)
+        #expect(Self.bytes(of: coordinator) <= ToolExecutionLog.maximumMessageBytes)
+        #expect(coordinatorRecord.sessionID == "terminal-1")
+        #expect(coordinatorRecord.rootSessionID == nil)
+    }
 }

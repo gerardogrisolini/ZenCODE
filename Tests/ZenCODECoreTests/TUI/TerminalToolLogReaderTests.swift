@@ -209,24 +209,28 @@ struct TerminalToolLogReaderTests {
     }
 
     @Test
-    func unifiedLogShowsARecordTheLoggerCutAsItsIndentedIncompleteText() async throws {
+    func unifiedLogLeavesOutARecordTheLoggerCut() async throws {
         // Unified Logging keeps about 1 KB of a message, and the arguments come
-        // before the tool in it, so a cut record has lost its tool.
-        let long = Fixture.message(arguments: .object(["content": .string(String(repeating: "x", count: 3_000))]))
+        // before the tool in it, so a cut record has lost its tool. Even when the
+        // text it kept still holds the session ID, a fragment has no certain
+        // owner: nothing is deduced from it.
+        let long = Fixture.message(summary: String(repeating: "x", count: 3_000))
         let cut = Fixture.cut(long, bytes: 1_020) + "<…>"
+        #expect(cut.contains("\"sessionID\":\"terminal-1\""))
         let environment = Fixture.environment(
             backend: .unifiedLog,
             executables: [Reader.logPath]
-        ) { _ in Fixture.result([Fixture.unifiedLine(message: cut)]) }
+        ) { _ in
+            Fixture.result([
+                Fixture.unifiedLine(message: cut),
+                Fixture.unifiedLine(message: Fixture.message(tool: "whole"))
+            ])
+        }
 
         let records = try await Reader.recent(in: environment)
 
-        let record = try #require(records.first)
-        #expect(records.count == 1)
-        #expect(record.title == "2026-12-04 08:50:45 · incomplete record")
-        #expect(record.detail.contains("Note: the system log cut this record short"))
-        #expect(record.detail.hasSuffix("<…>"))
-        #expect(record.detail.contains("\n\n{\n  \"agentID\" : \"developer\",\n  \"agentName\" : \"Developer\","))
+        #expect(records.map(\.tool) == ["whole"])
+        #expect(records.allSatisfy { !$0.title.contains("incomplete record") })
     }
 
     @Test
@@ -277,10 +281,11 @@ struct TerminalToolLogReaderTests {
     @Test
     func theLiveEnvironmentReadsThePlatformsOwnLog() {
         #if os(macOS)
-        #expect(Reader.Environment.live.backend == .unifiedLog)
+        #expect(Reader.Environment.live(sessionID: "terminal-1").backend == .unifiedLog)
         #elseif os(Linux)
-        #expect(Reader.Environment.live.backend == .journalAndSyslog)
+        #expect(Reader.Environment.live(sessionID: "terminal-1").backend == .journalAndSyslog)
         #endif
+        #expect(Reader.Environment.live(sessionID: "terminal-1").sessionID == "terminal-1")
     }
 
     @Test

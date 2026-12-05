@@ -197,7 +197,7 @@ extension TerminalChat {
     nonisolated static let toolsCommandDescriptor = ChatCommandDescriptor(
         command: "/tools",
         summary: "select tool groups",
-        help: "/tools selects which tool groups are available to the model. /tools logs opens a viewer of the recent tool execution logs (↑↓ choose, Enter opens a record, Esc or q closes the list; ↑↓ PgUp PgDn Home End scroll a record, Esc goes back); without the interactive terminal layout it prints the latest records."
+        help: "/tools selects which tool groups are available to the model. /tools logs opens a viewer of the recent tool execution logs of this session (↑↓ choose, Enter opens a record, Esc or q closes the list; ↑↓ PgUp PgDn Home End scroll a record, Esc goes back); without the interactive terminal layout it prints the latest records."
     )
 
     /// The shared commands, with ``artifactsCommandDescriptor`` and

@@ -93,7 +93,15 @@ struct ToolExecutionLogEntry: Codable, Sendable, Equatable {
     var agentName: String?
     var model: String
     let isSubAgent: Bool
+    /// The session that ran the call: for a delegated agent its own private
+    /// session (`<agent id>_session`), never the one the operator reads.
     var sessionID: String?
+    /// The root session that owns the call, written only when it differs from
+    /// ``sessionID``: a delegated agent, nested ones included, even after it
+    /// ended. A coordinator's record has none, and a record written before this
+    /// field existed has none either; then ``sessionID`` is the owner. Optional
+    /// and additive: the key is absent from every record that does not need it.
+    var rootSessionID: String?
     var workingDirectory: String
     let durationMilliseconds: Int64?
     let status: String
@@ -132,6 +140,20 @@ package enum ToolExecutionLog {
     /// under both and leaves the margin that header needs.
     static let maximumMessageBytes = 900
 
+    /// The longest session ID a record keeps, in characters.
+    private static let maximumSessionIDCharacters = 512
+
+    /// `sessionID` as a record spells its `sessionID` and `rootSessionID`:
+    /// redacted and limited, `nil` when it is blank. The reader of the records
+    /// never uses it to look a session up: it compares the session's effective
+    /// ID with what a record holds, so an ID that this changes matches no
+    /// record and shows none instead of widening the scope.
+    private static func loggedSessionID(_ sessionID: String?) -> String? {
+        sessionID?.nilIfBlank.map {
+            limitedRedactedText($0, maximumCharacters: maximumSessionIDCharacters)
+        }
+    }
+
     /// The most Unicode scalars of an error description that are redacted. The
     /// message takes at most ``maximumMessageBytes`` of them, so a longer
     /// output is cut first: ``ZenSecretRedactor`` replaces a text of more than
@@ -142,6 +164,7 @@ package enum ToolExecutionLog {
     static func record(
         context: ToolExecutionContext,
         sessionID: String?,
+        rootSessionID: String? = nil,
         toolCall: DirectAgentToolCall,
         workingDirectory: URL,
         result: DirectAgentToolResult,
@@ -151,6 +174,7 @@ package enum ToolExecutionLog {
         let entry = makeEntry(
             context: context,
             sessionID: sessionID,
+            rootSessionID: rootSessionID,
             toolCall: toolCall,
             workingDirectory: workingDirectory,
             status: result.status,
@@ -177,13 +201,19 @@ package enum ToolExecutionLog {
     /// ``maximumMessageBytes``. The writer also compacts oversized entries at
     /// emission time, including records that were already over that budget.
     ///
+    /// `rootSessionID` is the root session the call belongs to, as the executor
+    /// knows it (for a delegated agent, the session that started the delegation,
+    /// however deeply it is nested). The record keeps it only when it differs
+    /// from `sessionID`, so a coordinator's record is unchanged.
+    ///
     /// A record that exceeds that budget already with today's summary, because
     /// of long arguments or of the `error`, keeps today's summary: nothing in
     /// it could make room for the description. Nothing changes for a call that
-    /// succeeded, nor in the format of the record.
+    /// succeeded, nor in the format of the record beyond that optional key.
     static func makeEntry(
         context: ToolExecutionContext,
         sessionID: String?,
+        rootSessionID: String? = nil,
         toolCall: DirectAgentToolCall,
         workingDirectory: URL,
         status: DirectAgentToolResult.Status,
@@ -192,6 +222,7 @@ package enum ToolExecutionLog {
         duration: Duration?,
         error: Error?
     ) -> ToolExecutionLogEntry {
+        let loggedSession = loggedSessionID(sessionID)
         let entry = ToolExecutionLogEntry(
             event: "tool_execution",
             tool: limitedRedactedText(toolCall.name, maximumCharacters: 512),
@@ -208,9 +239,8 @@ package enum ToolExecutionLog {
                 maximumCharacters: 1_024
             ),
             isSubAgent: context.isSubAgent,
-            sessionID: sessionID?.nilIfBlank.map {
-                limitedRedactedText($0, maximumCharacters: 512)
-            },
+            sessionID: loggedSession,
+            rootSessionID: loggedSessionID(rootSessionID).flatMap { $0 == loggedSession ? nil : $0 },
             workingDirectory: limitedRedactedText(
                 workingDirectory.standardizedFileURL.path,
                 maximumCharacters: 4_096
@@ -283,9 +313,17 @@ package enum ToolExecutionLog {
         }
         reduce({ $0.agentName }, { $0.agentName = $1 })
         reduce({ $0.agentID }, { $0.agentID = $1 })
-        reduce({ $0.sessionID }, { $0.sessionID = $1 })
+        // The owner of the record is what lets a reader show it at all, so it
+        // is cut last: the private `sessionID` of a delegated agent goes first,
+        // as its `rootSessionID` is the owner, and the owner after everything
+        // else, `tool` included.
+        if candidate.rootSessionID != nil {
+            reduce({ $0.sessionID }, { $0.sessionID = $1 })
+        }
         reduceEntry(\.toolCallID)
         reduceEntry(\.tool)
+        reduce({ $0.sessionID }, { $0.sessionID = $1 })
+        reduce({ $0.rootSessionID }, { $0.rootSessionID = $1 })
         return encoded().flatMap { $0.utf8.count <= maximumMessageBytes ? $0 : nil }
             ?? #"{"event":"tool_execution","summary":"Log metadata could not be encoded."}"#
     }

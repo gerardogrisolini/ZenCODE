@@ -57,6 +57,33 @@ extension TerminalToolLogReader {
             || messageSignatures.contains { text.hasPrefix($0) }
     }
 
+    /// Whether `message` is a complete tool record that certainly belongs to
+    /// `sessionID`, the session's effective ID (never redacted or cut here: an ID
+    /// the writer changes matches no record).
+    ///
+    /// Only a complete JSON object within ``maximumMessageBytes`` whose `event`
+    /// is `tool_execution` can belong to a session; no attribution is deduced
+    /// from a fragment. When the object has a `rootSessionID`, which the writer
+    /// sets for a delegated agent (whose own `sessionID` is a private one, so it
+    /// never decides), that string must be exactly `sessionID`: a `rootSessionID`
+    /// that is not a string is no attribution at all. Without it, the
+    /// `sessionID` of a record written by a coordinator, or before the field
+    /// existed, must be exactly `sessionID`. A cut or non-JSON message, the
+    /// writer's plain-text record, and a record with neither ID are no one's.
+    static func isRecord(_ message: String, ownedBySession sessionID: String) -> Bool {
+        let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !sessionID.isEmpty,
+              text.utf8.count <= maximumMessageBytes,
+              let object = jsonObject(text),
+              object["event"] == .string(eventName) else {
+            return false
+        }
+        if let root = object["rootSessionID"] {
+            return root == .string(sessionID)
+        }
+        return object["sessionID"] == .string(sessionID)
+    }
+
     /// The record of one log entry's message, with the entry's time and source.
     ///
     /// A complete message gives the title and its JSON, formatted, for the

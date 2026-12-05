@@ -56,7 +56,9 @@ rotate, retain, or parse a separate tool-log file.
 
 Records contain the tool and call identifiers, structured arguments, session and
 working-directory data, agent ID/name, model, coordinator/sub-agent ownership,
-status, summary, and an optional execution duration. Failed and denied calls
+status, summary, and an optional execution duration. A delegated agent's record
+also carries the optional `rootSessionID`, the session that owns it, so a
+session's own tool log can include its sub-agents. Failed and denied calls
 also include the concrete error type, domain, code, localized description,
 debug description, failure reason, recovery suggestion, and bounded underlying
 error chain when those values exist. Child backends receive their own execution
@@ -73,7 +75,8 @@ ZenCODE.
 Logging is local-only, performs no telemetry, never writes to ACP stdout, and is
 best-effort so a logging failure cannot alter a tool result. In the terminal,
 `/tools logs` starts no graphical viewer: it asks the system logger for the
-recent tool-execution records, with the same access as the user who runs `zen`
+recent tool-execution records of the current session only (never another
+session's, nor a global history), with the same access as the user who runs `zen`
 (`log show` on macOS, `journalctl` or the syslog files on Linux/WSL), and shows
 them in a panel of its own. ZenCODE stores and indexes nothing, and the reading
 is bounded in time, in the output it keeps, and in the number of records. The

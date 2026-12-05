@@ -15,14 +15,18 @@ enum ToolLogFixture {
     typealias Reader = TerminalToolLogReader
 
     /// The message the writer encodes (`ToolExecutionLogEntry`): sorted keys,
-    /// unescaped slashes.
+    /// unescaped slashes. By default a coordinator's record of session
+    /// ``sessionID``; `rootSessionID` makes it a delegated agent's, as the writer
+    /// spells it, and a `nil` `sessionID` leaves the key out.
     static func message(
         tool: String = "local.read",
         status: String = "completed",
         summary: String = "ok",
         durationMilliseconds: Int? = 235,
         agentName: String? = "Developer",
-        arguments: JSONValue = .object(["path": .string("Docs/security.md")])
+        arguments: JSONValue = .object(["path": .string("Docs/security.md")]),
+        sessionID: String? = ownSessionID,
+        rootSessionID: String? = nil
     ) -> String {
         var fields: [String: JSONValue] = [
             "event": .string("tool_execution"),
@@ -32,15 +36,20 @@ enum ToolLogFixture {
             "agentID": .string("developer"),
             "model": .string("test-model"),
             "isSubAgent": .bool(false),
-            "sessionID": .string("terminal-1"),
             "workingDirectory": .string("/work/project"),
             "status": .string(status),
             "summary": .string(summary)
         ]
+        if let sessionID { fields["sessionID"] = .string(sessionID) }
+        if let rootSessionID { fields["rootSessionID"] = .string(rootSessionID) }
         if let agentName { fields["agentName"] = .string(agentName) }
         if let durationMilliseconds { fields["durationMilliseconds"] = .number(Double(durationMilliseconds)) }
         return encode(fields)
     }
+
+    /// The session the reader tests read, and whose ID the default fixture
+    /// record carries.
+    static let ownSessionID = "terminal-1"
 
     static func encode(_ fields: [String: JSONValue]) -> String {
         let encoder = JSONEncoder()
@@ -161,8 +170,10 @@ enum ToolLogFixture {
 
     /// An environment of fakes: only `executables` exist, `run` answers each
     /// child (the recorder keeps the calls), and a path not in `files` is missing.
+    /// It reads the records of `sessionID`.
     static func environment(
         backend: Reader.Backend?,
+        sessionID: String = ownSessionID,
         executables: Set<String> = [],
         files: [String: FileScript] = [:],
         recorder: Recorder = Recorder(),
@@ -172,6 +183,7 @@ enum ToolLogFixture {
     ) -> Reader.Environment {
         Reader.Environment(
             backend: backend,
+            sessionID: sessionID,
             timeZone: TimeZone(secondsFromGMT: 0)!,
             isExecutableFile: { executables.contains($0) },
             run: { executable, arguments, timeout in

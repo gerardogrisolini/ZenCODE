@@ -84,19 +84,31 @@ enum TerminalToolLogError: LocalizedError, Equatable {
 }
 
 /// Reads the tool-execution records ``ToolExecutionLog`` wrote to the platform
-/// system log, without a graphical viewer and without a log of its own.
+/// system log for one session, without a graphical viewer and without a log of
+/// its own.
+///
+/// It shows only the records of the session it is asked for: the log is shared
+/// by every session and every process of the machine, and the reader never
+/// shows another's, nor the global history. A record belongs to a session when
+/// it is a complete JSON record and its `rootSessionID`, the owner a delegated
+/// agent writes (the session that started the delegation, nested agents
+/// included, even once they ended), is that session's ID exactly; a record
+/// without `rootSessionID` (a coordinator's, or one written before the field
+/// existed) belongs to the session that is its `sessionID`. A record that is
+/// cut short, not JSON, or without either ID has no certain owner and is left
+/// out. The filter runs before the limit of ``maximumRecords``.
 ///
 /// macOS asks Unified Logging (`log show`) for the writer's subsystem and
 /// category. Linux and WSL ask the systemd journal (`journalctl`) and, on a
 /// machine with syslog and no journal, read the tail of the usual syslog files.
 /// The `zen` syslog tag is shared by every ZenCODE category there, so a record
-/// is only recognized by its own `tool_execution` event, by the first key of
-/// its message, or by the writer's plain-text fallback, never by the category.
+/// is only recognized by its own `tool_execution` event, never by the category.
 ///
 /// Reading is bounded: Unified Logging tries up to three windows with timeouts
 /// of 10, 6, and 4 seconds (20 seconds total); the journal query is held to
 /// ``processTimeout``. Each query is also held to ``maximumOutputBytes``, a
-/// file to ``maximumFileBytes``, and the result to ``maximumRecords``.
+/// file to ``maximumFileBytes``, and the result to ``maximumRecords`` records
+/// of the session.
 enum TerminalToolLogReader {
     static let maximumRecords = 100
     /// The syslog tag of the writer's `logger(1)` bridge on Linux/WSL
@@ -120,28 +132,38 @@ enum TerminalToolLogReader {
     /// smallest of them.
     static let syslogPaths = ["/var/log/user.log", "/var/log/syslog", "/var/log/messages"]
 
-    /// The latest tool-execution records, the most recent first.
+    /// The latest tool-execution records of one session, the most recent first.
     ///
+    /// - Parameter sessionID: The session whose records are read: the one the
+    ///   terminal shows. Required, so that no caller can ask for the log of
+    ///   every session; a blank one has no records.
     /// - Parameter toolDescriptors: The tool descriptors the process already
     ///   knows, by name, that give the title of a record the compact target the
     ///   chat shows for the call (`AgentCoreSessionRunner.knownToolDescriptorLookup(sessionID:)`).
     ///   Without them the target comes from the call's own arguments.
     /// - Throws: ``TerminalToolLogError``, or `CancellationError`.
     static func recent(
+        sessionID: String,
         toolDescriptors: [String: DirectToolDescriptor] = [:]
     ) async throws -> [TerminalToolLogRecord] {
-        var environment = Environment.live
+        var environment = Environment.live(sessionID: sessionID)
         environment.toolDescriptors = toolDescriptors
         return try await recent(in: environment)
     }
 
     static func recent(in environment: Environment) async throws -> [TerminalToolLogRecord] {
         try Task.checkCancellation()
+        // The session's effective ID, as the executor spells it to the writer:
+        // never redacted or cut, so that an ID the writer would change matches
+        // no record. None to look for when blank.
+        guard let sessionID = environment.sessionID.nilIfBlank else {
+            return []
+        }
         switch environment.backend {
         case .unifiedLog:
-            return try await readUnifiedLog(environment)
+            return try await readUnifiedLog(environment, sessionID: sessionID)
         case .journalAndSyslog:
-            return try await readJournalAndSyslog(environment)
+            return try await readJournalAndSyslog(environment, sessionID: sessionID)
         case nil:
             throw TerminalToolLogError.unsupportedPlatform
         }
@@ -160,6 +182,8 @@ enum TerminalToolLogReader {
     /// tests off the machine's real log.
     struct Environment: Sendable {
         var backend: Backend?
+        /// The session whose records are read (``TerminalToolLogReader/recent(sessionID:toolDescriptors:)``).
+        var sessionID: String
         /// The zone of the journal's epoch timestamps.
         var timeZone = TimeZone.current
         var isExecutableFile: @Sendable (String) -> Bool
@@ -168,22 +192,25 @@ enum TerminalToolLogReader {
         /// `nil` when it does not exist or is not a regular file.
         var readTail: @Sendable (_ path: String) throws -> Data?
         /// The tool descriptors the titles of the records are completed with, by
-        /// tool name (``TerminalToolLogReader/recent(toolDescriptors:)``).
+        /// tool name (``TerminalToolLogReader/recent(sessionID:toolDescriptors:)``).
         var toolDescriptors: [String: DirectToolDescriptor] = [:]
 
-        static let live = Environment(
-            backend: liveBackend,
-            isExecutableFile: { FileManager.default.isExecutableFile(atPath: $0) },
-            run: { executable, arguments, timeout in
-                try await AsyncProcessRunner.run(
-                    executableURL: URL(fileURLWithPath: executable),
-                    arguments: arguments,
-                    timeout: timeout,
-                    maximumOutputBytesPerStream: maximumOutputBytes
-                )
-            },
-            readTail: { try readFileTail(atPath: $0) }
-        )
+        static func live(sessionID: String) -> Environment {
+            Environment(
+                backend: liveBackend,
+                sessionID: sessionID,
+                isExecutableFile: { FileManager.default.isExecutableFile(atPath: $0) },
+                run: { executable, arguments, timeout in
+                    try await AsyncProcessRunner.run(
+                        executableURL: URL(fileURLWithPath: executable),
+                        arguments: arguments,
+                        timeout: timeout,
+                        maximumOutputBytesPerStream: maximumOutputBytes
+                    )
+                },
+                readTail: { try readFileTail(atPath: $0) }
+            )
+        }
 
         private static var liveBackend: Backend? {
             #if os(macOS)
@@ -198,7 +225,10 @@ enum TerminalToolLogReader {
 
     // MARK: - macOS: Unified Logging
 
-    private static func readUnifiedLog(_ environment: Environment) async throws -> [TerminalToolLogRecord] {
+    private static func readUnifiedLog(
+        _ environment: Environment,
+        sessionID: String
+    ) async throws -> [TerminalToolLogRecord] {
         guard environment.isExecutableFile(logPath) else {
             throw TerminalToolLogError.unavailable(logPath)
         }
@@ -220,16 +250,24 @@ enum TerminalToolLogReader {
             guard result.exitCode == 0 else {
                 throw TerminalToolLogError.failed(describe(result, program: "log"))
             }
-            return parseUnifiedLog(result.stdoutData, toolDescriptors: environment.toolDescriptors)
+            return parseUnifiedLog(
+                result.stdoutData,
+                sessionID: sessionID,
+                toolDescriptors: environment.toolDescriptors
+            )
         }
         throw TerminalToolLogError.failed(
             "the answer of log show exceeds the size limit, even for the last \(unifiedLogWindows.last?.window ?? "")"
         )
     }
 
-    /// Newest first, from the `ndjson` lines of `log show` (oldest first).
+    /// Newest first, from the `ndjson` lines of `log show` (oldest first): the
+    /// complete records of `sessionID` (see ``isRecord(_:ownedBySession:)``),
+    /// at most ``maximumRecords`` of them. The limit counts the records kept,
+    /// never the lines read.
     static func parseUnifiedLog(
         _ data: Data,
+        sessionID: String,
         toolDescriptors: [String: DirectToolDescriptor] = [:]
     ) -> [TerminalToolLogRecord] {
         var records: [TerminalToolLogRecord] = []
@@ -239,10 +277,10 @@ enum TerminalToolLogReader {
             guard let entry = try? JSONDecoder().decode(UnifiedLogEntry.self, from: Data(line.utf8)),
                   entry.subsystem == ToolExecutionLog.subsystem,
                   entry.category == ToolExecutionLog.category,
-                  let message = entry.eventMessage else {
+                  let message = entry.eventMessage,
+                  isRecord(message, ownedBySession: sessionID) else {
                 continue
             }
-            // The category is verified: even a cut message is a tool record.
             records.append(
                 makeRecord(
                     message: message,
@@ -265,13 +303,16 @@ enum TerminalToolLogReader {
 
     // MARK: - Linux and WSL: journal, then syslog files
 
-    private static func readJournalAndSyslog(_ environment: Environment) async throws -> [TerminalToolLogRecord] {
+    private static func readJournalAndSyslog(
+        _ environment: Environment,
+        sessionID: String
+    ) async throws -> [TerminalToolLogRecord] {
         var failure: TerminalToolLogError?
         var readSomething = false
 
         if let journalctl = journalctlPaths.first(where: environment.isExecutableFile) {
             do {
-                let records = try await queryJournal(journalctl, environment)
+                let records = try await queryJournal(journalctl, environment, sessionID: sessionID)
                 if !records.isEmpty { return records }
                 readSomething = true
             } catch let error as TerminalToolLogError {
@@ -282,15 +323,20 @@ enum TerminalToolLogReader {
             try Task.checkCancellation()
             do {
                 guard let tail = try environment.readTail(path) else { continue }
-                let records = parseSyslog(tail, path: path, toolDescriptors: environment.toolDescriptors)
+                let records = parseSyslog(
+                    tail,
+                    path: path,
+                    sessionID: sessionID,
+                    toolDescriptors: environment.toolDescriptors
+                )
                 if !records.isEmpty { return records }
                 readSomething = true
             } catch {
                 failure = failure ?? .failed("\(path): \(error.localizedDescription)")
             }
         }
-        // A log that could be read and holds no record is an answer; one that
-        // could not be read is not.
+        // A log that could be read and holds no record of the session is an
+        // answer; one that could not be read is not.
         if readSomething { return [] }
         throw failure ?? TerminalToolLogError.unavailable(
             (journalctlPaths.prefix(1) + syslogPaths).joined(separator: ", ")
@@ -299,7 +345,8 @@ enum TerminalToolLogReader {
 
     private static func queryJournal(
         _ journalctl: String,
-        _ environment: Environment
+        _ environment: Environment,
+        sessionID: String
     ) async throws -> [TerminalToolLogRecord] {
         // Newest first, so a cut answer still holds the latest entries.
         let result = try await run(
@@ -313,6 +360,7 @@ enum TerminalToolLogReader {
         }
         let records = parseJournal(
             result.stdoutData,
+            sessionID: sessionID,
             timeZone: environment.timeZone,
             toolDescriptors: environment.toolDescriptors
         )
@@ -325,9 +373,12 @@ enum TerminalToolLogReader {
         return records
     }
 
-    /// Newest first, from the `-o json` lines of `journalctl -r`.
+    /// Newest first, from the `-o json` lines of `journalctl -r`: the complete
+    /// records of `sessionID`, at most ``maximumRecords`` of them (the limit
+    /// counts the records kept, never the lines read).
     static func parseJournal(
         _ data: Data,
+        sessionID: String,
         timeZone: TimeZone = .current,
         toolDescriptors: [String: DirectToolDescriptor] = [:]
     ) -> [TerminalToolLogRecord] {
@@ -336,7 +387,7 @@ enum TerminalToolLogReader {
             guard records.count < maximumRecords else { break }
             guard let entry = jsonObject(line),
                   let message = journalMessage(entry["MESSAGE"]),
-                  isToolRecord(message) else {
+                  isRecord(message, ownedBySession: sessionID) else {
                 continue
             }
             records.append(
@@ -351,10 +402,13 @@ enum TerminalToolLogReader {
         return records
     }
 
-    /// Newest first, from the tail of a syslog file (oldest first).
+    /// Newest first, from the tail of a syslog file (oldest first): the
+    /// complete records of `sessionID`, at most ``maximumRecords`` of them (the
+    /// limit counts the records kept, never the lines read).
     static func parseSyslog(
         _ tail: Data,
         path: String,
+        sessionID: String,
         toolDescriptors: [String: DirectToolDescriptor] = [:]
     ) -> [TerminalToolLogRecord] {
         // `<time> <host> zen[<pid>]: <message>`, the time traditional or RFC 3339.
@@ -374,7 +428,7 @@ enum TerminalToolLogReader {
             ),
                   let time = Range(match.range(at: 1), in: text),
                   let message = Range(match.range(at: 2), in: text),
-                  isToolRecord(String(text[message])) else {
+                  isRecord(String(text[message]), ownedBySession: sessionID) else {
                 continue
             }
             records.append(

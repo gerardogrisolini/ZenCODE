@@ -856,8 +856,9 @@ Linux/WSL — with `ZENCODE_LOG` selecting the threshold (for example, `debug`,
 to stdout, stderr, or an application-owned file, so ACP JSON-RPC output remains
 clean. The legacy `ZENCODE_LOG_FILE` and `ZENCODE_LOG=stderr` destinations have
 been removed and are reported as invalid by `zen --doctor`. Consult the platform
-system log for diagnostics. The terminal's `/tools logs` viewer shows only tool
-execution records. See [security.md](security.md) for the protection model.
+system log for diagnostics. The terminal's `/tools logs` viewer shows only the
+tool execution records of the current session. See [security.md](security.md)
+for the protection model.
 
 ## Agent Profiles
 
@@ -961,7 +962,7 @@ Commands start with `/`:
 - `/models` — show every configured model and choose the model for the current session.
 - `/think` — open a menu to select the thinking level of the current model.
 - `/agents [list|<name>|<number>]` — open the agent menu: `Enter` switches the active agent, `Space`/`X` associates profiles with the current project (the only ones the sub-agents tool can delegate to); `list`, `<name>`, and `<number>` select directly. See [Agent Profiles](#agent-profiles).
-- `/tools [all|none|tool-name|package-name|number]` — select exposed tool groups; `/tools logs` opens a viewer of the recent tool execution logs (see **Tool execution logs** below). A generated feature that a Builder sub-agent built for the session is shown ticked: see [builder.md](builder.md#autonomous-feature-development).
+- `/tools [all|none|tool-name|package-name|number]` — select exposed tool groups; `/tools logs` opens a viewer of the recent tool execution logs of the current session (see **Tool execution logs** below). A generated feature that a Builder sub-agent built for the session is shown ticked: see [builder.md](builder.md#autonomous-feature-development).
 - `/skills` — select or install prompt skills; `/skills uninstall` opens a multi-selection menu for removing app-installed skills.
 - `/exit` — close the session.
 
@@ -1243,14 +1244,35 @@ plus `opusdec` or `ffmpeg` — and run as ordinary prompts. See
 **Tool execution logs:** every direct tool call emits a secret-redacted structured
 record through the platform system logger. Records include agent ID/name, model,
 session, tool arguments, status, optional execution duration, and detailed typed
-error causes; delegated agents are logged with the child's identity. On macOS the
-records use Unified Logging subsystem `com.zencode.zen` and category
-`tool-execution`.
+error causes; delegated agents are logged with the child's identity. A delegated
+agent runs in a private session of its own (`sessionID`, `<agent id>_session`),
+so its record also carries the optional `rootSessionID`: the root session that
+owns it, however deeply the agent is nested and even after it ended. The key is
+additive and `sessionID` keeps its meaning; a coordinator's record, and a record
+written before the key existed, has none. On macOS the records use Unified
+Logging subsystem `com.zencode.zen` and category `tool-execution`.
 
-`/tools logs` reads the most recent records back from the system log (Unified
-Logging on macOS; the systemd journal, or the syslog files on a machine without
-one, on Linux/WSL) and shows them in a terminal panel, from oldest to newest,
-with focus on the newest record at the bottom. It starts no graphical viewer.
+`/tools logs` reads the most recent records of the current session back from the
+system log (Unified Logging on macOS; the systemd journal, or the syslog files
+on a machine without one, on Linux/WSL) and shows them in a terminal panel,
+from oldest to newest, with focus on the newest record at the bottom. It starts
+no graphical viewer. The system log is shared by every session and process of
+the machine, but the panel is scoped to the session it opens from: it never
+lists the records of another session, nor a global history. A record belongs to
+the session when it is a complete JSON record whose `rootSessionID`, if present,
+is that session's ID exactly, so the records of its sub-agents (nested ones
+included, whether or not they have ended) appear next to its own; a record
+without `rootSessionID` belongs to the session of its `sessionID`. The root
+prevails: a record whose `rootSessionID` is another session is never shown,
+even if its `sessionID` is this one. Records that are cut short, are not JSON,
+or name no session have no certain owner and are left out, as are the records of
+a sub-agent written before `rootSessionID` existed (their private `sessionID` is
+not the session's). The session ID is compared as it is, never redacted or
+shortened, so an ID that the writer would have changed matches nothing instead
+of widening the scope. The limit of 100 records applies after this filter, to
+the session's own records, and the reads of the system log are as bounded as
+before. A session without records of its own gets the message "no tool
+execution logs found for this session yet."
 The list has one line per record: a small status dot, one column wide (dim
 green when the call completed, dim red for any other outcome, none when the
 record has no status), the time, the tool, the call's main parameter (the
@@ -1272,18 +1294,19 @@ The writer limits new records to 900 UTF-8 bytes before sending them to the
 system logger, which typically keeps about 1 KB per message. It shortens long
 details first so that the record remains valid JSON and the list can still show
 which tool ran and how it ended. Failed calls can include a redacted error
-description in `summary`. Older records already cut by the system logger can
-still appear as `incomplete record`: the missing fields cannot be recovered.
+description in `summary`. Older records already cut by the system logger are
+not shown: the missing fields cannot be recovered, and a fragment has no
+certain owner.
 On macOS, a read of the last day that times out is retried with the last hour
 and then the last five minutes (1d → 1h → 5m, 20 seconds at most in total).
 
 Without the interactive layout (the input is not a terminal, or the screen fell
 back to append-only output) `/tools logs` prints a bounded snapshot on standard
-error and waits for no input: the latest 20 records, newest first, each with its
-first six detail lines, every line cut at 160 columns, and a count of the older
-records left out. A log that cannot be
+error and waits for no input: the latest 20 records of the session, newest
+first, each with its first six detail lines, every line cut at 160 columns, and
+a count of the older records left out. A log that cannot be
 read (no log source, no permission to read it, or a timeout) and a log without
-records are reported as a message in the terminal.
+records of the session are reported as a message in the terminal.
 
 For a longer history, or a saved search, open the platform viewer yourself. On
 macOS, paste `c:tool-execution` into Console's search field and press Return,
@@ -2012,7 +2035,7 @@ being silently resumed. See
 ## Skills
 
 ```text
-/tools logs                       # browse the recent tool execution logs
+/tools logs                       # browse the recent tool execution logs of this session
 /skills                          # select or install skills
 /skills uninstall                # remove app-installed skills
 zen --skills all                 # initial selection at launch

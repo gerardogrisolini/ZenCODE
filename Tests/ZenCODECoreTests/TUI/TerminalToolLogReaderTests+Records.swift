@@ -128,13 +128,14 @@ extension TerminalToolLogReaderTests {
             #expect(!record.title.contains("\n"))
             #expect(!Fixture.containsTerminalControl(record.detail))
         }
-        // The same through a whole answer of the system log.
+        // The same through a whole answer of the system log. A hostile record
+        // that is not JSON has no owner, so only the complete one is listed.
         let environment = Fixture.environment(
             backend: .unifiedLog,
             executables: [Reader.logPath]
         ) { _ in Fixture.result([Fixture.unifiedLine(message: message), Fixture.unifiedLine(message: hostile)]) }
         let records = try await Reader.recent(in: environment)
-        #expect(records.count == 2)
+        #expect(records.count == 1)
         for record in records {
             #expect(!Fixture.containsTerminalControl(record.title))
             #expect(!Fixture.containsTerminalControl(record.detail))

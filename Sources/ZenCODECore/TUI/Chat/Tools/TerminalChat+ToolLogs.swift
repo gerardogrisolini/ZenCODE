@@ -60,10 +60,11 @@ extension TerminalChat {
 
     // MARK: - /tools logs
 
-    /// `/tools logs`: shows the recent tool execution records
-    /// (``TerminalToolLogReader/recent(toolDescriptors:)``, the most recent
-    /// first, their titles completed with the descriptors the session already
-    /// knows: `AgentCoreSessionRunner.knownToolDescriptorLookup(sessionID:)`,
+    /// `/tools logs`: shows the recent tool execution records of this session
+    /// only, never the history of the others
+    /// (``TerminalToolLogReader/recent(sessionID:toolDescriptors:)``, the most
+    /// recent first, their titles completed with the descriptors the session
+    /// already knows: `AgentCoreSessionRunner.knownToolDescriptorLookup(sessionID:)`,
     /// which never starts a discovery) in the panel of
     /// ``TerminalToolLogPanelController``: the list of the records, or
     /// directly the only one, with the layout and the keys of `/subagent`.
@@ -166,7 +167,7 @@ extension TerminalChat {
     private func writeToolLogsMessage(for failure: TerminalToolLogPanelController.LoadFailure) async {
         switch failure {
         case .empty:
-            await writeSystemMessage("ZenCODE: no tool execution logs found yet.\n")
+            await writeSystemMessage("ZenCODE: no tool execution logs found for this session yet.\n")
         case let .unreadable(description):
             // TUI messages use stderr; ACP stdout remains reserved for protocol traffic.
             await writeFailureMessage("ZenCODE: unable to read the tool execution logs: \(description)\n")
@@ -174,13 +175,19 @@ extension TerminalChat {
     }
 
     /// The read of the records `/tools logs` shows, off the session actor:
-    /// the descriptors the session already knows, then the system log.
+    /// the descriptors the session already knows, then the system log, of this
+    /// session only. The session ID is the one the terminal shows when the panel
+    /// opens; a record of another session, or of a delegated agent that another
+    /// session started, is never part of it.
     private func toolLogsRead() -> @Sendable () async throws -> [TerminalToolLogRecord] {
         let sessionRunner = sessionRunner
         let sessionID = sessionID
         return {
             let toolDescriptors = await sessionRunner.knownToolDescriptorLookup(sessionID: sessionID)
-            return try await TerminalToolLogReader.recent(toolDescriptors: toolDescriptors)
+            return try await TerminalToolLogReader.recent(
+                sessionID: sessionID,
+                toolDescriptors: toolDescriptors
+            )
         }
     }
 
