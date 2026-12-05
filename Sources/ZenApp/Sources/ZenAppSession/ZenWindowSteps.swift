@@ -72,13 +72,15 @@ enum ZenWindowSteps {
         statusFacts: @escaping @Sendable () -> Void,
         savedSessionLoadStep: @escaping @Sendable (ZenSavedSessionLoadStep) -> Void,
         voiceCommentary: @escaping @Sendable (String) -> Void,
-        subAgentCommentary: @escaping @Sendable (ZenSubAgentCommentary) -> Void
+        subAgentCommentary: @escaping @Sendable (ZenSubAgentCommentary) -> Void,
+        voiceModel: @escaping @Sendable () -> Void
     ) {
         presenter.fileMutationHandler = fileMutation
         presenter.voiceCommentaryHandler = voiceCommentary
         presenter.subAgentCommentaryHandler = subAgentCommentary
         hooks.statusFactsHandler = statusFacts
         hooks.savedSessionLoadStepHandler = savedSessionLoadStep
+        hooks.voiceModelHandler = voiceModel
     }
 
     /// The last log entry of the current reducer, for a local row.

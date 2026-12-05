@@ -104,6 +104,34 @@ public enum AgentRemoteBackendFactory {
             throw AgentCoreBackendError.missingRemoteAPIKey(provider.displayTitle)
         }
 
+        if let match = RealtimeModelRegistry.match(
+            provider: effectiveProvider,
+            modelID: effectiveProvider.modelID,
+            apiKey: apiKey
+        ) {
+            guard sharedChatSenderID == nil else {
+                throw AgentCoreBackendError.realtimeDelegationUnsupported
+            }
+            return RealtimeGenerationClient(
+                configuration: effectiveConfiguration,
+                match: match,
+                mcpRuntime: mcpRuntime,
+                swiftFeatureRuntime: swiftFeatureRuntime,
+                sharedChat: sharedChat,
+                sharedChatSenderID: sharedChatSenderID,
+                sharedChatRootSessionID: sharedChatRootSessionID,
+                subAgentContextualBackendFactory: remoteSubAgentContextualBackendFactory(
+                    configuration: effectiveConfiguration,
+                    mcpRuntime: mcpRuntime,
+                    fallbackProvider: effectiveProvider,
+                    fallbackAPIKey: apiKey,
+                    fallbackThinkingOptions: thinkingOptions,
+                    swiftFeatureRuntime: swiftFeatureRuntime,
+                    ds4Environment: ds4Environment
+                )
+            )
+        }
+
         if provider.protocolProfileID == .openAIChatGPTSubscription {
             return ChatGPTSubscriptionGenerationClient(
                 configuration: resolvedConfiguration,

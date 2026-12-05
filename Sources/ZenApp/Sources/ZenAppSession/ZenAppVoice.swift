@@ -55,6 +55,11 @@ enum ZenVoiceRequest: Sendable {
     case dictationEnded(through: UInt64)
     /// The window shows another session: its room is observed from `since`.
     case targetDidChange(since: Date, host: ZenWindowVoiceHost)
+    /// The model of the session the window runs was loaded again, or the
+    /// window runs another session: the model decides how voice mode runs
+    /// (live voice, else dictation), as in the terminal. Followed only while
+    /// the window is the active one.
+    case followModel(host: ZenWindowVoiceHost)
 
     // From the runtime.
 
@@ -142,6 +147,13 @@ final class ZenVoiceRequestSink: Sendable {
 /// dropped, except a recognized utterance it already took from its draft,
 /// which goes back there as ordinary text.
 ///
+/// The model of the active window decides how voice mode runs, as in the
+/// terminal: a window reports a model preload, or that it runs another
+/// session, and voice follows its model while it is the active one
+/// (``ZenVoiceRequest/followModel(host:)``). Pointing voice at another window
+/// follows that window's model too
+/// (``VoiceModeSession/setHost(_:announcingMessagesSince:)``).
+///
 /// What is read in a window depends on what it shows (``ZenVoiceTabSource``).
 /// With the conversation shown, the comments and the final answers of the
 /// coordinator are read. With a sub-agent tab shown, the comments of that
@@ -156,6 +168,10 @@ final class ZenAppVoice {
     nonisolated let sink = ZenVoiceRequestSink()
     /// Awaited before each request is handled, for tests.
     var requestWillHandle: (@Sendable (ZenVoiceRequest) async -> Void)?
+    /// Sets ``requestWillHandle`` from outside the voice context, for tests.
+    func setRequestWillHandle(_ handler: (@Sendable (ZenVoiceRequest) async -> Void)?) {
+        requestWillHandle = handler
+    }
     /// The highest dictation an edit or a switch of the active window ended:
     /// the window that takes voice mode over ignores it and every older
     /// one, since their previews may still be on their way
@@ -248,6 +264,11 @@ final class ZenAppVoice {
         case let .targetDidChange(since, host):
             guard isActive(host) else { return }
             await session.targetDidChange(announcingMessagesSince: since)
+        case let .followModel(host):
+            // Only the active window's model counts: another window's is
+            // followed when it becomes the active one, which `setHost` does.
+            guard isActive(host) else { return }
+            await session.followSessionModel(sessionChanged: true)
         case let .activate(host):
             await activate(host)
         case let .windowClosed(host, fallback):
@@ -377,6 +398,18 @@ final class ZenWindowVoiceHost: VoiceModeSessionHost {
         // Nothing is read for this window any more.
         sink.update(.speaking(false))
         await window.value?.voiceModeDidStop()
+    }
+
+    // MARK: Live voice
+
+    /// Whether this window's current session uses live voice.
+    func voiceModeUsesRealtimeModel() async -> Bool {
+        await window.value?.usesRealtimeVoiceModel() ?? false
+    }
+
+    /// Attaches live voice through this window's current session.
+    func voiceModeAttachRealtimeVoice() async throws -> RealtimeVoiceLink? {
+        try await window.value?.attachRealtimeVoice()
     }
 
     // MARK: Dictation

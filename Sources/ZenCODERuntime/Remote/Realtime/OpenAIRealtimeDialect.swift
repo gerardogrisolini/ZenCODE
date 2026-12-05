@@ -1,0 +1,339 @@
+//
+//  OpenAIRealtimeDialect.swift
+//  ZenCODE
+//
+//  The OpenAI Realtime wire protocol of the live (realtime) voice: OpenAI,
+//  xAI, and OpenAI-compatible custom endpoints. The two styles differ only in
+//  the session configuration; the input messages and the server events are
+//  shared.
+//
+
+import Foundation
+import ToolCore
+
+/// The dialect of OpenAI Realtime compatible providers.
+package struct OpenAIRealtimeDialect: RealtimeDialect {
+    package let style: OpenAIRealtimeStyle
+
+    package init(style: OpenAIRealtimeStyle) {
+        self.style = style
+    }
+
+    // The server opens the session with `session.created` and the client
+    // answers with `session.update`.
+    package var sendsConfigurationFirst: Bool { false }
+    package var connectionLifetime: Duration? { nil }
+    package var supportsResumption: Bool { false }
+    package var continuesAfterToolResults: Bool { true }
+
+    // MARK: - Configuration
+
+    package func configurationMessage(_ configuration: RealtimeSessionConfiguration) -> [String: Any] {
+        let session: [String: Any]
+        switch style {
+        case .openAI:
+            session = openAISession(configuration)
+        case .xAI:
+            session = xAISession(configuration)
+        }
+        return ["type": "session.update", "session": session]
+    }
+
+    /// The GA session of OpenAI and of the compatible custom endpoints.
+    private func openAISession(_ configuration: RealtimeSessionConfiguration) -> [String: Any] {
+        var input: [String: Any] = [
+            "format": Self.audioFormat(sampleRate: configuration.sampleRate),
+            "turn_detection": [
+                "type": "server_vad",
+                "prefix_padding_ms": 300,
+                "silence_duration_ms": 700
+            ] as [String: Any]
+        ]
+        if let transcriptionModel = configuration.inputTranscriptionModel?.nilIfBlank {
+            input["transcription"] = ["model": transcriptionModel]
+        }
+        var output: [String: Any] = [
+            "format": Self.audioFormat(sampleRate: configuration.sampleRate)
+        ]
+        if let voice = configuration.voice?.nilIfBlank {
+            output["voice"] = voice
+        }
+
+        var session: [String: Any] = [
+            "type": "realtime",
+            "model": configuration.modelID,
+            "output_modalities": ["audio"],
+            "audio": ["input": input, "output": output] as [String: Any]
+        ]
+        if configuration.instructions.nilIfBlank != nil {
+            session["instructions"] = configuration.instructions
+        }
+        if !configuration.tools.isEmpty {
+            session["tools"] = configuration.tools.map(Self.toolPayload)
+            session["tool_choice"] = "auto"
+        }
+        return session
+    }
+
+    /// The session of xAI: no model (it travels in the URL), no transcription
+    /// and no tool choice.
+    private func xAISession(_ configuration: RealtimeSessionConfiguration) -> [String: Any] {
+        let format = Self.audioFormat(sampleRate: configuration.sampleRate)
+        var session: [String: Any] = [
+            "turn_detection": ["type": "server_vad"],
+            "audio": [
+                "input": ["format": format],
+                "output": ["format": format]
+            ] as [String: Any]
+        ]
+        if configuration.instructions.nilIfBlank != nil {
+            session["instructions"] = configuration.instructions
+        }
+        if let voice = configuration.voice?.nilIfBlank {
+            session["voice"] = voice
+        }
+        if !configuration.tools.isEmpty {
+            session["tools"] = configuration.tools.map(Self.toolPayload)
+        }
+        return session
+    }
+
+    private static func audioFormat(sampleRate: Int) -> [String: Any] {
+        ["type": "audio/pcm", "rate": sampleRate]
+    }
+
+    /// A tool in the flat function form of the Realtime API.
+    private static func toolPayload(_ declaration: RealtimeToolDeclaration) -> [String: Any] {
+        let parameters: Any = declaration.parametersObject.map {
+            RemoteToolSchemaCompatibility.chatCompletionsFunctionParameters(from: $0)
+        } ?? ["type": "object", "properties": [String: Any]()] as [String: Any]
+        return [
+            "type": "function",
+            "name": declaration.wireName,
+            "description": declaration.description,
+            "parameters": parameters
+        ]
+    }
+
+    // MARK: - Input
+
+    package func makeParser() -> any RealtimeEventParser {
+        OpenAIRealtimeEventParser()
+    }
+
+    package func textInput(_ text: String) -> [[String: Any]] {
+        [
+            [
+                "type": "conversation.item.create",
+                "item": [
+                    "type": "message",
+                    "role": "user",
+                    "content": [["type": "input_text", "text": text]]
+                ] as [String: Any]
+            ],
+            ["type": "response.create"]
+        ]
+    }
+
+    package func audioInput(pcm16: Data) -> [String: Any] {
+        ["type": "input_audio_buffer.append", "audio": pcm16.base64EncodedString()]
+    }
+
+    package func audioStreamEnd() -> [String: Any]? {
+        nil
+    }
+
+    /// The output stays a string, as the API requires. Text longer than
+    /// ``RealtimeWireJSON/maximumToolOutputCharacters`` is cut unless it is
+    /// valid JSON, which a cut would break.
+    package func toolResult(callID: String, wireName: String, output: String) -> [String: Any] {
+        [
+            "type": "conversation.item.create",
+            "item": [
+                "type": "function_call_output",
+                "call_id": callID,
+                "output": Self.boundedOutput(output)
+            ] as [String: Any]
+        ]
+    }
+
+    package func continuation() -> [String: Any]? {
+        ["type": "response.create"]
+    }
+
+    package func cancelResponse() -> [String: Any]? {
+        ["type": "response.cancel"]
+    }
+
+    private static func boundedOutput(_ output: String) -> String {
+        let limit = RealtimeWireJSON.maximumToolOutputCharacters
+        guard output.count > limit else {
+            return output
+        }
+        if let data = output.data(using: .utf8),
+           (try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])) != nil {
+            return output
+        }
+        return String(output.prefix(limit))
+    }
+}
+
+// MARK: - Parser
+
+/// The parser of one OpenAI Realtime connection. It follows the response in
+/// progress, so that an interrupted response closes silently and a response
+/// with tool calls ends a tool round instead of a turn.
+private struct OpenAIRealtimeEventParser: RealtimeEventParser {
+    private var responseIsActive = false
+    private var responseWasInterrupted = false
+    private var responseToolCallCount = 0
+    /// Function names by `call_id` and item ID, for the argument events that
+    /// do not carry the name.
+    private var functionNames: [String: String] = [:]
+
+    /// The error tokens that become a failure cause. Only these tokens reach a
+    /// failure: the provider's message never does.
+    private static let errorCauses: [String: RealtimeFailure.Cause] = [
+        "invalid_api_key": .authRejected,
+        "insufficient_quota": .quota,
+        "rate_limit_exceeded": .rateLimited,
+        "model_not_found": .modelUnavailable,
+        "session_expired": .sessionExpired,
+        "server_error": .serverError
+    ]
+
+    mutating func parse(_ text: String) throws -> [RealtimeServerEvent] {
+        let object = try RealtimeWireJSON.decodeObject(text)
+        guard let type = object["type"] as? String else {
+            throw RealtimeFailure(.invalidEvent)
+        }
+
+        switch type {
+        case "session.created":
+            return [.awaitingConfiguration]
+        case "session.updated":
+            return [.ready]
+        case "response.created":
+            responseIsActive = true
+            responseWasInterrupted = false
+            responseToolCallCount = 0
+            return [.responseStarted]
+        case "response.output_audio.delta", "response.audio.delta":
+            return try audioEvents(object)
+        case "response.output_audio_transcript.delta", "response.audio_transcript.delta",
+             "response.output_text.delta", "response.text.delta":
+            return Self.transcriptionEvents(object["delta"], make: RealtimeServerEvent.outputTranscription)
+        case "conversation.item.input_audio_transcription.completed":
+            return Self.transcriptionEvents(object["transcript"], make: RealtimeServerEvent.inputTranscription)
+        case "input_audio_buffer.speech_started":
+            return speechStartedEvents()
+        case "response.output_item.added", "conversation.item.added":
+            rememberFunctionName(object["item"])
+            return [.ignored]
+        case "response.function_call_arguments.done":
+            return try toolCallEvents(object)
+        case "response.done":
+            return responseDoneEvents(object)
+        case "error":
+            return [.failure(Self.failure(from: object["error"] as? [String: Any]))]
+        default:
+            return [.ignored]
+        }
+    }
+
+    // MARK: - Events
+
+    private func audioEvents(_ object: [String: Any]) throws -> [RealtimeServerEvent] {
+        guard let delta = object["delta"] as? String,
+              let data = Data(base64Encoded: delta) else {
+            throw RealtimeFailure(.invalidEvent)
+        }
+        return data.isEmpty ? [.ignored] : [.audio(data)]
+    }
+
+    /// A transcription fragment; an absent or empty one has no effect.
+    private static func transcriptionEvents(
+        _ fragment: Any?,
+        make: (String) -> RealtimeServerEvent
+    ) -> [RealtimeServerEvent] {
+        guard let fragment = fragment as? String, !fragment.isEmpty else {
+            return [.ignored]
+        }
+        return [make(fragment)]
+    }
+
+    private mutating func speechStartedEvents() -> [RealtimeServerEvent] {
+        guard responseIsActive else {
+            return [.userSpeechStarted]
+        }
+        responseIsActive = false
+        responseWasInterrupted = true
+        return [.userSpeechStarted, .interrupted]
+    }
+
+    private mutating func rememberFunctionName(_ item: Any?) {
+        guard let item = item as? [String: Any],
+              item["type"] as? String == "function_call",
+              let name = item["name"] as? String, !name.isEmpty else {
+            return
+        }
+        for key in ["call_id", "id"] {
+            if let identifier = item[key] as? String, !identifier.isEmpty {
+                functionNames[identifier] = name
+            }
+        }
+    }
+
+    private mutating func toolCallEvents(_ object: [String: Any]) throws -> [RealtimeServerEvent] {
+        guard let callID = object["call_id"] as? String, !callID.isEmpty else {
+            throw RealtimeFailure(.invalidEvent)
+        }
+        let itemID = object["item_id"] as? String
+        let remembered = functionNames[callID] ?? itemID.flatMap { functionNames[$0] }
+        // Without a name the call stays answerable: the runtime replies that
+        // the tool is unknown.
+        let name = (object["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? remembered ?? ""
+        functionNames[callID] = nil
+        if let itemID {
+            functionNames[itemID] = nil
+        }
+        responseToolCallCount += 1
+        return [
+            .toolCalls([
+                RealtimeToolCall(id: callID, wireName: name, argumentsJSON: object["arguments"] as? String)
+            ])
+        ]
+    }
+
+    private mutating func responseDoneEvents(_ object: [String: Any]) -> [RealtimeServerEvent] {
+        responseIsActive = false
+        if responseWasInterrupted {
+            return [.ignored]
+        }
+        let response = object["response"] as? [String: Any]
+        switch response?["status"] as? String {
+        case "cancelled":
+            return [.interrupted]
+        case "failed":
+            let details = response?["status_details"] as? [String: Any]
+            return [.failure(Self.failure(from: details?["error"] as? [String: Any]))]
+        default:
+            return [responseToolCallCount > 0 ? .toolRoundComplete : .turnComplete]
+        }
+    }
+
+    // MARK: - Failures
+
+    /// The failure of a provider error: the cause comes from the first of
+    /// `code` and `type` that is on the allowlist, which is also the only
+    /// provider token kept.
+    private static func failure(from error: [String: Any]?) -> RealtimeFailure {
+        for key in ["code", "type"] {
+            if let token = (error?[key] as? String)?.lowercased(),
+               let cause = errorCauses[token] {
+                return RealtimeFailure(cause, providerStatus: token)
+            }
+        }
+        return RealtimeFailure(.providerError)
+    }
+}

@@ -94,6 +94,11 @@ public protocol VoiceModeController: Actor {
     /// The language answers are read in, e.g. `it`. Fixed for the
     /// controller's lifetime, so it is readable without an actor hop.
     nonisolated var languageCode: String { get }
+    /// `true` for a controller that runs a live voice conversation with the
+    /// provider instead of dictating (see `RealtimeVoiceModeController`): the
+    /// provider hears the microphone and speaks its answers by itself. The
+    /// session then adds no turn instruction and announces nothing.
+    nonisolated var isRealtime: Bool { get }
 
     /// Starts listening. It may wait on the system permission prompts or on
     /// loading the speech models; the session never awaits it on the
@@ -121,6 +126,12 @@ public protocol VoiceModeController: Actor {
     /// Dictation ids start at 1 and advance after every dictation sent and
     /// every discard, so the channel can ignore stale previews and sends.
     func discardDictation(through id: UInt64) async
+}
+
+extension VoiceModeController {
+    /// A dictation controller: the session drives the speech and reads the
+    /// answers aloud.
+    public nonisolated var isRealtime: Bool { false }
 }
 
 /// The voice mode options chosen in `zen --setup` > Voice mode, resolved against

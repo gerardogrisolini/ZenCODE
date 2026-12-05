@@ -1,0 +1,388 @@
+//
+//  GeminiLiveDialect.swift
+//  ZenCODE
+//
+//  The Gemini Live (BidiGenerateContent) wire protocol: the `setup` message,
+//  the realtime input and tool response messages, and the parser that turns
+//  the server messages into provider-neutral events. The server owns turn
+//  detection, so the client never asks for a response, and a session outlives
+//  a socket through a resumption handle.
+//
+
+import Foundation
+import ToolCore
+
+/// The Gemini Live dialect. It is stateless: the per-connection state lives in
+/// the parser.
+package struct GeminiLiveDialect: RealtimeDialect {
+    /// The MIME type of the PCM16 microphone audio sent to the server.
+    private static let inputAudioMIMEType = "audio/pcm;rate=24000"
+
+    package init() {}
+
+    package var sendsConfigurationFirst: Bool { true }
+    package var connectionLifetime: Duration? { .seconds(600) }
+    package var supportsResumption: Bool { true }
+    package var continuesAfterToolResults: Bool { false }
+
+    // MARK: - Messages
+
+    package func configurationMessage(_ configuration: RealtimeSessionConfiguration) -> [String: Any] {
+        var generationConfig: [String: Any] = ["responseModalities": ["AUDIO"]]
+        if let voice = configuration.voice?.nilIfBlank {
+            let prebuiltVoice: [String: Any] = ["voiceName": voice]
+            generationConfig["speechConfig"] = ["voiceConfig": ["prebuiltVoiceConfig": prebuiltVoice]]
+        }
+
+        let automaticActivityDetection: [String: Any] = ["prefixPaddingMs": 120, "silenceDurationMs": 700]
+        var resumption: [String: Any] = [:]
+        if let handle = configuration.resumptionHandle?.nilIfBlank {
+            resumption["handle"] = handle
+        }
+
+        var setup: [String: Any] = [
+            "model": Self.modelName(configuration.modelID),
+            "generationConfig": generationConfig,
+            "inputAudioTranscription": [String: Any](),
+            "outputAudioTranscription": [String: Any](),
+            // Automatic server VAD with a silence window long enough not to split phrases.
+            "realtimeInputConfig": ["automaticActivityDetection": automaticActivityDetection],
+            "sessionResumption": resumption,
+            // Without compression an audio-only session ends after 15 minutes.
+            "contextWindowCompression": ["slidingWindow": [String: Any]()]
+        ]
+        if configuration.instructions.nilIfBlank != nil {
+            setup["systemInstruction"] = ["parts": [["text": configuration.instructions]]]
+        }
+        if !configuration.tools.isEmpty {
+            setup["tools"] = [["functionDeclarations": configuration.tools.map(Self.declaration)]]
+        }
+        return ["setup": setup]
+    }
+
+    package func makeParser() -> any RealtimeEventParser {
+        GeminiLiveEventParser()
+    }
+
+    package func textInput(_ text: String) -> [[String: Any]] {
+        [["realtimeInput": ["text": text]]]
+    }
+
+    package func audioInput(pcm16: Data) -> [String: Any] {
+        let audio: [String: Any] = [
+            "data": pcm16.base64EncodedString(),
+            "mimeType": Self.inputAudioMIMEType
+        ]
+        return ["realtimeInput": ["audio": audio]]
+    }
+
+    package func audioStreamEnd() -> [String: Any]? {
+        ["realtimeInput": ["audioStreamEnd": true]]
+    }
+
+    package func toolResult(callID: String, wireName: String, output: String) -> [String: Any] {
+        // Tool results are JSON text locally: forward them as a structured value so the
+        // model can read the fields. Non-JSON payloads stay truncated text.
+        let response: [String: Any] = ["result": RealtimeWireJSON.toolOutputValue(output)]
+        let functionResponse: [String: Any] = ["id": callID, "name": wireName, "response": response]
+        return ["toolResponse": ["functionResponses": [functionResponse]]]
+    }
+
+    package func continuation() -> [String: Any]? {
+        nil
+    }
+
+    package func cancelResponse() -> [String: Any]? {
+        nil
+    }
+
+    // MARK: - Configuration helpers
+
+    /// The model resource name: the configured ID with the `models/` prefix,
+    /// which is not doubled when the ID already has it.
+    private static func modelName(_ modelID: String) -> String {
+        let id = modelID.nilIfBlank ?? ""
+        return id.hasPrefix("models/") ? id : "models/\(id)"
+    }
+
+    private static func declaration(_ tool: RealtimeToolDeclaration) -> [String: Any] {
+        var declaration: [String: Any] = ["name": tool.wireName, "description": tool.description]
+        // The Live API rejects an object without properties, so a tool with no
+        // parameter left is declared without `parameters`.
+        if let schema = tool.parameters.flatMap(reducedSchema), schema["properties"] != nil {
+            declaration["parameters"] = schema.mapValues(\.jsonObject)
+        }
+        return declaration
+    }
+
+    /// The Live API accepts a narrower OpenAPI subset than the local tool
+    /// contract: `additionalProperties`, `allOf`, `not`, `$schema`, `default`
+    /// and the like are dropped. Local argument validation stays
+    /// authoritative. Returns `nil` for a schema that is not an object.
+    private static func reducedSchema(_ schema: JSONValue) -> [String: JSONValue]? {
+        guard case let .object(object) = schema else {
+            return nil
+        }
+        var result: [String: JSONValue] = [:]
+
+        // A type list becomes its first type other than `null`, plus `nullable`.
+        var typeNames: [String] = []
+        switch object["type"] {
+        case let .string(name)?:
+            typeNames = [name]
+        case let .array(names)?:
+            typeNames = names.compactMap(\.stringValue)
+        default:
+            break
+        }
+        if let type = typeNames.first(where: { $0 != "null" }) {
+            result["type"] = .string(type)
+        }
+        var nullable = object["nullable"]?.boolValue
+        if typeNames.contains("null") {
+            nullable = true
+        }
+        if let nullable {
+            result["nullable"] = .bool(nullable)
+        }
+
+        for key in ["description", "format"] {
+            if let text = object[key]?.stringValue {
+                result[key] = .string(text)
+            }
+        }
+        for key in ["minimum", "maximum", "minItems", "maxItems"] {
+            if let number = object[key]?.numberValue {
+                result[key] = .number(number)
+            }
+        }
+        if case let .array(values)? = object["enum"], !values.isEmpty, values.allSatisfy({ $0.stringValue != nil }) {
+            result["enum"] = .array(values)
+        }
+
+        if case let .object(properties)? = object["properties"] {
+            let reduced = properties.compactMapValues { reducedSchema($0).map(JSONValue.object) }
+            if !reduced.isEmpty {
+                result["properties"] = .object(reduced)
+            }
+        }
+        if case let .array(names)? = object["required"], case let .object(properties)? = result["properties"] {
+            var seen = Set<String>()
+            let required = names.compactMap(\.stringValue).filter { properties[$0] != nil && seen.insert($0).inserted }
+            if !required.isEmpty {
+                result["required"] = .array(required.map(JSONValue.string))
+            }
+        }
+        if let items = object["items"].flatMap(reducedSchema) {
+            result["items"] = .object(items)
+        }
+        if case let .array(options)? = object["anyOf"] {
+            let reduced = options.compactMap(reducedSchema)
+            if !reduced.isEmpty {
+                result["anyOf"] = .array(reduced.map(JSONValue.object))
+            }
+        }
+        return result
+    }
+}
+
+// MARK: - Parser
+
+/// Parses the server messages of one Gemini Live connection. Its only state is
+/// whether a response is in progress, which decides when `responseStarted` is
+/// emitted.
+private struct GeminiLiveEventParser: RealtimeEventParser {
+    /// The `error.status` tokens that reach a failure; any other token is
+    /// reported as `unknown`.
+    private static let allowedStatuses: Set<String> = [
+        "INVALID_ARGUMENT", "FAILED_PRECONDITION", "PERMISSION_DENIED", "UNAUTHENTICATED",
+        "RESOURCE_EXHAUSTED", "NOT_FOUND", "DEADLINE_EXCEEDED", "UNAVAILABLE", "INTERNAL"
+    ]
+
+    private var responding = false
+
+    mutating func parse(_ text: String) throws -> [RealtimeServerEvent] {
+        guard case let .object(message)? = RealtimeWireJSON.decodeValue(text) else {
+            throw RealtimeFailure(.invalidEvent)
+        }
+        var events: [RealtimeServerEvent] = []
+
+        if Self.isPresent(message["setupComplete"]) {
+            events.append(.ready)
+        }
+        if case let .object(update)? = message["sessionResumptionUpdate"],
+           update["resumable"] == .bool(true),
+           let handle = update["newHandle"]?.stringValue,
+           !handle.isEmpty {
+            events.append(.resumptionHandle(handle))
+        }
+        if Self.isPresent(message["goAway"]) {
+            events.append(.goAway)
+        }
+        if case let .object(content)? = message["serverContent"] {
+            try appendServerContent(content, to: &events)
+        }
+        if case let .object(toolCall)? = message["toolCall"], case let .array(rawCalls)? = toolCall["functionCalls"] {
+            let calls = rawCalls.compactMap(Self.toolCall)
+            if !calls.isEmpty {
+                startResponseIfNeeded(&events)
+                events.append(.toolCalls(calls))
+            }
+        }
+        if case let .object(cancellation)? = message["toolCallCancellation"],
+           case let .array(rawIDs)? = cancellation["ids"] {
+            let ids = rawIDs.compactMap(\.stringValue).filter { !$0.isEmpty }
+            if !ids.isEmpty {
+                events.append(.toolCallCancellation(ids))
+            }
+        }
+        if case let .object(activity)? = message["voiceActivity"],
+           activity["voiceActivityType"]?.stringValue == "ACTIVITY_START" {
+            events.append(.userSpeechStarted)
+        }
+        if let error = message["error"], error != .null {
+            events.append(.failure(Self.failure(error)))
+        }
+
+        // `usageMetadata` and unknown keys have no effect on the session.
+        return events.isEmpty ? [.ignored] : events
+    }
+
+    // MARK: - Server content
+
+    /// The events of a `serverContent` message, in order: the start of the
+    /// response, its audio, the transcriptions, then the end of the turn.
+    private mutating func appendServerContent(
+        _ content: [String: JSONValue],
+        to events: inout [RealtimeServerEvent]
+    ) throws {
+        var chunks: [Data] = []
+        if case let .object(modelTurn)? = content["modelTurn"], case let .array(parts)? = modelTurn["parts"] {
+            for part in parts {
+                // Text parts carry no audio and are ignored.
+                guard case let .object(fields) = part,
+                      case let .object(inlineData)? = fields["inlineData"],
+                      case let .string(encoded)? = inlineData["data"] else {
+                    continue
+                }
+                guard let data = Data(base64Encoded: encoded) else {
+                    throw RealtimeFailure(.invalidEvent)
+                }
+                if !data.isEmpty {
+                    chunks.append(data)
+                }
+            }
+        }
+        let inputText = Self.transcription(content["inputTranscription"])
+        let outputText = Self.transcription(content["outputTranscription"])
+
+        if !chunks.isEmpty || outputText != nil {
+            startResponseIfNeeded(&events)
+        }
+        events += chunks.map(RealtimeServerEvent.audio)
+        if let inputText {
+            events.append(.inputTranscription(inputText))
+        }
+        if let outputText {
+            events.append(.outputTranscription(outputText))
+        }
+        if content["interrupted"] == .bool(true) {
+            events.append(.interrupted)
+            responding = false
+        }
+        if content["turnComplete"] == .bool(true) {
+            events.append(.turnComplete)
+            responding = false
+        }
+    }
+
+    private mutating func startResponseIfNeeded(_ events: inout [RealtimeServerEvent]) {
+        guard !responding else {
+            return
+        }
+        responding = true
+        events.append(.responseStarted)
+    }
+
+    /// The non-empty text of a transcription object.
+    private static func transcription(_ value: JSONValue?) -> String? {
+        guard case let .object(fields)? = value,
+              let text = fields["text"]?.stringValue,
+              !text.isEmpty else {
+            return nil
+        }
+        return text
+    }
+
+    // MARK: - Tool calls
+
+    /// A function call, or `nil` when it has no ID or name. Missing arguments
+    /// mean no arguments; arguments that are not an object make the call
+    /// invalid so that it is answered with an arguments error.
+    private static func toolCall(_ value: JSONValue) -> RealtimeToolCall? {
+        guard case let .object(call) = value,
+              let id = call["id"]?.stringValue, !id.isEmpty,
+              let name = call["name"]?.stringValue, !name.isEmpty else {
+            return nil
+        }
+        switch call["args"] {
+        case nil, .null?:
+            return RealtimeToolCall(id: id, wireName: name, arguments: [:])
+        case let .object(arguments)?:
+            return RealtimeToolCall(id: id, wireName: name, arguments: arguments)
+        default:
+            return RealtimeToolCall(id: id, wireName: name, arguments: [:], argumentsAreValid: false)
+        }
+    }
+
+    // MARK: - Failures
+
+    /// The failure of an `error` message. Only the numeric code and an
+    /// allowlisted status token are kept: the provider's message never is.
+    private static func failure(_ error: JSONValue) -> RealtimeFailure {
+        guard case let .object(fields) = error else {
+            return RealtimeFailure(.providerError, providerStatus: "malformed")
+        }
+        var code: Int?
+        if case let .number(value)? = fields["code"] {
+            code = Int(exactly: value)
+        }
+        let status: String
+        switch fields["status"] {
+        case nil, .null?:
+            status = "missing"
+        case let .string(token)?:
+            status = allowedStatuses.contains(token) ? token : "unknown"
+        default:
+            status = "malformed"
+        }
+        let cause: RealtimeFailure.Cause
+        switch status {
+        case "UNAUTHENTICATED":
+            cause = .authRejected
+        case "PERMISSION_DENIED":
+            cause = .accessDenied
+        case "RESOURCE_EXHAUSTED":
+            cause = code == 429 ? .rateLimited : .quota
+        case "NOT_FOUND":
+            cause = .modelUnavailable
+        case "DEADLINE_EXCEEDED":
+            cause = .timeout
+        case "UNAVAILABLE", "INTERNAL":
+            cause = .serverError
+        default:
+            cause = .providerError
+        }
+        return RealtimeFailure(cause, providerCode: code, providerStatus: status)
+    }
+
+    // MARK: - Helpers
+
+    /// Whether a top-level key carries a value (a JSON `null` does not).
+    private static func isPresent(_ value: JSONValue?) -> Bool {
+        guard let value else {
+            return false
+        }
+        return value != .null
+    }
+}

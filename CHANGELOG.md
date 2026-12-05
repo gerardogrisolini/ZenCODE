@@ -10,6 +10,23 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Added
+
+- Gemini Live, OpenAI Realtime, xAI Grok Voice, and OpenAI Realtime-compatible
+  endpoints configured as custom providers are recognized as live models and
+  answer written prompts over a live WebSocket session with session tools.
+  Sub-agents cannot use a live model.
+
+- Live models start voice automatically in the interactive terminal on macOS:
+  interrupt answers by speaking with echo cancellation, see voice turns and
+  tools in `Voice` lines, and use session tools with terminal consent.
+
+- Live voice is available on Linux and WSL using `parec`/`pacat` or, on native
+  Linux, `arecord`/`aplay`; WSL requires WSLg.
+
+- macOS app: live voice follows the active window and its model, using that
+  window's tool consent.
+
 ### Changed
 
 - macOS app: the artifact cards you have not opened yet are marked only by an

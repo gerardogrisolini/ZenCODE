@@ -40,6 +40,10 @@ import ZenCODECore
 /// `.savedSessionDidRestore`), the slot's Telegram channel, when a
 /// `/telegram on` created one, moves its topic to it
 /// (``rebindTelegramTopicToCurrentSession()``).
+///
+/// The model decides how voice mode runs, as in the terminal: a model preload
+/// and a new or loaded session call ``voiceModelHandler``, and the window's
+/// voice follows it while the window is the active one.
 @ChatSessionActor
 final class ZenWindowHooks: ChatSessionChannelHooks {
     weak var sessionHost: ChatSessionHost?
@@ -54,6 +58,10 @@ final class ZenWindowHooks: ChatSessionChannelHooks {
     /// Called when a saved-session load reaches a step
     /// (``ZenSavedSessionLoadStep/init(_:)``), first thing in the hook.
     var savedSessionLoadStepHandler: (@Sendable (ZenSavedSessionLoadStep) -> Void)?
+    /// Called when the model of the slot's session was loaded again, or the
+    /// slot runs a new or restored session, whose model then decides how
+    /// voice mode runs.
+    var voiceModelHandler: (@Sendable () -> Void)?
 
     private var lockedEpoch: UInt64?
     private var languageName: String?
@@ -118,6 +126,11 @@ final class ZenWindowHooks: ChatSessionChannelHooks {
         statusFactsHandler?()
     }
 
+    func modelDidPreload(_ modelID: String, reason: ChatSessionRecreationReason) async {
+        // The preloaded model decides how voice mode runs, as in the terminal.
+        voiceModelHandler?()
+    }
+
     func selectionDidApply(_ change: ChatSelectionChange, command: ChatSelectionCommand) async {
         statusFactsHandler?()
     }
@@ -136,6 +149,8 @@ final class ZenWindowHooks: ChatSessionChannelHooks {
             await currentController?.startTaskGraphObserver()
             await rebindTelegramTopicToCurrentSession()
             statusFactsHandler?()
+            // The session's model decides how voice mode runs.
+            voiceModelHandler?()
         default:
             break
         }

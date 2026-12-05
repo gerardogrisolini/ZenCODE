@@ -1,0 +1,587 @@
+//
+//  RealtimeVoiceLinkTests.swift
+//  ZenCODECoreTests
+//
+
+import Foundation
+import Synchronization
+import Testing
+import ToolCore
+import ZenCODERuntime
+
+@Suite
+struct RealtimeVoiceLinkTests {
+    @Test
+    func linkFinishesSynchronouslyAndClosesOnce() async {
+        let closed = Mutex<[RealtimeVoiceCloseReason]>([])
+        let sent = Mutex<[Data]>([])
+        let ends = Mutex(0)
+        let pcm = Data([1, 0])
+        let link = RealtimeVoiceLink(
+            providerDisplayName: "Fixture", modelDisplayName: "fixture-live",
+            sendAudio: { data in sent.withLock { $0.append(data) } },
+            endAudioStream: { ends.withLock { $0 += 1 } }
+        )
+        link.onClose { reason in closed.withLock { $0.append(reason) } }
+        #expect(link.isOpen)
+        link.yield(.ready)
+        link.sendAudio(pcm)
+        link.endAudioStream()
+        link.finish(.sessionEnded)
+        #expect(!link.isOpen)
+        #expect(closed.withLock { $0 } == [.sessionEnded])
+        link.onClose { reason in closed.withLock { $0.append(reason) } }
+        #expect(closed.withLock { $0 } == [.sessionEnded, .sessionEnded])
+        await link.close()
+        link.yield(.audio(pcm))
+        link.sendAudio(pcm)
+        link.endAudioStream()
+        #expect(closed.withLock { $0 } == [.sessionEnded, .sessionEnded])
+        #expect(sent.withLock { $0 } == [pcm])
+        #expect(ends.withLock { $0 } == 1)
+        var events = link.events.makeAsyncIterator()
+        #expect(await events.next() == .ready)
+        #expect(await events.next() == .closed(.sessionEnded))
+        #expect(await events.next() == nil)
+    }
+
+    @Test(arguments: VoiceFixtureDialect.allCases)
+    fileprivate func audioFlowsInOrderOnlyAfterReady(dialect: VoiceFixtureDialect) async throws {
+        try await withVoiceFixture(dialect, automaticReady: false) { fixture in
+            let authorizationID = UUID()
+            let link = try await fixture.attach(authorizationID)
+            let log = VoiceEventLog()
+            let reader = log.observe(link)
+            defer { reader.cancel() }
+            let socket = try await fixture.socket()
+            try await socket.waitForConfiguration()
+            link.sendAudio(Data([99, 0]))
+            link.endAudioStream()
+            await socket.emit(dialect.ready)
+            try await log.waitFor(.ready)
+            #expect(link.id == authorizationID)
+            #expect(link.providerDisplayName == dialect.entry.displayName)
+            #expect(link.modelDisplayName == "fixture-voice-live")
+
+            let first = Data([1, 0])
+            let second = Data([2, 0])
+            link.sendAudio(first)
+            link.endAudioStream()
+            link.sendAudio(second)
+            try await waitForVoiceFixture { await socket.audioInput.contains(.audio(second)) }
+            let input: [VoiceInputRecord] = dialect == .gemini ? [.audio(first), .end, .audio(second)] : [.audio(first), .audio(second)]
+            #expect(await socket.audioInput == input)
+
+            let playback = Data([3, 0])
+            await socket.emit(dialect.responseStarted)
+            await socket.emit(try dialect.audio(playback))
+            await socket.emit(dialect.turnComplete)
+            try await log.waitFor(.turnComplete)
+            #expect(log.events.contains(.audio(playback)))
+        }
+    }
+
+    @Test(arguments: VoiceFixtureDialect.allCases)
+    fileprivate func voiceTranscriptAndSerialToolRound(dialect: VoiceFixtureDialect) async throws {
+        try await withVoiceFixture(dialect) { fixture in
+            let authorizationID = UUID()
+            let link = try await fixture.attach(authorizationID)
+            let log = VoiceEventLog()
+            let reader = log.observe(link)
+            defer { reader.cancel() }
+            try await log.waitFor(.ready)
+            let socket = try await fixture.socket()
+            await socket.emit(dialect.userSpoke)
+            await socket.emit(try dialect.inputTranscript("  Ask a tool. "))
+            await socket.emit(dialect.responseStarted)
+            fixture.probe.hold(true)
+            defer { fixture.probe.hold(false) }
+            await socket.emit(try dialect.tool("first"))
+            try await waitForVoiceFixture { fixture.probe.callIDs == ["first"] }
+            await socket.emit(try dialect.tool("second"))
+            if dialect == .openAI { await socket.emit(dialect.turnComplete) }
+            let barrier = Data([3, 0])
+            await socket.emit(try dialect.audio(barrier))
+            try await log.waitFor(.audio(barrier))
+            #expect(fixture.probe.callIDs == ["first"])
+            #expect(await socket.toolAndContinuationOrder.isEmpty)
+
+            fixture.probe.hold(false)
+            let expected = dialect == .openAI ? ["first", "second", "response.create"] : ["first", "second"]
+            try await waitForVoiceFixture { await socket.toolAndContinuationOrder.count >= expected.count }
+            #expect(await socket.toolAndContinuationOrder == expected)
+            #expect(fixture.probe.turnIDs == [authorizationID, authorizationID])
+            await socket.emit(dialect.responseStarted)
+            await socket.emit(try dialect.outputTranscript("  Here is"))
+            await socket.emit(try dialect.outputTranscript(" the result.  "))
+            await socket.emit(dialect.turnComplete)
+            try await log.waitFor(.voiceTurn(input: "Ask a tool.", output: "Here is the result."))
+            #expect(log.events.contains(.userSpoke))
+            #expect(log.events.contains(.turnComplete))
+            #expect(log.events.filter { if case .tool = $0 { true } else { false } } == [
+                .tool(name: voiceFixtureTool, outcome: nil), .tool(name: voiceFixtureTool, outcome: .completed),
+                .tool(name: voiceFixtureTool, outcome: nil), .tool(name: voiceFixtureTool, outcome: .completed)
+            ])
+            let snapshot = try #require(await fixture.client.snapshotSession(id: voiceFixtureSession))
+            #expect(snapshot.history == [
+                AgentRuntimeMessage(role: .user, content: "Ask a tool."),
+                AgentRuntimeMessage(role: .assistant, content: "Here is the result.")
+            ])
+
+            await socket.emit(try dialect.inputTranscript("  Changed my mind.  "))
+            await socket.emit(dialect.interrupted)
+            try await log.waitFor(.voiceTurn(input: "Changed my mind.", output: ""))
+            #expect(log.events.contains(.interrupted))
+            #expect(await fixture.client.snapshotSession(id: voiceFixtureSession)?.history.map(\.content) == [
+                "Ask a tool.", "Here is the result.", "Changed my mind."
+            ])
+        }
+    }
+
+    @Test(arguments: VoiceFixtureDialect.allCases)
+    fileprivate func textTurnPlaysAudioWithoutRecordingVoiceTurn(dialect: VoiceFixtureDialect) async throws {
+        try await withVoiceFixture(dialect) { fixture in
+            let link = try await fixture.attach()
+            let log = VoiceEventLog()
+            let reader = log.observe(link)
+            defer { reader.cancel() }
+            try await log.waitFor(.ready)
+            let socket = try await fixture.socket()
+            let text = Task {
+                try await fixture.client.sendPrompt(sessionID: voiceFixtureSession, prompt: "Text question", attachments: []) { _ in }
+            }
+            defer { text.cancel() }
+            try await waitForVoiceFixture { await socket.sawPrompt }
+            let playback = Data([8, 0])
+            await socket.emit(dialect.responseStarted)
+            await socket.emit(try dialect.audio(playback))
+            await socket.emit(try dialect.outputTranscript("Text answer"))
+            await socket.emit(dialect.turnComplete)
+            #expect(try await text.value.text == "Text answer")
+            await link.close()
+            try await log.waitFor(.closed(.detached))
+            #expect(log.events.contains(.audio(playback)))
+            #expect(log.events.contains(.turnComplete))
+            #expect(!log.events.contains { if case .voiceTurn = $0 { true } else { false } })
+            #expect(await fixture.client.snapshotSession(id: voiceFixtureSession)?.history.map(\.content) == [
+                "Text question", "Text answer"
+            ])
+        }
+    }
+
+    @Test(arguments: VoiceFixtureDialect.allCases)
+    fileprivate func replacingAttachmentKeepsReadySocketAndShutdownEndsLink(dialect: VoiceFixtureDialect) async throws {
+        try await withVoiceFixture(dialect) { fixture in
+            let authorizationID = UUID()
+            let original = try await fixture.attach(authorizationID)
+            let oldLog = VoiceEventLog()
+            let oldReader = oldLog.observe(original)
+            defer { oldReader.cancel() }
+            try await oldLog.waitFor(.ready)
+            let replacement = try await fixture.attach(authorizationID)
+            let newLog = VoiceEventLog()
+            let newReader = newLog.observe(replacement)
+            defer { newReader.cancel() }
+            #expect(!original.isOpen)
+            try await oldLog.waitFor(.closed(.detached))
+            try await newLog.waitFor(.ready)
+            #expect(await fixture.server.socketCount == 1)
+            await fixture.client.shutdown()
+            #expect(!replacement.isOpen)
+            try await newLog.waitFor(.closed(.sessionEnded))
+        }
+    }
+
+    @Test(arguments: VoiceFixtureDialect.allCases)
+    fileprivate func recoverableDropAnnouncesReadyAgain(dialect: VoiceFixtureDialect) async throws {
+        try await withVoiceFixture(dialect) { fixture in
+            let link = try await fixture.attach()
+            let log = VoiceEventLog()
+            let reader = log.observe(link)
+            defer { reader.cancel() }
+            try await log.waitFor(.ready)
+            let old = try await fixture.socket()
+            await old.emit(try dialect.inputTranscript("Voice question"))
+            await old.emit(try dialect.outputTranscript("Voice answer"))
+            if dialect == .gemini { await old.emit(voiceResumptionHandle) }
+            await old.emit(dialect.turnComplete)
+            try await log.waitFor(.voiceTurn(input: "Voice question", output: "Voice answer"))
+            await old.drop(.network)
+            try await waitForVoiceFixture { log.events.filter { $0 == .ready }.count == 2 }
+            let fresh = try await fixture.socket(index: 1)
+            let setup = try await fresh.configuration()
+            #expect(link.isOpen)
+            if dialect == .gemini {
+                #expect(setup.handle == "voice-resume-token")
+                #expect(setup.instructions?.contains("Conversation so far") == false)
+            } else {
+                #expect(setup.instructions?.hasSuffix("User: Voice question\nAssistant: Voice answer") == true)
+            }
+            await fixture.client.closeSession(id: voiceFixtureSession)
+            #expect(!link.isOpen)
+            try await log.waitFor(.closed(.sessionEnded))
+        }
+    }
+
+    @Test(arguments: VoiceFixtureDialect.allCases)
+    fileprivate func optionChangeReopensWithoutWaitingForResponse(dialect: VoiceFixtureDialect) async throws {
+        try await withVoiceFixture(dialect) { fixture in
+            let link = try await fixture.attach()
+            let log = VoiceEventLog()
+            let reader = log.observe(link)
+            defer { reader.cancel() }
+            try await log.waitFor(.ready)
+            let old = try await fixture.socket()
+            let pcm = Data([1, 0])
+            await old.emit(dialect.responseStarted)
+            await old.emit(try dialect.audio(pcm))
+            try await log.waitFor(.audio(pcm))
+            await fixture.client.updateSessionOptions(
+                id: voiceFixtureSession, systemPrompt: "New instructions.", allowedToolNames: [voiceFixtureTool],
+                thinkingSelection: nil, preserveThinking: false
+            )
+            try await waitForVoiceFixture { log.events.filter { $0 == .ready }.count == 2 }
+            #expect(link.isOpen)
+            #expect(await old.isClosed)
+            let fresh = try await fixture.socket(index: 1)
+            let setup = try await fresh.configuration()
+            #expect(setup.instructions?.hasPrefix("New instructions.\n\n") == true)
+            #expect(setup.handle == nil)
+        }
+    }
+
+    @Test
+    func geminiGoAwayWaitsForVoiceResponse() async throws {
+        try await withVoiceFixture(.gemini) { fixture in
+            let link = try await fixture.attach()
+            let log = VoiceEventLog()
+            let reader = log.observe(link)
+            defer { reader.cancel() }
+            try await log.waitFor(.ready)
+            let old = try await fixture.socket()
+            await old.emit(try fixture.dialect.outputTranscript("Working"))
+            await old.emit(voiceResumptionHandle)
+            await old.emit(#"{"goAway":{"timeLeft":"20s"}}"#)
+            let playback = Data([9, 0])
+            await old.emit(try fixture.dialect.audio(playback))
+            try await log.waitFor(.audio(playback))
+            #expect(await fixture.server.socketCount == 1)
+            await old.emit(fixture.dialect.turnComplete)
+            try await log.waitFor(.voiceTurn(input: "", output: "Working"))
+            try await waitForVoiceFixture { log.events.filter { $0 == .ready }.count == 2 }
+            let fresh = try await fixture.socket(index: 1)
+            let setup = try await fresh.configuration()
+            #expect(setup.handle == "voice-resume-token")
+        }
+    }
+
+    @Test(arguments: VoiceFixtureDialect.allCases)
+    fileprivate func nonrecoverableFailureClosesWithAttributedMessage(dialect: VoiceFixtureDialect) async throws {
+        try await withVoiceFixture(dialect) { fixture in
+            let link = try await fixture.attach()
+            let log = VoiceEventLog()
+            let reader = log.observe(link)
+            defer { reader.cancel() }
+            try await log.waitFor(.ready)
+            let socket = try await fixture.socket()
+            await socket.emit(dialect.providerFailure)
+            let message = RealtimeFailure(.providerError).attributed(to: dialect.entry.displayName).localizedDescription
+            try await log.waitFor(.closed(.failed(message)))
+            #expect(!link.isOpen)
+            #expect(await fixture.server.socketCount == 1)
+        }
+    }
+}
+
+private let voiceFixtureSession = "voice-fixture-session"
+private let voiceFixtureTool = "voice.echo"
+private let voiceToolWireName = "tool_voice_echo"
+private let voiceResumptionHandle = #"{"sessionResumptionUpdate":{"resumable":true,"newHandle":"voice-resume-token"}}"#
+
+fileprivate enum VoiceFixtureDialect: CaseIterable, Sendable {
+    case gemini, openAI
+
+    var entry: RealtimeProviderEntry { RealtimeModelRegistry.entries[self == .gemini ? 0 : 1] }
+    var greeting: String? { self == .openAI ? #"{"type":"session.created"}"# : nil }
+    var ready: String { self == .gemini ? #"{"setupComplete":{}}"# : #"{"type":"session.updated"}"# }
+    var responseStarted: String? { self == .openAI ? #"{"type":"response.created"}"# : nil }
+    var turnComplete: String {
+        self == .gemini ? #"{"serverContent":{"turnComplete":true}}"# : #"{"type":"response.done"}"#
+    }
+    var interrupted: String {
+        self == .gemini
+            ? #"{"serverContent":{"interrupted":true}}"#
+            : #"{"type":"response.done","response":{"status":"cancelled"}}"#
+    }
+    var userSpoke: String {
+        self == .gemini
+            ? #"{"voiceActivity":{"voiceActivityType":"ACTIVITY_START"}}"#
+            : #"{"type":"input_audio_buffer.speech_started"}"#
+    }
+    var providerFailure: String {
+        let error = ["message": "Untrusted error with key secret and URL wss://voice.invalid/private"]
+        return self == .gemini
+            ? #"{"error":{"message":"\#(error["message"]!)"}}"#
+            : #"{"type":"error","error":{"message":"\#(error["message"]!)"}}"#
+    }
+
+    func inputTranscript(_ text: String) throws -> String {
+        switch self {
+        case .gemini: try RealtimeWireJSON.encode(["serverContent": ["inputTranscription": ["text": text]]])
+        case .openAI:
+            try RealtimeWireJSON.encode(["type": "conversation.item.input_audio_transcription.completed", "transcript": text])
+        }
+    }
+
+    func outputTranscript(_ text: String) throws -> String {
+        switch self {
+        case .gemini: try RealtimeWireJSON.encode(["serverContent": ["outputTranscription": ["text": text]]])
+        case .openAI: try RealtimeWireJSON.encode(["type": "response.output_audio_transcript.delta", "delta": text])
+        }
+    }
+
+    func audio(_ data: Data) throws -> String {
+        let encoded = data.base64EncodedString()
+        switch self {
+        case .gemini:
+            return try RealtimeWireJSON.encode(["serverContent": ["modelTurn": ["parts": [["inlineData": ["data": encoded]]]]]])
+        case .openAI: return try RealtimeWireJSON.encode(["type": "response.output_audio.delta", "delta": encoded])
+        }
+    }
+
+    func tool(_ id: String) throws -> String {
+        switch self {
+        case .gemini: try RealtimeWireJSON.encode(["toolCall": ["functionCalls": [["name": voiceToolWireName, "id": id]]]])
+        case .openAI:
+            try RealtimeWireJSON.encode([
+                "type": "response.function_call_arguments.done", "call_id": id, "name": voiceToolWireName, "arguments": "{}"
+            ])
+        }
+    }
+}
+
+private func waitForVoiceFixture(
+    isolation: isolated (any Actor)? = #isolation,
+    _ condition: () async -> Bool
+) async throws {
+    let deadline = ContinuousClock.now + .seconds(30)
+    while !(await condition()) {
+        try #require(ContinuousClock.now < deadline, "Timed out waiting for the scripted voice session")
+        try await Task.sleep(for: .milliseconds(5))
+    }
+}
+
+private final class VoiceEventLog: Sendable {
+    private let received = Mutex<[RealtimeVoiceEvent]>([])
+    var events: [RealtimeVoiceEvent] { received.withLock { $0 } }
+
+    func observe(_ link: RealtimeVoiceLink) -> Task<Void, Never> {
+        Task {
+            for await event in link.events { received.withLock { $0.append(event) } }
+        }
+    }
+
+    func waitFor(_ event: RealtimeVoiceEvent) async throws {
+        try await waitForVoiceFixture { self.events.contains(event) }
+    }
+}
+
+private final class VoiceToolProbe: Sendable {
+    private let state = Mutex((held: false, calls: [(String, UUID?)]()))
+    var callIDs: [String] { state.withLock { $0.calls.map(\.0) } }
+    var turnIDs: [UUID?] { state.withLock { $0.calls.map(\.1) } }
+    func hold(_ held: Bool) { state.withLock { $0.held = held } }
+
+    func execute(_ call: AgentToolCall) async throws -> String {
+        state.withLock { $0.calls.append((call.id, AgentToolAuthorizationContext.turnID)) }
+        try await waitForVoiceFixture { self.state.withLock { !$0.held } }
+        return "voice output \(call.id)"
+    }
+}
+
+private struct VoiceFixture: Sendable {
+    let dialect: VoiceFixtureDialect
+    let client: RealtimeGenerationClient
+    let server: VoiceScriptServer
+    let probe: VoiceToolProbe
+
+    func attach(_ authorizationID: UUID = UUID()) async throws -> RealtimeVoiceLink {
+        try await client.attachVoice(sessionID: voiceFixtureSession, authorizationTurnID: authorizationID)
+    }
+
+    func socket(index: Int = 0) async throws -> VoiceScriptSocket {
+        try await waitForVoiceFixture { await server.socketCount > index }
+        return try #require(await server.socket(at: index))
+    }
+}
+
+private func withVoiceFixture(
+    _ dialect: VoiceFixtureDialect,
+    automaticReady: Bool = true,
+    _ body: (VoiceFixture) async throws -> Void
+) async throws {
+    let workspace = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: workspace) }
+    let server = VoiceScriptServer(dialect: dialect, automaticReady: automaticReady)
+    let probe = VoiceToolProbe()
+    let client = RealtimeGenerationClient(
+        configuration: AgentRuntimeConfiguration(
+            modelID: "fixture-voice-live", workingDirectory: workspace, maxToolRounds: 8, toolAuthorizationHandler: nil
+        ),
+        match: RealtimeModelMatch(
+            entry: dialect.entry, modelID: "fixture-voice-live", endpoint: URL(string: "wss://voice.invalid/realtime")!,
+            headers: [], providerDisplayName: dialect.entry.displayName
+        ),
+        swiftFeatureRuntime: SwiftFeatureRuntime(features: []),
+        socketFactory: { await server.connect() },
+        timing: RealtimeClientTiming(readyTimeout: .seconds(5), activeResponseTimeout: .milliseconds(500), turnIdleTimeout: .seconds(5))
+    )
+    await client.updateToolProviders([
+        AgentToolProvider(
+            tools: [ToolDescriptor(name: voiceFixtureTool, description: "Fixture voice tool", inputSchema: #"{"type":"object"}"#)],
+            executor: probe.execute
+        )
+    ], sessionID: voiceFixtureSession)
+    await client.createSession(
+        id: voiceFixtureSession, cwd: workspace.path, systemPrompt: "Speak naturally.", allowedToolNames: [voiceFixtureTool]
+    )
+    do {
+        try await body(VoiceFixture(dialect: dialect, client: client, server: server, probe: probe))
+    } catch {
+        await client.shutdown()
+        throw error
+    }
+    await client.shutdown()
+}
+
+private actor VoiceScriptServer {
+    let dialect: VoiceFixtureDialect
+    let automaticReady: Bool
+    var sockets: [VoiceScriptSocket] = []
+
+    init(dialect: VoiceFixtureDialect, automaticReady: Bool) {
+        self.dialect = dialect
+        self.automaticReady = automaticReady
+    }
+
+    var socketCount: Int { sockets.count }
+    func socket(at index: Int) -> VoiceScriptSocket? { sockets.indices.contains(index) ? sockets[index] : nil }
+
+    func connect() -> VoiceScriptSocket {
+        let socket = VoiceScriptSocket(dialect: dialect, automaticReady: automaticReady)
+        sockets.append(socket)
+        return socket
+    }
+}
+
+private enum VoiceInputRecord: Sendable, Equatable {
+    case audio(Data)
+    case end
+}
+
+// Like the text fixture, this socket scripts complete messages and can park a single reader.
+private actor VoiceScriptSocket: RealtimeSocket {
+    struct Configuration: Sendable {
+        let instructions: String?
+        let handle: String?
+    }
+
+    private let dialect: VoiceFixtureDialect
+    private let automaticReady: Bool
+    private var sent: [String] = []
+    private var incoming: [String]
+    private var reader: CheckedContinuation<String?, any Error>?
+    private var failure: RealtimeFailure?
+    private(set) var isClosed = false
+
+    init(dialect: VoiceFixtureDialect, automaticReady: Bool) {
+        self.dialect = dialect
+        self.automaticReady = automaticReady
+        incoming = dialect.greeting.map { [$0] } ?? []
+    }
+
+    func send(_ text: String) throws {
+        sent.append(text)
+        let message = try RealtimeWireJSON.decodeObject(text)
+        if automaticReady, message["setup"] != nil || message["type"] as? String == "session.update" {
+            emit(dialect.ready)
+        }
+    }
+
+    func receive() async throws -> String? {
+        if !incoming.isEmpty { return incoming.removeFirst() }
+        if let failure { throw failure }
+        if isClosed { return nil }
+        return try await withCheckedThrowingContinuation { reader = $0 }
+    }
+
+    func close() {
+        isClosed = true
+        incoming.removeAll()
+        reader?.resume(returning: nil)
+        reader = nil
+    }
+
+    func emit(_ text: String?) {
+        guard let text, !isClosed, failure == nil else { return }
+        if let reader {
+            self.reader = nil
+            reader.resume(returning: text)
+        } else {
+            incoming.append(text)
+        }
+    }
+
+    func drop(_ cause: RealtimeFailure.Cause) {
+        let failure = RealtimeFailure(cause)
+        self.failure = failure
+        reader?.resume(throwing: failure)
+        reader = nil
+    }
+
+    private var messages: [[String: Any]] { sent.compactMap { try? RealtimeWireJSON.decodeObject($0) } }
+
+    var audioInput: [VoiceInputRecord] {
+        messages.compactMap { message in
+            if let input = message["realtimeInput"] as? [String: Any] {
+                if input["audioStreamEnd"] as? Bool == true { return .end }
+                return ((input["audio"] as? [String: Any])?["data"] as? String)
+                    .flatMap { Data(base64Encoded: $0) }.map(VoiceInputRecord.audio)
+            }
+            guard message["type"] as? String == "input_audio_buffer.append" else { return nil }
+            return (message["audio"] as? String).flatMap { Data(base64Encoded: $0) }.map(VoiceInputRecord.audio)
+        }
+    }
+
+    var toolAndContinuationOrder: [String] {
+        messages.flatMap { message -> [String] in
+            if message["type"] as? String == "response.create" { return ["response.create"] }
+            if let callID = (message["item"] as? [String: Any])?["call_id"] as? String { return [callID] }
+            let response = message["toolResponse"] as? [String: Any]
+            return (response?["functionResponses"] as? [[String: Any]])?.compactMap { $0["id"] as? String } ?? []
+        }
+    }
+
+    var sawPrompt: Bool {
+        if dialect == .openAI { return messages.contains { $0["type"] as? String == "response.create" } }
+        return messages.contains { ($0["realtimeInput"] as? [String: Any])?["text"] != nil }
+    }
+
+    func waitForConfiguration() async throws {
+        try await waitForVoiceFixture { !self.sent.isEmpty }
+    }
+
+    func configuration() async throws -> Configuration {
+        try await waitForConfiguration()
+        let message = try #require(messages.first)
+        if let setup = message["setup"] as? [String: Any] {
+            let system = setup["systemInstruction"] as? [String: Any]
+            return Configuration(
+                instructions: (system?["parts"] as? [[String: Any]])?.first?["text"] as? String,
+                handle: (setup["sessionResumption"] as? [String: Any])?["handle"] as? String
+            )
+        }
+        return Configuration(instructions: (message["session"] as? [String: Any])?["instructions"] as? String, handle: nil)
+    }
+}

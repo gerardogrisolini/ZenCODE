@@ -155,6 +155,31 @@ extension AgentCoreBackend {
         )
     }
 
+    /// Attaches a live voice link to `sessionID`, or returns `nil` while the
+    /// resolved backend is not a live client. The caller owns the returned
+    /// link: it outlives its own authorization turn until it is closed.
+    public func attachRealtimeVoice(
+        sessionID: String,
+        authorizationTurnID: UUID
+    ) async throws -> RealtimeVoiceLink? {
+        guard let client = try await resolveBackend(onEvent: { _ in }) as? RealtimeGenerationClient else {
+            return nil
+        }
+        return try await client.attachVoice(
+            sessionID: sessionID,
+            authorizationTurnID: authorizationTurnID
+        )
+    }
+
+    /// Whether the resolved backend runs the conversation live. Resolving it
+    /// opens no connection.
+    public func supportsRealtimeVoice() async -> Bool {
+        guard let backend = try? await resolveBackend(onEvent: { _ in }) else {
+            return false
+        }
+        return backend is RealtimeGenerationClient
+    }
+
     private func ensureSessionExists(
         sessionID: String,
         backend: any AgentRuntimeBackend

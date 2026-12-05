@@ -35,6 +35,10 @@ When the `Organizer` is selected (with `--agent`, with `/agents`, or by creating
 
 The list is a snapshot: it does not change while the session lasts, so a folder created later is not in it. Select the `Organizer` again (for example with `/agents Organizer`) to read the folder anew; the conversation is reset, as for any change of agent.
 
+## Voice
+
+With a live model, you can speak to the `Organizer` in the interactive terminal on macOS and hear its answers. It uses its own tools with the terminal's consent. See [Live voice](voice.md#live-voice).
+
 ## Tools
 
 The `Organizer` toolset is limited to:
