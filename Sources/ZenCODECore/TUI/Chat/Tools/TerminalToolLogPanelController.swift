@@ -14,9 +14,12 @@ import ZenCODERuntime
 /// lets the operator pick one, shows its detail wrapped to the panel, and
 /// presents the framed panel through its ``Environment``.
 ///
-/// The records are a snapshot taken when the panel opens: the controller polls
-/// nothing, and the operator reads the log again by running `/tools logs`
-/// again, which replaces the panel. A single record opens its detail directly,
+/// The panel opens at once on ``loadingRow`` (``load(_:)``) and reads the log
+/// in the background, since the read may take seconds: only `Esc` and `q`,
+/// which close the panel and cancel the read, act meanwhile. The records are
+/// a snapshot taken when the read ends: the controller polls nothing, and the
+/// operator reads the log again by running `/tools logs` again, which
+/// replaces the panel. A single record opens its detail directly,
 /// where `Esc` closes the panel; with more records the list opens focused on
 /// the newest (last) record, a record's detail opened from it goes back to it
 /// with `Esc`, and `Esc` or `q` close the list.
@@ -39,12 +42,21 @@ import ZenCODERuntime
 /// `/subagent` detail and the `/artifacts` panel do.
 ///
 /// After ``stop()`` the controller never calls ``Environment/present``,
-/// ``Environment/onClosed`` or ``Environment/modeDidChange`` again.
+/// ``Environment/onClosed``, ``Environment/modeDidChange`` or
+/// ``Environment/loadDidFail`` again, not even from a read still in flight.
 @ChatSessionActor
 final class TerminalToolLogPanelController {
     /// Why the panel closed: the reasons of the `/subagent` detail, since the
     /// terminal closes every panel in one teardown.
     typealias CloseReason = TerminalSubAgentDetailController.CloseReason
+
+    /// Why a read of ``load(_:)`` shows no record.
+    enum LoadFailure: Sendable, Equatable {
+        /// The log holds no tool execution record yet.
+        case empty
+        /// The log could not be read: the description of the error.
+        case unreadable(String)
+    }
 
     /// Everything the controller waits for and draws through.
     struct Environment {
@@ -58,8 +70,13 @@ final class TerminalToolLogPanelController {
         /// Called once when the controller closes itself (``close(reason:)``).
         var onClosed: @ChatSessionActor (CloseReason) async -> Void
         /// Called when the panel moves between the record list (`isChoosing`)
-        /// and a record's detail.
+        /// and a record's detail, and when a read of ``load(_:)`` opens the
+        /// records.
         var modeDidChange: @ChatSessionActor (_ isChoosing: Bool) async -> Void
+        /// Called once when a read of ``load(_:)`` ends without records,
+        /// while the panel still shows ``loadingRow``: the terminal closes the
+        /// panel and says why.
+        var loadDidFail: @ChatSessionActor (LoadFailure) async -> Void
         /// The shared-chat messages not read yet, read at every frame for the
         /// badge of the bottom border
         /// (``TerminalSubAgentDetailPanel/BorderStatus/unreadSharedChatCount``).
@@ -80,6 +97,7 @@ final class TerminalToolLogPanelController {
             isCancelled: @escaping @ChatSessionActor () -> Bool,
             onClosed: @escaping @ChatSessionActor (CloseReason) async -> Void,
             modeDidChange: @escaping @ChatSessionActor (_ isChoosing: Bool) async -> Void = { _ in },
+            loadDidFail: @escaping @ChatSessionActor (LoadFailure) async -> Void = { _ in },
             sharedChatUnreadCount: @escaping @ChatSessionActor () -> Int = { 0 },
             standardErrorIsTerminal: Bool,
             sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
@@ -92,6 +110,7 @@ final class TerminalToolLogPanelController {
             self.isCancelled = isCancelled
             self.onClosed = onClosed
             self.modeDidChange = modeDidChange
+            self.loadDidFail = loadDidFail
             self.sharedChatUnreadCount = sharedChatUnreadCount
             self.standardErrorIsTerminal = standardErrorIsTerminal
             self.sleep = sleep
@@ -104,6 +123,11 @@ final class TerminalToolLogPanelController {
     nonisolated static let title = " 🧾 Tool logs "
     /// The body of the detail of a record that has none.
     nonisolated static let noDetailRow = "No detail recorded for this record."
+    /// The body of the panel while ``load(_:)`` reads the log.
+    nonisolated static let loadingRow = "Loading… please wait."
+    /// The help of the bottom border while ``load(_:)`` reads the log: only
+    /// `Esc` (and `q`) act, closing the panel.
+    nonisolated static let loadingHelpText = "Esc close"
 
     // MARK: State
 
@@ -122,6 +146,8 @@ final class TerminalToolLogPanelController {
     private(set) var shownIndex: Int?
     /// ``stop()`` ran: the controller calls nothing from now on.
     private(set) var isStopped = false
+    /// The panel shows ``loadingRow`` while ``load(_:)`` reads the log.
+    private(set) var isLoading = false
     /// The renderings of a detail (the cache missed), for tests.
     private(set) var detailRenderCount = 0
 
@@ -131,6 +157,8 @@ final class TerminalToolLogPanelController {
     /// The rows of the detail last rendered, kept for its record index and its
     /// width.
     private var detailRows: DetailRows?
+    /// The read of ``load(_:)`` in flight.
+    private var loadTask: Task<Void, Never>?
 
     init(environment: Environment) {
         self.environment = environment
@@ -145,11 +173,62 @@ final class TerminalToolLogPanelController {
 
     // MARK: - Opening and closing
 
+    /// Draws the panel at once on ``loadingRow``, then runs `read` in the
+    /// background. Its newest-first records open as ``open(_:)`` opens them,
+    /// and ``Environment/modeDidChange`` tells whether the list or the only
+    /// record's detail is shown. A read without records, or that fails, is
+    /// reported through ``Environment/loadDidFail``; a cancelled one closes
+    /// the panel with ``CloseReason/dismissed``. While the read runs only
+    /// `Esc` and `q` act: they close the panel, and ``stop()`` cancels the
+    /// read. Does nothing after ``stop()``, or while a read runs.
+    func load(_ read: @escaping @Sendable () async throws -> [TerminalToolLogRecord]) {
+        guard !isStopped, loadTask == nil else { return }
+        isLoading = true
+        records = []
+        returnsToList = false
+        shownIndex = nil
+        detailRows = nil
+        panel = TerminalSubAgentDetailPanel(mode: .showing, availability: .loading, title: Self.title)
+        panel.isFollowing = false
+        render()
+        watchViewport()
+        loadTask = Task { [weak self] in
+            let result: Result<[TerminalToolLogRecord], any Error>
+            do {
+                result = .success(try await read())
+            } catch {
+                result = .failure(error)
+            }
+            guard !Task.isCancelled else { return }
+            await self?.finishLoading(result)
+        }
+    }
+
+    /// Applies the outcome of the read of ``load(_:)``, unless the controller
+    /// stopped meanwhile.
+    private func finishLoading(_ result: Result<[TerminalToolLogRecord], any Error>) async {
+        guard !isStopped, isLoading else { return }
+        isLoading = false
+        loadTask = nil
+        switch result {
+        case let .success(newestFirst) where !newestFirst.isEmpty:
+            open(newestFirst)
+            await environment.modeDidChange(newestFirst.count > 1)
+        case .success:
+            await environment.loadDidFail(.empty)
+        case let .failure(error) where error is CancellationError:
+            await close(reason: .dismissed)
+        case let .failure(error):
+            await environment.loadDidFail(.unreadable(error.localizedDescription))
+        }
+    }
+
     /// Takes the reader's newest-first records and opens the list on the
     /// newest record at the bottom, or its detail directly if it is the only
     /// record. Does nothing after ``stop()``, or without records.
     func open(_ newestFirst: [TerminalToolLogRecord]) {
         guard !isStopped, !newestFirst.isEmpty else { return }
+        endLoading()
         records = Array(newestFirst.reversed())
         if records.count == 1 {
             returnsToList = false
@@ -174,6 +253,17 @@ final class TerminalToolLogPanelController {
     /// key is ignored, and so is every key after ``stop()``.
     func handle(_ action: TerminalSubAgentDetailAction) async {
         guard !isStopped else { return }
+        if isLoading {
+            // Nothing to choose or scroll yet: only closing acts.
+            switch action {
+            case .close, .closeList:
+                await close(reason: .dismissed)
+            case .scrollUp, .scrollDown, .pageUp, .pageDown, .top, .bottom,
+                 .focusPrevious, .focusNext, .confirm:
+                return
+            }
+            return
+        }
         switch panel.mode {
         case let .choosing(choices, focusedIndex):
             switch action {
@@ -218,14 +308,23 @@ final class TerminalToolLogPanelController {
         }
     }
 
-    /// Stops the controller: cancels the viewport checks and the resize
-    /// subscription, and drops the rows of the detail that was open. The
-    /// controller calls nothing from now on. Idempotent.
+    /// Stops the controller: cancels the read of ``load(_:)`` in flight, the
+    /// viewport checks and the resize subscription, and drops the rows of the
+    /// detail that was open. The controller calls nothing from now on.
+    /// Idempotent.
     func stop() {
         guard !isStopped else { return }
         isStopped = true
+        endLoading()
         detailRows = nil
         viewportWatch.stop()
+    }
+
+    /// Leaves the loading state, cancelling the read still in flight.
+    private func endLoading() {
+        isLoading = false
+        loadTask?.cancel()
+        loadTask = nil
     }
 
     /// Stops the controller, then reports `reason` through
@@ -296,7 +395,9 @@ final class TerminalToolLogPanelController {
         let viewport = viewportWatch.frameViewport()
         var headerRows: [String] = []
         var bodyRows: [String] = []
-        if case .showing = panel.mode, let shownIndex, records.indices.contains(shownIndex) {
+        if isLoading {
+            bodyRows = [Self.loadingBodyRow(standardErrorIsTerminal: environment.standardErrorIsTerminal)]
+        } else if case .showing = panel.mode, let shownIndex, records.indices.contains(shownIndex) {
             // The interior width of `TerminalSubAgentDetailPanel.frameLines`.
             let width = max(1, viewport.columns - 4)
             let record = records[shownIndex]
@@ -317,6 +418,12 @@ final class TerminalToolLogPanelController {
     /// the help of the mode the panel shows (the list, or a record's detail
     /// that goes back to it or closes the panel).
     var border: TerminalSubAgentDetailPanel.BorderStatus {
+        guard !isLoading else {
+            return TerminalSubAgentDetailPanel.BorderStatus(
+                unreadSharedChatCount: environment.sharedChatUnreadCount(),
+                help: Self.loadingHelpText
+            )
+        }
         let mode: TerminalInteractiveLineReader.SubAgentDetailMode
         if case .choosing = panel.mode {
             mode = .list
@@ -343,6 +450,13 @@ final class TerminalToolLogPanelController {
     }
 
     // MARK: - Rows
+
+    /// ``loadingRow``, muted on a terminal.
+    nonisolated static func loadingBodyRow(standardErrorIsTerminal: Bool) -> String {
+        standardErrorIsTerminal
+            ? "\(TerminalStyle.Text.muted)\(loadingRow)\(TerminalStyle.reset)"
+            : loadingRow
+    }
 
     /// The list's entries: one row per record, its title
     /// (``styledTitle(_:standardErrorIsTerminal:mutesTime:)``), in the order of

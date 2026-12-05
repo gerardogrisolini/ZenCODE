@@ -1268,15 +1268,14 @@ standard input. The panel shows the records read when it opened; run
 `/tools logs` again to read the log again.
 
 The system log holds no tool results, so a record's detail shows the record alone.
-The record of a failed call (a status other than completed, a `Tool error:`
-output, or a `local.exec` that ended with a non-zero exit code) carries the
-description of its error in its `summary`: the call's output, redacted and cut,
-ended with `…`, so that the message stays within 900 bytes, under the roughly 1
-KB of a message that the system logger keeps. A record that already exceeds that
-budget without the description keeps its one-line summary, and the format of the
-log does not change. On macOS, a read of the last day that times out is retried
-with the last hour and then the last five minutes (1d → 1h → 5m, 20 seconds at
-most in total).
+The writer limits new records to 900 UTF-8 bytes before sending them to the
+system logger, which typically keeps about 1 KB per message. It shortens long
+details first so that the record remains valid JSON and the list can still show
+which tool ran and how it ended. Failed calls can include a redacted error
+description in `summary`. Older records already cut by the system logger can
+still appear as `incomplete record`: the missing fields cannot be recovered.
+On macOS, a read of the last day that times out is retried with the last hour
+and then the last five minutes (1d → 1h → 5m, 20 seconds at most in total).
 
 Without the interactive layout (the input is not a terminal, or the screen fell
 back to append-only output) `/tools logs` prints a bounded snapshot on standard

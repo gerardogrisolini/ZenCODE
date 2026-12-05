@@ -5,6 +5,7 @@
 
 import Foundation
 import Testing
+import ToolCore
 @testable import ZenCODERuntime
 
 /// The record of a tool call that failed carries the description of its error
@@ -397,5 +398,119 @@ struct ToolExecutionLogTests {
 
         #expect(try keys(failed) == keys(succeeded))
         #expect(try keys(failed).isSuperset(of: ["event", "tool", "toolCallID", "status", "summary"]))
+    }
+
+    // MARK: The emitted writer message
+
+    @Test
+    func aMessageWithinBudgetIsByteForByteUnchanged() throws {
+        let entry = Self.entry(
+            Self.call("web.fetch", arguments: ["url": "https://example.com/a"]),
+            status: .completed, summary: "ok", output: ""
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let original = try encoder.encode(entry)
+        #expect(original.count <= ToolExecutionLog.maximumMessageBytes)
+        #expect(Data(ToolExecutionLog.encodedMessage(for: entry).utf8) == original)
+    }
+
+    @Test
+    func aLongSuccessfulRecordKeepsIdentityTargetAndRedaction() throws {
+        let entry = Self.entry(
+            Self.call("web.fetch", arguments: [
+                "url": "https://example.com/resource",
+                "body": "Authorization: Bearer abcdef0123456789 " + String(repeating: "payload ", count: 400) + " password=hunter2",
+                "token": "secret-token-value"
+            ]),
+            status: .completed, summary: String(repeating: "done ", count: 500), output: ""
+        )
+        let message = ToolExecutionLog.encodedMessage(for: entry)
+        let record = try Self.decoded(entry)
+        #expect(message.utf8.count <= ToolExecutionLog.maximumMessageBytes)
+        #expect(record.event == "tool_execution")
+        #expect(record.tool == "web.fetch")
+        #expect(record.toolCallID == "call_1")
+        #expect(record.status == "completed")
+        #expect(record.durationMilliseconds == 42)
+        #expect(record.agentID == "developer")
+        #expect(record.sessionID == "session-1")
+        #expect(message.contains("https://example.com/resource"))
+        #expect(message.contains("…"))
+        #expect(message.contains(ZenSecretRedactor.placeholder))
+        #expect(!message.contains("abcdef0123456789"))
+        #expect(!message.contains("hunter2"))
+        #expect(!message.contains("secret-token-value"))
+    }
+
+    @Test
+    func aLongErrorIsCompactAndPreservesOrdinaryFields() throws {
+        let entry = Self.entry(
+            Self.call("local.read", arguments: ["path": "/work/file.swift"]),
+            status: .failed, summary: "failed", output: "read failed",
+            error: SomeError(text: "Cannot read: " + String(repeating: "failure ", count: 700))
+        )
+        let message = ToolExecutionLog.encodedMessage(for: entry)
+        let record = try Self.decoded(entry)
+        #expect(message.utf8.count <= ToolExecutionLog.maximumMessageBytes)
+        #expect(record.event == "tool_execution")
+        #expect(record.tool == "local.read")
+        #expect(record.toolCallID == "call_1")
+        #expect(record.status == "failed")
+        #expect(record.durationMilliseconds == 42)
+        #expect(record.agentID == "developer")
+        #expect(record.sessionID == "session-1")
+        #expect(message.contains("/work/file.swift"))
+        #expect(record.error?.message.hasPrefix("Cannot read:") == true)
+        #expect(record.error?.message.hasSuffix("…") == true)
+    }
+
+    @Test(arguments: ["\"", "\n", "\u{1}", "é", "🔴", "\\"])
+    func oversizedSuccessfulSummariesCountEncodedBytes(_ character: String) throws {
+        let entry = Self.entry(
+            Self.call("local.read"), status: .completed,
+            summary: "start " + String(repeating: character, count: 2_000), output: ""
+        )
+        let message = ToolExecutionLog.encodedMessage(for: entry)
+        let record = try Self.decoded(entry)
+        #expect(message.utf8.count <= ToolExecutionLog.maximumMessageBytes)
+        #expect(record.summary.hasPrefix("start "))
+        #expect(record.summary.hasSuffix("…"))
+        #expect(record.toolCallID == "call_1")
+    }
+
+    @Test
+    func extremeFieldSizesStillProduceACompatibleBoundedRecord() throws {
+        var entry = Self.entry(status: .failed, summary: "failed", output: "")
+        let huge = String(repeating: "🔴\"\n", count: 4_000)
+        entry.tool = huge
+        entry.toolCallID = huge
+        entry.agentID = huge
+        entry.agentName = huge
+        entry.sessionID = huge
+        entry.model = huge
+        entry.workingDirectory = huge
+        entry.summary = huge
+        let message = ToolExecutionLog.encodedMessage(for: entry)
+        let record = try Self.decoded(entry)
+        #expect(message.utf8.count <= ToolExecutionLog.maximumMessageBytes)
+        #expect(record.durationMilliseconds == 42)
+        #expect(record.event == "tool_execution")
+        #expect(record.status == "failed")
+        #expect(record.tool.hasSuffix("…"))
+        #expect(record.toolCallID.hasSuffix("…"))
+    }
+
+    @Test
+    func unencodableArgumentsDoNotHideTheTool() throws {
+        var entry = Self.entry(status: .completed, summary: "ok", output: "")
+        entry.arguments = .array([.number(.infinity)])
+
+        let record = try Self.decoded(entry)
+        #expect(record.arguments == .string("…"))
+        #expect(record.event == entry.event)
+        #expect(record.tool == entry.tool)
+        #expect(record.toolCallID == entry.toolCallID)
+        #expect(record.status == entry.status)
     }
 }

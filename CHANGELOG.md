@@ -21,8 +21,16 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - Terminal `/tools logs` lists records from oldest to newest and opens with
   focus on the newest record at the bottom.
 - Terminal `/tools logs` shows timestamps in gray in the list.
+- Terminal `/tools logs` opens its panel at once with "Loading… please wait."
+  and reads the system log in the background, instead of seeming to ignore the
+  command until the read ends. `Esc` or `q` close the panel and stop the read;
+  an empty or unreadable log closes the panel and says why.
 
 ### Fixed
+
+- Tool execution logs fit within the system logger's message limit. Long
+  details are shortened before logging, so `/tools logs` can still identify
+  the tool and show its outcome instead of an incomplete record.
 
 - Binding presets: the ChatGPT Subscription defaults now point to GPT-6.2
   Astra for Builder, Planner, and Reviewer, and to GPT-6.1 Terra for Reporter.

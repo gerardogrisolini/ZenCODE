@@ -72,52 +72,39 @@ public struct ToolExecutionContext: Sendable, Equatable {
 }
 
 struct ToolExecutionErrorMetadata: Codable, Sendable, Equatable {
-    let type: String
-    let domain: String
+    var type: String
+    var domain: String
     let code: Int
-    let message: String
-    let debugDescription: String
-    let failureReason: String?
-    let recoverySuggestion: String?
-    let underlyingErrors: [ToolExecutionErrorMetadata]
+    var message: String
+    var debugDescription: String
+    var failureReason: String?
+    var recoverySuggestion: String?
+    var underlyingErrors: [ToolExecutionErrorMetadata]
 }
 
 /// Codable payload written as the public message of a platform system-log entry.
 /// Timestamps and process metadata are supplied by the system logger itself.
 struct ToolExecutionLogEntry: Codable, Sendable, Equatable {
     let event: String
-    let tool: String
-    let toolCallID: String
-    let arguments: JSONValue
-    let agentID: String?
-    let agentName: String?
-    let model: String
+    var tool: String
+    var toolCallID: String
+    var arguments: JSONValue
+    var agentID: String?
+    var agentName: String?
+    var model: String
     let isSubAgent: Bool
-    let sessionID: String?
-    let workingDirectory: String
+    var sessionID: String?
+    var workingDirectory: String
     let durationMilliseconds: Int64?
     let status: String
-    let summary: String
-    let error: ToolExecutionErrorMetadata?
+    var summary: String
+    var error: ToolExecutionErrorMetadata?
 
     /// The same record with another `summary`.
     func replacingSummary(_ summary: String) -> ToolExecutionLogEntry {
-        ToolExecutionLogEntry(
-            event: event,
-            tool: tool,
-            toolCallID: toolCallID,
-            arguments: arguments,
-            agentID: agentID,
-            agentName: agentName,
-            model: model,
-            isSubAgent: isSubAgent,
-            sessionID: sessionID,
-            workingDirectory: workingDirectory,
-            durationMilliseconds: durationMilliseconds,
-            status: status,
-            summary: summary,
-            error: error
-        )
+        var candidate = self
+        candidate.summary = summary
+        return candidate
     }
 }
 
@@ -133,9 +120,7 @@ package enum ToolExecutionLog {
     package static let subsystem = SystemLogEmitter.subsystem
     package static let category = "tool-execution"
 
-    /// The most UTF-8 bytes the message of a record may take for its summary to
-    /// carry the description of an error: `encodedMessage(for:).utf8.count` of
-    /// a failed call does not exceed it.
+    /// Maximum UTF-8 size of the encoded message emitted to the system log.
     ///
     /// The system logger cuts a longer message, and a cut record is not valid
     /// JSON: it loses `status`, `tool` and `toolCallID` with the tail. Unified
@@ -188,8 +173,9 @@ package enum ToolExecutionLog {
     /// call logs the description of its error instead, which is `output`
     /// without its leading and trailing whitespace, or `summary` when the
     /// output is empty. It is redacted and cut to the longest prefix, ended
-    /// with `…`, that keeps `encodedMessage(for:)` within
-    /// ``maximumMessageBytes``.
+    /// with `…`, that keeps the uncompressed encoded entry within
+    /// ``maximumMessageBytes``. The writer also compacts oversized entries at
+    /// emission time, including records that were already over that budget.
     ///
     /// A record that exceeds that budget already with today's summary, because
     /// of long arguments or of the `error`, keeps today's summary: nothing in
@@ -241,12 +227,102 @@ package enum ToolExecutionLog {
         return describingError(of: result, in: entry)
     }
 
+    /// Encodes the actual message, compacting already-redacted fields only when needed.
     static func encodedMessage(for entry: ToolExecutionLogEntry) -> String {
+        var candidate = entry
+        func encoded() -> String? { unrestrictedMessage(for: candidate) }
+        func fits() -> Bool { encoded().map { $0.utf8.count <= maximumMessageBytes } ?? false }
+        if let message = encoded(), message.utf8.count <= maximumMessageBytes { return message }
+
+        // The only non-text payload is the arguments. If they cannot be
+        // encoded, keep the rest of the record and mark the arguments omitted.
+        if encoded() == nil { candidate.arguments = .string("…") }
+
+        // Find the longest prefix that fits, accounting for JSON escaping as well
+        // as UTF-8. If this field alone is insufficient, keep its cut marker and
+        // continue with the next, more important field.
+        func reduce(_ get: (ToolExecutionLogEntry) -> String?, _ set: (inout ToolExecutionLogEntry, String) -> Void) {
+            guard !fits(), let original = get(candidate), !original.isEmpty else { return }
+            set(&candidate, "…")
+            guard fits() else { return }
+            var low = 0
+            var high = min(original.count, maximumMessageBytes)
+            while low < high {
+                let middle = (low + high + 1) / 2
+                set(&candidate, String(original.prefix(middle)) + "…")
+                if fits() { low = middle } else { high = middle - 1 }
+            }
+            set(&candidate, String(original.prefix(low)) + "…")
+        }
+        func reduceEntry(_ key: WritableKeyPath<ToolExecutionLogEntry, String>) {
+            reduce({ $0[keyPath: key] }, { $0[keyPath: key] = $1 })
+        }
+        func reduceError(_ key: WritableKeyPath<ToolExecutionErrorMetadata, String>) {
+            reduce({ $0.error?[keyPath: key] }, { $0.error?[keyPath: key] = $1 })
+        }
+        func reduceOptionalError(_ key: WritableKeyPath<ToolExecutionErrorMetadata, String?>) {
+            reduce({ $0.error?[keyPath: key] }, { $0.error?[keyPath: key] = $1 })
+        }
+
+        reduceError(\.debugDescription)
+        if !fits() { candidate.error?.underlyingErrors = [] }
+        reduceOptionalError(\.recoverySuggestion)
+        reduceOptionalError(\.failureReason)
+
+        if !fits() {
+            candidate.arguments = compactArguments(candidate.arguments, stringLimit: 128, collectionLimit: 16)
+        }
+        reduceError(\.message)
+        reduceEntry(\.summary)
+        reduceEntry(\.workingDirectory)
+        reduceEntry(\.model)
+        reduceError(\.type)
+        reduceError(\.domain)
+        if !fits() {
+            candidate.arguments = compactArguments(candidate.arguments, stringLimit: 0, collectionLimit: 0)
+        }
+        reduce({ $0.agentName }, { $0.agentName = $1 })
+        reduce({ $0.agentID }, { $0.agentID = $1 })
+        reduce({ $0.sessionID }, { $0.sessionID = $1 })
+        reduceEntry(\.toolCallID)
+        reduceEntry(\.tool)
+        return encoded().flatMap { $0.utf8.count <= maximumMessageBytes ? $0 : nil }
+            ?? #"{"event":"tool_execution","summary":"Log metadata could not be encoded."}"#
+    }
+
+    private static func compactArguments(_ value: JSONValue, stringLimit: Int, collectionLimit: Int) -> JSONValue {
+        switch value {
+        case let .string(text):
+            return .string(text.count > stringLimit ? String(text.prefix(stringLimit)) + "…" : text)
+        case let .array(values):
+            return .array(values.prefix(collectionLimit).map {
+                compactArguments($0, stringLimit: stringLimit, collectionLimit: collectionLimit)
+            })
+        case let .object(values):
+            // Common targets survive ahead of less useful fields when a large
+            // object must be shortened. Keys themselves are never rewritten.
+            let priority = ["path", "url", "target", "command"]
+            let keys = values.keys.sorted {
+                let left = priority.firstIndex(of: $0) ?? priority.count
+                let right = priority.firstIndex(of: $1) ?? priority.count
+                return left == right ? $0 < $1 : left < right
+            }
+            var result: [String: JSONValue] = [:]
+            for key in keys.prefix(collectionLimit) {
+                if let value = values[key] {
+                    result[key] = compactArguments(value, stringLimit: stringLimit, collectionLimit: collectionLimit)
+                }
+            }
+            return .object(result)
+        case .number, .bool, .null:
+            return value
+        }
+    }
+
+    private static func unrestrictedMessage(for entry: ToolExecutionLogEntry) -> String? {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        guard let data = try? encoder.encode(entry) else {
-            return "tool_execution status=\(entry.status) tool=\(entry.tool)"
-        }
+        guard let data = try? encoder.encode(entry) else { return nil }
         return String(decoding: data, as: UTF8.self)
     }
 
@@ -258,7 +334,7 @@ package enum ToolExecutionLog {
         in entry: ToolExecutionLogEntry
     ) -> ToolExecutionLogEntry {
         func fits(_ candidate: ToolExecutionLogEntry) -> Bool {
-            encodedMessage(for: candidate).utf8.count <= maximumMessageBytes
+            unrestrictedMessage(for: candidate).map { $0.utf8.count <= maximumMessageBytes } ?? false
         }
         guard fits(entry) else { return entry }
 

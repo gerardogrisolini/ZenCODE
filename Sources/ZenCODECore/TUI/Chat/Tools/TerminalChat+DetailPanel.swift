@@ -104,9 +104,9 @@ extension TerminalChat {
         /// The files of `snapshot`, read while ``fileArtifactsRevision`` was
         /// `revision`.
         case artifacts(ChatFileArtifactSnapshot, revision: UInt64)
-        /// The tool execution records `/tools logs` read, the most recent
-        /// first, not empty.
-        case toolLogs([TerminalToolLogRecord])
+        /// The `/tools logs` records, which the panel reads once it is open,
+        /// showing that it is loading meanwhile.
+        case toolLogs
     }
 
     /// Whether a panel (`/subagent`'s, `/artifacts`' or `/tools logs`') is open.
@@ -175,8 +175,8 @@ extension TerminalChat {
             await openSubAgentDetail(target, in: session)
         case let .artifacts(snapshot, revision):
             await openArtifactsPanel(snapshot, revision: revision, in: session)
-        case let .toolLogs(records):
-            await openToolLogsPanel(records, in: session)
+        case .toolLogs:
+            await openToolLogsPanel(in: session)
         }
     }
 

@@ -14,6 +14,7 @@ private final class ToolLogPanelHarness {
     private(set) var frames: [[String]] = []
     private(set) var modeChanges: [Bool] = []
     private(set) var closeReasons: [TerminalToolLogPanelController.CloseReason] = []
+    private(set) var loadFailures: [TerminalToolLogPanelController.LoadFailure] = []
 
     func makeController(rows: Int = ToolLogPanelHarness.rows) -> TerminalToolLogPanelController {
         TerminalToolLogPanelController(environment: .init(
@@ -22,6 +23,7 @@ private final class ToolLogPanelHarness {
             isCancelled: { false },
             onClosed: { [self] reason in closeReasons.append(reason) },
             modeDidChange: { [self] isChoosing in modeChanges.append(isChoosing) },
+            loadDidFail: { [self] failure in loadFailures.append(failure) },
             standardErrorIsTerminal: false,
             // The viewport poll waits until `stop()` cancels it.
             viewportPollInterval: .seconds(3600),
@@ -32,6 +34,20 @@ private final class ToolLogPanelHarness {
     /// The visible text of the last frame.
     var lastFrame: String {
         (frames.last ?? []).map(TerminalANSIText.stripANSI).joined(separator: "\n")
+    }
+}
+
+/// A read of the log that fails with a known description.
+private struct ToolLogReadFailure: LocalizedError {
+    var errorDescription: String? { "the log is locked" }
+}
+
+/// Whether a read of the log saw its cancellation.
+private actor ToolLogReadCancellationProbe {
+    private(set) var wasCancelled = false
+
+    func markCancelled() {
+        wasCancelled = true
     }
 }
 
@@ -58,6 +74,141 @@ struct TerminalToolLogPanelTests {
     private func focusedIndex(_ controller: TerminalToolLogPanelController) -> Int? {
         guard case let .choosing(_, focusedIndex) = controller.panel.mode else { return nil }
         return focusedIndex
+    }
+
+    /// Waits, boundedly, for the background read of `load(_:)` to be applied.
+    private func waitUntil(_ condition: () async -> Bool) async {
+        for _ in 0 ..< 2_000 {
+            if await condition() { return }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    // MARK: Loading
+
+    @Test
+    func theLoadingRowIsDrawnAtOnceThenTheReadRecordsReplaceIt() async {
+        let harness = ToolLogPanelHarness()
+        let controller = harness.makeController()
+        defer { controller.stop() }
+        let (reads, release) = AsyncStream<[TerminalToolLogRecord]>.makeStream()
+
+        controller.load {
+            for await records in reads { return records }
+            return []
+        }
+
+        #expect(controller.isLoading)
+        #expect(harness.lastFrame.contains(TerminalToolLogPanelController.loadingRow))
+        #expect(harness.lastFrame.contains("Tool logs"))
+        #expect(harness.lastFrame.contains("Esc close"))
+
+        // Nothing to choose or scroll while the log is read.
+        let frames = harness.frames.count
+        await controller.handle(.focusNext)
+        await controller.handle(.confirm)
+        await controller.handle(.pageDown)
+        #expect(harness.frames.count == frames)
+        #expect(controller.isLoading)
+        #expect(harness.modeChanges.isEmpty)
+
+        release.yield(Self.records)
+        await waitUntil { !controller.isLoading }
+
+        #expect(!controller.isLoading)
+        #expect(choiceTitles(controller) == Self.records.reversed().map(\.title))
+        #expect(focusedIndex(controller) == 2)
+        #expect(controller.returnsToList)
+        #expect(harness.modeChanges == [true])
+        #expect(!harness.lastFrame.contains(TerminalToolLogPanelController.loadingRow))
+        #expect(harness.lastFrame.contains("Enter open"))
+        #expect(harness.loadFailures.isEmpty)
+    }
+
+    @Test
+    func aSingleReadRecordOpensItsDetail() async {
+        let harness = ToolLogPanelHarness()
+        let controller = harness.makeController()
+        defer { controller.stop() }
+        let record = Self.records[0]
+
+        controller.load { [record] }
+        await waitUntil { !controller.isLoading }
+
+        #expect(controller.shownIndex == 0)
+        #expect(!controller.returnsToList)
+        #expect(harness.modeChanges == [false])
+        #expect(harness.lastFrame.contains("Status: completed"))
+    }
+
+    @Test
+    func anEmptyOrUnreadableLogIsReportedAndACancelledReadCloses() async {
+        let empty = ToolLogPanelHarness()
+        let emptyController = empty.makeController()
+        defer { emptyController.stop() }
+        emptyController.load { [] }
+        await waitUntil { !emptyController.isLoading }
+        #expect(empty.loadFailures == [.empty])
+        #expect(empty.closeReasons.isEmpty)
+
+        let unreadable = ToolLogPanelHarness()
+        let unreadableController = unreadable.makeController()
+        defer { unreadableController.stop() }
+        unreadableController.load { throw ToolLogReadFailure() }
+        await waitUntil { !unreadableController.isLoading }
+        #expect(unreadable.loadFailures == [.unreadable("the log is locked")])
+        #expect(unreadable.closeReasons.isEmpty)
+
+        let cancelled = ToolLogPanelHarness()
+        let cancelledController = cancelled.makeController()
+        defer { cancelledController.stop() }
+        cancelledController.load { throw CancellationError() }
+        await waitUntil { !cancelledController.isLoading }
+        #expect(cancelled.loadFailures.isEmpty)
+        #expect(cancelled.closeReasons == [.dismissed])
+    }
+
+    @Test
+    func escWhileLoadingClosesThePanelAndCancelsTheRead() async {
+        let harness = ToolLogPanelHarness()
+        let controller = harness.makeController()
+        let probe = ToolLogReadCancellationProbe()
+        let records = Self.records
+
+        controller.load {
+            do {
+                try await Task.sleep(for: .seconds(3600))
+            } catch {
+                await probe.markCancelled()
+                throw error
+            }
+            return records
+        }
+        await controller.handle(.close)
+        await waitUntil { await probe.wasCancelled }
+
+        #expect(await probe.wasCancelled)
+        #expect(controller.isStopped)
+        #expect(!controller.isLoading)
+        #expect(harness.closeReasons == [.dismissed])
+        #expect(harness.loadFailures.isEmpty)
+        #expect(harness.modeChanges.isEmpty)
+    }
+
+    @Test
+    func qWhileLoadingClosesThePanel() async {
+        let harness = ToolLogPanelHarness()
+        let controller = harness.makeController()
+        let records = Self.records
+
+        controller.load {
+            try await Task.sleep(for: .seconds(3600))
+            return records
+        }
+        await controller.handle(.closeList)
+
+        #expect(controller.isStopped)
+        #expect(harness.closeReasons == [.dismissed])
     }
 
     // MARK: Navigation
