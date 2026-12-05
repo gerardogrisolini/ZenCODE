@@ -37,7 +37,15 @@ public actor TurnFileChangeCoordinator {
         }
 
         didPublishSummary = true
-        latestSummary = await tracker.makeSummary(matching: liveChanges)
+        // A stopped turn publishes from its cancelled task, and the summary is
+        // final: run it outside that cancellation, otherwise every Git process
+        // it launches fails at once, so the files keep their line counts but
+        // lose their patches ("Diff unavailable") and reconciliation is skipped.
+        // Each Git process stays bounded by its own timeout.
+        let tracker = tracker
+        latestSummary = await Task(name: "ZenCODE.FileChanges.final-summary") {
+            await tracker.makeSummary(matching: liveChanges)
+        }.value
         return latestSummary
     }
 

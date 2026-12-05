@@ -40,6 +40,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- File artifacts of a stopped turn (`Esc`, an ACP cancel, the app's stop
+  button) keep their diffs. The turn's final file-change summary is now
+  computed outside the cancellation of the turn, whose Git processes used to
+  fail at once: `/artifacts` showed the line counts with "No diff to show for
+  this file." and "Diff unavailable: text evidence is binary, uncertain, or
+  outside the evidence byte limit.", and files changed by shell commands,
+  sub-agents, or MCP tools were missing from the summary.
+
 - Sub-agents: a delegated agent released from standby after the normal end of
   its work (for instance, the task graph completing) no longer shows
   "❌ Task graph … is completed." next to `[CLOSED]`. An error the agent really
