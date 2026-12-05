@@ -43,14 +43,27 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - Terminal `/attach` without arguments now picks more than one image or video
   file: Space (or `X`) ticks or unticks a file, `A` and `N` tick or untick every
   file of the folder shown, and the ticks stay while you move between folders;
-  the title counts the files ticked so far. Enter opens the folder (or `..`)
+  the title counts the files ticked so far and updates at every toggle, `A`
+  and `N`. Enter opens the folder (or `..`)
   under the cursor and, on a file, attaches every ticked file, or just that
   file when none is ticked, as before; `Esc`/`Q` cancel without changing the
   pending attachments. Folders and `..` show no checkbox and cannot be ticked.
-  `TerminalCheckboxMenuItem` gains `isSelectable` (default `true`), and
+  `TerminalCheckboxMenuItem` gains `isSelectable` (default `true`),
+  `TerminalCheckboxMenu.selectWithFocusOffActor` gains an optional
+  `titleForSelection` that recomputes the title from the ticks at every
+  redraw, and
   `ChatInteractionHost` gains `pickAttachments(startingAt:)`, whose default
   offers the file of `pickAttachment(startingAt:)`, so existing hosts keep
   working.
+- macOS app `/attach` without arguments, and the composer's attach button that
+  runs it, now pick more than one image or video in the file importer, as the
+  terminal does. `ChatPendingRequest.Kind` gains `pickAttachments(startingAt:)`,
+  resolved with the new `ChatPendingRequest.Answer.attachments(_:)`, and
+  `ChatPendingRequestHost` implements `pickAttachments(startingAt:)` (an empty
+  selection counts as a cancellation); `pickAttachment(startingAt:)` keeps
+  publishing `pickAttachment(startingAt:)`, answered with `attachment(_:)`.
+  An exhaustive `switch` over `ChatPendingRequest.Kind` or `Answer` in a client
+  must handle the new cases (or have a `default`).
 
 ### Fixed
 

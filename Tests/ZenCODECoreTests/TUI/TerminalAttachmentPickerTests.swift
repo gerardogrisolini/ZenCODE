@@ -222,6 +222,36 @@ struct TerminalAttachmentPickerTests {
     }
 
     @Test
+    func theTitleFollowsEveryToggleOfTheFolderShown() {
+        let directory = URL(fileURLWithPath: "/d", isDirectory: true)
+        let folderFiles = ["/d/a.png", "/d/b.png"]
+        let ticksOfOtherFolders = ["/other/x.png", "/d/b.png"]
+        func title(_ folderSelection: Set<String>) -> String {
+            TerminalChat.attachmentPickerTitle(
+                directory: directory,
+                selected: ticksOfOtherFolders,
+                folderFilePaths: folderFiles,
+                folderSelection: folderSelection
+            )
+        }
+
+        // The menu opens on the ticks of this folder: the count is unchanged.
+        #expect(title(["/d/b.png"]) == "Attach image or video — /d · 2 selected")
+        // A tick in the folder shown counts at once, before any change of folder.
+        #expect(title(["/d/a.png", "/d/b.png"]) == "Attach image or video — /d · 3 selected")
+        // So does an untick, while the ticks of other folders stay counted.
+        #expect(title([]) == "Attach image or video — /d · 1 selected")
+        #expect(
+            TerminalChat.attachmentPickerTitle(
+                directory: directory,
+                selected: [],
+                folderFilePaths: folderFiles,
+                folderSelection: []
+            ) == "Attach image or video — /d"
+        )
+    }
+
+    @Test
     func theMenuStartsFromTheTicksOfTheFolderItShows() {
         let selected = ["/other/x.png", "/d/a.png", "/d/sub/y.png"]
         #expect(

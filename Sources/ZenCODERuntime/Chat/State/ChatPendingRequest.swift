@@ -44,6 +44,9 @@ public struct ChatPendingRequest: Sendable, Equatable, Identifiable {
         /// ``ChatInteractionHost/pickAttachment(startingAt:)``; answered with
         /// ``Answer/attachment(_:)``.
         case pickAttachment(startingAt: URL)
+        /// ``ChatInteractionHost/pickAttachments(startingAt:)``; answered with
+        /// ``Answer/attachments(_:)``.
+        case pickAttachments(startingAt: URL)
     }
 
     /// The operator's answer to a request. Each case answers the kind its
@@ -56,6 +59,7 @@ public struct ChatPendingRequest: Sendable, Equatable, Identifiable {
         case text(String)
         case workspaceAccess(granted: Bool)
         case attachment(URL)
+        case attachments([URL])
     }
 
     /// Identifies the request until it is resolved or cancelled.
@@ -78,7 +82,8 @@ extension ChatPendingRequest.Kind {
              (.chooseManyWithFocus, .focusedChoice),
              (.readLine, .text),
              (.workspaceAccess, .workspaceAccess),
-             (.pickAttachment, .attachment):
+             (.pickAttachment, .attachment),
+             (.pickAttachments, .attachments):
             true
         default:
             false

@@ -127,6 +127,27 @@ extension TerminalChat {
         return selectedCount > 0 ? "\(title) · \(selectedCount) selected" : title
     }
 
+    /// Title of the attachment picker while the operator ticks the files of
+    /// `directory`: it counts the ticks of the other folders in `selected` and
+    /// `folderSelection`, the ticks of the folder shown as they are now, so
+    /// the count follows every toggle instead of waiting for a change of
+    /// folder.
+    nonisolated static func attachmentPickerTitle(
+        directory: URL,
+        selected: [String],
+        folderFilePaths: [String],
+        folderSelection: Set<String>
+    ) -> String {
+        attachmentPickerTitle(
+            directory: directory,
+            selectedCount: mergedAttachmentSelection(
+                selected,
+                folderFilePaths: folderFilePaths,
+                folderSelection: folderSelection
+            ).count
+        )
+    }
+
     /// Menu rows of `directory`: the parent (unless in `/`) and the folders,
     /// which can be opened but not ticked, then the image and video files.
     nonisolated static func attachmentPickerItems(
@@ -242,6 +263,8 @@ extension TerminalChat {
             }
 
             let folderFilePaths = entries.filter { $0.kind != .directory }.map(\.path)
+            let shownDirectory = directory
+            let ticksBeforeFolder = selectedPaths
 
             await closeDetailPanelForModalInput()
             guard let choice = await TerminalCheckboxMenu.selectWithFocusOffActor(
@@ -256,6 +279,14 @@ extension TerminalChat {
                 ),
                 focused: nil,
                 helpLines: Self.attachmentPickerHelpLines,
+                titleForSelection: { folderSelection in
+                    Self.attachmentPickerTitle(
+                        directory: shownDirectory,
+                        selected: ticksBeforeFolder,
+                        folderFilePaths: folderFilePaths,
+                        folderSelection: folderSelection
+                    )
+                },
                 reservedBottomRows: await statusBar.reservedRowsForOverlay()
             ) else {
                 return nil

@@ -20,6 +20,8 @@ extension View {
     /// - `.readLine`: a ``ZenTextLineSheet``.
     /// - `.pickAttachment`: the file importer (images and movies, one file,
     ///   opened at the starting directory), answering `.attachment(url)`.
+    /// - `.pickAttachments`: the same importer, with a multiple selection,
+    ///   answering `.attachments(urls)`; an empty selection answers `nil`.
     /// - `.workspaceAccess`: answered `.workspaceAccess(granted: true)` at
     ///   once, since the app is not sandboxed.
     /// - A kind newer than the app: answered `nil` at once, so the command
@@ -49,8 +51,9 @@ enum ZenPendingRequestPresentation: Equatable {
     case menu(ZenChoiceMenuState)
     /// A text line sheet.
     case textLine(prompt: String)
-    /// The file importer.
-    case attachmentPicker(startingAt: URL)
+    /// The file importer: one file (`.pickAttachment`) or several
+    /// (`.pickAttachments`), opened at the starting directory.
+    case attachmentPicker(startingAt: URL, allowsMultipleSelection: Bool)
     /// Granted without asking.
     case grantWorkspaceAccess
     /// A tool consent sheet.
@@ -66,7 +69,9 @@ enum ZenPendingRequestPresentation: Equatable {
         case let .readLine(prompt):
             self = .textLine(prompt: prompt)
         case let .pickAttachment(directory):
-            self = .attachmentPicker(startingAt: directory)
+            self = .attachmentPicker(startingAt: directory, allowsMultipleSelection: false)
+        case let .pickAttachments(directory):
+            self = .attachmentPicker(startingAt: directory, allowsMultipleSelection: true)
         case .workspaceAccess:
             self = .grantWorkspaceAccess
         case let .toolConsent(request):
@@ -91,13 +96,18 @@ enum ZenPendingRequestPresentation: Equatable {
         }
     }
 
-    /// The answer of the attachment importer: the picked file, or `nil` on
-    /// failure or without a file.
-    static func attachmentAnswer(_ result: Result<[URL], any Error>) -> ChatPendingRequest.Answer? {
-        guard case let .success(urls) = result, let url = urls.first else {
+    /// The answer of the attachment importer: with a multiple selection, the
+    /// picked files (`.attachments`); otherwise the first picked file
+    /// (`.attachment`). `nil` on failure or without a file, so an empty
+    /// selection counts as a cancellation.
+    static func attachmentAnswer(
+        _ result: Result<[URL], any Error>,
+        allowsMultipleSelection: Bool
+    ) -> ChatPendingRequest.Answer? {
+        guard case let .success(urls) = result, let first = urls.first else {
             return nil
         }
-        return .attachment(url)
+        return allowsMultipleSelection ? .attachments(urls) : .attachment(first)
     }
 }
 
@@ -208,17 +218,23 @@ struct ZenPendingRequestsModifier: ViewModifier {
             .fileImporter(
                 isPresented: importerBinding,
                 allowedContentTypes: [.image, .movie],
-                allowsMultipleSelection: false,
+                allowsMultipleSelection: attachmentRequest?.allowsMultipleSelection ?? false,
                 onCompletion: { result in
-                    guard let id = attachmentRequestID else { return }
-                    answer(id, ZenPendingRequestPresentation.attachmentAnswer(result))
+                    guard let attachmentRequest else { return }
+                    answer(
+                        attachmentRequest.id,
+                        ZenPendingRequestPresentation.attachmentAnswer(
+                            result,
+                            allowsMultipleSelection: attachmentRequest.allowsMultipleSelection
+                        )
+                    )
                 },
                 onCancellation: {
-                    guard let id = attachmentRequestID else { return }
-                    answer(id, nil)
+                    guard let attachmentRequest else { return }
+                    answer(attachmentRequest.id, nil)
                 }
             )
-            .fileDialogDefaultDirectory(attachmentDirectory)
+            .fileDialogDefaultDirectory(attachmentRequest?.directory)
             .onChange(of: request?.id, initial: true) { _, _ in
                 answerAutomaticallyIfNeeded()
             }
@@ -255,21 +271,33 @@ struct ZenPendingRequestsModifier: ViewModifier {
 
     // MARK: - Attachment importer
 
-    private var attachmentRequestID: UUID? {
-        guard let request, case .pickAttachment = request.kind else { return nil }
-        return request.id
+    /// The importer's request: the current one when it asks for one file
+    /// (`.pickAttachment`) or several (`.pickAttachments`); `nil` for any
+    /// other kind or without a request.
+    private struct AttachmentRequest {
+        let id: UUID
+        let directory: URL
+        let allowsMultipleSelection: Bool
     }
 
-    private var attachmentDirectory: URL? {
-        guard case let .pickAttachment(directory)? = request?.kind else { return nil }
-        return directory
+    private var attachmentRequest: AttachmentRequest? {
+        guard let request,
+              case let .attachmentPicker(directory, allowsMultipleSelection) =
+                ZenPendingRequestPresentation(kind: request.kind) else {
+            return nil
+        }
+        return AttachmentRequest(
+            id: request.id,
+            directory: directory,
+            allowsMultipleSelection: allowsMultipleSelection
+        )
     }
 
     private var importerBinding: Binding<Bool> {
         Binding(
-            get: { attachmentRequestID.map { gate.presentsImporter(for: $0) } ?? false },
+            get: { attachmentRequest.map { gate.presentsImporter(for: $0.id) } ?? false },
             set: { isPresented in
-                guard !isPresented, let id = attachmentRequestID else { return }
+                guard !isPresented, let id = attachmentRequest?.id else { return }
                 gate.importerDidDismiss(id)
             }
         )

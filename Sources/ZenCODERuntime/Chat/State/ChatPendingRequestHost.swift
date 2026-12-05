@@ -163,6 +163,15 @@ public final class ChatPendingRequestHost: ChatInteractionHost {
         return url
     }
 
+    /// An empty selection counts as a cancellation, so it answers `nil`.
+    public func pickAttachments(startingAt directory: URL) async -> [URL]? {
+        guard case let .attachments(urls)? = await ask(.pickAttachments(startingAt: directory)),
+              !urls.isEmpty else {
+            return nil
+        }
+        return urls
+    }
+
     // MARK: - Waiting
 
     /// Publishes a request of `kind` and waits for its answer: `nil` when the

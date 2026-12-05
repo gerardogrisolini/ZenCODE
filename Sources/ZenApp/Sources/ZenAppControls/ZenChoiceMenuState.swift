@@ -91,7 +91,7 @@ public struct ZenChoiceMenuState: Equatable, Sendable {
                 selectedIDs: selectedIDs,
                 preferredHighlightID: focusedID
             )
-        case .toolConsent, .readLine, .workspaceAccess, .pickAttachment:
+        case .toolConsent, .readLine, .workspaceAccess, .pickAttachment, .pickAttachments:
             return nil
         @unknown default:
             // A kind newer than the app is not a menu.

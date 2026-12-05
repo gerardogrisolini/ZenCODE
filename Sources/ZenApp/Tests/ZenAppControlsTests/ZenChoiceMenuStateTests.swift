@@ -48,6 +48,7 @@ struct ZenChoiceMenuStateTests {
 
         #expect(ZenChoiceMenuState(kind: .readLine(prompt: "Name")) == nil)
         #expect(ZenChoiceMenuState(kind: .pickAttachment(startingAt: URL(filePath: "/tmp"))) == nil)
+        #expect(ZenChoiceMenuState(kind: .pickAttachments(startingAt: URL(filePath: "/tmp"))) == nil)
         #expect(ZenChoiceMenuState(kind: .workspaceAccess(
             ChatWorkspaceAccessRequest(workspaceURL: URL(filePath: "/tmp"), toolTitles: [])
         )) == nil)

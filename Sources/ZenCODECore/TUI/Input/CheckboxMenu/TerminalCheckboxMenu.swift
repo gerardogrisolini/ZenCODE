@@ -140,6 +140,9 @@ public enum TerminalCheckboxMenu {
     ///
     /// The cursor starts on `focused` (or the first row when it is `nil` or
     /// absent from `items`). `helpLines` replaces the default key-help line.
+    /// `titleForSelection`, when given, recomputes the title from the rows
+    /// ticked so far at every redraw, so the title follows each toggle;
+    /// `title` is shown otherwise.
     /// Returns `nil` when the operator cancels or there is nothing to select.
     public static func selectWithFocusOffActor<Value: Hashable & Sendable>(
         title: String,
@@ -147,6 +150,7 @@ public enum TerminalCheckboxMenu {
         selected initialSelection: Set<Value>,
         focused initialFocus: Value?,
         helpLines: [String]? = nil,
+        titleForSelection: (@Sendable (Set<Value>) -> String)? = nil,
         reservedBottomRows: Int = 0
     ) async -> (selected: Set<Value>, focused: Value)? {
         await TerminalBlockingRead.run { token in
@@ -156,6 +160,7 @@ public enum TerminalCheckboxMenu {
                 selected: initialSelection,
                 focused: initialFocus,
                 helpLines: helpLines,
+                titleForSelection: titleForSelection,
                 reservedBottomRows: reservedBottomRows,
                 shouldCancel: token.isCancelled
             )
@@ -196,7 +201,7 @@ public enum TerminalCheckboxMenu {
     }
 
     /// Synchronous multiple-selection menu that also returns the row under
-    /// the cursor on confirmation. See ``selectWithFocusOffActor(title:items:selected:focused:helpLines:reservedBottomRows:)``.
+    /// the cursor on confirmation. See ``selectWithFocusOffActor(title:items:selected:focused:helpLines:titleForSelection:reservedBottomRows:)``.
     public static func selectWithFocus<Value: Hashable>(
         title: String,
         items: [TerminalCheckboxMenuItem<Value>],
@@ -222,6 +227,7 @@ public enum TerminalCheckboxMenu {
         selected initialSelection: Set<Value>,
         focused initialFocus: Value?,
         helpLines: [String]?,
+        titleForSelection: ((Set<Value>) -> String)? = nil,
         reservedBottomRows: Int,
         shouldCancel: (@Sendable () -> Bool)?,
         rawInput: TerminalRawInput? = nil,
@@ -240,6 +246,7 @@ public enum TerminalCheckboxMenu {
             initialState: .multiple(initialSelection),
             focusedIndex: initialFocusedIndex,
             helpLines: helpLines,
+            titleForSelection: titleForSelection,
             reservedBottomRows: reservedBottomRows,
             shouldCancel: shouldCancel,
             rawInput: rawInput,
@@ -309,7 +316,9 @@ public enum TerminalCheckboxMenu {
 
     /// Shared menu loop. Besides the final selection state it reports the row
     /// under the cursor when the operator confirmed, and lets a caller replace
-    /// the default key-help line of the selection mode.
+    /// the default key-help line of the selection mode. In a multiple
+    /// selection, `titleForSelection` recomputes the title from the ticked
+    /// rows at every redraw; a single selection always shows `title`.
     static func selectMenuCore<Value: Hashable>(
         title: String,
         items: [TerminalCheckboxMenuItem<Value>],
@@ -317,6 +326,7 @@ public enum TerminalCheckboxMenu {
         focusedIndex initialFocusedIndex: Int,
         header: [String] = [],
         helpLines helpLinesOverride: [String]? = nil,
+        titleForSelection: ((Set<Value>) -> String)? = nil,
         reservedBottomRows: Int,
         shouldCancel: (@Sendable () -> Bool)?,
         rawInput injectedRawInput: TerminalRawInput? = nil,
@@ -347,8 +357,14 @@ public enum TerminalCheckboxMenu {
                         )
                     }
                     let help = helpLinesOverride ?? state.helpLines
+                    let shownTitle: String
+                    if let titleForSelection, case let .multiple(values) = state {
+                        shownTitle = titleForSelection(values)
+                    } else {
+                        shownTitle = title
+                    }
                     return .init(
-                        title: title,
+                        title: shownTitle,
                         help: headerScrollLimit > 0
                             ? scrollableHeaderHelpLines(help, tableFocused: headerFocused)
                             : help,

@@ -645,8 +645,10 @@ are sub-states of their own: `turn` (phase, the text still streaming in
 log in blocks, closed where the session transcript closes them.
 
 `ChatPendingRequestHost` is a host that publishes every interaction the
-controller asks for (tool consent, menus, a text line, an attachment, and
-workspace access when `gatesWorkspaceAccess` is `true`) in the snapshot's
+controller asks for (tool consent, menus, a text line, the choice of one or
+more attachments (`pickAttachment(startingAt:)` and `pickAttachments(startingAt:)`,
+answered with `.attachment(_:)` and `.attachments(_:)`), and workspace access
+when `gatesWorkspaceAccess` is `true`) in the snapshot's
 `pendingRequests`, and waits until the app answers it. A slot opened with
 `publishesState: true` gives every incarnation a reducer, attached to the
 controller before anything is presented, and a slot that asks with
