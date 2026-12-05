@@ -17,10 +17,27 @@ extension RealtimeGenerationClient {
         fileprivate let input: VoiceInput
         fileprivate var readyGeneration: UInt64?
         fileprivate var turn = VoiceTurn()
+        // Presentation carries input arriving after the first response event
+        // into the next server turn. History still records input as received
+        // within each server turn.
+        fileprivate var pendingInput = ""
 
         fileprivate init(link: RealtimeVoiceLink, input: VoiceInput) {
             self.link = link
             self.input = input
+        }
+
+        fileprivate func presentPendingInputAtResponseStart() {
+            guard !turn.didReachResponse else { return }
+            turn.didReachResponse = true
+            let input = pendingInput.trimmingCharacters(in: .whitespacesAndNewlines)
+            pendingInput = ""
+            if !input.isEmpty { link.yieldConversation(.userTranscript(input)) }
+        }
+
+        fileprivate func resetTurn() {
+            turn = VoiceTurn()
+            pendingInput = ""
         }
     }
 
@@ -29,6 +46,7 @@ extension RealtimeGenerationClient {
         let tools = TurnTools()
         var input = ""
         var output = ""
+        var didReachResponse = false
     }
 
     final class VoiceToolQueue {
@@ -128,7 +146,7 @@ extension RealtimeGenerationClient {
         guard let attachment = voiceLinks[sessionID] else { return }
         attachment.readyGeneration = nil
         attachment.input.setReadyGeneration(nil)
-        attachment.turn = VoiceTurn()
+        attachment.resetTurn()
     }
 
     func failVoiceConnection(_ error: any Error, lease: SessionLease) {
@@ -162,28 +180,48 @@ extension RealtimeGenerationClient {
     }
 
     func resetVoiceTurn(sessionID: String) {
-        voiceLinks[sessionID]?.turn = VoiceTurn()
+        voiceLinks[sessionID]?.resetTurn()
     }
 
     func routeVoiceEvent(_ event: RealtimeServerEvent, lease: SessionLease, live: LiveConnection) -> Bool {
         guard let attachment = voiceLinks[lease.id], attachment.link.isOpen else { return false }
         let turn = attachment.turn
         switch event {
-        case let .inputTranscription(delta): turn.input += delta
-        case let .outputTranscription(delta): turn.output += delta
+        case let .inputTranscription(delta):
+            turn.input += delta
+            attachment.pendingInput += delta
+        case let .outputTranscription(delta):
+            attachment.presentPendingInputAtResponseStart()
+            turn.output += delta
+            if !delta.isEmpty { attachment.link.yieldConversation(.assistantTranscript(delta)) }
+        case .audio:
+            attachment.presentPendingInputAtResponseStart()
         case .userSpeechStarted: attachment.link.yield(.userSpoke)
         case .turnComplete, .interrupted:
-            attachment.turn = VoiceTurn()
+            attachment.presentPendingInputAtResponseStart()
             let input = turn.input.trimmingCharacters(in: .whitespacesAndNewlines)
             let output = turn.output.trimmingCharacters(in: .whitespacesAndNewlines)
+            let toolsPending = !turn.tools.pendingCalls.isEmpty
+            // A server turn can end while its tool calls still run: Gemini Live
+            // completes the turn right after a toolCall, and a barge-in
+            // interrupts it. The calls stay answerable until they finish or the
+            // server cancels them, so only the transcript starts over.
+            if !toolsPending {
+                attachment.turn = VoiceTurn()
+            } else {
+                turn.input = ""
+                turn.output = ""
+                turn.didReachResponse = false
+            }
             if !input.isEmpty || !output.isEmpty {
                 _ = mutateSession(for: lease) { session in
                     if !input.isEmpty { session.history.append(AgentRuntimeMessage(role: .user, content: input)) }
                     if !output.isEmpty { session.history.append(AgentRuntimeMessage(role: .assistant, content: output)) }
                 }
-                attachment.link.yield(.voiceTurn(input: input, output: output))
             }
+            attachment.link.yieldConversation(.responseEnded(toolsPending: toolsPending))
         case let .toolCalls(calls):
+            attachment.presentPendingInputAtResponseStart()
             turn.tools.enqueue(calls)
             queueVoiceTools(.calls(calls), attachment: attachment, live: live, sessionID: lease.id)
         case let .toolCallCancellation(ids):
@@ -252,11 +290,11 @@ extension RealtimeGenerationClient {
         let local = live.catalog.localToolCall(from: call.directToolCall)
         turn.tools.inFlightCallID = call.id
         defer { turn.tools.inFlightCallID = nil }
-        attachment.link.yield(.tool(name: local.name, outcome: nil))
+        attachment.link.yieldConversation(.toolStarted(local))
         let result = await AgentToolAuthorizationContext.$turnID.withValue(attachment.link.id) {
             await executeRealtimeTool(call, local: local, session: session)
         }
-        attachment.link.yield(.tool(name: local.name, outcome: result.status))
+        attachment.link.yieldConversation(.toolCompleted(local, result))
         guard canSendVoiceTool(attachment, turn: turn, live: live, lease: lease) else { return }
         turn.tools.pendingCalls[call.id] = nil
         try await sendToolResult(call, output: result.modelOutput, to: live.connection)

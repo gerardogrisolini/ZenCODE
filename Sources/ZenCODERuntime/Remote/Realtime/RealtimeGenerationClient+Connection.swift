@@ -294,7 +294,6 @@ extension RealtimeGenerationClient {
             )
             return
         case let .event(serverEvent):
-            forwardVoicePlayback(serverEvent, sessionID: lease.id)
             switch serverEvent {
             case .responseStarted: live.responseActive = true
             case .turnComplete, .interrupted: live.responseActive = false
@@ -313,6 +312,9 @@ extension RealtimeGenerationClient {
             } else {
                 await handleEventOutsideTextTurn(event, lease: lease, live: live)
             }
+            // A voice response flushes its pending user transcript before the
+            // first audio chunk is made available for playback.
+            forwardVoicePlayback(serverEvent, sessionID: lease.id)
             if case let .failure(failure) = serverEvent, live.drainDeadline == nil {
                 let hasVoice = hasOpenVoiceLink(sessionID: lease.id)
                 if turn != nil || hasVoice {

@@ -111,7 +111,7 @@ package struct ChatTurnEnding: Sendable {
 /// runs (see ``ChatSlotChannelPresenter/turnDidMoveToChannel(_:)``).
 package struct ChatMovedTurn: Sendable {
     /// The request the turn started with.
-    let request: ChatTurnRequest
+    package let request: ChatTurnRequest
     /// The assistant text of the block streaming now, which the new channel
     /// did not see begin; blank when nothing streamed yet.
     let liveAssistantText: String

@@ -6,7 +6,7 @@
 import Foundation
 import Synchronization
 
-/// A provider-neutral event delivered by a live voice attachment.
+/// A provider-neutral audio or control event delivered by a live voice attachment.
 public enum RealtimeVoiceEvent: Sendable, Equatable {
     /// The socket is ready for audio, including after a reconnect.
     case ready
@@ -18,12 +18,20 @@ public enum RealtimeVoiceEvent: Sendable, Equatable {
     case turnComplete
     /// The server detected the start of user speech outside a text turn.
     case userSpoke
-    /// The collected transcripts of a finished or interrupted voice turn.
-    case voiceTurn(input: String, output: String)
-    /// A local tool started (nil outcome) or finished with a status.
-    case tool(name: String, outcome: DirectAgentToolResult.Status?)
     /// The final event of the link, after which the stream ends.
     case closed(RealtimeVoiceCloseReason)
+}
+
+/// An ordered conversation event for presenting a live voice turn as chat.
+public enum RealtimeVoiceConversationEvent: Sendable, Equatable {
+    /// The trimmed, nonempty user utterance, before the corresponding response.
+    case userTranscript(String)
+    /// An incremental transcript of the assistant's speech.
+    case assistantTranscript(String)
+    case toolStarted(DirectAgentToolCall)
+    case toolCompleted(DirectAgentToolCall, DirectAgentToolResult)
+    /// A server voice turn ended; pending tools may lead to another server turn.
+    case responseEnded(toolsPending: Bool)
 }
 
 /// Why a live voice attachment ended.
@@ -36,7 +44,7 @@ public enum RealtimeVoiceCloseReason: Sendable, Equatable {
     case failed(String)
 }
 
-/// The audio input and event stream of a live voice attachment.
+/// The audio input and event streams of a live voice attachment.
 public final class RealtimeVoiceLink: Sendable {
     /// The authorization turn ID used for voice tool calls on this link.
     public let id: UUID
@@ -44,6 +52,8 @@ public final class RealtimeVoiceLink: Sendable {
     public let modelDisplayName: String
     /// The event stream, retaining the newest 512 events when backlogged.
     public let events: AsyncStream<RealtimeVoiceEvent>
+    /// The ordered conversation stream. Unlike audio, its events are not dropped.
+    public let conversation: AsyncStream<RealtimeVoiceConversationEvent>
 
     private typealias CloseHandler = @Sendable (RealtimeVoiceCloseReason) -> Void
 
@@ -54,6 +64,8 @@ public final class RealtimeVoiceLink: Sendable {
 
     private let state = Mutex<State>(.open([]))
     private let continuation: AsyncStream<RealtimeVoiceEvent>.Continuation
+    private let conversationContinuation: AsyncStream<RealtimeVoiceConversationEvent>.Continuation
+    private let conversationActivity = Mutex<ContinuousClock.Instant?>(nil)
     private let audioHandler: @Sendable (Data) -> Void
     private let endAudioHandler: @Sendable () -> Void
 
@@ -73,6 +85,7 @@ public final class RealtimeVoiceLink: Sendable {
         self.providerDisplayName = providerDisplayName
         self.modelDisplayName = modelDisplayName
         (events, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(512))
+        (conversation, conversationContinuation) = AsyncStream.makeStream()
         audioHandler = sendAudio
         endAudioHandler = endAudioStream
     }
@@ -89,7 +102,7 @@ public final class RealtimeVoiceLink: Sendable {
         endAudioHandler()
     }
 
-    /// Detaches the link, closes its event stream, and invokes close handlers.
+    /// Detaches the link, closes both event streams, and invokes close handlers.
     public func close() async {
         finish(.detached)
     }
@@ -102,6 +115,25 @@ public final class RealtimeVoiceLink: Sendable {
         }
     }
 
+    /// Delivers conversation events without making audio mode a stream consumer.
+    package func yieldConversation(_ event: RealtimeVoiceConversationEvent) {
+        state.withLock { state in
+            guard case .open = state else { return }
+            switch event {
+            case .userTranscript, .assistantTranscript, .toolStarted, .toolCompleted:
+                conversationActivity.withLock { $0 = .now }
+            case .responseEnded:
+                break
+            }
+            conversationContinuation.yield(event)
+        }
+    }
+
+    /// Used by the audio controller to account for transcript and tool activity.
+    var lastConversationActivity: ContinuousClock.Instant? {
+        conversationActivity.withLock { $0 }
+    }
+
     /// Marks the link closed synchronously and delivers the final event once.
     package func finish(_ reason: RealtimeVoiceCloseReason) {
         let handlers: [CloseHandler] = state.withLock { state in
@@ -109,6 +141,7 @@ public final class RealtimeVoiceLink: Sendable {
             state = .closed(reason)
             continuation.yield(.closed(reason))
             continuation.finish()
+            conversationContinuation.finish()
             return handlers
         }
         for handler in handlers { handler(reason) }

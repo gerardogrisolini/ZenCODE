@@ -106,4 +106,39 @@ struct ZenTranscriptRowsTests {
         #expect(cache.rows(for: []).isEmpty)
         #expect(cache.thoughtCount == 0)
     }
+
+    @Test("a turn without a prompt row adds its rows and no separator, and the next prompt one")
+    func turnWithoutPromptHasNoSeparator() {
+        // A live voice turn that started with the provider speaking: no user
+        // transcript, so no prompt row; the turn's rows follow the earlier turn.
+        func row(_ id: String, turn: Int, _ content: ZenTranscriptItem.Content, startsTurn: Bool = false) -> ZenTranscriptItem {
+            ZenTranscriptItem(id: id, turnID: turn, startsTurn: startsTurn, content: content)
+        }
+        let transcript = [
+            row("p1", turn: 1, .userPrompt(text: "Hello", attachments: [], origin: .app), startsTurn: true),
+            row("a1", turn: 1, .assistantText("Hi.", isStreaming: false)),
+            row("a2", turn: 2, .assistantText("Anything else?", isStreaming: false)),
+            row("a3", turn: 2, .assistantText("I am here.", isStreaming: false)),
+            row("p3", turn: 3, .userPrompt(text: "Yes", attachments: [], origin: .app), startsTurn: true),
+        ]
+        let rows = ZenConversationRow.rows(for: transcript)
+        #expect(rows.map(\.id) == ["p1", "a1", "a2", "a3", "p3"])
+        #expect(rows.map(\.showsSeparator) == [false, false, false, false, true])
+    }
+
+    @Test("a transcript that starts with a turn without a prompt row shows its rows")
+    func transcriptStartingWithoutPrompt() {
+        let rows = ZenConversationRow.rows(for: [
+            item("a1", .assistantText("Welcome.", isStreaming: false)),
+            ZenTranscriptItem(
+                id: "p2",
+                turnID: 2,
+                startsTurn: true,
+                content: .userPrompt(text: "Hello", attachments: [], origin: .app)
+            ),
+        ])
+        #expect(rows.map(\.id) == ["a1", "p2"])
+        // The first row that starts a visible turn has no separator before it.
+        #expect(rows.map(\.showsSeparator) == [false, false])
+    }
 }

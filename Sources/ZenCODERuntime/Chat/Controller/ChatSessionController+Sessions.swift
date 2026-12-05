@@ -48,6 +48,7 @@ extension ChatSessionController {
             try await next.controller.createSessionWithSelectedSkills()
             return ChatSessionOperationOutcome(notices: [.sessionStarted])
         }
+        invalidateRealtimeVoicePresentation()
         await managementRuntime?.resetSession(id: sessionID)
         sessionID = newSessionID
         resetFileArtifactState()

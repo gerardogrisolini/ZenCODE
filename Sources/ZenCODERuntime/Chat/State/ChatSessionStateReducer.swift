@@ -207,7 +207,11 @@ public final class ChatSessionStateReducer: ChatSessionObserver {
         snapshot.turn.liveAssistantText = ""
         snapshot.turn.liveThought = ""
         snapshot.fileChanges.turnSummary = nil
-        append(.userPrompt(text: request.prompt, attachments: request.attachments, origin: origin))
+        // The provider may start with assistant speech or a tool and no user
+        // transcript. Open a normal turn, but do not add a blank user bubble.
+        if !request.isLiveVoice || request.prompt.nilIfBlank != nil || !request.attachments.isEmpty {
+            append(.userPrompt(text: request.prompt, attachments: request.attachments, origin: origin))
+        }
         append(.turnPhase(.started))
         commit()
     }

@@ -551,8 +551,9 @@ another window becomes active, live voice stops in the previous window and the
 new window follows its own model. Switching to a non-live model stops live
 voice, as in the terminal. The model uses the window's tool consent.
 
-Voice turns and tools show as message rows in the window voice follows:
-`Voice · you: …`, `Voice · <provider>: …`, and `Voice · <tool>: …`. There is
+Voice turns show in the window voice follows like typed turns: what you said as
+your prompt, the provider's spoken answer as assistant text, and its tool calls
+as the usual tool rows. There is
 no change to the interface. For the live model rules and the rest of live
 voice, see [voice.md](voice.md#live-voice).
 

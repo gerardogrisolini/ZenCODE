@@ -496,8 +496,8 @@ struct GeminiLiveDialectTests {
 
         #expect(events == [
             .responseStarted,
-            .audio(Data([9, 8])),
             .inputTranscription("in"),
+            .audio(Data([9, 8])),
             .outputTranscription("out"),
             .interrupted,
             .turnComplete

@@ -251,7 +251,8 @@ private struct GeminiLiveEventParser: RealtimeEventParser {
     // MARK: - Server content
 
     /// The events of a `serverContent` message, in order: the start of the
-    /// response, its audio, the transcriptions, then the end of the turn.
+    /// response, the user transcription, audio, the output transcription,
+    /// then the end of the turn.
     private mutating func appendServerContent(
         _ content: [String: JSONValue],
         to events: inout [RealtimeServerEvent]
@@ -279,10 +280,10 @@ private struct GeminiLiveEventParser: RealtimeEventParser {
         if !chunks.isEmpty || outputText != nil {
             startResponseIfNeeded(&events)
         }
-        events += chunks.map(RealtimeServerEvent.audio)
         if let inputText {
             events.append(.inputTranscription(inputText))
         }
+        events += chunks.map(RealtimeServerEvent.audio)
         if let outputText {
             events.append(.outputTranscription(outputText))
         }

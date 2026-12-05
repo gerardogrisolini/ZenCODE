@@ -3,8 +3,8 @@
 //  ZenCODE
 //
 //  What the live link and the audio device report while voice mode runs: the
-//  playback of the provider's audio, the turns of the dialogue, the tools it
-//  calls, and the end of the connection.
+//  playback of the provider's audio, its boundaries, and the end of the
+//  connection.
 //
 
 import Foundation
@@ -58,10 +58,6 @@ extension RealtimeVoiceModeController {
             await turnCompleted()
         case .userSpoke:
             touch()
-        case let .voiceTurn(input, output):
-            await reportVoiceTurn(input: input, output: output)
-        case let .tool(name, outcome):
-            await reportTool(name: name, outcome: outcome)
         case let .closed(reason):
             await linkClosed(reason)
         }
@@ -149,42 +145,5 @@ extension RealtimeVoiceModeController {
         case let .failed(message):
             await fail(message)
         }
-    }
-
-    // MARK: - Transcript
-
-    /// The transcripts of a voice turn, without the empty lines.
-    private func reportVoiceTurn(input: String, output: String) async {
-        let said = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        let answered = output.trimmingCharacters(in: .whitespacesAndNewlines)
-        var lines: [String] = []
-        if !said.isEmpty {
-            lines.append("Voice · you: \(said)")
-        }
-        if !answered.isEmpty {
-            lines.append("Voice · \(link.providerDisplayName): \(answered)")
-        }
-        guard !lines.isEmpty else {
-            return
-        }
-        touch()
-        await callbacks.systemMessage(lines.joined(separator: "\n") + "\n")
-    }
-
-    /// A tool the provider called, as soon as it starts and once it ends.
-    private func reportTool(name: String, outcome: DirectAgentToolResult.Status?) async {
-        let state: String
-        switch outcome {
-        case nil:
-            state = "started"
-        case .completed:
-            state = "completed"
-        case .permissionDenied:
-            state = "denied"
-        case .failed:
-            state = "failed"
-        }
-        touch()
-        await callbacks.systemMessage("Voice · \(name): \(state)\n")
     }
 }

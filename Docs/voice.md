@@ -552,8 +552,9 @@ ZenCODE: microphone capture stopped (<program> exited with status N: <last stder
 You can still type prompts: the answer appears as text, the transcription of Thinking does not appear because the live APIs
 do not transmit it. Tool calls for typed prompts use the usual tool lines.
 
-Voice turns appear as `Voice · you: …` and `Voice · <provider>: …`; tools
-appear as `Voice · <tool>: started|completed|denied|failed`. Voice turns are
+Voice turns appear in the chat like typed turns: what you said as your prompt,
+the provider's spoken answer as assistant text, and its tool calls with the
+usual tool lines. Voice turns are
 kept in the session history. The model uses the session's tools, with the
 terminal's consent. The per-turn voice instruction, reading answers and comments
 aloud, and shared-chat announcements are disabled in live mode.

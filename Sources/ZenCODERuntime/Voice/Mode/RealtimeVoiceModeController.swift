@@ -13,9 +13,9 @@ import Foundation
 ///
 /// The provider hears the microphone and answers with audio, so the controller
 /// neither recognizes nor synthesizes speech: it forwards the captured blocks
-/// to the link, plays what the provider sends, and reports the turns and tool
-/// calls in the session. The session owns the link, the platform selects the
-/// audio device in ``creation(link:callbacks:)``.
+/// to the link and plays what the provider sends. The session presents the
+/// conversation, and the platform selects the audio device in
+/// ``creation(link:callbacks:)``.
 package actor RealtimeVoiceModeController: VoiceModeController {
     enum Phase: Sendable, Equatable {
         case idle
@@ -378,12 +378,18 @@ package actor RealtimeVoiceModeController: VoiceModeController {
         guard isActive, !isPaused else {
             return .zero
         }
-        let quietFor = lastActivity.duration(to: .now)
+        let activity = max(lastActivity, link.lastConversationActivity ?? lastActivity)
+        let quietFor = activity.duration(to: .now)
         return quietFor < idleTimeout ? idleTimeout - quietFor : .zero
     }
 
     private func idleTimeoutElapsed() async {
         guard isActive, !isPaused else {
+            return
+        }
+        if idleRemaining() > .zero {
+            // Conversation activity can arrive between checking and expiring.
+            scheduleIdleCheck()
             return
         }
         guard !isSpeaking else {

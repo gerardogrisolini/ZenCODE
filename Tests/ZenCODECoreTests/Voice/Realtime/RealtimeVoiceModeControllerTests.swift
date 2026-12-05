@@ -4,7 +4,7 @@
 //
 //  Live voice mode on a live provider: the start that waits for the link, the
 //  playback with and without echo cancellation, `Esc`, the pause, the
-//  transcript and tool messages, the idle stop, and the ends of the link.
+//  separation of conversation events, the idle stop, and the ends of the link.
 //  Audio is a fake and the link is the real one, fed by the test: no
 //  microphone, speaker, network or settings file is involved.
 //
@@ -176,28 +176,23 @@ struct RealtimeVoiceModeControllerTests {
         }
     }
 
-    @Test("The transcripts and the tool calls are shown as they happen")
-    func transcriptsAndTools() async throws {
+    @Test("Conversation is not reported by the audio controller")
+    func transcriptsAndToolsDoNotBecomeSystemMessages() async throws {
         try await Self.withHarness { harness in
             await harness.start()
-            harness.link.yield(.voiceTurn(input: "Ciao", output: "Ecco"))
-            harness.link.yield(.voiceTurn(input: " \n", output: "Solo risposta"))
-            harness.link.yield(.voiceTurn(input: "", output: ""))
-            harness.link.yield(.tool(name: "read_file", outcome: nil))
-            harness.link.yield(.tool(name: "read_file", outcome: .completed))
-            harness.link.yield(.tool(name: "shell", outcome: .permissionDenied))
-            harness.link.yield(.tool(name: "shell", outcome: .failed))
-
-            #expect(await Self.waitUntil { harness.recorder.events.messages.count == 7 })
-            #expect(harness.recorder.events.messages == [
-                Self.listeningMessage,
-                "Voice · you: Ciao\nVoice · Gemini: Ecco\n",
-                "Voice · Gemini: Solo risposta\n",
-                "Voice · read_file: started\n",
-                "Voice · read_file: completed\n",
-                "Voice · shell: denied\n",
-                "Voice · shell: failed\n",
-            ])
+            let call = DirectAgentToolCall(id: "1", name: "read_file", argumentsObject: [:], argumentsJSON: "{}")
+            let result = DirectAgentToolResult(output: "contents", summary: "read")
+            let conversation: [RealtimeVoiceConversationEvent] = [
+                .userTranscript("Ciao"), .assistantTranscript("Ecco"), .toolStarted(call),
+                .toolCompleted(call, result), .responseEnded(toolsPending: false)
+            ]
+            for event in conversation { harness.link.yieldConversation(event) }
+            let audio = Data([9])
+            harness.link.yield(.audio(audio))
+            #expect(await Self.waitUntil { harness.audio.playback == [audio] })
+            var iterator = harness.link.conversation.makeAsyncIterator()
+            for event in conversation { #expect(await iterator.next() == event) }
+            #expect(harness.recorder.events.messages == [Self.listeningMessage])
         }
     }
 

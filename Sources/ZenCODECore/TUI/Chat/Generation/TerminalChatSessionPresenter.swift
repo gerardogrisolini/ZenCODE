@@ -17,14 +17,39 @@ import ZenCODERuntime
 /// a turn that moves onto the terminal from Telegram is rendered from the
 /// point it moved, and the ending of a turn the terminal did not run reaches
 /// the input loop as a generation completion.
+///
+/// A live voice turn (``ChatTurnRequest/isLiveVoice``) is rendered like a chat
+/// turn without being one of the terminal: see
+/// `TerminalChatSessionPresenter+LiveVoice.swift`.
 @ChatSessionActor
 final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
     weak var chat: TerminalChat?
+    /// The live voice turn the terminal renders now, from its
+    /// ``turnWillStart(_:)`` to its ``turnWillFinish()``; `nil` outside it.
+    /// Transient: it is dropped when the session changes or another turn
+    /// starts.
+    var liveVoiceTurn: TerminalLiveVoiceTurn?
 
     init() {}
 
+    func turnWillStart(_ request: ChatTurnRequest) async {
+        guard request.isLiveVoice else {
+            // Any other turn is a turn of the terminal or one adopted from
+            // Telegram: a voice turn left open when the slot changed channel
+            // cannot take its content.
+            liveVoiceTurn = nil
+            return
+        }
+        await beginLiveVoiceTurn(prompt: request.prompt)
+    }
+
     func turnDidMoveToChannel(_ turn: ChatMovedTurn) async {
         guard let chat else { return }
+        guard !turn.request.isLiveVoice else {
+            await adoptLiveVoiceTurn()
+            return
+        }
+        liveVoiceTurn = nil
         // The terminal renders the rest of the turn as if it had started it:
         // the transcript turn opens now and the response buffer goes on. The
         // buffer stays the one the turn writes to (the terminal's own turn
@@ -55,7 +80,7 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
     }
 
     func presentAssistantContent(_ content: String) async {
-        await chat?.activeAssistantOutput?.append(content)
+        await currentAssistantOutput?.append(content)
     }
 
     func presentModelLoaded(_ modelID: String) async {
@@ -82,9 +107,13 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
         if case let .toolStarted(name) = preview,
            TerminalToolCallPreviewFormatter.drawsTool(named: name) {
             let generation = chat.voiceCommentaryGeneration
-            let commentary = await chat.activeAssistantOutput?.takePending() ?? ""
+            let offersCommentary = liveVoiceTurn == nil
+            let commentary = await currentAssistantOutput?.takePending() ?? ""
             await chat.writeAssistantContent(commentary)
-            chat.offerVoiceCommentary(commentary, generation: generation)
+            // The provider of a live voice turn speaks by itself.
+            if offersCommentary {
+                chat.offerVoiceCommentary(commentary, generation: generation)
+            }
         }
         await chat.writeToolCallPreview(preview)
     }
@@ -95,9 +124,14 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
         // to happen: besides showing it, offer it to voice mode, which reads
         // it aloud when it can.
         let generation = chat.voiceCommentaryGeneration
-        let commentary = await chat.activeAssistantOutput?.takePending() ?? ""
+        let offersCommentary = liveVoiceTurn == nil
+        let commentary = await currentAssistantOutput?.takePending() ?? ""
         await chat.writeAssistantContent(commentary)
-        chat.offerVoiceCommentary(commentary, generation: generation)
+        // The provider of a live voice turn speaks by itself: its comment is
+        // shown, never read aloud a second time.
+        if offersCommentary {
+            chat.offerVoiceCommentary(commentary, generation: generation)
+        }
         await chat.writeToolCallStarted(toolCall)
         await chat.publishSubAgentOverviewIfChanged(relatedToolName: toolCall.name)
         if DirectSubAgentRuntime.isSubAgentToolName(toolCall.name) {
@@ -168,15 +202,29 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
         guard let chat else { return }
         // The same turn continues: its live artifacts stay accumulated for the
         // composer's badge, which follows the next turn's report or the end.
-        await chat.writeAssistantContent(await chat.activeAssistantOutput?.takePending() ?? "")
+        await chat.writeAssistantContent(await currentAssistantOutput?.takePending() ?? "")
         await chat.finishStreamingOutput()
+    }
+
+    /// The final answer of a live voice turn: the text after its last tool
+    /// goes out and the stream closes (see ``finishLiveVoiceOutput(of:fallback:)``).
+    /// The answer of any other turn is written by the input loop when the
+    /// turn ends (``TerminalChat/finishPromptResult(_:)``).
+    func presentFinalResponse(_ response: DirectAgentResponse) async {
+        guard let turn = liveVoiceTurn else { return }
+        await finishLiveVoiceOutput(of: turn, fallback: response.text)
     }
 
     /// The turn's file-change summary is collected: its files move from the
     /// turn in progress to the finished turns of an open `/artifacts` panel,
     /// and out of the accumulation of the composer's badge, which counts the
-    /// finished turns from here on.
+    /// finished turns from here on. A live voice turn collects none: it
+    /// closes its output and releases its state only.
     func turnWillFinish() async {
+        if let turn = liveVoiceTurn {
+            await endLiveVoiceTurn(turn)
+            return
+        }
         guard let chat else { return }
         await chat.stopSubAgentOverviewRefresh()
         chat.finishArtifactsTurn()
@@ -219,6 +267,12 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
 
     func presentSessionNotice(_ notice: ChatSessionNotice) async {
         await chat?.writeSessionNotice(notice)
+    }
+
+    /// What was presented before belongs to the previous session: a live voice
+    /// turn left open goes with it, without writing what it still held.
+    func sessionDidChange(sessionID: String) async {
+        liveVoiceTurn = nil
     }
 
     func presentSubmittedCommand(_ line: String) async {

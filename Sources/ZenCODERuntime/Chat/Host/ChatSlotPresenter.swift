@@ -219,10 +219,21 @@ final class ChatSlotPresenter: ChatSessionPresenter {
     }
 
     func turnWillFinish() async {
+        clearOpenTurn()
+        await releasedActivePresenter().turnWillFinish()
+    }
+
+    /// Session switches are synchronous and discard the old presentation.
+    /// Do not offer the old voice turn to a channel that takes over the slot.
+    func discardLiveVoiceTurn() {
+        guard openTurnRequest?.isLiveVoice == true else { return }
+        clearOpenTurn()
+    }
+
+    private func clearOpenTurn() {
         openTurnRequest = nil
         liveAssistantText = ""
         liveThought = ""
-        await releasedActivePresenter().turnWillFinish()
     }
 
     func presentWorkflowNotice(_ notice: ChatWorkflowNotice) async {

@@ -25,6 +25,7 @@ struct RealtimeVoiceLinkTests {
         link.onClose { reason in closed.withLock { $0.append(reason) } }
         #expect(link.isOpen)
         link.yield(.ready)
+        link.yieldConversation(.userTranscript("Hello"))
         link.sendAudio(pcm)
         link.endAudioStream()
         link.finish(.sessionEnded)
@@ -34,6 +35,7 @@ struct RealtimeVoiceLinkTests {
         #expect(closed.withLock { $0 } == [.sessionEnded, .sessionEnded])
         await link.close()
         link.yield(.audio(pcm))
+        link.yieldConversation(.assistantTranscript("Too late"))
         link.sendAudio(pcm)
         link.endAudioStream()
         #expect(closed.withLock { $0 } == [.sessionEnded, .sessionEnded])
@@ -43,6 +45,50 @@ struct RealtimeVoiceLinkTests {
         #expect(await events.next() == .ready)
         #expect(await events.next() == .closed(.sessionEnded))
         #expect(await events.next() == nil)
+        var conversation = link.conversation.makeAsyncIterator()
+        #expect(await conversation.next() == .userTranscript("Hello"))
+        #expect(await conversation.next() == nil)
+    }
+
+    @Test(arguments: VoiceFixtureDialect.allCases)
+    fileprivate func audioFlushesUserTranscriptAndLateInputWaitsForNextResponse(dialect: VoiceFixtureDialect) async throws {
+        try await withVoiceFixture(dialect) { fixture in
+            let link = try await fixture.attach()
+            let control = VoiceEventLog()
+            let reader = control.observe(link)
+            defer { reader.cancel() }
+            let conversation = VoiceConversationLog()
+            let conversationReader = conversation.observe(link)
+            defer { conversationReader.cancel() }
+            try await control.waitFor(.ready)
+            let socket = try await fixture.socket()
+            await socket.emit(dialect.responseStarted)
+            await socket.emit(try dialect.inputTranscript("  First "))
+            await socket.emit(try dialect.inputTranscript("question.  "))
+            let playback = Data([4, 0])
+            await socket.emit(try dialect.audio(playback))
+            try await control.waitFor(.audio(playback))
+            try await conversation.waitFor(.userTranscript("First question."))
+
+            await socket.emit(try dialect.outputTranscript("First answer."))
+            await socket.emit(try dialect.inputTranscript("  Second "))
+            await socket.emit(try dialect.outputTranscript(" Still the first answer."))
+            await socket.emit(dialect.turnComplete)
+            await socket.emit(dialect.responseStarted)
+            await socket.emit(try dialect.inputTranscript("question.  "))
+            await socket.emit(try dialect.outputTranscript("Second answer."))
+            await socket.emit(dialect.turnComplete)
+            await socket.emit(try dialect.inputTranscript(" \n "))
+            await socket.emit(dialect.interrupted)
+            try await control.waitFor(.interrupted)
+            try await waitForVoiceFixture { conversation.events.count >= 8 }
+            #expect(conversation.events == [
+                .userTranscript("First question."), .assistantTranscript("First answer."),
+                .assistantTranscript(" Still the first answer."), .responseEnded(toolsPending: false),
+                .userTranscript("Second question."), .assistantTranscript("Second answer."),
+                .responseEnded(toolsPending: false), .responseEnded(toolsPending: false)
+            ])
+        }
     }
 
     @Test(arguments: VoiceFixtureDialect.allCases)
@@ -89,6 +135,9 @@ struct RealtimeVoiceLinkTests {
             let log = VoiceEventLog()
             let reader = log.observe(link)
             defer { reader.cancel() }
+            let conversation = VoiceConversationLog()
+            let conversationReader = conversation.observe(link)
+            defer { conversationReader.cancel() }
             try await log.waitFor(.ready)
             let socket = try await fixture.socket()
             await socket.emit(dialect.userSpoke)
@@ -115,13 +164,18 @@ struct RealtimeVoiceLinkTests {
             await socket.emit(try dialect.outputTranscript("  Here is"))
             await socket.emit(try dialect.outputTranscript(" the result.  "))
             await socket.emit(dialect.turnComplete)
-            try await log.waitFor(.voiceTurn(input: "Ask a tool.", output: "Here is the result."))
-            #expect(log.events.contains(.userSpoke))
-            #expect(log.events.contains(.turnComplete))
-            #expect(log.events.filter { if case .tool = $0 { true } else { false } } == [
-                .tool(name: voiceFixtureTool, outcome: nil), .tool(name: voiceFixtureTool, outcome: .completed),
-                .tool(name: voiceFixtureTool, outcome: nil), .tool(name: voiceFixtureTool, outcome: .completed)
+            try await conversation.waitFor(.responseEnded(toolsPending: false))
+            try await log.waitFor(.turnComplete)
+            let events = conversation.events
+            try #require(events.count == 8)
+            #expect(events.first == .userTranscript("Ask a tool."))
+            try expectVoiceTool(start: events[1], completion: events[2], id: "first")
+            try expectVoiceTool(start: events[3], completion: events[4], id: "second")
+            #expect(Array(events.dropFirst(5)) == [
+                .assistantTranscript("  Here is"), .assistantTranscript(" the result.  "),
+                .responseEnded(toolsPending: false)
             ])
+            #expect(log.events.contains(.userSpoke))
             let snapshot = try #require(await fixture.client.snapshotSession(id: voiceFixtureSession))
             #expect(snapshot.history == [
                 AgentRuntimeMessage(role: .user, content: "Ask a tool."),
@@ -130,8 +184,11 @@ struct RealtimeVoiceLinkTests {
 
             await socket.emit(try dialect.inputTranscript("  Changed my mind.  "))
             await socket.emit(dialect.interrupted)
-            try await log.waitFor(.voiceTurn(input: "Changed my mind.", output: ""))
-            #expect(log.events.contains(.interrupted))
+            try await log.waitFor(.interrupted)
+            try await waitForVoiceFixture { conversation.events.count >= 10 }
+            #expect(Array(conversation.events.suffix(2)) == [
+                .userTranscript("Changed my mind."), .responseEnded(toolsPending: false)
+            ])
             #expect(await fixture.client.snapshotSession(id: voiceFixtureSession)?.history.map(\.content) == [
                 "Ask a tool.", "Here is the result.", "Changed my mind."
             ])
@@ -162,7 +219,8 @@ struct RealtimeVoiceLinkTests {
             try await log.waitFor(.closed(.detached))
             #expect(log.events.contains(.audio(playback)))
             #expect(log.events.contains(.turnComplete))
-            #expect(!log.events.contains { if case .voiceTurn = $0 { true } else { false } })
+            var conversation = link.conversation.makeAsyncIterator()
+            #expect(await conversation.next() == nil)
             #expect(await fixture.client.snapshotSession(id: voiceFixtureSession)?.history.map(\.content) == [
                 "Text question", "Text answer"
             ])
@@ -205,7 +263,7 @@ struct RealtimeVoiceLinkTests {
             await old.emit(try dialect.outputTranscript("Voice answer"))
             if dialect == .gemini { await old.emit(voiceResumptionHandle) }
             await old.emit(dialect.turnComplete)
-            try await log.waitFor(.voiceTurn(input: "Voice question", output: "Voice answer"))
+            try await log.waitFor(.turnComplete)
             await old.drop(.network)
             try await waitForVoiceFixture { log.events.filter { $0 == .ready }.count == 2 }
             let fresh = try await fixture.socket(index: 1)
@@ -267,11 +325,65 @@ struct RealtimeVoiceLinkTests {
             try await log.waitFor(.audio(playback))
             #expect(await fixture.server.socketCount == 1)
             await old.emit(fixture.dialect.turnComplete)
-            try await log.waitFor(.voiceTurn(input: "", output: "Working"))
+            try await log.waitFor(.turnComplete)
             try await waitForVoiceFixture { log.events.filter { $0 == .ready }.count == 2 }
             let fresh = try await fixture.socket(index: 1)
             let setup = try await fresh.configuration()
             #expect(setup.handle == "voice-resume-token")
+        }
+    }
+
+    @Test
+    func geminiToolResultSurvivesTurnEndDuringExecution() async throws {
+        try await withVoiceFixture(.gemini) { fixture in
+            let dialect = fixture.dialect
+            let link = try await fixture.attach()
+            let log = VoiceEventLog()
+            let reader = log.observe(link)
+            defer { reader.cancel() }
+            let conversation = VoiceConversationLog()
+            let conversationReader = conversation.observe(link)
+            defer { conversationReader.cancel() }
+            try await log.waitFor(.ready)
+            let socket = try await fixture.socket()
+            await socket.emit(try dialect.inputTranscript("Check my mail."))
+            await socket.emit(try dialect.outputTranscript("Checking now."))
+            fixture.probe.hold(true)
+            defer { fixture.probe.hold(false) }
+            await socket.emit(try dialect.tool("mail"))
+            try await waitForVoiceFixture { fixture.probe.callIDs == ["mail"] }
+            // Gemini Live completes the turn right after the toolCall, before the result exists.
+            await socket.emit(dialect.turnComplete)
+            try await conversation.waitFor(.responseEnded(toolsPending: true))
+            fixture.probe.hold(false)
+            try await waitForVoiceFixture { await socket.toolAndContinuationOrder == ["mail"] }
+
+            // A barge-in while a tool runs keeps the call answerable too.
+            fixture.probe.hold(true)
+            await socket.emit(try dialect.tool("photos"))
+            try await waitForVoiceFixture { fixture.probe.callIDs == ["mail", "photos"] }
+            await socket.emit(try dialect.inputTranscript("Still there?"))
+            await socket.emit(dialect.interrupted)
+            try await log.waitFor(.interrupted)
+            try await waitForVoiceFixture {
+                conversation.events.count { $0 == .responseEnded(toolsPending: true) } == 2
+            }
+            fixture.probe.hold(false)
+            try await waitForVoiceFixture { await socket.toolAndContinuationOrder == ["mail", "photos"] }
+
+            await socket.emit(try dialect.outputTranscript("One new message."))
+            await socket.emit(dialect.turnComplete)
+            try await conversation.waitFor(.responseEnded(toolsPending: false))
+            let events = conversation.events
+            try #require(events.count == 11)
+            #expect(Array(events.prefix(2)) == [.userTranscript("Check my mail."), .assistantTranscript("Checking now.")])
+            #expect(events[3] == .responseEnded(toolsPending: true))
+            try expectVoiceTool(start: events[2], completion: events[4], id: "mail")
+            #expect(events[6] == .responseEnded(toolsPending: true))
+            try expectVoiceTool(start: events[5], completion: events[7], id: "photos")
+            #expect(Array(events.suffix(3)) == [
+                .userTranscript("Still there?"), .assistantTranscript("One new message."), .responseEnded(toolsPending: false)
+            ])
         }
     }
 
@@ -384,6 +496,37 @@ private final class VoiceEventLog: Sendable {
     func waitFor(_ event: RealtimeVoiceEvent) async throws {
         try await waitForVoiceFixture { self.events.contains(event) }
     }
+}
+
+private final class VoiceConversationLog: Sendable {
+    private let received = Mutex<[RealtimeVoiceConversationEvent]>([])
+    var events: [RealtimeVoiceConversationEvent] { received.withLock { $0 } }
+
+    func observe(_ link: RealtimeVoiceLink) -> Task<Void, Never> {
+        Task {
+            for await event in link.conversation { received.withLock { $0.append(event) } }
+        }
+    }
+
+    func waitFor(_ event: RealtimeVoiceConversationEvent) async throws {
+        try await waitForVoiceFixture { self.events.contains(event) }
+    }
+}
+
+private func expectVoiceTool(
+    start: RealtimeVoiceConversationEvent, completion: RealtimeVoiceConversationEvent, id: String
+) throws {
+    guard case let .toolStarted(call) = start,
+          case let .toolCompleted(completedCall, result) = completion else {
+        Issue.record("Expected start and completion for voice tool \(id)")
+        return
+    }
+    #expect(call == completedCall)
+    #expect(call.id == id)
+    #expect(call.name == voiceFixtureTool)
+    #expect(call.argumentsObject.isEmpty)
+    #expect(result.status == .completed)
+    #expect(result.modelOutput == "voice output \(id)")
 }
 
 private final class VoiceToolProbe: Sendable {

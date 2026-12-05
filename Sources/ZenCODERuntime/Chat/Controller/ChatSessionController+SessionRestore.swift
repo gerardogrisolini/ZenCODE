@@ -52,6 +52,7 @@ extension ChatSessionController {
             )
         }
         await prepareForSavedSessionLoad()
+        invalidateRealtimeVoicePresentation()
         await managementRuntime?.resetSession(id: sessionID)
         sessionID = savedSession.sessionID
         return try await installSavedSession(savedSession, checkpointEntryID: checkpointEntryID)

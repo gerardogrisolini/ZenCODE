@@ -190,6 +190,11 @@ final class ZenWindowHooks: ChatSessionChannelHooks {
 /// starts (``DirectSubAgentToolEvent/commentary``), which goes to
 /// ``subAgentCommentaryHandler`` with the identity of its agent and of the
 /// incarnation it was written in; its replies and final answers do not.
+/// A live voice turn (``ChatTurnRequest/isLiveVoice``) is not followed at all:
+/// the provider speaks it itself, so its text is neither a comment nor an
+/// answer to read, and it records nothing of it. The window renders it from
+/// the reducer's snapshot like any turn; the rest of what the presenter does
+/// (the sub-agent overview, the git refresh) is the same.
 /// Every call returns quickly: the chat actor is shared.
 @ChatSessionActor
 final class ZenWindowPresenter: ChatSessionPresenter {
@@ -218,6 +223,9 @@ final class ZenWindowPresenter: ChatSessionPresenter {
     private var turnPurpose: ChatTurnPurpose?
     /// The final response the turn presented, until it is taken.
     private var finalResponse: DirectAgentResponse?
+    /// The turn presented now is a live voice turn, from its
+    /// ``turnWillStart(_:)`` to its ``turnWillFinish()``.
+    private var isLiveVoiceTurn = false
 
     nonisolated init() {}
 
@@ -259,6 +267,7 @@ final class ZenWindowPresenter: ChatSessionPresenter {
     /// so the window shows the sub-agents as the turn leaves them, also one
     /// that ended after the last `agent.*` call.
     func turnWillFinish() async {
+        isLiveVoiceTurn = false
         guard let controller else { return }
         await controller.stopSubAgentOverviewRefresh()
     }
@@ -324,10 +333,13 @@ final class ZenWindowPresenter: ChatSessionPresenter {
     func turnWillStart(_ request: ChatTurnRequest) async {
         resetTurnText()
         turnPurpose = request.purpose
+        isLiveVoiceTurn = request.isLiveVoice
     }
 
     func presentAssistantContent(_ content: String) async {
-        guard !content.isEmpty else { return }
+        // A live voice turn collects nothing: the provider speaks it, so no
+        // comment before a tool call and no final answer is read from it.
+        guard !isLiveVoiceTurn, !content.isEmpty else { return }
         receivedAssistantContent = true
         assistantBlock += content
     }
@@ -337,6 +349,7 @@ final class ZenWindowPresenter: ChatSessionPresenter {
     }
 
     func presentFinalResponse(_ response: DirectAgentResponse) async {
+        guard !isLiveVoiceTurn else { return }
         finalResponse = response
     }
 
@@ -379,6 +392,7 @@ final class ZenWindowPresenter: ChatSessionPresenter {
         receivedAssistantContent = false
         turnPurpose = nil
         finalResponse = nil
+        isLiveVoiceTurn = false
     }
 }
 

@@ -98,6 +98,7 @@ extension ChatSessionController {
         if let binding = hostBinding {
             await binding.host?.installSubAgentToolEventRoutingIfNeeded(in: binding.slotID)
         }
+        await finishRealtimeVoiceTurnBeforeText()
         await presenter.turnWillStart(request)
         do {
             var generationPrompt = request.prompt

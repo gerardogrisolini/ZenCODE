@@ -62,7 +62,11 @@ public final class ChatSessionController {
 
     /// The active session. Channels set it when they switch, restore, or
     /// reset the session; a running turn stops writing back once it changes.
-    public internal(set) var sessionID: String
+    public internal(set) var sessionID: String {
+        didSet {
+            if oldValue != sessionID { invalidateRealtimeVoicePresentation() }
+        }
+    }
     var cacheKey: String?
     var history: [AgentRuntimeMessage] = []
     /// Detailed presentation/save transcript, bounded independently of the
@@ -91,6 +95,11 @@ public final class ChatSessionController {
     /// tool event is presented on while the turn is current (see
     /// ``presentSubAgentToolEvent(_:)``).
     var runningTurnPresenter: (token: UUID, sessionID: String, presenter: any ChatSessionPresenter)?
+    var realtimeVoiceAttachToken: UUID?
+    var realtimeVoiceLink: RealtimeVoiceLink?
+    var realtimeVoiceConversationTask: Task<Void, Never>?
+    var realtimeVoicePresentationStep: Task<Void, Never>?
+    var realtimeVoiceTurn: ChatRealtimeVoiceTurn?
     /// Publishes the task-graph overview while the graph changes, from the
     /// moment the channel starts it (see ``startTaskGraphObserver()``).
     let taskGraphObserver = ChatTaskGraphObserver()
