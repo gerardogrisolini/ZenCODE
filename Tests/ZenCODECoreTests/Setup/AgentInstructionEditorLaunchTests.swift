@@ -26,21 +26,19 @@ struct AgentInstructionEditorLaunchTests {
         return directory
     }
 
-    /// A stand-in editor that replaces the file it is given with `content`, the
-    /// way an operator saves the instructions and closes the editor.
+    /// A stand-in editor that runs `body`, with the instructions file as `$1`,
+    /// the way an operator's editor is handed the file to edit.
+    ///
+    /// The script goes through ``ExecutableFixture``: a script this test process
+    /// writes itself is sporadically rejected by `execve` with `ETXTBSY` ("Text
+    /// file busy") when it is launched, because a child another test spawns in
+    /// that window inherits the descriptor the write has not released yet.
     private static func makeEditor(
         in directory: URL,
-        writing content: String
-    ) throws -> ZenCODEAgentProfileSetupRunner.AgentInstructionEditorCommand {
+        script body: String
+    ) async throws -> ZenCODEAgentProfileSetupRunner.AgentInstructionEditorCommand {
         let editorURL = directory.appendingPathComponent("fake-editor.sh")
-        try """
-        #!/bin/sh
-        printf '%s' '\(content)' > "$1"
-        """.write(to: editorURL, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o755],
-            ofItemAtPath: editorURL.path
-        )
+        try await ExecutableFixture.write("#!/bin/sh\n\(body)\n", to: editorURL)
         return ZenCODEAgentProfileSetupRunner.AgentInstructionEditorCommand(
             executable: editorURL.path,
             arguments: []
@@ -48,10 +46,13 @@ struct AgentInstructionEditorLaunchTests {
     }
 
     @Test
-    func editorContentBecomesTheInstructions() throws {
+    func editorContentBecomesTheInstructions() async throws {
         let directory = try Self.makeScratchDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let editor = try Self.makeEditor(in: directory, writing: "Be brief.")
+        let editor = try await Self.makeEditor(
+            in: directory,
+            script: "printf '%s' 'Be brief.' > \"$1\""
+        )
 
         let instructions = try ZenCODEAgentProfileSetupRunner.editInstructionsInEditor(
             defaultValue: "Older instructions",
@@ -63,35 +64,33 @@ struct AgentInstructionEditorLaunchTests {
     }
 
     @Test
-    func existingInstructionsAreShownToTheEditor() throws {
+    func existingInstructionsAreShownToTheEditor() async throws {
         let directory = try Self.makeScratchDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         // The stand-in appends to the file instead of replacing it, so the
         // instructions the editor was opened on must still be there.
-        let editorURL = directory.appendingPathComponent("appending-editor.sh")
-        try """
-        #!/bin/sh
-        printf '%s' ' Kept.' >> "$1"
-        """.write(to: editorURL, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o755],
-            ofItemAtPath: editorURL.path
+        let editor = try await Self.makeEditor(
+            in: directory,
+            script: "printf '%s' ' Kept.' >> \"$1\""
         )
 
         let instructions = try ZenCODEAgentProfileSetupRunner.editInstructionsInEditor(
             defaultValue: "Existing.",
             write: { _ in },
-            editorCommand: .init(executable: editorURL.path, arguments: [])
+            editorCommand: editor
         )
 
         #expect(instructions == "Existing. Kept.")
     }
 
     @Test
-    func blankEditorContentLeavesNoInstructions() throws {
+    func blankEditorContentLeavesNoInstructions() async throws {
         let directory = try Self.makeScratchDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let editor = try Self.makeEditor(in: directory, writing: "\n\n")
+        let editor = try await Self.makeEditor(
+            in: directory,
+            script: "printf '\\n\\n' > \"$1\""
+        )
 
         let instructions = try ZenCODEAgentProfileSetupRunner.editInstructionsInEditor(
             defaultValue: nil,
@@ -103,25 +102,17 @@ struct AgentInstructionEditorLaunchTests {
     }
 
     @Test
-    func failingEditorReportsItsExitStatus() throws {
+    func failingEditorReportsItsExitStatus() async throws {
         let directory = try Self.makeScratchDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let editorURL = directory.appendingPathComponent("failing-editor.sh")
-        try """
-        #!/bin/sh
-        exit 3
-        """.write(to: editorURL, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o755],
-            ofItemAtPath: editorURL.path
-        )
+        let editor = try await Self.makeEditor(in: directory, script: "exit 3")
 
         var error: (any Error)?
         do {
             _ = try ZenCODEAgentProfileSetupRunner.editInstructionsInEditor(
                 defaultValue: nil,
                 write: { _ in },
-                editorCommand: .init(executable: editorURL.path, arguments: [])
+                editorCommand: editor
             )
         } catch let thrown {
             error = thrown
