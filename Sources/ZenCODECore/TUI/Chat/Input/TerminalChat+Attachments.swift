@@ -21,6 +21,15 @@ struct TerminalAttachmentPickerEntry: Hashable, Sendable {
     let kind: Kind
 }
 
+/// What Enter does in the attachment picker once the row under the cursor and
+/// the tick marks are known.
+enum TerminalAttachmentPickerStep: Equatable, Sendable {
+    /// Show another folder (the parent or a subfolder), keeping the ticks.
+    case navigate(to: URL)
+    /// Leave the picker and attach these files.
+    case confirm([URL])
+}
+
 extension TerminalChat {
     /// See ``ChatSessionController/consumePendingAttachments()``.
     public func consumePendingAttachmentsForPrompt() -> [AgentRuntimeAttachment] {
@@ -103,13 +112,120 @@ extension TerminalChat {
         FileManager.default.isReadableFile(atPath: directory.path)
     }
 
+    /// Key-help line of the attachment picker.
+    nonisolated static let attachmentPickerHelpLines = [
+        "↑/↓ move · Space/X toggle file · A all · N none · Enter open folder/attach · Esc/Q cancel"
+    ]
+
+    /// Title of the attachment picker in `directory`, with the number of files
+    /// ticked so far in every folder once there is any.
+    nonisolated static func attachmentPickerTitle(
+        directory: URL,
+        selectedCount: Int
+    ) -> String {
+        let title = "Attach image or video — \(directory.path)"
+        return selectedCount > 0 ? "\(title) · \(selectedCount) selected" : title
+    }
+
+    /// Menu rows of `directory`: the parent (unless in `/`) and the folders,
+    /// which can be opened but not ticked, then the image and video files.
+    nonisolated static func attachmentPickerItems(
+        in directory: URL,
+        entries: [TerminalAttachmentPickerEntry]
+    ) -> [TerminalCheckboxMenuItem<String>] {
+        var items: [TerminalCheckboxMenuItem<String>] = []
+
+        if directory.path != "/" {
+            items.append(
+                TerminalCheckboxMenuItem(
+                    value: directory.deletingLastPathComponent().standardizedFileURL.path,
+                    title: "..",
+                    detail: "parent directory",
+                    isSelectable: false
+                )
+            )
+        }
+
+        items.append(contentsOf: entries.map { entry in
+            let isDirectory = entry.kind == .directory
+            return TerminalCheckboxMenuItem(
+                value: entry.path,
+                title: isDirectory ? "\(entry.title)/" : entry.title,
+                detail: entry.kind.rawValue,
+                isSelectable: !isDirectory
+            )
+        })
+        return items
+    }
+
+    /// The ticked files of the folder being shown: the part of `selected`
+    /// (the ticks of every folder) the menu starts from.
+    nonisolated static func attachmentPickerFolderSelection(
+        of selected: [String],
+        folderFilePaths: [String]
+    ) -> Set<String> {
+        Set(selected).intersection(folderFilePaths)
+    }
+
+    /// Folds the ticks the operator left on the folder being shown into
+    /// `selected` (the ordered ticks of every folder): the files of that
+    /// folder that are no longer ticked drop out, the newly ticked ones follow
+    /// in the order of the listing, and the ticks of other folders stay where
+    /// they are.
+    nonisolated static func mergedAttachmentSelection(
+        _ selected: [String],
+        folderFilePaths: [String],
+        folderSelection: Set<String>
+    ) -> [String] {
+        let folderPaths = Set(folderFilePaths)
+        var merged = selected.filter { path in
+            !folderPaths.contains(path) || folderSelection.contains(path)
+        }
+        var present = Set(merged)
+        for path in folderFilePaths
+        where folderSelection.contains(path) && present.insert(path).inserted {
+            merged.append(path)
+        }
+        return merged
+    }
+
+    /// What Enter does on the row `focusedPath` of `directory`: the parent
+    /// row and a folder open that folder; a file attaches the files ticked in
+    /// every folder (`selected`), or just that file when none is ticked.
+    /// `nil` when `focusedPath` is no row of the menu.
+    nonisolated static func attachmentPickerStep(
+        focusedPath: String,
+        in directory: URL,
+        entries: [TerminalAttachmentPickerEntry],
+        selected: [String]
+    ) -> TerminalAttachmentPickerStep? {
+        let parentDirectory = directory.deletingLastPathComponent().standardizedFileURL
+        if directory.path != "/", focusedPath == parentDirectory.path {
+            return .navigate(to: parentDirectory)
+        }
+        guard let entry = entries.first(where: { $0.path == focusedPath }) else {
+            return nil
+        }
+        if entry.kind == .directory {
+            return .navigate(to: URL(fileURLWithPath: entry.path).standardizedFileURL)
+        }
+        let paths = selected.isEmpty ? [entry.path] : selected
+        return .confirm(paths.map { URL(fileURLWithPath: $0).standardizedFileURL })
+    }
+
     /// The terminal attachment picker behind
-    /// ``TerminalInteractionHost/pickAttachment(startingAt:)``: it browses
-    /// from `startingDirectory` and returns the chosen image or video file,
-    /// or `nil` when the operator cancelled or the folder cannot be shown
+    /// ``TerminalInteractionHost/pickAttachments(startingAt:)``: it browses
+    /// from `startingDirectory` and returns the image or video files the
+    /// operator ticked (folder by folder, each in the order of its listing), or the
+    /// file under the cursor when Enter confirms with nothing ticked. It
+    /// returns `nil` when the operator cancelled or the folder cannot be shown
     /// (after saying why).
-    func selectAttachmentURLInteractively(startingAt startingDirectory: URL) async -> URL? {
+    ///
+    /// The ticks outlive a change of folder; the menu gets only those of the
+    /// folder it shows, so A and N act on that folder alone.
+    func selectAttachmentURLsInteractively(startingAt startingDirectory: URL) async -> [URL]? {
         var directory = startingDirectory.standardizedFileURL
+        var selectedPaths: [String] = []
 
         while true {
             guard Self.attachmentPickerCanReadDirectory(at: directory) else {
@@ -118,55 +234,51 @@ extension TerminalChat {
             }
 
             let entries = Self.attachmentPickerEntries(in: directory)
-            let parentDirectory = directory.deletingLastPathComponent().standardizedFileURL
-            var items: [TerminalCheckboxMenuItem<String>] = []
-
-            if directory.path != "/" {
-                items.append(
-                    TerminalCheckboxMenuItem(
-                        value: parentDirectory.path,
-                        title: "..",
-                        detail: "parent directory"
-                    )
-                )
-            }
-
-            items.append(contentsOf: entries.map { entry in
-                TerminalCheckboxMenuItem(
-                    value: entry.path,
-                    title: entry.kind == .directory ? "\(entry.title)/" : entry.title,
-                    detail: entry.kind.rawValue
-                )
-            })
+            let items = Self.attachmentPickerItems(in: directory, entries: entries)
 
             guard !items.isEmpty else {
                 await writeSessionNotice(.noAttachableFiles(directoryPath: directory.path))
                 return nil
             }
 
+            let folderFilePaths = entries.filter { $0.kind != .directory }.map(\.path)
+
             await closeDetailPanelForModalInput()
-            guard let selectedPath = await TerminalCheckboxMenu.selectOneOffActor(
-                title: "Attach image or video — \(directory.path)",
+            guard let choice = await TerminalCheckboxMenu.selectWithFocusOffActor(
+                title: Self.attachmentPickerTitle(
+                    directory: directory,
+                    selectedCount: selectedPaths.count
+                ),
                 items: items,
-                selected: nil,
+                selected: Self.attachmentPickerFolderSelection(
+                    of: selectedPaths,
+                    folderFilePaths: folderFilePaths
+                ),
+                focused: nil,
+                helpLines: Self.attachmentPickerHelpLines,
                 reservedBottomRows: await statusBar.reservedRowsForOverlay()
             ) else {
                 return nil
             }
 
-            if selectedPath == parentDirectory.path, directory.path != "/" {
-                directory = parentDirectory
+            selectedPaths = Self.mergedAttachmentSelection(
+                selectedPaths,
+                folderFilePaths: folderFilePaths,
+                folderSelection: choice.selected
+            )
+            switch Self.attachmentPickerStep(
+                focusedPath: choice.focused,
+                in: directory,
+                entries: entries,
+                selected: selectedPaths
+            ) {
+            case let .navigate(nextDirectory)?:
+                directory = nextDirectory
+            case let .confirm(urls)?:
+                return urls
+            case nil:
                 continue
             }
-
-            guard let selectedEntry = entries.first(where: { $0.path == selectedPath }) else {
-                continue
-            }
-            if selectedEntry.kind == .directory {
-                directory = URL(fileURLWithPath: selectedEntry.path).standardizedFileURL
-                continue
-            }
-            return URL(fileURLWithPath: selectedEntry.path).standardizedFileURL
         }
     }
 }

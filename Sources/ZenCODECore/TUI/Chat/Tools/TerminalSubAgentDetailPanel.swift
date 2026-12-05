@@ -63,12 +63,11 @@ public enum TerminalSubAgentDetailAction: Sendable, Equatable {
 /// then its detail rows, indented four columns, behind an accent `┃` on the
 /// focused entry. The window is derived from the focused entry:
 ///
-/// - when every block fits the body with one blank row between consecutive
-///   blocks, the whole list is shown that way;
-/// - otherwise only whole blocks are shown: the focused entry, then its
-///   neighbours added alternately above and below (above first on a tie)
-///   while they fit, so the focused entry stays near the middle. Blank rows
-///   are dropped unless ``keepsChoiceSpacingWhenClipped`` is set;
+/// - consecutive blocks are always one blank row apart, whatever their number;
+/// - only whole blocks are shown: the focused entry, then its neighbours
+///   added alternately above and below (above first on a tie) while they
+///   fit, so the focused entry stays near the middle; a list that fits the
+///   body is shown whole;
 /// - a body shorter than the focused block shows the first rows of that
 ///   block alone.
 struct TerminalSubAgentDetailPanel: Sendable, Equatable {
@@ -134,8 +133,6 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
     /// The label of the top border, ``subAgentTitle`` unless the controller
     /// gives its own.
     var title: String
-    /// Whether a list that does not fit in the frame still separates entries.
-    private let keepsChoiceSpacingWhenClipped: Bool
     var headerRows: [String]
     var bodyRows: [String]
     /// First body row shown when not following. Clamped on every update and
@@ -155,14 +152,12 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
         mode: Mode = .showing,
         availability: Availability = .loading,
         title: String = subAgentTitle,
-        keepsChoiceSpacingWhenClipped: Bool = false,
         headerRows: [String] = [],
         bodyRows: [String] = []
     ) {
         self.mode = mode
         self.availability = availability
         self.title = title
-        self.keepsChoiceSpacingWhenClipped = keepsChoiceSpacingWhenClipped
         self.headerRows = headerRows
         self.bodyRows = bodyRows
         scrollOffset = 0
@@ -312,30 +307,26 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
         guard capacity > 0, !entries.isEmpty else { return ([], nil) }
         let focused = min(max(0, focusedIndex), entries.count - 1)
         let blocks = entries.indices.map { Self.choiceRows(entries[$0], isFocused: $0 == focused) }
-        let separatedHeight = blocks.reduce(0) { $0 + $1.count } + blocks.count - 1
-        if separatedHeight <= capacity {
-            return (Array(blocks.joined(separator: [""])), nil)
-        }
-        let separator = keepsChoiceSpacingWhenClipped ? [""] : []
+        // A block added to the window takes its rows and the blank row between.
         var lower = focused, upper = focused
         var used = blocks[focused].count, above = 0, below = 0
         while used < capacity {
-            let fitsAbove = lower > 0 && used + separator.count + blocks[lower - 1].count <= capacity
-            let fitsBelow = upper < blocks.count - 1 && used + separator.count + blocks[upper + 1].count <= capacity
+            let fitsAbove = lower > 0 && used + 1 + blocks[lower - 1].count <= capacity
+            let fitsBelow = upper < blocks.count - 1 && used + 1 + blocks[upper + 1].count <= capacity
             if fitsAbove, above <= below || !fitsBelow {
                 lower -= 1
-                used += separator.count + blocks[lower].count
+                used += 1 + blocks[lower].count
                 above += blocks[lower].count
             } else if fitsBelow {
                 upper += 1
-                used += separator.count + blocks[upper].count
+                used += 1 + blocks[upper].count
                 below += blocks[upper].count
             } else {
                 break
             }
         }
         // `prefix` only cuts a focused block taller than the body.
-        let rows = Array(blocks[lower...upper].joined(separator: separator).prefix(capacity))
+        let rows = Array(blocks[lower...upper].joined(separator: [""]).prefix(capacity))
         let indicator = upper - lower + 1 < entries.count
             ? " \(lower + 1)–\(upper + 1)/\(entries.count) "
             : nil

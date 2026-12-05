@@ -351,8 +351,7 @@ final class TerminalToolLogPanelController {
                 focusedIndex: min(max(0, focusedIndex ?? lastIndex), lastIndex)
             ),
             availability: .available,
-            title: Self.title,
-            keepsChoiceSpacingWhenClipped: true
+            title: Self.title
         )
         render()
     }

@@ -219,6 +219,35 @@ struct TerminalArtifactsPanelReadStateTests {
         #expect(TerminalArtifactsPanelController.unreadMarker != "▸")
     }
 
+    @Test
+    func aListLongerThanTheFrameKeepsOneBlankRowBetweenRows() async throws {
+        let files = (1...30).map { Self.artifact(String(format: "file%02d.swift", $0)) }
+        let harness = ArtifactsPanelHarness(snapshot: Self.snapshot([(number: 1, artifacts: files)]))
+        let controller = harness.makeController()
+        defer { controller.stop() }
+
+        controller.open(choosing: harness.snapshot)
+        // Away from the first row, so rows show above and below the focus.
+        for _ in 0..<15 { await controller.handle(.focusNext) }
+
+        let frame = try #require(harness.frames.last).map(TerminalANSIText.stripANSI)
+        let interior = Array(frame.dropFirst().dropLast())
+        let rowIndices = interior.indices.filter { interior[$0].contains("turn 1") }
+        // Clipped: 30 rows with their blank rows need more than the frame.
+        #expect(rowIndices.count > 1 && rowIndices.count < files.count)
+        #expect(zip(rowIndices, rowIndices.dropFirst()).allSatisfy { $1 - $0 == 2 })
+        for index in rowIndices.dropLast() {
+            #expect(interior[index + 1].allSatisfy { $0 == "│" || $0 == " " })
+        }
+        #expect(frame.last?.contains("/30") == true)
+
+        // The same after a read of the snapshot.
+        await harness.reload(controller)
+        let reloaded = Array(try #require(harness.frames.last).map(TerminalANSIText.stripANSI).dropFirst().dropLast())
+        let reloadedIndices = reloaded.indices.filter { reloaded[$0].contains("turn 1") }
+        #expect(reloadedIndices == rowIndices)
+    }
+
     // MARK: Focus and reload are not readings
 
     @Test

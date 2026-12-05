@@ -977,7 +977,7 @@ Commands start with `/`:
 - `/sessions restore [entry-id]` — restore in-place from a checkpoint, branching from that point; without an argument an interactive picker over the checkpoint entries opens.
 
 **Attachments:**
-- `/attach` — open the terminal picker at the user's home directory to navigate and attach one image/video file to the next prompt. Press Esc or Q to cancel without changing pending attachments.
+- `/attach` — open the terminal picker at the user's home directory to navigate and attach one or more image/video files to the next prompt. Press Space (or X) to tick or untick a file, `A` to tick every file of the folder and `N` to untick them; ticks are kept while you move between folders. Enter opens the folder (or `..`) under the cursor, or, on a file, attaches the ticked files; with nothing ticked, Enter on a file attaches that file. Press Esc or Q to cancel without changing pending attachments.
 - `/attach <file> [file ...]` — attach image/video files from paths to the next prompt.
 - `/attach list` / `/attach delete [all|number]`.
 

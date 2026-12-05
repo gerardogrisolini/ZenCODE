@@ -408,6 +408,7 @@ actor ScriptedChatInteractionHost: ChatInteractionHost {
         case requestWorkspaceAccess(ChatWorkspaceAccessRequest)
         case openExternal(ChatOpenTarget)
         case pickAttachment(startingAt: URL)
+        case pickAttachments(startingAt: URL)
     }
 
     /// The failure a scripted `openExternal` throws.
@@ -425,6 +426,7 @@ actor ScriptedChatInteractionHost: ChatInteractionHost {
     private var lineAnswers: [String?]
     private var workspaceAnswers: [Bool]
     private var attachmentAnswers: [URL?] = []
+    private var attachmentsAnswers: [[URL]?] = []
     private var openFailures: [String] = []
     private(set) var requests: [AgentToolAuthorizationRequest] = []
     private(set) var interactions: [Interaction] = []
@@ -467,6 +469,12 @@ actor ScriptedChatInteractionHost: ChatInteractionHost {
 
     func answerWorkspaceAccess(_ granted: Bool) {
         workspaceAnswers.append(granted)
+    }
+
+    /// Queues the answer of the next ``pickAttachments(startingAt:)``: the files
+    /// the operator chose, or `nil` when the operator cancelled.
+    func answerPickAttachments(_ answer: [URL]?) {
+        attachmentsAnswers.append(answer)
     }
 
     func clearInteractions() {
@@ -537,5 +545,10 @@ actor ScriptedChatInteractionHost: ChatInteractionHost {
     func pickAttachment(startingAt directory: URL) async -> URL? {
         interactions.append(.pickAttachment(startingAt: directory))
         return attachmentAnswers.isEmpty ? nil : attachmentAnswers.removeFirst()
+    }
+
+    func pickAttachments(startingAt directory: URL) async -> [URL]? {
+        interactions.append(.pickAttachments(startingAt: directory))
+        return attachmentsAnswers.isEmpty ? nil : attachmentsAnswers.removeFirst()
     }
 }

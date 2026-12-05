@@ -448,12 +448,12 @@ public enum ChatSessionNotice: Sendable, Equatable {
     /// `splitAttachmentCommandArguments`). Failure channel.
     case unterminatedAttachmentQuote
     /// The picker cannot read the folder it is in
-    /// (`selectAttachmentURLInteractively`). Raised by the host that owns the
-    /// picker, since ``ChatInteractionHost/pickAttachment(startingAt:)``
-    /// returns only the chosen file.
+    /// (`selectAttachmentURLsInteractively`). Raised by the host that owns the
+    /// picker, since ``ChatInteractionHost/pickAttachments(startingAt:)``
+    /// returns only the chosen files.
     case attachmentDirectoryUnreadable(path: String)
     /// The folder the picker is in holds nothing to choose
-    /// (`selectAttachmentURLInteractively`). Raised by the host that owns the
+    /// (`selectAttachmentURLsInteractively`). Raised by the host that owns the
     /// picker.
     case noAttachableFiles(directoryPath: String)
 }

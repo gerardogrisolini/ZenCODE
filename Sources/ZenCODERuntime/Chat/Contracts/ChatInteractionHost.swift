@@ -177,6 +177,14 @@ public protocol ChatInteractionHost: Sendable {
     /// operator cancelled; a host advertises
     /// ``ChatChannelCapabilities/attachmentPicker`` when it has one.
     func pickAttachment(startingAt directory: URL) async -> URL?
+
+    /// Lets the operator browse from `directory` and choose one or more image
+    /// or video files to attach. Returns `nil` when the host has no picker or
+    /// the operator cancelled; a host advertises
+    /// ``ChatChannelCapabilities/attachmentPicker`` when it has one. The
+    /// default offers the file of ``pickAttachment(startingAt:)`` as the only
+    /// choice, so a host that picks one file at a time need not implement it.
+    func pickAttachments(startingAt directory: URL) async -> [URL]?
 }
 
 extension ChatInteractionHost {
@@ -221,5 +229,9 @@ extension ChatInteractionHost {
 
     public func pickAttachment(startingAt directory: URL) async -> URL? {
         nil
+    }
+
+    public func pickAttachments(startingAt directory: URL) async -> [URL]? {
+        await pickAttachment(startingAt: directory).map { [$0] }
     }
 }

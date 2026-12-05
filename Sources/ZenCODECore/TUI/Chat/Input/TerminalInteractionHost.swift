@@ -151,12 +151,19 @@ final class TerminalInteractionHost: ChatInteractionHost {
     }
 
     /// The terminal attachment picker (see
-    /// `TerminalChat.selectAttachmentURLInteractively(startingAt:)`), which
+    /// `TerminalChat.selectAttachmentURLsInteractively(startingAt:)`), which
     /// says itself why a folder cannot be shown and closes an open
-    /// `/subagent` or `/artifacts` panel right before its menu opens.
-    func pickAttachment(startingAt directory: URL) async -> URL? {
+    /// `/subagent` or `/artifacts` panel right before its menu opens. It
+    /// returns every file the operator ticked, across folders.
+    func pickAttachments(startingAt directory: URL) async -> [URL]? {
         guard let chat else { return nil }
-        return await chat.selectAttachmentURLInteractively(startingAt: directory)
+        return await chat.selectAttachmentURLsInteractively(startingAt: directory)
+    }
+
+    /// The single-file form of ``pickAttachments(startingAt:)``: the first
+    /// file the picker returns, `nil` when the operator cancelled.
+    func pickAttachment(startingAt directory: URL) async -> URL? {
+        await pickAttachments(startingAt: directory)?.first
     }
 
     /// The key-help line of a focused multiple-choice menu.

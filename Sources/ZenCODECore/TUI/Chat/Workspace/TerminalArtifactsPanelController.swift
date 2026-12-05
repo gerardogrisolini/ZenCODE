@@ -25,7 +25,8 @@ import ZenCODERuntime
 /// earlier read never replaces a newer one.
 ///
 /// The list shows each file on one row, whose columns line up from one row to
-/// the next (``choiceEntries(_:standardErrorIsTerminal:)``). In the diff of a
+/// the next (``choiceEntries(_:standardErrorIsTerminal:)``), one blank row
+/// apart whatever the number of rows. In the diff of a
 /// file picked from the list `Esc` goes back to the list, focused on that
 /// file, and closes the panel from there; in the diff the panel opened on
 /// directly (the only file) `Esc` closes the panel.

@@ -235,6 +235,10 @@ final class ChatSlotInteractionHost: ChatInteractionHost, Sendable {
     func pickAttachment(startingAt directory: URL) async -> URL? {
         await ask { await $0.pickAttachment(startingAt: directory) }
     }
+
+    func pickAttachments(startingAt directory: URL) async -> [URL]? {
+        await ask { await $0.pickAttachments(startingAt: directory) }
+    }
 }
 
 /// The host of a slot between incarnations, when the slot asks with pending

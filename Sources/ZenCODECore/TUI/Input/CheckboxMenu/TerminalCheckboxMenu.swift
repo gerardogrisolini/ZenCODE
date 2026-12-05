@@ -20,17 +20,24 @@ public struct TerminalCheckboxMenuItem<Value: Hashable> {
     public let title: String
     public let detail: String?
     public let groupTitle: String?
+    /// Whether the row can be ticked. Only multiple-selection menus honour it:
+    /// there a row that is not selectable shows no checkbox, and toggling it or
+    /// selecting all leaves it out, while the cursor can still rest on it (for
+    /// example a folder to open). Single-selection menus ignore it.
+    public let isSelectable: Bool
 
     public init(
         value: Value,
         title: String,
         detail: String?,
-        groupTitle: String? = nil
+        groupTitle: String? = nil,
+        isSelectable: Bool = true
     ) {
         self.value = value
         self.title = title
         self.detail = detail
         self.groupTitle = groupTitle
+        self.isSelectable = isSelectable
     }
 }
 
@@ -333,21 +340,11 @@ public enum TerminalCheckboxMenu {
                 var headerScrollLimit = 0
                 func presentation() -> TerminalPrimaryScreen.Modal {
                     let lines = groupedItemLines(items: items) { offset, item in
-                        // A line is dimmed and loses its cursor while the
-                        // table has control.
-                        let focus = offset == focusedIndex && !headerFocused ? ">" : " "
-                        let marker: String
-                        switch state {
-                        case let .multiple(values): marker = values.contains(item.value) ? "[x]" : "[ ]"
-                        case let .single(value): marker = value == item.value ? "(x)" : "( )"
-                        }
-                        let entry = "\(marker) \(item.title)\(detailSuffix(for: item))"
-                        // `fitLine` trims the blank cursor column of unfocused
-                        // rows; a dimmed row starts with an escape and would
-                        // keep it, so it drops the column to stay in place.
-                        return headerFocused
-                            ? TerminalStyle.Text.muted + entry + TerminalStyle.reset
-                            : "\(focus) \(entry)"
+                        itemLine(
+                            for: item, in: state,
+                            isFocused: offset == focusedIndex && !headerFocused,
+                            tableFocused: headerFocused
+                        )
                     }
                     let help = helpLinesOverride ?? state.helpLines
                     return .init(
@@ -394,6 +391,48 @@ public enum TerminalCheckboxMenu {
 
     enum SelectionAction { case `continue`, submit, cancel }
 
+    /// The text of the menu line of `item`.
+    ///
+    /// A line is dimmed and loses its cursor while the header table has
+    /// control (`tableFocused`). `fitLine` trims the blank cursor column of an
+    /// unfocused row; a dimmed row starts with an escape and would keep it, so
+    /// it drops the column to stay in place. A row without a checkbox (see
+    /// ``checkboxMarker(for:in:)``) would lose the width of its blank marker
+    /// to the same trim, so it also starts with an escape and drops the column.
+    static func itemLine<Value: Hashable>(
+        for item: TerminalCheckboxMenuItem<Value>,
+        in state: SelectionState<Value>,
+        isFocused: Bool,
+        tableFocused: Bool
+    ) -> String {
+        let marker = checkboxMarker(for: item, in: state)
+        let entry = "\(marker) \(item.title)\(detailSuffix(for: item))"
+        if tableFocused {
+            return TerminalStyle.Text.muted + entry + TerminalStyle.reset
+        }
+        if !isFocused, marker.first == " " {
+            return TerminalStyle.reset + entry
+        }
+        return "\(isFocused ? ">" : " ") \(entry)"
+    }
+
+    /// The three-column marker in front of `item`'s title. In a multiple
+    /// selection a row that is not selectable shows no checkbox but keeps the
+    /// marker's width, so the titles stay aligned; a single selection ignores
+    /// ``TerminalCheckboxMenuItem/isSelectable``.
+    static func checkboxMarker<Value: Hashable>(
+        for item: TerminalCheckboxMenuItem<Value>,
+        in state: SelectionState<Value>
+    ) -> String {
+        switch state {
+        case let .multiple(values):
+            guard item.isSelectable else { return "   " }
+            return values.contains(item.value) ? "[x]" : "[ ]"
+        case let .single(value):
+            return value == item.value ? "(x)" : "( )"
+        }
+    }
+
     static func apply<Value: Hashable>(
         key: Key,
         items: [TerminalCheckboxMenuItem<Value>],
@@ -410,15 +449,18 @@ public enum TerminalCheckboxMenu {
         case .toggle:
             switch state {
             case var .multiple(selectedValues):
-                let value = items[focusedIndex].value
-                selectedValues.formSymmetricDifference([value])
+                let item = items[focusedIndex]
+                guard item.isSelectable else { break }
+                selectedValues.formSymmetricDifference([item.value])
                 state = .multiple(selectedValues)
             case .single:
                 state = .single(items[focusedIndex].value)
                 return .submit
             }
         case .selectAll:
-            if case .multiple = state { state = .multiple(Set(items.map(\.value))) }
+            if case .multiple = state {
+                state = .multiple(Set(items.lazy.filter(\.isSelectable).map(\.value)))
+            }
         case .selectNone:
             if case .multiple = state { state = .multiple([]) }
         case .submit:

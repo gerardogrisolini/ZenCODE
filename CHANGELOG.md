@@ -30,6 +30,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
   next to the chat's accents.
 - Terminal `/tools logs` keeps one blank row between entries, even when the
   list scrolls.
+- Terminal `/artifacts` and `/subagent` keep one blank row between the entries
+  of their list, whatever their number: a list longer than the panel no longer
+  drops the blank rows.
 - Terminal `/tools logs` lists records from oldest to newest and opens with
   focus on the newest record at the bottom.
 - Terminal `/tools logs` shows timestamps in gray in the list.
@@ -37,6 +40,17 @@ Release tags follow the strict `vX.Y.Z` contract described in
   and reads the system log in the background, instead of seeming to ignore the
   command until the read ends. `Esc` or `q` close the panel and stop the read;
   an empty or unreadable log closes the panel and says why.
+- Terminal `/attach` without arguments now picks more than one image or video
+  file: Space (or `X`) ticks or unticks a file, `A` and `N` tick or untick every
+  file of the folder shown, and the ticks stay while you move between folders;
+  the title counts the files ticked so far. Enter opens the folder (or `..`)
+  under the cursor and, on a file, attaches every ticked file, or just that
+  file when none is ticked, as before; `Esc`/`Q` cancel without changing the
+  pending attachments. Folders and `..` show no checkbox and cannot be ticked.
+  `TerminalCheckboxMenuItem` gains `isSelectable` (default `true`), and
+  `ChatInteractionHost` gains `pickAttachments(startingAt:)`, whose default
+  offers the file of `pickAttachment(startingAt:)`, so existing hosts keep
+  working.
 
 ### Fixed
 

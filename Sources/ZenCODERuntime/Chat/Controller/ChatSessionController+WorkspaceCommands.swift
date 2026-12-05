@@ -161,9 +161,11 @@ extension ChatSessionController {
 
     // MARK: - /attach
 
-    /// `/attach`: the picker without arguments, `list`, `delete`, or the
-    /// image and video files the arguments name, which are staged in
-    /// ``pendingAttachments`` for the next prompt.
+    /// `/attach`: the picker without arguments (one or more files, see
+    /// ``ChatInteractionHost/pickAttachments(startingAt:)``), `list`,
+    /// `delete`, or the image and video files the arguments name, which are
+    /// staged in ``pendingAttachments`` for the next prompt. A picker that is
+    /// cancelled or returns no file leaves ``pendingAttachments`` untouched.
     func runAttachCommand(line: String) async -> ChatCommandOutcome {
         let rawArguments = ChatCommandRegistry.arguments(from: line, commandPrefix: "/attach")
 
@@ -175,12 +177,12 @@ extension ChatSessionController {
                     notices: [.requiresInteractiveHost(.attachmentSelection)]
                 )
             }
-            guard let selectedURL = await host.pickAttachment(
+            guard let selectedURLs = await host.pickAttachments(
                 startingAt: homeDirectory.standardizedFileURL
-            ) else {
+            ), !selectedURLs.isEmpty else {
                 return ChatCommandOutcome(notices: [.attachmentSelectionCancelled])
             }
-            urls = [selectedURL]
+            urls = selectedURLs
         } else {
             do {
                 let paths = try Self.splitAttachmentCommandArguments(rawArguments)
