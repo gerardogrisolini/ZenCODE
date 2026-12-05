@@ -10,6 +10,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+## [7.0.1] - 2026-12-05
+
 ### Changed
 
 - Terminal `/tools logs` and its non-interactive snapshot show only the tool
@@ -7574,7 +7576,8 @@ First stable release.
 - Removed local inference in favor of remote providers.
 - Removed the dedicated Xcode agent profile.
 
-[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v7.0.0...HEAD
+[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v7.0.1...HEAD
+[7.0.1]: https://github.com/gerardogrisolini/ZenCODE/compare/v7.0.0...v7.0.1
 [7.0.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.3.3...v7.0.0
 [6.3.3]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.3.2...v6.3.3
 [6.3.2]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.3.1...v6.3.2
