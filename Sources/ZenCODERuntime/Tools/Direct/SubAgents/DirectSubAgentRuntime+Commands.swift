@@ -140,14 +140,10 @@ extension DirectSubAgentRuntime {
                     mutateAgent(record.id) { agent in
                         agent.supersededByAttemptID = receipt.attemptID
                         agent.pendingRelease = true
-                        agent.pendingReleaseReason = Self.standbySupersededReason
                         agent.updatedAt = .now
                     }
                     guard record.status == .standby else { continue }
-                    await closeStandbyAgent(
-                        id: record.id,
-                        reason: Self.standbySupersededReason
-                    )
+                    await closeStandbyAgent(id: record.id)
                 }
             }
             let receiptsByAgentID = Dictionary(

@@ -238,7 +238,6 @@ extension DirectSubAgentRuntime {
                 agent.pendingPrompts.removeAll()
                 agent.pendingOperatorReplyFlags.removeAll()
                 agent.pendingRelease = false
-                agent.pendingReleaseReason = nil
                 agent.status = .closed
                 agent.latestError = "Delegated execution interrupted with its root session."
                 agent.prepareForTerminalRetention()
@@ -305,7 +304,6 @@ extension DirectSubAgentRuntime {
                   agent.pendingPrompts.removeAll()
                   agent.pendingOperatorReplyFlags.removeAll()
                   agent.pendingRelease = false
-                  agent.pendingReleaseReason = nil
                   agent.status = .closed
                   agent.latestError = nil
                   agent.prepareForTerminalRetention()

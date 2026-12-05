@@ -188,12 +188,7 @@ extension DirectSubAgentRuntime {
                 }) else {
                 return
             }
-            await closeStandbyAgent(
-                id: oldest.id,
-                reason: "Standby capacity for this session is limited to "
-                    + "\(capacity) agents; the least recently active standby "
-                    + "agent was released."
-            )
+            await closeStandbyAgent(id: oldest.id)
             // Defensive stop: `closeStandbyAgent` always closes a resident, so
             // the loop shrinks the resident set on every iteration.
             guard agents[oldest.id]?.status == .closed else {
@@ -256,8 +251,7 @@ extension DirectSubAgentRuntime {
     /// graph observer has already stopped.
     func releaseStandbyAgents(
         rootSessionID: String,
-        graphID: String?,
-        reason: String
+        graphID: String?
     ) async {
         let toRelease = agents.values
             .filter { record in
@@ -272,7 +266,6 @@ extension DirectSubAgentRuntime {
                 where: { isStandbyResident($0) },
                 { current in
                     current.pendingRelease = true
-                    current.pendingReleaseReason = reason
                     current.updatedAt = .now
                     return current
                 }
@@ -283,7 +276,7 @@ extension DirectSubAgentRuntime {
                 // A response is in flight; close it at turn end.
                 continue
             }
-            await closeStandbyAgent(id: record.id, reason: reason)
+            await closeStandbyAgent(id: record.id)
         }
     }
 
@@ -303,21 +296,14 @@ extension DirectSubAgentRuntime {
               isStandbyResident(agent) else {
             return false
         }
-        let reason: String
-        if agent.pendingRelease {
-            reason = agent.pendingReleaseReason ?? Self.standbyReleasedReason
-        } else if agent.supersededByAttemptID != nil {
-            reason = Self.standbySupersededReason
-        } else if agent.standbyTurns >= Self.maximumStandbyTurnsPerAgent {
-            reason = Self.standbyBudgetExhaustedReason
-        } else if await isStandbyEligible(agent) {
+        let mustRelease = agent.pendingRelease
+            || agent.supersededByAttemptID != nil
+            || agent.standbyTurns >= Self.maximumStandbyTurnsPerAgent
+        if !mustRelease, await isStandbyEligible(agent) {
             return false
-        } else {
-            reason = Self.standbyEndedReason
         }
         await closeStandbyAgent(
             id: agentID,
-            reason: reason,
             cancellingWorkLoop: cancellingWorkLoop
         )
         return true
@@ -334,9 +320,16 @@ extension DirectSubAgentRuntime {
     /// where `discardInactiveTaskAttemptWork` leaves a standby agent whose
     /// follow-up was denied. Closing `.idle` residents is what prevents a
     /// budget-exhausted agent from leaking its backend.
+    ///
+    /// A release is the administrative end of an attempt that already
+    /// completed, whatever triggers it (graph completion, a newer attempt, the
+    /// capacity or turn budget, the idle timeout), so it is not a failure and
+    /// never writes `latestError`: every presentation paints that field as an
+    /// error. The field stays as the agent left it, which keeps an error the
+    /// agent really reported (for instance a failed standby follow-up) visible
+    /// on the closed record instead of masking it with the release.
     func closeStandbyAgent(
         id: String,
-        reason: String,
         cancellingWorkLoop: Bool = true
     ) async {
         guard let closing = mutateAgent(
@@ -347,9 +340,7 @@ extension DirectSubAgentRuntime {
                 agent.pendingPrompts.removeAll()
                 agent.pendingOperatorReplyFlags.removeAll()
                 agent.pendingRelease = false
-                agent.pendingReleaseReason = nil
                 agent.status = .closed
-                agent.latestError = reason
                 agent.prepareForTerminalRetention()
                 agent.updatedAt = .now
                 return (agent: agent, runTask: runTask)
@@ -443,8 +434,7 @@ extension DirectSubAgentRuntime {
             }
             await releaseStandbyAgents(
                 rootSessionID: rootSessionID,
-                graphID: graphID,
-                reason: "Task graph \(graphID) is \(snapshot.state.rawValue)."
+                graphID: graphID
             )
         }
         return !agents.values.contains { record in
@@ -510,20 +500,16 @@ extension DirectSubAgentRuntime {
             // Never interrupt an in-flight standby turn: it is re-evaluated by
             // `recordStandbyTurnCompletion` as soon as the response lands.
             guard !record.status.isPending else { continue }
-            let reason: String
-            if record.pendingRelease {
-                reason = record.pendingReleaseReason ?? Self.standbyReleasedReason
-            } else if record.standbyTurns >= Self.maximumStandbyTurnsPerAgent {
-                reason = Self.standbyBudgetExhaustedReason
-            } else if let standbySince = record.standbySince,
-                      now.timeIntervalSince(standbySince) > Self.standbyIdleTimeout {
-                reason = Self.standbyIdleTimeoutReason
-            } else if await isStandbyEligible(record) {
+            let idleTimeoutExpired = record.standbySince.map {
+                now.timeIntervalSince($0) > Self.standbyIdleTimeout
+            } ?? false
+            let mustRelease = record.pendingRelease
+                || record.standbyTurns >= Self.maximumStandbyTurnsPerAgent
+                || idleTimeoutExpired
+            if !mustRelease, await isStandbyEligible(record) {
                 continue
-            } else {
-                reason = Self.standbyEndedReason
             }
-            await closeStandbyAgent(id: record.id, reason: reason)
+            await closeStandbyAgent(id: record.id)
         }
     }
 
@@ -548,17 +534,4 @@ extension DirectSubAgentRuntime {
             cancellingWorkLoop: false
         )
     }
-
-    // MARK: - Release reasons
-
-    static let standbyReleasedReason = "Standby released."
-    static let standbySupersededReason = "Superseded by a new task attempt."
-    static var standbyBudgetExhaustedReason: String {
-        "Standby turn budget exhausted (\(maximumStandbyTurnsPerAgent) turns)."
-    }
-    static var standbyIdleTimeoutReason: String {
-        "Standby idle timeout exceeded (\(Int(standbyIdleTimeout))s)."
-    }
-    static let standbyEndedReason =
-        "Standby ended: this agent is no longer eligible to remain on standby."
 }

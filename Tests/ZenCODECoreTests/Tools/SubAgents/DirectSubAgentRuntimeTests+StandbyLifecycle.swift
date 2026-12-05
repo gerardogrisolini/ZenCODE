@@ -12,6 +12,7 @@ extension DirectSubAgentRuntimeTests {
         let (orchestrator, runtime) = try await standbyRuntime(backend: backend)
         let agent = try #require(await runtime.snapshots().first)
         #expect(agent.status == .standby)
+        #expect(agent.latestError == nil)
 
         // Task validation keeps the goal open and the agent in standby until
         // the coordinator explicitly finalizes the whole objective.
@@ -36,7 +37,11 @@ extension DirectSubAgentRuntimeTests {
         // the resident. It is the lifecycle edge under test, unlike a snapshot
         // poll that may run before the observer is scheduled.
         await backend.waitUntilShutdownCount(1)
-        #expect(await runtime.snapshots().first { $0.id == agent.id }?.status == .closed)
+        let released = try #require(await runtime.snapshots().first { $0.id == agent.id })
+        #expect(released.status == .closed)
+        // The normal end of the work is not a failure: the terminal paints
+        // `latestError` as "❌ …", so the release must leave it empty.
+        #expect(released.latestError == nil)
 
         await runtime.shutdown()
     }
@@ -132,8 +137,57 @@ extension DirectSubAgentRuntimeTests {
         // agent is closed — it never returns to `.standby`.
         await backend.release()
         await backend.waitUntilShutdown()
-        #expect(await runtime.snapshots().first { $0.id == agent.id }?.status == .closed)
+        let released = try #require(await runtime.snapshots().first { $0.id == agent.id })
+        #expect(released.status == .closed)
+        // The release deferred to the end of the turn is the same normal end:
+        // it reports no error either.
+        #expect(released.latestError == nil)
         #expect(await backend.shutdownCount() == 1)
+
+        await runtime.shutdown()
+    }
+
+    @Test
+    func releaseKeepsTheErrorOfAFailedStandbyFollowUp() async throws {
+        let backend = BlockingSubAgentRuntimeBackend(responseText: "done")
+        let (orchestrator, runtime) = try await standbyRuntime(backend: backend)
+        let agent = try #require(await runtime.snapshots().first)
+        #expect(agent.status == .standby)
+        #expect(agent.latestError == nil)
+
+        // Drive the release deterministically: stop the async graph observer so
+        // only the explicit call below releases the resident.
+        await runtime.removeGraphObserver(rootSessionID: "root")
+
+        // A follow-up turn fails: that error is real. The runtime shuts the
+        // backend down once it has recorded it, which is the edge to wait for.
+        await backend.failNextPrompt()
+        try await sendCoordinatorMessage("Summarize the work", to: agent.id, in: runtime)
+        await backend.waitUntilShutdown()
+        let failed = try #require(await runtime.snapshots().first { $0.id == agent.id })
+        #expect(failed.status == .failed)
+        #expect(failed.latestError == StandbyFollowUpFailure().errorDescription)
+
+        // The graph completes: releasing the failed resident closes it, but the
+        // release must not replace the error it really reported.
+        _ = try await orchestrator.validateTaskResult(
+            sessionID: "root",
+            taskID: "task-a",
+            succeeded: true
+        )
+        let ready = try #require(try await orchestrator.graphSnapshot(
+            sessionID: "root",
+            graphID: "workflow"
+        ))
+        _ = try await orchestrator.updateWorkflow(
+            sessionID: "root", graphID: ready.id, state: .completed,
+            message: nil, expectedRevision: ready.revision
+        )
+        let noMoreResidents = await runtime.releaseTerminatedStandbyGraphs(rootSessionID: "root")
+        #expect(noMoreResidents)
+        let released = try #require(await runtime.snapshots().first { $0.id == agent.id })
+        #expect(released.status == .closed)
+        #expect(released.latestError == StandbyFollowUpFailure().errorDescription)
 
         await runtime.shutdown()
     }
@@ -163,15 +217,23 @@ private func sendCoordinatorMessage(
     #expect(delivery.recipients.map(\.id) == [agentID])
 }
 
+/// The error a standby follow-up turn fails with. Its description is fixed, so
+/// the test can compare the text the runtime records on every platform.
+private struct StandbyFollowUpFailure: LocalizedError {
+    var errorDescription: String? { "The standby follow-up failed." }
+}
+
 /// A controllable `AgentRuntimeBackend` whose `sendPrompt` suspends until
 /// `release()` is called, so a standby follow-up turn can be held in flight
-/// while a test mutates the task graph. The first turn (the task attempt)
-/// completes normally because the gate is armed only after standby is reached.
+/// while a test mutates the task graph, or fails on demand with
+/// ``StandbyFollowUpFailure``. The first turn (the task attempt) completes
+/// normally because the gate is armed only after standby is reached.
 private actor BlockingSubAgentRuntimeBackend: AgentRuntimeBackend {
     private let responseText: String
     private var shutdownCalls = 0
     private var sentPrompts = 0
     private var shouldBlock = false
+    private var shouldFail = false
     private var released = false
     private var blocked = false
     private var continuation: CheckedContinuation<Void, Never>?
@@ -184,6 +246,10 @@ private actor BlockingSubAgentRuntimeBackend: AgentRuntimeBackend {
 
     func blockNextPrompt() {
         shouldBlock = true
+    }
+
+    func failNextPrompt() {
+        shouldFail = true
     }
 
     func release() {
@@ -221,6 +287,10 @@ private actor BlockingSubAgentRuntimeBackend: AgentRuntimeBackend {
         onEvent _: @escaping @Sendable (DirectAgentEvent) async -> Void
     ) async throws -> DirectAgentResponse {
         sentPrompts += 1
+        if shouldFail {
+            shouldFail = false
+            throw StandbyFollowUpFailure()
+        }
         if shouldBlock {
             shouldBlock = false
             // `released` guards against a `release()` that arrived before this

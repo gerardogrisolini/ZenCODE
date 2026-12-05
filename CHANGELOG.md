@@ -40,6 +40,11 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- Sub-agents: a delegated agent released from standby after the normal end of
+  its work (for instance, the task graph completing) no longer shows
+  "❌ Task graph … is completed." next to `[CLOSED]`. An error the agent really
+  reported, such as a failed follow-up turn, is kept on the closed agent.
+
 - Tool execution logs fit within the system logger's message limit. Long
   details are shortened before logging, so `/tools logs` can still identify
   the tool and show its outcome instead of an incomplete record.
