@@ -10,6 +10,12 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Changed
+
+- macOS app: the artifact cards you have not opened yet are marked only by an
+  orange border, in the accent color, instead of an accent dot and a fainter
+  border.
+
 ## [7.0.1] - 2026-12-05
 
 ### Changed

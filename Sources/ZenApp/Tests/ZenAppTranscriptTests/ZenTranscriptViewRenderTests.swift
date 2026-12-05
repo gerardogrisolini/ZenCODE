@@ -183,7 +183,6 @@ struct ZenTranscriptViewRenderTests {
                 ),
                 explanation: "Added the logo."
             )),
-            AnyView(ZenUnreadDot()),
             AnyView(ZenFileArtifactCard(
                 artifact: FileChangeArtifact(
                     absolutePath: "/p/logo.png", displayPath: "logo.png", status: .added,

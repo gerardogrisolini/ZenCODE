@@ -71,21 +71,6 @@ enum ZenFileArtifactPresentation {
     }
 }
 
-/// The mark of a card that was not opened yet: a small dot in the accent
-/// color, like the unread dot of Mail and of the terminal's artifacts panel
-/// (`●`). Decorative: the card carries the state as its accessibility value
-/// (``ZenFileArtifactPresentation/accessibilityValue(readed:)``).
-struct ZenUnreadDot: View {
-    @Environment(\.zenPalette) private var palette
-
-    var body: some View {
-        Circle()
-            .fill(palette.accent)
-            .frame(width: 6, height: 6)
-            .accessibilityHidden(true)
-    }
-}
-
 /// The status icon of a file artifact, in its color.
 struct ZenFileArtifactStatusIcon: View {
     let status: FileChangeArtifact.Status

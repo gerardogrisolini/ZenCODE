@@ -19,9 +19,9 @@ import ZenAppTheme
 /// artifact follows when it was a sub-agent. The card starts collapsed: the
 /// header reveals the explanation and the diff, or why there is no diff (every
 /// card opens). While the card is unread (`readed` is `false`) it carries a
-/// dot in the accent color and an accent border, and `Unread` as its
-/// accessibility value; opening it is what reads it, and the card tells its
-/// owner through `onOpen`.
+/// border in the accent color (orange), and `Unread` as its accessibility
+/// value; opening it is what reads it, and the card tells its owner through
+/// `onOpen`.
 public struct ZenFileArtifactCard: View {
     private let artifact: FileChangeArtifact
     private let agentID: String?
@@ -85,22 +85,13 @@ public struct ZenFileArtifactCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .zenContentCard(cornerRadius: 10, padding: 10)
         .overlay {
-            // The accent border of an unread card, over the card's own.
+            // The accent border of an unread card, over the card's own: the
+            // only mark of the unread state, so it moves nothing.
             if !readed {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(palette.accent.opacity(0.6), lineWidth: 1)
+                    .strokeBorder(palette.accent, lineWidth: 1)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-            }
-        }
-        .overlay(alignment: .topLeading) {
-            // The dot sits in the card's leading padding, level with the
-            // header's first line, so the unread state moves nothing.
-            if !readed {
-                ZenUnreadDot()
-                    .padding(.leading, 2)
-                    .padding(.top, 15)
-                    .allowsHitTesting(false)
             }
         }
         .animation(.snappy(duration: 0.2), value: readed)

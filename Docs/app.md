@@ -266,7 +266,7 @@ its folder, the line counts, and the sub-agent that made the change, if any.
 A card starts collapsed; its disclosure reveals the explanation and the
 diff, or says that there is no diff to show (a binary file, or a change
 without evidence of a diff), so every card opens. A card you have not opened
-yet shows an accent dot and border until you open it: showing or scrolling
+yet shows an orange (accent) border until you open it: showing or scrolling
 the sidebar does not count, a new card of the same file starts unread, and a
 new or loaded session starts over; the badge of the **Artifacts** button
 counts these cards, also while the sidebar is closed. Nothing of it is saved.
