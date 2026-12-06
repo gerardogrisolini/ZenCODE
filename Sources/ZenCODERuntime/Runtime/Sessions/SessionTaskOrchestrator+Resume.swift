@@ -363,17 +363,34 @@ extension SessionTaskOrchestrator {
     /// user chose current. This explicit startup recovery may supersede another
     /// incomplete graph from the same old session; any other active graph is
     /// archived only after restore has interrupted its in-flight attempts.
+    /// The checkpoint session needs root access: a delegated sub-agent session
+    /// and a root supervised by a delegated coordinator are refused.
     @discardableResult
     public func resumeTaskGraph(
         _ selectedGraph: ResumableTaskGraph,
         workingDirectory: URL
     ) throws -> TaskGraphSnapshot {
+        let sessionID = try requireRootAccess(selectedGraph.sessionID)
+        return try resumeTaskGraph(
+            selectedGraph,
+            sessionID: sessionID,
+            workingDirectory: workingDirectory
+        )
+    }
+
+    /// ``resumeTaskGraph(_:workingDirectory:)`` once the caller has checked
+    /// root access and resolved the owner `sessionID` of the selected graph.
+    private func resumeTaskGraph(
+        _ selectedGraph: ResumableTaskGraph,
+        sessionID: String,
+        workingDirectory: URL
+    ) throws -> TaskGraphSnapshot {
         try registerSession(
-            id: selectedGraph.sessionID,
+            id: sessionID,
             workingDirectory: workingDirectory,
             restoreIfAvailable: true
         )
-        guard var sessionState = sessionStates[selectedGraph.sessionID],
+        guard var sessionState = sessionStates[sessionID],
               var graph = sessionState.graphs[selectedGraph.graphID] else {
             throw SessionTaskOrchestratorError.graphNotFound(selectedGraph.graphID)
         }
@@ -383,7 +400,7 @@ extension SessionTaskOrchestrator {
         if sessionState.currentGraphID == graph.id, graph.state == .active {
             return graph
         }
-        try requireNoTasklessDelegations(sessionID: selectedGraph.sessionID)
+        try requireNoTasklessDelegations(sessionID: sessionID)
 
         let now = Date()
         for otherID in sessionState.graphs.keys where otherID != graph.id {
@@ -401,7 +418,7 @@ extension SessionTaskOrchestrator {
         sessionState.currentGraphID = graph.id
         sessionState.graphs[graph.id] = graph
         try commit(
-            sessionID: selectedGraph.sessionID,
+            sessionID: sessionID,
             state: sessionState,
             eventKind: .restored,
             graphID: graph.id
@@ -439,7 +456,10 @@ extension SessionTaskOrchestrator {
     /// attempt, or a target graph to archive has one, `graphAlreadyExists`
     /// when the target already holds a graph with the same id, and
     /// `activeGraphBlockedByTasklessDelegation` while the target runs a
-    /// taskless sub-agent. After a throw both checkpoints still hold what
+    /// taskless sub-agent. Both the target and, when it differs, the source
+    /// session need root access: a delegated sub-agent session or a root
+    /// supervised by a delegated coordinator is refused with
+    /// `permissionDenied`. After a throw both checkpoints still hold what
     /// they held, apart from the attempts the restore interrupted.
     @discardableResult
     public func adoptResumableTaskGraph(
@@ -448,9 +468,20 @@ extension SessionTaskOrchestrator {
         workingDirectory: URL
     ) throws -> TaskGraphSnapshot {
         let targetSessionID = try requireRootAccess(rawTargetSessionID)
-        let sourceSessionID = selectedGraph.sessionID
+        let requestedSourceSessionID = try normalizedSessionID(selectedGraph.sessionID)
+        // The source checkpoint is mutated too, so it needs root access as
+        // well unless it is the target itself.
+        let sourceSessionID = if requestedSourceSessionID == targetSessionID {
+            targetSessionID
+        } else {
+            try requireRootAccess(requestedSourceSessionID)
+        }
         guard sourceSessionID != targetSessionID else {
-            return try resumeTaskGraph(selectedGraph, workingDirectory: workingDirectory)
+            return try resumeTaskGraph(
+                selectedGraph,
+                sessionID: targetSessionID,
+                workingDirectory: workingDirectory
+            )
         }
 
         try registerSession(

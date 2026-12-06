@@ -18,6 +18,7 @@ actor CapturingSubAgentRuntimeBackend: AgentRuntimeBackend {
     private let failsPrompts: Bool
     private let borrowedToolCallOnPrompt: AgentBorrowedToolCall?
     private var sentPrompts: [String] = []
+    private var borrowedToolCallOutputs: [String] = []
     private var sentPromptCountWaiters: [SentPromptCountWaiter] = []
     // A shared fixture may serve multiple roots. Keep blocked turns keyed by
     // their backend session so cancellation of one runtime cannot release the
@@ -177,7 +178,9 @@ actor CapturingSubAgentRuntimeBackend: AgentRuntimeBackend {
         sentPrompts.append(prompt)
         resumeSentPromptCountWaiters()
         if let borrowedToolCallOnPrompt, let borrowedSubAgentToolExecutor {
-            _ = try await borrowedSubAgentToolExecutor(borrowedToolCallOnPrompt)
+            borrowedToolCallOutputs.append(
+                try await borrowedSubAgentToolExecutor(borrowedToolCallOnPrompt)
+            )
         }
         if blocksPrompts {
             // `AgentRuntimeBackend.shutdown()` has no session/root argument.
@@ -228,6 +231,17 @@ actor CapturingSubAgentRuntimeBackend: AgentRuntimeBackend {
 
     func sentPromptCount() -> Int {
         sentPrompts.count
+    }
+
+    /// The prompts sent so far, oldest first.
+    func sentPromptTexts() -> [String] {
+        sentPrompts
+    }
+
+    /// The outputs of the `borrowedToolCallOnPrompt` calls that returned,
+    /// oldest first.
+    func borrowedToolOutputs() -> [String] {
+        borrowedToolCallOutputs
     }
 
     func waitUntilSentPromptCount(_ count: Int) async {

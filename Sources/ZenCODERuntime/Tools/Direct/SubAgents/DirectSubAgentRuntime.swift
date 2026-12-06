@@ -285,6 +285,13 @@ public actor DirectSubAgentRuntime {
     var graphObserverTasks: [String: Task<Void, Never>] = [:]
     /// Periodic reaper that enforces standby timeout and turn budget.
     var standbyReaperTask: Task<Void, Never>?
+    /// The delegated coordinators whose role is ending, by ID: an exit took
+    /// that end over (``takeOverCoordinationEnd(of:)``) and has not completed
+    /// it yet (``completeDelegatedCoordinationEnd(of:closedSubAgents:)``).
+    /// Kept apart from the registry, which ``shutdown()`` empties and pruning
+    /// trims, so an exit that waits for an end taken over by another one
+    /// (``awaitDelegatedCoordinationEnd(of:)``) always finds it.
+    var endingDelegatedCoordinatorIDs: Set<String> = []
 
     /// Public construction with a caller-supplied profile resolver and the
     /// live model catalog. Manifest reads stay uncoordinated, so an arbitrary
@@ -405,6 +412,16 @@ public actor DirectSubAgentRuntime {
         graphObserverTasks.removeAll()
 
         let records = Array(agents.values)
+        // Every agent stops here, in the same actor turn as the registry
+        // empties, so no other exit can take over the end of a delegated
+        // coordinator afterwards. An end that another exit already took over
+        // stays with that exit, and is awaited below.
+        var endedCoordinatorIDs: Set<String> = []
+        for var record in records {
+            if takeOverCoordinationEnd(of: &record) {
+                endedCoordinatorIDs.insert(record.id)
+            }
+        }
         mutateAgents { $0.removeAll() }
 
         if let taskOrchestrator {
@@ -429,22 +446,20 @@ public actor DirectSubAgentRuntime {
         }
         for record in records {
             record.runTask?.cancel()
-            await sharedChat.unregisterParticipant(id: record.id, roomID: record.rootSessionID)
         }
-        for record in records {
-            // Every record is a child session with its own recall state. The
-            // runtime can be torn down without the enclosing runner, so each
-            // child must release its state explicitly.
-            await MemoryTurnCoordinator.shared.discard(sessionID: record.sessionID)
-            await record.backend.updateBorrowedSubAgentToolExecutor(nil)
-            await record.backend.shutdown()
-            if let taskOrchestrator {
-                // A child without a task is registered as delegated for the
-                // life of its backend: unregister only once it has shut down.
-                await taskOrchestrator.unregisterDelegatedSession(
-                    executionSessionID: record.sessionID
-                )
-            }
+        // The sub-agents end first and the delegated coordinators last, as on
+        // every other exit: a coordinator's backend shuts down after those of
+        // its sub-agents, and its session is unregistered only after its own
+        // backend. The registry is already empty, so the end of a coordinator
+        // finds no sub-agent left to close.
+        for record in records where !record.isDelegatedCoordinator {
+            await endBackendAndSession(of: record, endsCoordination: false)
+        }
+        for record in records where record.isDelegatedCoordinator {
+            await endBackendAndSession(
+                of: record,
+                endsCoordination: endedCoordinatorIDs.contains(record.id)
+            )
         }
         for record in records {
             await releaseTasklessDelegationReservation(
@@ -452,6 +467,10 @@ public actor DirectSubAgentRuntime {
                     (rootSessionID: record.rootSessionID, reservationID: $0)
                 }
             )
+        }
+        for record in records
+        where record.isDelegatedCoordinator && !endedCoordinatorIDs.contains(record.id) {
+            _ = await awaitDelegatedCoordinationEnd(of: record.id)
         }
     }
 
@@ -485,8 +504,10 @@ public actor DirectSubAgentRuntime {
         switch request.name {
         case "agent.create":
             // The delegating session is the session executing this
-            // `agent.create` (a child's `agent.*` calls go to the borrowed
-            // executor, which refuses `agent.create`).
+            // `agent.create`. A child's `agent.*` calls go to the borrowed
+            // executor instead, which forwards `agent.create` only for the
+            // active delegated coordinator, with that coordinator's session
+            // as the delegating one.
             return try await createAgents(
                 arguments: request.arguments,
                 workingDirectory: workingDirectory,
@@ -534,7 +555,7 @@ extension AgentRuntimeConfiguration {
         ).withDelegatingSessionID(
             context.delegatingSessionID,
             inheritsFeatureExposures: context.inheritsFeatureExposures
-        )
+        ).withDelegatedCoordinator(context.isDelegatedCoordinator)
         if locksModelToSession {
             return identifiedConfiguration
         }

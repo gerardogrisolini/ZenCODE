@@ -31,6 +31,11 @@ public struct ToolExecutionContext: Sendable, Equatable {
     /// the coordinator's own profile under a restricted grant, which inherits
     /// that grant. Set by the runtime when the sub-agent is created.
     public let inheritsFeatureExposures: Bool
+    /// Whether this sub-agent is the delegated coordinator of its root session
+    /// (`coordinator: true` of `agent.create`): its executor keeps the `agent.*`
+    /// and `tasks.*` tools of its grant, which an ordinary sub-agent's executor
+    /// hides and refuses. Set by the runtime when the sub-agent is created.
+    public let isDelegatedCoordinator: Bool
 
     public init(
         agentID: String? = nil,
@@ -41,7 +46,8 @@ public struct ToolExecutionContext: Sendable, Equatable {
         modelID: String? = nil,
         isSubAgent: Bool = false,
         delegatingSessionID: String? = nil,
-        inheritsFeatureExposures: Bool = false
+        inheritsFeatureExposures: Bool = false,
+        isDelegatedCoordinator: Bool = false
     ) {
         self.agentID = agentID?.nilIfBlank
         self.agentName = agentName?.nilIfBlank
@@ -52,6 +58,7 @@ public struct ToolExecutionContext: Sendable, Equatable {
         self.isSubAgent = isSubAgent
         self.delegatingSessionID = delegatingSessionID?.nilIfBlank
         self.inheritsFeatureExposures = inheritsFeatureExposures
+        self.isDelegatedCoordinator = isDelegatedCoordinator
     }
 
     func resolved(fallbackAgentID: String?) -> ToolExecutionContext {
@@ -66,7 +73,8 @@ public struct ToolExecutionContext: Sendable, Equatable {
             modelID: modelID,
             isSubAgent: isSubAgent,
             delegatingSessionID: delegatingSessionID,
-            inheritsFeatureExposures: inheritsFeatureExposures
+            inheritsFeatureExposures: inheritsFeatureExposures,
+            isDelegatedCoordinator: isDelegatedCoordinator
         )
     }
 }

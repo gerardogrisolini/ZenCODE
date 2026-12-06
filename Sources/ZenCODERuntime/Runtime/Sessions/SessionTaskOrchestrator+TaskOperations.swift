@@ -10,10 +10,10 @@ import ToolCore
 
 extension SessionTaskOrchestrator {
     /// A delegated caller reads through its root session; returns that scope.
+    /// A delegated coordinator reads the whole root graph without a scope.
     private func readScope(_ rawSessionID: String) throws -> (scope: TaskExecutionScope?, sessionID: String) {
         let callerSessionID = try normalizedSessionID(rawSessionID)
-        let scope = executionScopes[callerSessionID]
-        return (scope, scope?.rootSessionID ?? callerSessionID)
+        return (executionScopes[callerSessionID], ownerSessionID(forCaller: callerSessionID))
     }
 
     private func requireReadableGraph(_ graph: TaskGraphSnapshot, scope: TaskExecutionScope?) throws {
@@ -91,11 +91,11 @@ extension SessionTaskOrchestrator {
     ) throws -> TaskRecordView {
         let callerSessionID = try normalizedSessionID(rawSessionID)
         let scope = executionScopes[callerSessionID]
-        if scope == nil {
-            // A delegated session with no task scope has no right to mutate.
-            _ = try requireRootAccess(callerSessionID)
-        }
-        let sessionID = scope?.rootSessionID ?? callerSessionID
+        // A scoped sub-agent mutates its root graph within the limits below. A
+        // delegated session with no task scope has no right to mutate, and a
+        // supervised root leaves its graph to the delegated coordinator, which
+        // updates it like the root without a scope.
+        let sessionID = try scope?.rootSessionID ?? requireRootAccess(callerSessionID)
         if let scopedGraphID = scope?.graphID,
            let requestedGraphID = graphID?.nilIfBlank,
            requestedGraphID != scopedGraphID {

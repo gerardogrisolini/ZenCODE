@@ -72,8 +72,12 @@ public actor DirectToolExecutor {
     /// to the root session (`agent.create`, `agent.wait`, `agent.close`,
     /// `tasks.create`, `tasks.retry`, `tasks.cancel`), whatever its grant, and,
     /// for a session with no task, not even the `tasks.list`, `tasks.get`, and
-    /// `tasks.update` reporting tools. Set it only for the session of a
-    /// sub-agent, never for a root session.
+    /// `tasks.update` reporting tools. The executor of a delegated coordinator
+    /// (``ToolExecutionContext/isDelegatedCoordinator``) is the exception: it
+    /// keeps all of them within its grant, but the delegation lifecycle tools
+    /// (`agent.create`, `agent.wait`, `agent.close`) only while this property
+    /// is non-`nil`: without it they are refused as for any other sub-agent.
+    /// Set it only for the session of a sub-agent, never for a root session.
     public var borrowedSubAgentToolExecutor: AgentBorrowedToolExecutor?
     /// Legacy/global providers used by runtimes that do not identify a session.
     public var toolProviderRegistry = AgentToolProviderRegistry()

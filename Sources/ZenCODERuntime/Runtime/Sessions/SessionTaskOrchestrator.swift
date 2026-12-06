@@ -83,8 +83,28 @@ public actor SessionTaskOrchestrator {
 
     /// A delegated sub-agent session that has no task execution scope. The
     /// registry is in-memory only and never enters a persisted checkpoint.
+    ///
+    /// A session with a `coordinatorReservationID` is the delegated
+    /// coordinator of its root session (see
+    /// ``reserveDelegatedCoordinator(rootSessionID:executionSessionID:)``): it
+    /// owns the root task graph, while the root only supervises. Without one
+    /// it is a child without a task, which can never mutate the task graph.
+    ///
+    /// The coordinator role depends only on this registration, never on the
+    /// reservation it records: that reservation is excluded from every
+    /// taskless-delegation check (see
+    /// ``tasklessDelegationReservations(excludingDelegatedCoordinatorOf:)``),
+    /// so the runtime may release it at the end of a turn without effect. Only
+    /// ``unregisterDelegatedSession(executionSessionID:)`` (or discarding the
+    /// root) ends the role and gives the task graph back to the root.
     struct DelegatedSession: Sendable {
         let rootSessionID: String
+        let coordinatorReservationID: UUID?
+
+        init(rootSessionID: String, coordinatorReservationID: UUID? = nil) {
+            self.rootSessionID = rootSessionID
+            self.coordinatorReservationID = coordinatorReservationID
+        }
     }
 
     public let limits: Limits
@@ -184,7 +204,11 @@ public actor SessionTaskOrchestrator {
         requiresExclusiveAccess: Bool
     ) throws -> [UUID] {
         let sessionID = try requireRootAccess(rawSessionID)
-        let existingReservations = tasklessDelegationReservations[sessionID] ?? []
+        // The delegated coordinator's own reservation never conflicts with the
+        // taskless sub-agents it creates.
+        let existingReservations = tasklessDelegationReservations(
+            excludingDelegatedCoordinatorOf: sessionID
+        )
         if let activeGraphID = sessionStates[sessionID]?.graphs.values
             .first(where: { $0.state == .active })?.id {
             throw SessionTaskOrchestratorError.tasklessDelegationRequiresTaskID(activeGraphID)
@@ -206,20 +230,109 @@ public actor SessionTaskOrchestrator {
         return reservationIDs
     }
 
+    /// Releases a taskless delegation reservation. A supervised root session
+    /// may still call it: the runtime releases the reservations of the
+    /// sub-agents it closes with the root session ID.
     func releaseTasklessDelegationReservation(
         sessionID rawSessionID: String,
         reservationID: UUID
     ) throws {
-        let sessionID = try requireRootAccess(rawSessionID)
-        guard var reservations = tasklessDelegationReservations[sessionID] else {
+        let sessionID = try requireOwnerAccess(rawSessionID)
+        removeTasklessDelegationReservation(reservationID, rootSessionID: sessionID)
+    }
+
+    func removeTasklessDelegationReservation(_ reservationID: UUID, rootSessionID: String) {
+        guard var reservations = tasklessDelegationReservations[rootSessionID] else {
             return
         }
         reservations.remove(reservationID)
         if reservations.isEmpty {
-            tasklessDelegationReservations.removeValue(forKey: sessionID)
+            tasklessDelegationReservations.removeValue(forKey: rootSessionID)
         } else {
-            tasklessDelegationReservations[sessionID] = reservations
+            tasklessDelegationReservations[rootSessionID] = reservations
         }
+    }
+
+    /// Atomically reserves the delegated coordinator of a root session: the
+    /// session `executionSessionID` will own the root task graph, and the root
+    /// will only supervise until
+    /// ``unregisterDelegatedSession(executionSessionID:)`` removes it.
+    ///
+    /// The checks run in this order: the root must not be a delegated session
+    /// (scoped or not), must not already have a delegated coordinator;
+    /// `executionSessionID` must not already be registered as delegated, have
+    /// an execution scope, or have task-graph state of its own; the root must
+    /// have no active graph, no current non-terminal graph, and no other
+    /// taskless delegation reservation. Every refusal is `permissionDenied`.
+    /// On success a taskless delegation reservation is inserted for the root
+    /// and the session is registered as delegated with that reservation ID,
+    /// which is returned. The registry is in-memory only.
+    ///
+    /// The reservation is kept as prescribed, but the role depends only on
+    /// the registration (see ``DelegatedSession``): the reservation is
+    /// excluded from every check, and its release by the runtime at the end
+    /// of a turn has no effect.
+    func reserveDelegatedCoordinator(
+        rootSessionID rawRootSessionID: String,
+        executionSessionID rawExecutionSessionID: String
+    ) throws -> UUID {
+        let rootSessionID = try normalizedSessionID(rawRootSessionID)
+        let executionSessionID = try normalizedSessionID(rawExecutionSessionID)
+        guard executionSessionID != rootSessionID else {
+            throw SessionTaskOrchestratorError.permissionDenied(
+                "A delegated coordinator session must differ from its root session."
+            )
+        }
+        guard executionScopes[rootSessionID] == nil,
+              delegatedSessions[rootSessionID] == nil else {
+            throw SessionTaskOrchestratorError.permissionDenied(
+                "Session '\(rootSessionID)' is a delegated sub-agent session and cannot create a delegated coordinator. Only the root session can delegate coordination of its task graph."
+            )
+        }
+        if let coordinatorSessionID = delegatedCoordinatorSessionID(forRootSessionID: rootSessionID) {
+            throw SessionTaskOrchestratorError.permissionDenied(
+                "Session '\(rootSessionID)' already has delegated coordinator session '\(coordinatorSessionID)'. Close it with agent.close before creating another delegated coordinator."
+            )
+        }
+        try requireNoDelegatedRegistrationConflict(
+            executionSessionID: executionSessionID,
+            refusing: [.delegatedCoordinator, .delegatedSession, .executionScope, .ownTaskGraphState]
+        )
+        let sessionState = sessionStates[rootSessionID]
+        if let activeGraphID = sessionState?.graphs.values
+            .first(where: { $0.state == .active })?.id {
+            throw SessionTaskOrchestratorError.permissionDenied(
+                "Task graph '\(activeGraphID)' is active. Complete, cancel, or archive it before creating a delegated coordinator."
+            )
+        }
+        if let currentGraphID = sessionState?.currentGraphID,
+           let current = sessionState?.graphs[currentGraphID],
+           !current.state.isTerminal {
+            throw SessionTaskOrchestratorError.permissionDenied(
+                "Current task graph '\(currentGraphID)' is still \(current.state.rawValue). Complete, cancel, or archive it before creating a delegated coordinator."
+            )
+        }
+        if let reservations = tasklessDelegationReservations[rootSessionID],
+           !reservations.isEmpty {
+            throw SessionTaskOrchestratorError.permissionDenied(
+                "Session '\(rootSessionID)' has \(reservations.count) taskless sub-agent(s) still open. Close them with agent.close before creating a delegated coordinator."
+            )
+        }
+
+        let reservationID = UUID()
+        tasklessDelegationReservations[rootSessionID, default: []].insert(reservationID)
+        delegatedSessions[executionSessionID] = DelegatedSession(
+            rootSessionID: rootSessionID,
+            coordinatorReservationID: reservationID
+        )
+        return reservationID
+    }
+
+    /// The session ID of the delegated coordinator that owns the task graph of
+    /// `rootSessionID`, or `nil` when the root owns it.
+    public func delegatedCoordinatorSessionID(forRootSessionID rawRootSessionID: String) -> String? {
+        guard let rootSessionID = rawRootSessionID.nilIfBlank else { return nil }
+        return delegatedCoordinator(forRootSessionID: rootSessionID)?.sessionID
     }
 
     public func registeredSessionIDs() -> [String] {
@@ -444,12 +557,21 @@ public actor SessionTaskOrchestrator {
     /// its checkpoint (when `deleteCheckpoint` is `true`), and its pending
     /// taskless-delegation reservations; its event streams are finished. It
     /// also removes the execution scopes and the delegated-session
-    /// registrations rooted in the session.
+    /// registrations rooted in the session, its delegated coordinator and the
+    /// coordinator's reservation included.
     ///
     /// The caller must first interrupt the sub-agents of the session, as
     /// ``AgentCoreSessionRunner`` does: a sub-agent still alive when the
     /// registrations are removed would lose its delegated-session registration,
     /// and with it the refusal of task-graph mutations from its session.
+    ///
+    /// Discarding a delegated session itself (`rawSessionID` is the session of
+    /// a delegated coordinator or of another sub-agent) removes nothing of its
+    /// registration and leaves the root task graph untouched: the session owns
+    /// no graph of its own, and the runtime unregisters it with
+    /// ``unregisterDelegatedSession(executionSessionID:)`` only after its
+    /// backend has shut down, so a delegated coordinator keeps the root
+    /// supervised until then.
     public func discardSession(
         id rawSessionID: String,
         deleteCheckpoint: Bool = true
@@ -489,17 +611,22 @@ public actor SessionTaskOrchestrator {
         }
     }
 
+    /// Records the task execution scope of a task-bound sub-agent session. A
+    /// delegated coordinator session passed as the scope root stands for the
+    /// root it owns, and a delegated coordinator session can never receive a
+    /// scope.
     public func registerExecutionScope(
         executionSessionID: String,
         scope: TaskExecutionScope
     ) throws {
-        let executionSessionID = try normalizedSessionID(executionSessionID)
-        let rootSessionID = try normalizedSessionID(scope.rootSessionID)
-        guard executionSessionID != rootSessionID else {
-            throw SessionTaskOrchestratorError.permissionDenied(
-                "A delegated execution session must differ from its root session."
-            )
-        }
+        // A delegated coordinator session stands for the root it owns: the
+        // scope always records the real root session.
+        let (executionSessionID, rootSessionID) = try delegatedRegistrationSessionIDs(
+            executionSessionID: executionSessionID,
+            rootSessionID: scope.rootSessionID,
+            sameSessionMessage: "A delegated execution session must differ from its root session.",
+            refusing: [.delegatedCoordinator]
+        )
         guard let state = sessionStates[rootSessionID],
               let graphID = scope.graphID ?? state.currentGraphID,
               let graph = state.graphs[graphID],
@@ -524,26 +651,38 @@ public actor SessionTaskOrchestrator {
     /// Marks a session as a delegated sub-agent session that has no task
     /// execution scope, so it can never mutate the task graph or control task
     /// lifecycle. Reads are unaffected: the session still sees no graph of its
-    /// own and is not resolved to its root session.
+    /// own and is not resolved to its root session. A delegated coordinator
+    /// session passed as `rootSessionID` stands for the root it owns. A
+    /// session that is already a delegated coordinator, has an execution
+    /// scope, or has task-graph state of its own is refused; registering the
+    /// same child again is allowed.
     public func registerDelegatedSession(
         executionSessionID: String,
         rootSessionID: String
     ) throws {
-        let executionSessionID = try normalizedSessionID(executionSessionID)
-        let rootSessionID = try normalizedSessionID(rootSessionID)
-        guard executionSessionID != rootSessionID else {
-            throw SessionTaskOrchestratorError.permissionDenied(
-                "A delegated session must differ from its root session."
-            )
-        }
+        let (executionSessionID, rootSessionID) = try delegatedRegistrationSessionIDs(
+            executionSessionID: executionSessionID,
+            rootSessionID: rootSessionID,
+            sameSessionMessage: "A delegated session must differ from its root session.",
+            refusing: [.delegatedCoordinator, .executionScope, .ownTaskGraphState]
+        )
         delegatedSessions[executionSessionID] = DelegatedSession(rootSessionID: rootSessionID)
     }
 
-    /// Removes a delegated session registration. Idempotent: an unknown or
-    /// blank session ID is ignored.
+    /// Removes a delegated session registration. For a delegated coordinator
+    /// it also removes its reservation, if still present, so the root owns its
+    /// task graph again. Idempotent: an unknown or blank session ID is ignored.
     public func unregisterDelegatedSession(executionSessionID: String) {
-        guard let executionSessionID = executionSessionID.nilIfBlank else { return }
-        delegatedSessions.removeValue(forKey: executionSessionID)
+        guard let executionSessionID = executionSessionID.nilIfBlank,
+              let removed = delegatedSessions.removeValue(forKey: executionSessionID) else {
+            return
+        }
+        if let reservationID = removed.coordinatorReservationID {
+            removeTasklessDelegationReservation(
+                reservationID,
+                rootSessionID: removed.rootSessionID
+            )
+        }
     }
 
     public func executionScope(for sessionID: String) -> TaskExecutionScope? {

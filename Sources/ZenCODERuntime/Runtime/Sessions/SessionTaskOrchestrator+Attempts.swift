@@ -413,7 +413,10 @@ extension SessionTaskOrchestrator {
     ) throws -> ActiveAttemptLocation? {
         let executionSessionID = try normalizedSessionID(rawSessionID)
         let scope = executionScopes[executionSessionID]
-        let sessionID = scope?.rootSessionID ?? executionSessionID
+        // Attempt lifecycle never passes through requireRootAccess: the runtime
+        // keeps driving its agents' attempts with the root session ID while a
+        // delegated coordinator owns the graph.
+        let sessionID = ownerSessionID(forCaller: executionSessionID)
         guard let sessionState = sessionStates[sessionID] else {
             throw SessionTaskOrchestratorError.taskNotFound(taskID)
         }

@@ -17,6 +17,7 @@ private struct RequestedAgentPayloadSignature: Equatable {
     let workingDirectory: String?
     let profileRole: AgentProfileRole?
     let complexity: Int?
+    let isCoordinator: Bool
 
     init(_ payload: DirectSubAgentRuntime.RequestedAgentPayload) {
         name = payload.name
@@ -27,6 +28,7 @@ private struct RequestedAgentPayloadSignature: Equatable {
         workingDirectory = payload.workingDirectory
         profileRole = payload.profileRole
         complexity = payload.complexity
+        isCoordinator = payload.isCoordinator
     }
 }
 
@@ -141,8 +143,31 @@ extension DirectSubAgentRuntime {
                 in: object
             ),
             profileRole: try resolvedAgentProfileRole(in: object),
-            complexity: try resolvedAgentComplexity(in: object)
+            complexity: try resolvedAgentComplexity(in: object),
+            coordinator: try resolvedAgentCoordinator(in: object)
         )
+    }
+
+    /// Parses `coordinator` with ``firstBool(_:in:)``, like the other boolean
+    /// arguments of the sub-agent tools: a boolean, a string such as `true`,
+    /// `1`, `yes`, `false`, `0`, `no`, or a number (nonzero is true). An absent
+    /// key is `false`; a present key that ``firstBool(_:in:)`` cannot interpret
+    /// (`null`, an array, an object, any other string) is rejected so the flag
+    /// that grants the delegated coordinator role never falls back to `false`
+    /// silently. An empty or blank string (`"coordinator": ""`) is one of
+    /// those: it is rejected, not read as `false`.
+    private static func resolvedAgentCoordinator(
+        in arguments: [String: JSONValue]
+    ) throws -> Bool {
+        guard arguments["coordinator"] != nil else {
+            return false
+        }
+        guard let coordinator = firstBool(["coordinator"], in: arguments) else {
+            throw DirectSubAgentRuntimeError.invalidArgument(
+                "agent.create coordinator must be a boolean"
+            )
+        }
+        return coordinator
     }
 
     /// Parses `profileRole` (or `profile_role`) into one of the fixed
@@ -259,10 +284,17 @@ extension DirectSubAgentRuntime {
             "profileRole", "profile_role",
             "complexity",
             "workingDirectory", "working_directory",
+            "coordinator",
         ]
         for key in rootKeys {
             guard let value = arguments[key] else {
                 continue
+            }
+            // `coordinator` is a boolean, not a string: whatever value it
+            // carries (even false or null) is an item field misplaced at the
+            // root of a batch call.
+            if key == "coordinator" {
+                return true
             }
             guard let string = stringValue(from: value) else {
                 throw DirectSubAgentRuntimeError.invalidArgument(

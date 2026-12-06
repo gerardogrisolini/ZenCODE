@@ -95,6 +95,30 @@ Release tags follow the strict `vX.Y.Z` contract described in
   agents menu marks the profiles whose instructions differ. It also works for
   an `Organizer` in a manifest on Linux, where it is not a recommended profile.
 
+- `agent.create` takes a `coordinator` boolean in each `agents` item (`false`
+  by default). With `true` the sub-agent becomes the delegated coordinator of
+  the session: it owns the task graph, delegates by role (`profileRole` and
+  `complexity`), and waits for and closes its own agents, while the root
+  coordinator only supervises. The item must come from the root coordinator, be
+  the only one of its batch, carry no `taskID`, and resolve to a profile that
+  grants `agent.create`, and the session must have no delegated coordinator, no
+  active task graph, no other open sub-agent without a task, and no current
+  task graph that is not terminal; for a graph the refusal asks to complete,
+  cancel, or archive it. The supervisor keeps `agent.list`, `agent.get`,
+  `agent.message`, `agent.wait`, and `agent.close` over every agent; its
+  `agent.create` and every change to the task graph or to the lifecycle of a
+  task fail, as do `/goal <goal>`, `/plan approve` (when it creates or
+  activates the graph), `/plan clear` (when the active plan has a graph, which
+  it archives), `/tasks clear`, `/tasks retry`, and `/tasks cancel`, until
+  `agent.close` closes the delegate and, with it, the agents it created.
+  `/plan <goal>` and `/review` still start and use up a turn, and fail when the
+  model calls `agent.create`. `/plan save` keeps working, but the internal
+  restores of a graph, such as the rollback of `/plan approve`, are refused
+  when they would displace the delegate's current graph or replace one with
+  active attempts. For those agents `agent.message` `to: "coordinator"` reaches
+  the delegate. The role ends with the delegate and is not saved with the
+  session. See [Docs/agents.md](Docs/agents.md#delegated-coordinator).
+
 ### Changed
 
 - The Organizer no longer depends on the folder it is launched from: its
@@ -173,14 +197,15 @@ Release tags follow the strict `vX.Y.Z` contract described in
   truncation note. The history printed without the interactive terminal layout,
   the badge, and ACP keep their limits (64 KiB per text, 256 KiB per turn).
 
-- Sub-agents are no longer offered the delegation and task-graph tools
-  reserved to the root session: `agent.create`, `agent.wait`, `agent.close`,
-  `tasks.create`, `tasks.retry`, and `tasks.cancel` are hidden whatever the
-  tool grant, and a call to one fails as not allowed. A sub-agent with no task
-  also gets no `tasks.list`, `tasks.get`, or `tasks.update` and no *Task
-  workflow policy*, and can no longer create a private task graph of its own:
-  the orchestrator refuses every task-graph and task-lifecycle change from its
-  session until the agent is closed, interrupted, cancelled, or shut down.
+- Sub-agents, except the delegated coordinator (see Added), are no longer
+  offered the delegation and task-graph tools reserved to the root session:
+  `agent.create`, `agent.wait`, `agent.close`, `tasks.create`, `tasks.retry`,
+  and `tasks.cancel` are hidden whatever the tool grant, and a call to one
+  fails as not allowed. An ordinary sub-agent with no task also gets no
+  `tasks.list`, `tasks.get`, or `tasks.update` and no *Task workflow policy*,
+  and can no longer create a private task graph of its own: the orchestrator
+  refuses every task-graph and task-lifecycle change from its session until
+  the agent is closed, interrupted, cancelled, or shut down.
 
 ## [7.0.1] - 2026-12-05
 

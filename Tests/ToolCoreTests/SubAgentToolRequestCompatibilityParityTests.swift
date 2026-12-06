@@ -46,6 +46,37 @@ struct SubAgentToolRequestCompatibilityParityTests {
         #expect(SubAgentToolRequestCompatibility.canonicalToolName(for: "TODO.WRITE") == "todo.write")
     }
 
+    @Test
+    func unknownBooleanKeysSurviveNormalizationInAgentsAndItemsElements() throws {
+        let element: JSONValue = .object([
+            "profile": .string("Developer"),
+            "name": .string("lead"),
+            "coordinator": .bool(true),
+        ])
+
+        let fromAgents = try #require(
+            SubAgentToolRequestCompatibility.normalize(
+                ToolRequest(name: "agent.create", arguments: ["agents": .array([element])])
+            )
+        )
+        #expect(fromAgents.name == "agent.create")
+        #expect(fromAgents.arguments["agents"] == .array([element]))
+        let agentsElement = try #require(fromAgents.arguments["agents"]?.arrayValue?.first)
+        #expect(agentsElement.objectValue?["coordinator"] == .bool(true))
+
+        // The `items` alias is also copied to `agents`; the element keeps the
+        // unknown key in both places.
+        let fromItems = try #require(
+            SubAgentToolRequestCompatibility.normalize(
+                ToolRequest(name: "agent.create", arguments: ["items": .array([element])])
+            )
+        )
+        #expect(fromItems.arguments["items"] == .array([element]))
+        #expect(fromItems.arguments["agents"] == .array([element]))
+        let itemsElement = try #require(fromItems.arguments["items"]?.arrayValue?.first)
+        #expect(itemsElement.objectValue?["coordinator"] == .bool(true))
+    }
+
     // MARK: - Corpus
 
     private static let canonicalNames = [

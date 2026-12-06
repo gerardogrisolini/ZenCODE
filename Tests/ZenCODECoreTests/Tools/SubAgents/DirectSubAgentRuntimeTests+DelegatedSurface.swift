@@ -313,6 +313,412 @@ extension DirectSubAgentRuntimeTests {
         }
     }
 
+    // MARK: - Delegated coordinator
+
+    @Test
+    func delegatedCoordinatorExecutorWithoutABorrowedExecutorRefusesTheDelegationToolsAndKeepsTheOtherAgentAndTasksTools() async throws {
+        try await withDelegatedSurfaceSupportDirectory { workingDirectory in
+            let coordinator = await makeDelegatedSurfaceCoordinatorExecutor(
+                isDelegatedCoordinator: true
+            )
+            let ordinary = await makeDelegatedSurfaceCoordinatorExecutor(
+                isDelegatedCoordinator: false
+            )
+            let sessionID = "lead_session"
+            let delegationNames = delegatedSurfaceDelegationToolNames
+            let keptNames = delegatedSurfaceCoordinationToolNames.filter {
+                !delegationNames.contains($0)
+            }
+            // It is still a delegated executor: what changes is what it is
+            // denied, which without a borrowed executor is only the tools it
+            // would have to run in a runtime of its own.
+            #expect(await coordinator.isDelegatedExecutor)
+            #expect(await coordinator.borrowedSubAgentToolExecutor == nil)
+            #expect(
+                await coordinator.delegatedSurfaceDeniedToolNames(isTaskBound: false)
+                    == Set(delegationNames)
+            )
+            #expect(
+                await coordinator.delegatedSurfaceDeniedToolNames(isTaskBound: true)
+                    == Set(delegationNames)
+            )
+
+            let grants: [Set<String>?] = [
+                nil,
+                Set(delegatedSurfaceCoordinationToolNames),
+                ["agent.", "tasks."],
+            ]
+            for allowedToolNames in grants {
+                let names = await coordinator.descriptors(
+                    allowedToolNames: allowedToolNames,
+                    sessionID: sessionID,
+                    discoversFeatureTools: false
+                ).map(\.name)
+                for name in delegationNames {
+                    #expect(!names.contains(name), "\(name) is offered without a borrowed executor")
+                }
+                for name in keptNames {
+                    #expect(names.contains(name), "\(name) is missing from the coordinator descriptors")
+                }
+                #expect(Set(names).count == names.count)
+                #expect(
+                    Set(names).intersection(delegatedSurfaceCoordinationToolNames).count
+                        == keptNames.count
+                )
+                // The refusal is the one of an ordinary sub-agent, under the
+                // compatibility aliases too.
+                for name in delegationNames + delegatedSurfaceDelegationAliases {
+                    await expectToolNotAllowed(
+                        name,
+                        on: coordinator,
+                        sessionID: sessionID,
+                        workingDirectory: workingDirectory,
+                        allowedToolNames: allowedToolNames
+                    )
+                    await expectToolNotAllowed(
+                        name,
+                        on: ordinary,
+                        sessionID: sessionID,
+                        workingDirectory: workingDirectory,
+                        allowedToolNames: allowedToolNames
+                    )
+                }
+                // The tasks tools and the other agent tools stay available:
+                // the tasks tools go through the orchestrator.
+                for name in keptNames {
+                    #expect(
+                        await coordinator.delegatedSurfaceDenies(name, sessionID: sessionID) == false,
+                        "\(name) is denied to the coordinator"
+                    )
+                    await expectNotRefusedAsToolNotAllowed(
+                        name,
+                        on: coordinator,
+                        sessionID: sessionID,
+                        workingDirectory: workingDirectory,
+                        allowedToolNames: allowedToolNames
+                    )
+                }
+            }
+
+            // The graph mutation runs, and the task is readable back.
+            let created = try await coordinator.executeThrowingResult(
+                sessionID: sessionID,
+                toolCall: directToolCall(
+                    name: "tasks.create",
+                    arguments: [
+                        "graphID": "graph",
+                        "tasks": [["id": "report", "title": "Report findings"]],
+                    ]
+                ),
+                workingDirectory: workingDirectory,
+                allowedToolNames: nil
+            ).output
+            let listed = try await coordinator.executeThrowingResult(
+                sessionID: sessionID,
+                toolCall: directToolCall(name: "tasks.list", arguments: [:]),
+                workingDirectory: workingDirectory,
+                allowedToolNames: nil
+            ).output
+            #expect(created.contains("report"))
+            #expect(listed.contains("report"))
+
+            await coordinator.shutdown()
+            await ordinary.shutdown()
+        }
+    }
+
+    @Test
+    func delegatedCoordinatorExecutorDelegationToolsFollowTheBorrowedExecutorItHoldsAtCallTime() async throws {
+        try await withDelegatedSurfaceSupportDirectory { workingDirectory in
+            let coordinator = await makeDelegatedSurfaceCoordinatorExecutor(
+                isDelegatedCoordinator: true
+            )
+            let sessionID = "lead_session"
+            let delegationNames = delegatedSurfaceDelegationToolNames
+
+            // Installed, the borrowed executor hands the delegation tools over.
+            await coordinator.updateBorrowedSubAgentToolExecutor { toolCall in
+                "borrowed:\(toolCall.name)"
+            }
+            #expect(await coordinator.delegatedSurfaceDeniedToolNames(isTaskBound: false).isEmpty)
+            let withExecutor = await coordinator.descriptors(
+                allowedToolNames: nil,
+                sessionID: sessionID,
+                discoversFeatureTools: false
+            ).map(\.name)
+            for name in delegationNames {
+                #expect(withExecutor.contains(name), "\(name) is missing with a borrowed executor")
+                let output = try await coordinator.executeThrowingResult(
+                    sessionID: sessionID,
+                    toolCall: directToolCall(name: name, arguments: [:]),
+                    workingDirectory: workingDirectory,
+                    allowedToolNames: nil
+                ).output
+                #expect(output == "borrowed:\(name)")
+            }
+
+            // Cleared, as the parent does when the coordinator goes idle or
+            // closes, they are refused again.
+            await coordinator.updateBorrowedSubAgentToolExecutor(nil)
+            #expect(
+                await coordinator.delegatedSurfaceDeniedToolNames(isTaskBound: false)
+                    == Set(delegationNames)
+            )
+            let withoutExecutor = await coordinator.descriptors(
+                allowedToolNames: nil,
+                sessionID: sessionID,
+                discoversFeatureTools: false
+            ).map(\.name)
+            for name in delegationNames {
+                #expect(!withoutExecutor.contains(name), "\(name) is offered once the executor is cleared")
+                await expectToolNotAllowed(
+                    name,
+                    on: coordinator,
+                    sessionID: sessionID,
+                    workingDirectory: workingDirectory,
+                    allowedToolNames: nil
+                )
+            }
+
+            await coordinator.shutdown()
+        }
+    }
+
+    @Test
+    func delegatedCoordinatorExecutorOffersAndRunsOnlyWhatItsGrantNames() async throws {
+        try await withDelegatedSurfaceSupportDirectory { workingDirectory in
+            let coordinator = await makeDelegatedSurfaceCoordinatorExecutor(
+                isDelegatedCoordinator: true,
+                borrowedSubAgentToolExecutor: { toolCall in "borrowed:\(toolCall.name)" }
+            )
+            let sessionID = "lead_session"
+            let grant: Set<String> = ["agent.create", "agent.list", "tasks.create", "tasks.list"]
+
+            let names = await coordinator.descriptors(
+                allowedToolNames: grant,
+                sessionID: sessionID,
+                discoversFeatureTools: false
+            ).map(\.name)
+            let offered = Set(names).intersection(delegatedSurfaceCoordinationToolNames)
+
+            // The grant still decides: the executor stops hiding the tools, it
+            // does not hand out the ones the grant leaves out.
+            #expect(offered == grant)
+            for name in ["agent.wait", "agent.close", "tasks.retry", "tasks.cancel"] {
+                await expectToolNotAllowed(
+                    name,
+                    on: coordinator,
+                    sessionID: sessionID,
+                    workingDirectory: workingDirectory,
+                    allowedToolNames: grant
+                )
+            }
+
+            await coordinator.shutdown()
+        }
+    }
+
+    @Test
+    func delegatedCoordinatorExecutorWithoutTheFlagStaysFilteredAndRefused() async throws {
+        try await withDelegatedSurfaceSupportDirectory { workingDirectory in
+            let ordinary = await makeDelegatedSurfaceCoordinatorExecutor(
+                isDelegatedCoordinator: false
+            )
+            let sessionID = "worker_session"
+
+            #expect(await ordinary.isDelegatedExecutor)
+            #expect(
+                await ordinary.delegatedSurfaceDeniedToolNames(isTaskBound: false)
+                    == Set(delegatedSurfaceRootOnlyToolNames + delegatedSurfaceTaskReportingToolNames)
+            )
+            let names = await ordinary.descriptors(
+                allowedToolNames: nil,
+                sessionID: sessionID,
+                discoversFeatureTools: false
+            ).map(\.name)
+            for name in delegatedSurfaceRootOnlyToolNames + delegatedSurfaceTaskReportingToolNames {
+                #expect(!names.contains(name), "\(name) is offered to an ordinary sub-agent")
+                await expectToolNotAllowed(
+                    name,
+                    on: ordinary,
+                    sessionID: sessionID,
+                    workingDirectory: workingDirectory,
+                    allowedToolNames: nil
+                )
+            }
+            for name in delegatedSurfaceCollaborationToolNames {
+                #expect(names.contains(name), "\(name) is missing from an ordinary sub-agent")
+            }
+
+            await ordinary.shutdown()
+        }
+    }
+
+    @Test
+    func delegatedCoordinatorExecutorWithABorrowedExecutorForwardsItsAgentToolsToTheBorrowedOne() async throws {
+        try await withDelegatedSurfaceSupportDirectory { workingDirectory in
+            let borrowed: AgentBorrowedToolExecutor = { toolCall in "borrowed:\(toolCall.name)" }
+            let coordinator = await makeDelegatedSurfaceCoordinatorExecutor(
+                isDelegatedCoordinator: true,
+                borrowedSubAgentToolExecutor: borrowed
+            )
+            let ordinary = await makeDelegatedSurfaceCoordinatorExecutor(
+                isDelegatedCoordinator: false,
+                borrowedSubAgentToolExecutor: borrowed
+            )
+            let sessionID = "lead_session"
+
+            for name in delegatedSurfaceAgentToolNames.sorted() {
+                let output = try await coordinator.executeThrowingResult(
+                    sessionID: sessionID,
+                    toolCall: directToolCall(name: name, arguments: [:]),
+                    workingDirectory: workingDirectory,
+                    allowedToolNames: nil
+                ).output
+                #expect(output == "borrowed:\(name)")
+            }
+            let coordinatorNames = await coordinator.descriptors(
+                allowedToolNames: nil,
+                sessionID: sessionID,
+                discoversFeatureTools: false
+            ).map(\.name)
+            for name in delegatedSurfaceCoordinationToolNames {
+                #expect(coordinatorNames.contains(name), "\(name) is missing from the coordinator")
+            }
+            // Whatever the grant, every one of the names the grant names is
+            // offered and none is refused, the delegation tools included.
+            let grants: [Set<String>?] = [
+                Set(delegatedSurfaceCoordinationToolNames),
+                ["agent.", "tasks."],
+            ]
+            for allowedToolNames in grants {
+                let names = await coordinator.descriptors(
+                    allowedToolNames: allowedToolNames,
+                    sessionID: sessionID,
+                    discoversFeatureTools: false
+                ).map(\.name)
+                #expect(Set(names).count == names.count)
+                #expect(
+                    Set(names).intersection(delegatedSurfaceCoordinationToolNames).count
+                        == delegatedSurfaceCoordinationToolNames.count
+                )
+                for name in delegatedSurfaceCoordinationToolNames {
+                    #expect(
+                        await coordinator.delegatedSurfaceDenies(name, sessionID: sessionID) == false,
+                        "\(name) is denied to the coordinator"
+                    )
+                    await expectNotRefusedAsToolNotAllowed(
+                        name,
+                        on: coordinator,
+                        sessionID: sessionID,
+                        workingDirectory: workingDirectory,
+                        allowedToolNames: allowedToolNames
+                    )
+                }
+            }
+
+            // The same borrowed surface without the flag still refuses the
+            // root-only tools before the borrowed executor can answer.
+            for name in delegatedSurfaceRootOnlyToolNames {
+                await expectToolNotAllowed(
+                    name,
+                    on: ordinary,
+                    sessionID: sessionID,
+                    workingDirectory: workingDirectory,
+                    allowedToolNames: nil
+                )
+            }
+
+            await coordinator.shutdown()
+            await ordinary.shutdown()
+        }
+    }
+
+    @Test
+    func delegatedCoordinatorCancelSucceedsEvenWhenTheBorrowedAgentCloseThrows() async throws {
+        try await withDelegatedSurfaceSupportDirectory { workingDirectory in
+            let borrowedCalls = DelegatedSurfaceBorrowedCalls()
+            let coordinator = await makeDelegatedSurfaceCoordinatorExecutor(
+                isDelegatedCoordinator: true,
+                borrowedSubAgentToolExecutor: { toolCall in
+                    await borrowedCalls.record(toolCall)
+                    throw DelegatedSurfaceBorrowedFailure()
+                }
+            )
+            let sessionID = "lead_session"
+            try await createDelegatedSurfaceReportTask(
+                on: coordinator,
+                sessionID: sessionID,
+                workingDirectory: workingDirectory
+            )
+
+            let output = try await coordinator.executeThrowingResult(
+                sessionID: sessionID,
+                toolCall: directToolCall(name: "tasks.cancel", arguments: ["id": "report"]),
+                workingDirectory: workingDirectory,
+                allowedToolNames: nil
+            ).output
+
+            // The cancellation went through although the close it triggers
+            // failed, and the close asked for the task and nothing else.
+            #expect(output.contains("cancelled"))
+            let calls = await borrowedCalls.calls
+            #expect(calls.map(\.name) == ["agent.close"])
+            let closeCall = try #require(calls.first)
+            let arguments = try JSONSerialization.jsonObject(
+                with: Data(closeCall.argumentsJSON.utf8)
+            ) as? [String: String]
+            #expect(arguments == ["taskID": "report"])
+
+            await coordinator.shutdown()
+        }
+    }
+
+    @Test
+    func delegatedCoordinatorFailedCancelSendsNoAgentClose() async throws {
+        try await withDelegatedSurfaceSupportDirectory { workingDirectory in
+            let borrowedCalls = DelegatedSurfaceBorrowedCalls()
+            let coordinator = await makeDelegatedSurfaceCoordinatorExecutor(
+                isDelegatedCoordinator: true,
+                borrowedSubAgentToolExecutor: { toolCall in
+                    await borrowedCalls.record(toolCall)
+                    return "borrowed:\(toolCall.name)"
+                }
+            )
+            let sessionID = "lead_session"
+            try await createDelegatedSurfaceReportTask(
+                on: coordinator,
+                sessionID: sessionID,
+                workingDirectory: workingDirectory
+            )
+            func cancel(_ taskID: String) async throws -> String {
+                try await coordinator.executeThrowingResult(
+                    sessionID: sessionID,
+                    toolCall: directToolCall(name: "tasks.cancel", arguments: ["id": taskID]),
+                    workingDirectory: workingDirectory,
+                    allowedToolNames: nil
+                ).output
+            }
+
+            // A task the graph does not have.
+            await #expect(throws: SessionTaskOrchestratorError.self) {
+                try await cancel("missing")
+            }
+            #expect(await borrowedCalls.calls.isEmpty)
+
+            // The cancellation that succeeds closes the agent assigned to the
+            // task; the same one repeated fails, and closes nothing more.
+            #expect(try await cancel("report").contains("cancelled"))
+            #expect(await borrowedCalls.calls.map(\.name) == ["agent.close"])
+            await #expect(throws: SessionTaskOrchestratorError.self) {
+                try await cancel("report")
+            }
+            #expect(await borrowedCalls.calls.map(\.name) == ["agent.close"])
+
+            await coordinator.shutdown()
+        }
+    }
+
     @Test
     func subAgentSystemPromptWithoutATaskCarriesNoTaskWorkflowPolicy() async throws {
         try await withDelegatedSurfaceSupportDirectory { _ in
@@ -416,6 +822,49 @@ private let delegatedSurfaceDeniedToolNames: [String] =
 /// Every `agent.*` and `tasks.*` tool: the twelve names a root session sees.
 private let delegatedSurfaceCoordinationToolNames: [String] =
     delegatedSurfaceDeniedToolNames + delegatedSurfaceCollaborationToolNames
+
+/// The delegation lifecycle tools, which a delegated coordinator runs only
+/// through the executor it borrows from its parent.
+private let delegatedSurfaceDelegationToolNames: [String] =
+    delegatedSurfaceRootOnlyToolNames.filter { $0.hasPrefix("agent.") }
+
+/// The compatibility aliases of the delegation lifecycle tools.
+private let delegatedSurfaceDelegationAliases: [String] = delegatedSurfaceRootOnlyAliases
+    .filter { delegatedSurfaceDelegationToolNames.contains($0.canonicalName) }
+    .map(\.alias)
+
+/// The calls a borrowed executor received, in order.
+private actor DelegatedSurfaceBorrowedCalls {
+    private(set) var calls: [AgentBorrowedToolCall] = []
+
+    func record(_ call: AgentBorrowedToolCall) {
+        calls.append(call)
+    }
+}
+
+/// What a borrowed executor throws when its parent cannot serve a call.
+private struct DelegatedSurfaceBorrowedFailure: Error {}
+
+/// Creates the task `report` of the graph `graph` as `executor`, which must be
+/// able to run `tasks.create`.
+private func createDelegatedSurfaceReportTask(
+    on executor: DirectToolExecutor,
+    sessionID: String,
+    workingDirectory: URL
+) async throws {
+    _ = try await executor.executeThrowingResult(
+        sessionID: sessionID,
+        toolCall: directToolCall(
+            name: "tasks.create",
+            arguments: [
+                "graphID": "graph",
+                "tasks": [["id": "report", "title": "Report findings"]],
+            ]
+        ),
+        workingDirectory: workingDirectory,
+        allowedToolNames: nil
+    )
+}
 
 /// Compatibility aliases of the task-reporting tools, with the canonical tool
 /// each one is normalized to by `SubAgentToolRequestCompatibility`.
@@ -612,5 +1061,57 @@ private func expectToolNotAllowed(
             "\(name) failed with \(error) instead of toolNotAllowed",
             sourceLocation: sourceLocation
         )
+    }
+}
+
+/// A child executor whose execution context is a sub-agent's and, with
+/// `isDelegatedCoordinator`, a delegated coordinator's, with an empty feature
+/// runtime and the task orchestrator of a fresh session. It borrows nothing
+/// unless `borrowedSubAgentToolExecutor` is given.
+private func makeDelegatedSurfaceCoordinatorExecutor(
+    isDelegatedCoordinator: Bool,
+    borrowedSubAgentToolExecutor: AgentBorrowedToolExecutor? = nil
+) async -> DirectToolExecutor {
+    let unavailableFactory: DirectSubAgentContextualBackendFactory = { _ in
+        throw DirectSubAgentBackendFactoryError.unavailable
+    }
+    let executor = DirectToolExecutor(
+        swiftFeatureRuntime: SwiftFeatureRuntime(features: []),
+        borrowedSubAgentToolExecutor: borrowedSubAgentToolExecutor,
+        toolExecutionContext: ToolExecutionContext(
+            isSubAgent: true,
+            isDelegatedCoordinator: isDelegatedCoordinator
+        ),
+        subAgentContextualBackendFactory: unavailableFactory
+    )
+    await executor.installTaskOrchestrator(SessionTaskOrchestrator())
+    return executor
+}
+
+/// Runs `name` with no arguments on `executor` and records an issue only if it
+/// throws `toolNotAllowed`: any other outcome, an argument error included,
+/// means the call was admitted and reached its tool.
+private func expectNotRefusedAsToolNotAllowed(
+    _ name: String,
+    on executor: DirectToolExecutor,
+    sessionID: String,
+    workingDirectory: URL,
+    allowedToolNames: Set<String>?,
+    sourceLocation: SourceLocation = #_sourceLocation
+) async {
+    do {
+        _ = try await executor.executeThrowingResult(
+            sessionID: sessionID,
+            toolCall: directToolCall(name: name, arguments: [:]),
+            workingDirectory: workingDirectory,
+            allowedToolNames: allowedToolNames
+        )
+    } catch DirectToolExecutor.DirectToolExecutorError.toolNotAllowed(let toolName) {
+        Issue.record(
+            "\(name) was refused as not allowed (\(toolName))",
+            sourceLocation: sourceLocation
+        )
+    } catch {
+        // Admitted: the tool itself rejected the empty arguments.
     }
 }
