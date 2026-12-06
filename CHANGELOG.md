@@ -165,6 +165,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
   Binary, empty and oversized files, and the files past the limits, count as
   changed files but add no line.
 
+- Terminal `/artifacts` no longer shows `No diff to show for this file.` for
+  the files of a large turn. The panel shared 256 KiB of diff across the files
+  of a turn, in path order, so in a turn of 400 KiB or more the later files had
+  no diff at all. It now keeps each file's diff up to 64 KiB, whatever the
+  other files of the turn took, and a longer diff shows its beginning with the
+  truncation note. The history printed without the interactive terminal layout,
+  the badge, and ACP keep their limits (64 KiB per text, 256 KiB per turn).
+
 ## [7.0.1] - 2026-12-05
 
 ### Changed

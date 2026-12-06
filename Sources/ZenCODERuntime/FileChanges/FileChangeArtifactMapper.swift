@@ -60,11 +60,37 @@ public enum FileChangeArtifactMapper {
         }
     }
 
+    /// The `turnByteLimit` that leaves each file only its own limit
+    /// (``OperationFileChangeRecorder/maximumTextBytes``): no file's evidence is
+    /// withheld because earlier files of the same turn used up a shared budget.
+    /// For a presentation that shows one file at a time, such as the terminal
+    /// `/artifacts` panel.
+    package static let noTurnByteLimit = Int.max
+
     public static func artifacts(
         from summary: TurnFileChangeSummary,
         workingDirectory: URL
     ) -> [FileChangeArtifact] {
-        var budget = OperationFileChangeRecorder.maximumOperationBytes
+        artifacts(
+            from: summary, workingDirectory: workingDirectory,
+            turnByteLimit: OperationFileChangeRecorder.maximumOperationBytes
+        )
+    }
+
+    /// Maps a turn summary with `turnByteLimit` bytes of evidence shared by all of its
+    /// files, in order, on top of the per-file limit
+    /// (``OperationFileChangeRecorder/maximumTextBytes``): a file past either limit gets
+    /// the leading part of its patch (see ``truncatedPatchExplanation(shown:total:)``) or
+    /// the byte-limit explanation. The public overload passes
+    /// ``OperationFileChangeRecorder/maximumOperationBytes``. Pass ``noTurnByteLimit`` for
+    /// the per-file limit alone. Files, paths and order do not depend on the limit.
+    package static func artifacts(
+        from summary: TurnFileChangeSummary,
+        workingDirectory: URL,
+        turnByteLimit: Int
+    ) -> [FileChangeArtifact] {
+        // The budget only ever shrinks by byte counts, so `Int.max` cannot overflow.
+        var budget = max(0, turnByteLimit)
         var seen = Set<String>()
         return summary.entries.compactMap { entry in
             guard !entry.path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }

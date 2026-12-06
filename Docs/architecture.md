@@ -1482,6 +1482,22 @@ cut: the summary entry keeps the complete patch for `/undo`.
 Patches that are not a well-formed single-file git patch, binary evidence and
 direct operation evidence (so ACP) keep the explanation-only fallback without a
 truncated patch.
+The terminal `/artifacts` panel is the one exception to the 256 KiB budget per
+turn. It shows one file at a time, so a file there must not lose its diff because
+the files before it in the turn used the shared budget (turns of 400-660 KiB of
+patch are common): `ChatSessionController/fileArtifactSnapshot()`, which only the
+panel reads, maps the turn in progress and the finished turns with the per-file
+limit alone (`FileChangeArtifactMapper.artifacts(from:workingDirectory:turnByteLimit:)`
+with `noTurnByteLimit`), so each file keeps up to 64 KiB of patch, whole or cut as
+above with its truncation explanation. This is runtime-only and changes no
+persisted or wire format: `SessionFileArtifactHistory` keeps, beside the turns
+mapped with the budget of 256 KiB (`snapshot()`, the badge's
+`finishedFileArtifactTurns()`, the artifacts presented live and at the end of the
+turn, the history printed without the interactive layout, ACP), a second mapping
+of the same finished turns with the per-file limit (`panelSnapshot()`), cleared
+with the first. The second mapping costs memory: up to 64 KiB of patch per file
+and finished turn kept, in the memory of the session only. The strings of the
+patches that fit whole are shared with the first mapping, not copied.
 Patch-only evidence is not a complete postimage for reconciliation. ACP uses
 existing standard text content for these patches; no persisted or wire fields
 are added.

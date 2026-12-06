@@ -32,6 +32,9 @@ public actor SessionFileArtifactHistory {
     private var sessionID: String?
     private var nextTurnNumber: UInt64 = 1
     private var turns: [Turn] = []
+    /// The same finished turns, in the same order, mapped with the per-file limit alone
+    /// (see ``panelSnapshot()``). Costs up to 64 KiB of patch per file and turn.
+    private var panelTurns: [Turn] = []
     private var pendingTurns: [UUID: PendingTurn] = [:]
 
     public init(sessionID: String? = nil) {
@@ -125,6 +128,12 @@ public actor SessionFileArtifactHistory {
         let number = pending.number ?? reserveNumber()
         turns.append(Turn(number: number, artifacts: artifacts))
         turns.sort { $0.number < $1.number }
+        // The same files, paths and order as `artifacts`: only the evidence differs.
+        panelTurns.append(Turn(number: number, artifacts: FileChangeArtifactMapper.artifacts(
+            from: summary, workingDirectory: workingDirectory,
+            turnByteLimit: FileChangeArtifactMapper.noTurnByteLimit
+        )))
+        panelTurns.sort { $0.number < $1.number }
         let unseen = artifacts.filter { !matchingLivePaths.contains($0.absolutePath) }
         return unseen.isEmpty ? nil : Turn(number: number, artifacts: unseen)
     }
@@ -143,9 +152,19 @@ public actor SessionFileArtifactHistory {
         turns
     }
 
+    /// The finished turns as ``snapshot()`` lists them, with each file's evidence limited
+    /// to the per-file limit (``OperationFileChangeRecorder/maximumTextBytes``) and no
+    /// byte budget for the turn: a patch that fits is whole, a longer one shows its
+    /// beginning with the truncation explanation. For the terminal `/artifacts` panel,
+    /// which shows one file at a time.
+    package func panelSnapshot() -> [Turn] {
+        panelTurns
+    }
+
     /// Drops the finished turns while pending turns and numbering continue,
     /// for channels that never present the history.
     func discardFinishedTurns() {
         turns.removeAll(keepingCapacity: false)
+        panelTurns.removeAll(keepingCapacity: false)
     }
 }

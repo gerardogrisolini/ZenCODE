@@ -38,7 +38,12 @@ fallbacks for binary, uncertain, or over-budget evidence (64 KiB per text and
 256 KiB per turn). When the workspace checkpoint's evidence for an added,
 deleted or modified text file exceeds that limit, the artifact shows the first
 whole diff lines that fit, with a truncation note; `/undo` still uses the full
-patch. Normal tool blocks remain compact without code or diffs.
+patch. The interactive panel shows one file at a time, so it has no budget per
+turn: it limits the diff of each file to 64 KiB, whatever the other files of
+its turn took, and a longer diff shows its beginning with the truncation note
+(the same note, on the files of finished turns and of the turn in progress). The
+history printed without the interactive layout keeps 64 KiB per text and
+256 KiB per turn. Normal tool blocks remain compact without code or diffs.
 The live checkpoint is skipped when a core read-only tool (file reads and
 listings, `search.*`, `text.*`, `memory` reads, skills, `todo.read`,
 `tasks.list`, `tasks.get`) completes without reporting file changes; any other
