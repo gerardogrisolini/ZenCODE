@@ -74,6 +74,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
   orange border, in the accent color, instead of an accent dot and a fainter
   border.
 
+- Terminal: the key hints at the bottom left of the open chat reader
+  (`↑/↓ scroll · ←/→ message · Home/End first/last`) take the color of its
+  border instead of the white of the message text.
+
 ### Fixed
 
 - The git summary of the status bar, in the terminal and in the macOS app,

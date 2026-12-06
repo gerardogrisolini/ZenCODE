@@ -216,6 +216,18 @@ extension TerminalStatusBar {
             : "Chat · \(dock.selectedIndex + 1)/\(dock.entries.count)"
     }
 
+    /// The reader's bottom border with its key hints. The hints are frame
+    /// chrome, not message content, so they take the border colour rather
+    /// than the body's.
+    static func sharedChatReaderFooterLine(
+        boxWidth: Int,
+        palette: TerminalStyle.SharedChat.Palette
+    ) -> String {
+        let footerText = fit("↑/↓ scroll · ←/→ message · Home/End first/last", width: max(1, boxWidth - 5))
+        let footerRule = String(repeating: "─", count: max(0, boxWidth - TerminalTextMetrics.displayWidth(footerText) - 5))
+        return "\(palette.border)╰─ \(footerText) \(footerRule)╯\(TerminalStyle.reset)"
+    }
+
     func sharedChatReaderRenderSequenceLocked(state: inout State) -> String {
         guard sharedChatReaderReservedRowsLocked(state: &state) > 0,
               var dock = state.sharedChatReaderDock else { return "" }
@@ -234,9 +246,7 @@ extension TerminalStatusBar {
         let topTitle = Self.fit(headerText, width: max(1, boxWidth - 5))
         let topRule = String(repeating: "─", count: max(0, boxWidth - TerminalTextMetrics.displayWidth(topTitle) - 5))
         let header = "\(palette.border)╭─ \(palette.title)\(topTitle)\(palette.border) \(topRule)╮\(TerminalStyle.reset)"
-        let footerText = Self.fit("↑/↓ scroll · ←/→ message · Home/End first/last", width: max(1, boxWidth - 5))
-        let footerRule = String(repeating: "─", count: max(0, boxWidth - TerminalTextMetrics.displayWidth(footerText) - 5))
-        let footer = "\(palette.border)╰─ \(palette.body)\(footerText)\(palette.border) \(footerRule)╯\(TerminalStyle.reset)"
+        let footer = Self.sharedChatReaderFooterLine(boxWidth: boxWidth, palette: palette)
         var sequence = "\u{1B}7"
         let lines = viewport > 0
             ? [header] + visible.map { index, row in

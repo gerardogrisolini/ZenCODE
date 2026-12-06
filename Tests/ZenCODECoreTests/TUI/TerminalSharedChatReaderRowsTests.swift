@@ -129,6 +129,19 @@ struct TerminalSharedChatReaderRowsTests {
         #expect(TerminalStatusBar.sharedChatReaderHeaderText(dock) == "Chat · 2/3")
     }
 
+    @Test("the reader's key hints take the border colour, not the body's")
+    func footerHintsUseTheBorderColour() {
+        let hints = "↑/↓ scroll · ←/→ message · Home/End first/last"
+        let boxWidth = 80
+        let rule = String(repeating: "─", count: boxWidth - TerminalTextMetrics.displayWidth(hints) - 5)
+        for appearance in [TerminalMarkdownPalette.Appearance.dark, .light] {
+            let palette = TerminalStyle.SharedChat.palette(for: appearance)
+            let footer = TerminalStatusBar.sharedChatReaderFooterLine(boxWidth: boxWidth, palette: palette)
+            #expect(footer == "\(palette.border)╰─ \(hints) \(rule)╯\(TerminalStyle.reset)")
+            #expect(!footer.contains(palette.body))
+        }
+    }
+
     @Test("the dock exists only while the reader is open")
     func theDockExistsOnlyWhileOpen() async {
         let bar = TerminalStatusBar(isEnabled: false) { _ in }
