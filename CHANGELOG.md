@@ -68,7 +68,55 @@ Release tags follow the strict `vX.Y.Z` contract described in
   with live voice. A `/voice …` line typed in a window that is not active makes
   it active without starting live voice first.
 
+- Known projects: a session opened in a folder records it, for any agent but
+  the Organizer, in `~/.zencode/projects/<project key>/project.json`
+  (`{"paths": [...], "version": 1}`), next to the project's `agents.json`, which
+  is unchanged. The support directory, temporary directories, and anything
+  inside them are never recorded, and writing is best effort. The known projects
+  are those paths and the `workspacePath` of every `agents.json`, only the
+  folders that still exist, sorted by name; folders with the same name are one
+  project. See [Docs/zen.md](Docs/zen.md#known-projects).
+
+- The Organizer reads the memory of a known project: `memory.search`,
+  `memory.read`, and `memory.get` take an optional `project`, the name or the
+  absolute path of a known project. The read is read-only (it creates and
+  changes nothing, and a project with no memory reads as empty) and shows the
+  entries of every author. `memory.write`, `memory.update`, `memory.archive`,
+  and `memory.restore` refuse `project`, and no other role accepts it on the
+  reads. The Organizer's own writes and automatic recall stay on the global
+  graph.
+
+- `zen --setup`, Agents: editing the instructions of a recommended profile
+  whose instructions differ from the recommended ones (compared without the
+  surrounding whitespace) offers `Use recommended instructions`, which shows the
+  recommended text and asks `Replace the current instructions with the
+  recommended ones?` (default No). Nothing is replaced without the
+  confirmation; No keeps the current instructions and Esc cancels the edit. The
+  agents menu marks the profiles whose instructions differ. It also works for
+  an `Organizer` in a manifest on Linux, where it is not a recommended profile.
+
 ### Changed
+
+- The Organizer no longer depends on the folder it is launched from: its
+  context lists `Known projects`, with the name and path of each, in place of
+  `Projects in the launch folder`, as a snapshot read when the agent is
+  selected, when a session is restored, and when a new session starts. The roles
+  listed under `Delegation by role` are those of every configured profile, not
+  only those associated with the launch folder.
+
+- The Organizer's `agent.create` `workingDirectory` is the name or the absolute
+  path of a known project instead of a folder inside its working directory. It
+  is required, except for an item with `profileRole: "builder"`, which works in
+  the Organizer's folder when it is omitted; projects that share a name need the
+  absolute path. Every other role is unchanged.
+
+- The Organizer's recommended instructions describe an agent that works above
+  the projects: its memory is the user's global journal, the state of a project
+  is read from the project's memory with `project` and is no longer recorded as
+  `entity` entries, it tells the user that a folder becomes known when a ZenCODE
+  session is opened in it, and a delegated agent records the state of the
+  project in the project's memory. An existing `agents.json` is not modified:
+  use `Use recommended instructions` in `zen --setup` to adopt them.
 
 - macOS app: the artifact cards you have not opened yet are marked only by an
   orange border, in the accent color, instead of an accent dot and a fainter
@@ -77,6 +125,18 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - Terminal: the key hints at the bottom left of the open chat reader
   (`↑/↓ scroll · ←/→ message · Home/End first/last`) take the color of its
   border instead of the white of the message text.
+
+### Deprecated
+
+- `LaunchFolderProjects`, `SystemPromptBuilder.launchFolderProjectsSection(_:)`,
+  and the `launchFolderProjects:` and `listLaunchFolder:` parameters of
+  `AgentStandaloneSystemPrompt.promptSections`,
+  `AgentSessionComposition.standardPromptSections`, and
+  `AgentSessionComposition.appProvidedPromptSections`: the prompt builders ignore
+  them, since a session that works across projects lists its known projects
+  (`KnownProjects`, `SystemPromptBuilder.knownProjectsSection(_:)`, and the
+  `knownProjects:` parameter). They stay source compatible and will be removed
+  in a later release.
 
 ### Fixed
 

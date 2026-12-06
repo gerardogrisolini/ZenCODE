@@ -8,11 +8,22 @@ import Foundation
 /// Snapshot of the folders directly inside an agent's working (launch)
 /// directory.
 ///
+/// Deprecated: a session whose role works across projects (see
+/// ``AgentProfileRole/worksAcrossProjects``) no longer lists the folders of its
+/// launch folder; its context lists the known projects (``KnownProjects``). The
+/// type stays for source compatibility with the callers that built it, and its
+/// values are ignored by the prompt builders.
+///
 /// A coordinator that delegates by role (see
-/// ``AgentProfileRole/delegatesByRole``) works on projects that live in
-/// sibling folders of its launch directory. The snapshot is taken once, when
-/// the agent is selected, and is never refreshed while the session lives:
-/// callers own the lifetime of the value they pass to the prompt builders.
+/// ``AgentProfileRole/delegatesByRole``) used to work on projects that live in
+/// sibling folders of its launch directory. The snapshot was taken once, when
+/// the agent was selected, and was never refreshed while the session lived:
+/// callers owned the lifetime of the value they passed to the prompt builders.
+@available(
+    *,
+    deprecated,
+    message: "A session that works across projects lists its known projects, not the folders of its launch folder. Use KnownProjects; this type is no longer read by the prompt builders and will be removed in a later release."
+)
 public struct LaunchFolderProjects: Sendable, Equatable {
     /// Maximum number of folder names listed; the rest are only counted.
     public static let defaultLimit = 100

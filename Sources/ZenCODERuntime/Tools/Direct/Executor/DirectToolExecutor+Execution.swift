@@ -375,7 +375,9 @@ extension DirectToolExecutor {
         )
         // The executing agent's profile role selects the graph: organizer
         // addresses the global graph, every other role its workspace graph.
-        // Its profile name is the author the tools see and write as.
+        // Its profile name is the author the tools see and write as, and a role
+        // that works across projects may read another project's memory with
+        // `project`. Writes and recall stay on the graph the role selects.
         let output = try await MemoryTool.executeAsync(
             request,
             context: MemoryToolContext(
@@ -383,7 +385,8 @@ extension DirectToolExecutor {
                     profileRole: toolExecutionContext.profileRole,
                     workingDirectory: workingDirectory
                 ),
-                author: toolExecutionContext.profileName
+                author: toolExecutionContext.profileName,
+                profileRole: toolExecutionContext.profileRole
             )
         ).text
         return .handled(DirectToolExecutionOutput(output: output))

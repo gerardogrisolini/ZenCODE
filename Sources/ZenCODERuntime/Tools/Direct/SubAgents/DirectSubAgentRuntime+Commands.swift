@@ -361,12 +361,22 @@ extension DirectSubAgentRuntime {
         // The selection is read once per distinct directory.
         var projectSelections: [String: Set<String>?] = [:]
         return try payloads.enumerated().map { offset, payload in
-            let itemDirectory = try payload.workingDirectory.map {
-                try Self.resolvedAgentWorkingDirectory(
-                    $0,
+            // A coordinator that works across projects delegates to known
+            // projects; any other stays inside its own working directory.
+            let itemDirectory = if parentProfileRole?.worksAcrossProjects == true {
+                try Self.resolvedKnownProjectDirectory(
+                    payload.workingDirectory,
+                    profileRole: payload.profileRole,
                     coordinatorDirectory: workingDirectory
                 )
-            } ?? workingDirectory
+            } else {
+                try payload.workingDirectory.map {
+                    try Self.resolvedAgentWorkingDirectory(
+                        $0,
+                        coordinatorDirectory: workingDirectory
+                    )
+                } ?? workingDirectory
+            }
             let projectSelection: Set<String>?
             if let cached = projectSelections[itemDirectory.path] {
                 projectSelection = cached
@@ -480,6 +490,38 @@ extension DirectSubAgentRuntime {
         return coordinatorDirectory.standardizedFileURL
             .appendingPathComponent(relativePath, isDirectory: true)
             .standardizedFileURL
+    }
+
+    /// Resolves the `workingDirectory` of an item created by a coordinator
+    /// that works across projects (``AgentProfileRole/worksAcrossProjects``):
+    /// the name or the absolute path of a known project (see ``KnownProjects``),
+    /// whose folder the sub-agent works in. The folder of the coordinator does
+    /// not limit it. Only an item with the `builder` role may omit it, and then
+    /// works in the coordinator's directory.
+    static func resolvedKnownProjectDirectory(
+        _ value: String?,
+        profileRole: AgentProfileRole?,
+        coordinatorDirectory: URL,
+        fileManager: FileManager = .default
+    ) throws -> URL {
+        guard let value = value?.nilIfBlank else {
+            guard profileRole == .builder else {
+                throw DirectSubAgentRuntimeError.invalidArgument(
+                    "agent.create workingDirectory is required: pass the name or the absolute path "
+                        + "of a known project (see Known projects). Only an item with "
+                        + "profileRole \"builder\" may omit it."
+                )
+            }
+            return coordinatorDirectory
+        }
+        do {
+            let project = try KnownProjects.resolve(value, fileManager: fileManager)
+            return URL(fileURLWithPath: project.path, isDirectory: true)
+        } catch let error as KnownProjectResolutionError {
+            throw DirectSubAgentRuntimeError.invalidArgument(
+                "agent.create workingDirectory: \(error.errorDescription ?? "\(error)")"
+            )
+        }
     }
 
     /// The warning reported when an item's task is more complex than the

@@ -106,6 +106,7 @@ extension DirectToolExecutor {
                 + featureDescriptors
                 + lateCoreDescriptors
         ).map(Self.clientTextFileDescriptor)
+        .map { Self.descriptor($0, forRole: toolExecutionContext.profileRole) }
 
         guard await taskToolAdapter.isTaskBound(sessionID: sessionID) else {
             return result

@@ -214,9 +214,9 @@ extension ChatSessionController {
         let previousModelIDOverride = selection.modelIDOverride
         let previousThinkingOverride = selection.thinkingOverride
         selection.agent = agent
-        // Selecting an agent (the same one again included) reads the launch
-        // folder anew when the next prompt is composed.
-        launchFolderProjectsCache = nil
+        // Selecting an agent (the same one again included) reads the known
+        // projects anew when the next prompt is composed.
+        knownProjectsCache = nil
         await channelHooks?.agentDidChange(agent)
         await applyAgentProfile(agent)
         savedSessionState.systemPromptOverride = nil

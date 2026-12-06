@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import ToolCore
 import ZenCODERuntime
 
 extension ZenCODEAgentProfileSetupRunner {
@@ -21,7 +22,47 @@ extension ZenCODEAgentProfileSetupRunner {
         let tools = agent.tools.isEmpty ? "no tools" : agent.tools.joined(separator: ", ")
         let skills = agent.skills.isEmpty ? "" : " | skills: \(skillList(agent.skills))"
         let bindings = agent.modelBindings.isEmpty ? "" : " | \(agentModelSummary(agent))"
-        return "\(tools)\(skills)\(bindings)"
+        let instructions = hasNonRecommendedInstructions(agent)
+            ? " | instructions differ from the recommended ones"
+            : ""
+        return "\(tools)\(skills)\(bindings)\(instructions)"
+    }
+
+    /// The instructions of the recommended profile that `agent` is, with the
+    /// platform's filter ignored (the Organizer is recommended only on macOS,
+    /// and a manifest can carry it anywhere); `nil` for a custom profile, which
+    /// has no recommended instructions.
+    static func recommendedInstructions(for agent: AgentProfile) -> String? {
+        guard agent.isSystemProfile else {
+            return nil
+        }
+        return AgentProfileStore.recommendedProfile(withID: agent.id)?.instructions?.nilIfBlank
+    }
+
+    /// `recommended` when both texts have content and differ after trimming;
+    /// `nil` when they match or either is blank, which is when setup has
+    /// nothing to offer.
+    static func differingRecommendedInstructions(
+        current: String?,
+        recommended: String?
+    ) -> String? {
+        guard let current = current?.nilIfBlank,
+              let recommended = recommended?.nilIfBlank,
+              current != recommended
+        else {
+            return nil
+        }
+        return recommended
+    }
+
+    /// Whether `agent` is a recommended profile whose instructions differ from
+    /// the recommended ones: the profiles the agents menu marks and for which
+    /// editing the instructions offers `Use recommended instructions`.
+    static func hasNonRecommendedInstructions(_ agent: AgentProfile) -> Bool {
+        differingRecommendedInstructions(
+            current: agent.instructions,
+            recommended: recommendedInstructions(for: agent)
+        ) != nil
     }
 
 

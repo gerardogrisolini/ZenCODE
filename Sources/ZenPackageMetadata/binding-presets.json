@@ -9,7 +9,7 @@
                         "id" : "claude:claude-fable-5-2",
                         "modelID" : "claude-fable-5-2",
                         "modelProvider" : "Claude Subscription",
-                        "thinkingSelection" : "xhigh"
+                        "thinkingSelection" : "medium"
                     }
                 ],
                 "defaultModelBindingID": "claude:claude-fable-5-2"
@@ -21,7 +21,7 @@
                         "id" : "claude:claude-fable-5-2",
                         "modelID" : "claude-fable-5-2",
                         "modelProvider" : "Claude Subscription",
-                        "thinkingSelection" : "xhigh"
+                        "thinkingSelection" : "medium"
                     },
                     {
                         "capability" : 8,
@@ -54,7 +54,7 @@
                         "id" : "claude:claude-fable-5-2",
                         "modelID" : "claude-fable-5-2",
                         "modelProvider" : "Claude Subscription",
-                        "thinkingSelection" : "max"
+                        "thinkingSelection" : "medium"
                     },
                     {
                         "capability" : 6,
@@ -73,7 +73,7 @@
                         "id" : "claude:claude-fable-5-2",
                         "modelID" : "claude-fable-5-2",
                         "modelProvider" : "Claude Subscription",
-                        "thinkingSelection" : "xhigh"
+                        "thinkingSelection" : "medium"
                     },
                     {
                         "capability" : 6,

@@ -61,7 +61,7 @@ and a profile can have any name in any role.
 | `planner` | `/plan` delegates to it; its catalog-owned core tools are forced read-only, whatever `readOnly` says |
 | `reviewer` | `/review` delegates to it |
 | `reporter` | No runtime effect beyond the profile's own configuration |
-| `organizer` | Its sessions use the global memory graph and delegate by role (see [memory.md](memory.md)), and their context lists the first-level folders of the working directory as `Projects in the launch folder`, read once when the agent is selected (see [organizer.md](organizer.md#selecting-organizer)); otherwise no runtime effect beyond the profile's own configuration |
+| `organizer` | Its sessions use the global memory graph, delegate by role, and work above the projects (see [memory.md](memory.md)): their context lists the known projects (`Known projects`, the folders in which a ZenCODE session was opened) instead of the folders of the launch folder, read when the agent is selected (see [organizer.md](organizer.md#known-projects)), `agent.create` takes a known project as `workingDirectory`, and `memory.search`, `memory.read`, and `memory.get` accept `project` to read a known project's memory; otherwise no runtime effect beyond the profile's own configuration |
 | `tester` | No runtime effect beyond the profile's own configuration |
 
 ```json
@@ -168,6 +168,28 @@ The association follows a moved project folder, and two folders with the same
 name share one association. `workspacePath` only records the last folder it was
 saved from.
 
+Next to `agents.json`, a session opened in the folder leaves a sibling
+`project.json`, which records the folders of the project for the `Organizer`
+(see [organizer.md](organizer.md#known-projects)):
+
+```text
+~/.zencode/projects/<project key>/project.json
+```
+
+```json
+{
+  "paths" : [
+    "/Users/me/Projects/App"
+  ],
+  "version" : 1
+}
+```
+
+It does not change the association: `agents.json` is read and written exactly
+as before, a project can have one file without the other, and a project
+with only a `project.json` still sees the system profiles alone. The rules for
+which folders are recorded are in [zen.md](zen.md#known-projects).
+
 Profiles are saved by ID, so renaming a profile keeps its association. The file
 is written only when the ticks change, so choosing another agent in a project
 without a file does not create one.
@@ -207,7 +229,7 @@ without a file does not create one.
 | `Reporter` | `reporter` | Code analysis and evidence-based reports | files, search, text, git; `readOnly` enforced |
 | `Tester` | `tester` | Runs builds, tests, and checks and reports the results without editing files | shell, files, search, text, git; not `readOnly` (the shell needs `local.exec`), no edits by instruction |
 | `Planner` | `planner` | Read-only planning | files, search, text, git, memory, web; `readOnly` enforced |
-| `Organizer` | `organizer` | Personal assistant: macOS apps, project state, delegation (macOS only) | macOS feature + memory + sub-agents |
+| `Organizer` | `organizer` | Personal assistant above the projects: macOS apps, global memory, delegation to known projects (macOS only) | macOS feature + memory + sub-agents |
 
 These are the system profiles: each one has its role as ID. They are examples —
 edit, add, or remove optional profiles in setup. A profile with the
@@ -215,8 +237,16 @@ edit, add, or remove optional profiles in setup. A profile with the
 `/feature` and its intrinsic feature-management tools are available only to a
 profile with the `builder` role.
 
-Existing `agents.json` manifests are not changed: regenerate the recommended
-profiles in setup to give an existing `Reporter` the read-only setting.
+Existing `agents.json` manifests are not changed, and ZenCODE does not warn about
+it while running: regenerate the recommended profiles in setup to give an
+existing `Reporter` the read-only setting. To give a recommended profile the
+current instructions without regenerating the list, edit its instructions in
+`zen --setup`: when they differ from the recommended ones (compared without the
+whitespace around them), the **Agent instructions** menu offers
+`Use recommended instructions`, which shows the text and replaces the
+instructions only after a confirmation (see
+[organizer.md](organizer.md#updating-an-existing-profile)). The choice is
+offered for a system profile with instructions, never for a custom one.
 
 ## Tool Groups
 
@@ -274,7 +304,11 @@ Lifecycle:
    (a link inside it is followed to the directory it points to), so it sees the
    same project selection and memory as a `zen` session started there. It
    receives the tools configured on that profile; `agent.create` cannot replace
-   or narrow them.
+   or narrow them. A coordinator with the `organizer` role is the exception to
+   the rule on `workingDirectory`: it is the name or the absolute path of a
+   known project (see [organizer.md](organizer.md#delegated-work)), required
+   unless the item has `profileRole: "builder"`, which then works in the
+   coordinator's directory, and the coordinator's directory does not limit it.
 5. While the child is active, the coordinator uses `agent.message`,
    `agent.wait`, `agent.get`, and `agent.close`.
 

@@ -19,9 +19,20 @@ extension ZenCODEAgentProfileSetupRunner {
     /// The instructions of the agent being added or edited. With existing
     /// instructions it first asks whether to keep or edit them; Esc there
     /// throws `ZenCODESetupError.cancelled`, so the agent is left as it was.
-    /// `selectChoice` and `write` replace the terminal in tests.
+    ///
+    /// `recommendedInstructions` are those of the recommended profile the agent
+    /// was created from. When they differ from the current ones (compared after
+    /// trimming) the menu also offers `Use recommended instructions`: it shows
+    /// the recommended text and asks for confirmation, with No as the default.
+    /// Yes returns the recommended instructions, No keeps the current ones, Esc
+    /// throws `ZenCODESetupError.cancelled`. Nothing is replaced without the
+    /// confirmation.
+    ///
+    /// `selectChoice`, `confirmReplacement` and `write` replace the terminal in
+    /// tests.
     static func promptInstructions(
         defaultValue: String?,
+        recommendedInstructions: String? = nil,
         write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
         selectChoice: (
             String,
@@ -29,9 +40,16 @@ extension ZenCODEAgentProfileSetupRunner {
             AgentInstructionsEditChoice
         ) -> AgentInstructionsEditChoice? = {
             TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
+        },
+        confirmReplacement: (String, [TerminalCheckboxMenuItem<Bool>], Bool) -> Bool? = {
+            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
         }
     ) throws -> String? {
         if let currentInstructions = defaultValue?.nilIfBlank {
+            let recommended = differingRecommendedInstructions(
+                current: currentInstructions,
+                recommended: recommendedInstructions
+            )
             write(
                 """
 
@@ -45,7 +63,10 @@ extension ZenCODEAgentProfileSetupRunner {
 
             guard let choice = selectChoice(
                 "Agent instructions",
-                instructionEditChoiceItems(hasExistingInstructions: true),
+                instructionEditChoiceItems(
+                    hasExistingInstructions: true,
+                    offersRecommendedInstructions: recommended != nil
+                ),
                 AgentInstructionsEditChoice.keep
             ) else {
                 throw ZenCODESetupError.cancelled
@@ -56,6 +77,26 @@ extension ZenCODEAgentProfileSetupRunner {
                 return defaultValue
             case .editInEditor:
                 return try editInstructionsInEditor(defaultValue: defaultValue)
+            case .useRecommended:
+                guard let recommended else {
+                    return defaultValue
+                }
+                write(
+                    """
+
+                    Recommended agent instructions:
+                    ---
+                    \(recommended)
+                    ---
+
+                    """
+                )
+                let replace = try promptYesNo(
+                    "Replace the current instructions with the recommended ones?",
+                    defaultValue: false,
+                    selectOne: confirmReplacement
+                )
+                return replace ? recommended : defaultValue
             }
         }
 
@@ -63,7 +104,8 @@ extension ZenCODEAgentProfileSetupRunner {
     }
 
     static func instructionEditChoiceItems(
-        hasExistingInstructions: Bool
+        hasExistingInstructions: Bool,
+        offersRecommendedInstructions: Bool = false
     ) -> [TerminalCheckboxMenuItem<AgentInstructionsEditChoice>] {
         let editorName = instructionEditorDisplayName()
         let editorCommand = instructionEditorCommand()
@@ -75,14 +117,22 @@ extension ZenCODEAgentProfileSetupRunner {
         guard hasExistingInstructions else {
             return [editItem]
         }
-        return [
+        var items = [
             TerminalCheckboxMenuItem(
-                value: .keep,
+                value: AgentInstructionsEditChoice.keep,
                 title: "Keep current instructions",
                 detail: "leave the existing instructions unchanged"
             ),
             editItem
         ]
+        if offersRecommendedInstructions {
+            items.append(TerminalCheckboxMenuItem(
+                value: .useRecommended,
+                title: "Use recommended instructions",
+                detail: "replace the current instructions with the recommended ones, after confirmation"
+            ))
+        }
+        return items
     }
 
     /// Editors tried, in order, when neither `$VISUAL` nor `$EDITOR` names one.

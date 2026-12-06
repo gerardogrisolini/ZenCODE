@@ -25,7 +25,8 @@ extension DirectSubAgentRuntime {
         profileCatalogProvider: @escaping DirectSubAgentProfileCatalogProvider
             = DirectSubAgentRuntime.liveProfileCatalogProvider,
         parentProfileID: String? = nil,
-        parentProfileName: String? = nil
+        parentProfileName: String? = nil,
+        parentProfileRole: AgentProfileRole? = nil
     ) {
         self.init(
             contextualBackendFactory: contextualBackendFactory,
@@ -34,7 +35,8 @@ extension DirectSubAgentRuntime {
             profileCatalogProvider: profileCatalogProvider,
             coordinatesLiveManifestReads: false,
             parentProfileID: parentProfileID,
-            parentProfileName: parentProfileName
+            parentProfileName: parentProfileName,
+            parentProfileRole: parentProfileRole
         )
     }
 }

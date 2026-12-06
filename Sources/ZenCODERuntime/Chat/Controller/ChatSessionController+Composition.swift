@@ -140,7 +140,7 @@ extension ChatSessionController {
             selectedAgent: selection.agent,
             locksModelToSession: environment.hostedAgentProfiles != nil,
             responseLanguageSection: responseLanguageSection,
-            launchFolderProjects: launchFolderProjectsForSelectedAgent(),
+            knownProjects: knownProjectsForSelectedAgent(),
             worktreeSection: worktreeSection()
         )
     }
@@ -165,25 +165,24 @@ extension ChatSessionController {
         directory.standardizedFileURL.resolvingSymlinksInPath().path
     }
 
-    /// The launch-folder listing for the selected agent, or `nil` when there is
-    /// no selected agent or its role does not delegate by role.
+    /// The known projects for the selected agent, or `nil` when there is no
+    /// selected agent or its role does not work across projects.
     ///
-    /// The folder is read once per selection: the cache is cleared whenever
-    /// the agent is selected (again) or a session is loaded, so a prompt
-    /// recomposed on a later send, a `/tools` change, or an unchanged `/agents`
-    /// menu choice reuses the same listing and never rescans the disk.
-    func launchFolderProjectsForSelectedAgent() -> LaunchFolderProjects? {
-        guard let agent = selection.agent, agent.role.delegatesByRole else {
+    /// The projects are read once per selection: the cache is cleared whenever
+    /// the agent is selected (again), a session is loaded, or a new session
+    /// starts, so a prompt recomposed on a later send, a `/tools` change, or an
+    /// unchanged `/agents` menu choice reuses the same listing and never reads
+    /// the registry again.
+    func knownProjectsForSelectedAgent() -> KnownProjects? {
+        guard let agent = selection.agent, agent.role.worksAcrossProjects else {
             return nil
         }
         let agentKey = ProjectAgentSelectionStore.selectionKey(for: agent)
-        if let cache = launchFolderProjectsCache, cache.agentKey == agentKey {
+        if let cache = knownProjectsCache, cache.agentKey == agentKey {
             return cache.projects
         }
-        let projects = LaunchFolderProjects.scan(
-            workingDirectory: workingDirectory
-        )
-        launchFolderProjectsCache = LaunchFolderProjectsCache(
+        let projects = KnownProjects.load()
+        knownProjectsCache = KnownProjectsCache(
             agentKey: agentKey,
             projects: projects
         )
