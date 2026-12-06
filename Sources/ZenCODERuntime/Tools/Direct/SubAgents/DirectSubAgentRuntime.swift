@@ -438,6 +438,13 @@ public actor DirectSubAgentRuntime {
             await MemoryTurnCoordinator.shared.discard(sessionID: record.sessionID)
             await record.backend.updateBorrowedSubAgentToolExecutor(nil)
             await record.backend.shutdown()
+            if let taskOrchestrator {
+                // A child without a task is registered as delegated for the
+                // life of its backend: unregister only once it has shut down.
+                await taskOrchestrator.unregisterDelegatedSession(
+                    executionSessionID: record.sessionID
+                )
+            }
         }
         for record in records {
             await releaseTasklessDelegationReservation(

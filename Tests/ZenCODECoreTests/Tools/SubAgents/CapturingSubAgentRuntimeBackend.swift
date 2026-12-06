@@ -26,6 +26,9 @@ actor CapturingSubAgentRuntimeBackend: AgentRuntimeBackend {
     private var blockedPromptCancellationRequests: Set<String> = []
     private var shutdownCalls = 0
     private var shutdownCountWaiters: [ShutdownCountWaiter] = []
+    // Runs at the start of every `shutdown()`, before the call is counted, so a
+    // test can observe the state the shutdown finds. Nil for every other test.
+    private let onShutdown: (@Sendable () async -> Void)?
     private var installedTaskOrchestrator = false
     private var borrowedSubAgentToolExecutor: AgentBorrowedToolExecutor?
     private var subAgentToolEventHandler: DirectSubAgentToolEventHandler?
@@ -46,8 +49,10 @@ actor CapturingSubAgentRuntimeBackend: AgentRuntimeBackend {
         responseText: String = "done",
         blocksPrompts: Bool = false,
         failsPrompts: Bool = false,
-        borrowedToolCallOnPrompt: AgentBorrowedToolCall? = nil
+        borrowedToolCallOnPrompt: AgentBorrowedToolCall? = nil,
+        onShutdown: (@Sendable () async -> Void)? = nil
     ) {
+        self.onShutdown = onShutdown
         self.responseText = responseText
         self.blocksPrompts = blocksPrompts
         self.failsPrompts = failsPrompts
@@ -147,7 +152,8 @@ actor CapturingSubAgentRuntimeBackend: AgentRuntimeBackend {
 
     func closeSession(id _: String) {}
 
-    func shutdown() {
+    func shutdown() async {
+        await onShutdown?()
         shutdownCalls += 1
         resumeShutdownCountWaiters()
     }

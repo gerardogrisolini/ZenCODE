@@ -95,8 +95,10 @@ extension DirectToolExecutor {
                     allowedToolNames: allowedToolNames
                 )
             case .coreCoordinationGrant:
-                outcome = try enforceCoreCoordinationGrant(
+                outcome = try await enforceCoreCoordinationGrant(
+                    sessionID: sessionID,
                     toolCall: toolCall,
+                    canonicalName: canonicalCoreCoordinationToolName,
                     allowedToolNames: allowedToolNames
                 )
             case .borrowedSubAgent:
@@ -267,15 +269,27 @@ extension DirectToolExecutor {
 
     /// Provider, feature, and MCP dispatch have already declined the raw
     /// name, so it reaches a core coordination runtime only through its
-    /// canonical catalog grant.
+    /// canonical catalog grant, evaluated against `canonicalName` and not the
+    /// raw alias: a read-only profile may retain an external grant named like
+    /// an alias, but that grant cannot unlock the core action reached by
+    /// fallback dispatch. A delegated executor is refused the tools it does not
+    /// offer (``delegatedSurfaceDenies(_:sessionID:)``) even under an
+    /// unrestricted grant, and before the borrowed dispatch can answer.
+    ///
+    /// `canonicalName` is the one ``DirectToolDispatchStep`` already admitted
+    /// this step for (`admissibleSteps` requires it non-`nil`); if it were
+    /// `nil` the call fails closed.
     private func enforceCoreCoordinationGrant(
+        sessionID: String?,
         toolCall: DirectAgentToolCall,
+        canonicalName: String?,
         allowedToolNames: Set<String>?
-    ) throws -> DirectToolDispatchOutcome {
-        guard Self.isCoreCoordinationToolAllowed(
-            toolCall.name,
-            allowedToolNames: allowedToolNames
-        ) else {
+    ) async throws -> DirectToolDispatchOutcome {
+        guard let canonicalName,
+              Self.isAllowed(canonicalName, allowedToolNames: allowedToolNames) else {
+            throw DirectToolExecutorError.toolNotAllowed(toolCall.name)
+        }
+        if await delegatedSurfaceDenies(canonicalName, sessionID: sessionID) {
             throw DirectToolExecutorError.toolNotAllowed(toolCall.name)
         }
         return .notHandled

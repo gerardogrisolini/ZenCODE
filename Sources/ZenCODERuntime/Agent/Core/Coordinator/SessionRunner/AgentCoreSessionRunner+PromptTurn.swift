@@ -10,6 +10,16 @@ import ToolCore
 
 
 extension AgentCoreSessionRunner {
+    /// Runs one prompt turn on the session of `configuration` and returns its
+    /// response.
+    ///
+    /// - Parameter borrowedSubAgentToolExecutor: The parent's agent-runtime
+    ///   executor, installed on the session's tool executor at every turn and
+    ///   meant for the session of a sub-agent only. A non-`nil` value makes
+    ///   that executor delegated: it neither offers nor runs the tools reserved
+    ///   to the root session (`agent.create`, `agent.wait`, `agent.close`,
+    ///   `tasks.create`, `tasks.retry`, `tasks.cancel`) and, with no task, not
+    ///   even the `tasks.*` reporting tools. Leave it `nil` for a root session.
     public func sendPrompt(
         configuration: AgentCoreSessionConfiguration,
         prompt: String,

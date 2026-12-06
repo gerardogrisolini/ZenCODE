@@ -65,11 +65,29 @@ public actor DirectToolExecutor {
     public let execJobRuntime = DirectExecJobRuntime()
     public let preferredWorkspaceRootURL: URL?
     public let toolExecutionContext: ToolExecutionContext
+    /// The agent-runtime executor a sub-agent session borrows from its parent.
+    ///
+    /// A non-`nil` value makes this executor *delegated*
+    /// (`isDelegatedExecutor`): it neither offers nor runs the tools reserved
+    /// to the root session (`agent.create`, `agent.wait`, `agent.close`,
+    /// `tasks.create`, `tasks.retry`, `tasks.cancel`), whatever its grant, and,
+    /// for a session with no task, not even the `tasks.list`, `tasks.get`, and
+    /// `tasks.update` reporting tools. Set it only for the session of a
+    /// sub-agent, never for a root session.
     public var borrowedSubAgentToolExecutor: AgentBorrowedToolExecutor?
     /// Legacy/global providers used by runtimes that do not identify a session.
     public var toolProviderRegistry = AgentToolProviderRegistry()
     private var toolProviderRegistriesBySessionID: [String: AgentToolProviderRegistry] = [:]
 
+    /// Creates an executor whose sub-agents resolve their profiles with the
+    /// live profile resolver.
+    ///
+    /// - Parameter borrowedSubAgentToolExecutor: The parent's agent-runtime
+    ///   executor, for the session of a sub-agent only. A non-`nil` value makes
+    ///   the executor delegated (see ``borrowedSubAgentToolExecutor``): it
+    ///   neither offers nor runs the tools reserved to the root session and,
+    ///   with no task, not even the `tasks.*` reporting tools. Leave it `nil`
+    ///   for a root session.
     public init(
         outputLimit: Int = 48_000,
         authorizationHandler: AgentToolAuthorizationHandler? = nil,
@@ -100,6 +118,15 @@ public actor DirectToolExecutor {
         )
     }
 
+    /// Creates an executor whose sub-agents resolve their profiles with
+    /// `subAgentProfileResolver`.
+    ///
+    /// - Parameter borrowedSubAgentToolExecutor: The parent's agent-runtime
+    ///   executor, for the session of a sub-agent only. A non-`nil` value makes
+    ///   the executor delegated (see ``borrowedSubAgentToolExecutor``): it
+    ///   neither offers nor runs the tools reserved to the root session and,
+    ///   with no task, not even the `tasks.*` reporting tools. Leave it `nil`
+    ///   for a root session.
     public init(
         outputLimit: Int = 48_000,
         authorizationHandler: AgentToolAuthorizationHandler? = nil,

@@ -187,9 +187,11 @@ extension DirectSubAgentRuntime {
                 }
                 await synchronizeSubAgentToolEventHandler(with: backend)
                 if payload.taskID == nil {
-                    // A taskless child may delegate in turn: its runtime
-                    // resolves the same root room and reads the same source.
-                    // A task-bound child cannot create nested sub-agents.
+                    // Hands the language source to the child's own sub-agent
+                    // runtime. No delegated child creates nested sub-agents:
+                    // the borrowed executor installed above receives all its
+                    // `agent.*` calls and serves only `agent.list`,
+                    // `agent.get`, and `agent.message`.
                     await backend.updateSubAgentResponseLanguageSectionProvider(
                         responseLanguageSectionProvider
                     )
@@ -197,6 +199,17 @@ extension DirectSubAgentRuntime {
                 createdBackends.append((id, backend))
                 if let taskOrchestrator {
                     await backend.installTaskOrchestrator(taskOrchestrator)
+                    if payload.taskID == nil {
+                        // A child without a task has no execution scope, so
+                        // its session would resolve as its own root and could
+                        // open a private task graph. Mark it delegated for the
+                        // whole life of its backend. The backend is already in
+                        // `createdBackends`, so the batch rollback undoes this.
+                        try await taskOrchestrator.registerDelegatedSession(
+                            executionSessionID: sessionID,
+                            rootSessionID: rootSessionID
+                        )
+                    }
                 }
 
                 let receipt = receiptsByAgentID[id]
@@ -297,14 +310,22 @@ extension DirectSubAgentRuntime {
                 mutateAgents { $0.removeValue(forKey: id) }
             }
             for (id, backend) in createdBackends {
-                if let sessionID = prepared.first(where: { $0.id == id }).map({ "\($0.id)_session" }),
-                   let taskOrchestrator {
+                let sessionID = "\(id)_session"
+                if let taskOrchestrator {
                     await taskOrchestrator.unregisterExecutionScope(
                         executionSessionID: sessionID
                     )
                 }
                 await backend.updateBorrowedSubAgentToolExecutor(nil)
                 await backend.shutdown()
+                if let taskOrchestrator {
+                    // A child without a task is registered as delegated for
+                    // the life of its backend: unregister only once it has
+                    // shut down.
+                    await taskOrchestrator.unregisterDelegatedSession(
+                        executionSessionID: sessionID
+                    )
+                }
             }
             if let taskOrchestrator {
                 for reservationID in reservationIDs {

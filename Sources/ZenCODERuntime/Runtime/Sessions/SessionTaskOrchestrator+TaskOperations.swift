@@ -91,6 +91,10 @@ extension SessionTaskOrchestrator {
     ) throws -> TaskRecordView {
         let callerSessionID = try normalizedSessionID(rawSessionID)
         let scope = executionScopes[callerSessionID]
+        if scope == nil {
+            // A delegated session with no task scope has no right to mutate.
+            _ = try requireRootAccess(callerSessionID)
+        }
         let sessionID = scope?.rootSessionID ?? callerSessionID
         if let scopedGraphID = scope?.graphID,
            let requestedGraphID = graphID?.nilIfBlank,

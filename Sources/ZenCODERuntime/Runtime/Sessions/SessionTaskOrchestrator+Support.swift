@@ -30,12 +30,19 @@ extension SessionTaskOrchestrator {
         return executionScopes[sessionID]?.rootSessionID ?? sessionID
     }
 
+    /// The denial for a delegated sub-agent session, scoped or not, that tries
+    /// to mutate the task graph or control task lifecycle.
+    static var delegatedMutationDenied: SessionTaskOrchestratorError {
+        .permissionDenied(
+            "A delegated sub-agent cannot mutate the task graph or control task lifecycle."
+        )
+    }
+
     func requireRootAccess(_ rawValue: String) throws -> String {
         let sessionID = try normalizedSessionID(rawValue)
-        guard executionScopes[sessionID] == nil else {
-            throw SessionTaskOrchestratorError.permissionDenied(
-                "A delegated sub-agent cannot mutate the task graph or control task lifecycle."
-            )
+        guard executionScopes[sessionID] == nil,
+              delegatedSessions[sessionID] == nil else {
+            throw Self.delegatedMutationDenied
         }
         return sessionID
     }

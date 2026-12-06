@@ -1,3 +1,4 @@
+import Foundation
 import Synchronization
 @testable import ZenCODECore
 @testable import ZenCODERuntime
@@ -46,6 +47,71 @@ func makeDirectSubAgentRuntime(backend: any AgentRuntimeBackend) -> DirectSubAge
         contextualBackendFactory: { _ in backend },
         profileResolver: builtInDirectSubAgentProfileResolver
     )
+}
+
+// The `agent.*` and `tasks.*` tools by who may use them. A root session may use
+// all twelve; a delegated session is refused the root-only tools, and the
+// task-reporting tools unless its session is bound to a task.
+let delegatedSurfaceRootOnlyToolNames: [String] = [
+    "agent.create", "agent.wait", "agent.close",
+    "tasks.create", "tasks.retry", "tasks.cancel",
+]
+
+let delegatedSurfaceTaskReportingToolNames: [String] = [
+    "tasks.list", "tasks.get", "tasks.update",
+]
+
+let delegatedSurfaceCollaborationToolNames: [String] = [
+    "agent.list", "agent.get", "agent.message",
+]
+
+/// The six `agent.*` tools.
+let delegatedSurfaceAgentToolNames: Set<String> = Set(
+    (delegatedSurfaceRootOnlyToolNames + delegatedSurfaceCollaborationToolNames)
+        .filter { $0.hasPrefix("agent.") }
+)
+
+/// A tool call as a model emits it: `arguments` are also serialized, with
+/// sorted keys, into the JSON text of the call.
+func directToolCall(
+    name: String,
+    arguments: [String: Any]
+) -> DirectAgentToolCall {
+    let data = try? JSONSerialization.data(withJSONObject: arguments, options: [.sortedKeys])
+    return DirectAgentToolCall(
+        id: UUID().uuidString,
+        name: name,
+        argumentsObject: arguments,
+        argumentsJSON: data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    )
+}
+
+/// Runs `operation` with the support directory scoped to a throwaway one, so
+/// that no profile, feature status, project selection, or checkpoint is read
+/// from `~/.zencode`, and hands it a throwaway working directory that exists
+/// on disk. Both live in one directory named after a fresh UUID, which is
+/// removed when `operation` ends.
+func withDelegatedSurfaceSupportDirectory(
+    _ operation: (_ workingDirectory: URL) async throws -> Void
+) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+        "zencode-delegated-surface-\(UUID().uuidString)",
+        isDirectory: true
+    )
+    let supportDirectory = root.appendingPathComponent("support", isDirectory: true)
+    let workingDirectory = root.appendingPathComponent("project", isDirectory: true)
+    try FileManager.default.createDirectory(
+        at: supportDirectory,
+        withIntermediateDirectories: true
+    )
+    try FileManager.default.createDirectory(
+        at: workingDirectory,
+        withIntermediateDirectories: true
+    )
+    defer { try? FileManager.default.removeItem(at: root) }
+    try await AppStorageDirectory.withSupportDirectoryURL(supportDirectory) {
+        try await operation(workingDirectory)
+    }
 }
 
 final class SubAgentFactoryRecorder: Sendable {

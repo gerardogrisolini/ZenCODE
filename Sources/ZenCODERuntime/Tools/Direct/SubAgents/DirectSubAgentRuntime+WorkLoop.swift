@@ -362,6 +362,13 @@ extension DirectSubAgentRuntime {
         await MemoryTurnCoordinator.shared.discard(sessionID: agent.sessionID)
         await agent.backend.updateBorrowedSubAgentToolExecutor(nil)
         await agent.backend.shutdown()
+        if let taskOrchestrator {
+            // A child without a task is registered as delegated for the life
+            // of its backend: unregister only once it has shut down.
+            await taskOrchestrator.unregisterDelegatedSession(
+                executionSessionID: agent.sessionID
+            )
+        }
         pruneTerminalAgentRecords()
     }
 }

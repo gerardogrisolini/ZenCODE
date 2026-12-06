@@ -173,6 +173,15 @@ Release tags follow the strict `vX.Y.Z` contract described in
   truncation note. The history printed without the interactive terminal layout,
   the badge, and ACP keep their limits (64 KiB per text, 256 KiB per turn).
 
+- Sub-agents are no longer offered the delegation and task-graph tools
+  reserved to the root session: `agent.create`, `agent.wait`, `agent.close`,
+  `tasks.create`, `tasks.retry`, and `tasks.cancel` are hidden whatever the
+  tool grant, and a call to one fails as not allowed. A sub-agent with no task
+  also gets no `tasks.list`, `tasks.get`, or `tasks.update` and no *Task
+  workflow policy*, and can no longer create a private task graph of its own:
+  the orchestrator refuses every task-graph and task-lifecycle change from its
+  session until the agent is closed, interrupted, cancelled, or shut down.
+
 ## [7.0.1] - 2026-12-05
 
 ### Changed

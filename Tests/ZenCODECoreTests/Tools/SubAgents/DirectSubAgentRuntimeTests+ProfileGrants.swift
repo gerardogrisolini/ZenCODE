@@ -205,12 +205,6 @@ extension DirectSubAgentRuntimeTests {
         #expect(allowedToolNames.contains("agent.message"))
         #expect(!allowedToolNames.contains("agent.create"))
         #expect(allowedToolNames.contains(rawCompatibilityAlias))
-        #expect(
-            !DirectToolExecutor.isCoreCoordinationToolAllowed(
-                rawCompatibilityAlias,
-                allowedToolNames: allowedToolNames
-            )
-        )
         await runtime.shutdown()
     }
 

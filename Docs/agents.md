@@ -436,8 +436,19 @@ Write authority normally comes from the selected profile's configured tools. A c
   `tasks.get`, and `tasks.update` tools needed to report its attempt. A
   read-only child retains all three because `tasks.update` is classified as a
   reporting/control-plane operation; `tasks.create`, `tasks.retry`, and
-  `tasks.cancel` remain restricted.
+  `tasks.cancel` are never offered to a child, task-bound or not (see below).
 - Every child receives the intrinsic `skills.list` and `skills.read` tools.
+- **No child delegates or owns the task graph.** Whatever its grant (an
+  unrestricted or pattern grant included), a sub-agent is neither offered nor
+  allowed to run `agent.create`, `agent.wait`, `agent.close`, `tasks.create`,
+  `tasks.retry`, or `tasks.cancel`: the call fails as not allowed. A child
+  with no task is offered no `tasks.*` tool at all, and its system prompt has
+  no *Task workflow policy*; its session is also registered as delegated for as
+  long as its backend lives (from creation until close, interrupt,
+  cancellation, or shutdown, not failure), so the orchestrator refuses it every
+  task-graph mutation and it cannot open a private graph. `agent.list`,
+  `agent.get`, and `agent.message` remain, and the rest of its grant, such as
+  `todo.*`, is unaffected; a root session is unchanged.
 - **A child with the `builder` role** is the one case in which tools reach the
   delegating session after `agent.create`. A coordinator whose session has
   `sub-agents`, and whose project sees a delegatable `builder` profile, can have
