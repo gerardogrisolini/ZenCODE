@@ -103,8 +103,8 @@ struct TerminalArtifactsPanelReadStateTests {
         )
     }
 
-    /// Turn 2 (the most recent, listed first) with `c.swift`, turn 1 with `a.swift` and `b.swift`:
-    /// ids `2:/work/c.swift`, `1:/work/a.swift`, `1:/work/b.swift`, in that order.
+    /// Turn 1 with `a.swift` and `b.swift`, turn 2 (the most recent, listed last) with `c.swift`:
+    /// ids `1:/work/a.swift`, `1:/work/b.swift`, `2:/work/c.swift`, in that order.
     private static let threeFiles = snapshot([
         (number: 1, artifacts: [artifact("a.swift"), artifact("b.swift", status: .added)]),
         (number: 2, artifacts: [artifact("c.swift")]),
@@ -157,11 +157,32 @@ struct TerminalArtifactsPanelReadStateTests {
     func entriesAreBornUnread() {
         let entries = TerminalArtifactsPanelController.entries(Self.threeFiles)
 
-        #expect(entries.map(\.id) == [Self.cID, Self.aID, Self.bID])
+        #expect(entries.map(\.id) == [Self.aID, Self.bID, Self.cID])
         #expect(entries.allSatisfy { !$0.readed })
 
         let withRead = TerminalArtifactsPanelController.entries(Self.threeFiles, readEntryIDs: [Self.aID, "9:/gone"])
-        #expect(withRead.map(\.readed) == [false, true, false])
+        #expect(withRead.map(\.readed) == [true, false, false])
+    }
+
+    @Test
+    func theListGoesFromTheOldestToTheNewestAndOpensOnTheLastRow() {
+        let live = Self.snapshot([
+            (number: 2, artifacts: [Self.artifact("b.swift")]),
+            (number: 1, artifacts: [Self.artifact("a.swift"), Self.artifact("z.swift")]),
+            (number: 3, artifacts: [Self.artifact("c.swift")]),
+        ], activeTurnNumber: 3)
+        let entries = TerminalArtifactsPanelController.entries(live)
+
+        // The finished turns, the oldest first, then the turn in progress.
+        #expect(entries.map(\.id) == ["1:/work/a.swift", "1:/work/z.swift", "2:/work/b.swift", "3:/work/c.swift"])
+        #expect(entries.map(\.isInProgress) == [false, false, false, true])
+
+        let harness = ArtifactsPanelHarness(snapshot: live)
+        let controller = harness.makeController()
+        defer { controller.stop() }
+        controller.open(choosing: live)
+
+        #expect(focusedIndex(controller) == entries.count - 1)
     }
 
     @Test
@@ -214,8 +235,9 @@ struct TerminalArtifactsPanelReadStateTests {
         let frame = try #require(harness.frames.last).map(TerminalANSIText.stripANSI)
         let rows = frame.filter { $0.contains("turn ") }
         #expect(rows.count == 3)
-        #expect(rows.first?.contains("▸ ● turn 2") == true)
-        #expect(rows.dropFirst().allSatisfy { $0.contains("  ● turn 1") })
+        // The list opens on its last row, the newest file.
+        #expect(rows.last?.contains("▸ ● turn 2") == true)
+        #expect(rows.dropLast().allSatisfy { $0.contains("  ● turn 1") })
         #expect(TerminalArtifactsPanelController.unreadMarker != "▸")
     }
 
@@ -227,8 +249,8 @@ struct TerminalArtifactsPanelReadStateTests {
         defer { controller.stop() }
 
         controller.open(choosing: harness.snapshot)
-        // Away from the first row, so rows show above and below the focus.
-        for _ in 0..<15 { await controller.handle(.focusNext) }
+        // Away from the last row, so rows show above and below the focus.
+        for _ in 0..<15 { await controller.handle(.focusPrevious) }
 
         let frame = try #require(harness.frames.last).map(TerminalANSIText.stripANSI)
         let interior = Array(frame.dropFirst().dropLast())
@@ -257,20 +279,7 @@ struct TerminalArtifactsPanelReadStateTests {
         defer { controller.stop() }
         controller.open(choosing: harness.snapshot)
 
-        let firstFrameCount = harness.frames.count
-        for action: TerminalSubAgentDetailAction in [.focusPrevious, .scrollUp, .focusPrevious, .scrollUp] {
-            await controller.handle(action)
-        }
-        #expect(focusedIndex(controller) == 0)
-        #expect(harness.frames.count == firstFrameCount)
-
-        await controller.handle(.focusNext)
-        #expect(focusedIndex(controller) == 1)
-        #expect(harness.frames.count == firstFrameCount + 1)
-        await controller.handle(.scrollDown)
-        #expect(focusedIndex(controller) == 2)
-        #expect(harness.frames.count == firstFrameCount + 2)
-
+        // The list opens on its last row, the newest file.
         let lastFrameCount = harness.frames.count
         for action: TerminalSubAgentDetailAction in [.focusNext, .scrollDown, .focusNext, .scrollDown] {
             await controller.handle(action)
@@ -281,6 +290,20 @@ struct TerminalArtifactsPanelReadStateTests {
         await controller.handle(.focusPrevious)
         #expect(focusedIndex(controller) == 1)
         #expect(harness.frames.count == lastFrameCount + 1)
+        await controller.handle(.scrollUp)
+        #expect(focusedIndex(controller) == 0)
+        #expect(harness.frames.count == lastFrameCount + 2)
+
+        let firstFrameCount = harness.frames.count
+        for action: TerminalSubAgentDetailAction in [.focusPrevious, .scrollUp, .focusPrevious, .scrollUp] {
+            await controller.handle(action)
+        }
+        #expect(focusedIndex(controller) == 0)
+        #expect(harness.frames.count == firstFrameCount)
+
+        await controller.handle(.focusNext)
+        #expect(focusedIndex(controller) == 1)
+        #expect(harness.frames.count == firstFrameCount + 1)
     }
 
     @Test
@@ -312,7 +335,7 @@ struct TerminalArtifactsPanelReadStateTests {
         controller.open(choosing: harness.snapshot)
 
         await harness.reload(controller)
-        await controller.handle(.focusNext)
+        await controller.handle(.focusPrevious)
         await harness.reload(controller)
 
         #expect(controller.snapshotReadCount == 2)
@@ -329,14 +352,14 @@ struct TerminalArtifactsPanelReadStateTests {
         defer { controller.stop() }
         controller.open(choosing: harness.snapshot)
 
-        await controller.handle(.focusNext)
+        await controller.handle(.focusPrevious)
         await controller.handle(.confirm)
 
-        #expect(controller.entryID == Self.aID)
+        #expect(controller.entryID == Self.bID)
         #expect(controller.entry?.readed == true)
-        #expect(readFlags(controller) == [Self.cID: false, Self.aID: true, Self.bID: false])
-        #expect(harness.markedEntryIDs == [Self.aID])
-        #expect(harness.readState.readEntryIDs(epoch: 1) == [Self.aID])
+        #expect(readFlags(controller) == [Self.cID: false, Self.aID: false, Self.bID: true])
+        #expect(harness.markedEntryIDs == [Self.bID])
+        #expect(harness.readState.readEntryIDs(epoch: 1) == [Self.bID])
         #expect(harness.modeChanges == [false])
     }
 
@@ -347,7 +370,7 @@ struct TerminalArtifactsPanelReadStateTests {
         defer { controller.stop() }
         controller.open(choosing: harness.snapshot)
 
-        await controller.handle(.focusNext)
+        await controller.handle(.focusPrevious)
         await controller.handle(.confirm)
         #expect(titleFrame(harness).contains("Artifacts"))
         #expect(!titleFrame(harness).contains("unread /"))
@@ -355,9 +378,9 @@ struct TerminalArtifactsPanelReadStateTests {
 
         #expect(isChoosing(controller))
         #expect(focusedIndex(controller) == 1)
-        #expect(unreadFlags(controller) == [Self.cID: true, Self.aID: false, Self.bID: true])
+        #expect(unreadFlags(controller) == [Self.cID: true, Self.aID: true, Self.bID: false])
         #expect(titles(controller)[1].hasPrefix("  turn 1"))
-        #expect(harness.markedEntryIDs == [Self.aID])
+        #expect(harness.markedEntryIDs == [Self.bID])
         #expect(harness.modeChanges == [false, true])
         #expect(harness.closeReasons.isEmpty)
         #expect(titleFrame(harness).contains("Artifacts (2 unread / 3 total)"))
@@ -385,7 +408,7 @@ struct TerminalArtifactsPanelReadStateTests {
         let harness = ArtifactsPanelHarness(snapshot: Self.threeFiles)
         let first = harness.makeController()
         first.open(choosing: harness.snapshot)
-        await first.handle(.focusNext)
+        await first.handle(.focusPrevious)
         await first.handle(.confirm)
         await first.handle(.close)
         await first.handle(.close)
@@ -396,8 +419,8 @@ struct TerminalArtifactsPanelReadStateTests {
         defer { second.stop() }
         second.open(choosing: harness.snapshot)
 
-        #expect(unreadFlags(second) == [Self.cID: true, Self.aID: false, Self.bID: true])
-        #expect(harness.markedEntryIDs == [Self.aID])
+        #expect(unreadFlags(second) == [Self.cID: true, Self.aID: true, Self.bID: false])
+        #expect(harness.markedEntryIDs == [Self.bID])
     }
 
     @Test
@@ -437,7 +460,7 @@ struct TerminalArtifactsPanelReadStateTests {
         ])
         await harness.reload(controller)
 
-        #expect(controller.entries.map(\.id) == ["3:/work/c.swift", Self.cID, Self.aID, Self.bID])
+        #expect(controller.entries.map(\.id) == [Self.aID, Self.bID, Self.cID, "3:/work/c.swift"])
         #expect(unreadFlags(controller) == [
             "3:/work/c.swift": true, Self.cID: false, Self.aID: true, Self.bID: true,
         ])
@@ -509,7 +532,7 @@ struct TerminalArtifactsPanelReadStateTests {
         controller.open(choosing: twice)
         #expect(controller.entries.map(\.id) == ["3:/work/dup.swift", "3:/work/dup.swift#2"])
 
-        await controller.handle(.focusNext)
+        // The list opens on the last occurrence.
         await controller.handle(.confirm)
         await controller.handle(.close)
 
@@ -562,14 +585,14 @@ struct TerminalArtifactsPanelReadStateTests {
 
         #expect(unreadFlags(later) == [Self.cID: true, Self.aID: true, Self.bID: true])
 
-        await later.handle(.focusNext)
+        await later.handle(.focusPrevious)
+        await later.handle(.focusPrevious)
         await later.handle(.confirm)
         #expect(harness.readState.readEntryIDs(epoch: 2) == [Self.aID])
         #expect(harness.readState.readEntryIDs(epoch: 1).isEmpty)
 
         // The panel of the earlier incarnation, still open, cannot write into the new one.
-        await earlier.handle(.focusNext)
-        await earlier.handle(.focusNext)
+        await earlier.handle(.focusPrevious)
         await earlier.handle(.confirm)
         #expect(earlier.entryID == Self.bID)
         #expect(harness.readState.readEntryIDs(epoch: 2) == [Self.aID])
@@ -654,7 +677,7 @@ struct TerminalArtifactsPanelReadStateTests {
         let controller = harness.makeController()
         defer { controller.stop() }
         controller.open(choosing: harness.snapshot)
-        await controller.handle(.focusNext)
+        await controller.handle(.focusPrevious)
         await controller.handle(.confirm)
         await controller.handle(.close)
 

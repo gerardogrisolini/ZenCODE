@@ -101,9 +101,9 @@ extension TerminalChat {
     enum DetailPanelTarget {
         /// The detail of a sub-agent, or the list of the sub-agents.
         case subAgent(SubAgentDetailTarget)
-        /// The files of `snapshot`, read while ``fileArtifactsRevision`` was
-        /// `revision`.
-        case artifacts(ChatFileArtifactSnapshot, revision: UInt64)
+        /// The `/artifacts` files, which the panel reads once it is open,
+        /// showing that it is loading meanwhile.
+        case artifacts
         /// The `/tools logs` records, which the panel reads once it is open,
         /// showing that it is loading meanwhile.
         case toolLogs
@@ -173,8 +173,8 @@ extension TerminalChat {
         switch target {
         case let .subAgent(target):
             await openSubAgentDetail(target, in: session)
-        case let .artifacts(snapshot, revision):
-            await openArtifactsPanel(snapshot, revision: revision, in: session)
+        case .artifacts:
+            await openArtifactsPanel(in: session)
         case .toolLogs:
             await openToolLogsPanel(in: session)
         }

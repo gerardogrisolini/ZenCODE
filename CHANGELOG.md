@@ -126,6 +126,16 @@ Release tags follow the strict `vX.Y.Z` contract described in
   (`↑/↓ scroll · ←/→ message · Home/End first/last`) take the color of its
   border instead of the white of the message text.
 
+- Terminal `/artifacts` loads as `/tools logs` does: the panel opens at once
+  with "Loading… please wait." and reads the session's file artifacts in the
+  background, instead of reading them before it opens. `Esc` or `q` close the
+  panel and stop the read; a session without artifacts closes the panel and
+  writes `No file artifacts in the current session.`; a change reported while
+  the panel loads is read again once it has loaded. The list now goes, like
+  the `/tools logs` one, from the oldest file to the newest, with the turn in
+  progress last, and opens focused on the last row, scrolled to the bottom,
+  instead of listing the turn in progress and the most recent turns first.
+
 ### Deprecated
 
 - `LaunchFolderProjects`, `SystemPromptBuilder.launchFolderProjectsSection(_:)`,

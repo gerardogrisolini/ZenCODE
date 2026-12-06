@@ -1341,8 +1341,9 @@ remain shared. The existing `Summary`, `/changes`, `/changes diff`, `/undo`,
 and ACP wire contracts remain unchanged. In TUI, root and delegated tool
 completions record their new operation artifacts and present them only to an
 open `/artifacts` panel (`TerminalArtifactsPanelController`), which reads the
-controller's `fileArtifactSnapshot()` again at each live or sealed artifact and
-at the end of the turn; nothing is written in the transcript, so an active
+controller's `fileArtifactSnapshot()` when it opens, on a "Loading… please
+wait." frame like the `/tools logs` panel, and again at each live or sealed
+artifact and at the end of the turn; nothing is written in the transcript, so an active
 thinking/assistant stream is never interrupted. Without the interactive layout
 `/artifacts` prints the history through the same Markdown renderer.
 Whether the operator opened an artifact row (`readed`) is presentation state of
