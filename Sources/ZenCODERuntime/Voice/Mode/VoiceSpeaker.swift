@@ -12,16 +12,29 @@ import AVFoundation
 #endif
 
 #if canImport(Speech) && canImport(AVFoundation)
+import Synchronization
+
 /// Speaks assistant answers with the system synthesizer. Speech is rendered to
 /// buffers and played through the voice device, whose echo cancellation hears
 /// it as its own output and keeps it out of the microphone signal; voice mode
 /// drops that signal while an answer is read.
+///
+/// A synthesizer writes one utterance at a time. `stopSpeaking(at:)` does not
+/// stop `write(_:toBufferCallback:)`, which `isSpeaking` never reports, and a
+/// write started while another one is still being synthesized mixes the two
+/// up: the new callback can receive the earlier text's audio while the new
+/// text is never synthesized. A reading stopped or replaced before its
+/// synthesis ended therefore leaves its synthesizer behind, and releasing it
+/// stops the synthesis; the next reading writes on a new one. An idle
+/// synthesizer is reused, since a new one delivers its first buffer later.
 @MainActor
 final class VoiceSpeaker {
     nonisolated let state = VoiceSpeechState()
     private let device: VoiceAudioDevice
-    private let synthesizer = AVSpeechSynthesizer()
     private let voice: AVSpeechSynthesisVoice?
+    private var synthesizer: AVSpeechSynthesizer
+    /// The delegate of `synthesizer`: whether it is still writing.
+    private var synthesis: VoiceSynthesisMonitor
 
     init(localeIdentifier: String, readingVoiceIdentifier: String?, device: VoiceAudioDevice) {
         self.device = device
@@ -29,6 +42,7 @@ final class VoiceSpeaker {
             localeIdentifier: localeIdentifier,
             readingVoiceIdentifier: readingVoiceIdentifier
         )
+        (synthesizer, synthesis) = Self.makeSynthesizer()
     }
 
     func speak(_ text: String) {
@@ -36,6 +50,7 @@ final class VoiceSpeaker {
         let generation = state.begin(text: text)
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice
+        synthesis.writingStarted()
         synthesizer.write(
             utterance,
             toBufferCallback: Self.bufferCallback(generation: generation, state: state, device: device)
@@ -43,10 +58,19 @@ final class VoiceSpeaker {
     }
 
     func stop() {
-        if synthesizer.isSpeaking {
-            synthesizer.stopSpeaking(at: .immediate)
+        if synthesis.isWriting {
+            // Releasing the synthesizer is what stops its synthesis.
+            (synthesizer, synthesis) = Self.makeSynthesizer()
         }
         state.cancel()
+    }
+
+    private static func makeSynthesizer() -> (AVSpeechSynthesizer, VoiceSynthesisMonitor) {
+        let synthesizer = AVSpeechSynthesizer()
+        let monitor = VoiceSynthesisMonitor()
+        // The synthesizer holds its delegate weakly: `VoiceSpeaker` keeps it.
+        synthesizer.delegate = monitor
+        return (synthesizer, monitor)
     }
 
     /// Built outside the main actor: the synthesizer calls it on its own queue.
@@ -90,6 +114,29 @@ final class VoiceSpeaker {
         )
         return choice.flatMap { AVSpeechSynthesisVoice(identifier: $0.identifier) }
             ?? AVSpeechSynthesisVoice(language: identifier)
+    }
+}
+
+/// Tells whether one synthesizer is still writing its utterance. Only the
+/// delegate reports the end of a write: the buffer callback also receives an
+/// empty buffer between the chunks of a long text.
+private final class VoiceSynthesisMonitor: NSObject, AVSpeechSynthesizerDelegate, Sendable {
+    private let writing = Mutex(false)
+
+    var isWriting: Bool {
+        writing.withLock { $0 }
+    }
+
+    func writingStarted() {
+        writing.withLock { $0 = true }
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        writing.withLock { $0 = false }
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        writing.withLock { $0 = false }
     }
 }
 

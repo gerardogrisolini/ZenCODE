@@ -174,6 +174,16 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- `/voice` on macOS no longer falls silent when a new text to read arrives
+  while the previous one is still being prepared, for example the final answer
+  right after a comment, or a reading that starts just after `Esc` stopped
+  another. Asked for a new text while still preparing the previous one, the
+  system synthesizer could deliver part of the previous text in its place and
+  never prepare the new one, so the new text was not read. A reading stopped
+  or replaced before it is ready now stops for good, and the new one is read
+  whole, about a quarter of a second later than a reading that replaces
+  nothing.
+
 - `ZenCODE.app` in `/Applications` asks macOS for the Calendars, Reminders,
   Contacts, and Automation access of the `macos.*` tools, which the
   `Organizer` uses. Its `Info.plist` did not describe their use, so macOS
