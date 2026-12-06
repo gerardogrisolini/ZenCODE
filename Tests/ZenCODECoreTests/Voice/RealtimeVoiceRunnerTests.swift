@@ -113,26 +113,26 @@ struct RealtimeVoiceRunnerTests {
 
     @Test
     func aModelThatIsNotLiveAttachesNothing() async throws {
-        let workspace = try makeVoiceRunnerWorkspace()
-        defer { try? FileManager.default.removeItem(at: workspace) }
-        let runner = ChatSessionRuntimeFactory.makeSessionRunner(
-            toolAuthorizationHandler: nil,
-            backendFactory: { _, _ in HostTestBackend() }
-        )
-        do {
-            let configuration = voiceRunnerConfiguration(workingDirectory: workspace)
-            let link = try await runner.attachRealtimeVoice(
-                configuration: configuration,
-                authorizeTool: nil
+        try await withVoiceRunnerStorage { workspace in
+            let runner = ChatSessionRuntimeFactory.makeSessionRunner(
+                toolAuthorizationHandler: nil,
+                backendFactory: { _, _ in HostTestBackend() }
             )
-            #expect(link == nil)
-            let supported = await runner.supportsRealtimeVoice(configuration: configuration)
-            #expect(supported == false)
-        } catch {
+            do {
+                let configuration = voiceRunnerConfiguration(workingDirectory: workspace)
+                let link = try await runner.attachRealtimeVoice(
+                    configuration: configuration,
+                    authorizeTool: nil
+                )
+                #expect(link == nil)
+                let supported = await runner.supportsRealtimeVoice(configuration: configuration)
+                #expect(supported == false)
+            } catch {
+                await runner.shutdown()
+                throw error
+            }
             await runner.shutdown()
-            throw error
         }
-        await runner.shutdown()
     }
 }
 
@@ -155,7 +155,7 @@ private struct VoiceRunnerFixture: Sendable {
     var client: RealtimeGenerationClient? { factory.client }
 
     func socket(index: Int) async throws -> VoiceRunnerSocket {
-        try await waitForVoiceRunner("the first live socket") { await server.socketCount > index }
+        try await waitForVoiceRunner("live socket \(index)") { await server.socketCount > index }
         return try #require(await server.socket(at: index))
     }
 }
@@ -185,11 +185,11 @@ private final class VoiceRunnerBackendFactory: Sendable {
             ),
             swiftFeatureRuntime: configuration.swiftFeatureRuntime,
             socketFactory: { [server] in await server.connect() },
-            timing: RealtimeClientTiming(
-                readyTimeout: .seconds(5),
-                activeResponseTimeout: .milliseconds(500),
-                turnIdleTimeout: .seconds(5)
-            )
+            // The production deadlines: they are watchdogs of the connection
+            // and of the turn, not limits of the test, and no test here waits
+            // for one to expire. Suites run in parallel, so a pause between
+            // two steps must never be able to trip them.
+            timing: .production
         )
         storage.withLock { $0 = client }
         return client
@@ -210,39 +210,56 @@ private func voiceRunnerConfiguration(
     )
 }
 
-private func makeVoiceRunnerWorkspace() throws -> URL {
-    let workspace = FileManager.default.temporaryDirectory
-        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+/// Runs `body` with a UUID-named temporary root that holds the workspace and a
+/// private support directory, and scopes the support directory to it for the
+/// whole of `body`: the permission manifest, the saved sessions, and every
+/// other piece of persistent state the runner and its tools touch live there,
+/// never in the real `~/.zencode`. The root is removed afterwards.
+///
+/// The scope is a task-local value, so it belongs to this test alone and
+/// every task `body` starts inherits it: suites keep running in parallel.
+private func withVoiceRunnerStorage(
+    _ body: (_ workspace: URL) async throws -> Void
+) async throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("zencode-voice-runner-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let workspace = root.appendingPathComponent("workspace", isDirectory: true)
+    let support = root.appendingPathComponent("support", isDirectory: true)
     try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
-    return workspace
+    try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+    try await AppStorageDirectory.withSupportDirectoryURL(support) {
+        try await body(workspace)
+    }
 }
 
 /// Runs `body` against a runner whose backend factory returns a live client
-/// with a scripted socket, and shuts both down afterwards.
+/// with a scripted socket, and shuts both down afterwards, all under a private
+/// support directory.
 private func withVoiceRunner(
     _ body: (VoiceRunnerFixture) async throws -> Void
 ) async throws {
-    let workspace = try makeVoiceRunnerWorkspace()
-    defer { try? FileManager.default.removeItem(at: workspace) }
-    let server = VoiceRunnerServer()
-    let factory = VoiceRunnerBackendFactory(server: server)
-    let runner = ChatSessionRuntimeFactory.makeSessionRunner(
-        toolAuthorizationHandler: nil,
-        backendFactory: { configuration, _ in factory.makeBackend(configuration) }
-    )
-    let fixture = VoiceRunnerFixture(
-        factory: factory,
-        server: server,
-        runner: runner,
-        configuration: voiceRunnerConfiguration(workingDirectory: workspace)
-    )
-    do {
-        try await body(fixture)
-    } catch {
+    try await withVoiceRunnerStorage { workspace in
+        let server = VoiceRunnerServer()
+        let factory = VoiceRunnerBackendFactory(server: server)
+        let runner = ChatSessionRuntimeFactory.makeSessionRunner(
+            toolAuthorizationHandler: nil,
+            backendFactory: { configuration, _ in factory.makeBackend(configuration) }
+        )
+        let fixture = VoiceRunnerFixture(
+            factory: factory,
+            server: server,
+            runner: runner,
+            configuration: voiceRunnerConfiguration(workingDirectory: workspace)
+        )
+        do {
+            try await body(fixture)
+        } catch {
+            await runner.shutdown()
+            throw error
+        }
         await runner.shutdown()
-        throw error
     }
-    await runner.shutdown()
 }
 
 // MARK: - Probes

@@ -804,6 +804,26 @@ struct RealtimeConnectionTests {
         }
     }
 
+    @Test("a server that opens with conversation.created gets the configuration once, as xAI documents")
+    func conversationCreatedAsksForTheConfiguration() async throws {
+        try await withRealtimeHarness(OpenAIRealtimeDialect(style: .xAI)) { harness in
+            let attempt = harness.startOpening()
+            try await harness.waitUntilConnecting()
+            #expect(harness.socket.sent.isEmpty)
+
+            harness.socket.deliver(#"{"type":"conversation.created","conversation":{"id":"conv_1"}}"#)
+            let configurationSent = await realtimeEventually { harness.socket.sent.count == 1 }
+            try #require(configurationSent)
+            // The `session.created` that follows does not send it again.
+            harness.socket.deliver(#"{"type":"session.created","session":{"id":"sess_1"}}"#)
+            harness.socket.deliver(#"{"type":"session.updated"}"#)
+            try await attempt.value()
+
+            #expect(harness.socket.sent.count == 1)
+            #expect(harness.socket.sent.first?.contains("\"session.update\"") == true)
+        }
+    }
+
     @Test("a second open fails and leaves the connection as it is", arguments: RealtimeDialectFixture.all)
     func openTwice(_ fixture: RealtimeDialectFixture) async throws {
         try await withRealtimeHarness(fixture.dialect) { harness in
@@ -1344,8 +1364,9 @@ struct RealtimeConnectionTests {
             let forwarded = await realtimeEventually { harness.log.events.count == 1 }
             try #require(forwarded)
 
-            // Several lifetimes pass: the watchdog must not have closed the connection.
-            try await Task.sleep(for: .milliseconds(800))
+            // The lifetime elapses: the watchdog must not close the connection.
+            let checked = await realtimeEventually { await harness.connection.lifetimeChecks >= 1 }
+            try #require(checked)
 
             let closed = await harness.connection.isClosed
             let ready = await harness.connection.isReady

@@ -43,6 +43,9 @@ package final class MacRealtimeVoiceAudio: RealtimeVoiceAudio {
         /// Whether the device last started with echo cancellation.
         var hasEchoCancellation = false
         var accumulator = RealtimeVoicePCM.BlockAccumulator()
+        /// A chunk can end in the middle of a sample: its odd byte waits for
+        /// the next chunk of the turn.
+        var playbackDecoder = RealtimeVoicePCM.PlaybackDecoder()
         var tracker = RealtimePlaybackTracker()
         /// Groups the audio configuration changes of one device change.
         var audioChanges = VoiceChangeSettler()
@@ -88,7 +91,7 @@ package final class MacRealtimeVoiceAudio: RealtimeVoiceAudio {
     }
 
     package func enqueuePlayback(_ pcm16: Data) {
-        let samples = RealtimeVoicePCM.floatSamples(from: pcm16)
+        let samples = state.withLock { $0.playbackDecoder.samples(from: pcm16) }
         guard !samples.isEmpty else {
             return
         }
@@ -104,14 +107,17 @@ package final class MacRealtimeVoiceAudio: RealtimeVoiceAudio {
 
     package func endPlaybackTurn() {
         let handler = state.withLock { state in
-            state.tracker.turnEnded() ? state.onEvent : nil
+            // Half a sample left at the end of the turn is not played.
+            state.playbackDecoder.reset()
+            return state.tracker.turnEnded() ? state.onEvent : nil
         }
         handler?(.playbackDrained)
     }
 
     package func interruptPlayback() {
         let handler = state.withLock { state in
-            state.tracker.interrupted() ? state.onEvent : nil
+            state.playbackDecoder.reset()
+            return state.tracker.interrupted() ? state.onEvent : nil
         }
         device.interruptPlayback()
         handler?(.playbackDrained)
@@ -126,6 +132,7 @@ package final class MacRealtimeVoiceAudio: RealtimeVoiceAudio {
                 state.onEvent = nil
                 state.isCaptureEnabled = true
                 state.accumulator.reset()
+                state.playbackDecoder.reset()
                 _ = state.tracker.interrupted()
                 // A change waiting to settle finds nothing to restart.
                 _ = state.audioChanges.begin()
@@ -153,6 +160,7 @@ package final class MacRealtimeVoiceAudio: RealtimeVoiceAudio {
                 state.onEvent = onEvent
                 state.isCaptureEnabled = true
                 state.accumulator.reset()
+                state.playbackDecoder.reset()
                 _ = state.tracker.interrupted()
                 state.audioRestarts.reset()
                 return true

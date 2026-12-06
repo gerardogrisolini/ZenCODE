@@ -50,6 +50,11 @@ extension RealtimeVoiceModeController {
         case .ready:
             // The next ones, after a reconnection, say nothing.
             linkBecameReady()
+            // The turn of a replaced connection never completes: what is
+            // queued of it plays on.
+            if isTurnOpen {
+                await turnCompleted()
+            }
         case let .audio(data):
             await receiveAudio(data)
         case .interrupted:
@@ -57,7 +62,7 @@ extension RealtimeVoiceModeController {
         case .turnComplete:
             await turnCompleted()
         case .userSpoke:
-            touch()
+            await userSpoke()
         case let .closed(reason):
             await linkClosed(reason)
         }
@@ -66,6 +71,7 @@ extension RealtimeVoiceModeController {
     /// The provider answers with audio: it is queued as it arrives.
     private func receiveAudio(_ data: Data) async {
         guard !isPaused, !isTurnDiscarded else {
+            playbackPosition.received(data.count, queued: false, at: .now)
             return
         }
         if !isTurnOpen {
@@ -80,6 +86,7 @@ extension RealtimeVoiceModeController {
             }
         }
         audio.enqueuePlayback(data)
+        playbackPosition.received(data.count, queued: true, at: .now)
         await reportSpeaking(true)
         touch()
     }
@@ -107,7 +114,38 @@ extension RealtimeVoiceModeController {
     private func turnInterrupted() async {
         isTurnOpen = false
         isTurnDiscarded = false
+        playbackPosition.interrupted(at: .now)
         audio.interruptPlayback()
+        await reportSpeaking(false)
+        if !isPaused {
+            enableCapture()
+        }
+    }
+
+    /// The user spoke. An answer still playing stops at once, also when the
+    /// provider already finished sending it, since it sends audio faster than
+    /// it plays: talking over an answer interrupts it. While the microphone
+    /// is suspended for the reading, what the provider heard is not the user.
+    private func userSpoke() async {
+        touch()
+        guard isSpeaking, !isPaused, !isCaptureSuspended else {
+            return
+        }
+        // The provider stops an answer it is still generating by itself.
+        await cutPlayback(cancelsResponse: false)
+    }
+
+    /// Drops the playback and the rest of the open turn, and tells the link
+    /// how much of the answer was heard.
+    func cutPlayback(cancelsResponse: Bool) async {
+        let now = ContinuousClock.now
+        let heard = playbackPosition.heardThrough(at: now)
+        playbackPosition.interrupted(at: now)
+        if isTurnOpen {
+            isTurnDiscarded = true
+        }
+        audio.interruptPlayback()
+        link.playbackWasCut(RealtimeVoicePlaybackCut(heardAudioBytes: heard, cancelsResponse: cancelsResponse))
         await reportSpeaking(false)
         if !isPaused {
             enableCapture()

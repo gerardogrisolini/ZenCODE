@@ -545,17 +545,33 @@ receives from then on are announced. Voice mode stays on.
 ### Live voice
 
 When the active window uses a live model, live voice starts automatically as
-that window becomes active, after its session is recreated by a change of
-model, agent, or tools, and after a new session or a loaded session. When
-another window becomes active, live voice stops in the previous window and the
-new window follows its own model. Switching to a non-live model stops live
-voice, as in the terminal. The model uses the window's tool consent.
+that window becomes active, whichever window it comes from and whether its
+model was loaded before or after it became active, after its session is
+recreated by a change of model, agent, or tools, and after a new session or a
+loaded session. A window that uses a text model starts nothing and leaves a
+dictation in progress running; a window that uses a live model replaces the
+dictation with live voice. When another window becomes active, live voice
+stops in the previous window and the new window follows its own model.
+Switching to a non-live model stops live voice, as in the terminal. The model
+uses the window's tool consent.
+
+`/voice off` is kept for the whole app, as in the terminal: voice mode that you
+switch off, or that stops by itself after the idle timeout or an error, is not
+started again by a window that becomes active on the same model, a new or
+loaded session, or a change of agent or tools. It starts again with `/voice on`
+or when a window with another live model becomes active. A `/voice …` line
+typed in a window that is not the active one makes it the active window
+without starting live voice first, so the line decides on voice mode. While
+live voice plays an answer, `Esc` stops the playback and the generation of the
+answer (see [Interrupting an answer](voice.md#interrupting-an-answer)).
 
 Voice turns show in the window voice follows like typed turns: what you said as
 your prompt, the provider's spoken answer as assistant text, and its tool calls
-as the usual tool rows. There is
-no change to the interface. For the live model rules and the rest of live
-voice, see [voice.md](voice.md#live-voice).
+as the usual tool rows. Their file changes show in the artifacts sidebar as
+they happen, and the file-change summary closes the voice turn, with the
+`/undo` hint, as it closes a typed one. A session you load shows them like the
+typed turns. There is no change to the interface. For the live model rules and
+the rest of live voice, see [voice.md](voice.md#live-voice).
 
 ### Dictation in the draft
 

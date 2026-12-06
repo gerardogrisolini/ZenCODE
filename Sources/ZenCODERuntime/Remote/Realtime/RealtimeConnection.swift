@@ -397,6 +397,9 @@ package actor RealtimeConnection {
     private var writerTask: Task<Void, Never>?
     private var watchdogTask: Task<Void, Never>?
     private var disposalTask: Task<Void, Never>?
+    /// How many times the lifetime watchdog fired, whether it closed the
+    /// connection or not: a test knows from it that the lifetime elapsed.
+    package private(set) var lifetimeChecks = 0
 
     /// - Parameters:
     ///   - dialect: The wire protocol of the provider.
@@ -756,6 +759,7 @@ package actor RealtimeConnection {
     }
 
     private func lifetimeElapsed() {
+        lifetimeChecks += 1
         // After `goAway` the owner decides how to end the connection.
         guard phase == .ready, !goAwayReceived else {
             return

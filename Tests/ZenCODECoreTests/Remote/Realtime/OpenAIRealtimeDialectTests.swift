@@ -187,13 +187,14 @@ struct OpenAIRealtimeDialectTests {
         #expect(json == #"{"item":{"call_id":"call_2","output":"{\"ok\":true}","type":"function_call_output"},"type":"conversation.item.create"}"#)
     }
 
-    @Test("a long tool output is cut unless it is valid JSON")
+    @Test("a long tool output is cut, also when it is valid JSON")
     func longToolResult() throws {
         let dialect = Self.dialect(.openAI)
         let limit = RealtimeWireJSON.maximumToolOutputCharacters
         let longText = String(repeating: "x", count: limit + 4_000)
         let longJSON = #"{"text":"\#(String(repeating: "y", count: limit + 4_000))"}"#
         let exactText = String(repeating: "z", count: limit)
+        let shortJSON = #"{"ok":true}"#
 
         func output(_ value: String) throws -> String {
             let message = dialect.toolResult(callID: "c", wireName: "w", output: value)
@@ -202,8 +203,23 @@ struct OpenAIRealtimeDialectTests {
         }
 
         #expect(try output(longText) == String(repeating: "x", count: limit))
-        #expect(try output(longJSON) == longJSON)
+        #expect(try output(longJSON) == String(longJSON.prefix(limit)))
         #expect(try output(exactText) == exactText)
+        #expect(try output(shortJSON) == shortJSON)
+    }
+
+    @Test("the truncation cuts the audio of an item where it stopped being heard", arguments: [
+        OpenAIRealtimeStyle.openAI, OpenAIRealtimeStyle.xAI
+    ])
+    func truncation(_ style: OpenAIRealtimeStyle) throws {
+        let dialect = Self.dialect(style)
+        let item = RealtimeAudioItem(id: "item_7", contentIndex: 1)
+
+        let message = try #require(dialect.truncation(item, audioEndMilliseconds: 1_250))
+        let negative = try #require(dialect.truncation(item, audioEndMilliseconds: -5))
+
+        #expect(try Self.encoded(message) == #"{"audio_end_ms":1250,"content_index":1,"event_id":"zencode_truncate","item_id":"item_7","type":"conversation.item.truncate"}"#)
+        #expect(negative["audio_end_ms"] as? Int == 0)
     }
 
     // MARK: - Session events
@@ -215,17 +231,22 @@ struct OpenAIRealtimeDialectTests {
         var parser = Self.makeParser(style)
 
         let created = try parser.parse(#"{"type":"session.created","session":{"id":"sess_1"}}"#)
+        let conversation = try parser.parse(#"{"type":"conversation.created","conversation":{"id":"conv_1"}}"#)
         let updated = try parser.parse(#"{"type":"session.updated","session":{"id":"sess_1"}}"#)
         let started = try parser.parse(#"{"type":"response.created","response":{"id":"resp_1"}}"#)
 
+        // Either opening event asks for the configuration: xAI documents
+        // `conversation.created` as the first message, OpenAI sends it after
+        // `session.created`. The connection sends the configuration once.
         #expect(created == [.awaitingConfiguration])
+        #expect(conversation == [.awaitingConfiguration])
         #expect(updated == [.ready])
         #expect(started == [.responseStarted])
     }
 
     @Test("events without effect are ignored", arguments: [
         "rate_limits.updated", "response.output_audio.done", "response.content_part.added",
-        "input_audio_buffer.speech_stopped", "input_audio_buffer.committed", "conversation.created",
+        "input_audio_buffer.speech_stopped", "input_audio_buffer.committed", "conversation.item.truncated",
         "response.output_item.done", "something.unknown"
     ])
     func ignoredEvents(_ type: String) throws {
@@ -256,6 +277,30 @@ struct OpenAIRealtimeDialectTests {
         let events = try parser.parse(#"{"type":"response.output_audio.delta","delta":""}"#)
 
         #expect(events == [.ignored])
+    }
+
+    @Test("the item of the audio is reported before its first delta", arguments: [
+        OpenAIRealtimeStyle.openAI, OpenAIRealtimeStyle.xAI
+    ])
+    func audioItem(_ style: OpenAIRealtimeStyle) throws {
+        var parser = Self.makeParser(style)
+
+        let first = try parser.parse(
+            #"{"type":"response.output_audio.delta","item_id":"item_1","content_index":0,"delta":"AQI="}"#
+        )
+        let second = try parser.parse(
+            #"{"type":"response.output_audio.delta","item_id":"item_1","content_index":0,"delta":"AwQ="}"#
+        )
+        let nextPart = try parser.parse(
+            #"{"type":"response.output_audio.delta","item_id":"item_1","content_index":1,"delta":"BQY="}"#
+        )
+        let nextItem = try parser.parse(#"{"type":"response.audio.delta","item_id":"item_2","delta":"Bwg="}"#)
+
+        #expect(first == [.audioItem(RealtimeAudioItem(id: "item_1", contentIndex: 0)), .audio(Data([1, 2]))])
+        #expect(second == [.audio(Data([3, 4]))])
+        #expect(nextPart == [.audioItem(RealtimeAudioItem(id: "item_1", contentIndex: 1)), .audio(Data([5, 6]))])
+        // Without a content index the first part is meant.
+        #expect(nextItem == [.audioItem(RealtimeAudioItem(id: "item_2", contentIndex: 0)), .audio(Data([7, 8]))])
     }
 
     @Test("an audio delta that is not base64 is an invalid event", arguments: [
@@ -446,7 +491,7 @@ struct OpenAIRealtimeDialectTests {
         #expect(finished == [.turnComplete])
     }
 
-    @Test("speech without a response in progress only starts the user's turn")
+    @Test("speech after the response ended only starts the user's turn: the voice controller stops the playback")
     func speechWithoutResponse() throws {
         var parser = Self.makeParser()
 
@@ -458,6 +503,9 @@ struct OpenAIRealtimeDialectTests {
         #expect(events == [.userSpeechStarted])
         #expect(afterTurn == [.responseStarted])
         #expect(done == [.turnComplete])
+        // The provider has nothing left to interrupt, but its audio may still
+        // be playing: `userSpeechStarted` is what stops it, locally, and no
+        // `interrupted` ends the turn a second time.
         #expect(speech == [.userSpeechStarted])
     }
 
@@ -562,6 +610,25 @@ struct OpenAIRealtimeDialectTests {
         let events = try parser.parse(#"{"type":"error"}"#)
 
         #expect(events == [.failure(RealtimeFailure(.providerError))])
+    }
+
+    @Test("a cancellation that arrived after the response ended and a failed truncation do not end the session")
+    func benignErrors() throws {
+        var parser = Self.makeParser()
+
+        let lateCancel = try parser.parse(
+            #"{"type":"error","error":{"type":"invalid_request_error","code":"response_cancel_not_active","message":"x"}}"#
+        )
+        let truncation = try parser.parse(
+            #"{"type":"error","error":{"type":"invalid_request_error","code":"invalid_value","event_id":"zencode_truncate"}}"#
+        )
+        let other = try parser.parse(
+            #"{"type":"error","error":{"type":"invalid_request_error","code":"invalid_value","event_id":"evt_1"}}"#
+        )
+
+        #expect(lateCancel == [.ignored])
+        #expect(truncation == [.ignored])
+        #expect(other == [.failure(RealtimeFailure(.providerError))])
     }
 
     @Test("a failed response maps the error of its status details", arguments: errorCases)

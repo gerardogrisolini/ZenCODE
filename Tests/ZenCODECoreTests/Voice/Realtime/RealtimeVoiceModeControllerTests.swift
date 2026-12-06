@@ -46,6 +46,27 @@ struct RealtimeVoiceModeControllerTests {
         }
     }
 
+    @Test("A stop while the start reports that it does not listen yet ends the start")
+    func stopDuringStartEndsIt() async throws {
+        try await Self.withHarness { harness in
+            let controller = harness.controller
+            harness.recorder.onListening { listening in
+                if !listening { await controller.stop() }
+            }
+            harness.link.yield(.ready)
+
+            // Without the check after the callback the start would wait for
+            // a ready that the stopped controller never reads.
+            await controller.start()
+
+            #expect(!(await controller.isActive))
+            #expect(await controller.eventTask == nil)
+            #expect(harness.audio.starts == 0)
+            #expect(harness.recorder.events.messages.isEmpty)
+            #expect(harness.recorder.events.failures.isEmpty)
+        }
+    }
+
     @Test("Audio that cannot start fails the controller")
     func audioStartFailure() async throws {
         try await Self.withHarness { harness in
@@ -78,7 +99,7 @@ struct RealtimeVoiceModeControllerTests {
             #expect(await Self.waitUntil { harness.audio.playback.count == 1 })
             #expect(harness.audio.captureEnabled == [false])
             #expect(harness.linkLog.endStreams == 1)
-            #expect(harness.recorder.events.speaking == [true])
+            #expect(await Self.waitUntil { harness.recorder.events.speaking == [true] })
 
             // A second block of the turn neither suspends again nor ends the
             // microphone stream a second time.
@@ -105,7 +126,7 @@ struct RealtimeVoiceModeControllerTests {
 
             #expect(harness.audio.captureEnabled.isEmpty)
             #expect(harness.linkLog.endStreams == 0)
-            #expect(harness.recorder.events.speaking == [true])
+            #expect(await Self.waitUntil { harness.recorder.events.speaking == [true] })
             #expect(await harness.controller.isSpeaking)
         }
     }
@@ -120,18 +141,77 @@ struct RealtimeVoiceModeControllerTests {
             await harness.controller.interruptPlayback()
             #expect(harness.audio.interruptions == 1)
             #expect(await Self.waitUntil { harness.recorder.events.speaking == [true, false] })
+            // The provider is told to stop answering and what was heard.
+            #expect(harness.linkLog.cuts.map(\.cancelsResponse) == [true])
+            #expect(harness.linkLog.cuts.allSatisfy { (0...1).contains($0.heardAudioBytes) })
 
-            // Nothing of the discarded turn is played.
+            // Nothing of the discarded turn is played: the next turn is the
+            // first audio queued after the first chunk.
             harness.link.yield(.audio(Data([2])))
-            #expect(!(await Self.waitUntil(timeout: .milliseconds(200)) {
-                harness.audio.playback.count > 1
-            }))
 
             // The turn completes and the next one is read aloud again.
             harness.link.yield(.turnComplete)
             harness.link.yield(.audio(Data([3])))
-            #expect(await Self.waitUntil { harness.audio.playback == [Data([1]), Data([3])] })
+            #expect(await Self.waitUntil { harness.audio.playback.count == 2 })
+            #expect(harness.audio.playback == [Data([1]), Data([3])])
             #expect(harness.audio.endedTurns == 0)
+        }
+    }
+
+    @Test("Talking over an answer that still plays stops it, also after the provider finished sending it")
+    func userSpeechStopsThePlayback() async throws {
+        try await Self.withHarness { harness in
+            await harness.start()
+            harness.link.yield(.audio(Data([1, 2])))
+            harness.link.yield(.audio(Data([3, 4])))
+            harness.link.yield(.turnComplete)
+            #expect(await Self.waitUntil { harness.audio.endedTurns == 1 })
+
+            harness.link.yield(.userSpoke)
+            #expect(await Self.waitUntil { harness.audio.interruptions == 1 })
+            #expect(await Self.waitUntil { harness.recorder.events.speaking == [true, false] })
+            #expect(!(await harness.controller.isSpeaking))
+            // The provider stopped by itself: it is only told what was heard.
+            #expect(harness.linkLog.cuts.map(\.cancelsResponse) == [false])
+            #expect(harness.linkLog.cuts.allSatisfy { (0...4).contains($0.heardAudioBytes) && $0.heardAudioBytes % 2 == 0 })
+
+            // The next answer plays.
+            harness.link.yield(.audio(Data([5, 6])))
+            #expect(await Self.waitUntil { harness.recorder.events.speaking == [true, false, true] })
+            #expect(harness.audio.playback.count == 3)
+        }
+    }
+
+    @Test("Speech while nothing plays stops nothing")
+    func userSpeechWithoutPlayback() async throws {
+        try await Self.withHarness { harness in
+            await harness.start()
+            harness.link.yield(.userSpoke)
+            // Events are handled in order: once this chunk is queued, the
+            // speech was handled.
+            harness.link.yield(.audio(Data([1, 2])))
+            #expect(await Self.waitUntil { harness.audio.playback.count == 1 })
+
+            #expect(harness.audio.interruptions == 0)
+            #expect(harness.linkLog.cuts.isEmpty)
+            #expect(await Self.waitUntil { harness.recorder.events.speaking == [true] })
+        }
+    }
+
+    @Test("Speech heard while the microphone is suspended for the reading stops nothing")
+    func userSpeechWhileCaptureIsSuspended() async throws {
+        try await Self.withHarness(echoCancellation: false) { harness in
+            await harness.start()
+            harness.link.yield(.audio(Data([1, 2])))
+            #expect(await Self.waitUntil { harness.audio.captureEnabled == [false] })
+
+            harness.link.yield(.userSpoke)
+            harness.link.yield(.audio(Data([3, 4])))
+            #expect(await Self.waitUntil { harness.audio.playback.count == 2 })
+
+            #expect(harness.audio.interruptions == 0)
+            #expect(harness.linkLog.cuts.isEmpty)
+            #expect(await harness.controller.isSpeaking)
         }
     }
 
@@ -161,11 +241,13 @@ struct RealtimeVoiceModeControllerTests {
             #expect(await harness.controller.isPaused)
             #expect(!(await harness.controller.setPaused(true)))
 
-            // Nothing arrives to the audio device while paused.
+            // Nothing arrives to the audio device while paused. The
+            // interruption that follows the audio is the sign that it was
+            // handled, while still paused.
             harness.link.yield(.audio(Data([9])))
-            #expect(!(await Self.waitUntil(timeout: .milliseconds(200)) {
-                !harness.audio.playback.isEmpty
-            }))
+            harness.link.yield(.interrupted)
+            #expect(await Self.waitUntil { harness.audio.interruptions == 1 })
+            #expect(harness.audio.playback.isEmpty)
 
             #expect(await harness.controller.setPaused(false))
             #expect(harness.audio.starts == 2)
@@ -201,10 +283,33 @@ struct RealtimeVoiceModeControllerTests {
         try await Self.withHarness { harness in
             await harness.start()
             harness.link.yield(.ready)
+            // Handled after the ready.
+            harness.link.yield(.audio(Data([1, 2])))
+            #expect(await Self.waitUntil { harness.audio.playback.count == 1 })
 
-            #expect(!(await Self.waitUntil(timeout: .milliseconds(200)) {
-                harness.recorder.events.messages.count > 1
-            }))
+            #expect(harness.recorder.events.messages == [Self.listeningMessage])
+        }
+    }
+
+    @Test("A reconnection ends the turn of the replaced connection: the microphone returns once its audio played")
+    func reconnectionEndsTheOpenTurn() async throws {
+        try await Self.withHarness(echoCancellation: false) { harness in
+            await harness.start()
+            harness.link.yield(.audio(Data([1, 2])))
+            #expect(await Self.waitUntil { harness.audio.captureEnabled == [false] })
+            #expect(await harness.controller.isTurnOpen)
+
+            // The connection was replaced in the middle of the answer.
+            harness.link.yield(.ready)
+            #expect(await Self.waitUntil { harness.audio.endedTurns == 1 })
+            #expect(!(await harness.controller.isTurnOpen))
+            #expect(harness.audio.interruptions == 0)
+
+            harness.audio.emit(.playbackDrained)
+            #expect(await Self.waitUntil { harness.audio.captureEnabled == [false, true] })
+            #expect(harness.recorder.events.speaking == [true, false])
+            #expect(!(await harness.controller.isSpeaking))
+            #expect(await harness.controller.isIdleCheckScheduled)
         }
     }
 
@@ -213,7 +318,7 @@ struct RealtimeVoiceModeControllerTests {
         try await Self.withHarness(idleTimeout: .milliseconds(150)) { harness in
             await harness.start()
 
-            #expect(await Self.waitUntil(timeout: .seconds(5)) {
+            #expect(await Self.waitUntil {
                 !harness.recorder.events.failures.isEmpty
             })
             #expect(harness.recorder.events.failures == [
@@ -227,19 +332,24 @@ struct RealtimeVoiceModeControllerTests {
 
     @Test("A paused live voice does not stop for inactivity")
     func pausedVoiceDoesNotStop() async throws {
-        try await Self.withHarness(idleTimeout: .milliseconds(120)) { harness in
+        try await Self.withHarness { harness in
             await harness.start()
+            #expect(await harness.controller.isIdleCheckScheduled)
             #expect(await harness.controller.setPaused(true))
 
-            try await Task.sleep(for: .milliseconds(400))
+            // Paused, nothing waits to stop it, not even after activity.
+            #expect(!(await harness.controller.isIdleCheckScheduled))
+            harness.link.yield(.userSpoke)
+            harness.link.yield(.turnComplete)
+            harness.link.yield(.interrupted)
+            #expect(await Self.waitUntil { harness.audio.interruptions == 1 })
+            #expect(!(await harness.controller.isIdleCheckScheduled))
             #expect(harness.recorder.events.failures.isEmpty)
             #expect(await harness.controller.isActive)
 
-            // Resuming starts the wait again.
+            // Resuming starts the wait again; its expiry is covered above.
             #expect(await harness.controller.setPaused(false))
-            #expect(await Self.waitUntil(timeout: .seconds(5)) {
-                !harness.recorder.events.failures.isEmpty
-            })
+            #expect(await harness.controller.isIdleCheckScheduled)
         }
     }
 
@@ -352,7 +462,8 @@ private extension RealtimeVoiceModeControllerTests {
                 providerDisplayName: "Gemini",
                 modelDisplayName: "gemini-live",
                 sendAudio: { linkLog.appendAudio($0) },
-                endAudioStream: { linkLog.endStream() }
+                endAudioStream: { linkLog.endStream() },
+                playbackCut: { linkLog.appendCut($0) }
             )
             controller = RealtimeVoiceModeController(
                 link: link,
@@ -423,12 +534,20 @@ private extension RealtimeVoiceModeControllerTests {
                 utteranceRecognized: { utterance in log.appendUtterance(utterance) },
                 dictationChanged: { id, _ in log.appendDictation(id) },
                 speakingChanged: { speaking in log.appendSpeaking(speaking) },
-                listeningChanged: { listening in log.appendListening(listening) }
+                listeningChanged: { listening in
+                    log.appendListening(listening)
+                    await log.listeningHook?(listening)
+                }
             )
         }
 
         var events: EventLog.Events {
             log.snapshot
+        }
+
+        /// Runs `hook` inside every report of the listening state.
+        func onListening(_ hook: @escaping @Sendable (Bool) async -> Void) {
+            log.setListeningHook(hook)
         }
     }
 
@@ -444,9 +563,18 @@ private extension RealtimeVoiceModeControllerTests {
         }
 
         private let storage = Mutex(Events())
+        private let hook = Mutex<(@Sendable (Bool) async -> Void)?>(nil)
 
         var snapshot: Events {
             storage.withLock { $0 }
+        }
+
+        var listeningHook: (@Sendable (Bool) async -> Void)? {
+            hook.withLock { $0 }
+        }
+
+        func setListeningHook(_ listeningHook: @escaping @Sendable (Bool) async -> Void) {
+            hook.withLock { $0 = listeningHook }
         }
 
         func appendMessage(_ message: String) {
@@ -479,6 +607,7 @@ private extension RealtimeVoiceModeControllerTests {
         struct State: Sendable {
             var audioBlocks: [Data] = []
             var endStreams = 0
+            var cuts: [RealtimeVoicePlaybackCut] = []
         }
 
         private let storage = Mutex(State())
@@ -491,12 +620,20 @@ private extension RealtimeVoiceModeControllerTests {
             storage.withLock { $0.endStreams }
         }
 
+        var cuts: [RealtimeVoicePlaybackCut] {
+            storage.withLock { $0.cuts }
+        }
+
         func appendAudio(_ block: Data) {
             storage.withLock { $0.audioBlocks.append(block) }
         }
 
         func endStream() {
             storage.withLock { $0.endStreams += 1 }
+        }
+
+        func appendCut(_ cut: RealtimeVoicePlaybackCut) {
+            storage.withLock { $0.cuts.append(cut) }
         }
     }
 

@@ -204,6 +204,14 @@ final class ChatSlotPresenter: ChatSessionPresenter {
         await releasedActivePresenter().presentFileChangeSummary(summary)
     }
 
+    func presentLiveVoiceFileChangeSummary(_ summary: TurnFileChangeSummary) async {
+        await releasedActivePresenter().presentLiveVoiceFileChangeSummary(summary)
+    }
+
+    func presentLiveVoiceCompletedPlan(_ plan: TerminalSessionPlan) async {
+        await releasedActivePresenter().presentLiveVoiceCompletedPlan(plan)
+    }
+
     func modelTurnDidReturn() async {
         await releasedActivePresenter().modelTurnDidReturn()
     }

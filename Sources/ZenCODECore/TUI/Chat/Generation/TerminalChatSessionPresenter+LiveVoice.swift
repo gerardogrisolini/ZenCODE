@@ -3,7 +3,9 @@
 //  ZenCODE
 //
 //  The terminal's rendering of a live voice turn: what the user said and what
-//  the provider answered and ran, written like the turn of a typed prompt.
+//  the provider answered and ran, written like the turn of a typed prompt, and
+//  what a typed turn's result carries to the end of the turn: the plan it
+//  completed and its file-change summary.
 //
 
 import Foundation
@@ -67,9 +69,11 @@ extension TerminalChatSessionPresenter {
     /// Writes what the turn still holds and closes its stream, as the end of a
     /// turn of the terminal does on success
     /// (``TerminalChat/finishPromptResult(_:)``), but only for what a voice
-    /// turn has: no `Done.` for an empty answer, no file-change summary, no
-    /// model line (the provider is not a model the terminal loaded), and no
-    /// task-graph restart. `fallback` is the answer when nothing streamed.
+    /// turn has: no `Done.` for an empty answer, no model line (the provider
+    /// is not a model the terminal loaded), and no task-graph restart. The
+    /// plan the turn completed and its file-change summary are written apart
+    /// (``presentLiveVoiceCompletedPlan(_:)``, ``presentLiveVoiceFileChangeSummary(_:)``).
+    /// `fallback` is the answer when nothing streamed.
     func finishLiveVoiceOutput(of turn: TerminalLiveVoiceTurn, fallback: String) async {
         guard let chat, !turn.isOutputClosed else { return }
         turn.isOutputClosed = true
@@ -81,6 +85,27 @@ extension TerminalChatSessionPresenter {
         await chat.writeAssistantContent(answer)
         await chat.finishStreamingOutput()
         await chat.writeChatOutput("\n")
+    }
+
+    /// The table of the plan a live voice turn completed, written where a
+    /// typed turn writes it (``TerminalChat/finishPromptResult(_:)``): before
+    /// the answer, which the turn still holds. Presented right before
+    /// ``TerminalChatSessionPresenter/presentFinalResponse(_:)``.
+    func presentLiveVoiceCompletedPlan(_ plan: TerminalSessionPlan) async {
+        guard let chat else { return }
+        await chat.renderCoordinator.beginAssistantTranscriptTail()
+        await chat.finishStreamingOutput()
+        await chat.writeMarkdownMessage(TerminalChat.planStatusTable(for: plan))
+    }
+
+    /// The summary of the file changes of a live voice turn, written as a typed
+    /// turn's (``TerminalChat/writeFinalFileChangeSummary(_:)``) once the turn
+    /// is over. A typed turn's summary is written from its result
+    /// (``TerminalChat/finishPromptResult(_:)``), so the call every turn
+    /// receives, `presentFileChangeSummary(_:)`, writes nothing here: it would
+    /// show a typed turn's summary twice.
+    func presentLiveVoiceFileChangeSummary(_ summary: TurnFileChangeSummary) async {
+        await chat?.writeFinalFileChangeSummary(summary)
     }
 
     /// The turn is over: its output is closed when the final response did not

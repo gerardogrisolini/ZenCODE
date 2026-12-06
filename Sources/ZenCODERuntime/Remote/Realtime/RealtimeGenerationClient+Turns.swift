@@ -142,11 +142,27 @@ extension RealtimeGenerationClient {
                 live = try await ensureConnection(for: lease)
                 continue
             }
-            if live.drainDeadline == nil, !live.responseActive || ContinuousClock.now >= deadline {
+            if live.drainDeadline == nil, !live.responseActive {
                 resetVoiceTurn(sessionID: lease.id)
                 turn.connectionGeneration = live.generation
                 turn.lastEventAt = .now
                 return live
+            }
+            if live.drainDeadline == nil, ContinuousClock.now >= deadline {
+                // The response still running belongs to the voice: its
+                // transcript and its end would land in this turn, and the
+                // provider may refuse a second response.
+                if hasOpenVoiceLink(sessionID: lease.id) {
+                    // The prompt was never submitted: it is sent again later.
+                    turn.didRecordHistory = true
+                    throw RealtimeGenerationClientError.voiceResponseInProgress
+                }
+                // Nobody hears that response any more, e.g. a voice link that
+                // closed during a tool round: start over on a fresh socket.
+                resumptionHandles[lease.id] = nil
+                retireConnection(live, lease: lease, reopen: false)
+                live = try await ensureConnection(for: lease)
+                continue
             }
             if live.drainDeadline != nil, ContinuousClock.now >= deadline {
                 // A cancelled server turn must never leak into a new text

@@ -310,13 +310,15 @@ struct RealtimeFailureTests {
         #expect(encoded == #"{"output":{"count":2,"items":["a","b"],"ok":true}}"#)
     }
 
-    @Test("a long JSON tool output is not truncated")
+    @Test("a long JSON tool output is cut to 16,000 characters of text")
     func toolOutputLongJSON() throws {
         let text = String(repeating: "x", count: 20_000)
-        let value = RealtimeWireJSON.toolOutputValue(#"{"text":"\#(text)"}"#)
+        let output = #"{"text":"\#(text)"}"#
+        let value = RealtimeWireJSON.toolOutputValue(output)
 
-        let dictionary = try #require(value as? [String: Any])
-        #expect((dictionary["text"] as? String)?.count == 20_000)
+        let cut = try #require(value as? String)
+        #expect(cut.count == RealtimeWireJSON.maximumToolOutputCharacters)
+        #expect(cut == String(output.prefix(RealtimeWireJSON.maximumToolOutputCharacters)))
     }
 
     @Test("a tool output that is not JSON is sent as text")

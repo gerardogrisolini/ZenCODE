@@ -42,6 +42,29 @@ package enum RealtimeVoicePCM {
         }
     }
 
+    /// Decodes the playback chunks of a turn, which the provider may cut in
+    /// the middle of a sample: an odd last byte is decoded with the next
+    /// chunk, so the samples after it stay aligned.
+    package struct PlaybackDecoder: Sendable, Equatable {
+        private var aligner = VoiceAudioStreamProcess.EvenByteAligner()
+
+        package init() {}
+
+        /// The whole samples of `pcm16`, after the byte held back.
+        package mutating func samples(from pcm16: Data) -> [Float] {
+            guard let aligned = aligner.push(pcm16) else {
+                return []
+            }
+            return RealtimeVoicePCM.floatSamples(from: aligned)
+        }
+
+        /// Drops the byte held back, at the end of a turn or when the queued
+        /// playback is dropped.
+        package mutating func reset() {
+            aligner = VoiceAudioStreamProcess.EvenByteAligner()
+        }
+    }
+
     private static func int16(from sample: Float) -> Int16 {
         guard !sample.isNaN else {
             return 0

@@ -37,7 +37,7 @@ The list is a snapshot: it does not change while the session lasts, so a folder 
 
 ## Voice
 
-With a live model, you can speak to the `Organizer` in the interactive terminal on macOS and hear its answers. It uses its own tools with the terminal's consent. See [Live voice](voice.md#live-voice).
+With a live model, you can speak to the `Organizer` in the interactive terminal and in the macOS app, and hear its answers; [Live voice](voice.md#live-voice) lists the platforms where it runs. It uses its own tools with the consent of the terminal or of the app window.
 
 ## Tools
 

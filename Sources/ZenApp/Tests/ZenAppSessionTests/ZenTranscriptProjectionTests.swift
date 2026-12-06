@@ -280,6 +280,48 @@ struct ZenTranscriptProjectionTests {
         #expect(projection.items == ZenTranscriptProjection.items(for: snapshot, localItems: []))
     }
 
+    /// The voice-only calls the controller makes at the end of a voice turn
+    /// (the plan it completed, the summary of its file changes) are for the
+    /// channels that write them from a turn result. The window shows the
+    /// summary through `presentFileChangeSummary(_:)` once, like a typed
+    /// turn's, and writes no table of the plan: a typed turn writes none.
+    @Test("A live voice turn shows its file-change summary once, after its rows, and no plan table")
+    func liveVoiceTurnSummaryAppearsOnce() async throws {
+        let reducer = ChatSessionStateReducer(sessionID: "s", workingDirectory: workspace, defaultOrigin: .app)
+        var projection = ZenTranscriptProjection()
+        let summary = TurnFileChangeSummary(entries: [
+            TurnFileChangeSummary.Entry(
+                path: "notes.txt", additions: 1, deletions: 0, status: .added,
+                isBinary: false, existedBefore: false, beforeDataBase64: nil, patch: nil
+            ),
+        ])
+        let plan = TerminalSessionPlan(
+            id: "plan-voice", originalGoal: "Write the notes", consolidatedText: "Write the notes.",
+            isApproved: true,
+            points: [TerminalSessionPlanPoint(id: "p1", text: "Write the notes", status: .completed)]
+        )
+
+        await reducer.turnWillStart(request("Write the notes", isLiveVoice: true))
+        await reducer.presentAssistantContent("Written.")
+        await reducer.presentTurnEnded(.completed)
+        await reducer.modelTurnDidReturn()
+        await reducer.presentLiveVoiceCompletedPlan(plan)
+        await reducer.presentFinalResponse(DirectAgentResponse(text: "Written.", stopReason: "stop", modelID: "m"))
+        await reducer.turnWillFinish()
+        // The two calls the controller makes with the summary of a voice turn.
+        await reducer.presentFileChangeSummary(summary)
+        await reducer.presentLiveVoiceFileChangeSummary(summary)
+        let snapshot = await reducer.snapshot
+        projection.update(with: snapshot)
+
+        #expect(projection.items.map(\.content) == [
+            .userPrompt(text: "Write the notes", attachments: [], origin: .app),
+            .assistantText("Written.", isStreaming: false),
+            .fileChangeSummary(summary),
+        ])
+        #expect(projection.items == ZenTranscriptProjection.items(for: snapshot, localItems: []))
+    }
+
     // MARK: - Helpers
 
     /// A task graph without tasks at `revision`, with fixed dates.

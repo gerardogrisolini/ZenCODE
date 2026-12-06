@@ -19,6 +19,12 @@ extension ZenWindowSession {
         return await controller.usesRealtimeVoiceModel()
     }
 
+    /// The model of the current session as the status bar names it, which
+    /// voice mode uses to tell that the model changed.
+    func voiceModelIdentifier() async -> String? {
+        await sessionHost.incarnation(in: slotID)?.controller.statusModel().modelID
+    }
+
     /// Attaches live voice to the current session, if available.
     func attachRealtimeVoice() async throws -> RealtimeVoiceLink? {
         guard let controller = await sessionHost.incarnation(in: slotID)?.controller else { return nil }

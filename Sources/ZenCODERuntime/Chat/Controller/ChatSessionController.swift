@@ -97,6 +97,9 @@ public final class ChatSessionController {
     var runningTurnPresenter: (token: UUID, sessionID: String, presenter: any ChatSessionPresenter)?
     var realtimeVoiceAttachToken: UUID?
     var realtimeVoiceLink: RealtimeVoiceLink?
+    /// Holds each voice tool call of ``realtimeVoiceLink`` until its start was
+    /// processed (see ``ChatRealtimeVoiceToolGate``).
+    var realtimeVoiceToolGate: ChatRealtimeVoiceToolGate?
     var realtimeVoiceConversationTask: Task<Void, Never>?
     var realtimeVoicePresentationStep: Task<Void, Never>?
     var realtimeVoiceTurn: ChatRealtimeVoiceTurn?

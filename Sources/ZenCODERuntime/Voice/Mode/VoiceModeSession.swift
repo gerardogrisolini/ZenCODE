@@ -21,7 +21,10 @@ import Synchronization
 /// that runs on a live voice provider (see
 /// ``VoiceModeSessionHost/voiceModeUsesRealtimeModel()``) the provider hears
 /// the microphone and speaks by itself instead, and the session follows the
-/// model with ``followSessionModel()``.
+/// model with ``followSessionModel()``. Following starts live voice by itself,
+/// but never against the user: `/voice off`, or live voice that stopped on its
+/// own (idle timeout, error), is remembered, and the microphone stays off until
+/// `/voice on` or until the host selects another live model.
 ///
 /// One session drives one controller, so an app runs one session for the
 /// whole process (one microphone) and points it at the active window with
@@ -95,6 +98,26 @@ public final class VoiceModeSession {
     /// The start of the last controller `/voice on` created, awaited by the
     /// tests.
     private(set) var controllerStart: Task<Void, Never>?
+    /// Voice mode is off against the host's own wish to run it: the user ran
+    /// `/voice off`, or the controller stopped on its own. Following the model
+    /// starts nothing while it stands; `/voice on` and another live model end
+    /// it.
+    private var optOut: OptOut?
+    /// The model of the host as the session last read it, which an opt-out
+    /// remembers when the controller stops on its own.
+    private var lastModelIdentifier: String?
+
+    /// What an opt-out remembers: the model voice mode was off on.
+    private struct OptOut {
+        let modelIdentifier: String?
+    }
+
+    /// Whether voice mode was switched off, or stopped by itself, and
+    /// following the model starts it no more until `/voice on` or another live
+    /// model.
+    var isOptedOut: Bool {
+        optOut != nil
+    }
 
     /// A session that runs this platform's controller: local dictation with
     /// the Apple speech frameworks on macOS, the downloaded sherpa-onnx
@@ -171,22 +194,30 @@ public final class VoiceModeSession {
     /// the new one ``VoiceModeSessionHost/voiceModeDidStart()``; end the
     /// dictation the previous host showed with ``dictationEnded(through:)``.
     /// Live voice runs on the model of the host it was started for, so it
-    /// stops before the switch and the new host follows its own model (see
-    /// ``followSessionModel()``); dictation keeps running, since it is the
-    /// same in every channel. Nothing happens when `host` is already the
-    /// session's host.
+    /// stops before the switch. The new host then always follows its own model
+    /// (see ``followSessionModel()``), whatever ran before: a live model starts
+    /// live voice, unless the user switched voice mode off (or it stopped by
+    /// itself) on that model, and a model without live voice starts nothing
+    /// and leaves a running dictation alone, since it is the same in every
+    /// channel. A channel that decides on voice mode right after the switch (a
+    /// `/voice` line) passes `followingSessionModel: false`, so the switch does
+    /// not start live voice only to stop it. Nothing happens when `host` is
+    /// already the session's host.
     public func setHost(
         _ host: (any VoiceModeSessionHost)?,
-        announcingMessagesSince since: Date = .now
+        announcingMessagesSince since: Date = .now,
+        followingSessionModel: Bool = true
     ) async {
         let previous = relay.host
         guard previous !== host else { return }
         // Whatever the previous host still reports reaches it until here.
         await interruptPlayback()
+        // A controller that stopped on its own meanwhile is noticed before
+        // the switch, as an opt-out on the model it ran on.
+        _ = await activeController()
         // A live voice controller belongs to the provider of the model the
         // previous host selected: it stops with it.
-        let wasRealtime = controller?.isRealtime == true
-        if wasRealtime {
+        if controller?.isRealtime == true {
             await stop()
         }
         if controller != nil {
@@ -197,7 +228,7 @@ public final class VoiceModeSession {
         if controller != nil {
             await host?.voiceModeDidStart()
         }
-        if wasRealtime, host != nil {
+        if host != nil, followingSessionModel {
             await followSessionModel()
         }
     }
@@ -212,6 +243,14 @@ public final class VoiceModeSession {
     /// left alone, unless `sessionChanged` replaces an active live controller
     /// with one attached to the new session. Calls arriving while another runs
     /// are coalesced and followed afterwards, so two controllers never start.
+    ///
+    /// Voice mode that is off because the user ran `/voice off`, or because its
+    /// controller stopped on its own (idle timeout, error), is not started
+    /// again by following: not for a new session, a tool or agent change, a
+    /// preload, nor a switch of host on the same model. That ends with
+    /// `/voice on`, or when the host selects another live model, told apart by
+    /// ``VoiceModeSessionHost/voiceModeModelIdentifier()``; a model without
+    /// live voice in between starts nothing and does not end it.
     public func followSessionModel(sessionChanged: Bool = false) async {
         guard !isFollowingSessionModel else {
             pendingFollowSessionChanged = (pendingFollowSessionChanged ?? false) || sessionChanged
@@ -230,19 +269,39 @@ public final class VoiceModeSession {
 
     private func followSessionModelOnce(sessionChanged: Bool) async {
         let usesRealtime = await host?.voiceModeUsesRealtimeModel() == true
-        guard let active = await activeController() else {
-            if usesRealtime {
-                await turnOn()
-            }
+        let modelIdentifier = await host?.voiceModeModelIdentifier()
+        // A controller that stopped on its own is noticed here, and opts out
+        // on the model it ran on: `lastModelIdentifier` still names that one.
+        let active = await activeController()
+        lastModelIdentifier = modelIdentifier
+        guard let active else {
+            // Voice mode is off: a live model starts it, unless the user
+            // switched it off, or it stopped by itself, on that very model.
+            guard usesRealtime else { return }
+            endOptOut(ifSelected: modelIdentifier)
+            guard optOut == nil else { return }
+            await turnOn(requestedByUser: false)
             return
         }
         guard usesRealtime != active.isRealtime || (sessionChanged && usesRealtime && active.isRealtime) else { return }
         await stop()
         if usesRealtime {
-            await turnOn()
+            await turnOn(requestedByUser: false)
         } else {
             await showSystemMessage(Self.liveVoiceStoppedMessage)
         }
+    }
+
+    /// Ends the opt-out when the host now selects a live model other than the
+    /// one voice mode was off on. A model that cannot be told apart never ends
+    /// it.
+    private func endOptOut(ifSelected modelIdentifier: String?) {
+        guard let remembered = optOut?.modelIdentifier,
+              let modelIdentifier,
+              remembered != modelIdentifier else {
+            return
+        }
+        optOut = nil
     }
 
     /// The host now shows another session or room (a new or loaded session,
@@ -377,11 +436,14 @@ public final class VoiceModeSession {
     /// failure callback, the commands): only the first one that finds
     /// `failed` still current tears down, and it forgets the controller
     /// before its first suspension, so the host hears
-    /// ``VoiceModeSessionHost/voiceModeDidStop()`` once for it.
+    /// ``VoiceModeSessionHost/voiceModeDidStop()`` once for it. Nobody asked
+    /// for that: it is an opt-out like `/voice off`, so following the model
+    /// does not start voice mode again by itself.
     private func controllerDidFail(_ failed: any VoiceModeController) async {
         guard controller === failed else { return }
         controller = nil
         facts = ControllerFacts()
+        optOut = OptOut(modelIdentifier: lastModelIdentifier)
         await cancelDialogue()
         publishState()
         await host?.voiceModeDidStop()
@@ -432,10 +494,13 @@ public final class VoiceModeSession {
     /// Runs `line`, the whole `/voice [on|off|pause|resume]` command; bare
     /// `/voice` pauses a listening voice mode and resumes a paused one. The
     /// outcome is shown through the host, with the terminal's texts.
+    /// `/voice off` is remembered: following the model starts voice mode
+    /// again only after `/voice on`, or on another live model (see
+    /// ``followSessionModel(sessionChanged:)``).
     public func handleCommand(_ line: String) async {
         switch Self.commandAction(for: line) {
         case .turnOn:
-            await turnOn()
+            await turnOn(requestedByUser: true)
         case .turnOff:
             await turnOff()
         case .pause:
@@ -453,10 +518,20 @@ public final class VoiceModeSession {
         }
     }
 
-    private func turnOn() async {
+    /// Starts the controller of the host's model. `requestedByUser` is
+    /// `/voice on`, which ends an opt-out; following the model is not, and
+    /// starts nothing once voice mode was switched off meanwhile.
+    private func turnOn(requestedByUser: Bool) async {
         if let controller = await activeController() {
             let state = await controller.isPaused ? " (paused). /voice resume resumes it" : ""
             await showSystemMessage("Voice: already on\(state).\n")
+            return
+        }
+        // After the check above, which is where a controller that stopped on
+        // its own is noticed and opts voice mode out.
+        if requestedByUser {
+            optOut = nil
+        } else if optOut != nil {
             return
         }
         // A failed controller is replaced, so the language, the reading
@@ -467,6 +542,7 @@ public final class VoiceModeSession {
         let callbacks = makeCallbacks(generation: generation)
         // A live model speaks through its provider instead of dictating: its
         // controller runs on the link the host attaches for it.
+        lastModelIdentifier = await host?.voiceModeModelIdentifier()
         let creation: VoiceModeControllerCreation
         if await host?.voiceModeUsesRealtimeModel() == true, let host {
             creation = await liveVoiceCreation(host: host, callbacks: callbacks)
@@ -479,6 +555,11 @@ public final class VoiceModeSession {
             controller = ready
         case let .unavailable(message):
             await showFailureMessage(message)
+            return
+        }
+        // The user switched voice mode off while the controller was created.
+        if !requestedByUser, optOut != nil {
+            await controller.stop()
             return
         }
         self.controller = controller
@@ -526,14 +607,17 @@ public final class VoiceModeSession {
         "\(liveVoiceFailurePrefix)\(reason)\n"
     }
 
+    /// `/voice off`: stops voice mode and remembers it, on the model the host
+    /// runs now, so that following the model does not start it again. Also
+    /// when voice mode was off already, e.g. stopped by itself.
     private func turnOff() async {
-        guard await activeController() != nil else {
-            await stop()
-            await showSystemMessage("Voice: already off.\n")
-            return
-        }
+        let modelIdentifier = await host?.voiceModeModelIdentifier()
+        let wasOn = await activeController() != nil
+        // Before the first suspension that can run a follower.
+        optOut = OptOut(modelIdentifier: modelIdentifier)
+        lastModelIdentifier = modelIdentifier
         await stop()
-        await showSystemMessage("Voice: off.\n")
+        await showSystemMessage(wasOn ? "Voice: off.\n" : "Voice: already off.\n")
     }
 
     private func setPaused(_ paused: Bool) async {

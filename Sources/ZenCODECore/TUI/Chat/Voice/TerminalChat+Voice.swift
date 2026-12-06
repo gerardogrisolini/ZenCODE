@@ -249,6 +249,13 @@ final class TerminalVoiceModeHost: VoiceModeSessionHost {
         try await chat?.chatSession.attachRealtimeVoice()
     }
 
+    /// The model of this chat's session, as its status bar names it: voice
+    /// mode that was switched off stays off until another live model is
+    /// selected (see ``VoiceModeSession/followSessionModel(sessionChanged:)``).
+    func voiceModeModelIdentifier() async -> String? {
+        chat?.chatSession.statusModel().modelID
+    }
+
     // MARK: Dictation
 
     func voiceModeSubmitDictation(_ input: VoiceModeDictatedInput) async -> Bool {

@@ -11,7 +11,10 @@ import ToolCore
 /// Per-turn state shared by the runtime event callbacks of one turn.
 @ChatSessionActor
 final class ChatTurnContext {
-    let token: UUID
+    /// The turn token that fences the turn's write-backs; `nil` for a live
+    /// voice turn, which takes no token (it would fence a running command
+    /// or a typed turn) and is fenced by its session and its own identity.
+    let token: UUID?
     let sessionID: String
     let purpose: ChatTurnPurpose
     let transcript: ChatTranscriptTurn
@@ -22,7 +25,7 @@ final class ChatTurnContext {
     var observedHistory: [AgentRuntimeMessage]?
 
     init(
-        token: UUID,
+        token: UUID?,
         sessionID: String,
         purpose: ChatTurnPurpose,
         transcript: ChatTranscriptTurn,
@@ -61,6 +64,9 @@ extension ChatSessionController {
                 runningTurnPresenter = nil
             }
         }
+        // A voice turn still open ends first, with its transcript, artifacts
+        // and file-change summary, before this turn takes its own baseline.
+        await finishRealtimeVoiceTurnBeforeText()
         let turnArtifactHistory = fileArtifactHistory
         let fileChanges = TurnFileChangeCoordinator(baseDirectoryURL: workingDirectory)
         await fileChanges.prepareForTurn()
@@ -98,7 +104,6 @@ extension ChatSessionController {
         if let binding = hostBinding {
             await binding.host?.installSubAgentToolEventRoutingIfNeeded(in: binding.slotID)
         }
-        await finishRealtimeVoiceTurnBeforeText()
         await presenter.turnWillStart(request)
         do {
             var generationPrompt = request.prompt

@@ -58,8 +58,9 @@ package final class VoiceAudioStreamProcess: @unchecked Sendable {
     private let stderrStore: StderrTail
 
     /// Keeps the even-length contract of capture blocks: a block never ends
-    /// in the middle of a 16-bit sample.
-    package struct EvenByteAligner {
+    /// in the middle of a 16-bit sample. Playback on macOS uses it too, since
+    /// it decodes every chunk on its own.
+    package struct EvenByteAligner: Sendable, Equatable {
         private var carry: UInt8?
 
         package init() {}

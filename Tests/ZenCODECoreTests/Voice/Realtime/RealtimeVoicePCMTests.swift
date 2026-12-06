@@ -146,4 +146,24 @@ struct RealtimeVoicePCMTests {
         let degenerate = RealtimeVoicePCM.BlockAccumulator(blockSampleCount: 0)
         #expect(degenerate.blockSampleCount == 1)
     }
+
+    @Test("Playback chunks cut in the middle of a sample keep the next samples aligned")
+    func playbackChunksCutInASampleStayAligned() {
+        var decoder = RealtimeVoicePCM.PlaybackDecoder()
+        // 16384 (0x4000) and -16384 (0xC000), cut after the first low byte
+        // and inside the second sample.
+        let first = decoder.samples(from: Data([0x00]))
+        let second = decoder.samples(from: Data([0x40, 0x00]))
+        let third = decoder.samples(from: Data([0xC0]))
+
+        #expect(first.isEmpty)
+        #expect(second == [0.5])
+        #expect(third == [-0.5])
+
+        // The byte held back at the end of a turn is dropped.
+        let dangling = decoder.samples(from: Data([0x00, 0x40, 0x7F]))
+        #expect(dangling == [0.5])
+        decoder.reset()
+        #expect(decoder.samples(from: Data([0x00, 0xC0])) == [-0.5])
+    }
 }

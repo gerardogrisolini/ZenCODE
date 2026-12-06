@@ -5,6 +5,7 @@
 
 import Foundation
 import Testing
+import ToolCore
 @testable import ZenCODERuntime
 
 @Suite
@@ -41,7 +42,70 @@ struct ChatSessionRealtimeVoicePresentationTests {
                 .outcome(.completed), .modelReturned, .final("The note is ready."), .finish
             ])
             #expect(!voice.reducer.snapshot.turn.isGenerating)
-            #expect(voice.controller.transcript.isEmpty)
+            // The voice turn is in the transcript like a typed turn.
+            #expect(voice.controller.transcript.map(\.role) == [.user, .assistant, .assistant, .tool, .assistant])
+            #expect(voice.controller.transcript.map(\.content) == [
+                "Read my note", "I'll read it.", "", "contents", "The note is ready.",
+            ])
+            await link.close()
+        }
+    }
+
+    @Test
+    func completedPlanAndSummaryFrameTheFinalResponseOfTheVoiceTurn() async throws {
+        try await withHarness { harness in
+            let voice = LiveVoicePresentationHarness(harness)
+            voice.controller.stateStore.withLock { state in
+                state.commandState.activePlan = TerminalSessionPlan(
+                    id: "plan-voice", originalGoal: "Write the notes", consolidatedText: "Write the notes.",
+                    isApproved: true,
+                    points: [TerminalSessionPlanPoint(id: "plan-voice-1", text: "Write the notes", hasExplicitDependencies: true)]
+                )
+            }
+            let link = try await voice.attach()
+            let hook = try #require(await voice.runtime.realtimeVoiceToolWillExecute)
+            let write = DirectAgentToolCall(
+                id: "voice-write", name: "local.write",
+                argumentsObject: ["path": "notes.txt", "content": "hi\n"], argumentsJSON: "{}"
+            )
+            let writeResult = DirectAgentToolResult(
+                output: "Wrote notes.txt", summary: "Wrote notes.txt",
+                fileChanges: [OperationFileChange(path: "notes.txt", oldText: nil, newText: "hi\n")]
+            )
+            let progress = DirectAgentToolCall(
+                id: "voice-todo", name: "todo.write",
+                argumentsObject: [
+                    "mode": "upsert",
+                    "todos": [[
+                        "id": "plan-voice-1", "content": "Write the notes",
+                        "status": "completed", "dependsOn": [String](),
+                    ]],
+                ],
+                argumentsJSON: "{}"
+            )
+            let progressResult = DirectAgentToolResult(output: "updated", summary: "updated")
+            link.yieldConversation(.userTranscript("Write the notes"))
+            link.yieldConversation(.toolStarted(write))
+            await hook(write)
+            try Data("hi\n".utf8).write(to: harness.workspace.appendingPathComponent("notes.txt"))
+            link.yieldConversation(.toolCompleted(write, writeResult))
+            link.yieldConversation(.toolStarted(progress))
+            link.yieldConversation(.toolCompleted(progress, progressResult))
+            link.yieldConversation(.assistantTranscript("Written."))
+            link.yieldConversation(.responseEnded(toolsPending: false))
+            try await voice.presenter.waitForEvents(15)
+
+            // The plan before the final response, as a typed turn writes its
+            // table before its answer; the summary after the end of the turn,
+            // by the call of the voice turn, once.
+            #expect(voice.presenter.events == [
+                .start("Write the notes", liveVoice: true),
+                .toolStarted(write), .toolCompleted(write, writeResult), .toolSettled(write, writeResult),
+                .toolStarted(progress), .toolCompleted(progress, progressResult), .toolSettled(progress, progressResult),
+                .content("Written."),
+                .outcome(.completed), .modelReturned, .plan("plan-voice"), .final("Written."), .finish,
+                .summary(fileCount: 1), .voiceSummary(fileCount: 1),
+            ])
             await link.close()
         }
     }
@@ -67,7 +131,7 @@ struct ChatSessionRealtimeVoicePresentationTests {
                 .start("Typed", liveVoice: false), .content("Typed answer"),
                 .outcome(.completed), .modelReturned, .final("Typed answer"), .finish
             ])
-            #expect(voice.controller.transcript.map(\.content) == ["Typed", "Typed answer"])
+            #expect(voice.controller.transcript.map(\.content) == ["Spoken", "Voice answer", "Typed", "Typed answer"])
             await link.close()
         }
     }
@@ -163,6 +227,9 @@ private final class LiveVoicePresenter: ChatSessionPresenter {
         case modelReturned
         case final(String)
         case finish
+        case plan(String)
+        case summary(fileCount: Int)
+        case voiceSummary(fileCount: Int)
     }
 
     private(set) var events: [Event] = []
@@ -194,4 +261,13 @@ private final class LiveVoicePresenter: ChatSessionPresenter {
     func modelTurnDidReturn() async { events.append(.modelReturned) }
     func presentFinalResponse(_ response: DirectAgentResponse) async { events.append(.final(response.text)) }
     func turnWillFinish() async { events.append(.finish) }
+    func presentLiveVoiceCompletedPlan(_ plan: TerminalSessionPlan) async { events.append(.plan(plan.id)) }
+
+    func presentFileChangeSummary(_ summary: TurnFileChangeSummary) async {
+        events.append(.summary(fileCount: summary.fileCount))
+    }
+
+    func presentLiveVoiceFileChangeSummary(_ summary: TurnFileChangeSummary) async {
+        events.append(.voiceSummary(fileCount: summary.fileCount))
+    }
 }

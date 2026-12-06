@@ -18,21 +18,26 @@ extension AgentCoreSessionRunner {
     /// skill providers, and the session exist exactly as a prompt turn would
     /// leave them. The link itself outlives the lease, so its tool calls carry
     /// their own authorization turn — the link id — for as long as it is open.
+    /// `onToolWillExecute` is awaited with each voice tool call before it
+    /// runs, as the hook of the same name is for a prompt turn.
     public func attachRealtimeVoice(
         configuration: AgentCoreSessionConfiguration,
-        authorizeTool: AgentToolAuthorizationHandler?
+        authorizeTool: AgentToolAuthorizationHandler?,
+        onToolWillExecute: (@Sendable (DirectAgentToolCall) async -> Void)? = nil
     ) async throws -> RealtimeVoiceLink? {
         try await sessionTurnLease.withLease(sessionID: configuration.sessionID) { [self] in
             try await attachRealtimeVoiceUsingLease(
                 configuration: configuration,
-                authorizeTool: authorizeTool
+                authorizeTool: authorizeTool,
+                onToolWillExecute: onToolWillExecute
             )
         }
     }
 
     private func attachRealtimeVoiceUsingLease(
         configuration: AgentCoreSessionConfiguration,
-        authorizeTool: AgentToolAuthorizationHandler?
+        authorizeTool: AgentToolAuthorizationHandler?,
+        onToolWillExecute: (@Sendable (DirectAgentToolCall) async -> Void)?
     ) async throws -> RealtimeVoiceLink? {
         let backend = try await ensureBackend(configuration: configuration)
         let generation = backendGeneration
@@ -58,7 +63,8 @@ extension AgentCoreSessionRunner {
 
         guard let link = try await backend.attachRealtimeVoice(
             sessionID: configuration.sessionID,
-            authorizationTurnID: UUID()
+            authorizationTurnID: UUID(),
+            onToolWillExecute: onToolWillExecute
         ) else {
             return nil
         }

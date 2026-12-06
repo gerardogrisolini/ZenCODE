@@ -67,10 +67,13 @@ public protocol ChatSessionManagementRuntime: ChatSessionRuntime {
     ///
     /// The link outlives the call: it stays attached until it is closed or its
     /// session ends, and its tool calls are authorized through `authorizeTool`
-    /// under the link's own turn identity.
+    /// under the link's own turn identity. `onToolWillExecute` is awaited
+    /// with each voice tool call before it runs, as the hook of the same name
+    /// is for the tool calls of a typed turn's `sendPrompt`.
     func attachRealtimeVoice(
         configuration: AgentCoreSessionConfiguration,
-        authorizeTool: AgentToolAuthorizationHandler?
+        authorizeTool: AgentToolAuthorizationHandler?,
+        onToolWillExecute: (@Sendable (DirectAgentToolCall) async -> Void)?
     ) async throws -> RealtimeVoiceLink?
 
     /// Whether the session of `configuration` runs on a live model. It creates
@@ -186,7 +189,8 @@ extension ChatSessionManagementRuntime {
     /// itself (``AgentCoreSessionRunner`` forwards it to its live backend).
     public func attachRealtimeVoice(
         configuration _: AgentCoreSessionConfiguration,
-        authorizeTool _: AgentToolAuthorizationHandler?
+        authorizeTool _: AgentToolAuthorizationHandler?,
+        onToolWillExecute _: (@Sendable (DirectAgentToolCall) async -> Void)?
     ) async throws -> RealtimeVoiceLink? {
         nil
     }

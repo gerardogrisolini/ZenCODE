@@ -5,7 +5,10 @@
 //  The terminal renders a live voice turn like a chat turn: the transcript of
 //  the user as a typed prompt, the speech of the model as an assistant block,
 //  the tools as the standard cards. It is not a turn of the terminal: nothing
-//  generates, and nothing of it is read aloud a second time.
+//  generates, and nothing of it is read aloud a second time. Having no turn
+//  result, it writes the plan it completed and its file-change summary through
+//  calls of its own, once, in the format of a typed turn (which writes them
+//  from its result, and never twice).
 //
 
 import Foundation
@@ -18,6 +21,28 @@ import ToolCore
 @Suite("Terminal live voice rendering")
 struct TerminalChatLiveVoiceRenderingTests: RenderCoordinatorTestSupport {
     private let result = DirectAgentToolResult(output: "contents", summary: "read note")
+
+    /// The first words of the file-change summary of a turn.
+    private static let summaryHeader = "🪬 Summary"
+
+    /// The changes of a turn that created `notes.txt`.
+    private static let summary = TurnFileChangeSummary(entries: [
+        TurnFileChangeSummary.Entry(
+            path: "notes.txt", additions: 1, deletions: 0, status: .added,
+            isBinary: false, existedBefore: false, beforeDataBase64: nil, patch: nil
+        ),
+    ])
+
+    /// An approved plan whose only point is completed.
+    private static let completedPlan = TerminalSessionPlan(
+        id: "plan-done",
+        originalGoal: "Write the report",
+        consolidatedText: "Write the report.",
+        isApproved: true,
+        points: [TerminalSessionPlanPoint(
+            id: "plan-done-1", text: "Write the report", status: .completed, hasExplicitDependencies: true
+        )]
+    )
 
     // MARK: Rendering
 
@@ -305,6 +330,185 @@ struct TerminalChatLiveVoiceRenderingTests: RenderCoordinatorTestSupport {
         }
     }
 
+    // MARK: Plan and file changes at the end of the turn
+
+    @Test("a live voice turn writes its file-change summary once, as a typed turn does")
+    func voiceTurnWritesItsFileChangeSummaryOnce() async throws {
+        let voice = try Fixture(renderer: makeRenderer(standardErrorIsTerminal: false))
+        defer { voice.cleanUp() }
+        let typed = try Fixture(renderer: makeRenderer(standardErrorIsTerminal: false))
+        defer { typed.cleanUp() }
+
+        await voice.presenter.turnWillStart(await voice.voiceRequest("Change the file"))
+        await voice.presenter.presentAssistantContent("The file is changed.")
+        await voice.finishVoiceTurn(answer: "The file is changed.", summary: Self.summary)
+        await typed.finishTypedTurn(answer: "The file is changed.", summary: Self.summary)
+
+        let voiceText = await voice.renderer.capturedPlainText()
+        let typedText = await typed.renderer.capturedPlainText()
+        #expect(voiceText.components(separatedBy: Self.summaryHeader).count == 2)
+        let answer = try #require(voiceText.range(of: "The file is changed."))
+        let section = try #require(voiceText.range(of: Self.summaryHeader))
+        #expect(answer.upperBound <= section.lowerBound)
+        // The same section as the one a typed turn closes with.
+        let typedSection = try #require(typedText.range(of: Self.summaryHeader))
+        #expect(voiceText[section.lowerBound...] == typedText[typedSection.lowerBound...])
+        #expect(voiceText[section.lowerBound...].contains("added notes.txt  +1 -0"))
+        #expect(voiceText[section.lowerBound...].contains("Use /undo to revert"))
+    }
+
+    @Test("a typed turn writes its file-change summary once: the presenter leaves it to the result")
+    func typedTurnWritesItsFileChangeSummaryOnce() async throws {
+        let fixture = try Fixture(renderer: makeRenderer(standardErrorIsTerminal: false))
+        defer { fixture.cleanUp() }
+
+        await fixture.presenter.turnWillStart(await fixture.typedRequest())
+        await fixture.presenter.turnWillFinish()
+        // The call the controller makes for every turn writes nothing.
+        await fixture.presenter.presentFileChangeSummary(Self.summary)
+        #expect(!(await fixture.renderer.capturedPlainText()).contains(Self.summaryHeader))
+
+        await fixture.finishTypedTurn(answer: "Done it.", summary: Self.summary)
+        let text = await fixture.renderer.capturedPlainText()
+        #expect(text.components(separatedBy: Self.summaryHeader).count == 2)
+    }
+
+    @Test("a live voice turn without file changes writes no summary")
+    func voiceTurnWithoutChangesWritesNoSummary() async throws {
+        let fixture = try Fixture(renderer: makeRenderer(standardErrorIsTerminal: false))
+        defer { fixture.cleanUp() }
+
+        await fixture.presenter.turnWillStart(await fixture.voiceRequest("Hello"))
+        await fixture.presenter.presentAssistantContent("Hi.")
+        await fixture.finishVoiceTurn(answer: "Hi.")
+
+        #expect(!(await fixture.renderer.capturedPlainText()).contains("Summary"))
+    }
+
+    @Test("a live voice turn that completes the plan writes the table before the answer, as a typed turn does")
+    func voiceTurnWritesTheCompletedPlanTable() async throws {
+        let voice = try Fixture(renderer: makeRenderer(standardErrorIsTerminal: false))
+        defer { voice.cleanUp() }
+        let typed = try Fixture(renderer: makeRenderer(standardErrorIsTerminal: false))
+        defer { typed.cleanUp() }
+
+        await voice.presenter.turnWillStart(await voice.voiceRequest("Finish the plan"))
+        await voice.presenter.presentAssistantContent("All points are done.")
+        await voice.finishVoiceTurn(answer: "All points are done.", completedPlan: Self.completedPlan)
+        await typed.finishTypedTurn(answer: "All points are done.", completedPlan: Self.completedPlan)
+
+        let voiceText = await voice.renderer.capturedPlainText()
+        let typedText = await typed.renderer.capturedPlainText()
+        #expect(voiceText.components(separatedBy: "Plan status").count == 2)
+        let prompt = try #require(voiceText.range(of: "> Finish the plan"))
+        let table = try #require(voiceText.range(of: "Plan status"))
+        let answer = try #require(voiceText.range(of: "All points are done."))
+        #expect(prompt.upperBound <= table.lowerBound)
+        #expect(table.upperBound <= answer.lowerBound)
+        #expect(voiceText.contains("Write the report"))
+        #expect(voiceText.contains("completed"))
+        // The same table as the one a typed turn writes before its answer.
+        let typedTable = try #require(typedText.range(of: "Plan status"))
+        let typedAnswer = try #require(typedText.range(of: "All points are done."))
+        #expect(
+            voiceText[table.lowerBound..<answer.lowerBound]
+                == typedText[typedTable.lowerBound..<typedAnswer.lowerBound]
+        )
+    }
+
+    @Test("a live voice turn that completes no plan writes no table")
+    func voiceTurnWithoutACompletedPlanWritesNoTable() async throws {
+        let fixture = try Fixture(renderer: makeRenderer(standardErrorIsTerminal: false))
+        defer { fixture.cleanUp() }
+
+        await fixture.presenter.turnWillStart(await fixture.voiceRequest("Hello"))
+        await fixture.presenter.presentAssistantContent("Hi.")
+        await fixture.finishVoiceTurn(answer: "Hi.")
+
+        #expect(!(await fixture.renderer.capturedPlainText()).contains("Plan status"))
+    }
+
+    @Test("the voice turn of the controller that completes the plan and changes a file shows the table and the summary once")
+    func controllerVoiceTurnShowsThePlanTableAndTheSummary() async throws {
+        let renderer = makeRenderer(standardErrorIsTerminal: false)
+        try await withHarness { harness in
+            let fixture = try Fixture(renderer: renderer)
+            defer { fixture.cleanUp() }
+            let controller = ChatSessionController(
+                sessionID: harness.sessionID,
+                managementRuntime: harness.runtime,
+                environment: harness.controller.environment,
+                workingDirectory: harness.workspace,
+                presenter: fixture.presenter,
+                host: harness.host,
+                authorizer: harness.authorizer
+            )
+            controller.stateStore.withLock { state in
+                state.commandState.activePlan = TerminalSessionPlan(
+                    id: "plan-voice",
+                    originalGoal: "Write the notes",
+                    consolidatedText: "Write the notes.",
+                    isApproved: true,
+                    points: [TerminalSessionPlanPoint(
+                        id: "plan-voice-1", text: "Write the notes", hasExplicitDependencies: true
+                    )]
+                )
+            }
+            let link = RealtimeVoiceLink(
+                providerDisplayName: "Fixture", modelDisplayName: "fixture-live",
+                sendAudio: { _ in }, endAudioStream: {}
+            )
+            await harness.runtime.setNextRealtimeVoiceLink(link)
+            #expect(try await controller.attachRealtimeVoice() === link)
+            let hook = try #require(await harness.runtime.realtimeVoiceToolWillExecute)
+
+            let write = DirectAgentToolCall(
+                id: "voice-write", name: "local.write",
+                argumentsObject: ["path": "notes.txt", "content": "hello\n"], argumentsJSON: "{}"
+            )
+            let progress = DirectAgentToolCall(
+                id: "voice-todo", name: "todo.write",
+                argumentsObject: [
+                    "mode": "upsert",
+                    "todos": [[
+                        "id": "plan-voice-1", "content": "Write the notes",
+                        "status": "completed", "dependsOn": [String](),
+                    ]],
+                ],
+                argumentsJSON: "{}"
+            )
+            link.yieldConversation(.userTranscript("Write the notes"))
+            link.yieldConversation(.toolStarted(write))
+            await hook(write)
+            try Data("hello\n".utf8).write(to: harness.workspace.appendingPathComponent("notes.txt"))
+            link.yieldConversation(.toolCompleted(write, DirectAgentToolResult(
+                output: "Wrote notes.txt", summary: "Wrote notes.txt",
+                fileChanges: [OperationFileChange(path: "notes.txt", oldText: nil, newText: "hello\n")]
+            )))
+            link.yieldConversation(.toolStarted(progress))
+            link.yieldConversation(.toolCompleted(progress, DirectAgentToolResult(output: "updated", summary: "updated")))
+            link.yieldConversation(.assistantTranscript("The notes are written."))
+            link.yieldConversation(.responseEnded(toolsPending: false))
+
+            let deadline = ContinuousClock.now + .seconds(30)
+            while await !renderer.capturedPlainText().contains(Self.summaryHeader) {
+                try #require(ContinuousClock.now < deadline, "Timed out waiting for the voice turn summary")
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            let text = await renderer.capturedPlainText()
+            #expect(text.components(separatedBy: "Plan status").count == 2)
+            #expect(text.components(separatedBy: Self.summaryHeader).count == 2)
+            let table = try #require(text.range(of: "Plan status"))
+            let answer = try #require(text.range(of: "The notes are written."))
+            let section = try #require(text.range(of: Self.summaryHeader))
+            #expect(table.upperBound <= answer.lowerBound)
+            #expect(answer.upperBound <= section.lowerBound)
+            #expect(text[section.lowerBound...].contains("added notes.txt  +1 -0"))
+            #expect(fixture.presenter.liveVoiceTurn == nil)
+            await link.close()
+        }
+    }
+
     // MARK: Turns that move onto the terminal
 
     @Test("a live voice turn that moves onto the terminal does not generate")
@@ -402,14 +606,44 @@ extension TerminalChatLiveVoiceRenderingTests {
             )
         }
 
-        /// The close of a voice turn, in the order the controller presents it.
-        func finishVoiceTurn(answer: String) async {
+        /// The close of a voice turn, in the order the controller presents it:
+        /// the plan the turn completed before the final response, and the
+        /// file-change summary after the end of the turn, through the call
+        /// every turn receives and the one of a voice turn.
+        func finishVoiceTurn(
+            answer: String,
+            completedPlan: TerminalSessionPlan? = nil,
+            summary: TurnFileChangeSummary? = nil
+        ) async {
             await presenter.presentTurnEnded(.completed)
             await presenter.modelTurnDidReturn()
+            if let completedPlan {
+                await presenter.presentLiveVoiceCompletedPlan(completedPlan)
+            }
             await presenter.presentFinalResponse(
                 DirectAgentResponse(text: answer, stopReason: "stop", modelID: "fixture-live")
             )
             await presenter.turnWillFinish()
+            if let summary {
+                await presenter.presentFileChangeSummary(summary)
+                await presenter.presentLiveVoiceFileChangeSummary(summary)
+            }
+        }
+
+        /// The end of a turn of the terminal that returned `answer`, as the
+        /// input loop presents it from the turn's result.
+        func finishTypedTurn(
+            answer: String,
+            completedPlan: TerminalSessionPlan? = nil,
+            summary: TurnFileChangeSummary? = nil
+        ) async {
+            await terminal.finishPromptResult(.success(TerminalChatGenerationSuccess(
+                response: DirectAgentResponse(text: answer, stopReason: "stop", modelID: "fixture-model"),
+                origin: .local,
+                fileChangeSummary: summary,
+                automaticallyCompletedPlan: completedPlan,
+                finalAssistantContent: answer
+            )))
         }
     }
 

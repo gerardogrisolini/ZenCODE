@@ -145,6 +145,20 @@ package struct RealtimeToolCall: Sendable, Equatable {
     }
 }
 
+// MARK: - Output audio
+
+/// The part of an output item of the model that carries audio, as the
+/// truncation of an interrupted answer names it.
+package struct RealtimeAudioItem: Sendable, Equatable {
+    package let id: String
+    package let contentIndex: Int
+
+    package init(id: String, contentIndex: Int) {
+        self.id = id
+        self.contentIndex = contentIndex
+    }
+}
+
 // MARK: - Server events
 
 /// A provider-neutral event of a live session, produced by a dialect parser.
@@ -159,6 +173,9 @@ package enum RealtimeServerEvent: Sendable, Equatable {
     case goAway
     /// The model started a response.
     case responseStarted
+    /// The audio that follows belongs to this output item, until another one
+    /// is reported. Only a dialect that can truncate an answer reports it.
+    case audioItem(RealtimeAudioItem)
     /// PCM16 audio of the model's response.
     case audio(Data)
     /// A fragment of the transcription of the user's speech.
@@ -225,13 +242,18 @@ package protocol RealtimeDialect: Sendable {
     func continuation() -> [String: Any]?
     /// The message that cancels the response in progress, if supported.
     func cancelResponse() -> [String: Any]?
+    /// The message that cuts the audio of `item` after the first
+    /// `audioEndMilliseconds`, the part the user heard, so that the model's
+    /// context holds nothing that was never played. `nil` when the dialect
+    /// cannot truncate an answer.
+    func truncation(_ item: RealtimeAudioItem, audioEndMilliseconds: Int) -> [String: Any]?
 }
 
 // MARK: - Wire JSON
 
 /// JSON helpers shared by the dialects.
 package enum RealtimeWireJSON {
-    /// The longest tool output sent as a plain string.
+    /// The longest tool output sent to a live model, as text or as JSON.
     package static let maximumToolOutputCharacters = 16_000
 
     /// The compact JSON text of `object`, with sorted keys and unescaped
@@ -259,14 +281,21 @@ package enum RealtimeWireJSON {
     }
 
     /// The value to send as the output of a tool: the parsed JSON when
-    /// `output` is valid JSON, otherwise the text cut to
-    /// ``maximumToolOutputCharacters`` characters.
+    /// `output` is valid JSON within ``maximumToolOutputCharacters``
+    /// characters, otherwise the text cut to that length.
     package static func toolOutputValue(_ output: String) -> Any {
-        if let data = output.data(using: .utf8),
+        if output.count <= maximumToolOutputCharacters,
+           let data = output.data(using: .utf8),
            let value = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) {
             return value
         }
-        return String(output.prefix(maximumToolOutputCharacters))
+        return boundedToolOutput(output)
+    }
+
+    /// `output` cut to ``maximumToolOutputCharacters`` characters. JSON is cut
+    /// too: a model reads a cut JSON text as well as a cut plain one.
+    package static func boundedToolOutput(_ output: String) -> String {
+        String(output.prefix(maximumToolOutputCharacters))
     }
 
     /// The `JSONValue` of JSON text, or `nil` when the text is not valid JSON.

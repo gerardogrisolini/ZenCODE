@@ -14,6 +14,9 @@ extension RealtimeGenerationClient {
     final class VoiceAttachment {
         let token = UUID()
         let link: RealtimeVoiceLink
+        /// Awaited before each voice tool runs, as text turns await it on
+        /// `toolCallStarted`.
+        let onToolWillExecute: (@Sendable (DirectAgentToolCall) async -> Void)?
         fileprivate let input: VoiceInput
         fileprivate var readyGeneration: UInt64?
         fileprivate var turn = VoiceTurn()
@@ -21,10 +24,22 @@ extension RealtimeGenerationClient {
         // into the next server turn. History still records input as received
         // within each server turn.
         fileprivate var pendingInput = ""
+        /// The bytes of audio delivered on the link: the positions of a
+        /// ``RealtimeVoicePlaybackCut``.
+        fileprivate var deliveredAudioBytes = 0
+        /// The output item the latest audio belongs to.
+        fileprivate var audioItem: DeliveredAudioItem?
+        /// Audio was delivered and the link has not ended its turn yet.
+        fileprivate var isPlaybackTurnOpen = false
 
-        fileprivate init(link: RealtimeVoiceLink, input: VoiceInput) {
+        fileprivate init(
+            link: RealtimeVoiceLink,
+            input: VoiceInput,
+            onToolWillExecute: (@Sendable (DirectAgentToolCall) async -> Void)?
+        ) {
             self.link = link
             self.input = input
+            self.onToolWillExecute = onToolWillExecute
         }
 
         fileprivate func presentPendingInputAtResponseStart() {
@@ -47,6 +62,19 @@ extension RealtimeGenerationClient {
         var input = ""
         var output = ""
         var didReachResponse = false
+
+        var hasStarted: Bool {
+            didReachResponse || !input.isEmpty || !output.isEmpty
+        }
+    }
+
+    /// An output item whose audio reached the link, from its first byte.
+    fileprivate struct DeliveredAudioItem {
+        let item: RealtimeAudioItem
+        let connectionGeneration: UInt64
+        /// The position of its first byte among the delivered audio.
+        let start: Int
+        var isTruncated = false
     }
 
     final class VoiceToolQueue {
@@ -77,7 +105,13 @@ extension RealtimeGenerationClient {
     }
 
     /// Adds voice input and events to an existing live session.
-    public func attachVoice(sessionID: String, authorizationTurnID: UUID) throws -> RealtimeVoiceLink {
+    /// `onToolWillExecute` is awaited with the local call before each voice
+    /// tool runs, like the hook of a text turn on `toolCallStarted`.
+    public func attachVoice(
+        sessionID: String,
+        authorizationTurnID: UUID,
+        onToolWillExecute: (@Sendable (DirectAgentToolCall) async -> Void)? = nil
+    ) throws -> RealtimeVoiceLink {
         guard let lease = sessionLease(for: sessionID) else { throw RealtimeGenerationClientError.missingSession }
         finishVoiceLink(sessionID: sessionID, reason: .detached)
 
@@ -87,9 +121,10 @@ extension RealtimeGenerationClient {
             providerDisplayName: providerDisplayName,
             modelDisplayName: modelID,
             sendAudio: { input.enqueue(.audio($0)) },
-            endAudioStream: { input.enqueue(.end) }
+            endAudioStream: { input.enqueue(.end) },
+            playbackCut: { input.enqueue(.playbackCut($0)) }
         )
-        let attachment = VoiceAttachment(link: link, input: input)
+        let attachment = VoiceAttachment(link: link, input: input, onToolWillExecute: onToolWillExecute)
         let token = attachment.token
         voiceLinks[sessionID] = attachment
         if voiceToolQueues[sessionID] == nil { startVoiceToolQueue(lease: lease) }
@@ -142,10 +177,22 @@ extension RealtimeGenerationClient {
         attachment.link.yield(.ready)
     }
 
+    /// The connection is retiring. A turn it was playing never completes on
+    /// it: the link ends it, so the audio already queued plays to its end and
+    /// the voice turn keeps what was said.
     func resetVoiceConnection(sessionID: String) {
         guard let attachment = voiceLinks[sessionID] else { return }
         attachment.readyGeneration = nil
         attachment.input.setReadyGeneration(nil)
+        attachment.audioItem = nil
+        if attachment.isPlaybackTurnOpen {
+            attachment.isPlaybackTurnOpen = false
+            attachment.link.yield(.turnComplete)
+        }
+        if attachment.turn.hasStarted, let lease = sessionLease(for: sessionID) {
+            endVoiceTurn(attachment, lease: lease)
+        }
+        // Its tool calls cannot be answered on another connection.
         attachment.resetTurn()
     }
 
@@ -165,16 +212,65 @@ extension RealtimeGenerationClient {
                 // The pump handles socket failures, including queue overflow.
                 try? await live.connection.send(end)
             }
+        case let .playbackCut(cut):
+            await cutVoicePlayback(cut, attachment: attachment, live: live, sessionID: lease.id)
+        }
+    }
+
+    /// The playback was cut short. `Esc` cancels the voice response still
+    /// being generated, and the answer is truncated where it stopped being
+    /// heard, so that the model does not remember saying the rest.
+    private func cutVoicePlayback(
+        _ cut: RealtimeVoicePlaybackCut, attachment: VoiceAttachment, live: LiveConnection, sessionID: String
+    ) async {
+        var messages: [String] = []
+        // A text turn, also a cancelled one, owns its response.
+        let isTextResponse = live.drainDeadline != nil || textTurns[sessionID].map {
+            $0.connectionGeneration == live.generation && $0.terminal == nil
+        } == true
+        if cut.cancelsResponse, live.responseActive, !isTextResponse,
+           let cancel = dialect.cancelResponse(), let text = try? RealtimeWireJSON.encode(cancel) {
+            messages.append(text)
+        }
+        if var delivered = attachment.audioItem, delivered.connectionGeneration == live.generation,
+           !delivered.isTruncated {
+            let itemBytes = attachment.deliveredAudioBytes - delivered.start
+            let heardBytes = min(max(cut.heardAudioBytes - delivered.start, 0), itemBytes)
+            let heardMilliseconds = heardBytes / 2 * 1_000 / max(1, match.entry.sampleRate)
+            // Only whole samples count: a dangling byte was never audio.
+            if heardBytes / 2 < itemBytes / 2,
+               let truncation = dialect.truncation(delivered.item, audioEndMilliseconds: heardMilliseconds),
+               let text = try? RealtimeWireJSON.encode(truncation) {
+                delivered.isTruncated = true
+                attachment.audioItem = delivered
+                messages.append(text)
+            }
+        }
+        // The cancellation goes first, so the item stops growing before it
+        // is cut. The pump handles socket failures.
+        for text in messages {
+            try? await live.connection.send(encoded: text)
         }
     }
 
     /// Audio playback boundaries are shared by text and voice turns.
-    func forwardVoicePlayback(_ event: RealtimeServerEvent, sessionID: String) {
-        guard let link = voiceLinks[sessionID]?.link else { return }
+    func forwardVoicePlayback(_ event: RealtimeServerEvent, sessionID: String, live: LiveConnection) {
+        guard let attachment = voiceLinks[sessionID] else { return }
         switch event {
-        case let .audio(data): link.yield(.audio(data))
-        case .interrupted: link.yield(.interrupted)
-        case .turnComplete: link.yield(.turnComplete)
+        case let .audioItem(item):
+            attachment.audioItem = DeliveredAudioItem(
+                item: item, connectionGeneration: live.generation, start: attachment.deliveredAudioBytes
+            )
+        case let .audio(data):
+            attachment.deliveredAudioBytes += data.count
+            attachment.isPlaybackTurnOpen = true
+            attachment.link.yield(.audio(data))
+        case .interrupted:
+            attachment.isPlaybackTurnOpen = false
+            attachment.link.yield(.interrupted)
+        case .turnComplete:
+            attachment.isPlaybackTurnOpen = false
+            attachment.link.yield(.turnComplete)
         default: break
         }
     }
@@ -198,28 +294,7 @@ extension RealtimeGenerationClient {
             attachment.presentPendingInputAtResponseStart()
         case .userSpeechStarted: attachment.link.yield(.userSpoke)
         case .turnComplete, .interrupted:
-            attachment.presentPendingInputAtResponseStart()
-            let input = turn.input.trimmingCharacters(in: .whitespacesAndNewlines)
-            let output = turn.output.trimmingCharacters(in: .whitespacesAndNewlines)
-            let toolsPending = !turn.tools.pendingCalls.isEmpty
-            // A server turn can end while its tool calls still run: Gemini Live
-            // completes the turn right after a toolCall, and a barge-in
-            // interrupts it. The calls stay answerable until they finish or the
-            // server cancels them, so only the transcript starts over.
-            if !toolsPending {
-                attachment.turn = VoiceTurn()
-            } else {
-                turn.input = ""
-                turn.output = ""
-                turn.didReachResponse = false
-            }
-            if !input.isEmpty || !output.isEmpty {
-                _ = mutateSession(for: lease) { session in
-                    if !input.isEmpty { session.history.append(AgentRuntimeMessage(role: .user, content: input)) }
-                    if !output.isEmpty { session.history.append(AgentRuntimeMessage(role: .assistant, content: output)) }
-                }
-            }
-            attachment.link.yieldConversation(.responseEnded(toolsPending: toolsPending))
+            endVoiceTurn(attachment, lease: lease)
         case let .toolCalls(calls):
             attachment.presentPendingInputAtResponseStart()
             turn.tools.enqueue(calls)
@@ -231,6 +306,34 @@ extension RealtimeGenerationClient {
         default: break
         }
         return true
+    }
+
+    /// Ends the server voice turn: its transcript joins the history and the
+    /// conversation learns that the response ended.
+    private func endVoiceTurn(_ attachment: VoiceAttachment, lease: SessionLease) {
+        attachment.presentPendingInputAtResponseStart()
+        let turn = attachment.turn
+        let input = turn.input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let output = turn.output.trimmingCharacters(in: .whitespacesAndNewlines)
+        let toolsPending = !turn.tools.pendingCalls.isEmpty
+        // A server turn can end while its tool calls still run: Gemini Live
+        // completes the turn right after a toolCall, and a barge-in
+        // interrupts it. The calls stay answerable until they finish or the
+        // server cancels them, so only the transcript starts over.
+        if !toolsPending {
+            attachment.turn = VoiceTurn()
+        } else {
+            turn.input = ""
+            turn.output = ""
+            turn.didReachResponse = false
+        }
+        if !input.isEmpty || !output.isEmpty {
+            _ = mutateSession(for: lease) { session in
+                if !input.isEmpty { session.history.append(AgentRuntimeMessage(role: .user, content: input)) }
+                if !output.isEmpty { session.history.append(AgentRuntimeMessage(role: .assistant, content: output)) }
+            }
+        }
+        attachment.link.yieldConversation(.responseEnded(toolsPending: toolsPending))
     }
 
     private func queueVoiceTools(
@@ -291,6 +394,21 @@ extension RealtimeGenerationClient {
         turn.tools.inFlightCallID = call.id
         defer { turn.tools.inFlightCallID = nil }
         attachment.link.yieldConversation(.toolStarted(local))
+        var session = session
+        if let onToolWillExecute = attachment.onToolWillExecute {
+            // Before the tool runs, including its authorization, as in a text
+            // turn. The start is presented first: the hook may wait for it.
+            await onToolWillExecute(local)
+            guard canSendVoiceTool(attachment, turn: turn, live: live, lease: lease),
+                  let current = currentSession(for: lease) else {
+                let message = RemoteToolBatchDispatcher.cancelledBeforeDispatchMessage
+                attachment.link.yieldConversation(.toolCompleted(
+                    local, DirectAgentToolResult(output: message, summary: message, status: .failed)
+                ))
+                return
+            }
+            session = current
+        }
         let result = await AgentToolAuthorizationContext.$turnID.withValue(attachment.link.id) {
             await executeRealtimeTool(call, local: local, session: session)
         }
@@ -301,12 +419,14 @@ extension RealtimeGenerationClient {
     }
 }
 
-/// Bounded microphone backlog. End markers share the FIFO but do not use its
-/// audio budget, and no input is accepted without a ready socket generation.
+/// Bounded microphone backlog. End markers and playback cuts share the FIFO
+/// but do not use its audio budget, and no input is accepted without a ready
+/// socket generation.
 fileprivate final class VoiceInput: Sendable {
     enum Payload: Sendable {
         case audio(Data)
         case end
+        case playbackCut(RealtimeVoicePlaybackCut)
     }
 
     struct Message: Sendable {

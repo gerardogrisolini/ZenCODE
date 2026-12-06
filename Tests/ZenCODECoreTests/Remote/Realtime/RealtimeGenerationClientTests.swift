@@ -518,7 +518,7 @@ private struct LiveFixture: Sendable {
 
 private func withLiveFixture(
     _ dialect: LiveFixtureDialect,
-    idleTimeout: Duration = .seconds(30),
+    idleTimeout: Duration = RealtimeClientTiming.production.turnIdleTimeout,
     rejecting: Set<Int> = [],
     _ body: (LiveFixture) async throws -> Void
 ) async throws {
@@ -540,7 +540,9 @@ private func withLiveFixture(
         ),
         swiftFeatureRuntime: SwiftFeatureRuntime(features: []),
         socketFactory: { await server.connect() },
-        timing: RealtimeClientTiming(readyTimeout: .seconds(5), activeResponseTimeout: .seconds(5), turnIdleTimeout: idleTimeout)
+        // The production deadlines, except the idle one a test shortens to
+        // see it expire: they only bound a failure.
+        timing: RealtimeClientTiming(turnIdleTimeout: idleTimeout)
     )
     await client.updateToolProviders([
         AgentToolProvider(

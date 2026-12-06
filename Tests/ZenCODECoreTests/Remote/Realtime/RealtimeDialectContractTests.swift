@@ -242,6 +242,7 @@ struct RealtimeDialectContractTests {
 
         func continuation() -> [String: Any]? { nil }
         func cancelResponse() -> [String: Any]? { nil }
+        func truncation(_ item: RealtimeAudioItem, audioEndMilliseconds: Int) -> [String: Any]? { nil }
     }
 
     @Test("each connection gets a parser with its own state")
@@ -281,5 +282,18 @@ struct RealtimeDialectContractTests {
             try RealtimeWireJSON.encode(dialect.toolResult(callID: "1", wireName: "w", output: "done"))
                 == #"{"id":"1","name":"w","output":"done"}"#
         )
+    }
+
+    @Test("a tool output is bounded, as JSON too")
+    func toolOutputIsBounded() throws {
+        let limit = RealtimeWireJSON.maximumToolOutputCharacters
+        let longJSON = "[" + Array(repeating: "1", count: limit).joined(separator: ",") + "]"
+        let exactJSON = #"{"t":"\#(String(repeating: "a", count: limit - 8))"}"#
+
+        #expect(RealtimeWireJSON.toolOutputValue(longJSON) as? String == String(longJSON.prefix(limit)))
+        #expect(exactJSON.count == limit)
+        #expect((RealtimeWireJSON.toolOutputValue(exactJSON) as? [String: Any])?["t"] as? String
+            == String(repeating: "a", count: limit - 8))
+        #expect(RealtimeWireJSON.boundedToolOutput(longJSON).count == limit)
     }
 }

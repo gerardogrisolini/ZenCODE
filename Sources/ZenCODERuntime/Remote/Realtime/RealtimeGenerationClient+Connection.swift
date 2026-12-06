@@ -314,7 +314,7 @@ extension RealtimeGenerationClient {
             }
             // A voice response flushes its pending user transcript before the
             // first audio chunk is made available for playback.
-            forwardVoicePlayback(serverEvent, sessionID: lease.id)
+            forwardVoicePlayback(serverEvent, sessionID: lease.id, live: live)
             if case let .failure(failure) = serverEvent, live.drainDeadline == nil {
                 let hasVoice = hasOpenVoiceLink(sessionID: lease.id)
                 if turn != nil || hasVoice {

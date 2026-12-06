@@ -19,8 +19,10 @@ package struct OpenAIRealtimeDialect: RealtimeDialect {
         self.style = style
     }
 
-    // The server opens the session with `session.created` and the client
-    // answers with `session.update`.
+    // The server opens the session with `session.created` and
+    // `conversation.created`, in an order that differs between providers
+    // (xAI documents `conversation.created` as the first message), and the
+    // client answers the first of them with `session.update`.
     package var sendsConfigurationFirst: Bool { false }
     package var connectionLifetime: Duration? { nil }
     package var supportsResumption: Bool { false }
@@ -143,16 +145,16 @@ package struct OpenAIRealtimeDialect: RealtimeDialect {
         nil
     }
 
-    /// The output stays a string, as the API requires. Text longer than
-    /// ``RealtimeWireJSON/maximumToolOutputCharacters`` is cut unless it is
-    /// valid JSON, which a cut would break.
+    /// The output stays a string, as the API requires, cut to
+    /// ``RealtimeWireJSON/maximumToolOutputCharacters`` characters even when it
+    /// is JSON.
     package func toolResult(callID: String, wireName: String, output: String) -> [String: Any] {
         [
             "type": "conversation.item.create",
             "item": [
                 "type": "function_call_output",
                 "call_id": callID,
-                "output": Self.boundedOutput(output)
+                "output": RealtimeWireJSON.boundedToolOutput(output)
             ] as [String: Any]
         ]
     }
@@ -165,16 +167,18 @@ package struct OpenAIRealtimeDialect: RealtimeDialect {
         ["type": "response.cancel"]
     }
 
-    private static func boundedOutput(_ output: String) -> String {
-        let limit = RealtimeWireJSON.maximumToolOutputCharacters
-        guard output.count > limit else {
-            return output
-        }
-        if let data = output.data(using: .utf8),
-           (try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])) != nil {
-            return output
-        }
-        return String(output.prefix(limit))
+    /// The `event_id` of a truncation, so that the error it may cause is
+    /// recognized: a truncation is best effort and never ends the session.
+    static let truncationEventID = "zencode_truncate"
+
+    package func truncation(_ item: RealtimeAudioItem, audioEndMilliseconds: Int) -> [String: Any]? {
+        [
+            "type": "conversation.item.truncate",
+            "event_id": Self.truncationEventID,
+            "item_id": item.id,
+            "content_index": item.contentIndex,
+            "audio_end_ms": max(0, audioEndMilliseconds)
+        ]
     }
 }
 
@@ -182,11 +186,13 @@ package struct OpenAIRealtimeDialect: RealtimeDialect {
 
 /// The parser of one OpenAI Realtime connection. It follows the response in
 /// progress, so that an interrupted response closes silently and a response
-/// with tool calls ends a tool round instead of a turn.
+/// with tool calls ends a tool round instead of a turn, and the output item
+/// its audio belongs to, so that an interrupted answer can be truncated.
 private struct OpenAIRealtimeEventParser: RealtimeEventParser {
     private var responseIsActive = false
     private var responseWasInterrupted = false
     private var responseToolCallCount = 0
+    private var audioItem: RealtimeAudioItem?
     /// Function names by `call_id` and item ID, for the argument events that
     /// do not carry the name.
     private var functionNames: [String: String] = [:]
@@ -202,6 +208,10 @@ private struct OpenAIRealtimeEventParser: RealtimeEventParser {
         "server_error": .serverError
     ]
 
+    /// The error codes of a control message that crossed a change on the
+    /// server: a cancellation that arrived after the response ended.
+    private static let benignErrorCodes: Set<String> = ["response_cancel_not_active"]
+
     mutating func parse(_ text: String) throws -> [RealtimeServerEvent] {
         let object = try RealtimeWireJSON.decodeObject(text)
         guard let type = object["type"] as? String else {
@@ -209,7 +219,9 @@ private struct OpenAIRealtimeEventParser: RealtimeEventParser {
         }
 
         switch type {
-        case "session.created":
+        case "session.created", "conversation.created":
+            // Whichever comes first asks for the configuration; the
+            // connection sends it once.
             return [.awaitingConfiguration]
         case "session.updated":
             return [.ready]
@@ -235,7 +247,11 @@ private struct OpenAIRealtimeEventParser: RealtimeEventParser {
         case "response.done":
             return responseDoneEvents(object)
         case "error":
-            return [.failure(Self.failure(from: object["error"] as? [String: Any]))]
+            let error = object["error"] as? [String: Any]
+            if Self.isBenign(error) {
+                return [.ignored]
+            }
+            return [.failure(Self.failure(from: error))]
         default:
             return [.ignored]
         }
@@ -243,12 +259,25 @@ private struct OpenAIRealtimeEventParser: RealtimeEventParser {
 
     // MARK: - Events
 
-    private func audioEvents(_ object: [String: Any]) throws -> [RealtimeServerEvent] {
+    private mutating func audioEvents(_ object: [String: Any]) throws -> [RealtimeServerEvent] {
         guard let delta = object["delta"] as? String,
               let data = Data(base64Encoded: delta) else {
             throw RealtimeFailure(.invalidEvent)
         }
-        return data.isEmpty ? [.ignored] : [.audio(data)]
+        guard !data.isEmpty else {
+            return [.ignored]
+        }
+        var events: [RealtimeServerEvent] = []
+        if let id = object["item_id"] as? String, !id.isEmpty {
+            let contentIndex = (object["content_index"] as? NSNumber)?.intValue ?? 0
+            let item = RealtimeAudioItem(id: id, contentIndex: contentIndex)
+            if item != audioItem {
+                audioItem = item
+                events.append(.audioItem(item))
+            }
+        }
+        events.append(.audio(data))
+        return events
     }
 
     /// A transcription fragment; an absent or empty one has no effect.
@@ -323,6 +352,15 @@ private struct OpenAIRealtimeEventParser: RealtimeEventParser {
     }
 
     // MARK: - Failures
+
+    /// A cancellation that arrived after the response ended, or a failed
+    /// truncation: neither ends the session.
+    private static func isBenign(_ error: [String: Any]?) -> Bool {
+        if let code = (error?["code"] as? String)?.lowercased(), benignErrorCodes.contains(code) {
+            return true
+        }
+        return error?["event_id"] as? String == OpenAIRealtimeDialect.truncationEventID
+    }
 
     /// The failure of a provider error: the cause comes from the first of
     /// `code` and `type` that is on the allowlist, which is also the only

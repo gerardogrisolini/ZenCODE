@@ -52,6 +52,8 @@ package actor RealtimeVoiceModeController: VoiceModeController {
     var isTurnOpen = false
     /// `interruptPlayback` discarded the rest of the open turn.
     var isTurnDiscarded = false
+    /// How much of the provider's audio was heard, for a cut playback.
+    var playbackPosition = RealtimePlaybackPosition()
 
     private var isLinkReady = false
     private var readyWaiter: CheckedContinuation<Bool, Never>?
@@ -123,6 +125,10 @@ package actor RealtimeVoiceModeController: VoiceModeController {
         phase = .starting
         isListeningReported = false
         await callbacks.listeningChanged(false)
+        // A stop during the callback ended the start.
+        guard phase == .starting else {
+            return
+        }
         startEventTask()
         guard await waitForLinkReady() else {
             // A stop during the wait cancelled it: it is not a timeout.
@@ -181,6 +187,7 @@ package actor RealtimeVoiceModeController: VoiceModeController {
             if isTurnOpen {
                 isTurnDiscarded = true
             }
+            playbackPosition.interrupted(at: .now)
             await reportSpeaking(false)
             isCaptureSuspended = false
             await audio.stop()
@@ -205,19 +212,13 @@ package actor RealtimeVoiceModeController: VoiceModeController {
     }
 
     /// The rest of the turn being read is dropped: what still arrives of it is
-    /// ignored until the turn completes.
+    /// ignored until the turn completes. The provider stops the answer it is
+    /// still generating and forgets the part that was not heard.
     package func interruptPlayback() async {
         guard isActive else {
             return
         }
-        if isTurnOpen {
-            isTurnDiscarded = true
-        }
-        audio.interruptPlayback()
-        await reportSpeaking(false)
-        if !isPaused {
-            enableCapture()
-        }
+        await cutPlayback(cancelsResponse: true)
     }
 
     package func setAwaitingShortAnswer(_ awaiting: Bool) async {}
@@ -351,6 +352,11 @@ package actor RealtimeVoiceModeController: VoiceModeController {
     func touch() {
         lastActivity = .now
         scheduleIdleCheck()
+    }
+
+    /// Whether the wait before the controller stops for inactivity runs.
+    var isIdleCheckScheduled: Bool {
+        idleTask != nil
     }
 
     private func scheduleIdleCheck() {

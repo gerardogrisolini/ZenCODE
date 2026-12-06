@@ -301,10 +301,233 @@ struct RealtimeVoiceLinkTests {
             try await waitForVoiceFixture { log.events.filter { $0 == .ready }.count == 2 }
             #expect(link.isOpen)
             #expect(await old.isClosed)
+            // The answer of the replaced socket ends before the new one is
+            // ready, so the audio already queued plays and the microphone
+            // comes back.
+            #expect(log.events == [.ready, .audio(pcm), .turnComplete, .ready])
             let fresh = try await fixture.socket(index: 1)
             let setup = try await fresh.configuration()
             #expect(setup.instructions?.hasPrefix("New instructions.\n\n") == true)
             #expect(setup.handle == nil)
+        }
+    }
+
+    @Test(arguments: VoiceFixtureDialect.allCases)
+    fileprivate func dropDuringAnswerEndsTheVoiceTurn(dialect: VoiceFixtureDialect) async throws {
+        try await withVoiceFixture(dialect) { fixture in
+            let link = try await fixture.attach()
+            let log = VoiceEventLog()
+            let reader = log.observe(link)
+            defer { reader.cancel() }
+            let conversation = VoiceConversationLog()
+            let conversationReader = conversation.observe(link)
+            defer { conversationReader.cancel() }
+            try await log.waitFor(.ready)
+            let old = try await fixture.socket()
+            await old.emit(try dialect.inputTranscript("Partial question"))
+            await old.emit(dialect.responseStarted)
+            await old.emit(try dialect.outputTranscript("Partial"))
+            let pcm = Data([2, 0])
+            await old.emit(try dialect.audio(pcm))
+            try await log.waitFor(.audio(pcm))
+
+            await old.drop(.network)
+            try await waitForVoiceFixture { log.events.filter { $0 == .ready }.count == 2 }
+            #expect(link.isOpen)
+            #expect(log.events == [.ready, .audio(pcm), .turnComplete, .ready])
+            try await conversation.waitFor(.responseEnded(toolsPending: false))
+            #expect(conversation.events == [
+                .userTranscript("Partial question"), .assistantTranscript("Partial"), .responseEnded(toolsPending: false)
+            ])
+            // What was said joins the history the new socket starts from.
+            #expect(await fixture.client.snapshotSession(id: voiceFixtureSession)?.history.map(\.content) == [
+                "Partial question", "Partial"
+            ])
+            let setup = try await fixture.socket(index: 1).configuration()
+            #expect(setup.instructions?.hasSuffix("User: Partial question\nAssistant: Partial") == true)
+        }
+    }
+
+    @Test
+    func escCancelsTheVoiceAnswerAndTruncatesWhatWasNotHeard() async throws {
+        try await withVoiceFixture(.openAI) { fixture in
+            let dialect = fixture.dialect
+            let link = try await fixture.attach()
+            let log = VoiceEventLog()
+            let reader = log.observe(link)
+            defer { reader.cancel() }
+            try await log.waitFor(.ready)
+            let socket = try await fixture.socket()
+            await socket.emit(dialect.responseStarted)
+            // 100 ms of 24 kHz PCM16 in two chunks of the same item.
+            let first = Data(repeating: 1, count: 2_400)
+            let second = Data(repeating: 2, count: 2_400)
+            await socket.emit(try dialect.audio(first, item: "item_1"))
+            await socket.emit(try dialect.audio(second, item: "item_1"))
+            try await log.waitFor(.audio(second))
+
+            // Half of it was heard when Esc stopped the playback.
+            link.playbackWasCut(RealtimeVoicePlaybackCut(heardAudioBytes: 2_400, cancelsResponse: true))
+            try await waitForVoiceFixture { await socket.controlMessages.count == 2 }
+            #expect(await socket.controlMessages == [
+                "response.cancel",
+                "conversation.item.truncate item_1 0 50"
+            ])
+
+            // The item is cut once; the cancelled response ends as interrupted.
+            link.playbackWasCut(RealtimeVoicePlaybackCut(heardAudioBytes: 4_800, cancelsResponse: false))
+            await socket.emit(#"{"type":"response.done","response":{"status":"cancelled"}}"#)
+            try await log.waitFor(.interrupted)
+            let barrier = Data([9, 0])
+            link.sendAudio(barrier)
+            try await waitForVoiceFixture { await socket.audioInput.contains(.audio(barrier)) }
+            #expect(await socket.controlMessages.count == 2)
+        }
+    }
+
+    @Test
+    func speechAfterTheAnswerTruncatesWithoutCancelling() async throws {
+        try await withVoiceFixture(.openAI) { fixture in
+            let dialect = fixture.dialect
+            let link = try await fixture.attach()
+            let log = VoiceEventLog()
+            let reader = log.observe(link)
+            defer { reader.cancel() }
+            try await log.waitFor(.ready)
+            let socket = try await fixture.socket()
+            await socket.emit(dialect.responseStarted)
+            let pcm = Data(repeating: 3, count: 4_800)
+            await socket.emit(try dialect.audio(pcm, item: "item_2"))
+            await socket.emit(dialect.turnComplete)
+            await socket.emit(dialect.userSpoke)
+            try await log.waitFor(.userSpoke)
+
+            // Nothing is generating any more: even Esc cancels nothing, and
+            // the answer is cut where it stopped being heard.
+            link.playbackWasCut(RealtimeVoicePlaybackCut(heardAudioBytes: 960, cancelsResponse: true))
+            try await waitForVoiceFixture { await !socket.controlMessages.isEmpty }
+            let barrier = Data([9, 0])
+            link.sendAudio(barrier)
+            try await waitForVoiceFixture { await socket.audioInput.contains(.audio(barrier)) }
+            #expect(await socket.controlMessages == ["conversation.item.truncate item_2 0 20"])
+        }
+    }
+
+    @Test
+    func geminiPlaybackCutSendsNothing() async throws {
+        try await withVoiceFixture(.gemini) { fixture in
+            let dialect = fixture.dialect
+            let link = try await fixture.attach()
+            let log = VoiceEventLog()
+            let reader = log.observe(link)
+            defer { reader.cancel() }
+            try await log.waitFor(.ready)
+            let socket = try await fixture.socket()
+            let pcm = Data(repeating: 4, count: 4_800)
+            await socket.emit(try dialect.audio(pcm))
+            try await log.waitFor(.audio(pcm))
+
+            // Gemini keeps only what it sent and has no cancellation.
+            link.playbackWasCut(RealtimeVoicePlaybackCut(heardAudioBytes: 0, cancelsResponse: true))
+            let barrier = Data([9, 0])
+            link.sendAudio(barrier)
+            try await waitForVoiceFixture { await socket.audioInput.contains(.audio(barrier)) }
+            #expect(await socket.controlMessages.isEmpty)
+            // The setup and the barrier: nothing else went out.
+            #expect(await socket.sentCount == 2)
+        }
+    }
+
+    @Test
+    func voiceToolWaitsForTheHookAfterPresentingItsStart() async throws {
+        try await withVoiceFixture(.openAI) { fixture in
+            let hook = VoiceToolHook()
+            let link = try await fixture.attach(onToolWillExecute: hook.run)
+            let log = VoiceEventLog()
+            let reader = log.observe(link)
+            defer { reader.cancel() }
+            let conversation = VoiceConversationLog()
+            let conversationReader = conversation.observe(link)
+            defer { conversationReader.cancel() }
+            try await log.waitFor(.ready)
+            let socket = try await fixture.socket()
+            await socket.emit(fixture.dialect.responseStarted)
+            await socket.emit(try fixture.dialect.tool("first"))
+
+            try await waitForVoiceFixture { hook.calls == ["first \(voiceFixtureTool)"] }
+            try await waitForVoiceFixture {
+                conversation.events.contains { if case let .toolStarted(call) = $0 { call.id == "first" } else { false } }
+            }
+            // The hook still runs: the tool did not start.
+            #expect(fixture.probe.callIDs.isEmpty)
+
+            hook.release()
+            try await waitForVoiceFixture { await socket.toolAndContinuationOrder == ["first"] }
+            #expect(fixture.probe.callIDs == ["first"])
+            #expect(hook.calls == ["first \(voiceFixtureTool)"])
+        }
+    }
+
+    @Test(arguments: VoiceFixtureDialect.allCases)
+    fileprivate func textPromptDuringVoiceAnswerFailsClearly(dialect: VoiceFixtureDialect) async throws {
+        let timing = RealtimeClientTiming(activeResponseTimeout: .milliseconds(100))
+        try await withVoiceFixture(dialect, timing: timing) { fixture in
+            let link = try await fixture.attach()
+            let log = VoiceEventLog()
+            let reader = log.observe(link)
+            defer { reader.cancel() }
+            try await log.waitFor(.ready)
+            let socket = try await fixture.socket()
+            await socket.emit(dialect.responseStarted)
+            let pcm = Data([5, 0])
+            await socket.emit(try dialect.audio(pcm))
+            try await log.waitFor(.audio(pcm))
+
+            // The voice answer never ends while the prompt waits for it.
+            do {
+                _ = try await fixture.client.sendPrompt(
+                    sessionID: voiceFixtureSession, prompt: "Typed question", attachments: []
+                ) { _ in }
+                Issue.record("Expected the voice answer to keep the prompt out")
+            } catch let error as RealtimeGenerationClientError {
+                #expect(error == .voiceResponseInProgress)
+            }
+            #expect(!(await socket.sawPrompt))
+            #expect(await fixture.server.socketCount == 1)
+            #expect(link.isOpen)
+            #expect(await fixture.client.snapshotSession(id: voiceFixtureSession)?.history.isEmpty == true)
+        }
+    }
+
+    @Test(arguments: VoiceFixtureDialect.allCases)
+    fileprivate func textPromptAfterAbandonedVoiceAnswerUsesAFreshSocket(dialect: VoiceFixtureDialect) async throws {
+        let timing = RealtimeClientTiming(activeResponseTimeout: .milliseconds(100))
+        try await withVoiceFixture(dialect, timing: timing) { fixture in
+            let link = try await fixture.attach()
+            let log = VoiceEventLog()
+            let reader = log.observe(link)
+            defer { reader.cancel() }
+            try await log.waitFor(.ready)
+            let old = try await fixture.socket()
+            await old.emit(dialect.responseStarted)
+            let pcm = Data([6, 0])
+            await old.emit(try dialect.audio(pcm))
+            try await log.waitFor(.audio(pcm))
+            // Nobody listens to that answer any more.
+            await link.close()
+
+            let text = Task {
+                try await fixture.client.sendPrompt(sessionID: voiceFixtureSession, prompt: "Typed question", attachments: []) { _ in }
+            }
+            defer { text.cancel() }
+            let fresh = try await fixture.socket(index: 1)
+            try await waitForVoiceFixture { await fresh.sawPrompt }
+            #expect(await old.isClosed)
+            #expect(!(await old.sawPrompt))
+            await fresh.emit(dialect.responseStarted)
+            await fresh.emit(try dialect.outputTranscript("Typed answer"))
+            await fresh.emit(dialect.turnComplete)
+            #expect(try await text.value.text == "Typed answer")
         }
     }
 
@@ -427,7 +650,7 @@ fileprivate enum VoiceFixtureDialect: CaseIterable, Sendable {
     }
     var userSpoke: String {
         self == .gemini
-            ? #"{"voiceActivity":{"voiceActivityType":"ACTIVITY_START"}}"#
+            ? #"{"voiceActivity":{"type":"ACTIVITY_START"}}"#
             : #"{"type":"input_audio_buffer.speech_started"}"#
     }
     var providerFailure: String {
@@ -459,6 +682,14 @@ fileprivate enum VoiceFixtureDialect: CaseIterable, Sendable {
             return try RealtimeWireJSON.encode(["serverContent": ["modelTurn": ["parts": [["inlineData": ["data": encoded]]]]]])
         case .openAI: return try RealtimeWireJSON.encode(["type": "response.output_audio.delta", "delta": encoded])
         }
+    }
+
+    /// OpenAI audio of an output item, as the server tags it.
+    func audio(_ data: Data, item: String) throws -> String {
+        try RealtimeWireJSON.encode([
+            "type": "response.output_audio.delta", "item_id": item, "content_index": 0,
+            "delta": data.base64EncodedString()
+        ])
     }
 
     func tool(_ id: String) throws -> String {
@@ -542,14 +773,32 @@ private final class VoiceToolProbe: Sendable {
     }
 }
 
+/// An `onToolWillExecute` hook that records its calls and holds them until
+/// released.
+private final class VoiceToolHook: Sendable {
+    private let state = Mutex((released: false, calls: [String]()))
+    var calls: [String] { state.withLock { $0.calls } }
+    func release() { state.withLock { $0.released = true } }
+
+    @Sendable func run(_ call: DirectAgentToolCall) async {
+        state.withLock { $0.calls.append("\(call.id) \(call.name)") }
+        try? await waitForVoiceFixture { self.state.withLock { $0.released } }
+    }
+}
+
 private struct VoiceFixture: Sendable {
     let dialect: VoiceFixtureDialect
     let client: RealtimeGenerationClient
     let server: VoiceScriptServer
     let probe: VoiceToolProbe
 
-    func attach(_ authorizationID: UUID = UUID()) async throws -> RealtimeVoiceLink {
-        try await client.attachVoice(sessionID: voiceFixtureSession, authorizationTurnID: authorizationID)
+    func attach(
+        _ authorizationID: UUID = UUID(),
+        onToolWillExecute: (@Sendable (DirectAgentToolCall) async -> Void)? = nil
+    ) async throws -> RealtimeVoiceLink {
+        try await client.attachVoice(
+            sessionID: voiceFixtureSession, authorizationTurnID: authorizationID, onToolWillExecute: onToolWillExecute
+        )
     }
 
     func socket(index: Int = 0) async throws -> VoiceScriptSocket {
@@ -561,6 +810,7 @@ private struct VoiceFixture: Sendable {
 private func withVoiceFixture(
     _ dialect: VoiceFixtureDialect,
     automaticReady: Bool = true,
+    timing: RealtimeClientTiming = .production,
     _ body: (VoiceFixture) async throws -> Void
 ) async throws {
     let workspace = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -578,7 +828,7 @@ private func withVoiceFixture(
         ),
         swiftFeatureRuntime: SwiftFeatureRuntime(features: []),
         socketFactory: { await server.connect() },
-        timing: RealtimeClientTiming(readyTimeout: .seconds(5), activeResponseTimeout: .milliseconds(500), turnIdleTimeout: .seconds(5))
+        timing: timing
     )
     await client.updateToolProviders([
         AgentToolProvider(
@@ -685,6 +935,8 @@ private actor VoiceScriptSocket: RealtimeSocket {
 
     private var messages: [[String: Any]] { sent.compactMap { try? RealtimeWireJSON.decodeObject($0) } }
 
+    var sentCount: Int { sent.count }
+
     var audioInput: [VoiceInputRecord] {
         messages.compactMap { message in
             if let input = message["realtimeInput"] as? [String: Any] {
@@ -709,6 +961,23 @@ private actor VoiceScriptSocket: RealtimeSocket {
     var sawPrompt: Bool {
         if dialect == .openAI { return messages.contains { $0["type"] as? String == "response.create" } }
         return messages.contains { ($0["realtimeInput"] as? [String: Any])?["text"] != nil }
+    }
+
+    /// The cancellations and truncations sent, in order; a truncation as
+    /// "type item_id content_index audio_end_ms".
+    var controlMessages: [String] {
+        messages.compactMap { message in
+            guard let type = message["type"] as? String else { return nil }
+            switch type {
+            case "response.cancel": return type
+            case "conversation.item.truncate":
+                let item = message["item_id"] as? String ?? ""
+                let index = (message["content_index"] as? NSNumber)?.intValue ?? -1
+                let end = (message["audio_end_ms"] as? NSNumber)?.intValue ?? -1
+                return "\(type) \(item) \(index) \(end)"
+            default: return nil
+            }
+        }
     }
 
     func waitForConfiguration() async throws {

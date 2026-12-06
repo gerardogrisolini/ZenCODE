@@ -14,24 +14,75 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 - Gemini Live, OpenAI Realtime, xAI Grok Voice, and OpenAI Realtime-compatible
   endpoints configured as custom providers are recognized as live models and
-  answer written prompts over a live WebSocket session with session tools.
+  answer written prompts over a live WebSocket session with session tools,
+  whose outputs reach the model cut to 16,000 characters, JSON included. The
+  provider still generates the spoken answer to a written prompt, which
+  ZenCODE plays only while live voice runs and otherwise discards, so a
+  written prompt can cost as much as a spoken one. A prompt typed while a voice
+  answer runs waits for it, and after 30 seconds fails with
+  `The live voice answer is still running; send the prompt again when it ends.`
   Sub-agents cannot use a live model.
 
-- Live models start voice automatically in the interactive terminal on macOS:
-  interrupt answers by speaking with echo cancellation, see voice turns and
-  tools in `Voice` lines, and use session tools with terminal consent.
+- Live models start live voice automatically in the interactive terminal and in
+  the macOS app: talk to the model, hear its answer, and use session tools with
+  the consent of the terminal or of the window. Speaking over an answer that
+  still plays interrupts it at once, also when the provider has already
+  finished sending it, unless the microphone is suspended during the reading
+  (macOS without echo cancellation, Linux, WSL), where only `Esc` interrupts
+  it; `Esc` also stops the generation of the answer (not with Gemini Live,
+  which cannot cancel one: the rest is dropped). The model forgets the part of
+  an interrupted answer you did not hear (OpenAI, xAI, and custom endpoints;
+  Gemini keeps only what it had sent). After a reconnection in the middle of an
+  answer, the queued audio finishes, the microphone listens again, and the
+  5-minute idle timeout counts again; what was already said stays in the
+  conversation.
+
+- `/voice off` is kept with live voice: live voice that you switch off (also
+  when it was already off), or that stops by itself after the idle timeout or
+  an error, does not start again after `/sessions new`, `/tools`, a change of
+  agent, a model preload, or a window change on the same model. `/voice on`
+  starts it, and so does selecting another live model; a text model in between
+  does not cancel the choice.
+
+- Live voice turns are chat turns. A saved session that you load shows them
+  like typed turns (the phrase you said, the answer, the tool calls with their
+  result), they enter the checkpoint tree, and after a change of agent or
+  `/models` the turns made only by voice stay in the model's context; a voice
+  turn without a phrase of yours merges visually with the previous turn once
+  the session is loaded. File changes made by voice show live as artifacts and
+  in `/artifacts`, the turn ends with the `Summary` in the terminal and in the
+  app, and `/undo` also reverts the last voice turn. Voice tool calls update the
+  active plan and the task graph; in the terminal, a voice turn that completes
+  the approved plan prints the `Plan status` table like a typed one, while the
+  app shows it for neither. Each voice turn checks the worktree when it starts,
+  and each voice tool waits for the baseline of the files before it runs.
 
 - Live voice is available on Linux and WSL using `parec`/`pacat` or, on native
   Linux, `arecord`/`aplay`; WSL requires WSLg.
 
 - macOS app: live voice follows the active window and its model, using that
-  window's tool consent.
+  window's tool consent. A window that becomes active on a live model starts
+  live voice, whichever window it comes from and whether its model was loaded
+  before or after; a window on a text model starts nothing and leaves a
+  dictation in progress running, while a live window replaces the dictation
+  with live voice. A `/voice …` line typed in a window that is not active makes
+  it active without starting live voice first.
 
 ### Changed
 
 - macOS app: the artifact cards you have not opened yet are marked only by an
   orange border, in the accent color, instead of an accent dot and a fainter
   border.
+
+### Fixed
+
+- The git summary of the status bar, in the terminal and in the macOS app,
+  counts every line of the new untracked files as added, as
+  `git diff --numstat` does once they are added, instead of `+0`. The lines are
+  read within limits: 8 MiB per file, 64 MiB in total, 10,000 files (a working
+  tree with more reads none), and the 2-second timeout of the summary read.
+  Binary, empty and oversized files, and the files past the limits, count as
+  changed files but add no line.
 
 ## [7.0.1] - 2026-12-05
 

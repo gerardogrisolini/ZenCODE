@@ -44,6 +44,21 @@ public enum RealtimeVoiceCloseReason: Sendable, Equatable {
     case failed(String)
 }
 
+/// The local playback of a live voice was cut short.
+package struct RealtimeVoicePlaybackCut: Sendable, Equatable {
+    /// How much of the audio delivered on the link was heard, in bytes from
+    /// its first `.audio` event, whether that audio was played or dropped.
+    package let heardAudioBytes: Int
+    /// Whether the response in progress is cancelled too (`Esc`), rather
+    /// than being stopped by the provider itself (the user spoke).
+    package let cancelsResponse: Bool
+
+    package init(heardAudioBytes: Int, cancelsResponse: Bool) {
+        self.heardAudioBytes = heardAudioBytes
+        self.cancelsResponse = cancelsResponse
+    }
+}
+
 /// The audio input and event streams of a live voice attachment.
 public final class RealtimeVoiceLink: Sendable {
     /// The authorization turn ID used for voice tool calls on this link.
@@ -68,6 +83,7 @@ public final class RealtimeVoiceLink: Sendable {
     private let conversationActivity = Mutex<ContinuousClock.Instant?>(nil)
     private let audioHandler: @Sendable (Data) -> Void
     private let endAudioHandler: @Sendable () -> Void
+    private let playbackCutHandler: @Sendable (RealtimeVoicePlaybackCut) -> Void
 
     /// Whether the link is attached, even while the socket is not ready.
     public var isOpen: Bool {
@@ -79,7 +95,8 @@ public final class RealtimeVoiceLink: Sendable {
         providerDisplayName: String,
         modelDisplayName: String,
         sendAudio: @escaping @Sendable (Data) -> Void,
-        endAudioStream: @escaping @Sendable () -> Void
+        endAudioStream: @escaping @Sendable () -> Void,
+        playbackCut: @escaping @Sendable (RealtimeVoicePlaybackCut) -> Void = { _ in }
     ) {
         self.id = id
         self.providerDisplayName = providerDisplayName
@@ -88,6 +105,7 @@ public final class RealtimeVoiceLink: Sendable {
         (conversation, conversationContinuation) = AsyncStream.makeStream()
         audioHandler = sendAudio
         endAudioHandler = endAudioStream
+        playbackCutHandler = playbackCut
     }
 
     /// Queues a PCM16 microphone chunk without waiting; drops it if not ready.
@@ -100,6 +118,13 @@ public final class RealtimeVoiceLink: Sendable {
     public func endAudioStream() {
         guard isOpen else { return }
         endAudioHandler()
+    }
+
+    /// Reports without waiting that the playback was cut short, so that the
+    /// provider forgets what was not heard and, for `Esc`, stops answering.
+    package func playbackWasCut(_ cut: RealtimeVoicePlaybackCut) {
+        guard isOpen else { return }
+        playbackCutHandler(cut)
     }
 
     /// Detaches the link, closes both event streams, and invokes close handlers.

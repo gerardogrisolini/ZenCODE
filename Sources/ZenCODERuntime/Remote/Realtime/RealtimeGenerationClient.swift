@@ -32,12 +32,15 @@ public enum RealtimeGenerationClientError: LocalizedError {
     case attachmentsUnsupported
     case turnAlreadyInProgress
     case missingSession
+    /// A live voice answer kept running past the wait of a text prompt.
+    case voiceResponseInProgress
 
     public var errorDescription: String? {
         switch self {
         case .attachmentsUnsupported: "Live models do not accept attachments."
         case .turnAlreadyInProgress: "A live text turn is already in progress for this session."
         case .missingSession: "The live session is no longer available."
+        case .voiceResponseInProgress: "The live voice answer is still running; send the prompt again when it ends."
         }
     }
 }
@@ -103,7 +106,7 @@ public actor RealtimeGenerationClient: LeasedSessionRuntimeBackend {
         ownsTransport = transport == nil
         self.socketFactory = socketFactory ?? RealtimeSockets.production(transport: resolvedTransport, match: match)
         self.timing = timing
-        dialect = RealtimeDialects.make(match.entry.dialect)
+        dialect = RealtimeDialects.make(match.entry.dialect, sampleRate: match.entry.sampleRate)
         toolExecutor = DirectToolExecutor(
             authorizationHandler: configuration.toolAuthorizationHandler,
             mcpRuntime: mcpRuntime,

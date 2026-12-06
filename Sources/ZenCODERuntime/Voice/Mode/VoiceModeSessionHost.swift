@@ -62,6 +62,13 @@ public protocol VoiceModeSessionHost: AnyObject, Sendable {
     /// A failure explains why; the session shows it as the reason `/voice on`
     /// could not start.
     func voiceModeAttachRealtimeVoice() async throws -> RealtimeVoiceLink?
+    /// Names the model of this host's session (the provider's model id, say),
+    /// so voice mode can tell that the model changed: a voice mode the user
+    /// switched off, or that stopped by itself, stays off until the user turns
+    /// it on or the host selects another live model (see
+    /// ``VoiceModeSession/followSessionModel(sessionChanged:)``). `nil` when
+    /// the host cannot tell; an unknown model never counts as another one.
+    func voiceModeModelIdentifier() async -> String?
 
     // MARK: Dictation
 
@@ -139,6 +146,10 @@ extension VoiceModeSessionHost {
 
     /// A channel without live voice attaches no link.
     public func voiceModeAttachRealtimeVoice() async throws -> RealtimeVoiceLink? { nil }
+
+    /// A channel that cannot name its model: voice mode that was switched off
+    /// stays off until `/voice on`.
+    public func voiceModeModelIdentifier() async -> String? { nil }
 }
 
 /// How a dictated utterance outside the live-chat dialogue is sent.

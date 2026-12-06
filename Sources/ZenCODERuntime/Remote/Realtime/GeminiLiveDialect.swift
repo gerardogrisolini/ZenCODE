@@ -15,10 +15,13 @@ import ToolCore
 /// The Gemini Live dialect. It is stateless: the per-connection state lives in
 /// the parser.
 package struct GeminiLiveDialect: RealtimeDialect {
-    /// The MIME type of the PCM16 microphone audio sent to the server.
-    private static let inputAudioMIMEType = "audio/pcm;rate=24000"
+    /// The MIME type of the PCM16 microphone audio sent to the server, at the
+    /// configured sample rate.
+    private let inputAudioMIMEType: String
 
-    package init() {}
+    package init(sampleRate: Int = 24_000) {
+        inputAudioMIMEType = "audio/pcm;rate=\(sampleRate)"
+    }
 
     package var sendsConfigurationFirst: Bool { true }
     package var connectionLifetime: Duration? { .seconds(600) }
@@ -71,7 +74,7 @@ package struct GeminiLiveDialect: RealtimeDialect {
     package func audioInput(pcm16: Data) -> [String: Any] {
         let audio: [String: Any] = [
             "data": pcm16.base64EncodedString(),
-            "mimeType": Self.inputAudioMIMEType
+            "mimeType": inputAudioMIMEType
         ]
         return ["realtimeInput": ["audio": audio]]
     }
@@ -93,6 +96,12 @@ package struct GeminiLiveDialect: RealtimeDialect {
     }
 
     package func cancelResponse() -> [String: Any]? {
+        nil
+    }
+
+    /// The server keeps only what it already sent when the user interrupts,
+    /// and has no message to cut an answer further.
+    package func truncation(_ item: RealtimeAudioItem, audioEndMilliseconds: Int) -> [String: Any]? {
         nil
     }
 
@@ -236,8 +245,10 @@ private struct GeminiLiveEventParser: RealtimeEventParser {
                 events.append(.toolCallCancellation(ids))
             }
         }
+        // The wire names the signal `type`; the SDKs expose it as
+        // `voiceActivityType`, accepted as well.
         if case let .object(activity)? = message["voiceActivity"],
-           activity["voiceActivityType"]?.stringValue == "ACTIVITY_START" {
+           (activity["type"] ?? activity["voiceActivityType"])?.stringValue == "ACTIVITY_START" {
             events.append(.userSpeechStarted)
         }
         if let error = message["error"], error != .null {

@@ -85,6 +85,8 @@ struct GeminiLiveDialectTests {
         #expect(!dialect.continuesAfterToolResults)
         #expect(dialect.continuation() == nil)
         #expect(dialect.cancelResponse() == nil)
+        // The server keeps only what it sent when interrupted: nothing to cut.
+        #expect(dialect.truncation(RealtimeAudioItem(id: "i", contentIndex: 0), audioEndMilliseconds: 10) == nil)
     }
 
     // MARK: - Setup
@@ -304,6 +306,16 @@ struct GeminiLiveDialectTests {
         #expect(try RealtimeWireJSON.encode(message) == expected)
     }
 
+    @Test("audio input declares the configured sample rate")
+    func audioInputSampleRate() throws {
+        let direct = GeminiLiveDialect(sampleRate: 16_000).audioInput(pcm16: Data([0, 1]))
+        let made = RealtimeDialects.make(.geminiLive, sampleRate: 16_000).audioInput(pcm16: Data([0, 1]))
+
+        let expected = #"{"realtimeInput":{"audio":{"data":"AAE=","mimeType":"audio/pcm;rate=16000"}}}"#
+        #expect(try RealtimeWireJSON.encode(direct) == expected)
+        #expect(try RealtimeWireJSON.encode(made) == expected)
+    }
+
     @Test("the audio stream ends with a realtime input flag")
     func audioStreamEnd() throws {
         let message = try #require(GeminiLiveDialect().audioStreamEnd())
@@ -345,6 +357,19 @@ struct GeminiLiveDialectTests {
         let result = try #require((functionResponses.first?["response"] as? [String: Any])?["result"] as? String)
         #expect(result.count == RealtimeWireJSON.maximumToolOutputCharacters)
         #expect(result.hasPrefix("xyy"))
+    }
+
+    @Test("a long JSON tool output is cut to text as well")
+    func toolResultTruncatedJSON() throws {
+        let limit = RealtimeWireJSON.maximumToolOutputCharacters
+        let output = #"{"text":"\#(String(repeating: "y", count: limit + 500))"}"#
+
+        let message = GeminiLiveDialect().toolResult(callID: "c", wireName: "w", output: output)
+
+        let response = try #require(message["toolResponse"] as? [String: Any])
+        let functionResponses = try #require(response["functionResponses"] as? [[String: Any]])
+        let result = try #require((functionResponses.first?["response"] as? [String: Any])?["result"] as? String)
+        #expect(result == String(output.prefix(limit)))
     }
 
     // MARK: - Parsing: session
@@ -555,6 +580,9 @@ struct GeminiLiveDialectTests {
 
     @Test("only the start of voice activity is reported")
     func voiceActivity() throws {
+        // The wire names the signal `type`; the SDK name is accepted too.
+        #expect(try Self.parse(#"{"voiceActivity":{"type":"ACTIVITY_START","audioOffset":"1.2s"}}"#) == [.userSpeechStarted])
+        #expect(try Self.parse(#"{"voiceActivity":{"type":"ACTIVITY_END"}}"#) == [.ignored])
         #expect(try Self.parse(#"{"voiceActivity":{"voiceActivityType":"ACTIVITY_START"}}"#) == [.userSpeechStarted])
         #expect(try Self.parse(#"{"voiceActivity":{"voiceActivityType":"ACTIVITY_END"}}"#) == [.ignored])
         #expect(try Self.parse(#"{"voiceActivity":{}}"#) == [.ignored])
@@ -571,7 +599,7 @@ struct GeminiLiveDialectTests {
         var parser = GeminiLiveDialect().makeParser()
         let data = Data([7]).base64EncodedString()
         let mixed = #"""
-        {"voiceActivity":{"voiceActivityType":"ACTIVITY_START"},"toolCallCancellation":{"ids":["old"]},
+        {"voiceActivity":{"type":"ACTIVITY_START"},"toolCallCancellation":{"ids":["old"]},
         "toolCall":{"functionCalls":[{"id":"c1","name":"w","args":{}}]},
         "serverContent":{"modelTurn":{"parts":[{"inlineData":{"data":"\#(data)"}}]}}}
         """#

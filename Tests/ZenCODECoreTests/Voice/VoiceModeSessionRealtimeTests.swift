@@ -244,9 +244,12 @@ struct VoiceModeSessionRealtimeTests {
         #expect(await Self.waitUntil { harness.created.realtime.count == 1 })
         let controller = try #require(harness.created.realtime.first)
         #expect(await Self.waitUntil { await controller.starts == 1 })
-        // Nothing else starts once both are over.
-        try await Task.sleep(for: .milliseconds(100))
+        // Both followers are over, so nothing else can start but the task of
+        // the controller they created: once it is over there is nothing left
+        // to wait for.
+        await harness.session.controllerStart?.value
         #expect(harness.created.realtime.count == 1)
+        #expect(await controller.starts == 1)
         #expect(await harness.host.attachRequests == 1)
     }
 
@@ -339,6 +342,387 @@ struct VoiceModeSessionRealtimeTests {
         #expect(await other.starts == 0)
     }
 
+    // MARK: - A host always follows its own model
+
+    @Test("A host on a live model starts live voice when it becomes the host of a session that is off")
+    func setHostStartsLiveVoiceFromATextHost() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: false)
+        let live = await FakeVoiceModeHost(usesRealtimeModel: true)
+
+        await harness.session.setHost(live, announcingMessagesSince: .now)
+
+        // Created by the switch itself; only its start is a task of its own.
+        #expect(harness.created.realtime.count == 1)
+        let controller = try #require(harness.created.realtime.first)
+        #expect(await Self.waitUntil { await controller.starts == 1 })
+        #expect(await live.attachRequests == 1)
+        #expect(await live.starts == 1)
+        #expect(await harness.host.attachRequests == 0)
+        #expect(harness.created.dictation.isEmpty)
+        #expect(await harness.session.host === live)
+        #expect(await harness.session.state.isOn)
+    }
+
+    @Test("A host whose model is loaded after it became the host starts live voice when the model is followed")
+    func activationBeforeTheModelIsLive() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: false)
+        let window = await FakeVoiceModeHost(usesRealtimeModel: false)
+
+        // The window comes to the front before its model is loaded: nothing
+        // runs on a model that is not live.
+        await harness.session.setHost(window, announcingMessagesSince: .now)
+        #expect(harness.created.realtime.isEmpty)
+        #expect(harness.created.dictation.isEmpty)
+        #expect(await window.attachRequests == 0)
+        #expect(await harness.session.state.isOn == false)
+
+        // Its model loads, and the host follows it.
+        await window.setUsesRealtimeModel(true)
+        await harness.session.followSessionModel(sessionChanged: true)
+
+        #expect(harness.created.realtime.count == 1)
+        let controller = try #require(harness.created.realtime.first)
+        #expect(await Self.waitUntil { await controller.starts == 1 })
+        #expect(await window.attachRequests == 1)
+        #expect(await harness.session.state.isOn)
+    }
+
+    @Test("A host whose model was loaded before it became the host starts live voice with the switch")
+    func activationAfterTheModelIsLive() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: false)
+        let window = await FakeVoiceModeHost(usesRealtimeModel: true)
+
+        // The window's model loads while another window is the host: the
+        // session follows the host it has, so nothing starts.
+        await harness.session.followSessionModel(sessionChanged: true)
+        #expect(harness.created.realtime.isEmpty)
+        #expect(await window.attachRequests == 0)
+
+        await harness.session.setHost(window, announcingMessagesSince: .now)
+
+        #expect(harness.created.realtime.count == 1)
+        let controller = try #require(harness.created.realtime.first)
+        #expect(await Self.waitUntil { await controller.starts == 1 })
+        #expect(await window.attachRequests == 1)
+        #expect(await harness.session.state.isOn)
+    }
+
+    @Test("Going back from a live host to a text host stops live voice and starts nothing")
+    func setHostRoundTrip() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: false)
+        let live = await FakeVoiceModeHost(usesRealtimeModel: true)
+        await harness.session.setHost(live, announcingMessagesSince: .now)
+        let first = try #require(harness.created.realtime.first)
+        #expect(await Self.waitUntil { await first.starts == 1 })
+
+        await harness.session.setHost(harness.host, announcingMessagesSince: .now)
+
+        #expect(await first.stops == 1)
+        #expect(await live.stops == 1)
+        #expect(await harness.session.controller == nil)
+        #expect(await harness.session.state.isOn == false)
+        #expect(harness.created.dictation.isEmpty)
+        #expect(await harness.host.starts == 0)
+        #expect(await harness.host.attachRequests == 0)
+
+        // And again to the live one: it follows its model once more.
+        await harness.session.setHost(live, announcingMessagesSince: .now)
+
+        #expect(harness.created.realtime.count == 2)
+        let second = try #require(harness.created.realtime.last)
+        #expect(await Self.waitUntil { await second.starts == 1 })
+        #expect(await live.attachRequests == 2)
+    }
+
+    @Test("Dictation keeps running across a switch to a host without live voice")
+    func setHostKeepsDictationOnATextHost() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: false)
+        await harness.session.handleCommand("/voice on")
+        #expect(await Self.waitUntil { harness.created.dictation.count == 1 })
+        let dictation = try #require(harness.created.dictation.first)
+        #expect(await Self.waitUntil { await dictation.starts == 1 })
+        let other = await FakeVoiceModeHost(usesRealtimeModel: false)
+
+        await harness.session.setHost(other, announcingMessagesSince: .now)
+
+        #expect(await dictation.stops == 0)
+        #expect(harness.created.dictation.count == 1)
+        #expect(harness.created.realtime.isEmpty)
+        #expect(await harness.host.stops == 1)
+        #expect(await other.starts == 1)
+        #expect(await other.attachRequests == 0)
+        #expect(await harness.session.state.isOn)
+    }
+
+    @Test("Dictation gives way to live voice when the new host runs a live model")
+    func setHostReplacesDictationOnALiveHost() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: false)
+        await harness.session.handleCommand("/voice on")
+        #expect(await Self.waitUntil { harness.created.dictation.count == 1 })
+        let dictation = try #require(harness.created.dictation.first)
+        #expect(await Self.waitUntil { await dictation.starts == 1 })
+        let live = await FakeVoiceModeHost(usesRealtimeModel: true)
+
+        await harness.session.setHost(live, announcingMessagesSince: .now)
+
+        #expect(await dictation.stops == 1)
+        #expect(harness.created.realtime.count == 1)
+        let controller = try #require(harness.created.realtime.first)
+        #expect(await Self.waitUntil { await controller.starts == 1 })
+        #expect(await live.attachRequests == 1)
+        #expect(await harness.session.state.isOn)
+    }
+
+    @Test("A switch that asks not to follow the model starts nothing")
+    func setHostWithoutFollowingStartsNothing() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: false)
+        let live = await FakeVoiceModeHost(usesRealtimeModel: true)
+
+        await harness.session.setHost(live, announcingMessagesSince: .now, followingSessionModel: false)
+
+        #expect(await harness.session.host === live)
+        #expect(harness.created.realtime.isEmpty)
+        #expect(await live.attachRequests == 0)
+        #expect(await harness.session.state.isOn == false)
+    }
+
+    // MARK: - Voice mode that was switched off stays off
+
+    @Test("Voice mode switched off with /voice off is not started again by following the model")
+    func voiceOffStaysOff() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: true, modelIdentifier: "live-a")
+        await harness.session.handleCommand("/voice on")
+        let live = try await Self.startedLive(harness, count: 1)
+
+        await harness.session.handleCommand("/voice off")
+        #expect(await live.stops == 1)
+        #expect(await harness.session.isOptedOut)
+
+        // A new session, the tools, an agent, a preload and the panel loop
+        // all follow the model: none of them is a request for the microphone.
+        await harness.session.followSessionModel(sessionChanged: true)
+        await harness.session.followSessionModel(sessionChanged: true)
+        await harness.session.followSessionModel()
+
+        #expect(harness.created.realtime.count == 1)
+        #expect(await harness.host.attachRequests == 1)
+        #expect(await harness.session.controller == nil)
+        #expect(await harness.session.state.isOn == false)
+        #expect(await harness.host.failureMessages.isEmpty)
+    }
+
+    @Test("Voice mode switched off while it was off already is remembered too")
+    func voiceOffRemembersAnOffVoiceMode() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: true, modelIdentifier: "live-a")
+
+        await harness.session.handleCommand("/voice off")
+        await harness.session.followSessionModel(sessionChanged: true)
+
+        #expect(await harness.host.systemMessages == ["Voice: already off.\n"])
+        #expect(harness.created.realtime.isEmpty)
+        #expect(await harness.host.attachRequests == 0)
+    }
+
+    @Test("/voice on ends the opt-out, and the model is followed again")
+    func voiceOnEndsTheOptOut() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: true, modelIdentifier: "live-a")
+        await harness.session.handleCommand("/voice on")
+        _ = try await Self.startedLive(harness, count: 1)
+        await harness.session.handleCommand("/voice off")
+        await harness.session.followSessionModel(sessionChanged: true)
+        #expect(harness.created.realtime.count == 1)
+
+        await harness.session.handleCommand("/voice on")
+
+        let second = try await Self.startedLive(harness, count: 2)
+        #expect(await harness.session.isOptedOut == false)
+        #expect(await harness.session.state.isOn)
+        // On again, a followed session change restarts live voice as usual.
+        await harness.session.followSessionModel(sessionChanged: true)
+        #expect(await second.stops == 1)
+        #expect(harness.created.realtime.count == 3)
+    }
+
+    @Test("Another live model ends the opt-out")
+    func anotherLiveModelEndsTheOptOut() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: true, modelIdentifier: "live-a")
+        await harness.session.handleCommand("/voice on")
+        _ = try await Self.startedLive(harness, count: 1)
+        await harness.session.handleCommand("/voice off")
+        await harness.session.followSessionModel(sessionChanged: true)
+        #expect(harness.created.realtime.count == 1)
+
+        await harness.host.setModelIdentifier("live-b")
+        await harness.session.followSessionModel(sessionChanged: true)
+
+        _ = try await Self.startedLive(harness, count: 2)
+        #expect(await harness.session.isOptedOut == false)
+        #expect(await harness.session.state.isOn)
+        #expect(await harness.host.attachRequests == 2)
+    }
+
+    @Test("A model without live voice in between neither starts voice mode nor ends the opt-out")
+    func aTextModelDoesNotEndTheOptOut() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: true, modelIdentifier: "live-a")
+        await harness.session.handleCommand("/voice on")
+        _ = try await Self.startedLive(harness, count: 1)
+        await harness.session.handleCommand("/voice off")
+
+        // The user tries a text model and goes back to the live one.
+        await harness.host.setUsesRealtimeModel(false)
+        await harness.host.setModelIdentifier("text-z")
+        await harness.session.followSessionModel(sessionChanged: true)
+        #expect(harness.created.dictation.isEmpty)
+        #expect(await harness.session.isOptedOut)
+        await harness.host.setUsesRealtimeModel(true)
+        await harness.host.setModelIdentifier("live-a")
+        await harness.session.followSessionModel(sessionChanged: true)
+        #expect(harness.created.realtime.count == 1)
+        #expect(await harness.session.isOptedOut)
+
+        // Another live model is the user's choice of a voice.
+        await harness.host.setModelIdentifier("live-b")
+        await harness.session.followSessionModel(sessionChanged: true)
+
+        _ = try await Self.startedLive(harness, count: 2)
+        #expect(await harness.session.isOptedOut == false)
+    }
+
+    @Test("A model that cannot be told apart never ends the opt-out")
+    func anUnknownModelNeverEndsTheOptOut() async throws {
+        // A host that names no model: only /voice on starts voice mode again.
+        let unnamed = await Self.makeHarness(usesRealtimeModel: true)
+        await unnamed.session.handleCommand("/voice on")
+        _ = try await Self.startedLive(unnamed, count: 1)
+        await unnamed.session.handleCommand("/voice off")
+        await unnamed.session.followSessionModel(sessionChanged: true)
+        #expect(unnamed.created.realtime.count == 1)
+
+        // A host that stops naming it does not end it either.
+        let named = await Self.makeHarness(usesRealtimeModel: true, modelIdentifier: "live-a")
+        await named.session.handleCommand("/voice on")
+        _ = try await Self.startedLive(named, count: 1)
+        await named.session.handleCommand("/voice off")
+        await named.host.setModelIdentifier(nil)
+        await named.session.followSessionModel(sessionChanged: true)
+        #expect(named.created.realtime.count == 1)
+        #expect(await named.session.isOptedOut)
+    }
+
+    @Test("Voice mode off in a window stays off in the others on the same model")
+    func voiceOffStaysOffOnAnotherHostWithTheSameModel() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: true, modelIdentifier: "live-a")
+        await harness.session.handleCommand("/voice on")
+        _ = try await Self.startedLive(harness, count: 1)
+        await harness.session.handleCommand("/voice off")
+        let sameModel = await FakeVoiceModeHost(usesRealtimeModel: true, modelIdentifier: "live-a")
+        let otherModel = await FakeVoiceModeHost(usesRealtimeModel: true, modelIdentifier: "live-b")
+
+        await harness.session.setHost(sameModel, announcingMessagesSince: .now)
+        #expect(harness.created.realtime.count == 1)
+        #expect(await sameModel.attachRequests == 0)
+        #expect(await harness.session.state.isOn == false)
+
+        await harness.session.setHost(otherModel, announcingMessagesSince: .now)
+        _ = try await Self.startedLive(harness, count: 2)
+        #expect(await otherModel.attachRequests == 1)
+    }
+
+    // MARK: - Voice mode that stopped by itself stays off
+
+    @Test("Live voice that stopped on its own, as on an idle timeout, is not started again by following the model")
+    func aControllerThatStoppedOnItsOwnStaysOff() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: true, modelIdentifier: "live-a")
+        await harness.session.handleCommand("/voice on")
+        let live = try await Self.startedLive(harness, count: 1)
+
+        await live.stopOnItsOwn()
+        await harness.session.followSessionModel(sessionChanged: true)
+
+        // Noticed once: the host heard it stop, and nothing replaced it.
+        #expect(await harness.host.stops == 1)
+        #expect(await live.stops == 0)
+        #expect(await harness.session.isOptedOut)
+        #expect(await harness.session.controller == nil)
+        #expect(await harness.session.state.isOn == false)
+        await harness.session.followSessionModel(sessionChanged: true)
+        #expect(harness.created.realtime.count == 1)
+        #expect(await harness.host.attachRequests == 1)
+    }
+
+    @Test("/voice on starts voice mode again after it stopped on its own")
+    func voiceOnReplacesAControllerThatStoppedOnItsOwn() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: true, modelIdentifier: "live-a")
+        await harness.session.handleCommand("/voice on")
+        let live = try await Self.startedLive(harness, count: 1)
+        await live.stopOnItsOwn()
+
+        await harness.session.handleCommand("/voice on")
+
+        _ = try await Self.startedLive(harness, count: 2)
+        #expect(await harness.session.isOptedOut == false)
+        #expect(await harness.session.state.isOn)
+        // The command did not read the stopped controller as a running one.
+        #expect(await harness.host.systemMessages.contains { $0.hasPrefix("Voice: already on") } == false)
+    }
+
+    @Test("Another live model replaces live voice that stopped on its own")
+    func anotherLiveModelReplacesAControllerThatStoppedOnItsOwn() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: true, modelIdentifier: "live-a")
+        await harness.session.handleCommand("/voice on")
+        let live = try await Self.startedLive(harness, count: 1)
+        await live.stopOnItsOwn()
+
+        await harness.host.setModelIdentifier("live-b")
+        await harness.session.followSessionModel(sessionChanged: true)
+
+        _ = try await Self.startedLive(harness, count: 2)
+        #expect(await harness.session.isOptedOut == false)
+    }
+
+    @Test("A controller that stopped on its own is noticed on the model it ran on when the host changes")
+    func aControllerThatStoppedOnItsOwnOptsOutOnItsOwnModel() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: true, modelIdentifier: "live-a")
+        await harness.session.handleCommand("/voice on")
+        let live = try await Self.startedLive(harness, count: 1)
+        await live.stopOnItsOwn()
+
+        // The same model in another window: still off.
+        let sameModel = await FakeVoiceModeHost(usesRealtimeModel: true, modelIdentifier: "live-a")
+        await harness.session.setHost(sameModel, announcingMessagesSince: .now)
+        #expect(harness.created.realtime.count == 1)
+        #expect(await harness.host.stops == 1)
+        #expect(await sameModel.attachRequests == 0)
+
+        // Another live model: it starts.
+        let otherModel = await FakeVoiceModeHost(usesRealtimeModel: true, modelIdentifier: "live-b")
+        await harness.session.setHost(otherModel, announcingMessagesSince: .now)
+        _ = try await Self.startedLive(harness, count: 2)
+        #expect(await otherModel.attachRequests == 1)
+    }
+
+    @Test("Switching host does not make voice mode opt out: only live voice that the switch stops restarts")
+    func switchingHostIsNotAnOptOut() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: true, modelIdentifier: "live-a")
+        await harness.session.handleCommand("/voice on")
+        _ = try await Self.startedLive(harness, count: 1)
+        let sameModel = await FakeVoiceModeHost(usesRealtimeModel: true, modelIdentifier: "live-a")
+
+        await harness.session.setHost(sameModel, announcingMessagesSince: .now)
+
+        #expect(await harness.session.isOptedOut == false)
+        _ = try await Self.startedLive(harness, count: 2)
+        #expect(await sameModel.attachRequests == 1)
+    }
+
+    /// The `count`th live controller the session created, once it started.
+    static func startedLive(_ harness: Harness, count: Int) async throws -> FakeVoiceController {
+        #expect(await waitUntil { harness.created.realtime.count == count })
+        let controller = try #require(harness.created.realtime.last)
+        #expect(await waitUntil { await controller.starts == 1 })
+        return controller
+    }
+
     // MARK: - Fakes
 
     /// What the session's live voice factory returns.
@@ -358,11 +742,16 @@ struct VoiceModeSessionRealtimeTests {
 
     static func makeHarness(
         usesRealtimeModel: Bool,
+        modelIdentifier: String? = nil,
         attach: FakeVoiceModeHost.Attach = .link,
         liveFactory: LiveFactory = .controller
     ) async -> Harness {
         let created = CreatedControllers()
-        let host = await FakeVoiceModeHost(usesRealtimeModel: usesRealtimeModel, attach: attach)
+        let host = await FakeVoiceModeHost(
+            usesRealtimeModel: usesRealtimeModel,
+            modelIdentifier: modelIdentifier,
+            attach: attach
+        )
         let session = VoiceModeSession(
             makeController: { callbacks in
                 created.makeDictation(callbacks: callbacks)
@@ -487,6 +876,12 @@ struct VoiceModeSessionRealtimeTests {
             await link?.close()
         }
 
+        /// The controller stops by itself: an idle timeout, an error. Nobody
+        /// told it to, so it is no `stop()`.
+        func stopOnItsOwn() {
+            isActive = false
+        }
+
         func speak(_ text: String, rendering: VoiceModeSpeechRendering) async -> Bool {
             spoken.append(text)
             // The provider speaks its answers by itself on live voice.
@@ -532,6 +927,7 @@ struct VoiceModeSessionRealtimeTests {
         }
 
         private(set) var usesRealtimeModel: Bool
+        private(set) var modelIdentifier: String?
         private(set) var attach: Attach
         private(set) var systemMessages: [String] = []
         private(set) var failureMessages: [String] = []
@@ -544,13 +940,18 @@ struct VoiceModeSessionRealtimeTests {
         /// The links it attached, in order.
         private(set) var links: [RealtimeVoiceLink] = []
 
-        init(usesRealtimeModel: Bool, attach: Attach = .link) {
+        init(usesRealtimeModel: Bool, modelIdentifier: String? = nil, attach: Attach = .link) {
             self.usesRealtimeModel = usesRealtimeModel
+            self.modelIdentifier = modelIdentifier
             self.attach = attach
         }
 
         func setUsesRealtimeModel(_ usesRealtimeModel: Bool) {
             self.usesRealtimeModel = usesRealtimeModel
+        }
+
+        func setModelIdentifier(_ modelIdentifier: String?) {
+            self.modelIdentifier = modelIdentifier
         }
 
         static func makeLink() -> RealtimeVoiceLink {
@@ -617,6 +1018,10 @@ struct VoiceModeSessionRealtimeTests {
             case .failure:
                 throw FakeAttachError.refused
             }
+        }
+
+        func voiceModeModelIdentifier() async -> String? {
+            modelIdentifier
         }
 
         // MARK: Dictation
