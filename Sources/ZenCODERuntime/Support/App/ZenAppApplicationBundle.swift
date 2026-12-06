@@ -110,11 +110,17 @@ extension ZenAppInstallation {
     /// The `Info.plist` of the bundle, for the ZenCODE `version`; with
     /// `hasIcon`, it names the icon file.
     ///
-    /// The usage descriptions are those of voice mode, which records the
-    /// microphone and transcribes it: opened from the bundle, the app is the
-    /// process that macOS asks the permissions for (started by `zen --ui`,
-    /// the terminal is), and macOS stops an app that asks for them without
-    /// describing their use.
+    /// Opened from the bundle, the app is the process that macOS asks the
+    /// permissions for (started by `zen --ui`, the terminal is), also for the
+    /// feature processes it starts, and macOS stops an app that asks for them
+    /// without describing their use, or refuses them without asking. The
+    /// usage descriptions are those of:
+    ///
+    /// - voice mode, which records the microphone and transcribes it;
+    /// - the `macos.*` tools of the `macOS` feature (the `Organizer`'s):
+    ///   Calendars and Reminders through EventKit (the full-access keys and
+    ///   the earlier ones, which `tccd` still checks), Contacts, and the
+    ///   Apple Events that drive Mail, Messages, Notes, and Photos.
     static func applicationBundleInfo(version: String, hasIcon: Bool) -> [String: Any] {
         var info: [String: Any] = [
             "CFBundleDevelopmentRegion": "en",
@@ -128,9 +134,15 @@ extension ZenAppInstallation {
             "CFBundleVersion": version,
             "LSApplicationCategoryType": "public.app-category.developer-tools",
             "LSMinimumSystemVersion": applicationMinimumSystemVersion,
+            "NSAppleEventsUsageDescription": "ZenCODE controls Mail, Messages, Notes, and Photos for the macos.* tools.",
+            "NSCalendarsFullAccessUsageDescription": "ZenCODE reads and changes your events for the macos.calendar tool.",
+            "NSCalendarsUsageDescription": "ZenCODE reads and changes your events for the macos.calendar tool.",
+            "NSContactsUsageDescription": "ZenCODE reads and changes your contacts for the macos.contacts tool.",
             "NSHighResolutionCapable": true,
             "NSMicrophoneUsageDescription": "ZenCODE listens to the microphone in voice mode.",
             "NSPrincipalClass": "NSApplication",
+            "NSRemindersFullAccessUsageDescription": "ZenCODE reads and changes your reminders for the macos.reminders tool.",
+            "NSRemindersUsageDescription": "ZenCODE reads and changes your reminders for the macos.reminders tool.",
             "NSSpeechRecognitionUsageDescription": "ZenCODE turns what you say into text in voice mode."
         ]
         if hasIcon {

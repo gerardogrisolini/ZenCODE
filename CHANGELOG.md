@@ -140,6 +140,13 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- `ZenCODE.app` in `/Applications` asks macOS for the Calendars, Reminders,
+  Contacts, and Automation access of the `macos.*` tools, which the
+  `Organizer` uses. Its `Info.plist` did not describe their use, so macOS
+  refused them without asking, while the same tools worked from the terminal.
+  The bundle gets the new `Info.plist` at the next `zen --ui` after a ZenCODE
+  update.
+
 - The git summary of the status bar, in the terminal and in the macOS app,
   counts every line of the new untracked files as added, as
   `git diff --numstat` does once they are added, instead of `+0`. The lines are

@@ -112,8 +112,12 @@ choose, as `zen --ui --working-directory <folder>` would. After a cancel, the
 window offers **Choose Folder…** again and **Quit ZenCODE**. Opened this way,
 the app reads the settings of `~/.zencode`, has the environment of the Finder
 instead of the terminal's (`local.exec` still runs the commands in a login
-shell), and is the app that macOS asks the microphone and speech recognition
-permissions for; being signed ad hoc, it may ask them again after a rebuild.
+shell), and is the app that macOS asks the permissions for: the microphone
+and speech recognition of voice mode, and the Calendars, Reminders, Contacts,
+and Automation (Mail, Messages, Notes, Photos) access of the `macos.*` tools,
+which the `Organizer` uses. Grant them to `ZenCODE` under *System Settings >
+Privacy & Security*; being signed ad hoc, it may ask them again after a
+rebuild.
 
 Adding the bundle never stops `zen --ui`: when it cannot be added (for example
 when `/Applications` is not writable), a warning is printed and the app starts
