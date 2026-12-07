@@ -31,6 +31,33 @@ struct MacOSDateTests {
 
 
     @Test
+    func keepsLocalOffsetsAndJavaScriptMillisecondsIndependent() {
+        let before = instant("2026-03-29T00:59:59Z").addingTimeInterval(0.125)
+        let after = before.addingTimeInterval(1)
+        #expect(MacOSDate.format(before, timeZone: rome) == "2026-03-29T01:59:59+01:00")
+        #expect(MacOSDate.format(after, timeZone: utc) == "2026-03-29T01:00:00Z")
+        #expect(MacOSDate.format(after, timeZone: rome) == "2026-03-29T03:00:00+02:00")
+        #expect(MacOSDate.javaScript(after) == "2026-03-29T01:00:00.125Z")
+        #expect(MacOSDate.parseJavaScript(MacOSDate.javaScript(after)) == after)
+    }
+
+    @Test
+    func concurrentFormatsUseTheRequestedTimeZone() async {
+        let date = instant("2026-10-21T15:00:00Z")
+        let zones = [utc, rome]
+        let expected = ["2026-10-21T15:00:00Z", "2026-10-21T17:00:00+02:00"]
+        await withTaskGroup(of: Void.self) { group in
+            for i in 0..<32 {
+                group.addTask {
+                    let index = i % zones.count
+                    #expect(MacOSDate.format(date, timeZone: zones[index]) == expected[index])
+                    #expect(MacOSDate.parseJavaScript(expected[index]) == date)
+                }
+            }
+        }
+    }
+
+    @Test
     func rejectsGarbageAndImpossibleDates() {
         #expect(parse("") == nil)
         #expect(parse("next week") == nil)

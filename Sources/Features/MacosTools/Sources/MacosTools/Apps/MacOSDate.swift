@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Date parsing and formatting shared by every app controller. Inputs accept
 /// ISO 8601 (with or without seconds, fractional seconds, or UTC offset),
@@ -8,6 +9,22 @@ import Foundation
 /// UTC offset so the model can reason about the user's day.
 enum MacOSDate {
     private static let posixLocale = Locale(identifier: "en_US_POSIX")
+
+    // List operations convert many timestamps. Keep the non-Sendable formatters
+    // under one lock, and never let the output zone affect the UTC converters.
+    private struct ISOFormatters {
+        let secondsUTC = ISO8601DateFormatter()
+        let fractionalUTC = ISO8601DateFormatter()
+        let localOutput = ISO8601DateFormatter()
+
+        init() {
+            secondsUTC.formatOptions = [.withInternetDateTime]
+            fractionalUTC.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            localOutput.formatOptions = [.withInternetDateTime]
+        }
+    }
+
+    private static let iso = Mutex(ISOFormatters())
 
     private static let dateOnlyPattern = #"^\d{4}-\d{2}-\d{2}$"#
 
@@ -59,13 +76,10 @@ enum MacOSDate {
             break
         }
 
-        for options: ISO8601DateFormatter.Options in [[.withInternetDateTime, .withFractionalSeconds], [.withInternetDateTime]] {
-            let iso = ISO8601DateFormatter()
-            iso.formatOptions = options
-            if let date = iso.date(from: value) {
-                return date
-            }
+        let instant = iso.withLock { formatters in
+            formatters.fractionalUTC.date(from: value) ?? formatters.secondsUTC.date(from: value)
         }
+        if let instant { return instant }
         for format in offsetFormats {
             if let date = formatter(format, timeZone: timeZone).date(from: value) {
                 return date
@@ -113,10 +127,11 @@ enum MacOSDate {
 
     static func format(_ date: Date?, timeZone: TimeZone = .current) -> String? {
         guard let date else { return nil }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        formatter.timeZone = timeZone
-        return formatter.string(from: date)
+        return iso.withLock { formatters in
+            let formatter = formatters.localOutput
+            if formatter.timeZone != timeZone { formatter.timeZone = timeZone }
+            return formatter.string(from: date)
+        }
     }
 
     static func formatDay(_ date: Date?, timeZone: TimeZone = .current) -> String? {
@@ -168,10 +183,7 @@ enum MacOSDate {
 
     /// Formats an instant as the UTC ISO string that JavaScript `new Date()` reads.
     static func javaScript(_ date: Date) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        return formatter.string(from: date)
+        iso.withLock { $0.fractionalUTC.string(from: date) }
     }
 
     private static func formatter(_ format: String, timeZone: TimeZone) -> DateFormatter {
