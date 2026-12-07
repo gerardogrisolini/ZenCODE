@@ -42,7 +42,8 @@ public enum FeatureRunner {
         toolName: String,
         workingDirectory: URL?,
         inputData: Data,
-        environment: [String: String]
+        environment: [String: String],
+        hostGatedToolName: String? = nil
     ) async throws -> Data {
         guard let tool = tools.first(where: { $0.descriptor.name == toolName }) else {
             throw FeatureRunnerError.unknownTool(toolName)
@@ -50,7 +51,8 @@ public enum FeatureRunner {
         let context = FeatureContext(
             workingDirectory: workingDirectory
                 ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath),
-            environment: environment
+            environment: environment,
+            hostGatedToolName: hostGatedToolName
         )
         let invocationResult = try await tool.invokeResult(inputData: inputData, context: context)
         return try FeatureProcessProtocol.renderSuccess(
@@ -75,7 +77,8 @@ public enum FeatureRunner {
                     toolName: toolName,
                     workingDirectory: request.workingDirectoryPath.map(URL.init(fileURLWithPath:)),
                     inputData: request.inputData ?? Data(),
-                    environment: environment
+                    environment: environment,
+                    hostGatedToolName: request.hostGatedToolName
                 )
             case .shutdown:
                 return Data()

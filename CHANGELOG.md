@@ -12,6 +12,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Added
 
+- Local unified macOS features can expose `macos.run` with the same desktop
+  approval policy as `desktop.run`. A persistent feature can check that the
+  host applied this gate to the current call; old hosts provide no such signal.
+
 - Gemini Live, OpenAI Realtime, xAI Grok Voice, and OpenAI Realtime-compatible
   endpoints configured as custom providers are recognized as live models and
   answer written prompts over a live WebSocket session with session tools,

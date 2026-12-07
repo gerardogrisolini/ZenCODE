@@ -204,7 +204,8 @@ extension SwiftFeatureRuntime {
 
     func executeResultIfAvailable(
         toolCall: DirectAgentToolCall,
-        workingDirectory: URL
+        workingDirectory: URL,
+        hostGatedToolName: String? = nil
     ) async throws -> SwiftFeatureInvocationResult? {
         guard let feature = features.first(where: { $0.contains(toolName: toolCall.name) }) else {
             return nil
@@ -219,7 +220,8 @@ extension SwiftFeatureRuntime {
                         operation: .invoke,
                         toolName: toolCall.name,
                         workingDirectoryPath: workingDirectory.path,
-                        inputData: Data(toolCall.argumentsJSON.utf8)
+                        inputData: Data(toolCall.argumentsJSON.utf8),
+                        hostGatedToolName: hostGatedToolName
                     ),
                     timeout: feature.invocationTimeoutSeconds ?? 60
                 )

@@ -58,6 +58,12 @@ public enum ZenBundledFeatureCatalog {
             isInstalledOnLinux: false,
         ),
         ZenBundledFeatureMetadata(
+            id: "macos-tools",
+            productName: "macos-tools",
+            sourceRelativePath: "Sources/Features/MacosTools",
+            isInstalledOnLinux: false,
+        ),
+        ZenBundledFeatureMetadata(
             id: "swift-tools",
             productName: "swift-tools-feature",
             sourceRelativePath: "Sources/Features/SwiftTools",

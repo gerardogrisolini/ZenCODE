@@ -71,6 +71,19 @@
       ]
     },
     {
+      "description" : "Personal macOS apps, desktop control, and private live screen streaming under macos.*.",
+      "discoversToolsAtRuntime" : true,
+      "id" : "macos-tools",
+      "invocationTimeoutSeconds" : 180,
+      "isInstalledOnLinux" : false,
+      "productName" : "macos-tools",
+      "sourceRelativePath" : "Sources/Features/MacosTools",
+      "supportsPersistentSession" : true,
+      "toolNamePrefixes" : [
+        "macos."
+      ]
+    },
+    {
       "description" : "Build, test, run, and inspect SwiftPM packages.",
       "discoversToolsAtRuntime" : true,
       "id" : "swift-tools",

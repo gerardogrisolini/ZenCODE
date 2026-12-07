@@ -1,0 +1,35 @@
+{
+  "build" : {
+    "configuration" : "release",
+    "executablePath" : ".build/release/macos-tools",
+    "packagePath" : ".",
+    "product" : "macos-tools",
+    "system" : "swiftpm"
+  },
+  "description" : "Personal macOS apps, desktop control, and private live screen streaming under macos.*.",
+  "discoversToolsAtRuntime" : true,
+  "displayName" : "macOS Tools",
+  "distributionSchemaVersion" : 1,
+  "executable" : ".build/release/macos-tools",
+  "id" : "macos-tools",
+  "invocationTimeoutSeconds" : 180,
+  "isInstalledOnLinux" : false,
+  "origin" : {
+    "by" : "ZenCODE",
+    "createdAt" : "2026-12-07T00:27:54Z",
+    "promotionReady" : true
+  },
+  "platforms" : [
+    "macOS"
+  ],
+  "productName" : "macos-tools",
+  "schemaVersion" : 2,
+  "sourceRelativePath" : "Sources/Features/MacosTools",
+  "supportsPersistentSession" : true,
+  "toolNamePrefixes" : [
+    "macos."
+  ],
+  "tools" : [
+
+  ]
+}

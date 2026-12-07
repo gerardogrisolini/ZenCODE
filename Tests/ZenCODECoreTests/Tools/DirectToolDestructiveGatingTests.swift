@@ -114,6 +114,64 @@ struct DirectToolDestructiveGatingTests {
         #expect(!FileManager.default.fileExists(atPath: marker.path))
     }
 
+    @Test
+    func unifiedDesktopNameKeepsLegacyConsentPolicy() throws {
+        let cwd = try makeTemporaryWorkspace()
+        defer { try? FileManager.default.removeItem(at: cwd) }
+        for arguments in [
+            ["action": "terminate_app", "app_name": "Example"],
+            ["action": "launch_app", "app_path": "Example.app"],
+            ["action": "open", "target": "example.txt"],
+            ["action": "type_text", "text": "example-command\n"],
+            ["action": "open", "target": "https://example.org"],
+            ["action": "wait"],
+        ] {
+            func request(_ name: String) -> AgentToolAuthorizationRequest? {
+                DirectToolExecutor.destructiveAuthorizationRequest(sessionID: "test", toolCall: toolCall(name: name, arguments: arguments), workingDirectory: cwd)
+            }
+            let old = request("desktop.run"), new = request("macos.run")
+            #expect(old?.command == new?.command)
+            #expect(old?.kind == new?.kind)
+            #expect(new?.toolName == (old?.toolName == "desktop.run" ? "macos.run" : old?.toolName))
+        }
+    }
+
+    @Test
+    func unifiedDesktopGatePrecedesPersistentDispatch() async throws {
+        let root = try makeTemporaryWorkspace()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let executable = root.appendingPathComponent("fixture")
+        let record = root.appendingPathComponent("frame")
+        let response = Data(#"{"ok":true,"output":"received"}"#.utf8).base64EncodedString()
+        try await ExecutableFixture.write("""
+        #!/bin/sh
+        while IFS= read -r line; do
+          printf '%s' "$line" > '\(record.path)'
+          id=$(printf '%s' "$line" | sed -n 's/.*"id":"\\([^"]*\\)".*/\\1/p')
+          printf '{"id":"%s","responseData":"%s"}\\n' "$id" '\(response)'
+        done
+        """, to: executable)
+        let runtime = SwiftFeatureRuntime(features: [SwiftFeatureBundle(
+            id: "macos-tools", executableURL: executable, tools: [], toolNamePrefixes: ["macos."], supportsPersistentSession: true
+        )])
+        let requests = CapturedAuthorizationRequests()
+        let executor = DirectToolExecutor(
+            authorizationHandler: { request in await requests.append(request); return false },
+            swiftFeatureRuntime: runtime,
+            subAgentContextualBackendFactory: { _ in SwiftFeatureTestAgentRuntimeBackend() }
+        )
+        let allowed: Set<String> = [SwiftFeatureRuntime.featurePackageToolsAllowedName]
+        let denied = await executor.execute(sessionID: "desktop", toolCall: toolCall(name: "macos.run", arguments: ["action": "terminate_app", "app_name": "Example"]), workingDirectory: root, allowedToolNames: allowed)
+        #expect(denied.status == .permissionDenied)
+        #expect(!FileManager.default.fileExists(atPath: record.path))
+        let benign = await executor.execute(sessionID: "desktop", toolCall: toolCall(name: "macos.run", arguments: ["action": "wait"]), workingDirectory: root, allowedToolNames: allowed)
+        #expect(benign.status == .completed)
+        let frame = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: record)) as? [String: Any])
+        #expect(frame["hostGatedToolName"] as? String == "macos.run")
+        #expect(await requests.requests.map(\.toolName) == ["macos.run"])
+        await executor.shutdown()
+    }
+
     private func toolCall(name: String, arguments: [String: Any]) -> DirectAgentToolCall {
         let argumentsJSON = (try? JSONSerialization.data(withJSONObject: arguments))
             .map { String(decoding: $0, as: UTF8.self) } ?? "{}"

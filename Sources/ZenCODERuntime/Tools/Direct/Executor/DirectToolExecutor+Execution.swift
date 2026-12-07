@@ -53,6 +53,7 @@ extension DirectToolExecutor {
             featureAllowed: featureAllowed,
             canonicalCoreCoordinationToolName: canonicalCoreCoordinationToolName
         )
+        var hostGatedToolName: String?
         for step in steps {
             let outcome: DirectToolDispatchOutcome
             switch step {
@@ -70,6 +71,8 @@ extension DirectToolExecutor {
                     toolCall: toolCall,
                     workingDirectory: workingDirectory
                 )
+                // Only the unified desktop tool requires a gate-aware host. A denial throws above.
+                if toolCall.name == "macos.run" { hostGatedToolName = toolCall.name }
             case .coreLocalTool:
                 outcome = try await dispatchCoreLocalTool(
                     toolCall: toolCall,
@@ -85,7 +88,8 @@ extension DirectToolExecutor {
             case .feature:
                 outcome = try await dispatchFeature(
                     toolCall: toolCall,
-                    workingDirectory: workingDirectory
+                    workingDirectory: workingDirectory,
+                    hostGatedToolName: hostGatedToolName
                 )
             case .mcp:
                 outcome = try await dispatchMCP(
@@ -226,11 +230,13 @@ extension DirectToolExecutor {
 
     private func dispatchFeature(
         toolCall: DirectAgentToolCall,
-        workingDirectory: URL
+        workingDirectory: URL,
+        hostGatedToolName: String?
     ) async throws -> DirectToolDispatchOutcome {
         guard let result = try await swiftFeatureRuntime.executeResultIfAvailable(
             toolCall: toolCall,
-            workingDirectory: workingDirectory
+            workingDirectory: workingDirectory,
+            hostGatedToolName: hostGatedToolName
         ) else {
             return .notHandled
         }

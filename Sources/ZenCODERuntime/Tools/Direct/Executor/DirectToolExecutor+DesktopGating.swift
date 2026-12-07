@@ -41,7 +41,7 @@ extension DirectToolExecutor {
             AgentToolAuthorizationRequest(
                 sessionID: sessionID,
                 toolCallID: toolCall.id,
-                toolName: "desktop.run",
+                toolName: toolCall.name,
                 title: title,
                 kind: kind,
                 command: command,
