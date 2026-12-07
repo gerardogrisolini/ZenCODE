@@ -10,6 +10,16 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Fixed
+
+- `figma.get_screenshot` no longer attaches images that model providers
+  reject: a render over 4096 px on a side, 2048x2048 px in area, or 3.5 MB
+  (for example a long page beyond OpenAI's 30,000-patch limit) is rendered
+  again by Figma at a lower scale, and the result names the scale used. A
+  node too large even at scale 0.01 fails with an error instead of making
+  every later request of the conversation fail. JPEG renders now report their
+  size too.
+
 ## [8.0.1] - 2026-12-07
 
 ### Fixed

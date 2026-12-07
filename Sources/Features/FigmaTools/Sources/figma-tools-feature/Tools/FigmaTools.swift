@@ -212,7 +212,7 @@ struct FigmaGetScreenshotTool: FeatureTool {
     typealias Input = FigmaNodeInput
 
     static let name = "figma.get_screenshot"
-    static let description = "Figma: Renders a Figma node to an image through the Figma cloud REST API and attaches it to the model's multimodal context (no Figma desktop app needed). Requires a node: pass a link with node-id as url, or fileKey plus nodeId. Optional scale (0.01-4, default 1) and format (png or jpg, default png)."
+    static let description = "Figma: Renders a Figma node to an image through the Figma cloud REST API and attaches it to the model's multimodal context (no Figma desktop app needed). Requires a node: pass a link with node-id as url, or fileKey plus nodeId. Optional scale (0.01-4, default 1) and format (png or jpg, default png). A render larger than models accept (over 4096 px on a side, 2048x2048 px in area, or 3.5 MB) is rendered again at a lower scale and the result says so; render a child node for more detail."
     static let inputSchema = buildInputSchema(FigmaToolSupport.referenceProperties + [
         .number("scale", description: "Render scale between 0.01 and 4 (default 1)."),
         .string("format", enumValues: ["png", "jpg"], description: "Image format (default png).")
@@ -232,11 +232,18 @@ struct FigmaGetScreenshotTool: FeatureTool {
         let scale = try input.scaleValue()
         let format = try input.formatValue()
 
-        let data = try await FigmaSession.run(environment: context.environment) { client in
-            let renderURL = try await client.renderURL(key: reference.fileKey, id: nodeID, format: format, scale: scale)
-            return try await client.downloadImage(from: renderURL)
+        let rendered = try await FigmaSession.run(environment: context.environment) { client in
+            try await FigmaScreenshotFitting.render(nodeID: nodeID, requestedScale: scale, format: format) { renderScale in
+                let renderURL = try await client.renderURL(
+                    key: reference.fileKey,
+                    id: nodeID,
+                    format: format,
+                    scale: renderScale
+                )
+                return try await client.downloadImage(from: renderURL)
+            }
         }
-        let dimensions = try Self.validateImage(data, format: format)
+        let data = rendered.data
 
         let directory = try FigmaStorage.artifactDirectoryURL(environment: context.environment)
         let timestamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
@@ -248,35 +255,29 @@ struct FigmaGetScreenshotTool: FeatureTool {
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
         Self.pruneArtifacts(in: directory, keeping: Self.retainedArtifactCount)
 
-        let size = dimensions.map { "\($0.width)x\($0.height) px" } ?? "\(data.count) bytes"
         return FigmaScreenshotOutput(
-            summary: "Rendered Figma node \(nodeID) of file \(reference.fileKey) at scale \(FigmaFormat.number(scale)) (\(size)); the image is attached.",
+            summary: Self.summary(rendered, nodeID: nodeID, fileKey: reference.fileKey),
             path: fileURL.path,
             mimeType: format == "png" ? "image/png" : "image/jpeg",
-            width: dimensions?.width,
-            height: dimensions?.height,
-            scale: scale,
+            width: rendered.width,
+            height: rendered.height,
+            scale: rendered.scale,
             link: reference.webURL
         )
     }
 
-    /// Confirms the payload is the requested image type; returns PNG dimensions.
-    static func validateImage(_ data: Data, format: String) throws -> (width: Int, height: Int)? {
-        let bytes = [UInt8](data.prefix(24))
-        if format == "png" {
-            let signature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
-            guard bytes.count == 24, bytes.starts(with: signature) else {
-                throw FigmaToolsError.renderFailed("the downloaded file is not a PNG image.")
-            }
-            func bigEndian(_ offset: Int) -> Int {
-                bytes[offset ..< offset + 4].reduce(0) { ($0 << 8) | Int($1) }
-            }
-            return (bigEndian(16), bigEndian(20))
+    static func summary(_ rendered: FigmaFittedRender, nodeID: String, fileKey: String) -> String {
+        let size: String
+        if let width = rendered.width, let height = rendered.height {
+            size = "\(width)x\(height) px"
+        } else {
+            size = "\(rendered.data.count) bytes"
         }
-        guard bytes.starts(with: [0xFF, 0xD8, 0xFF]) else {
-            throw FigmaToolsError.renderFailed("the downloaded file is not a JPEG image.")
+        var text = "Rendered Figma node \(nodeID) of file \(fileKey) at scale \(FigmaFormat.number(rendered.scale)) (\(size)); the image is attached."
+        if rendered.isDownscaled {
+            text += " The requested scale \(FigmaFormat.number(rendered.requestedScale)) was lowered so the image stays within the size models accept; render a child node (figma.get_metadata lists them) for more detail."
         }
-        return nil
+        return text
     }
 
     static func pruneArtifacts(in directory: URL, keeping limit: Int) {

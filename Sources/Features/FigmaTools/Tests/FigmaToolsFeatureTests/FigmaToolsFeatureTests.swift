@@ -214,6 +214,115 @@ struct FigmaScreenshotTests {
         #expect(names.allSatisfy { $0.hasPrefix("figma.") })
         #expect(Set(names).count == names.count)
     }
+
+    /// PNG signature and IHDR header for `width` x `height`, padded to `bytes`.
+    private func pngHeader(width: Int, height: Int, bytes: Int = 24) -> Data {
+        var data = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D])
+        data.append(contentsOf: Array("IHDR".utf8))
+        for value in [width, height] {
+            data.append(contentsOf: [24, 16, 8, 0].map { UInt8((value >> $0) & 0xFF) })
+        }
+        if bytes > data.count {
+            data.append(Data(count: bytes - data.count))
+        }
+        return data
+    }
+
+    /// Patches OpenAI counts for an image (32 px tiles); it rejects over 30,000.
+    private func openAIPatches(width: Int, height: Int) -> Int {
+        ((width + 31) / 32) * ((height + 31) / 32)
+    }
+
+    @Test
+    func renderWithinLimitsIsKeptAtTheRequestedScale() async throws {
+        var scales: [Double] = []
+        let rendered = try await FigmaScreenshotFitting.render(nodeID: "1:2", requestedScale: 2, format: "png") { scale in
+            scales.append(scale)
+            return pngHeader(width: Int(390 * scale), height: Int(844 * scale))
+        }
+        #expect(scales == [2])
+        #expect(rendered.scale == 2)
+        #expect(!rendered.isDownscaled)
+        #expect(rendered.width == 780)
+        #expect(rendered.height == 1688)
+    }
+
+    @Test
+    func oversizedRenderIsRequestedAgainAtALowerScale() async throws {
+        // A long page that, at scale 1, exceeds OpenAI's 30,000-patch limit.
+        let (nodeWidth, nodeHeight) = (1440.0, 23000.0)
+        #expect(openAIPatches(width: Int(nodeWidth), height: Int(nodeHeight)) > 30000)
+
+        var scales: [Double] = []
+        let rendered = try await FigmaScreenshotFitting.render(nodeID: "1:2", requestedScale: 1, format: "png") { scale in
+            scales.append(scale)
+            return pngHeader(width: Int((nodeWidth * scale).rounded()), height: Int((nodeHeight * scale).rounded()))
+        }
+        let width = try #require(rendered.width)
+        let height = try #require(rendered.height)
+        let limits = FigmaImageLimits.modelContext
+        #expect(scales.count == 2)
+        #expect(rendered.isDownscaled)
+        #expect(rendered.scale == scales.last)
+        #expect(rendered.scale < 1)
+        #expect(max(width, height) <= limits.maximumLongEdge)
+        #expect(width * height <= limits.maximumPixels)
+        #expect(openAIPatches(width: width, height: height) <= 30000)
+        #expect(limits.fittingFactor(width: width, height: height, bytes: rendered.data.count) == 1)
+        let summary = FigmaGetScreenshotTool.summary(rendered, nodeID: "1:2", fileKey: "KEY")
+        #expect(summary.contains("requested scale 1 was lowered"))
+    }
+
+    @Test
+    func renderOverTheByteLimitIsRequestedAgainUntilItFits() async throws {
+        // Encoded size that shrinks more slowly than the pixel count.
+        var scales: [Double] = []
+        let rendered = try await FigmaScreenshotFitting.render(nodeID: "1:2", requestedScale: 1, format: "png") { scale in
+            scales.append(scale)
+            return pngHeader(width: Int(1000 * scale), height: Int(1000 * scale), bytes: Int(8_000_000 * scale))
+        }
+        #expect(scales.count >= 2)
+        #expect(rendered.data.count <= FigmaImageLimits.modelContext.maximumBytes)
+        #expect(rendered.isDownscaled)
+    }
+
+    @Test
+    func nodeTooLargeEvenAtTheMinimumScaleFailsWithoutAttaching() async {
+        var attempts = 0
+        await #expect(throws: FigmaToolsError.self) {
+            _ = try await FigmaScreenshotFitting.render(nodeID: "1:2", requestedScale: 0.01, format: "png") { scale in
+                attempts += 1
+                return pngHeader(width: Int(2_000_000 * scale), height: Int(2_000_000 * scale))
+            }
+        }
+        #expect(attempts == 1)
+    }
+
+    @Test
+    func reducedScaleIsFlooredToHundredthsAndBounded() {
+        #expect(FigmaScreenshotFitting.reducedScale(1, factor: 0.5) == 0.49)
+        #expect(FigmaScreenshotFitting.reducedScale(0.02, factor: 0.4) == nil)
+        #expect(FigmaScreenshotFitting.reducedScale(0.01, factor: 0.99) == nil)
+    }
+
+    @Test
+    func jpegDimensionsAreReadFromTheStartOfFrame() throws {
+        var jpeg = Data([0xFF, 0xD8])
+        // APP0 segment (length 16) before the frame header.
+        jpeg.append(contentsOf: [0xFF, 0xE0, 0x00, 0x10] + Array("JFIF".utf8) + [0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00])
+        // SOF2 (progressive): length 17, precision 8, height 1688, width 780.
+        jpeg.append(contentsOf: [0xFF, 0xC2, 0x00, 0x11, 0x08, 0x06, 0x98, 0x03, 0x0C, 0x03])
+        jpeg.append(Data(count: 9))
+        jpeg.append(contentsOf: [0xFF, 0xD9])
+
+        let dimensions = try #require(try FigmaImageHeader.validate(jpeg, format: "jpg"))
+        #expect(dimensions.width == 780)
+        #expect(dimensions.height == 1688)
+        #expect(throws: FigmaToolsError.self) {
+            try FigmaImageHeader.validate(jpeg, format: "png")
+        }
+        #expect(FigmaImageHeader.jpegDimensions(Data([0xFF, 0xD8, 0xFF, 0xDA, 0x00, 0x02])) == nil)
+    }
 }
 
 /// Socket layers the sign-in server can run on. `.nio` is also exercised on
