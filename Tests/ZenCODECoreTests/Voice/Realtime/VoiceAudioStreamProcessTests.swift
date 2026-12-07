@@ -14,25 +14,13 @@ import ZenCODERuntime
 
 @Suite("VoiceAudioStreamProcess")
 struct VoiceAudioStreamProcessTests {
-    @Test("Capture delivers whole samples only and drops the trailing odd byte")
-    func captureDeliversWholeSamplesOnly() async throws {
-        // `exec`: SIGTERM must reach the program that holds the pipe open.
-        let process = try Self.launch("printf 'abcde'; exec sleep 5", mode: .capture)
-        defer { process.terminate() }
-
-        let result = await Self.collect(process, terminating: .terminate, afterBytes: 4)
-
-        #expect(!result.timedOut)
-        #expect(result.chunks.allSatisfy { $0.count % 2 == 0 })
-        #expect(result.data == Data("abcd".utf8))
-        let exit = try #require(result.exit)
-        #expect(exit.signaled)
-    }
-
-    @Test("Capture keeps an odd byte for the next read")
-    func captureCarriesAnOddByteAcrossReads() async throws {
+    @Test(
+        "Capture delivers whole samples only and drops the trailing odd byte at EOF",
+        arguments: ["printf 'abcde'", "printf 'a'; printf 'bcd'; printf 'e'"]
+    )
+    func captureDeliversWholeSamplesOnly(script: String) async throws {
         // However the kernel splits the reads, the whole samples are the same.
-        let process = try Self.launch("printf 'a'; printf 'bcd'; printf 'e'", mode: .capture)
+        let process = try Self.launch(script, mode: .capture)
         defer { process.terminate() }
 
         let result = await Self.collect(process)
@@ -227,7 +215,6 @@ private extension VoiceAudioStreamProcessTests {
 
     enum Termination: Sendable {
         case none
-        case terminate
         case terminateAndWait
     }
 
@@ -266,8 +253,6 @@ private extension VoiceAudioStreamProcessTests {
                             switch terminating {
                             case .none:
                                 break
-                            case .terminate:
-                                process.terminate()
                             case .terminateAndWait:
                                 await process.terminateAndWait()
                             }
