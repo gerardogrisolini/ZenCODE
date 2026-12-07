@@ -58,8 +58,7 @@ enum SwiftBundledFeatureCatalog {
         let jira = metadata(for: "jira-tools")
         let xcode = metadata(for: "xcode-tools")
         let figma = metadata(for: "figma-tools")
-        let desktop = metadata(for: "desktop-tools")
-        let macOS = metadata(for: "macOS")
+        let macOS = metadata(for: "macos-tools")
 
         return [
             SwiftFeatureRuntime.BundledFeatureDefinition(
@@ -145,44 +144,18 @@ enum SwiftBundledFeatureCatalog {
                 invocationTimeoutSeconds: 660
             ),
             SwiftFeatureRuntime.BundledFeatureDefinition(
-                id: desktop.id,
-                executableName: desktop.productName,
-                description: "Control the local macOS desktop: system and window state, PNG screenshots, pointer, keyboard, clipboard, and app management.",
-                sourceRelativePath: desktop.sourceRelativePath,
-                tools: [],
-                toolNamePrefixes: ["desktop."],
-                discoversToolsAtRuntime: true,
-                // Screenshots, app launches, and explicit waits are all bounded
-                // by the tool's own limits, but a single invocation can still
-                // legitimately span several seconds of desktop interaction.
-                invocationTimeoutSeconds: 180
-            ),
-            SwiftFeatureRuntime.BundledFeatureDefinition(
-                id: macOS.id,
-                executableName: macOS.productName,
-                description: "Personal assistant for the user's macOS apps, one tool per app: macos.calendar, macos.reminders, macos.contacts, macos.mail, macos.messages, macos.photos, macos.notes, plus macos.permissions for privacy access (read, search, create, update, send, and delete with confirmation).",
-                sourceRelativePath: macOS.sourceRelativePath,
+                id: "macos-tools",
+                executableName: "macos-tools-feature",
+                description: "Personal macOS apps, desktop control, and private live screen streaming under macos.*.",
+                sourceRelativePath: "Sources/Features/MacosTools",
                 tools: [],
                 toolNamePrefixes: ["macos."],
-                // The generated install manifest has no static tool list, so the
-                // tools must come from the executable's `--list-tools`;
-                // otherwise install and update fail validation.
+                toolNameAliases: [],
                 discoversToolsAtRuntime: true,
-                invocationTimeoutSeconds: 180
+                supportsPersistentSession: true,
+                invocationTimeoutSeconds: 180.0
             )
-,
-        SwiftFeatureRuntime.BundledFeatureDefinition(
-            id: "macos-tools",
-            executableName: "macos-tools-feature",
-            description: "Personal macOS apps, desktop control, and private live screen streaming under macos.*.",
-            sourceRelativePath: "Sources/Features/MacosTools",
-            tools: [],
-            toolNamePrefixes: ["macos."],
-            toolNameAliases: [],
-            discoversToolsAtRuntime: true,
-            supportsPersistentSession: true,
-                        invocationTimeoutSeconds: 180.0
-        )        ]
+        ]
     }
 
     private static func metadata(for id: String) -> ZenBundledFeatureMetadata {
