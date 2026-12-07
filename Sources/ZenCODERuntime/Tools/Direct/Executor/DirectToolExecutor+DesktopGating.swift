@@ -5,9 +5,7 @@
 //  Authorization gate for `desktop.run` actions that can run code or end
 //  processes: opening documents/non-web URLs, launching applications by path,
 //  terminating applications, and typing text that presses Return (gated as a
-//  `local.exec` command). It mirrors the argument semantics of the
-//  optional `desktop-tools` feature and fails closed: only provably benign
-//  shapes are left ungated.
+//  `local.exec` command).
 //
 
 import FeatureKit

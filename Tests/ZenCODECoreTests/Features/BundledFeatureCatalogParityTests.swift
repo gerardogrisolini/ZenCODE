@@ -23,7 +23,7 @@ struct BundledFeatureCatalogParityTests {
             definitionsByID.values
                 .filter(\.supportsPersistentSession)
                 .map(\.id)
-                .sorted() == ["xcode-tools"]
+                .sorted() == ["macos-tools", "xcode-tools"]
         )
     }
 
@@ -122,7 +122,7 @@ struct BundledFeatureCatalogParityTests {
         // explicit means dropping a platform gate, or adding a macOS-only
         // feature without one, both fail here instead of silently shipping an
         // uninstallable package to Linux users.
-        let macOSOnlyIDs: Set<String> = ["xcode-tools", "desktop-tools", "macOS"]
+        let macOSOnlyIDs: Set<String> = ["macos-tools", "xcode-tools"]
         let linuxProducts = Set(ZenBundledFeatureCatalog.linuxInstallerProductNames)
         let linuxFeatureIDs = Set(
             ZenBundledFeatureCatalog.all

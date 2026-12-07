@@ -10,6 +10,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+## [8.0.0] - 2026-12-07
+
 ### Added
 
 - Local unified macOS features can expose `macos.run` with the same desktop
@@ -179,6 +181,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
   (`KnownProjects`, `SystemPromptBuilder.knownProjectsSection(_:)`, and the
   `knownProjects:` parameter). They stay source compatible and will be removed
   in a later release.
+
+### Removed
+
+- The standalone `desktop-tools` and `macOS` packages are no longer in the
+  bundled feature catalog. On macOS, install and enable `macos-tools` in
+  `zen --setup`, update any explicit feature selections to `macos-tools`, and
+  change calls from `desktop.run` to `macos.run`. Existing installations and
+  grants for the legacy features do not implicitly enable the unified feature.
 
 ### Fixed
 
@@ -7791,7 +7801,8 @@ First stable release.
 - Removed local inference in favor of remote providers.
 - Removed the dedicated Xcode agent profile.
 
-[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v7.0.1...HEAD
+[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.0...HEAD
+[8.0.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v7.0.1...v8.0.0
 [7.0.1]: https://github.com/gerardogrisolini/ZenCODE/compare/v7.0.0...v7.0.1
 [7.0.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.3.3...v7.0.0
 [6.3.3]: https://github.com/gerardogrisolini/ZenCODE/compare/v6.3.2...v6.3.3

@@ -502,7 +502,7 @@ public enum TerminalToolSelectionCatalog {
             aliases.formUnion(["swift", "build", "test"])
         case "figma-tools":
             aliases.insert("figma")
-        case "desktop-tools":
+        case "macos-tools":
             aliases.formUnion(["desktop", "screenshot", "mouse", "keyboard", "clipboard"])
         default:
             break

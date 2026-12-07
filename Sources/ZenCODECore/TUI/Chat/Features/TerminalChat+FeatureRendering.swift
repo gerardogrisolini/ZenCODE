@@ -306,25 +306,10 @@ extension TerminalChat {
     }
 
     nonisolated static func featureDisplayName(_ status: SwiftFeatureStatus) -> String {
-        if let displayName = status.displayName?.nilIfBlank {
-            return displayName
-        }
-        switch status.id {
-        case "web-tools":
-            return "Web"
-        case "git-tools":
-            return "Git"
-        case "swift-tools":
-            return "Swift"
-        case "jira-tools":
-            return "Jira"
-        case "figma-tools":
-            return "Figma"
-        case "desktop-tools":
-            return "Desktop"
-        default:
+        guard let displayName = status.displayName?.nilIfBlank else {
             return featureWizardDisplayName(from: status.id)
         }
+        return displayName
     }
 
     nonisolated static func featureMenuDetail(_ status: SwiftFeatureStatus) -> String {
