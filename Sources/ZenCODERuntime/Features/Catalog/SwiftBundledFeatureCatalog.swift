@@ -144,10 +144,10 @@ enum SwiftBundledFeatureCatalog {
                 invocationTimeoutSeconds: 660
             ),
             SwiftFeatureRuntime.BundledFeatureDefinition(
-                id: "macos-tools",
-                executableName: "macos-tools-feature",
+                id: macOS.id,
+                executableName: macOS.productName,
                 description: "Personal macOS apps, desktop control, and private live screen streaming under macos.*.",
-                sourceRelativePath: "Sources/Features/MacosTools",
+                sourceRelativePath: macOS.sourceRelativePath,
                 tools: [],
                 toolNamePrefixes: ["macos."],
                 toolNameAliases: [],
