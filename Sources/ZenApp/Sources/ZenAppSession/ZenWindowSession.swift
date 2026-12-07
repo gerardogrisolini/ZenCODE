@@ -620,6 +620,12 @@ public final class ZenWindowSession: Identifiable {
             },
             subAgentCommentary: { [weak voiceHost] commentary in
                 voiceHost?.postSubAgentCommentary(commentary)
+            },
+            voiceModel: { [weak voiceHost] in
+                // The model of the session the window runs decides how voice
+                // mode runs, while the window is the active one.
+                guard let voiceHost else { return }
+                voiceHost.post(.followModel(host: voiceHost))
             }
         )
         observeSnapshots(of: current)

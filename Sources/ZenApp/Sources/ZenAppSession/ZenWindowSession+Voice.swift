@@ -13,6 +13,24 @@ import ZenCODECore
 extension ZenWindowSession {
     // MARK: - Voice mode
 
+    /// Whether the current session's model uses live voice.
+    func usesRealtimeVoiceModel() async -> Bool {
+        guard let controller = await sessionHost.incarnation(in: slotID)?.controller else { return false }
+        return await controller.usesRealtimeVoiceModel()
+    }
+
+    /// The model of the current session as the status bar names it, which
+    /// voice mode uses to tell that the model changed.
+    func voiceModelIdentifier() async -> String? {
+        await sessionHost.incarnation(in: slotID)?.controller.statusModel().modelID
+    }
+
+    /// Attaches live voice to the current session, if available.
+    func attachRealtimeVoice() async throws -> RealtimeVoiceLink? {
+        guard let controller = await sessionHost.incarnation(in: slotID)?.controller else { return nil }
+        return try await controller.attachRealtimeVoice()
+    }
+
     /// Esc of the window in the conversation, as the terminal's: it stops
     /// the line that runs, as ``stop()`` does, and, while voice mode follows
     /// this window, a reading aloud (an answer, a comment, a live-chat

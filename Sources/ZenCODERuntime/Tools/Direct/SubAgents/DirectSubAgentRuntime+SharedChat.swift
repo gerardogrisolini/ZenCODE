@@ -12,6 +12,13 @@ extension DirectSubAgentRuntime {
     /// Delivers an `agent.message` request through the shared transient bus.
     /// The sender is derived from the executor that issued the tool call, not
     /// from a mutable request field, so child agents cannot impersonate peers.
+    ///
+    /// `to: "coordinator"` reaches the root coordinator, except for the
+    /// sub-agents of the active delegated coordinator of `rootSessionID`: their
+    /// coordinator is that delegate, so their message goes to it as a direct
+    /// message (see ``sharedChatDestination(arguments:senderIDOverride:rootSessionID:)``).
+    /// A reply the delegate sends to such a sub-agent by ID lands in the
+    /// sub-agent's own mailbox, where `awaitReply` waits for it.
     func messageSharedChat(
         arguments: [String: JSONValue],
         rootSessionID: String,
@@ -55,18 +62,24 @@ extension DirectSubAgentRuntime {
             roomID: roomID
         )
 
+        // The resolved room is the root session the registry knows the agents
+        // by, whether this runtime is the root's or a child's.
         let destination = try sharedChatDestination(
             arguments: arguments,
-            senderIDOverride: effectiveSenderID
+            senderIDOverride: effectiveSenderID,
+            rootSessionID: roomID
         )
         let boundedText = AgentSharedChat.boundedMessageText(text)
         // Coordinator→direct follow-up: authorise the resolved agent targets up
-        // front. The actual prompt queuing is handled by each recipient's
-        // mailbox drain (its shared-chat wake-up callback), so there is a single
-        // delivery channel and no inline/queued split: every recipient — idle,
-        // running or standby — receives the message as a serial turn in its own
-        // work loop, independent of any future tool call.
-        if effectiveSenderID == nil, case .direct(let identifiers) = destination {
+        // front. The coordinator is the root, or the active delegated
+        // coordinator of `rootSessionID`, which holds the role of the root for
+        // its own sub-agents. The actual prompt queuing is handled by each
+        // recipient's mailbox drain (its shared-chat wake-up callback), so there
+        // is a single delivery channel and no inline/queued split: every
+        // recipient — idle, running or standby — receives the message as a
+        // serial turn in its own work loop, independent of any future tool call.
+        if sendsAsCoordinator(senderID: effectiveSenderID, rootSessionID: roomID),
+           case .direct(let identifiers) = destination {
             var seenAgentIDs = Set<String>()
             let requestedAgentIDs = identifiers
                 .compactMap(agentID(matching:))
@@ -393,8 +406,14 @@ extension DirectSubAgentRuntime {
     ///   fast producer cannot grow memory without limit. Undelivered messages
     ///   stay in the bounded mailbox and are drained when the queue has capacity
     ///   again (re-armed from ``nextWork(for:)`` when the agent goes idle).
+    ///
+    /// An agent that can no longer take a prompt is skipped, before and after
+    /// every drain (``acceptsSharedChatPrompts(_:)``): a closed agent, and a
+    /// failed delegated coordinator, whose role ended. Its mailbox is left
+    /// untouched instead of being drained into a prompt that `queuePrompt`
+    /// would refuse, and its `latestError` keeps the reason it stopped.
     func drainSharedChatMailbox(for agentID: String) async {
-        guard let agent = agents[agentID], agent.status != .closed else {
+        guard let agent = agents[agentID], Self.acceptsSharedChatPrompts(agent) else {
             return
         }
         // A running turn owns its mailbox through DirectToolExecutor. Leaving
@@ -414,8 +433,8 @@ extension DirectSubAgentRuntime {
         }
         while true {
             // Re-check liveness on every iteration: the agent may have been
-            // closed between two drain calls.
-            guard let current = agents[agentID], current.status != .closed else { return }
+            // closed, or its role ended, between two drain calls.
+            guard let current = agents[agentID], Self.acceptsSharedChatPrompts(current) else { return }
             // Queueing the previous batch may already have started the agent.
             // Preserve any remaining mailbox entries for that active turn's
             // next tool boundary rather than creating a delayed second turn.
@@ -442,7 +461,9 @@ extension DirectSubAgentRuntime {
                     repliesToOperator: deliverable.contains { $0.sender.kind == .operator }
                 )
             } catch {
-                mutateAgent(agentID) { current in
+                // An agent stopped during the drain keeps the error it
+                // stopped with.
+                mutateAgent(agentID, where: Self.acceptsSharedChatPrompts) { current in
                     current.latestError = "Unable to deliver shared-chat message: \(error.localizedDescription)"
                     current.updatedAt = .now
                 }
@@ -451,9 +472,54 @@ extension DirectSubAgentRuntime {
         }
     }
 
+    /// Whether `agent` can still take a shared-chat prompt: it is not closed,
+    /// and it is not a failed delegated coordinator, whose role ended
+    /// (``isEndedDelegatedCoordinator(_:)``).
+    static func acceptsSharedChatPrompts(_ agent: AgentRecord) -> Bool {
+        agent.status != .closed && !isEndedDelegatedCoordinator(agent)
+    }
+
+    /// Whether a message from `senderID` is a coordinator message: the root
+    /// coordinator's (`nil`), or that of the active delegated coordinator of
+    /// `rootSessionID`.
+    private func sendsAsCoordinator(senderID: String?, rootSessionID: String) -> Bool {
+        guard let senderID else {
+            return true
+        }
+        return activeDelegatedCoordinator(rootSessionID: rootSessionID)?.id == senderID
+    }
+
+    /// The ID of the active delegated coordinator of `rootSessionID` when
+    /// `senderID` is one of its sub-agents (the agents it created, whose
+    /// ``AgentRecord/parentAgentID`` is its ID); otherwise `nil`: the root's own
+    /// agents, the delegated coordinator itself, and every agent once the
+    /// delegate is closed or failed. They all keep the root as coordinator.
+    private func delegatedCoordinatorID(
+        supervising senderID: String?,
+        rootSessionID: String
+    ) -> String? {
+        guard let senderID,
+              let parentAgentID = agents[senderID]?.parentAgentID,
+              let coordinator = activeDelegatedCoordinator(rootSessionID: rootSessionID),
+              coordinator.id == parentAgentID else {
+            return nil
+        }
+        return coordinator.id
+    }
+
+    /// Resolves the destination of an `agent.message` request.
+    ///
+    /// `to: "coordinator"` is the root coordinator, unless `senderIDOverride`
+    /// is a sub-agent of the active delegated coordinator of `rootSessionID`:
+    /// the destination is then `.direct` to that delegate, whose mailbox the
+    /// sub-agent's message reaches instead of the root's. The delegate itself,
+    /// the agents the root created, and every agent after the delegate stops
+    /// being active still address the root, so none is left without a
+    /// counterpart.
     func sharedChatDestination(
         arguments: [String: JSONValue],
-        senderIDOverride: String? = nil
+        senderIDOverride: String? = nil,
+        rootSessionID: String
     ) throws -> AgentSharedChat.Destination {
         let explicitTarget = Self.firstString(
             ["to", "target", "destination", "recipient", "scope"],
@@ -476,6 +542,12 @@ extension DirectSubAgentRuntime {
         case "operator":
             return .operator
         case "coordinator":
+            if let delegatedCoordinatorID = delegatedCoordinatorID(
+                supervising: senderIDOverride,
+                rootSessionID: rootSessionID
+            ) {
+                return .direct([delegatedCoordinatorID])
+            }
             return .coordinator
         case "peers", "peer":
             return .peers
@@ -491,6 +563,26 @@ extension DirectSubAgentRuntime {
     /// Executes the root runtime's coordination surface on behalf of a child.
     /// The captured sender identifier supplies message identity, while list/get
     /// observe the parent's single agent graph instead of the child's empty one.
+    ///
+    /// Every child gets `agent.list`, `agent.get`, and `agent.message`. Only
+    /// the active delegated coordinator of `rootSessionID`
+    /// (``activeDelegatedCoordinator(rootSessionID:)``) also gets
+    /// `agent.create`, `agent.wait`, and `agent.close`, scoped to itself:
+    /// - `agent.create` runs ``createAgents(arguments:actingCoordinator:)``
+    ///   in its working directory, under its grant, with the session whose
+    ///   feature exposures it reads as the delegating one and `rootSessionID`
+    ///   as the root;
+    /// - `agent.wait` waits only for the sub-agents it created and watches its
+    ///   own mailbox; naming another agent is refused, as for `agent.close`;
+    /// - `agent.close` closes only the sub-agents it created
+    ///   (``closeDelegatedSubAgent(arguments:rawArguments:coordinator:)``).
+    ///
+    /// Any other sender gets `unknownTool` for those three, whatever alias
+    /// it uses: the request is matched on its canonical name.
+    ///
+    /// `agent.message` with `to: "coordinator"` from a sub-agent of the active
+    /// delegated coordinator reaches that delegate, not the root (see
+    /// ``messageSharedChat(arguments:rootSessionID:parentAllowedToolNames:senderIDOverride:)``).
     func executeBorrowedSubAgentTool(
         senderID: String,
         rootSessionID: String,
@@ -524,8 +616,62 @@ extension DirectSubAgentRuntime {
                 parentAllowedToolNames: nil,
                 senderIDOverride: senderID
             )
+        case "agent.create", "agent.wait", "agent.close":
+            guard let coordinator = activeDelegatedCoordinator(rootSessionID: rootSessionID),
+                  coordinator.id == senderID else {
+                throw DirectSubAgentRuntimeError.unknownTool(toolCall.name)
+            }
+            return try await executeDelegatedCoordinatorTool(
+                named: request.name,
+                arguments: request.arguments,
+                rawArguments: arguments,
+                coordinator: coordinator
+            )
         default:
             throw DirectSubAgentRuntimeError.unknownTool(toolCall.name)
+        }
+    }
+
+    /// Runs `agent.create`, `agent.wait`, or `agent.close` (the canonical
+    /// `name`) for the active delegated coordinator `coordinator`; see
+    /// ``executeBorrowedSubAgentTool(senderID:rootSessionID:toolCall:)``. Any
+    /// other name is an `unknownTool`.
+    private func executeDelegatedCoordinatorTool(
+        named name: String,
+        arguments: [String: JSONValue],
+        rawArguments: [String: JSONValue],
+        coordinator: AgentRecord
+    ) async throws -> String {
+        switch name {
+        case "agent.create":
+            return try await createAgents(
+                arguments: arguments,
+                actingCoordinator: coordinator
+            )
+        case "agent.wait":
+            // Refuse an explicit target that is not one of its sub-agents
+            // before waiting, as `agent.close` does; unknown identifiers are
+            // ignored, as for the root.
+            for identifier in Self.requestedAgentIdentifiers(from: arguments) {
+                _ = try delegatedSubAgentID(
+                    matching: identifier,
+                    coordinator: coordinator,
+                    toolName: "agent.wait"
+                )
+            }
+            return await waitForAgents(
+                arguments: arguments,
+                roomID: coordinator.rootSessionID,
+                actingAgentID: coordinator.id
+            )
+        case "agent.close":
+            return try await closeDelegatedSubAgent(
+                arguments: arguments,
+                rawArguments: rawArguments,
+                coordinator: coordinator
+            )
+        default:
+            throw DirectSubAgentRuntimeError.unknownTool(name)
         }
     }
 

@@ -88,9 +88,11 @@ extension VoiceModeSession {
     /// for the operator from the coordinator or an agent, sent while voice
     /// mode listens, are announced one at a time after whatever is being
     /// read; a replayed transcript, older than the observation, stays
-    /// silent.
+    /// silent. Live voice announces nothing: the provider is in the
+    /// conversation itself.
     public func handleSharedChatMessages(_ messages: [AgentSharedChat.Message]) async {
-        guard await availableController() != nil else { return }
+        guard let controller = await availableController(),
+              !controller.isRealtime else { return }
         dialogue.enqueue(messages.filter { $0.sentAt >= announcementsSince })
         await startNextAnnouncement()
     }

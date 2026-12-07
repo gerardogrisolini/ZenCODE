@@ -61,12 +61,19 @@ extension TerminalChat {
     /// hidden from one panel to the other, and runs while a prompt is
     /// generating.
     ///
-    /// It accepts no arguments and, without artifacts, writes the notices of
-    /// the shared `/artifacts`
-    /// (``ChatSessionNotice/artifactsTakeNoArguments`` and
-    /// ``ChatSessionNotice/noFileArtifacts``). Without the interactive layout
-    /// (``detailPanelScreen()``) it prints the artifact history as the shared
-    /// command does, the only way to see the artifacts there.
+    /// As `/tools logs` does, the panel opens at once on
+    /// ``TerminalArtifactsPanelController/loadingRow`` and reads the snapshot
+    /// in the background (``TerminalArtifactsPanelController/load()``): the
+    /// command returns at once, and the loop goes on handling the keys (`Esc`
+    /// or `q` close the panel and cancel the read) and the generation. A
+    /// snapshot without artifacts closes the panel and writes the notice of the
+    /// shared `/artifacts` (``artifactsLoadFoundNothing(session:)``).
+    ///
+    /// It accepts no arguments (``ChatSessionNotice/artifactsTakeNoArguments``).
+    /// Without the interactive layout (``detailPanelScreen()``) it prints the
+    /// artifact history as the shared command does (which writes
+    /// ``ChatSessionNotice/noFileArtifacts`` when there is none), the only way
+    /// to see the artifacts there.
     func handleArtifactsCommand(_ command: String) async {
         guard Self.slashCommandArguments(from: command, commandPrefix: "/artifacts").isEmpty else {
             await writeSessionNotice(.artifactsTakeNoArguments)
@@ -76,32 +83,25 @@ extension TerminalChat {
             _ = await terminalAction(presenting: await chatSession.runArtifactsCommand(line: command))
             return
         }
-        let revision = fileArtifactsRevision
-        let snapshot = await chatSession.fileArtifactSnapshot()
-        guard !TerminalArtifactsPanelController.entries(snapshot).isEmpty else {
-            await writeSessionNotice(.noFileArtifacts)
-            return
-        }
         await closeDetailPanel(reason: .replaced, keepsFooterHidden: true)
-        await openDetailPanel(.artifacts(snapshot, revision: revision), on: screen)
+        await openDetailPanel(.artifacts, on: screen)
     }
 
     /// The `/artifacts` part of ``openDetailPanel(_:on:)``: creates the
     /// controller of the panel drawn in `session`, makes it the open panel,
-    /// routes the panel keys to it and opens it on `snapshot`, on the diff of
-    /// the only file or on the list. A change reported since `revision`, the
-    /// revision `snapshot` was read at, is read again at once.
+    /// routes the panel keys to it as for the list (whose `Esc` and `q`
+    /// close the panel while it loads) and starts reading the snapshot
+    /// (``TerminalArtifactsPanelController/load()``), which then opens on the
+    /// diff of the only file or on the list. A change reported meanwhile
+    /// (``fileArtifactsDidChange()``) is read again once the panel has
+    /// loaded.
     ///
     /// The panel marks the rows the operator opened as read, in
     /// ``fileArtifactsReadState`` under the epoch of the incarnation the panel
     /// opened in, so the list flags the rows not opened yet, also after the
     /// panel was closed and opened again, and a panel of an incarnation that
     /// ended records nothing in the next one.
-    func openArtifactsPanel(
-        _ snapshot: ChatFileArtifactSnapshot,
-        revision: UInt64,
-        in session: TerminalModalSession
-    ) async {
+    func openArtifactsPanel(in session: TerminalModalSession) async {
         let chatSession = chatSession
         let epoch = currentIncarnation.epoch
         let controller = TerminalArtifactsPanelController(environment: .init(
@@ -119,6 +119,9 @@ extension TerminalChat {
             modeDidChange: { [weak self] isChoosing in
                 await self?.detailPanelModeDidChange(isChoosing: isChoosing, session: session)
             },
+            loadFoundNoArtifacts: { [weak self] in
+                await self?.artifactsLoadFoundNothing(session: session)
+            },
             sharedChatUnreadCount: { [weak self] in self?.sharedChatUnreadCount ?? 0 },
             readEntryIDs: { [weak self] in self?.fileArtifactsReadState.readEntryIDs(epoch: epoch) ?? [] },
             markEntryRead: { [weak self] entryID in
@@ -130,18 +133,19 @@ extension TerminalChat {
             standardErrorIsTerminal: AgentOutput.standardErrorIsTerminal
         ))
         detailPanel = TerminalDetailPanel(content: .artifacts(controller), session: session)
+        // The routing is set before the read starts: a read that ends at once
+        // routes the keys for what it opens, and this call never overrides it.
+        await setDetailPanelMode(.list, kind: .artifacts)
+        guard detailPanel?.session === session else { return }
+        controller.load()
+    }
 
-        let entries = TerminalArtifactsPanelController.entries(snapshot)
-        if entries.count == 1 {
-            await setDetailPanelMode(.detail, kind: .artifacts)
-            controller.open(entryID: entries[0].id, in: snapshot)
-        } else {
-            await setDetailPanelMode(.list, kind: .artifacts)
-            controller.open(choosing: snapshot)
-        }
-        if fileArtifactsRevision != revision {
-            controller.reload()
-        }
+    /// The read of the panel opened in `session` found no artifact: closes the
+    /// panel, while it is still the one open, and says so.
+    func artifactsLoadFoundNothing(session: TerminalModalSession) async {
+        guard detailPanel?.session === session else { return }
+        await closeDetailPanel(reason: .dismissed)
+        await writeSessionNotice(.noFileArtifacts)
     }
 
     /// The session's file artifacts may have changed: a live or sealed
@@ -152,7 +156,6 @@ extension TerminalChat {
     /// `Artifacts N` badge is counted again
     /// (``refreshArtifactsUnreadBadge()``).
     func fileArtifactsDidChange() {
-        fileArtifactsRevision &+= 1
         refreshArtifactsUnreadBadge()
         guard case let .artifacts(controller)? = detailPanel?.content else { return }
         controller.reload()

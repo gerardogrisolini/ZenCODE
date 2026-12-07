@@ -170,7 +170,19 @@ enum SwiftBundledFeatureCatalog {
                 discoversToolsAtRuntime: true,
                 invocationTimeoutSeconds: 180
             )
-        ]
+,
+        SwiftFeatureRuntime.BundledFeatureDefinition(
+            id: "macos-tools",
+            executableName: "macos-tools-feature",
+            description: "Personal macOS apps, desktop control, and private live screen streaming under macos.*.",
+            sourceRelativePath: "Sources/Features/MacosTools",
+            tools: [],
+            toolNamePrefixes: ["macos."],
+            toolNameAliases: [],
+            discoversToolsAtRuntime: true,
+            supportsPersistentSession: true,
+                        invocationTimeoutSeconds: 180.0
+        )        ]
     }
 
     private static func metadata(for id: String) -> ZenBundledFeatureMetadata {

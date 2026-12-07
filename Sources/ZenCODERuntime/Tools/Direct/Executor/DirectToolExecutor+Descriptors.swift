@@ -11,6 +11,91 @@ import Foundation
 import ToolCore
 
 extension DirectToolExecutor {
+    /// The delegation lifecycle tools: `agent.create`, `agent.wait`, and
+    /// `agent.close`. They run in the agent runtime of the session that
+    /// delegates, so a delegated coordinator
+    /// (``ToolExecutionContext/isDelegatedCoordinator``) runs them only through
+    /// the agent-runtime executor it borrows from its parent
+    /// (``borrowedSubAgentToolExecutor``).
+    static let delegatedSurfaceDelegationToolNames: Set<String> = [
+        "agent.create", "agent.wait", "agent.close",
+    ]
+
+    /// The coordination tools only a root session owns: the delegation
+    /// lifecycle (``delegatedSurfaceDelegationToolNames``) and the task graph
+    /// mutations (`tasks.create`, `tasks.retry`, `tasks.cancel`). An ordinary
+    /// delegated executor neither offers nor runs them, whatever its grant; the
+    /// one of a delegated coordinator does, within its grant, as long as it
+    /// borrows its parent's agent-runtime executor for the delegation lifecycle.
+    static let delegatedSurfaceOwnerToolNames: Set<String> = delegatedSurfaceDelegationToolNames
+        .union(["tasks.create", "tasks.retry", "tasks.cancel"])
+
+    /// Whether this executor serves a delegated sub-agent: its execution
+    /// context is a sub-agent's, or it borrows its parent's agent-runtime
+    /// surface. It stays `true` for a delegated coordinator, which is still a
+    /// sub-agent; what the coordinator changes is the denied set
+    /// (``delegatedSurfaceDeniedToolNames(isTaskBound:)``), not this property.
+    var isDelegatedExecutor: Bool {
+        toolExecutionContext.isSubAgent || borrowedSubAgentToolExecutor != nil
+    }
+
+    /// The canonical names of the tools this executor must neither offer nor
+    /// run, whatever its allowlist (which may be `nil`, unrestricted): empty
+    /// for a root executor; for the executor of a delegated coordinator
+    /// (``ToolExecutionContext/isDelegatedCoordinator``), which sees and runs
+    /// every `agent.*` and `tasks.*` tool its grant names, empty while it
+    /// borrows its parent's agent-runtime executor and otherwise the delegation
+    /// lifecycle tools (``delegatedSurfaceDelegationToolNames``), which it has
+    /// no runtime to run; for any other delegated one (``isDelegatedExecutor``)
+    /// the root-only coordination tools (``delegatedSurfaceOwnerToolNames``),
+    /// plus the task-reporting tools (`SubAgentToolGrant.taskReportingToolNames`)
+    /// unless the session is bound to a task (`isTaskBound`).
+    ///
+    /// The one place that decides what a delegated executor is denied:
+    /// ``descriptors(allowedToolNames:preferredWorkspaceRootURL:sessionID:discoversFeatureTools:)``
+    /// filters by it, and ``delegatedSurfaceDenies(_:sessionID:)`` answers from
+    /// it at execution time.
+    func delegatedSurfaceDeniedToolNames(isTaskBound: Bool) -> Set<String> {
+        guard isDelegatedExecutor else { return [] }
+        if toolExecutionContext.isDelegatedCoordinator {
+            return borrowedSubAgentToolExecutor == nil
+                ? Self.delegatedSurfaceDelegationToolNames
+                : []
+        }
+        return isTaskBound
+            ? Self.delegatedSurfaceOwnerToolNames
+            : Self.delegatedSurfaceOwnerToolNames
+                .union(SubAgentToolGrant.taskReportingToolNames)
+    }
+
+    /// Whether a delegated executor must neither offer nor run the tool named
+    /// `canonicalName` (``delegatedSurfaceDeniedToolNames(isTaskBound:)``):
+    /// the root-only coordination tools, and the task-reporting tools unless
+    /// `sessionID` is bound to a task. Always `false` for a root executor;
+    /// for the executor of a delegated coordinator only the delegation
+    /// lifecycle tools can be denied, and only without a borrowed executor.
+    ///
+    /// The task binding is looked up only for a task-reporting tool of a
+    /// delegated executor: a root executor and the root-only coordination
+    /// tools are settled without it.
+    func delegatedSurfaceDenies(
+        _ canonicalName: String,
+        sessionID: String?
+    ) async -> Bool {
+        // Without a task, the denied set is the widest one: a name outside it
+        // is never denied, and an owner name is denied whatever the binding.
+        guard delegatedSurfaceDeniedToolNames(isTaskBound: false)
+            .contains(canonicalName) else {
+            return false
+        }
+        if Self.delegatedSurfaceOwnerToolNames.contains(canonicalName) {
+            return true
+        }
+        // Only a task-reporting tool is left: denied unless bound to a task.
+        let isTaskBound = await taskToolAdapter.isTaskBound(sessionID: sessionID)
+        return !isTaskBound
+    }
+
     /// The tool descriptors available to `sessionID`, filtered by
     /// `allowedToolNames`.
     ///
@@ -29,6 +114,16 @@ extension DirectToolExecutor {
     /// them (``SwiftFeatureRuntime/exposedFeatureIDs(sessionID:)``); a
     /// sub-agent that inherits its delegating session's exposures reads that
     /// session's instead.
+    ///
+    /// A delegated executor (``isDelegatedExecutor``) never lists the
+    /// root-only coordination tools (``delegatedSurfaceOwnerToolNames``), and
+    /// lists the task-reporting tools only for a session bound to a task,
+    /// whatever `allowedToolNames` is
+    /// (``delegatedSurfaceDeniedToolNames(isTaskBound:)``). The executor of a
+    /// delegated coordinator (``ToolExecutionContext/isDelegatedCoordinator``)
+    /// is the exception: it lists every one of them its `allowedToolNames`
+    /// names, the delegation lifecycle tools only while it borrows its parent's
+    /// agent-runtime executor.
     public func descriptors(
         allowedToolNames: Set<String>? = nil,
         preferredWorkspaceRootURL: URL? = nil,
@@ -98,6 +193,8 @@ extension DirectToolExecutor {
                 + DirectToolCatalog.memoryDescriptors,
             allowedToolNames: allowedToolNames
         )
+        let isTaskBound = await taskToolAdapter.isTaskBound(sessionID: sessionID)
+        let deniedToolNames = delegatedSurfaceDeniedToolNames(isTaskBound: isTaskBound)
         let result = Self.canonicalized(
             protectedCoreDescriptors
                 + providerPriorityDescriptors
@@ -106,8 +203,16 @@ extension DirectToolExecutor {
                 + featureDescriptors
                 + lateCoreDescriptors
         ).map(Self.clientTextFileDescriptor)
+        .map {
+            Self.descriptor(
+                $0,
+                forRole: toolExecutionContext.profileRole,
+                isDelegatedCoordinator: toolExecutionContext.isDelegatedCoordinator
+            )
+        }
+        .filter { !deniedToolNames.contains($0.name) }
 
-        guard await taskToolAdapter.isTaskBound(sessionID: sessionID) else {
+        guard isTaskBound else {
             return result
         }
         return result.map(Self.taskBoundDescriptor)
@@ -191,21 +296,5 @@ extension DirectToolExecutor {
             return nil
         }
         return canonicalName
-    }
-
-    /// Authorization for a compatibility-dispatched coordination tool must be
-    /// evaluated against its canonical catalog name, not the raw alias. A
-    /// read-only profile may retain an external grant named like an alias, but
-    /// that grant cannot unlock the core action reached by fallback dispatch.
-    static func isCoreCoordinationToolAllowed(
-        _ rawToolName: String,
-        allowedToolNames: Set<String>?
-    ) -> Bool {
-        guard let canonicalName = canonicalCoreCoordinationToolName(
-            for: rawToolName
-        ) else {
-            return false
-        }
-        return isAllowed(canonicalName, allowedToolNames: allowedToolNames)
     }
 }

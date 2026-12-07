@@ -141,16 +141,3 @@ extension DirectSubAgentRuntimeTests {
         await parentRuntime.shutdown()
     }
 }
-
-private func directToolCall(
-    name: String,
-    arguments: [String: Any]
-) -> DirectAgentToolCall {
-    let data = try? JSONSerialization.data(withJSONObject: arguments, options: [.sortedKeys])
-    return DirectAgentToolCall(
-        id: UUID().uuidString,
-        name: name,
-        argumentsObject: arguments,
-        argumentsJSON: data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-    )
-}

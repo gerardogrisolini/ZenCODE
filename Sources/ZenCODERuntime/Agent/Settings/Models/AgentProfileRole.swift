@@ -13,10 +13,13 @@ import Foundation
 ///
 /// - `developer`: the default agent when none is selected.
 /// - `builder`: owns `/feature` and the feature-management tools.
-/// - `generic`, `reporter`, `organizer`, `tester`: no runtime
-///   semantics beyond their profile's own configuration. `generic` is the
-///   neutral role for custom agents that fit none of the other roles; it has
-///   no recommended profile.
+/// - `generic`, `reporter`, `tester`: no runtime semantics beyond their
+///   profile's own configuration. `generic` is the neutral role for custom
+///   agents that fit none of the other roles; it has no recommended profile.
+/// - `organizer`: keeps its memory in the `global` graph
+///   (``usesGlobalMemory``), delegates to sub-agents by role
+///   (``delegatesByRole``), and works above the projects instead of in one
+///   (``worksAcrossProjects``).
 /// - `planner`: `/plan` delegates to it and its core tools are forced
 ///   read-only.
 /// - `reviewer`: `/review` delegates to it.
@@ -75,6 +78,12 @@ public enum AgentProfileRole: String, Codable, Sendable, CaseIterable, Hashable 
     /// Whether a session running this role delegates to sub-agents by role
     /// rather than by profile ID.
     public var delegatesByRole: Bool {
+        self == .organizer
+    }
+
+    /// Whether a session running this role works above the projects: its
+    /// working directory is where it was launched, not a project.
+    public var worksAcrossProjects: Bool {
         self == .organizer
     }
 }

@@ -15,6 +15,8 @@ public struct FeaturePersistentRequest: Codable, Sendable {
     public let operation: Operation
     public let toolName: String?
     public let workingDirectoryPath: String?
+    /// Host metadata outside the tool arguments. Absent on legacy frames and one-shot calls.
+    public let hostGatedToolName: String?
     public let inputData: Data?
 
     public init(
@@ -24,11 +26,23 @@ public struct FeaturePersistentRequest: Codable, Sendable {
         workingDirectoryPath: String? = nil,
         inputData: Data? = nil
     ) {
+        self.init(id: id, operation: operation, toolName: toolName, workingDirectoryPath: workingDirectoryPath, inputData: inputData, hostGatedToolName: nil)
+    }
+
+    public init(
+        id: UUID = UUID(),
+        operation: Operation,
+        toolName: String? = nil,
+        workingDirectoryPath: String? = nil,
+        inputData: Data? = nil,
+        hostGatedToolName: String?
+    ) {
         self.id = id
         self.operation = operation
         self.toolName = toolName
         self.workingDirectoryPath = workingDirectoryPath
         self.inputData = inputData
+        self.hostGatedToolName = hostGatedToolName
     }
 }
 

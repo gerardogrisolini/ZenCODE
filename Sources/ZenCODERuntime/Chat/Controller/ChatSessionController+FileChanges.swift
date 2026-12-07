@@ -40,6 +40,12 @@ final class ChatFileArtifactTurn {
 
 /// The file artifacts of a session as `/artifacts` lists them: the finished
 /// turns and, while a turn runs, the net changes of that turn so far.
+///
+/// The evidence is limited per file, not per turn: each file keeps up to 64 KiB
+/// of patch, whole when it fits, otherwise its beginning with the truncation
+/// explanation (see ``FileChangeArtifactMapper/truncatedPatchExplanation(shown:total:)``).
+/// The turns of `finishedFileArtifactTurns()` and of the printed history keep the
+/// 256 KiB budget per turn instead.
 public struct ChatFileArtifactSnapshot: Sendable, Equatable {
     /// Finished turns, oldest first, then the turn in progress when it changed files.
     public let turns: [SessionFileArtifactHistory.Turn]
@@ -87,6 +93,12 @@ extension ChatSessionController {
     /// with the mapping of a finished turn. A turn that finishes while this
     /// reads is listed once, as finished. A session change while this reads
     /// answers an empty snapshot, so nothing of the previous session is listed.
+    ///
+    /// For the terminal `/artifacts` panel, which shows one file at a time: the
+    /// evidence of every file, finished or in progress, is limited to the per-file
+    /// limit (64 KiB) and shares no budget with the other files of its turn, unlike
+    /// ``finishedFileArtifactTurns()`` and the printed history (64 KiB per text and
+    /// 256 KiB per turn).
     public func fileArtifactSnapshot() async -> ChatFileArtifactSnapshot {
         let observedSessionID = sessionID
         let history = fileArtifactHistory
@@ -99,14 +111,17 @@ extension ChatSessionController {
             if let summary {
                 let number = await history.pendingTurnNumber(context.id)
                 guard sessionID == observedSessionID, fileArtifactHistory === history else { return stale }
-                let artifacts = FileChangeArtifactMapper.artifacts(from: summary, workingDirectory: workingDirectory)
+                let artifacts = FileChangeArtifactMapper.artifacts(
+                    from: summary, workingDirectory: workingDirectory,
+                    turnByteLimit: FileChangeArtifactMapper.noTurnByteLimit
+                )
                 if let number, !artifacts.isEmpty {
                     active = SessionFileArtifactHistory.Turn(number: number, artifacts: artifacts)
                 }
             }
         }
         // Read last: a turn finished meanwhile wins over its view in progress.
-        var turns = await history.snapshot()
+        var turns = await history.panelSnapshot()
         guard sessionID == observedSessionID, fileArtifactHistory === history else { return stale }
         guard let active, !turns.contains(where: { $0.number == active.number }) else {
             return ChatFileArtifactSnapshot(turns: turns, activeTurnNumber: nil)

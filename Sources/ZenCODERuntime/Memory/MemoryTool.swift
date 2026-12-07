@@ -16,6 +16,10 @@ public struct MemoryToolContext: Sendable {
     /// see and change only that profile's entries, and new entries carry it
     /// (see `MemoryAuthorScope`).
     public let author: String?
+    /// The role of the executing agent's profile, `nil` without one. Only a
+    /// role that works across projects (``AgentProfileRole/worksAcrossProjects``)
+    /// may read another project's memory with the `project` argument.
+    package let profileRole: AgentProfileRole?
     public let currentDate: Date
     public let currentTimeZone: TimeZone
 
@@ -25,8 +29,26 @@ public struct MemoryToolContext: Sendable {
         currentDate: Date = Date(),
         currentTimeZone: TimeZone = .current
     ) {
+        self.init(
+            graphTarget: graphTarget,
+            author: author,
+            profileRole: nil,
+            currentDate: currentDate,
+            currentTimeZone: currentTimeZone
+        )
+    }
+
+    /// The context of an agent whose profile has `profileRole`.
+    package init(
+        graphTarget: MemoryGraphTarget?,
+        author: String?,
+        profileRole: AgentProfileRole?,
+        currentDate: Date = Date(),
+        currentTimeZone: TimeZone = .current
+    ) {
         self.graphTarget = graphTarget
         self.author = author
+        self.profileRole = profileRole
         self.currentDate = currentDate
         self.currentTimeZone = currentTimeZone
     }
@@ -49,6 +71,11 @@ public enum MemoryTool {
         context: MemoryToolContext,
         memoryService: MemoryService = MemoryService()
     ) async throws -> ToolExecutionOutput {
+        // The memory of another project is read-only: a tool that changes
+        // memory refuses `project` before it does anything else.
+        if mutatingToolDescriptors.contains(where: { $0.name == request.name }) {
+            try rejectProject(in: request.arguments, tool: request.name)
+        }
         switch request.name {
         case "memory.read":
             return try await read(
@@ -102,6 +129,7 @@ public enum MemoryTool {
         context: MemoryToolContext,
         memoryService: MemoryService
     ) async throws -> ToolExecutionOutput {
+        let project = try projectRead(in: arguments, context: context, tool: "memory.read")
         let includeArchived = parsedIncludeArchived(from: arguments)
         let limit = parsedLimit(from: arguments)
         let offset = parsedOffset(from: arguments)
@@ -109,35 +137,48 @@ public enum MemoryTool {
         let filter = parsedFilter(from: arguments)
 
         // One extra entry tells whether the journal continues past this page.
-        let page = try await memoryService.readEntries(
-            target: context.graphTarget,
-            author: context.author,
-            includeArchived: includeArchived,
-            offset: offset,
-            limit: limit + 1,
-            filter: filter
-        )
+        let page: [MemoryEntry]
+        if let project {
+            page = try await memoryService.readEntries(
+                readOnlyWorkspace: project.workspace,
+                includeArchived: includeArchived,
+                offset: offset,
+                limit: limit + 1,
+                filter: filter
+            )
+        } else {
+            page = try await memoryService.readEntries(
+                target: context.graphTarget,
+                author: context.author,
+                includeArchived: includeArchived,
+                offset: offset,
+                limit: limit + 1,
+                filter: filter
+            )
+        }
         let hasMore = page.count > limit
         let resolvedEntries = Array(page.prefix(limit))
 
         var text = renderEntries(
             resolvedEntries,
             detail: detail,
-            workspaceRoot: citedPathsRoot(for: context, detail: detail),
+            workspaceRoot: citedPathsRoot(for: context, project: project, detail: detail),
             showsAuthor: true
         )
         if hasMore {
-            text += "\nMore entries follow: call memory.read again with offset \(offset + limit)."
+            // The next page is of the same graph: the project is passed again.
+            let repeatedProject = project.map { " and the same project \"\($0.reference)\"" } ?? ""
+            text += "\nMore entries follow: call memory.read again with offset \(offset + limit)\(repeatedProject)."
         }
         return ToolExecutionOutput(
-            text: text,
-            rawResult: .object([
+            text: Self.text(text, readingProject: project),
+            rawResult: rawResult([
                 "count": .number(Double(resolvedEntries.count)),
                 "offset": .number(Double(offset)),
                 "hasMore": .bool(hasMore),
                 "detail": .string(detail.rawValue),
                 "entries": .array(resolvedEntries.map { memoryJSONValue($0, detail: detail) })
-            ])
+            ], readingProject: project)
         )
     }
 
@@ -146,6 +187,7 @@ public enum MemoryTool {
         context: MemoryToolContext,
         memoryService: MemoryService
     ) async throws -> ToolExecutionOutput {
+        let project = try projectRead(in: arguments, context: context, tool: "memory.search")
         guard let query = arguments["query"]?.stringValue?
             .trimmingCharacters(in: .whitespacesAndNewlines),
               !query.isEmpty else {
@@ -157,27 +199,38 @@ public enum MemoryTool {
         let detail = parsedDetail(from: arguments)
         let filter = parsedFilter(from: arguments)
 
-        let entries = try await memoryService.searchEntries(
-            query: query,
-            target: context.graphTarget,
-            author: context.author,
-            includeArchived: includeArchived,
-            limit: limit,
-            filter: filter
-        )
+        let entries: [MemoryEntry]
+        if let project {
+            entries = try await memoryService.searchEntries(
+                query: query,
+                readOnlyWorkspace: project.workspace,
+                includeArchived: includeArchived,
+                limit: limit,
+                filter: filter
+            )
+        } else {
+            entries = try await memoryService.searchEntries(
+                query: query,
+                target: context.graphTarget,
+                author: context.author,
+                includeArchived: includeArchived,
+                limit: limit,
+                filter: filter
+            )
+        }
 
-        let pathsRoot = citedPathsRoot(for: context, detail: detail)
+        let pathsRoot = citedPathsRoot(for: context, project: project, detail: detail)
         return ToolExecutionOutput(
-            text: """
+            text: Self.text("""
             Query: \(query)
             \(renderEntries(entries, detail: detail, workspaceRoot: pathsRoot, showsAuthor: true))
-            """,
-            rawResult: .object([
+            """, readingProject: project),
+            rawResult: rawResult([
                 "query": .string(query),
                 "count": .number(Double(entries.count)),
                 "detail": .string(detail.rawValue),
                 "entries": .array(entries.map { memoryJSONValue($0, detail: detail) })
-            ])
+            ], readingProject: project)
         )
     }
 
@@ -186,28 +239,41 @@ public enum MemoryTool {
         context: MemoryToolContext,
         memoryService: MemoryService
     ) async throws -> ToolExecutionOutput {
+        let project = try projectRead(in: arguments, context: context, tool: "memory.get")
         guard let rawIdentifier = arguments["id"]?.stringValue?
             .trimmingCharacters(in: .whitespacesAndNewlines),
               !rawIdentifier.isEmpty else {
             throw MemoryServiceError.missingField("id")
         }
-        guard let entry = try await memoryService.entry(
-            id: rawIdentifier,
-            target: context.graphTarget,
-            author: context.author
-        ) else {
+        let foundEntry: MemoryEntry?
+        if let project {
+            foundEntry = try await memoryService.entry(
+                id: rawIdentifier,
+                readOnlyWorkspace: project.workspace
+            )
+        } else {
+            foundEntry = try await memoryService.entry(
+                id: rawIdentifier,
+                target: context.graphTarget,
+                author: context.author
+            )
+        }
+        guard let entry = foundEntry else {
             throw MemoryServiceError.entryNotFound(rawIdentifier)
         }
         return ToolExecutionOutput(
-            text: renderEntry(
-                entry,
-                workspaceRoot: citedPathsRoot(for: context, detail: .full),
-                showsAuthor: true
+            text: Self.text(
+                renderEntry(
+                    entry,
+                    workspaceRoot: citedPathsRoot(for: context, project: project, detail: .full),
+                    showsAuthor: true
+                ),
+                readingProject: project
             ),
-            rawResult: .object([
+            rawResult: rawResult([
                 "found": .bool(true),
                 "entry": memoryJSONValue(entry)
-            ])
+            ], readingProject: project)
         )
     }
 

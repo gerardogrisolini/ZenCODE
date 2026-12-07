@@ -45,6 +45,18 @@ extension TerminalChat {
         await voiceSession.handleCommand(command)
     }
 
+    /// Follows the model of this chat with voice mode (see
+    /// ``VoiceModeSession/followSessionModel()``): on a model that runs live
+    /// voice the provider hears the microphone and speaks by itself, on every
+    /// other model voice mode dictates. Called when the model changes and when
+    /// the panel loop starts. Outside the loop (`-p`, ACP, and every
+    /// non-interactive mode, where ``voiceEventQueue`` is `nil`) it does
+    /// nothing: a model change never starts voice mode on its own there.
+    func followVoiceModel(sessionChanged: Bool = false) async {
+        guard voiceEventQueue != nil else { return }
+        await voiceSession.followSessionModel(sessionChanged: sessionChanged)
+    }
+
     /// The instruction that goes out with a prompt (see
     /// ``VoiceModeSession/turnInstruction()``). The runtime merges it into
     /// the outgoing copy of the user message only (see
@@ -219,6 +231,29 @@ final class TerminalVoiceModeHost: VoiceModeSessionHost {
     func voiceModeDidStop() async {
         reader.setVoiceDictationEndedHandler(nil)
         await reader.setPanelSpeaking(false)
+    }
+
+    // MARK: Live voice
+
+    /// Whether the model of this chat's session runs on a live voice provider:
+    /// `/voice on` then starts a live voice controller instead of dictation,
+    /// and ``VoiceModeSession/followSessionModel()`` keeps voice mode on that
+    /// model. `false` without a chat.
+    func voiceModeUsesRealtimeModel() async -> Bool {
+        await chat?.chatSession.usesRealtimeVoiceModel() ?? false
+    }
+
+    /// Attaches the live voice of this chat's selected model, or `nil` when it
+    /// has none after all. The session owns the link from here on.
+    func voiceModeAttachRealtimeVoice() async throws -> RealtimeVoiceLink? {
+        try await chat?.chatSession.attachRealtimeVoice()
+    }
+
+    /// The model of this chat's session, as its status bar names it: voice
+    /// mode that was switched off stays off until another live model is
+    /// selected (see ``VoiceModeSession/followSessionModel(sessionChanged:)``).
+    func voiceModeModelIdentifier() async -> String? {
+        chat?.chatSession.statusModel().modelID
     }
 
     // MARK: Dictation

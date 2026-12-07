@@ -223,6 +223,10 @@ public struct AgentRuntimeConfiguration: Sendable {
     /// ``delegatingSessionID``, projected into the child's
     /// ``ToolExecutionContext``; `false` for a top-level session.
     public private(set) var inheritsFeatureExposures: Bool
+    /// Whether this sub-agent is the delegated coordinator of its root session
+    /// (`coordinator: true` of `agent.create`), projected into the child's
+    /// ``ToolExecutionContext``; `false` for any other session.
+    public private(set) var isDelegatedCoordinator: Bool
     /// The session's feature runtime, which a backend factory must reuse when
     /// it builds a backend. Reusing it keeps the feature processes (and the
     /// connections they hold, such as the authorized Xcode connection of
@@ -247,6 +251,7 @@ public struct AgentRuntimeConfiguration: Sendable {
         profileRole: AgentProfileRole? = nil,
         delegatingSessionID: String? = nil,
         inheritsFeatureExposures: Bool = false,
+        isDelegatedCoordinator: Bool = false,
         swiftFeatureRuntime: SwiftFeatureRuntime? = nil
     ) {
         self.modelID = modelID?.nilIfBlank
@@ -267,6 +272,7 @@ public struct AgentRuntimeConfiguration: Sendable {
         self.profileRole = profileRole
         self.delegatingSessionID = delegatingSessionID?.nilIfBlank
         self.inheritsFeatureExposures = inheritsFeatureExposures
+        self.isDelegatedCoordinator = isDelegatedCoordinator
         self.swiftFeatureRuntime = swiftFeatureRuntime
     }
 
@@ -334,6 +340,39 @@ public struct AgentRuntimeConfiguration: Sendable {
         }
     }
 
+    /// This configuration for the delegated coordinator of its root session
+    /// (see ``isDelegatedCoordinator``), or, with `false`, for any other
+    /// session.
+    public func withDelegatedCoordinator(
+        _ isDelegatedCoordinator: Bool
+    ) -> AgentRuntimeConfiguration {
+        renormalized { $0.isDelegatedCoordinator = isDelegatedCoordinator }
+    }
+
+    /// The identity a backend built from this configuration attaches to the
+    /// tool executions of its executor: the agent and profile identity, the
+    /// delegating session, and the flags that shape what the executor offers
+    /// (``inheritsFeatureExposures``, ``isDelegatedCoordinator``). `modelID` is
+    /// the one the backend runs, which each backend resolves from its own
+    /// provider; `isSubAgent` says whether the backend serves a sub-agent.
+    func toolExecutionContext(
+        modelID: String?,
+        isSubAgent: Bool
+    ) -> ToolExecutionContext {
+        ToolExecutionContext(
+            agentID: agentID,
+            agentName: agentName,
+            profileID: profileID,
+            profileName: profileName,
+            profileRole: profileRole,
+            modelID: modelID,
+            isSubAgent: isSubAgent,
+            delegatingSessionID: delegatingSessionID,
+            inheritsFeatureExposures: inheritsFeatureExposures,
+            isDelegatedCoordinator: isDelegatedCoordinator
+        )
+    }
+
     /// A copy with `change` applied, passed again through the initializer so
     /// every value, changed or not, keeps the initializer's normalization.
     private func renormalized(
@@ -358,6 +397,7 @@ public struct AgentRuntimeConfiguration: Sendable {
             profileRole: copy.profileRole,
             delegatingSessionID: copy.delegatingSessionID,
             inheritsFeatureExposures: copy.inheritsFeatureExposures,
+            isDelegatedCoordinator: copy.isDelegatedCoordinator,
             swiftFeatureRuntime: copy.swiftFeatureRuntime
         )
     }

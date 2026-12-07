@@ -15,6 +15,7 @@ import FoundationNetworking
 enum AgentCoreBackendError: LocalizedError {
     case missingRemoteProvider
     case missingRemoteAPIKey(String)
+    case realtimeDelegationUnsupported
 
     var errorDescription: String? {
         switch self {
@@ -22,6 +23,8 @@ enum AgentCoreBackendError: LocalizedError {
             return "The selected remote provider is no longer configured in ZenCODE."
         case let .missingRemoteAPIKey(providerName):
             return "No API key is stored for \(providerName). Run zen --setup to configure that provider."
+        case .realtimeDelegationUnsupported:
+            return "Live models run only the main conversation. Bind a text model to the delegated profile with zen --setup."
         }
     }
 }

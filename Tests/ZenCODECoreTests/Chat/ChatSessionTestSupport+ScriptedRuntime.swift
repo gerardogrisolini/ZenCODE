@@ -38,6 +38,10 @@ actor ScriptedChatRuntime: ChatSessionManagementRuntime {
     nonisolated let taskOrchestrator: SessionTaskOrchestrator
 
     private let defaultToolAuthorization: AgentToolAuthorizationHandler?
+    private var nextRealtimeVoiceLink: RealtimeVoiceLink?
+    /// The `onToolWillExecute` hook of the last live voice attachment: a test
+    /// awaits it before a voice tool touches the disk, as the live client does.
+    private(set) var realtimeVoiceToolWillExecute: (@Sendable (DirectAgentToolCall) async -> Void)?
     private var scripts: [Script] = []
     private var plannerSnapshots: [DirectSubAgentRuntime.AgentSnapshot] = []
     private(set) var prompts: [String] = []
@@ -88,6 +92,22 @@ actor ScriptedChatRuntime: ChatSessionManagementRuntime {
 
     func append(_ script: @escaping Script) {
         scripts.append(script)
+    }
+
+    func setNextRealtimeVoiceLink(_ link: RealtimeVoiceLink) {
+        nextRealtimeVoiceLink = link
+    }
+
+    func attachRealtimeVoice(
+        configuration _: AgentCoreSessionConfiguration,
+        authorizeTool _: AgentToolAuthorizationHandler?,
+        onToolWillExecute: (@Sendable (DirectAgentToolCall) async -> Void)?
+    ) async throws -> RealtimeVoiceLink? {
+        defer { nextRealtimeVoiceLink = nil }
+        if nextRealtimeVoiceLink != nil {
+            realtimeVoiceToolWillExecute = onToolWillExecute
+        }
+        return nextRealtimeVoiceLink
     }
 
     func setPlannerSnapshots(_ snapshots: [DirectSubAgentRuntime.AgentSnapshot]) {

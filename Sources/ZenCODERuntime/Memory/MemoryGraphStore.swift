@@ -75,6 +75,38 @@ package actor MemoryGraphStore {
         )
     }
 
+    /// Opens the graph at `graphURL` for reading only, as the memory of another
+    /// project is read. Nothing on disk is touched: no directory, graph, lock
+    /// or vectors file is created, and no permission is changed (`open` goes
+    /// through `JSONMemoryPersistence/load()`, which tightens the mode of
+    /// what exists). A project without a graph is an empty one, and stays
+    /// without it.
+    ///
+    /// The store is meant for `entries`, `search` and `entry`, which reload the
+    /// durable graph on every request; a mutation on it would persist like any
+    /// other, so callers keep it to those reads and do not share it through
+    /// ``MemoryGraphStoreRegistry``.
+    static func openReadOnly(graphURL: URL) async throws -> MemoryGraphStore {
+        let embedder = MemoryEmbedding.provider()
+        let persistence = JSONMemoryPersistence(url: graphURL)
+        // The same decode a request-time reload does: it never writes, throws
+        // on a graph it cannot read, and returns an empty graph when absent.
+        let initialGraph = try await persistence.reloadReadOnly()
+        let engine = MemoryEngine(
+            graph: initialGraph,
+            embedder: embedder,
+            persistence: persistence,
+            selector: ScoreThresholdMemorySelector(),
+            semanticFailureReporter: MemoryEmbeddingFallback.defaultReporter
+        )
+        return MemoryGraphStore(
+            graphURL: graphURL,
+            engine: engine,
+            embedder: embedder,
+            semanticFailureReporter: MemoryEmbeddingFallback.defaultReporter
+        )
+    }
+
     // MARK: - Reads
 
     // Store-level reads use one coherent snapshot per request: the engine
@@ -84,7 +116,10 @@ package actor MemoryGraphStore {
     // Every read and mutation takes a `visibility`: the entries one profile
     // owns (see `MemoryAuthorScope`). Reads run on the snapshot restricted to
     // it, mutations treat any other entry as missing. `nil` addresses the whole
-    // graph, for maintenance and tests; sessions always pass a scope.
+    // graph, for maintenance and tests, and for the read-only reads of a
+    // project's memory by an agent that works across projects (see
+    // `MemoryService.readEntries(readOnlyWorkspace:...)`); every other session
+    // passes a scope.
 
     /// Journal page: newest first, after `offset` matching entries.
     func entries(

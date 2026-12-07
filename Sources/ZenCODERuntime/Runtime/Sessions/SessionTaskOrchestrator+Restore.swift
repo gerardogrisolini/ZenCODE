@@ -8,13 +8,31 @@
 import Foundation
 
 extension SessionTaskOrchestrator {
+    /// Restores `snapshot` into the session and makes it current, keeping the
+    /// session's other graphs.
+    ///
+    /// A root supervised by a delegated coordinator may still restore a graph
+    /// (session restore), but never displace or rewrite the coordinator's
+    /// work: the restore is refused with the supervised-root denial when it
+    /// would make current a graph other than the current non-terminal graph,
+    /// or replace a graph with active attempts. Restoring the current graph
+    /// onto itself without active attempts stays allowed. Without supervision
+    /// (and for the delegated coordinator itself) nothing changes.
     @discardableResult
     public func restoreTaskGraph(
         _ snapshot: TaskGraphSnapshot,
         sessionID rawSessionID: String,
         interruptActiveAttempts: Bool = true
     ) throws -> TaskGraphSnapshot {
-        let sessionID = try requireRootAccess(rawSessionID)
+        let access = try ownerAccess(rawSessionID)
+        let sessionID = access.sessionID
+        if let coordinatorSessionID = access.supervisingCoordinatorSessionID {
+            try requireSupervisedRestore(
+                graphID: snapshot.id,
+                sessionID: sessionID,
+                coordinatorSessionID: coordinatorSessionID
+            )
+        }
         var graph = snapshot
         try validate(graph)
         if interruptActiveAttempts {
@@ -37,6 +55,29 @@ extension SessionTaskOrchestrator {
             graphID: graph.id
         )
         return graph
+    }
+
+    /// The restore rule of a supervised root (see
+    /// ``restoreTaskGraph(_:sessionID:interruptActiveAttempts:)``): `graphID`
+    /// may become current only when no other non-terminal graph is current,
+    /// and may not replace a graph with active attempts.
+    private func requireSupervisedRestore(
+        graphID: String,
+        sessionID: String,
+        coordinatorSessionID: String
+    ) throws {
+        let state = sessionStates[sessionID] ?? .empty
+        var displacesCurrentGraph = false
+        if let currentGraphID = state.currentGraphID,
+           currentGraphID != graphID,
+           let current = state.graphs[currentGraphID],
+           !current.state.isTerminal {
+            displacesCurrentGraph = true
+        }
+        let replacesActiveAttempts = state.graphs[graphID]?.hasActiveAttempt ?? false
+        if displacesCurrentGraph || replacesActiveAttempts {
+            throw Self.supervisedRootDenied(coordinatorSessionID: coordinatorSessionID)
+        }
     }
 
     func restoreCheckpoint(

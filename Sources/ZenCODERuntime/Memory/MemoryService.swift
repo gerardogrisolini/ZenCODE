@@ -30,7 +30,15 @@ public final class MemoryService: @unchecked Sendable {
 
     /// Memory-tool guidance for the session's tool surface: a read-only surface
     /// gets guidance that does not suggest unavailable mutations.
-    static func toolUsagePromptSection(readOnly: Bool) -> String {
+    ///
+    /// A role that works across projects (``AgentProfileRole/worksAcrossProjects``)
+    /// gets its own wording (see `acrossProjectsToolUsagePromptSection`): its
+    /// memory is the user's global journal, not the state of a project. The text
+    /// for every other role is the one below.
+    static func toolUsagePromptSection(readOnly: Bool, worksAcrossProjects: Bool = false) -> String {
+        if worksAcrossProjects {
+            return acrossProjectsToolUsagePromptSection(readOnly: readOnly)
+        }
         if readOnly {
             return """
             Memory tools (read-only):
@@ -122,6 +130,70 @@ public final class MemoryService: @unchecked Sendable {
         let (store, visibility) = try await scoped(target, author: author)
         return try await store
             .entry(id: MemoryIdentifier.validated(id), visibility: visibility)
+            .map { MemoryEntry($0) }
+    }
+
+    // MARK: - Reads of another project's memory
+
+    // An agent that works across projects (see
+    // `AgentProfileRole.worksAcrossProjects`) reads the memory of a project: the
+    // workspace graph of its folder, with the entries of every author, and
+    // never writes it. These reads open the graph through
+    // `MemoryGraphStoreRegistry.readOnlyStore(graphURL:)`, so they create,
+    // change and cache nothing, and a project without a graph reads as empty.
+
+    /// Journal page of the workspace graph of the project at
+    /// `readOnlyWorkspace`, with the entries of all authors: newest first,
+    /// skipping `offset` matching entries, narrowed by `filter`.
+    package func readEntries(
+        readOnlyWorkspace: URL,
+        includeArchived: Bool = false,
+        offset: Int = 0,
+        limit: Int,
+        filter: MemoryEntryFilter = .none
+    ) async throws -> [MemoryEntry] {
+        try await readOnlyStore(workspace: readOnlyWorkspace)
+            .entries(
+                includeArchived: includeArchived,
+                offset: offset,
+                limit: limit,
+                filter: filter
+            )
+            .map { MemoryEntry($0) }
+    }
+
+    /// Ranked lookup in the workspace graph of the project at
+    /// `readOnlyWorkspace`, with the entries of all authors, narrowed by
+    /// `filter`.
+    package func searchEntries(
+        query: String,
+        readOnlyWorkspace: URL,
+        includeArchived: Bool = false,
+        limit: Int,
+        filter: MemoryEntryFilter = .none
+    ) async throws -> [MemoryEntry] {
+        let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalizedQuery.isEmpty else {
+            throw MemoryServiceError.missingField("query")
+        }
+        return try await readOnlyStore(workspace: readOnlyWorkspace)
+            .search(
+                query: normalizedQuery,
+                includeArchived: includeArchived,
+                limit: limit,
+                filter: filter
+            )
+            .map { MemoryEntry($0) }
+    }
+
+    /// The entry `id` of the workspace graph of the project at
+    /// `readOnlyWorkspace`, whoever wrote it.
+    package func entry(
+        id: String,
+        readOnlyWorkspace: URL
+    ) async throws -> MemoryEntry? {
+        try await readOnlyStore(workspace: readOnlyWorkspace)
+            .entry(id: MemoryIdentifier.validated(id))
             .map { MemoryEntry($0) }
     }
 
@@ -241,6 +313,17 @@ public final class MemoryService: @unchecked Sendable {
     }
 
     // MARK: - Store resolution
+
+    /// The read-only store of the workspace graph of the project at
+    /// `workspace`.
+    private func readOnlyStore(workspace: URL) async throws -> MemoryGraphStore {
+        try await MemoryGraphStoreRegistry.shared.readOnlyStore(
+            graphURL: MemoryGraphLocation.graphURL(
+                for: .workspace(workspace),
+                fileManager: fileManager
+            )
+        )
+    }
 
     /// The store of `target` and the scope `author` works in there.
     private func scoped(

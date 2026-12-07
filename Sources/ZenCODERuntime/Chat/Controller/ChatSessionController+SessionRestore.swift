@@ -52,6 +52,7 @@ extension ChatSessionController {
             )
         }
         await prepareForSavedSessionLoad()
+        invalidateRealtimeVoicePresentation()
         await managementRuntime?.resetSession(id: sessionID)
         sessionID = savedSession.sessionID
         return try await installSavedSession(savedSession, checkpointEntryID: checkpointEntryID)
@@ -118,9 +119,9 @@ extension ChatSessionController {
             throw error
         }
         selection.agent = agent
-        // The restored agent counts as selected again: read the launch folder
+        // The restored agent counts as selected again: read the known projects
         // anew when the restored session's prompt is composed.
-        launchFolderProjectsCache = nil
+        knownProjectsCache = nil
         // Next to the suspension that follows, so the call opens no new window
         // on the state installed above.
         await effectivePresenter(for: nil).sessionDidChange(sessionID: sessionID)

@@ -35,6 +35,7 @@ public enum ZenCODEAgentProfileSetupRunner {
     enum AgentInstructionsEditChoice: Hashable {
         case keep
         case editInEditor
+        case useRecommended
     }
 
     @discardableResult
@@ -301,7 +302,10 @@ public enum ZenCODEAgentProfileSetupRunner {
             title: "Prompt skills for \(name)",
             defaultSkills: defaultAgent?.skills ?? []
         )
-        let instructions = try promptInstructions(defaultValue: defaultAgent?.instructions)
+        let instructions = try promptInstructions(
+            defaultValue: defaultAgent?.instructions,
+            recommendedInstructions: defaultAgent.flatMap(recommendedInstructions(for:))
+        )
 
         return AgentProfileStore.normalizedAgentForSave(AgentProfile(
             id: defaultAgent?.id ?? UUID().uuidString,

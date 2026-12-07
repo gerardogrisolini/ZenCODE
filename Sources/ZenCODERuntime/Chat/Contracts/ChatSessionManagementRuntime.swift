@@ -60,6 +60,28 @@ public protocol ChatSessionManagementRuntime: ChatSessionRuntime {
         sessionID: String
     ) async
 
+    // MARK: Live voice
+
+    /// Attaches a live voice link to the session of `configuration`, or returns
+    /// `nil` when the runtime (or the session's model) has no live voice.
+    ///
+    /// The link outlives the call: it stays attached until it is closed or its
+    /// session ends, and its tool calls are authorized through `authorizeTool`
+    /// under the link's own turn identity. `onToolWillExecute` is awaited
+    /// with each voice tool call before it runs, as the hook of the same name
+    /// is for the tool calls of a typed turn's `sendPrompt`.
+    func attachRealtimeVoice(
+        configuration: AgentCoreSessionConfiguration,
+        authorizeTool: AgentToolAuthorizationHandler?,
+        onToolWillExecute: (@Sendable (DirectAgentToolCall) async -> Void)?
+    ) async throws -> RealtimeVoiceLink?
+
+    /// Whether the session of `configuration` runs on a live model. It creates
+    /// no session and opens no connection.
+    func supportsRealtimeVoice(
+        configuration: AgentCoreSessionConfiguration
+    ) async -> Bool
+
     // MARK: Checkpoints and task graphs
 
     func saveEngineCheckpoint(
@@ -160,6 +182,25 @@ public protocol ChatSessionManagementRuntime: ChatSessionRuntime {
         preferredWorkspaceRootURL: URL?,
         sessionID: String?
     ) async -> [DirectToolDescriptor]
+}
+
+extension ChatSessionManagementRuntime {
+    /// The runtime has no live voice unless it implements the attachment
+    /// itself (``AgentCoreSessionRunner`` forwards it to its live backend).
+    public func attachRealtimeVoice(
+        configuration _: AgentCoreSessionConfiguration,
+        authorizeTool _: AgentToolAuthorizationHandler?,
+        onToolWillExecute _: (@Sendable (DirectAgentToolCall) async -> Void)?
+    ) async throws -> RealtimeVoiceLink? {
+        nil
+    }
+
+    /// A runtime without live sessions never runs on a live model.
+    public func supportsRealtimeVoice(
+        configuration _: AgentCoreSessionConfiguration
+    ) async -> Bool {
+        false
+    }
 }
 
 extension AgentCoreSessionRunner: ChatSessionManagementRuntime {}

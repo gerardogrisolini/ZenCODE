@@ -268,10 +268,29 @@ public actor AgentCoreSessionRunner {
         try verifyBackendGeneration(generation)
         sessions[configuration.sessionID] = configuration
         beginSessionGeneration(for: configuration.sessionID)
+        registerKnownProject(for: configuration)
         ZenLogger.debug(
             .viewModelRuntime,
             "agent core session runner created session id=\(configuration.sessionID) history=\(configuration.history.count) tools=\(configuration.allowedToolNames?.count ?? 0)."
         )
+    }
+
+    /// Records the session's working directory among the known projects (see
+    /// ``KnownProjects``). Only top-level sessions reach this runner: the
+    /// sessions of delegated sub-agents are created on their own backends.
+    /// Best effort: a failure is logged and never fails the session.
+    private func registerKnownProject(for configuration: AgentCoreSessionConfiguration) {
+        do {
+            try KnownProjectRegistry.register(
+                workingDirectory: configuration.workingDirectory,
+                role: configuration.agentRole
+            )
+        } catch {
+            ZenLogger.warning(
+                .viewModelRuntime,
+                "agent core session runner could not register the project of session id=\(configuration.sessionID): \(error.localizedDescription)"
+            )
+        }
     }
 
     public func updateSessionOptions(

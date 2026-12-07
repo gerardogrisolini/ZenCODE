@@ -112,8 +112,12 @@ choose, as `zen --ui --working-directory <folder>` would. After a cancel, the
 window offers **Choose Folder…** again and **Quit ZenCODE**. Opened this way,
 the app reads the settings of `~/.zencode`, has the environment of the Finder
 instead of the terminal's (`local.exec` still runs the commands in a login
-shell), and is the app that macOS asks the microphone and speech recognition
-permissions for; being signed ad hoc, it may ask them again after a rebuild.
+shell), and is the app that macOS asks the permissions for: the microphone
+and speech recognition of voice mode, and the Calendars, Reminders, Contacts,
+and Automation (Mail, Messages, Notes, Photos) access of the `macos.*` tools,
+which the `Organizer` uses. Grant them to `ZenCODE` under *System Settings >
+Privacy & Security*; being signed ad hoc, it may ask them again after a
+rebuild.
 
 Adding the bundle never stops `zen --ui`: when it cannot be added (for example
 when `/Applications` is not writable), a warning is printed and the app starts
@@ -502,11 +506,11 @@ reader.
 ## Voice
 
 Voice mode (`/voice`) works in the app as in the terminal (see
-[voice.md](voice.md#voice-mode-in-the-terminal)): you speak your prompts to
-any agent and hear the answers read aloud. Speech recognition and speech
-synthesis run on the Mac, with the system speech frameworks, and the model
-provider receives only the recognized text. The commands and their texts are
-the terminal's: `/voice on` starts voice mode, `/voice off` stops it,
+[voice.md](voice.md#voice-mode-in-the-terminal)). With dictation, you speak your
+prompts to any agent and hear the answers read aloud. Speech recognition and
+speech synthesis run on the Mac, with the system speech frameworks, and the
+model provider receives only the recognized text. The commands and their texts
+are the terminal's: `/voice on` starts voice mode, `/voice off` stops it,
 `/voice pause` stops listening and reading aloud, `/voice resume` starts both
 again, and `/voice` alone pauses or resumes. The send mode, the pause, the
 word, and the reading voice are the ones chosen in `zen --setup` >
@@ -541,6 +545,37 @@ left. A new or loaded session in the active window counts as a new target, as
 in the terminal: the reading stops, the live-chat question and the
 announcements waiting are dropped, and only the messages that the new room
 receives from then on are announced. Voice mode stays on.
+
+### Live voice
+
+When the active window uses a live model, live voice starts automatically as
+that window becomes active, whichever window it comes from and whether its
+model was loaded before or after it became active, after its session is
+recreated by a change of model, agent, or tools, and after a new session or a
+loaded session. A window that uses a text model starts nothing and leaves a
+dictation in progress running; a window that uses a live model replaces the
+dictation with live voice. When another window becomes active, live voice
+stops in the previous window and the new window follows its own model.
+Switching to a non-live model stops live voice, as in the terminal. The model
+uses the window's tool consent.
+
+`/voice off` is kept for the whole app, as in the terminal: voice mode that you
+switch off, or that stops by itself after the idle timeout or an error, is not
+started again by a window that becomes active on the same model, a new or
+loaded session, or a change of agent or tools. It starts again with `/voice on`
+or when a window with another live model becomes active. A `/voice …` line
+typed in a window that is not the active one makes it the active window
+without starting live voice first, so the line decides on voice mode. While
+live voice plays an answer, `Esc` stops the playback and the generation of the
+answer (see [Interrupting an answer](voice.md#interrupting-an-answer)).
+
+Voice turns show in the window voice follows like typed turns: what you said as
+your prompt, the provider's spoken answer as assistant text, and its tool calls
+as the usual tool rows. Their file changes show in the artifacts sidebar as
+they happen, and the file-change summary closes the voice turn, with the
+`/undo` hint, as it closes a typed one. A session you load shows them like the
+typed turns. There is no change to the interface. For the live model rules and
+the rest of live voice, see [voice.md](voice.md#live-voice).
 
 ### Dictation in the draft
 
@@ -628,13 +663,16 @@ refuses goes back to the draft (see
 
 ### Permissions and privacy
 
-The first `/voice on` asks macOS for the **Microphone** and **Speech
-Recognition** permissions. The app runs without an `.app` bundle of its own,
-so macOS usually asks, and lists the permissions, on behalf of the app that
-started ZenCODE: your terminal app for `zen --ui`, and Xcode or the terminal
-for `swift run`. If you denied them, allow that app under *System Settings >
-Privacy & Security > Microphone* and *Speech Recognition*, then run
+For dictation, the first `/voice on` asks macOS for the **Microphone** and
+**Speech Recognition** permissions. The app runs without an `.app` bundle of
+its own, so macOS usually asks, and lists the permissions, on behalf of the
+app that started ZenCODE: your terminal app for `zen --ui`, and Xcode or the
+terminal for `swift run`. If you denied them, allow that app under *System
+Settings > Privacy & Security > Microphone* and *Speech Recognition*, then run
 `/voice on` again.
+
+With a live model, the microphone audio and the results of its tool calls go
+to the model provider instead of only the recognized text.
 
 Voice mode never writes audio to disk (see
 [voice.md](voice.md#privacy-and-storage)), and it is never saved itself: it

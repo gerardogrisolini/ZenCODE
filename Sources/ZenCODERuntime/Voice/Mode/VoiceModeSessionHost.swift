@@ -49,6 +49,27 @@ public protocol VoiceModeSessionHost: AnyObject, Sendable {
     /// the typed text, and show that nothing is being read.
     func voiceModeDidStop() async
 
+    // MARK: Live voice
+
+    /// Whether the model of this host's session runs on a live voice provider:
+    /// `/voice on` then starts a live voice controller on the link the host
+    /// attaches, and ``VoiceModeSession/followSessionModel()`` keeps voice mode
+    /// on that model. `false` when the host has no live voice.
+    func voiceModeUsesRealtimeModel() async -> Bool
+    /// Attaches the live voice of the provider of this host's model and hands
+    /// it to the session, which owns it from now on: microphone audio in,
+    /// events out. `nil` when the selected model has no live voice after all.
+    /// A failure explains why; the session shows it as the reason `/voice on`
+    /// could not start.
+    func voiceModeAttachRealtimeVoice() async throws -> RealtimeVoiceLink?
+    /// Names the model of this host's session (the provider's model id, say),
+    /// so voice mode can tell that the model changed: a voice mode the user
+    /// switched off, or that stopped by itself, stays off until the user turns
+    /// it on or the host selects another live model (see
+    /// ``VoiceModeSession/followSessionModel(sessionChanged:)``). `nil` when
+    /// the host cannot tell; an unknown model never counts as another one.
+    func voiceModeModelIdentifier() async -> String?
+
     // MARK: Dictation
 
     /// Sends a dictated utterance that is not part of the live-chat dialogue,
@@ -117,6 +138,18 @@ public protocol VoiceModeSessionHost: AnyObject, Sendable {
     /// ``VoiceModeSession/answerDeadlineElapsed(_:)`` from the serialized
     /// context. Called from a task of the session.
     nonisolated func voiceModeDeliverAnswerDeadline(_ token: UUID) async
+}
+
+extension VoiceModeSessionHost {
+    /// A channel without live voice: every model dictates.
+    public func voiceModeUsesRealtimeModel() async -> Bool { false }
+
+    /// A channel without live voice attaches no link.
+    public func voiceModeAttachRealtimeVoice() async throws -> RealtimeVoiceLink? { nil }
+
+    /// A channel that cannot name its model: voice mode that was switched off
+    /// stays off until `/voice on`.
+    public func voiceModeModelIdentifier() async -> String? { nil }
 }
 
 /// How a dictated utterance outside the live-chat dialogue is sent.

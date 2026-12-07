@@ -48,10 +48,13 @@ extension ChatSessionController {
             try await next.controller.createSessionWithSelectedSkills()
             return ChatSessionOperationOutcome(notices: [.sessionStarted])
         }
+        invalidateRealtimeVoicePresentation()
         await managementRuntime?.resetSession(id: sessionID)
         sessionID = newSessionID
         resetFileArtifactState()
         cacheKey = nil
+        // The new session reads the known projects anew when it is created.
+        knownProjectsCache = nil
         history = []
         replaceTranscript(with: [])
         savedSessionState.systemPromptOverride = nil

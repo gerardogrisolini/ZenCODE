@@ -69,6 +69,23 @@ package actor MemoryGraphStoreRegistry {
         }
     }
 
+    /// A store over `graphURL` that only reads (see
+    /// ``MemoryGraphStore/openReadOnly(graphURL:)``):
+    /// nothing is created or changed on disk and nothing is cached, so the next
+    /// call reads the graph as it then is, and no request depends on a store
+    /// another one opened. It opens on the same executor as ``store(graphURL:)``,
+    /// away from the cooperative pool.
+    package func readOnlyStore(
+        graphURL: URL
+    ) async throws -> MemoryGraphStore {
+        let task = Task(executorPreference: Self.openTaskExecutor) {
+            try await MemoryGraphStore.openReadOnly(
+                graphURL: graphURL
+            )
+        }
+        return try await task.value
+    }
+
     /// Drops cached stores. Used when the support directory is re-pointed.
     package func reset() {
         stores.removeAll()

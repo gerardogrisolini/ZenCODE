@@ -79,6 +79,8 @@ public struct ChatTurnRequest: Sendable {
     /// Where the prompt came from, for presenters that record it (see
     /// ``ChatSessionStateReducer``); `nil` lets each one use its default.
     public var origin: ChatTurnOrigin?
+    /// True for a live voice turn presented by the controller, not a typed prompt.
+    public var isLiveVoice: Bool
 
     public init(
         prompt: String,
@@ -88,7 +90,8 @@ public struct ChatTurnRequest: Sendable {
         authorizeTool: AgentToolAuthorizationHandler? = nil,
         turnInstructionProvider: (@Sendable () async -> String?)? = nil,
         presenter: (any ChatSessionPresenter)? = nil,
-        origin: ChatTurnOrigin? = nil
+        origin: ChatTurnOrigin? = nil,
+        isLiveVoice: Bool = false
     ) {
         self.prompt = prompt
         self.attachments = attachments
@@ -98,6 +101,7 @@ public struct ChatTurnRequest: Sendable {
         self.turnInstructionProvider = turnInstructionProvider
         self.presenter = presenter
         self.origin = origin
+        self.isLiveVoice = isLiveVoice
     }
 }
 

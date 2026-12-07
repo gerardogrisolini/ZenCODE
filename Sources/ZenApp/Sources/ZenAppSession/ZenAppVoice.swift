@@ -55,6 +55,11 @@ enum ZenVoiceRequest: Sendable {
     case dictationEnded(through: UInt64)
     /// The window shows another session: its room is observed from `since`.
     case targetDidChange(since: Date, host: ZenWindowVoiceHost)
+    /// The model of the session the window runs was loaded again, or the
+    /// window runs another session: the model decides how voice mode runs
+    /// (live voice, else dictation), as in the terminal. Followed only while
+    /// the window is the active one.
+    case followModel(host: ZenWindowVoiceHost)
 
     // From the runtime.
 
@@ -142,6 +147,17 @@ final class ZenVoiceRequestSink: Sendable {
 /// dropped, except a recognized utterance it already took from its draft,
 /// which goes back there as ordinary text.
 ///
+/// The model of the active window decides how voice mode runs, as in the
+/// terminal: a window reports a model preload, or that it runs another
+/// session, and voice follows its model while it is the active one
+/// (``ZenVoiceRequest/followModel(host:)``). Pointing voice at another window
+/// follows that window's model too, whichever window it leaves
+/// (``VoiceModeSession/setHost(_:announcingMessagesSince:followingSessionModel:)``):
+/// a window on a live model starts live voice as it becomes the active one,
+/// whether its model was loaded before or after. Voice mode switched off with
+/// `/voice off`, or stopped by itself, stays off for every window until
+/// `/voice on` or a window with another live model, as in the terminal.
+///
 /// What is read in a window depends on what it shows (``ZenVoiceTabSource``).
 /// With the conversation shown, the comments and the final answers of the
 /// coordinator are read. With a sub-agent tab shown, the comments of that
@@ -156,6 +172,10 @@ final class ZenAppVoice {
     nonisolated let sink = ZenVoiceRequestSink()
     /// Awaited before each request is handled, for tests.
     var requestWillHandle: (@Sendable (ZenVoiceRequest) async -> Void)?
+    /// Sets ``requestWillHandle`` from outside the voice context, for tests.
+    func setRequestWillHandle(_ handler: (@Sendable (ZenVoiceRequest) async -> Void)?) {
+        requestWillHandle = handler
+    }
     /// The highest dictation an edit or a switch of the active window ended:
     /// the window that takes voice mode over ignores it and every older
     /// one, since their previews may still be on their way
@@ -248,13 +268,22 @@ final class ZenAppVoice {
         case let .targetDidChange(since, host):
             guard isActive(host) else { return }
             await session.targetDidChange(announcingMessagesSince: since)
+        case let .followModel(host):
+            // Only the active window's model counts: another window's is
+            // followed when it becomes the active one, whatever the window
+            // before it ran (`setHost` follows the model of the new host).
+            guard isActive(host) else { return }
+            await session.followSessionModel(sessionChanged: true)
         case let .activate(host):
             await activate(host)
         case let .windowClosed(host, fallback):
             guard isActive(host) else { return }
             await activate(fallback)
         case let .command(line, host):
-            await activate(host)
+            // The line decides on voice mode itself: the switch does not
+            // follow the window's model first, which would start a live voice
+            // that `/voice off` stops at once.
+            await activate(host, followingModel: false)
             if !session.state.isOn {
                 // No controller runs: the one the line may start numbers
                 // its dictations from 1.
@@ -277,14 +306,16 @@ final class ZenAppVoice {
     /// it; only then does the session move, with the semantics of a new
     /// target (the reading stops, the live-chat question and the queued
     /// announcements are dropped), so the previous window has no preview
-    /// left to remove.
-    private func activate(_ host: ZenWindowVoiceHost?) async {
+    /// left to remove. The model of the new window is followed, whatever the
+    /// previous window ran (live voice starts on a live model, unless voice
+    /// mode was switched off on it), unless `followingModel` is `false`.
+    private func activate(_ host: ZenWindowVoiceHost?, followingModel: Bool = true) async {
         let previous = activeHost
         guard previous !== host else { return }
         if let previous, let id = await previous.endDictationForSwitch() {
             endDictation(through: id)
         }
-        await session.setHost(host)
+        await session.setHost(host, followingSessionModel: followingModel)
         sink.update(.activeWindow(host?.windowID))
     }
 
@@ -317,6 +348,24 @@ final class ZenWindowVoiceHost: VoiceModeSessionHost {
 
     var isTurnRunning: Bool {
         runningTurns > 0
+    }
+
+    /// What the window says of its model instead of its session, for tests,
+    /// which have no live model to run: ``voiceModeUsesRealtimeModel()`` and
+    /// ``voiceModeModelIdentifier()`` answer with it, and the live voice
+    /// attaches no link (``stubbedAttachRequests`` counts the attachments
+    /// asked).
+    struct ModelStub: Sendable, Equatable {
+        var identifier: String?
+        var isLive: Bool
+    }
+
+    private(set) var modelStub: ModelStub?
+    private(set) var stubbedAttachRequests = 0
+
+    /// Sets ``modelStub`` from outside the voice context, for tests.
+    func setModelStub(_ stub: ModelStub?) {
+        modelStub = stub
     }
 
     nonisolated init(windowID: UUID, voice: ZenAppVoice) {
@@ -377,6 +426,29 @@ final class ZenWindowVoiceHost: VoiceModeSessionHost {
         // Nothing is read for this window any more.
         sink.update(.speaking(false))
         await window.value?.voiceModeDidStop()
+    }
+
+    // MARK: Live voice
+
+    /// Whether this window's current session uses live voice.
+    func voiceModeUsesRealtimeModel() async -> Bool {
+        if let modelStub { return modelStub.isLive }
+        return await window.value?.usesRealtimeVoiceModel() ?? false
+    }
+
+    /// Attaches live voice through this window's current session.
+    func voiceModeAttachRealtimeVoice() async throws -> RealtimeVoiceLink? {
+        if modelStub != nil {
+            stubbedAttachRequests += 1
+            return nil
+        }
+        return try await window.value?.attachRealtimeVoice()
+    }
+
+    /// The model of this window's current session.
+    func voiceModeModelIdentifier() async -> String? {
+        if let modelStub { return modelStub.identifier }
+        return await window.value?.voiceModelIdentifier()
     }
 
     // MARK: Dictation

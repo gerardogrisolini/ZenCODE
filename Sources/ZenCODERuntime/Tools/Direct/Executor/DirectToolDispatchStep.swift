@@ -26,7 +26,8 @@ enum DirectToolDispatchStep: CaseIterable, Sendable {
     case feature
     /// Tools of an installed MCP server.
     case mcp
-    /// Rejects a coordination name whose canonical catalog name is not granted.
+    /// Rejects a coordination name whose canonical catalog name is not
+    /// granted, or that a delegated executor does not offer.
     case coreCoordinationGrant
     /// The parent's agent-runtime surface borrowed by a child executor.
     case borrowedSubAgent

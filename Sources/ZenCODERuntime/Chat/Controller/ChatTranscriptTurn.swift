@@ -19,7 +19,14 @@ actor ChatTranscriptTurn {
     var startedToolCallIDs = Set<String>()
     var completedToolCallIDs = Set<String>()
 
-    init(prompt: String, attachments: [AgentRuntimeAttachment]) {
+    /// `omitsBlankPrompt` leaves out a prompt without text or attachments: a
+    /// live voice turn the provider opens with its own speech or a tool call
+    /// has no user message, as its log has no prompt entry.
+    init(prompt: String, attachments: [AgentRuntimeAttachment], omitsBlankPrompt: Bool = false) {
+        if omitsBlankPrompt, prompt.nilIfBlank == nil, attachments.isEmpty {
+            self.transcriptMessages = []
+            return
+        }
         let userMessage = AgentRuntimeMessage(
             role: .user,
             content: prompt,

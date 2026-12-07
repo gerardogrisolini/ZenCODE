@@ -8,15 +8,20 @@ ZenCODE has two voice features, both on macOS and Linux:
 - **Telegram voice messages**: a voice note sent to the paired Telegram chat is
   transcribed and runs as an ordinary prompt.
 
-Speech recognition and speech synthesis run on your machine: macOS uses the
-system speech frameworks, Linux runs the sherpa-onnx programs downloaded from
-`zen --setup` > **Voice mode**. The model provider never receives audio, only the
-recognized text, exactly as if you had typed it.
+For dictation, speech recognition and speech synthesis run on your machine:
+macOS uses the system speech frameworks, Linux runs the sherpa-onnx programs
+downloaded from `zen --setup` > **Voice mode**. The model provider receives only
+the recognized text, exactly as if you had typed it. With a live model, in the
+terminal or in the app, [live voice](#live-voice) sends microphone audio and
+tool results to the model provider instead.
 
 The architecture and persistence contract behind this guide is in
 [architecture.md](architecture.md#compatibility-contract).
 
 ## At a glance
+
+This table describes dictation and Telegram voice messages. For live models,
+see [Live voice](#live-voice).
 
 | | macOS | Linux |
 | --- | --- | --- |
@@ -28,6 +33,9 @@ The architecture and persistence contract behind this guide is in
 | Telegram voice messages | Apple speech recognition, on the Mac | The Voice mode files plus `opusdec` or `ffmpeg` |
 
 ## Voice mode in the terminal
+
+The commands below also control [live voice](#live-voice). The conversation,
+options and platform details in this section describe dictation.
 
 ### Commands
 
@@ -445,11 +453,183 @@ panel shows `voice starting`. A recognizer that does not start within 60
 seconds turns voice mode off. `/voice off` and leaving `zen` wait until both
 programs have ended.
 
+## Live voice
+
+In the interactive terminal on macOS, Linux and WSL, and in the macOS app (see
+[app.md](app.md#live-voice)), a live model lets you speak directly to the model
+and hear its answer. The microphone audio and the results of its tool calls go
+to the model provider. A model is live when its provider and model ID match one
+of these rules:
+
+| Provider in ZenCODE | Recognized model IDs | Protocol | Voice |
+| --- | --- | --- | --- |
+| Google Gemini (`generativelanguage.googleapis.com`) | IDs with the word `live` or the consecutive words `native-audio`, for example `gemini-live-2.5-flash-preview` or `gemini-2.5-flash-native-audio-preview-09-2025` | Gemini Live API (BidiGenerateContent) | Charon |
+| OpenAI (`api.openai.com`, not the ChatGPT subscription) | IDs with the word `realtime`, for example `gpt-realtime` or `gpt-4o-mini-realtime-preview` | OpenAI Realtime | marin, with `gpt-4o-mini-transcribe` for transcription |
+| xAI | IDs starting with `grok-voice`, for example `grok-voice-latest` | Grok Voice Agent API (OpenAI Realtime compatible) | eve |
+| Custom (OpenAI Realtime-compatible endpoint, for example LiteLLM; not DS4) | IDs with the word `realtime` | OpenAI Realtime at `ws(s)://<base URL>/realtime` | The server's voice |
+
+The ID rules ignore case; words are runs of letters and digits. Audio is PCM16
+mono at 24 kHz. The API key goes in the headers, never in the URL.
+
+These models are not supported as live models:
+
+- **OpenAI GPT-Live** runs tools on a server-side backend, so it cannot use
+  ZenCODE's local tools.
+- **Qwen-Omni-Realtime** has a workspace-dependent endpoint that cannot be
+  derived from the base URL, and accepts only audio from the user.
+- **GLM-Realtime** is documented only on `open.bigmodel.cn`, while ZenCODE's
+  Z.ai provider uses `api.z.ai`; its context is 8K.
+
+### Starting and stopping
+
+Live voice starts automatically when the session model is live: at startup,
+after `/models`, a change of agent or `/tools`, and after `/sessions new` or
+loading a saved session. Switching to a non-live model stops it with
+`Voice: live voice stopped; the selected model is not a live model.`
+`/voice on`, `/voice off`, `/voice pause` and `/voice resume` work as for
+dictation; in the pause the microphone is closed.
+
+After 5 minutes without speech, answers or tools, live voice stops with
+`Voice: live voice stopped after 5 minutes without speech. /voice on starts it again.`
+No new setting is saved, and there is no choice of voice or audio devices.
+
+`/voice off` is kept. Live voice that you switch off with `/voice off` (also when
+it is already off), and live voice that stops by itself, by the idle timeout or
+by an error, does not start again by itself: not after `/sessions new` or
+loading a saved session, `/tools`, a change of agent or a model preload, nor, in
+the app, when a window becomes active on the same model. It starts again with
+`/voice on`, or when you select another live model; a text model selected in
+between starts nothing and does not cancel the choice.
+
+### Interrupting an answer
+
+Speaking over an answer that is still playing interrupts it at once, also when
+the provider has already finished sending it: it sends audio faster than it
+plays, so the end of a long answer is often still queued. This needs the
+microphone to be heard during the playback, which is the case on macOS with echo
+cancellation. Where the microphone is suspended while an answer plays (macOS
+without echo cancellation, Linux and WSL), speaking does not interrupt it and
+only `Esc` does.
+
+`Esc` stops the playback and also the generation of the voice answer in
+progress. Gemini Live has no way to cancel an answer: with it ZenCODE drops the
+rest of the answer, which the provider may go on generating.
+
+The model forgets the part of an interrupted answer that you did not hear.
+OpenAI, xAI and custom endpoints cut the answer where the playback stopped
+(`conversation.item.truncate`); Gemini Live keeps only what it had already
+sent.
+
+If the connection drops and reconnects in the middle of an answer, the audio
+already queued finishes playing, the microphone listens again, and the 5-minute
+idle timeout counts again. What was already said stays in the conversation.
+
+### macOS
+
+With echo cancellation you can talk over an answer to interrupt it (see
+[Interrupting an answer](#interrupting-an-answer)). Without echo cancellation
+the microphone is suspended while an answer plays, so speaking does not
+interrupt it. `Esc` stops the playback.
+
+### Linux and WSL
+
+Live voice uses external audio programs with PCM16 mono audio at 24 kHz. It
+looks for executable programs only in `/usr/bin`, `/bin` and `/usr/local/bin`,
+not in `PATH`. It chooses the first available pair in this order:
+
+1. `parec` and `pacat` from `pulseaudio-utils`, described as "PulseAudio".
+   These work with PulseAudio, PipeWire through `pipewire-pulse`, and WSLg.
+2. `arecord` and `aplay` from `alsa-utils`, described as "ALSA". This pair is
+   available only on native Linux, not WSL.
+
+Install one pair with your package manager, for example
+`sudo apt install pulseaudio-utils` or `sudo apt install alsa-utils`. On WSL,
+install `pulseaudio-utils`: WSLg's audio server on Windows 11 is also required.
+ZenCODE checks that `PULSE_SERVER` is nonempty or that
+`/mnt/wslg/PulseServer` exists. In Windows, allow microphone access to desktop
+apps under *Settings > Privacy & security > Microphone*. Native Windows is not
+supported: ZenCODE has no Windows build.
+
+There is no echo cancellation, including with PulseAudio or PipeWire, and no
+choice of audio devices. The microphone is suspended while an answer plays, so
+speaking does not interrupt it; `Esc` stops the playback. `/voice pause` closes
+the microphone by terminating the capture program.
+
+When WSLg is missing, ZenCODE reports:
+
+```text
+ZenCODE: live voice needs the WSLg audio server (Windows 11). This model still answers typed prompts.
+```
+
+When WSL has no `parec` and `pacat` pair:
+
+```text
+ZenCODE: live voice needs parec and pacat: run sudo apt install pulseaudio-utils.
+```
+
+When native Linux has neither pair:
+
+```text
+ZenCODE: live voice needs parec and pacat (pulseaudio-utils) or arecord and aplay (alsa-utils). Install one with your package manager.
+```
+
+If the capture program stops on its own, ZenCODE reports the program, exit
+status and last stderr line, and you can run `/voice on` to retry:
+
+```text
+ZenCODE: microphone capture stopped (<program> exited with status N: <last stderr line>). Run /voice on to retry.
+```
+
+### A conversation
+
+You can still type prompts: the answer appears as text, and the provider's
+spoken answer to it is played too while live voice runs. The transcription of
+Thinking does not appear because the live APIs do not transmit it. Tool calls
+for typed prompts use the usual tool lines. A prompt typed while a voice answer
+is running waits for it to end. If that answer lasts more than 30 seconds, the
+prompt fails with `The live voice answer is still running; send the prompt again when it ends.`
+
+Voice turns appear in the chat like typed turns, as they happen: what you said
+as your prompt, the provider's spoken answer as assistant text, and its tool
+calls with the usual tool lines and their result. The model uses the session's
+tools, with the terminal's consent; a tool result reaches the model cut to
+16,000 characters, as text, also when it is JSON. The per-turn voice
+instruction, reading answers and comments aloud, and shared-chat announcements
+are disabled in live mode.
+
+A voice turn is a chat turn in everything else too:
+
+- It is kept in the session history and saved with the session. A saved session
+  that you load shows the voice turns like the typed ones (the phrase you said,
+  the answer, the tool calls with their result), and they enter the checkpoint
+  tree. A known limit: a voice turn without a phrase of yours, because the model
+  spoke first or started with a tool call, merges visually with the previous
+  turn when the session is loaded.
+- After a change of agent or `/models`, the turns made only by voice stay in the
+  model's context.
+- The file changes made by voice show live as artifacts (the `/artifacts` panel
+  in the terminal, the artifacts sidebar in the app). The end of a voice turn
+  shows the `Summary` of its changes, in the terminal and in the app, and `/undo`
+  also reverts the last voice turn.
+- Voice tool calls update the active plan and the task graph. In the terminal, a
+  voice turn that completes the approved plan prints the `Plan status` table,
+  like a typed turn; the app does not show it, for typed turns either.
+- Each voice turn checks the worktree when it starts, as a typed turn does, and
+  each voice tool waits for the baseline of the files it may change before it
+  runs.
+
+ACP, Telegram and `zen -p` use a live model for written prompts. ZenCODE plays
+no audio for them, but the provider still generates the spoken answer, which
+ZenCODE discards: a written prompt can cost as much as a spoken one.
+Sub-agents cannot use a live model: `Live models run only the main conversation. Bind a text model to the delegated profile with zen --setup.`
+Attachments are rejected with `Live models do not accept attachments.`
+
 ## Language
 
-The voice language is not a separate setting. It follows the **Response
-language** chosen in `zen --setup`, else the system language, else English. A change
-applies the next time `/voice on` starts and to the next Telegram voice message.
+For dictation and Telegram voice messages, the voice language is not a separate
+setting. It follows the **Response language** chosen in `zen --setup`, else the
+system language, else English. A change applies the next time `/voice on`
+starts and to the next Telegram voice message.
 
 - **macOS** listens and reads in that language. Common codes map to a region
   (`it` → `it-IT`, `en` → `en-US`, `es` → `es-ES`, `fr` → `fr-FR`, `de` → `de-DE`,
@@ -503,13 +683,14 @@ open the Telegram section of `zen --setup` again; you can keep the current pairi
 
 ## Privacy and storage
 
-- Audio never reaches the model provider: only the recognized text is sent, as
-  a prompt.
-- Voice mode never writes microphone or synthesized audio to disk, and the
-  recognizer's partial results are never saved. On Linux, the mandatory WAV
-  output of the synthesizer is pointed at `/dev/null`.
-- Dictated and transcribed prompts are part of the conversation, like typed
-  prompts, and are saved with the session.
+- With dictation and Telegram voice messages, audio never reaches the model
+  provider: only the recognized text is sent, as a prompt. Live voice sends
+  microphone audio and tool results to the model provider instead.
+- Voice mode, live voice included, never writes microphone or synthesized audio
+  to disk, and the recognizer's partial results are never saved. On Linux, the
+  mandatory WAV output of the synthesizer is pointed at `/dev/null`.
+- Dictated and transcribed prompts, and live voice turns, are part of the
+  conversation, like typed prompts, and are saved with the session.
 - A Telegram voice note is downloaded to a private temporary file (mode `0600`)
   that is deleted after transcription. On Linux it is decoded into a private
   temporary directory (mode `0700`), deleted when the transcription ends,
@@ -547,5 +728,6 @@ open the Telegram section of `zen --setup` again; you can keep the current pairi
 | `/voice is available only in the interactive terminal` | Run `/voice` from the `zen` terminal UI, or from the macOS app (see [app.md](app.md#voice)). |
 | An utterance is never sent | Pause for about 5 seconds after speaking (or the pause chosen with the Send mode "After a pause" in `zen --setup` > Voice mode), and reduce background noise. With the Send mode "On a word", say your word at the end. |
 | An utterance is sent before you finish | Choose the Send mode "After a pause" with a longer pause in `zen --setup` > Voice mode, or "On a word" so that only your word sends. |
+| `The live voice answer is still running; send the prompt again when it ends.` | A prompt typed during a voice answer that lasted more than 30 seconds was not sent. Send it again once the answer has ended. |
 | `Voice: the dictation was not sent` | The terminal refused what voice sent, and the line above says why: Telegram drives the session (`/telegram off` takes it back), the prompt queue is full, or a live mention has no message. Press `↑` to recall the text, then `Enter`. |
 | Answers are read in the wrong language | Set the Response language in `zen --setup`; on Linux, also choose a voice of that language in `zen --setup` > Voice mode. |

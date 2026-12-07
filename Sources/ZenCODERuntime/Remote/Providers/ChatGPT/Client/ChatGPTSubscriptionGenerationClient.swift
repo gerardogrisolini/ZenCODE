@@ -223,16 +223,9 @@ public actor ChatGPTSubscriptionGenerationClient: LeasedSessionRuntimeBackend {
             sharedChat: sharedChat,
             sharedChatSenderID: sharedChatSenderID,
             sharedChatRootSessionID: sharedChatRootSessionID,
-            toolExecutionContext: ToolExecutionContext(
-                agentID: configuration.agentID,
-                agentName: configuration.agentName,
-                profileID: configuration.profileID,
-                profileName: configuration.profileName,
-                profileRole: configuration.profileRole,
+            toolExecutionContext: configuration.toolExecutionContext(
                 modelID: configuration.modelID,
-                isSubAgent: sharedChatSenderID != nil,
-                delegatingSessionID: configuration.delegatingSessionID,
-                inheritsFeatureExposures: configuration.inheritsFeatureExposures
+                isSubAgent: sharedChatSenderID != nil
             ),
             subAgentContextualBackendFactory: subAgentContextualBackendFactory
                 ?? DirectSubAgentRuntime.unavailableContextualBackendFactory

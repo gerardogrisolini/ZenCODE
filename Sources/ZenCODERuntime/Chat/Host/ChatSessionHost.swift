@@ -392,6 +392,7 @@ public final class ChatSessionHost {
         guard incarnation.sessionID != sessionID else { return }
         unregisterConsentHost(of: slot, sessionID: incarnation.sessionID)
         incarnation.controller.sessionID = sessionID
+        slot.slotPresenter.discardLiveVoiceTurn()
         incarnation.sessionID = sessionID
         slot.setIncarnation(incarnation)
         registerConsentHost(of: slot)
@@ -589,6 +590,8 @@ public final class ChatSessionHost {
     /// what follows it.
     private func endIncarnation(of slot: ChatSlot) -> ChatSessionIncarnation? {
         guard var incarnation = slot.incarnation else { return nil }
+        incarnation.controller.invalidateRealtimeVoicePresentation()
+        slot.slotPresenter.discardLiveVoiceTurn()
         incarnation.controller.cancelActiveTurn()
         incarnation.pendingRequestHost?.cancelPendingRequests()
         if let reducer = incarnation.reducer {

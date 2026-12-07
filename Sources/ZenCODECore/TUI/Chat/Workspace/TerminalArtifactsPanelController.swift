@@ -14,15 +14,25 @@ import ZenCODERuntime
 /// pick a changed file, shows the diff of the file picked, and presents the
 /// framed panel through its ``Environment``.
 ///
+/// The panel behaves as the `/tools logs` panel does
+/// (``TerminalToolLogPanelController``): it opens at once on ``loadingRow``
+/// (``load()``) and reads the snapshot in the background, since the read of
+/// the turn in progress diffs every file it changed: only `Esc` and `q`, which
+/// close the panel and cancel the read, act meanwhile. As in that panel the
+/// list goes from the oldest file to the newest and opens focused on the
+/// newest (last) row, scrolled to the bottom, and a single file opens its diff
+/// directly. A read without files closes the panel and says so
+/// (``Environment/loadFoundNoArtifacts``).
+///
 /// The data is the session's ``ChatFileArtifactSnapshot`` (one ``Entry`` per
-/// file of each turn, ``entries(_:)``), which the controller reads only when
-/// it is asked to (``reload()``): the terminal asks after every live or
-/// sealed artifact and at the end of a turn, never on a timer, since a read
-/// of the turn in progress diffs every file it changed. The reads never
-/// overlap and the requests coalesce: a request during a read, or within
-/// ``Environment/reloadInterval`` after one, is served by one more read once
-/// the interval elapsed. A read is applied only when no later read was, so an
-/// earlier read never replaces a newer one.
+/// file of each turn, ``entries(_:)``), which the controller reads when the
+/// panel loads and then only when it is asked to (``reload()``): the terminal
+/// asks after every live or sealed artifact and at the end of a turn, never
+/// on a timer. The reads never overlap and the requests coalesce: a request
+/// during a read, or within ``Environment/reloadInterval`` after one, is
+/// served by one more read once the interval elapsed; a request while the
+/// panel loads is served once it has loaded. A read is applied only when no
+/// later read was, so an earlier read never replaces a newer one.
 ///
 /// The list shows each file on one row, whose columns line up from one row to
 /// the next (``choiceEntries(_:standardErrorIsTerminal:)``), one blank row
@@ -56,8 +66,9 @@ import ZenCODERuntime
 /// the `/subagent` detail does.
 ///
 /// After ``stop()`` the controller never calls ``Environment/present``,
-/// ``Environment/onClosed`` or ``Environment/modeDidChange`` again, not even
-/// from a read still in flight.
+/// ``Environment/onClosed``, ``Environment/modeDidChange`` or
+/// ``Environment/loadFoundNoArtifacts`` again, not even from a read still in
+/// flight.
 @ChatSessionActor
 final class TerminalArtifactsPanelController {
     /// Why the panel closed: the reasons of the `/subagent` detail, since the
@@ -96,6 +107,10 @@ final class TerminalArtifactsPanelController {
         /// Called when the panel moves between the file list (`isChoosing`)
         /// and a file's diff.
         var modeDidChange: @ChatSessionActor (_ isChoosing: Bool) async -> Void
+        /// Called once when the read of ``load()`` ends without files, while
+        /// the panel still shows ``loadingRow``: the terminal closes the panel
+        /// and says why.
+        var loadFoundNoArtifacts: @ChatSessionActor () async -> Void
         /// The shared-chat messages not read yet, read at every frame for the
         /// badge of the bottom border
         /// (``TerminalSubAgentDetailPanel/BorderStatus/unreadSharedChatCount``).
@@ -125,6 +140,7 @@ final class TerminalArtifactsPanelController {
             isCancelled: @escaping @ChatSessionActor () -> Bool,
             onClosed: @escaping @ChatSessionActor (CloseReason) async -> Void,
             modeDidChange: @escaping @ChatSessionActor (_ isChoosing: Bool) async -> Void = { _ in },
+            loadFoundNoArtifacts: @escaping @ChatSessionActor () async -> Void = { },
             sharedChatUnreadCount: @escaping @ChatSessionActor () -> Int = { 0 },
             readEntryIDs: @escaping @ChatSessionActor () -> Set<String> = { [] },
             markEntryRead: @escaping @ChatSessionActor (_ entryID: String) -> Void = { _ in },
@@ -141,6 +157,7 @@ final class TerminalArtifactsPanelController {
             self.isCancelled = isCancelled
             self.onClosed = onClosed
             self.modeDidChange = modeDidChange
+            self.loadFoundNoArtifacts = loadFoundNoArtifacts
             self.sharedChatUnreadCount = sharedChatUnreadCount
             self.readEntryIDs = readEntryIDs
             self.markEntryRead = markEntryRead
@@ -162,6 +179,12 @@ final class TerminalArtifactsPanelController {
     /// opened yet. It is not the `▸` the panel draws before the focused row,
     /// and one column wide, as the space that takes its place on a row read.
     nonisolated static let unreadMarker = "●"
+    /// The body of the panel while ``load()`` reads the snapshot: the one of
+    /// the `/tools logs` panel (``TerminalToolLogPanelController/loadingRow``).
+    nonisolated static let loadingRow = TerminalToolLogPanelController.loadingRow
+    /// The help of the bottom border while ``load()`` reads the snapshot: only
+    /// `Esc` (and `q`) act, closing the panel.
+    nonisolated static let loadingHelpText = TerminalToolLogPanelController.loadingHelpText
 
     // MARK: State
 
@@ -181,11 +204,15 @@ final class TerminalArtifactsPanelController {
     private(set) var entry: Entry?
     /// ``stop()`` ran: the controller calls nothing from now on.
     private(set) var isStopped = false
+    /// The panel shows ``loadingRow`` while ``load()`` reads the snapshot.
+    private(set) var isLoading = false
     /// The snapshot reads, for tests.
     private(set) var snapshotReadCount = 0
     /// The diff renderings (the cache missed), for tests.
     private(set) var diffRenderCount = 0
 
+    /// The read of ``load()`` in flight.
+    private var loadTask: Task<Void, Never>?
     /// A read was asked and not started yet.
     private var reloadRequested = false
     /// Serves the requested reads, one at a time; `nil` while none is asked.
@@ -211,11 +238,67 @@ final class TerminalArtifactsPanelController {
 
     // MARK: - Opening and closing
 
+    /// Draws the panel at once on ``loadingRow``, then reads the snapshot in
+    /// the background (``Environment/snapshot``). Its files open as
+    /// ``open(choosing:)`` opens them, or as ``open(entryID:in:)`` opens the
+    /// only file's diff, and ``Environment/modeDidChange`` tells whether the
+    /// list or that diff is shown. A snapshot without files is reported
+    /// through ``Environment/loadFoundNoArtifacts``. While the read runs only
+    /// `Esc` and `q` act: they close the panel, and ``stop()`` cancels the
+    /// read. A ``reload()`` asked meanwhile is served once the panel has
+    /// loaded. Does nothing after ``stop()``, or while a read of this kind
+    /// runs.
+    func load() {
+        guard !isStopped, loadTask == nil else { return }
+        isLoading = true
+        entries = []
+        returnsToList = false
+        entryID = nil
+        entry = nil
+        diffRows = nil
+        panel = TerminalSubAgentDetailPanel(mode: .showing, availability: .loading, title: Self.title)
+        panel.isFollowing = false
+        render()
+        watchViewport()
+        loadTask = Task { [weak self] in
+            await self?.finishLoading()
+        }
+    }
+
+    /// Reads the snapshot for ``load()`` and opens the panel on it, unless the
+    /// controller stopped meanwhile or a later read was applied.
+    private func finishLoading() async {
+        startedReadCount &+= 1
+        let read = startedReadCount
+        snapshotReadCount += 1
+        let snapshot = await environment.snapshot()
+        guard !isStopped, !Task.isCancelled, isLoading, read > appliedRead else { return }
+        appliedRead = read
+        isLoading = false
+        loadTask = nil
+        let loaded = Self.entries(snapshot, readEntryIDs: environment.readEntryIDs())
+        switch loaded.count {
+        case 0:
+            await environment.loadFoundNoArtifacts()
+            return
+        case 1:
+            open(entryID: loaded[0].id, in: snapshot)
+        default:
+            open(choosing: snapshot)
+        }
+        await environment.modeDidChange(loaded.count > 1)
+        // A change reported while the panel was loading.
+        if reloadRequested {
+            reload()
+        }
+    }
+
     /// Shows the list of the files of `snapshot` (``entries(_:readEntryIDs:)``),
-    /// focused on the first; a file's diff opened from it goes back to it with
+    /// focused on the last (the newest); a file's diff opened from it goes back to it with
     /// `Esc`. Records no reading. Does nothing after ``stop()``.
     func open(choosing snapshot: ChatFileArtifactSnapshot) {
         guard !isStopped else { return }
+        endLoading()
         entries = Self.entries(snapshot, readEntryIDs: environment.readEntryIDs())
         returnsToList = true
         showList(focusing: nil)
@@ -227,13 +310,15 @@ final class TerminalArtifactsPanelController {
     /// go back to. Does nothing after ``stop()``.
     func open(entryID: String, in snapshot: ChatFileArtifactSnapshot) {
         guard !isStopped else { return }
+        endLoading()
         entries = Self.entries(snapshot, readEntryIDs: environment.readEntryIDs())
         returnsToList = false
         show(entryID: entryID)
         watchViewport()
     }
 
-    /// Applies a key of the panel. In the file list ↑/↓ move the focus,
+    /// Applies a key of the panel. While the panel loads only Esc/`q` act,
+    /// closing it. In the file list ↑/↓ move the focus,
     /// stopping at the first and last files (no reading is recorded), Enter
     /// shows the focused file (the reading is recorded) and Esc/`q` close;
     /// in a file's diff the
@@ -247,6 +332,17 @@ final class TerminalArtifactsPanelController {
     /// ignored, and so is every key after ``stop()``.
     func handle(_ action: TerminalSubAgentDetailAction) async {
         guard !isStopped else { return }
+        if isLoading {
+            // Nothing to choose or scroll yet: only closing acts.
+            switch action {
+            case .close, .closeList:
+                await close(reason: .dismissed)
+            case .scrollUp, .scrollDown, .pageUp, .pageDown, .top, .bottom,
+                 .focusPrevious, .focusNext, .confirm:
+                break
+            }
+            return
+        }
         switch panel.mode {
         case let .choosing(choices, focusedIndex):
             switch action {
@@ -296,7 +392,8 @@ final class TerminalArtifactsPanelController {
     func reload() {
         guard !isStopped else { return }
         reloadRequested = true
-        guard reloadTask == nil else { return }
+        // While the panel loads the request waits: ``finishLoading()`` serves it.
+        guard reloadTask == nil, !isLoading else { return }
         let sleep = environment.sleep
         let interval = environment.reloadInterval
         reloadTask = Task { [weak self] in
@@ -310,15 +407,23 @@ final class TerminalArtifactsPanelController {
         }
     }
 
-    /// Stops the controller: cancels the reads, the viewport checks, and the
-    /// resize subscription. The controller calls nothing from now on.
-    /// Idempotent.
+    /// Stops the controller: cancels the read of ``load()`` in flight, the
+    /// reads, the viewport checks, and the resize subscription. The controller
+    /// calls nothing from now on. Idempotent.
     func stop() {
         guard !isStopped else { return }
         isStopped = true
+        endLoading()
         reloadTask?.cancel()
         reloadTask = nil
         viewportWatch.stop()
+    }
+
+    /// Leaves the loading state, cancelling the read still in flight.
+    private func endLoading() {
+        isLoading = false
+        loadTask?.cancel()
+        loadTask = nil
     }
 
     /// Stops the controller, then reports `reason` through
@@ -333,8 +438,8 @@ final class TerminalArtifactsPanelController {
     // MARK: - Reads
 
     /// Draws the list of the current entries, focused on the entry
-    /// `focusedID` (the first when `nil` or no longer listed), and leaves the
-    /// file's diff.
+    /// `focusedID` (the last, the newest, when `nil` or no longer listed), and
+    /// leaves the file's diff.
     private func showList(focusing focusedID: String?) {
         entryID = nil
         entry = nil
@@ -342,7 +447,8 @@ final class TerminalArtifactsPanelController {
         panel = TerminalSubAgentDetailPanel(
             mode: .choosing(
                 entries: choices,
-                focusedIndex: focusedID.flatMap { id in choices.firstIndex { $0.id == id } } ?? 0
+                focusedIndex: focusedID.flatMap { id in choices.firstIndex { $0.id == id } }
+                    ?? max(0, choices.count - 1)
             ),
             availability: .available,
             title: listTitle
@@ -451,7 +557,9 @@ final class TerminalArtifactsPanelController {
         let viewport = viewportWatch.frameViewport()
         var headerRows: [String] = []
         var bodyRows: [String] = []
-        if case .showing = panel.mode, let entry {
+        if isLoading {
+            bodyRows = [Self.loadingBodyRow(standardErrorIsTerminal: environment.standardErrorIsTerminal)]
+        } else if case .showing = panel.mode, let entry {
             // The interior width of `TerminalSubAgentDetailPanel.frameLines`.
             let width = max(1, viewport.columns - 4)
             headerRows = Self.headerRows(
@@ -469,6 +577,12 @@ final class TerminalArtifactsPanelController {
     /// the help of the mode the panel shows (the list, or a file's diff that
     /// goes back to it or closes the panel).
     var border: TerminalSubAgentDetailPanel.BorderStatus {
+        guard !isLoading else {
+            return TerminalSubAgentDetailPanel.BorderStatus(
+                unreadSharedChatCount: environment.sharedChatUnreadCount(),
+                help: Self.loadingHelpText
+            )
+        }
         let mode: TerminalInteractiveLineReader.SubAgentDetailMode
         if case .choosing = panel.mode {
             mode = .list
@@ -500,9 +614,14 @@ final class TerminalArtifactsPanelController {
 
     // MARK: - Entries and rows
 
-    /// One entry per file of each turn of `snapshot`: the turn in progress
-    /// first, then the finished turns, the most recent first; within a turn,
-    /// the files in the order of the snapshot. An entry's id joins the turn
+    /// ``loadingRow``, muted on a terminal, as the `/tools logs` panel draws it.
+    nonisolated static func loadingBodyRow(standardErrorIsTerminal: Bool) -> String {
+        TerminalToolLogPanelController.loadingBodyRow(standardErrorIsTerminal: standardErrorIsTerminal)
+    }
+
+    /// One entry per file of each turn of `snapshot`, from the oldest to the
+    /// newest: the finished turns, the oldest first, then the turn in progress;
+    /// within a turn, the files in the order of the snapshot. An entry's id joins the turn
     /// number and the file's absolute path, with `#2`, `#3`… on a path a turn
     /// lists more than once. An entry is read (``Entry/readed``) when its id is
     /// in `readEntryIDs`, none by default: every entry is unread.
@@ -513,9 +632,9 @@ final class TerminalArtifactsPanelController {
         let turns = snapshot.turns.enumerated().sorted { lhs, rhs in
             let lhsInProgress = lhs.element.number == snapshot.activeTurnNumber
             let rhsInProgress = rhs.element.number == snapshot.activeTurnNumber
-            if lhsInProgress != rhsInProgress { return lhsInProgress }
-            if lhs.element.number != rhs.element.number { return lhs.element.number > rhs.element.number }
-            return lhs.offset > rhs.offset
+            if lhsInProgress != rhsInProgress { return rhsInProgress }
+            if lhs.element.number != rhs.element.number { return lhs.element.number < rhs.element.number }
+            return lhs.offset < rhs.offset
         }.map(\.element)
         var occurrences: [String: Int] = [:]
         var entries: [Entry] = []

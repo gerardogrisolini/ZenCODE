@@ -33,6 +33,11 @@ actor RecordingChatPresenter: ChatSessionPresenter {
         case liveArtifacts(agentID: String?, paths: [String])
         case sealedArtifacts(paths: [String])
         case fileChangeSummary(fileCount: Int)
+        /// The summary of a live voice turn, the voice-only call that follows
+        /// ``fileChangeSummary(fileCount:)``.
+        case liveVoiceFileChangeSummary(fileCount: Int)
+        /// The plan a live voice turn completed, by its id.
+        case liveVoiceCompletedPlan(planID: String)
         case modelTurnDidReturn
         case continueAutomatically
         case turnWillFinish
@@ -269,6 +274,14 @@ actor RecordingChatPresenter: ChatSessionPresenter {
 
     func presentFileChangeSummary(_ summary: TurnFileChangeSummary) async {
         record(.fileChangeSummary(fileCount: summary.fileCount))
+    }
+
+    func presentLiveVoiceFileChangeSummary(_ summary: TurnFileChangeSummary) async {
+        record(.liveVoiceFileChangeSummary(fileCount: summary.fileCount))
+    }
+
+    func presentLiveVoiceCompletedPlan(_ plan: TerminalSessionPlan) async {
+        record(.liveVoiceCompletedPlan(planID: plan.id))
     }
 
     func modelTurnDidReturn() async {

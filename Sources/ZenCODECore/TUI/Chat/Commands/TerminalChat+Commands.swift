@@ -182,7 +182,7 @@ extension TerminalChat {
     nonisolated static let artifactsCommandDescriptor = ChatCommandDescriptor(
         command: "/artifacts",
         summary: "browse the files changed in this session",
-        help: "/artifacts lists the files changed in this session, the most recent turn first and the turn in progress on top; Enter opens the diff of the focused file (↑↓ choose, Esc or q closes the list; ↑↓ PgUp PgDn Home End scroll the diff, Esc closes it). With a single changed file it opens its diff directly. Without the interactive terminal layout it prints the artifacts of the finished turns. It accepts no arguments.",
+        help: "/artifacts lists the files changed in this session, from the oldest turn to the newest, with the turn in progress at the bottom and the focus on the last file; Enter opens the diff of the focused file (↑↓ choose, Esc or q closes the list; ↑↓ PgUp PgDn Home End scroll the diff, Esc closes it). With a single changed file it opens its diff directly. Without the interactive terminal layout it prints the artifacts of the finished turns. It accepts no arguments.",
         scope: .channel,
         availableDuringGeneration: true
     )

@@ -45,6 +45,26 @@ public protocol ChatSessionPresenter: Sendable {
     /// The reconciled file changes of the whole turn, sent once before the
     /// controller returns or throws.
     func presentFileChangeSummary(_ summary: TurnFileChangeSummary) async
+    /// The reconciled file changes of a live voice turn, sent once right after
+    /// ``presentFileChangeSummary(_:)`` with the same summary.
+    ///
+    /// The summary of a typed turn reaches a channel that writes it when the
+    /// turn ends through ``ChatTurnResult/fileChangeSummary``, so that channel
+    /// does not render ``presentFileChangeSummary(_:)``: it would write the
+    /// summary twice. A live voice turn has no result, and this call, made for
+    /// a live voice turn only (``ChatTurnRequest/isLiveVoice``), is where such
+    /// a channel writes its summary, in the format of a typed turn.
+    func presentLiveVoiceFileChangeSummary(_ summary: TurnFileChangeSummary) async
+    /// The approved plan a live voice turn completed: the last point of the
+    /// active plan was completed by a tool call of the turn.
+    ///
+    /// A typed turn reports it in ``ChatTurnResult/automaticallyCompletedPlan``,
+    /// which the channel writes when the turn ends; a live voice turn has no
+    /// result, so the controller presents the plan here, once, after the last
+    /// ``modelTurnDidReturn()`` and before the final response
+    /// (``presentFinalResponse(_:)``), where a typed turn writes it. Called for
+    /// a live voice turn only (``ChatTurnRequest/isLiveVoice``).
+    func presentLiveVoiceCompletedPlan(_ plan: TerminalSessionPlan) async
     /// One model request of the turn returned successfully.
     func modelTurnDidReturn() async
     /// The turn's final response, after the purpose-specific finalization:
@@ -155,6 +175,8 @@ extension ChatSessionPresenter {
     public func presentSubAgentToolEvent(_ event: DirectSubAgentToolEvent) async {}
     public func presentSealedFileArtifacts(_ turn: SessionFileArtifactHistory.Turn) async {}
     public func presentFileChangeSummary(_ summary: TurnFileChangeSummary) async {}
+    public func presentLiveVoiceFileChangeSummary(_ summary: TurnFileChangeSummary) async {}
+    public func presentLiveVoiceCompletedPlan(_ plan: TerminalSessionPlan) async {}
     public func modelTurnDidReturn() async {}
     public func presentFinalResponse(_ response: DirectAgentResponse) async {}
     public func turnWillContinueAutomatically() async {}

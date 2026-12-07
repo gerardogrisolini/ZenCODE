@@ -28,7 +28,7 @@ extension DirectToolExecutor {
         "local.delete",
         "git.push",
         "git.restore",
-        "desktop.run"
+        "desktop.run", "macos.run"
     ]
 
     /// Builds the authorization request for a destructive tool call, or nil
@@ -110,7 +110,7 @@ extension DirectToolExecutor {
                 workingDirectory: workingDirectory.path,
                 delegatedIdentity: delegatedIdentity
             )
-        case "desktop.run":
+        case "desktop.run", "macos.run":
             return desktopAuthorizationRequest(
                 sessionID: sessionID,
                 toolCall: toolCall,

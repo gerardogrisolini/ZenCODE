@@ -145,7 +145,8 @@ automatically. When no routable binding exists, the prompt says so explicitly
 and instructs the model not to call `agent.create`. The complete section is
 omitted only when delegation itself is unavailable or the session pins one model.
 An `organizer` coordinator gets a `Delegation by role:` section instead, which
-lists the roles of its visible profiles and no bindings (see
+lists the roles of every configured profile and no bindings, because each project
+resolves a role among its own profiles (see
 [Organizer](organizer.md#delegated-work)). When a delegatable profile has the
 `builder` role, the roster, or the `Delegation by role:` section, ends with a
 *Developing a missing tool* paragraph that lets the model have a missing tool

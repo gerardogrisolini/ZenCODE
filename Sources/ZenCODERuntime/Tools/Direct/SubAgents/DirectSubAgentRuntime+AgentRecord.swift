@@ -88,6 +88,36 @@ extension DirectSubAgentRuntime {
         public let profileName: String?
         /// Role of the profile the agent was created from.
         public let profileRole: AgentProfileRole
+        /// ID of the agent that created this one with `agent.create`; `nil`
+        /// when the root session did. Kept in memory only.
+        let parentAgentID: String?
+        /// Whether this agent is the delegated coordinator of its root session
+        /// (created with `coordinator: true`). It runs the root session's
+        /// task graph while the root session only supervises. Never `true`
+        /// for an ordinary sub-agent.
+        let isDelegatedCoordinator: Bool
+        /// Whether an exit took over the end of this delegated coordinator's
+        /// role. Set in the synchronous write that stops it (closed, failed,
+        /// cancelled, interrupted), so exactly one exit closes its sub-agents
+        /// and unregisters its session; see
+        /// ``DirectSubAgentRuntime/takeOverCoordinationEnd(of:)``. Never set
+        /// for an ordinary sub-agent.
+        var coordinationEnding = false
+        /// The sub-agents that the end of this delegated coordinator's role
+        /// closed, in creation order, once that end is complete; `nil` before.
+        var coordinationEndClosedSubAgents: [AgentSnapshot]?
+        /// The delegation identity the agent's executor was created with:
+        /// the session that delegated it (``BackendContext/delegatingSessionID``)
+        /// and whether it reads that session's feature exposures as its own
+        /// (``BackendContext/inheritsFeatureExposures``). Kept in memory only.
+        let delegatingSessionID: String?
+        let inheritsFeatureExposures: Bool
+        /// The directory the agent's session was created with: the item's
+        /// resolved `workingDirectory`.
+        let workingDirectory: URL
+        /// The tool grant the agent's session was created with (the resolved
+        /// ``SubAgentToolGrant``); `nil` is unrestricted.
+        let allowedToolNames: Set<String>?
         /// Identity of the transient overview "wave" this agent belongs to.
         /// Mutable because an agent that receives new work through
         /// `agent.message` re-joins the wave that is currently on screen.
@@ -208,6 +238,17 @@ extension DirectSubAgentRuntime {
                 isSuperseded: supersededByAttemptID != nil,
                 isStandbyResident: standbyGraphID != nil
             )
+        }
+
+        /// The session whose feature exposures the agent's executor reads, as
+        /// ``DirectToolExecutor/featureExposureSessionID(for:)`` resolves it
+        /// for a call in ``sessionID``: ``delegatingSessionID`` when the agent
+        /// inherits the exposures, its own session otherwise.
+        var featureExposureSessionID: String {
+            guard inheritsFeatureExposures, let delegatingSessionID = delegatingSessionID?.nilIfBlank else {
+                return sessionID
+            }
+            return delegatingSessionID
         }
 
         /// Clears every in-flight model-phase projection: the visible activity

@@ -28,7 +28,8 @@ Headless JSONL mode is documented in the dedicated
 During the active terminal session, ZenCODE keeps an in-memory history
 of effective file mutations, grouped by turn. The terminal chat does not write
 them in the conversation: `/artifacts` (no arguments) opens a modal panel over
-the whole screen that lists the changed files, the turn in progress first, and
+the whole screen that lists the changed files, from the oldest to the newest
+with the turn in progress last, and
 shows the numbered diff of the file you open (see `/artifacts` below); while it
 is open the shared-chat dock, the input panel, and the status bar are hidden.
 Without the interactive terminal layout `/artifacts` prints the history of the
@@ -37,7 +38,12 @@ fallbacks for binary, uncertain, or over-budget evidence (64 KiB per text and
 256 KiB per turn). When the workspace checkpoint's evidence for an added,
 deleted or modified text file exceeds that limit, the artifact shows the first
 whole diff lines that fit, with a truncation note; `/undo` still uses the full
-patch. Normal tool blocks remain compact without code or diffs.
+patch. The interactive panel shows one file at a time, so it has no budget per
+turn: it limits the diff of each file to 64 KiB, whatever the other files of
+its turn took, and a longer diff shows its beginning with the truncation note
+(the same note, on the files of finished turns and of the turn in progress). The
+history printed without the interactive layout keeps 64 KiB per text and
+256 KiB per turn. Normal tool blocks remain compact without code or diffs.
 The live checkpoint is skipped when a core read-only tool (file reads and
 listings, `search.*`, `text.*`, `memory` reads, skills, `todo.read`,
 `tasks.list`, `tasks.get`) completes without reporting file changes; any other
@@ -253,7 +259,7 @@ Creates files under `~/.zencode/`:
 - `AGENTS.md` — global operating guidance shared across workspaces. This is
   separate from an optional project `AGENTS.md` in the working directory.
 - `memory/` — project memory graphs: one `memory.graph.json` per project with its binary vectors file `memory.graph.json.vectors`, under the project key (see below), plus `global/` for the global graph used by `organizer` sessions.
-- `projects/` — per-project agent associations (`agents.json`, see `/agents`), under the project key.
+- `projects/` — per-project files under the project key: the agent associations (`agents.json`, see `/agents`) and the record of the folders in which sessions were opened (`project.json`, see [Known Projects](#known-projects)).
 - `sessions/` — saved session snapshots grouped by project key, including the conversations the ACP sessions save by themselves (see [Session History](#session-history)).
 - `task-graphs/` — atomic project/session task checkpoints, including explicitly saved plans, grouped by project key.
 - `worktrees/` — the Git worktrees of `zen --worktree NAME`, at `worktrees/<project key>/<NAME>/<repository folder name>`. See [Git Worktrees](#git-worktrees).
@@ -288,6 +294,60 @@ case-sensitively — not from its full path:
 
 The macOS workspace tool consent ("Trust this folder?") is not keyed by project:
 it stays tied to the resolved folder path, so it is asked again after a move.
+
+## Known Projects
+
+The `organizer` agent works above the projects, and the *known projects* are
+the ones it can reach (see [organizer.md](organizer.md#known-projects)). A
+project is known when a session was opened in its folder, and the record is a
+file next to the project's agent association, under the same
+[project key](#project-key):
+
+```text
+~/.zencode/projects/<project key>/project.json
+```
+
+```json
+{
+  "paths" : [
+    "/Users/me/Projects/App"
+  ],
+  "version" : 1
+}
+```
+
+`paths` lists the standardized absolute path of each folder the project was
+opened from, sorted, with symbolic links left unresolved; two folders with the
+same name share the key, so one file lists both. It is a new file next to
+`agents.json`, which keeps its format and is read and written as before: a
+project can have either file or both, and the files of existing installations
+are not touched. It is written like `agents.json` (pretty-printed with sorted
+keys, atomically replaced).
+
+Registration:
+
+- A top-level session records its working directory when it is opened,
+  whatever its agent (also a session with no selected agent), except a session
+  with the `organizer` role, which records nothing. The sessions of delegated
+  sub-agents record nothing.
+- Only an existing directory is recorded, and never the support directory, a
+  temporary directory (`/tmp`, `/var/tmp`, `/var/folders`, and the system
+  temporary directory), nor anything inside them.
+- A path is written once: a session opened in a folder the file already lists
+  does not touch the file. A file with a newer `version` is neither read nor
+  overwritten, and one that cannot be decoded is replaced.
+- Writing is best effort: a failure is logged and never fails the session.
+
+Reading: the known projects are the paths of every `project.json` plus the
+`workspacePath` of every `agents.json` with a supported version, so a project
+with a saved agent selection is known even when no session recorded it. Only
+folders that still exist and are eligible by the rules above are kept, and
+they are sorted by name ignoring case. Nothing else decides: there is no Git
+detection, no container folder, and no hidden state, and moving or deleting a
+folder simply changes what a later read finds. A project is named by its folder
+name or by its absolute path (a leading `~` is expanded); a name matches
+exactly first and, only when nothing matches, ignoring case, and a relative
+path never matches.
 
 ## Data Management (Backup Export/Import)
 
@@ -875,6 +935,15 @@ recommended profiles are the system profiles and have their role as ID
 invalid and `zen --setup` offers to rewrite it. See
 [agents.md](agents.md#profile-roles).
 
+Existing manifests keep their instructions when ZenCODE updates the recommended
+ones, and ZenCODE neither rewrites them nor warns at runtime. In `zen --setup`,
+**Agents**, the agents menu marks a recommended profile whose instructions differ
+from the recommended ones, and editing its instructions offers
+`Use recommended instructions`: it shows the recommended text and asks
+`Replace the current instructions with the recommended ones?` (default No).
+Nothing is replaced without the confirmation: No keeps the current
+instructions and Esc cancels the edit of the profile. See [organizer.md](organizer.md#updating-an-existing-profile).
+
 Switch profiles in the TUI without restarting:
 
 ```text
@@ -983,7 +1052,7 @@ Commands start with `/`:
 
 **Files and changes:**
 - `/open [file-or-url]` — list and open referenced files/URLs, or open one directly.
-- `/artifacts` — open the panel of the files changed in the current session; interactive terminal only, available even while a prompt is running, and it accepts no arguments. It uses the panel and the keys of `/subagent`: the list shows one row per file and turn, the turn in progress first, then the most recent turns, with aligned columns: the turn (`turn N`, followed by `in progress` for the turn in progress), the file's status, its `+`/`-` counts, and its path; a `●` before the turn marks a file whose diff you have not opened yet, until you open it (opening the panel, moving the focus, and the panel's updates do not count; closing and reopening the panel keeps it, a new row of the same file starts unread, and a new or loaded session starts over; nothing is saved), and the same rows are the `Artifacts N` badge of the composer, hidden at zero and `99+` past 99 (see [Session File Artifacts](#session-file-artifacts) for what it counts during a turn); `↑`/`↓` choose, stopping at the first and last file, `Enter` opens the file, and `Esc` or `q` close. A file's detail shows its numbered diff (the changed lines with their context, as the artifacts are rendered; one line for a binary file or a file without a diff) above a header (the file's status, path, and counts, its turn, and the artifact's explanation, if any) fixed at the bottom, just above the bottom border, while the diff scrolls; it opens at the top, scrolls with `↑`/`↓`, `PgUp`/`PgDn`, `Home`/`End`, and `Esc` goes back to the list, on that file. Like the `/subagent` detail the panel is modal, in the list and in a file's detail: it hides the bottom of the screen, shows its keys (and the unread shared-chat messages) in its bottom border, and takes every key, swallowing those it does not bind, so the draft stays as you left it until the panel closes. With a single changed file the detail opens directly, and `Esc` closes the panel there. The panel follows the new artifacts and the end of the turn, keeping the focused file and the scroll position; only one panel is open at a time, so `/subagent` replaces it, and it closes like the `/subagent` detail (a consent request writes `Artifacts panel closed: a tool asks for consent.`). Without the interactive layout it prints the artifacts of the finished turns, grouped by turn. See [Session File Artifacts](#session-file-artifacts).
+- `/artifacts` — open the panel of the files changed in the current session; interactive terminal only, available even while a prompt is running, and it accepts no arguments. Like `/tools logs`, it opens at once on `Loading… please wait.` and reads the files in the background, since reading the turn in progress diffs every file it changed: only `Esc` and `q` act meanwhile, closing the panel and stopping the read, and with no changed file the panel closes and says so (`No file artifacts in the current session.`). It uses the panel and the keys of `/subagent`: the list shows one row per file and turn, from the oldest turn to the newest, the turn in progress last, and opens on the last row (the newest file), as the `/tools logs` list does, with aligned columns: the turn (`turn N`, followed by `in progress` for the turn in progress), the file's status, its `+`/`-` counts, and its path; a `●` before the turn marks a file whose diff you have not opened yet, until you open it (opening the panel, moving the focus, and the panel's updates do not count; closing and reopening the panel keeps it, a new row of the same file starts unread, and a new or loaded session starts over; nothing is saved), and the same rows are the `Artifacts N` badge of the composer, hidden at zero and `99+` past 99 (see [Session File Artifacts](#session-file-artifacts) for what it counts during a turn); `↑`/`↓` choose, stopping at the first and last file, `Enter` opens the file, and `Esc` or `q` close. A file's detail shows its numbered diff (the changed lines with their context, as the artifacts are rendered; one line for a binary file or a file without a diff) above a header (the file's status, path, and counts, its turn, and the artifact's explanation, if any) fixed at the bottom, just above the bottom border, while the diff scrolls; it opens at the top, scrolls with `↑`/`↓`, `PgUp`/`PgDn`, `Home`/`End`, and `Esc` goes back to the list, on that file. Like the `/subagent` detail the panel is modal, in the list and in a file's detail: it hides the bottom of the screen, shows its keys (and the unread shared-chat messages) in its bottom border, and takes every key, swallowing those it does not bind, so the draft stays as you left it until the panel closes. With a single changed file the detail opens directly, and `Esc` closes the panel there. The panel follows the new artifacts and the end of the turn, keeping the focused file and the scroll position; only one panel is open at a time, so `/subagent` replaces it, and it closes like the `/subagent` detail (a consent request writes `Artifacts panel closed: a tool asks for consent.`). Without the interactive layout it prints the artifacts of the finished turns, grouped by turn. See [Session File Artifacts](#session-file-artifacts).
 - `/changes` — show tracked file change summary.
 - `/changes diff` — include patches.
 - `/undo` — revert the most recent agent-tracked changes.
@@ -2095,7 +2164,7 @@ Durable context is separated by responsibility:
   automatically.
 - Global `~/.zencode/AGENTS.md` — cross-workspace operating rules. This file is
   separate from the project file and applies across working directories.
-- Project memory — a per-workspace graph of durable project facts stored outside the working tree at `~/.zencode/memory/<project key>/memory.graph.json` (honouring `ZENCODE_SUPPORT_DIRECTORY`; see [Project key](#project-key)). Opening loads that JSON graph, with its `memory.graph.json.vectors` from graph version 4, or starts empty when it is absent; a cold search/read never writes. Existing `MEMORY.md` files are completely ignored, even when malformed, and are never imported, embedded, rewritten or deleted. Facts already persisted in JSON remain available. A separate global graph at `~/.zencode/memory/global/memory.graph.json` (same format) is used only by sessions whose profile has the `organizer` role, for their `memory.*` tools and recall; project graphs are never aggregated into it, and automatic learning never writes to it.
+- Project memory — a per-workspace graph of durable project facts stored outside the working tree at `~/.zencode/memory/<project key>/memory.graph.json` (honouring `ZENCODE_SUPPORT_DIRECTORY`; see [Project key](#project-key)). Opening loads that JSON graph, with its `memory.graph.json.vectors` from graph version 4, or starts empty when it is absent; a cold search/read never writes. Existing `MEMORY.md` files are completely ignored, even when malformed, and are never imported, embedded, rewritten or deleted. Facts already persisted in JSON remain available. A separate global graph at `~/.zencode/memory/global/memory.graph.json` (same format) is used only by sessions whose profile has the `organizer` role, for their `memory.*` tools and recall; project graphs are never aggregated into it, and automatic learning never writes to it. Those sessions can also read the graph of a known project, read-only and with the entries of every author, through the optional `project` argument of `memory.read`, `memory.search`, and `memory.get` (see [Known Projects](#known-projects) and [memory.md](memory.md)).
 
 The Memory tool group maintains project memory without accumulating avoidable duplicates:
 

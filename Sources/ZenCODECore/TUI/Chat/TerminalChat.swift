@@ -178,10 +178,6 @@ public final class TerminalChat {
     /// (``sharedChatUnreadCount``). Installed by that loop and removed by its
     /// teardown; transient.
     var sharedChatUnreadCountReader: (() -> Int)?
-    /// Counts the changes of the session's file artifacts the presenter
-    /// reported (``fileArtifactsDidChange()``), so an `/artifacts` panel
-    /// opened from a read older than a change reads again. Transient.
-    var fileArtifactsRevision: UInt64 = 0
     /// The `/artifacts` rows whose detail the operator opened, for the
     /// incarnation of ``currentIncarnation`` (bound to its
     /// ``ChatSessionIncarnation/epoch``): a panel closed and opened again

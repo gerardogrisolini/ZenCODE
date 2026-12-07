@@ -10,11 +10,220 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Added
+
+- Local unified macOS features can expose `macos.run` with the same desktop
+  approval policy as `desktop.run`. A persistent feature can check that the
+  host applied this gate to the current call; old hosts provide no such signal.
+
+- Gemini Live, OpenAI Realtime, xAI Grok Voice, and OpenAI Realtime-compatible
+  endpoints configured as custom providers are recognized as live models and
+  answer written prompts over a live WebSocket session with session tools,
+  whose outputs reach the model cut to 16,000 characters, JSON included. The
+  provider still generates the spoken answer to a written prompt, which
+  ZenCODE plays only while live voice runs and otherwise discards, so a
+  written prompt can cost as much as a spoken one. A prompt typed while a voice
+  answer runs waits for it, and after 30 seconds fails with
+  `The live voice answer is still running; send the prompt again when it ends.`
+  Sub-agents cannot use a live model.
+
+- Live models start live voice automatically in the interactive terminal and in
+  the macOS app: talk to the model, hear its answer, and use session tools with
+  the consent of the terminal or of the window. Speaking over an answer that
+  still plays interrupts it at once, also when the provider has already
+  finished sending it, unless the microphone is suspended during the reading
+  (macOS without echo cancellation, Linux, WSL), where only `Esc` interrupts
+  it; `Esc` also stops the generation of the answer (not with Gemini Live,
+  which cannot cancel one: the rest is dropped). The model forgets the part of
+  an interrupted answer you did not hear (OpenAI, xAI, and custom endpoints;
+  Gemini keeps only what it had sent). After a reconnection in the middle of an
+  answer, the queued audio finishes, the microphone listens again, and the
+  5-minute idle timeout counts again; what was already said stays in the
+  conversation.
+
+- `/voice off` is kept with live voice: live voice that you switch off (also
+  when it was already off), or that stops by itself after the idle timeout or
+  an error, does not start again after `/sessions new`, `/tools`, a change of
+  agent, a model preload, or a window change on the same model. `/voice on`
+  starts it, and so does selecting another live model; a text model in between
+  does not cancel the choice.
+
+- Live voice turns are chat turns. A saved session that you load shows them
+  like typed turns (the phrase you said, the answer, the tool calls with their
+  result), they enter the checkpoint tree, and after a change of agent or
+  `/models` the turns made only by voice stay in the model's context; a voice
+  turn without a phrase of yours merges visually with the previous turn once
+  the session is loaded. File changes made by voice show live as artifacts and
+  in `/artifacts`, the turn ends with the `Summary` in the terminal and in the
+  app, and `/undo` also reverts the last voice turn. Voice tool calls update the
+  active plan and the task graph; in the terminal, a voice turn that completes
+  the approved plan prints the `Plan status` table like a typed one, while the
+  app shows it for neither. Each voice turn checks the worktree when it starts,
+  and each voice tool waits for the baseline of the files before it runs.
+
+- Live voice is available on Linux and WSL using `parec`/`pacat` or, on native
+  Linux, `arecord`/`aplay`; WSL requires WSLg.
+
+- macOS app: live voice follows the active window and its model, using that
+  window's tool consent. A window that becomes active on a live model starts
+  live voice, whichever window it comes from and whether its model was loaded
+  before or after; a window on a text model starts nothing and leaves a
+  dictation in progress running, while a live window replaces the dictation
+  with live voice. A `/voice …` line typed in a window that is not active makes
+  it active without starting live voice first.
+
+- Known projects: a session opened in a folder records it, for any agent but
+  the Organizer, in `~/.zencode/projects/<project key>/project.json`
+  (`{"paths": [...], "version": 1}`), next to the project's `agents.json`, which
+  is unchanged. The support directory, temporary directories, and anything
+  inside them are never recorded, and writing is best effort. The known projects
+  are those paths and the `workspacePath` of every `agents.json`, only the
+  folders that still exist, sorted by name; folders with the same name are one
+  project. See [Docs/zen.md](Docs/zen.md#known-projects).
+
+- The Organizer reads the memory of a known project: `memory.search`,
+  `memory.read`, and `memory.get` take an optional `project`, the name or the
+  absolute path of a known project. The read is read-only (it creates and
+  changes nothing, and a project with no memory reads as empty) and shows the
+  entries of every author. `memory.write`, `memory.update`, `memory.archive`,
+  and `memory.restore` refuse `project`, and no other role accepts it on the
+  reads. The Organizer's own writes and automatic recall stay on the global
+  graph.
+
+- `zen --setup`, Agents: editing the instructions of a recommended profile
+  whose instructions differ from the recommended ones (compared without the
+  surrounding whitespace) offers `Use recommended instructions`, which shows the
+  recommended text and asks `Replace the current instructions with the
+  recommended ones?` (default No). Nothing is replaced without the
+  confirmation; No keeps the current instructions and Esc cancels the edit. The
+  agents menu marks the profiles whose instructions differ. It also works for
+  an `Organizer` in a manifest on Linux, where it is not a recommended profile.
+
+- `agent.create` takes a `coordinator` boolean in each `agents` item (`false`
+  by default). With `true` the sub-agent becomes the delegated coordinator of
+  the session: it owns the task graph, delegates by role (`profileRole` and
+  `complexity`), and waits for and closes its own agents, while the root
+  coordinator only supervises. The item must come from the root coordinator, be
+  the only one of its batch, carry no `taskID`, and resolve to a profile that
+  grants `agent.create`, and the session must have no delegated coordinator, no
+  active task graph, no other open sub-agent without a task, and no current
+  task graph that is not terminal; for a graph the refusal asks to complete,
+  cancel, or archive it. The supervisor keeps `agent.list`, `agent.get`,
+  `agent.message`, `agent.wait`, and `agent.close` over every agent; its
+  `agent.create` and every change to the task graph or to the lifecycle of a
+  task fail, as do `/goal <goal>`, `/plan approve` (when it creates or
+  activates the graph), `/plan clear` (when the active plan has a graph, which
+  it archives), `/tasks clear`, `/tasks retry`, and `/tasks cancel`, until
+  `agent.close` closes the delegate and, with it, the agents it created.
+  `/plan <goal>` and `/review` still start and use up a turn, and fail when the
+  model calls `agent.create`. `/plan save` keeps working, but the internal
+  restores of a graph, such as the rollback of `/plan approve`, are refused
+  when they would displace the delegate's current graph or replace one with
+  active attempts. For those agents `agent.message` `to: "coordinator"` reaches
+  the delegate. The role ends with the delegate and is not saved with the
+  session. See [Docs/agents.md](Docs/agents.md#delegated-coordinator).
+
 ### Changed
+
+- Renamed the macOS SwiftPM package and its executable from `macos-tools` to
+  `macos-tools-feature`. The feature ID remains `macos-tools`, and the `macos.*`
+  tool names are unchanged.
+
+- The Organizer no longer depends on the folder it is launched from: its
+  context lists `Known projects`, with the name and path of each, in place of
+  `Projects in the launch folder`, as a snapshot read when the agent is
+  selected, when a session is restored, and when a new session starts. The roles
+  listed under `Delegation by role` are those of every configured profile, not
+  only those associated with the launch folder.
+
+- The Organizer's `agent.create` `workingDirectory` is the name or the absolute
+  path of a known project instead of a folder inside its working directory. It
+  is required, except for an item with `profileRole: "builder"`, which works in
+  the Organizer's folder when it is omitted; projects that share a name need the
+  absolute path. Every other role is unchanged.
+
+- The Organizer's recommended instructions describe an agent that works above
+  the projects: its memory is the user's global journal, the state of a project
+  is read from the project's memory with `project` and is no longer recorded as
+  `entity` entries, it tells the user that a folder becomes known when a ZenCODE
+  session is opened in it, and a delegated agent records the state of the
+  project in the project's memory. An existing `agents.json` is not modified:
+  use `Use recommended instructions` in `zen --setup` to adopt them.
 
 - macOS app: the artifact cards you have not opened yet are marked only by an
   orange border, in the accent color, instead of an accent dot and a fainter
   border.
+
+- Terminal: the key hints at the bottom left of the open chat reader
+  (`↑/↓ scroll · ←/→ message · Home/End first/last`) take the color of its
+  border instead of the white of the message text.
+
+- Terminal `/artifacts` loads as `/tools logs` does: the panel opens at once
+  with "Loading… please wait." and reads the session's file artifacts in the
+  background, instead of reading them before it opens. `Esc` or `q` close the
+  panel and stop the read; a session without artifacts closes the panel and
+  writes `No file artifacts in the current session.`; a change reported while
+  the panel loads is read again once it has loaded. The list now goes, like
+  the `/tools logs` one, from the oldest file to the newest, with the turn in
+  progress last, and opens focused on the last row, scrolled to the bottom,
+  instead of listing the turn in progress and the most recent turns first.
+
+### Deprecated
+
+- `LaunchFolderProjects`, `SystemPromptBuilder.launchFolderProjectsSection(_:)`,
+  and the `launchFolderProjects:` and `listLaunchFolder:` parameters of
+  `AgentStandaloneSystemPrompt.promptSections`,
+  `AgentSessionComposition.standardPromptSections`, and
+  `AgentSessionComposition.appProvidedPromptSections`: the prompt builders ignore
+  them, since a session that works across projects lists its known projects
+  (`KnownProjects`, `SystemPromptBuilder.knownProjectsSection(_:)`, and the
+  `knownProjects:` parameter). They stay source compatible and will be removed
+  in a later release.
+
+### Fixed
+
+- `/voice` on macOS no longer falls silent when a new text to read arrives
+  while the previous one is still being prepared, for example the final answer
+  right after a comment, or a reading that starts just after `Esc` stopped
+  another. Asked for a new text while still preparing the previous one, the
+  system synthesizer could deliver part of the previous text in its place and
+  never prepare the new one, so the new text was not read. A reading stopped
+  or replaced before it is ready now stops for good, and the new one is read
+  whole, about a quarter of a second later than a reading that replaces
+  nothing.
+
+- `ZenCODE.app` in `/Applications` asks macOS for the Calendars, Reminders,
+  Contacts, and Automation access of the `macos.*` tools, which the
+  `Organizer` uses. Its `Info.plist` did not describe their use, so macOS
+  refused them without asking, while the same tools worked from the terminal.
+  The bundle gets the new `Info.plist` at the next `zen --ui` after a ZenCODE
+  update.
+
+- The git summary of the status bar, in the terminal and in the macOS app,
+  counts every line of the new untracked files as added, as
+  `git diff --numstat` does once they are added, instead of `+0`. The lines are
+  read within limits: 8 MiB per file, 64 MiB in total, 10,000 files (a working
+  tree with more reads none), and the 2-second timeout of the summary read.
+  Binary, empty and oversized files, and the files past the limits, count as
+  changed files but add no line.
+
+- Terminal `/artifacts` no longer shows `No diff to show for this file.` for
+  the files of a large turn. The panel shared 256 KiB of diff across the files
+  of a turn, in path order, so in a turn of 400 KiB or more the later files had
+  no diff at all. It now keeps each file's diff up to 64 KiB, whatever the
+  other files of the turn took, and a longer diff shows its beginning with the
+  truncation note. The history printed without the interactive terminal layout,
+  the badge, and ACP keep their limits (64 KiB per text, 256 KiB per turn).
+
+- Sub-agents, except the delegated coordinator (see Added), are no longer
+  offered the delegation and task-graph tools reserved to the root session:
+  `agent.create`, `agent.wait`, `agent.close`, `tasks.create`, `tasks.retry`,
+  and `tasks.cancel` are hidden whatever the tool grant, and a call to one
+  fails as not allowed. An ordinary sub-agent with no task also gets no
+  `tasks.list`, `tasks.get`, or `tasks.update` and no *Task workflow policy*,
+  and can no longer create a private task graph of its own: the orchestrator
+  refuses every task-graph and task-lifecycle change from its session until
+  the agent is closed, interrupted, cancelled, or shut down.
 
 ## [7.0.1] - 2026-12-05
 

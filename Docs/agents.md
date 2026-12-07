@@ -61,7 +61,7 @@ and a profile can have any name in any role.
 | `planner` | `/plan` delegates to it; its catalog-owned core tools are forced read-only, whatever `readOnly` says |
 | `reviewer` | `/review` delegates to it |
 | `reporter` | No runtime effect beyond the profile's own configuration |
-| `organizer` | Its sessions use the global memory graph and delegate by role (see [memory.md](memory.md)), and their context lists the first-level folders of the working directory as `Projects in the launch folder`, read once when the agent is selected (see [organizer.md](organizer.md#selecting-organizer)); otherwise no runtime effect beyond the profile's own configuration |
+| `organizer` | Its sessions use the global memory graph, delegate by role, and work above the projects (see [memory.md](memory.md)): their context lists the known projects (`Known projects`, the folders in which a ZenCODE session was opened) instead of the folders of the launch folder, read when the agent is selected (see [organizer.md](organizer.md#known-projects)), `agent.create` takes a known project as `workingDirectory`, and `memory.search`, `memory.read`, and `memory.get` accept `project` to read a known project's memory; otherwise no runtime effect beyond the profile's own configuration |
 | `tester` | No runtime effect beyond the profile's own configuration |
 
 ```json
@@ -168,6 +168,28 @@ The association follows a moved project folder, and two folders with the same
 name share one association. `workspacePath` only records the last folder it was
 saved from.
 
+Next to `agents.json`, a session opened in the folder leaves a sibling
+`project.json`, which records the folders of the project for the `Organizer`
+(see [organizer.md](organizer.md#known-projects)):
+
+```text
+~/.zencode/projects/<project key>/project.json
+```
+
+```json
+{
+  "paths" : [
+    "/Users/me/Projects/App"
+  ],
+  "version" : 1
+}
+```
+
+It does not change the association: `agents.json` is read and written exactly
+as before, a project can have one file without the other, and a project
+with only a `project.json` still sees the system profiles alone. The rules for
+which folders are recorded are in [zen.md](zen.md#known-projects).
+
 Profiles are saved by ID, so renaming a profile keeps its association. The file
 is written only when the ticks change, so choosing another agent in a project
 without a file does not create one.
@@ -207,7 +229,7 @@ without a file does not create one.
 | `Reporter` | `reporter` | Code analysis and evidence-based reports | files, search, text, git; `readOnly` enforced |
 | `Tester` | `tester` | Runs builds, tests, and checks and reports the results without editing files | shell, files, search, text, git; not `readOnly` (the shell needs `local.exec`), no edits by instruction |
 | `Planner` | `planner` | Read-only planning | files, search, text, git, memory, web; `readOnly` enforced |
-| `Organizer` | `organizer` | Personal assistant: macOS apps, project state, delegation (macOS only) | macOS feature + memory + sub-agents |
+| `Organizer` | `organizer` | Personal assistant above the projects: macOS apps, global memory, delegation to known projects (macOS only) | macOS feature + memory + sub-agents |
 
 These are the system profiles: each one has its role as ID. They are examples —
 edit, add, or remove optional profiles in setup. A profile with the
@@ -215,8 +237,16 @@ edit, add, or remove optional profiles in setup. A profile with the
 `/feature` and its intrinsic feature-management tools are available only to a
 profile with the `builder` role.
 
-Existing `agents.json` manifests are not changed: regenerate the recommended
-profiles in setup to give an existing `Reporter` the read-only setting.
+Existing `agents.json` manifests are not changed, and ZenCODE does not warn about
+it while running: regenerate the recommended profiles in setup to give an
+existing `Reporter` the read-only setting. To give a recommended profile the
+current instructions without regenerating the list, edit its instructions in
+`zen --setup`: when they differ from the recommended ones (compared without the
+whitespace around them), the **Agent instructions** menu offers
+`Use recommended instructions`, which shows the text and replaces the
+instructions only after a confirmation (see
+[organizer.md](organizer.md#updating-an-existing-profile)). The choice is
+offered for a system profile with instructions, never for a custom one.
 
 ## Tool Groups
 
@@ -274,7 +304,11 @@ Lifecycle:
    (a link inside it is followed to the directory it points to), so it sees the
    same project selection and memory as a `zen` session started there. It
    receives the tools configured on that profile; `agent.create` cannot replace
-   or narrow them.
+   or narrow them. A coordinator with the `organizer` role is the exception to
+   the rule on `workingDirectory`: it is the name or the absolute path of a
+   known project (see [organizer.md](organizer.md#delegated-work)), required
+   unless the item has `profileRole: "builder"`, which then works in the
+   coordinator's directory, and the coordinator's directory does not limit it.
 5. While the child is active, the coordinator uses `agent.message`,
    `agent.wait`, `agent.get`, and `agent.close`.
 
@@ -311,7 +345,7 @@ Three participant kinds share the room:
 | --- | --- |
 | `direct` (default) | The exact `id`/`name`/`ids` named. A direct message wakes an idle recipient immediately. |
 | `operator` | The human terminal operator only. |
-| `coordinator` | The coordinator only. |
+| `coordinator` | The coordinator only. For an agent created by a [delegated coordinator](#delegated-coordinator), that delegate. |
 | `peers` | Every other active delegated agent, never the sender. |
 | `all` | The human terminal operator, coordinator, and every active delegated agent except the sender. |
 
@@ -402,8 +436,23 @@ Write authority normally comes from the selected profile's configured tools. A c
   `tasks.get`, and `tasks.update` tools needed to report its attempt. A
   read-only child retains all three because `tasks.update` is classified as a
   reporting/control-plane operation; `tasks.create`, `tasks.retry`, and
-  `tasks.cancel` remain restricted.
+  `tasks.cancel` are never offered to an ordinary child, task-bound or not (see
+  below).
 - Every child receives the intrinsic `skills.list` and `skills.read` tools.
+- **No ordinary child delegates or owns the task graph.** Whatever its grant (an
+  unrestricted or pattern grant included), an ordinary sub-agent is neither
+  offered nor allowed to run `agent.create`, `agent.wait`, `agent.close`,
+  `tasks.create`, `tasks.retry`, or `tasks.cancel`: the call fails as not
+  allowed. A child
+  with no task is offered no `tasks.*` tool at all, and its system prompt has
+  no *Task workflow policy*; its session is also registered as delegated for as
+  long as its backend lives (from creation until close, interrupt,
+  cancellation, or shutdown, not failure), so the orchestrator refuses it every
+  task-graph mutation and it cannot open a private graph. `agent.list`,
+  `agent.get`, and `agent.message` remain, and the rest of its grant, such as
+  `todo.*`, is unaffected; a root session is unchanged. The one exception is the
+  [delegated coordinator](#delegated-coordinator), which the root coordinator
+  creates with `coordinator: true`.
 - **A child with the `builder` role** is the one case in which tools reach the
   delegating session after `agent.create`. A coordinator whose session has
   `sub-agents`, and whose project sees a delegatable `builder` profile, can have
@@ -457,6 +506,106 @@ Write authority normally comes from the selected profile's configured tools. A c
 
 `/plan` and `/review`, and `/goal` when it delegates, use the selected profile's own tools unless that profile is the coordinator's same resolved profile, in which case the coordinator's effective session allowlist is inherited. Different profiles remain isolated; configure each profile with exactly the access required for its role.
 
+### Delegated Coordinator
+
+The root coordinator can hand the coordination of its session to one
+sub-agent, the **delegated coordinator** (the delegate). Each `agent.create`
+`agents` item takes an optional `coordinator`, a boolean that is `false` by
+default; `true` makes that sub-agent the coordinator of the session's task
+graph, and the root coordinator stays as its supervisor. The delegate is created
+with no task, so it has no attempt of its own: it creates the graph, assigns the
+tasks with `agent.create` and `taskID`, and waits for and closes its agents, as
+the root coordinator does without a delegate.
+
+Creation is refused, before anything is created, unless all of these hold:
+
+- the call comes from the root coordinator, not from a sub-agent;
+- the item is the only one of its batch and carries no `taskID`;
+- the profile the item resolves to grants `agent.create`, that is the
+  `sub-agents` tools (`Developer` does, `Planner` does not);
+- the session has no delegate yet, no active task graph, no current task graph
+  that is not terminal, and no other open sub-agent without a task. For a graph,
+  the refusal asks to complete, cancel, or archive it first.
+
+While it is alive:
+
+- **One registry, one level.** The agents it creates live in the root session's
+  registry and chat room, so the room's participant cap applies to all of
+  them, and each one records the delegate as its `parentAgentID`: `agent.list`
+  and `agent.get` show `parent=<delegate id>` on them and `coordinator=true` on
+  the delegate. A delegate cannot create another one: `coordinator: true` is
+  refused in its items.
+- **Delegation by role only.** Its items name `profileRole` and `complexity`;
+  `profile` and `model` are refused. They work in its own working directory or
+  inside it: a `workingDirectory` is relative to that directory, even if its
+  profile works across projects.
+- **Its own tools.** It sees and runs `agent.create`, `agent.wait`, and
+  `agent.close` as long as it has the `agent.*` surface it borrows from the
+  root, so not once its shutdown has begun, and every `tasks.*` tool its grant
+  names; an ordinary child gets none of the three `agent.*` tools, nor
+  `tasks.create`, `tasks.retry`, or `tasks.cancel`. That surface forwards those
+  three calls to the delegate alone. `agent.wait` and `agent.close` act only on
+  the agents it created, and `tasks.cancel` also closes the agent assigned to
+  the cancelled task. The `agent.create` schema it sees has the same properties
+  as the catalog's, but its descriptions say that `profile`, `model`, and
+  `coordinator` are not available to it; a delegate whose role works across
+  projects, such as the Organizer, gets no schema of known projects, since its
+  agents work in its own directory. Its system prompt carries a line that names
+  the role, the *Task workflow policy* for delegation by role, the
+  collaboration section, and *Delegation by role* with the roles of the
+  profiles associated with its project.
+- **The task graph.** The graph stays the root session's: the delegate's
+  session is registered in `SessionTaskOrchestrator`, in memory only and never
+  in a checkpoint, and resolves to the root session with owner access. The root
+  session supervises instead. The reservation recorded for the delegate itself
+  when it is created does not stop it from activating a graph; the reservations
+  made by the delegate for its taskless agents do, as for the root.
+- **Features.** A feature built by a Builder that the delegate created is
+  exposed to the session whose exposures the delegate reads: the root session
+  when the delegate inherits the root's (it has the root coordinator's profile
+  under a restricted grant), its own session otherwise. The announcement of new
+  exposures in the results of the delegate's `agent.*` calls concerns that same
+  session.
+- **Chat.** For an agent the delegate created, `to: "coordinator"` reaches the
+  delegate; for the delegate it reaches the root coordinator. `peers` and `all`
+  are unchanged. A message wakes an idle delegate, which keeps its role, but
+  nothing wakes it when its agents complete: it waits for them with
+  `agent.wait`, and the supervisor can nudge it with `agent.message`.
+
+The supervisor keeps `agent.list`, `agent.get`, `agent.message`, `agent.wait`,
+and `agent.close` over the whole registry. `agent.create` fails with a message
+that names `agent.message` to steer the delegate and `agent.close` to take
+coordination back. Every change to the task graph or to a task's lifecycle
+fails with a `permissionDenied` that tells it to close the delegate with
+`agent.close`: the `tasks.*` tools that change tasks, and the commands
+`/goal <goal>` (`/goal` alone only asks for the goal), `/tasks clear`,
+`/tasks retry`, and `/tasks cancel`. `/plan approve` fails when it creates or
+activates the task graph, and `/plan clear` when the active plan has a task
+graph, which it archives. `/plan <goal>` and `/review` start and use up a turn,
+and fail when the model calls `agent.create` to delegate the Planner or the
+Reviewers. `/plan save` keeps working: it writes to the project's saved-plan
+library, and the orchestrator accepts a draft saved under the supervised
+session itself only for a new or non-current graph. The internal restores of a
+graph, such as the rollback of a failed `/plan approve`, are refused when they
+would displace the delegate's current graph, which is not terminal, or replace
+a graph with active attempts.
+
+The role ends when the delegate is closed, cancelled, or fails, when the
+session's agents are interrupted (cancelling the root prompt included), and
+when the session shuts down or is discarded. However it ends, the agents it
+created are closed first, then its backend shuts down, and only then is its
+session deregistered, so that it can open no private task graph while it shuts
+down. Closing it with `agent.close` lists the agents it closed in the result;
+if its role is already ending, for example because it failed, the root's
+`agent.close` waits for that end (at most 60 seconds, after which it says that
+the end is still in progress) and then lists them. A failed delegate is
+terminal and `agent.message` does not reactivate it. The task graph stays in
+the root session, with the attempts of the closed agents cancelled or
+interrupted; when `agent.close` returns, the root coordinator owns it again,
+can use `agent.create` at once, and receives the `to: "coordinator"` messages
+of every agent again. It can create a new delegate when the conditions above
+hold. The role is not saved with the session.
+
 ### Model Selection
 
 Which model a sub-agent runs on is decided by the profile's currently routable
@@ -477,7 +626,9 @@ Coordinated multi-step work is tracked by the session task graph
 (`SessionTaskOrchestrator`). The coordinator creates tasks with dependencies,
 selects runnable work with `tasks.list`, and assigns delegated tasks by passing
 `taskID` to `agent.create` for atomic claims. A sub-agent joins a graph only at
-creation time; taskless agents are for single self-contained lookups.
+creation time; taskless agents are for single self-contained lookups. The root
+coordinator can instead hand this whole pattern to a
+[delegated coordinator](#delegated-coordinator).
 
 `/goal <goal>` automates this pattern:
 

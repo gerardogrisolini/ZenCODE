@@ -41,6 +41,21 @@ never writes to it. A delegated sub-agent selects its graph from its own session
 in the same way: the workspace graph of its working directory, or the global
 graph when its profile has the `organizer` role.
 
+A role that works across projects (`AgentProfileRole.worksAcrossProjects`, today
+only `organizer`) can read, besides the global graph, the workspace graph of a
+known project (see [Known projects](zen.md#known-projects)): `memory.read`,
+`memory.search`, and `memory.get` take an optional `project`, the name or the
+absolute path of a known project. The read is read-only and shows the entries
+of every author (see [Ownership](#ownership)). It opens the graph through
+`MemoryGraphStoreRegistry.readOnlyStore(graphURL:)`, which creates, changes, and
+caches nothing, so a project with no graph reads as empty and no file appears
+under `memory/`. The writes (`memory.write`, `memory.update`, `memory.archive`,
+`memory.restore`) refuse `project` for every role, and every other role refuses
+it on the reads, so the memory of another project is never changed through it.
+The Organizer's writes and its automatic recall stay on the global graph, and
+the automatic learning of a session never writes to it: `project` only changes
+which graph a single read opens.
+
 Opening loads only the graph files — the JSON and, for a version 4 graph, its
 vectors file — or starts with an empty graph if no JSON file exists. `open`
 never persists: a cold `memory.search` / `memory.read`
@@ -667,6 +682,11 @@ with an embedding provider, gives it a vector when it has none from that model
 default) add the same stale-path note as a line after the entry's content and
 before its `ID:` line; `detail: index`, the structured `rawResult`, the global
 graph and the results of the mutating tools are unchanged.
+A session whose role works across projects gets its own memory section
+(`MemoryService.toolUsagePromptSection(readOnly:worksAcrossProjects:)`): its
+memory is the user's global journal, the state of a project is read with
+`project`, and what the journal still holds about a project is history to
+archive when superseded.
 `memory.write` never blocks on similarity: after creating an entry it reports
 up to three active entries whose words cover much of the new content —
 scored with the engine's BM25 using the new content as the query, relative to
@@ -721,6 +741,15 @@ co-relevance links) touches only the selected, hence visible, entries.
   entries, so an entry never takes over another author's content.
 - `memory.get` and the full `memory.read`/`memory.search` show `Author:` for an
   entry that records one; the entries of every `rawResult` gain `author`.
+- The exception to the first rule is the read of a project's memory by a role
+  that works across projects (the `project` argument, see the beginning of this
+  document). The memory of a project is written by the agents that work in it,
+  not by the Organizer, so that read shows the entries of every author and no
+  `MemoryAuthorScope` applies to it. It is read-only: the entries stay the
+  property of their author, and the Organizer neither changes nor archives
+  them. Its results start with a line that names the project, its path, and
+  `read-only, entries of all authors`, and the `rawResult` gains
+  `project` (`name`, `path`, and `readOnly: true`).
 
 ## Memory cleanup
 

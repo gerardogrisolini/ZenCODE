@@ -580,6 +580,12 @@ extension TerminalChat {
             }
         )
 
+        // The model the loop starts on decides how voice mode runs (see
+        // `VoiceModeSession/followSessionModel()`). `voiceEventQueue` is set at
+        // the top of this loop, so `followVoiceModel()` reaches the session,
+        // which starts its controller in a task of its own.
+        await followVoiceModel()
+
         eventLoop: for await event in eventQueue.events {
             // A slash command may have swapped the session between two events.
             await rebindSharedChatObservationIfNeeded()

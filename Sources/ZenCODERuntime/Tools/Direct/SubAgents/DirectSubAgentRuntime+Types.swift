@@ -20,6 +20,12 @@ extension DirectSubAgentRuntime {
         /// Role of the profile the agent was created from; `nil` only for a
         /// snapshot built without a profile.
         public let profileRole: AgentProfileRole?
+        /// ID of the agent that created this one with `agent.create`; `nil`
+        /// when the root session did.
+        public let parentAgentID: String?
+        /// Whether this agent is the delegated coordinator of its root session
+        /// (created with `coordinator: true`).
+        public let isDelegatedCoordinator: Bool
         /// Stable identity of the transient overview wave containing this agent.
         public let overviewBatchID: UUID?
         /// Whether this snapshot belongs to the runtime's current overview
@@ -83,6 +89,8 @@ extension DirectSubAgentRuntime {
             profileID: String? = nil,
             profileName: String? = nil,
             profileRole: AgentProfileRole? = nil,
+            parentAgentID: String? = nil,
+            isDelegatedCoordinator: Bool = false,
             overviewBatchID: UUID? = nil,
             isInCurrentOverviewWave: Bool = false,
             status: Status,
@@ -116,6 +124,8 @@ extension DirectSubAgentRuntime {
             self.profileID = profileID?.nilIfBlank
             self.profileName = profileName?.nilIfBlank
             self.profileRole = profileRole
+            self.parentAgentID = parentAgentID?.nilIfBlank
+            self.isDelegatedCoordinator = isDelegatedCoordinator
             self.overviewBatchID = overviewBatchID
             self.isInCurrentOverviewWave = isInCurrentOverviewWave
             self.status = status
@@ -175,6 +185,11 @@ extension DirectSubAgentRuntime {
         /// role-based delegation. `nil` when the request did not provide one.
         public let complexity: Int?
 
+        /// Whether the request is for the delegated coordinator of the root
+        /// session (`coordinator: true` of `agent.create`). It is only the
+        /// parsed request: creation validates it later.
+        public let isCoordinator: Bool
+
         /// The actual model selected by the authorized binding. Before
         /// selection this mirrors the request so profile resolvers can still
         /// inspect it.
@@ -195,7 +210,8 @@ extension DirectSubAgentRuntime {
             modelBinding: AgentModelBinding? = nil,
             workingDirectory: String? = nil,
             profileRole: AgentProfileRole? = nil,
-            complexity: Int? = nil
+            complexity: Int? = nil,
+            coordinator: Bool = false
         ) {
             self.init(
                 name: name,
@@ -207,7 +223,8 @@ extension DirectSubAgentRuntime {
                 modelSelection: nil,
                 workingDirectory: workingDirectory,
                 profileRole: profileRole,
-                complexity: complexity
+                complexity: complexity,
+                coordinator: coordinator
             )
         }
 
@@ -221,7 +238,8 @@ extension DirectSubAgentRuntime {
             modelSelection: AgentModelSelection?,
             workingDirectory: String? = nil,
             profileRole: AgentProfileRole? = nil,
-            complexity: Int? = nil
+            complexity: Int? = nil,
+            coordinator: Bool = false
         ) {
             self.name = name
             self.profileReference = profileReference?.nilIfBlank
@@ -233,6 +251,7 @@ extension DirectSubAgentRuntime {
             self.workingDirectory = workingDirectory?.nilIfBlank
             self.profileRole = profileRole
             self.complexity = complexity
+            self.isCoordinator = coordinator
         }
 
         func applying(
@@ -263,7 +282,8 @@ extension DirectSubAgentRuntime {
                 modelSelection: modelSelection,
                 workingDirectory: workingDirectory,
                 profileRole: profileRole,
-                complexity: complexity
+                complexity: complexity,
+                coordinator: isCoordinator
             )
         }
     }
@@ -297,6 +317,11 @@ extension DirectSubAgentRuntime {
         /// the coordinator's own profile under a restricted grant, which it
         /// inherits.
         public let inheritsFeatureExposures: Bool
+        /// Whether this child is the delegated coordinator of its root session
+        /// (`coordinator: true` of `agent.create`): it keeps the `agent.*` and
+        /// `tasks.*` tools of its grant instead of the surface of an ordinary
+        /// sub-agent. `false` for any other child.
+        public let isDelegatedCoordinator: Bool
 
         public init(
             requestedName: String,
@@ -308,7 +333,8 @@ extension DirectSubAgentRuntime {
             sharedChatSenderID: String? = nil,
             sharedChatRoomID: String? = nil,
             delegatingSessionID: String? = nil,
-            inheritsFeatureExposures: Bool = false
+            inheritsFeatureExposures: Bool = false,
+            isDelegatedCoordinator: Bool = false
         ) {
             let resolvedBinding: AgentModelBinding?
             if let modelBinding {
@@ -329,7 +355,8 @@ extension DirectSubAgentRuntime {
                 sharedChatSenderID: sharedChatSenderID,
                 sharedChatRoomID: sharedChatRoomID,
                 delegatingSessionID: delegatingSessionID,
-                inheritsFeatureExposures: inheritsFeatureExposures
+                inheritsFeatureExposures: inheritsFeatureExposures,
+                isDelegatedCoordinator: isDelegatedCoordinator
             )
         }
 
@@ -344,7 +371,8 @@ extension DirectSubAgentRuntime {
             sharedChatSenderID: String? = nil,
             sharedChatRoomID: String? = nil,
             delegatingSessionID: String? = nil,
-            inheritsFeatureExposures: Bool = false
+            inheritsFeatureExposures: Bool = false,
+            isDelegatedCoordinator: Bool = false
         ) {
             self.requestedName = requestedName
             self.profile = profile
@@ -357,6 +385,7 @@ extension DirectSubAgentRuntime {
             self.sharedChatRoomID = sharedChatRoomID?.nilIfBlank
             self.delegatingSessionID = delegatingSessionID?.nilIfBlank
             self.inheritsFeatureExposures = inheritsFeatureExposures
+            self.isDelegatedCoordinator = isDelegatedCoordinator
         }
 
         /// Returns a copy of this context with the given SwiftFeatureRuntime,
@@ -367,7 +396,8 @@ extension DirectSubAgentRuntime {
             sharedChatSenderID: String? = nil,
             sharedChatRoomID: String? = nil,
             delegatingSessionID: String? = nil,
-            inheritsFeatureExposures: Bool? = nil
+            inheritsFeatureExposures: Bool? = nil,
+            isDelegatedCoordinator: Bool? = nil
         ) -> BackendContext {
             BackendContext(
                 requestedName: requestedName,
@@ -380,7 +410,8 @@ extension DirectSubAgentRuntime {
                 sharedChatSenderID: sharedChatSenderID ?? self.sharedChatSenderID,
                 sharedChatRoomID: sharedChatRoomID ?? self.sharedChatRoomID,
                 delegatingSessionID: delegatingSessionID ?? self.delegatingSessionID,
-                inheritsFeatureExposures: inheritsFeatureExposures ?? self.inheritsFeatureExposures
+                inheritsFeatureExposures: inheritsFeatureExposures ?? self.inheritsFeatureExposures,
+                isDelegatedCoordinator: isDelegatedCoordinator ?? self.isDelegatedCoordinator
             )
         }
 

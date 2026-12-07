@@ -111,6 +111,14 @@ struct ChatObservedPresenter: ChatSessionPresenter {
         await present { await $0.presentFileChangeSummary(summary) }
     }
 
+    func presentLiveVoiceFileChangeSummary(_ summary: TurnFileChangeSummary) async {
+        await present { await $0.presentLiveVoiceFileChangeSummary(summary) }
+    }
+
+    func presentLiveVoiceCompletedPlan(_ plan: TerminalSessionPlan) async {
+        await present { await $0.presentLiveVoiceCompletedPlan(plan) }
+    }
+
     func modelTurnDidReturn() async {
         await present { await $0.modelTurnDidReturn() }
     }

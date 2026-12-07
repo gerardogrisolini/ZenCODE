@@ -223,6 +223,105 @@ struct ZenTranscriptProjectionTests {
     }
 
 
+    @Test("A live voice turn without a transcript projects as a turn without a prompt, grouped by its turn id")
+    func liveVoiceTurnWithoutPrompt() async throws {
+        let reducer = ChatSessionStateReducer(sessionID: "s", workingDirectory: workspace, defaultOrigin: .app)
+        var projection = ZenTranscriptProjection()
+        let call = toolCall("call-1", "local.read")
+        let result = DirectAgentToolResult(output: "contents", summary: "read 1 file")
+
+        // The provider speaks first and calls a tool: no user transcript.
+        await reducer.turnWillStart(request("", isLiveVoice: true))
+        await reducer.presentAssistantContent("Let me read the file.")
+        var snapshot = await reducer.snapshot
+        projection.update(with: snapshot)
+        #expect(projection.items.isEmpty)
+        let streaming = try #require(projection.liveBlockID(for: snapshot))
+        #expect(streaming.hasSuffix("-live-1-0"))
+
+        await reducer.presentToolCallStarted(call)
+        await reducer.presentToolCallCompleted(call, result: result)
+        await reducer.presentAssistantContent("Here it is.")
+        await reducer.presentTurnEnded(.completed)
+        await reducer.modelTurnDidReturn()
+        await reducer.presentFinalResponse(DirectAgentResponse(text: "Here it is.", stopReason: "stop", modelID: "m"))
+        await reducer.turnWillFinish()
+        snapshot = await reducer.snapshot
+        projection.update(with: snapshot)
+
+        // The rows are those of a normal turn but for the prompt, which is not
+        // there; they all belong to the turn, and none starts a visible turn.
+        #expect(projection.items.map(\.content) == [
+            .assistantText("Let me read the file.", isStreaming: false),
+            .toolCall(call: call, result: result.metadataOnly(for: call)),
+            .assistantText("Here it is.", isStreaming: false),
+        ])
+        #expect(projection.items.allSatisfy { $0.turnID == 1 && !$0.startsTurn })
+        #expect(projection.firstVisiblePromptTitle == nil)
+        #expect(projection.liveBlockID(for: snapshot) == nil)
+        #expect(snapshot.turn.isGenerating == false)
+
+        // The next voice turn has the user's words, as a normal turn does, and
+        // the incremental projection stays the full one.
+        await reducer.turnWillStart(request("What changed?", isLiveVoice: true))
+        await reducer.presentAssistantContent("Nothing yet.")
+        await reducer.presentTurnEnded(.completed)
+        await reducer.modelTurnDidReturn()
+        await reducer.presentFinalResponse(DirectAgentResponse(text: "Nothing yet.", stopReason: "stop", modelID: "m"))
+        await reducer.turnWillFinish()
+        snapshot = await reducer.snapshot
+        projection.update(with: snapshot)
+        #expect(projection.items.suffix(2).map(\.content) == [
+            .userPrompt(text: "What changed?", attachments: [], origin: .app),
+            .assistantText("Nothing yet.", isStreaming: false),
+        ])
+        #expect(projection.items.filter(\.startsTurn).map(\.turnID) == [2])
+        #expect(projection.firstVisiblePromptTitle == "What changed?")
+        #expect(projection.items == ZenTranscriptProjection.items(for: snapshot, localItems: []))
+    }
+
+    /// The voice-only calls the controller makes at the end of a voice turn
+    /// (the plan it completed, the summary of its file changes) are for the
+    /// channels that write them from a turn result. The window shows the
+    /// summary through `presentFileChangeSummary(_:)` once, like a typed
+    /// turn's, and writes no table of the plan: a typed turn writes none.
+    @Test("A live voice turn shows its file-change summary once, after its rows, and no plan table")
+    func liveVoiceTurnSummaryAppearsOnce() async throws {
+        let reducer = ChatSessionStateReducer(sessionID: "s", workingDirectory: workspace, defaultOrigin: .app)
+        var projection = ZenTranscriptProjection()
+        let summary = TurnFileChangeSummary(entries: [
+            TurnFileChangeSummary.Entry(
+                path: "notes.txt", additions: 1, deletions: 0, status: .added,
+                isBinary: false, existedBefore: false, beforeDataBase64: nil, patch: nil
+            ),
+        ])
+        let plan = TerminalSessionPlan(
+            id: "plan-voice", originalGoal: "Write the notes", consolidatedText: "Write the notes.",
+            isApproved: true,
+            points: [TerminalSessionPlanPoint(id: "p1", text: "Write the notes", status: .completed)]
+        )
+
+        await reducer.turnWillStart(request("Write the notes", isLiveVoice: true))
+        await reducer.presentAssistantContent("Written.")
+        await reducer.presentTurnEnded(.completed)
+        await reducer.modelTurnDidReturn()
+        await reducer.presentLiveVoiceCompletedPlan(plan)
+        await reducer.presentFinalResponse(DirectAgentResponse(text: "Written.", stopReason: "stop", modelID: "m"))
+        await reducer.turnWillFinish()
+        // The two calls the controller makes with the summary of a voice turn.
+        await reducer.presentFileChangeSummary(summary)
+        await reducer.presentLiveVoiceFileChangeSummary(summary)
+        let snapshot = await reducer.snapshot
+        projection.update(with: snapshot)
+
+        #expect(projection.items.map(\.content) == [
+            .userPrompt(text: "Write the notes", attachments: [], origin: .app),
+            .assistantText("Written.", isStreaming: false),
+            .fileChangeSummary(summary),
+        ])
+        #expect(projection.items == ZenTranscriptProjection.items(for: snapshot, localItems: []))
+    }
+
     // MARK: - Helpers
 
     /// A task graph without tasks at `revision`, with fixed dates.
@@ -242,7 +341,7 @@ struct ZenTranscriptProjectionTests {
         )
     }
 
-    private func request(_ prompt: String) -> ChatTurnRequest {
+    private func request(_ prompt: String, isLiveVoice: Bool = false) -> ChatTurnRequest {
         ChatTurnRequest(
             prompt: prompt,
             sessionConfiguration: AgentCoreSessionConfiguration(
@@ -253,7 +352,9 @@ struct ZenTranscriptProjectionTests {
                 cacheKey: nil,
                 history: []
             ),
-            origin: .app
+            // A live voice turn names no origin: the reducer's applies.
+            origin: isLiveVoice ? nil : .app,
+            isLiveVoice: isLiveVoice
         )
     }
 

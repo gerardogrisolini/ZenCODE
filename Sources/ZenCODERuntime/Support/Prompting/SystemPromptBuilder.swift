@@ -48,6 +48,7 @@ public enum SystemPromptBuilder {
         selectedSkillSection: String? = nil,
         responseLanguageSection: String? = nil,
         delegatesByRole: Bool = false,
+        worksAcrossProjects: Bool = false,
         worktreeSection: String? = nil
     ) -> SystemPromptSections {
         SystemPromptSections(
@@ -62,7 +63,8 @@ public enum SystemPromptBuilder {
             dynamicContext: joined([
                 taskOrchestrationSection(
                     allowedToolNames: allowedToolNames,
-                    delegatesByRole: delegatesByRole
+                    delegatesByRole: delegatesByRole,
+                    worksAcrossProjects: worksAcrossProjects
                 ),
                 collaborationSection(allowedToolNames: allowedToolNames),
                 agentsSection,
@@ -90,9 +92,15 @@ public enum SystemPromptBuilder {
     /// never names a profile or model, so, when it can delegate, its guidance
     /// replaces the profile selection and cost wording with role delegation;
     /// every other coordinator keeps the original text.
+    ///
+    /// A coordinator that also works across projects (`worksAcrossProjects`,
+    /// see ``AgentProfileRole/worksAcrossProjects``) names a known project in
+    /// `workingDirectory` (see ``knownProjectsSection(_:)``) instead of the
+    /// project folder.
     public static func taskOrchestrationSection(
         allowedToolNames: Set<String>?,
-        delegatesByRole: Bool = false
+        delegatesByRole: Bool = false,
+        worksAcrossProjects: Bool = false
     ) -> String? {
         guard taskWorkflowToolsAreAvailable(allowedToolNames) else {
             return nil
@@ -100,6 +108,9 @@ public enum SystemPromptBuilder {
 
         let delegationIsAvailable = agentDelegationIsAvailable(allowedToolNames)
         let usesRoleDelegation = delegatesByRole && delegationIsAvailable
+        let workingDirectoryTarget = worksAcrossProjects
+            ? "a known project (its name or absolute path, see Known projects)"
+            : "the project folder"
         let delegationInstruction: String
         if delegationIsAvailable {
             let delegationCostSentence = usesRoleDelegation
@@ -108,7 +119,7 @@ public enum SystemPromptBuilder {
             let agentSelectionSentence = usesRoleDelegation
                 ? """
                 Delegate by role: in each item set `profileRole` to the role that fits the task \
-                type and required tools, `workingDirectory` to the project folder, and `taskID`; \
+                type and required tools, `workingDirectory` to \(workingDirectoryTarget), and `taskID`; \
                 omit `complexity`, because the task's complexity applies, and never pass `profile` \
                 or `model`: the runtime selects the profile associated with that project and the \
                 lowest-capability authorized binding that meets the task complexity.
@@ -317,11 +328,24 @@ public enum SystemPromptBuilder {
     /// Roster replacement for a coordinator whose profile role delegates by
     /// role (see ``AgentProfileRole/delegatesByRole``). It lists no profile or
     /// model: each project resolves the role to its own profile and binding.
-    /// `roles` are the roles of the profiles visible to the project, in the
-    /// order they are listed; the section is omitted when there are none.
+    /// `roles` are the roles listed, in the order they are listed; the section
+    /// is omitted when there are none.
+    ///
+    /// - Parameter worksAcrossProjects: Whether the coordinator works above
+    ///   the projects (see ``AgentProfileRole/worksAcrossProjects``). Its
+    ///   `workingDirectory` then names a known project (see
+    ///   ``knownProjectsSection(_:)``) and only a Builder item may omit it;
+    ///   otherwise it is a folder inside the coordinator's working directory.
+    /// - Parameter missingToolDevelopment: Whether the section offers to have
+    ///   a missing tool built by a delegated Builder; `nil` offers it when
+    ///   `roles` has the Builder. A coordinator that lists the roles of every
+    ///   configured profile passes whether a Builder is visible to its own
+    ///   working directory, which is where that Builder works.
     public static func roleDelegationSection(
         allowedToolNames: Set<String>?,
-        roles: [AgentProfileRole]
+        roles: [AgentProfileRole],
+        worksAcrossProjects: Bool = false,
+        missingToolDevelopment: Bool? = nil
     ) -> String? {
         guard agentDelegationIsAvailable(allowedToolNames), !roles.isEmpty else {
             return nil
@@ -329,13 +353,16 @@ public enum SystemPromptBuilder {
         let roleLines = roles
             .map { "- \($0.rawValue): \($0.summary)" }
             .joined(separator: "\n")
+        let workingDirectoryClause = worksAcrossProjects
+            ? "`workingDirectory` (the name or absolute path of a known project, see Known projects; required except with `profileRole: \"builder\"`)"
+            : "`workingDirectory` (the project folder, an existing directory inside your working directory)"
         let roleSection = """
         Delegation by role:
         You delegate by profile role, never by profile name: each project resolves the role to its own associated profiles and model bindings, so a profile or model you name may not exist there.
         \(roleLines)
-        In every agent.create `agents` item pass `profileRole`, `complexity` (1-10: \(TaskRecord.complexityRubric)), `workingDirectory` (the project folder, an existing directory inside your working directory), and a precise `prompt`. Omit `complexity` when the item has `taskID`: the task's complexity applies. Never pass `profile` or `model`: the runtime picks the profile visible to that project and the lowest-capability authorized binding that meets the complexity (otherwise its highest binding, reporting the capability gap), and the agent.create result names the chosen profile and model.
+        In every agent.create `agents` item pass `profileRole`, `complexity` (1-10: \(TaskRecord.complexityRubric)), \(workingDirectoryClause), and a precise `prompt`. Omit `complexity` when the item has `taskID`: the task's complexity applies. Never pass `profile` or `model`: the runtime picks the profile visible to that project and the lowest-capability authorized binding that meets the complexity (otherwise its highest binding, reporting the capability gap), and the agent.create result names the chosen profile and model.
         """
-        guard roles.contains(.builder) else {
+        guard missingToolDevelopment ?? roles.contains(.builder) else {
             return roleSection
         }
         return roleSection + "\n\n" + missingToolDevelopmentSection(
@@ -356,32 +383,57 @@ public enum SystemPromptBuilder {
         """
     }
 
-    /// Lists the folders directly inside the launch folder for a coordinator
-    /// that delegates by role (see ``AgentProfileRole/delegatesByRole``), so it
-    /// can name the project folder of each delegated item. The snapshot is the
-    /// one read when the agent was selected: the text says so, because the list
-    /// does not follow later changes to the folder.
+    /// Lists the projects ZenCODE knows for a coordinator that works above the
+    /// projects (see ``AgentProfileRole/worksAcrossProjects``), so it can name
+    /// the project of each delegated item. The snapshot is the one read when
+    /// the agent was selected: the text says so, because the list does not
+    /// follow projects that become known later.
+    ///
+    /// Projects that share a name are listed one per path, with a sentence that
+    /// asks for the absolute path, because a name alone does not tell them
+    /// apart.
+    public static func knownProjectsSection(_ projects: KnownProjects) -> String {
+        var lines = [
+            "Known projects:",
+            "Folders in which a ZenCODE session was opened, read when this agent was selected (a project that becomes known later appears after the agent is selected again). To work on one, pass its name or its absolute path as `workingDirectory` of `agent.create`."
+        ]
+        guard !projects.projects.isEmpty || projects.omittedCount > 0 else {
+            lines.append("No project is known yet: a folder becomes known when a ZenCODE session is opened in it.")
+            return lines.joined(separator: "\n")
+        }
+        lines += projects.projects.map { "- \($0.name) \u{2014} \($0.path)" }
+        if projects.omittedCount > 0 {
+            lines.append(
+                "(\(projects.omittedCount) more project\(projects.omittedCount == 1 ? "" : "s") not listed.)"
+            )
+        }
+        var seenNames = Set<String>()
+        var sharedNames: [String] = []
+        for project in projects.projects where !seenNames.insert(project.name).inserted {
+            if !sharedNames.contains(project.name) {
+                sharedNames.append(project.name)
+            }
+        }
+        if !sharedNames.isEmpty {
+            let names = sharedNames.map { "`\($0)`" }.joined(separator: ", ")
+            lines.append(
+                "Several projects share a name (\(names)): a name alone does not tell them apart, so pass the absolute path of the one you mean."
+            )
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Lists the folders directly inside the launch folder. An Organizer
+    /// session no longer lists them: it lists the known projects instead.
+    @available(
+        *,
+        deprecated,
+        message: "A session that works across projects lists the known projects, not the folders of its launch folder. Use knownProjectsSection(_:); the folders passed here are ignored."
+    )
     public static func launchFolderProjectsSection(
         _ projects: LaunchFolderProjects
     ) -> String {
-        let path = projects.workingDirectoryPath
-        guard !projects.folderNames.isEmpty else {
-            return """
-            Projects in the launch folder:
-            No folders were found directly inside \(path) when this agent was selected.
-            """
-        }
-        let folderLines = projects.folderNames
-            .map { "- \($0)" }
-            .joined(separator: "\n")
-        let omittedLine = projects.omittedCount > 0
-            ? "\n(\(projects.omittedCount) more folders not listed.)"
-            : ""
-        return """
-        Projects in the launch folder:
-        Folders directly inside \(path), read when this agent was selected (a folder created later appears after the agent is selected again). To work on one, pass `\(path)/<name>` (or just `<name>`) as `workingDirectory`:
-        \(folderLines)\(omittedLine)
-        """
+        knownProjectsSection(KnownProjects.load())
     }
 
     private static func delegationRoleSummary(for agent: AgentProfile) -> String {
