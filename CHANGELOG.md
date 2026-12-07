@@ -125,6 +125,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- Renamed the macOS SwiftPM package and its executable from `macos-tools` to
+  `macos-tools-feature`. The feature ID remains `macos-tools`, and the `macos.*`
+  tool names are unchanged.
+
 - The Organizer no longer depends on the folder it is launched from: its
   context lists `Known projects`, with the name and path of each, in place of
   `Projects in the launch folder`, as a snapshot read when the agent is

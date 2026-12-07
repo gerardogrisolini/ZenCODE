@@ -47,7 +47,7 @@ public enum ZenBundledFeatureCatalog {
         ),
         ZenBundledFeatureMetadata(
             id: "macos-tools",
-            productName: "macos-tools",
+            productName: "macos-tools-feature",
             sourceRelativePath: "Sources/Features/MacosTools",
             isInstalledOnLinux: false,
         ),

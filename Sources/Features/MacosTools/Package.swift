@@ -7,13 +7,13 @@ let memberImportVisibilitySettings: [SwiftSetting] = [
 ]
 
 let package = Package(
-    name: "macos-tools",
+    name: "macos-tools-feature",
     platforms: [
         .macOS(.v26)
     ],
     products: [
         .executable(
-            name: "macos-tools",
+            name: "macos-tools-feature",
             targets: ["MacosTools"]
         )
     ],

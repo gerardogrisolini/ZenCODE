@@ -1,16 +1,16 @@
 {
   "build" : {
     "configuration" : "release",
-    "executablePath" : ".build/release/macos-tools",
+    "executablePath" : ".build/release/macos-tools-feature",
     "packagePath" : ".",
-    "product" : "macos-tools",
+    "product" : "macos-tools-feature",
     "system" : "swiftpm"
   },
   "description" : "Personal macOS apps, desktop control, and private live screen streaming under macos.*.",
   "discoversToolsAtRuntime" : true,
   "displayName" : "macOS Tools",
   "distributionSchemaVersion" : 1,
-  "executable" : ".build/release/macos-tools",
+  "executable" : ".build/release/macos-tools-feature",
   "id" : "macos-tools",
   "invocationTimeoutSeconds" : 180,
   "isInstalledOnLinux" : false,
@@ -22,7 +22,7 @@
   "platforms" : [
     "macOS"
   ],
-  "productName" : "macos-tools",
+  "productName" : "macos-tools-feature",
   "schemaVersion" : 2,
   "sourceRelativePath" : "Sources/Features/MacosTools",
   "supportsPersistentSession" : true,

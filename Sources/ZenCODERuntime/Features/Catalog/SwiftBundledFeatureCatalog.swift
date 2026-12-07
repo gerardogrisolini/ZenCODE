@@ -173,7 +173,7 @@ enum SwiftBundledFeatureCatalog {
 ,
         SwiftFeatureRuntime.BundledFeatureDefinition(
             id: "macos-tools",
-            executableName: "macos-tools",
+            executableName: "macos-tools-feature",
             description: "Personal macOS apps, desktop control, and private live screen streaming under macos.*.",
             sourceRelativePath: "Sources/Features/MacosTools",
             tools: [],

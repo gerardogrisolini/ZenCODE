@@ -53,7 +53,7 @@
       "id" : "macos-tools",
       "invocationTimeoutSeconds" : 180,
       "isInstalledOnLinux" : false,
-      "productName" : "macos-tools",
+      "productName" : "macos-tools-feature",
       "sourceRelativePath" : "Sources/Features/MacosTools",
       "supportsPersistentSession" : true,
       "toolNamePrefixes" : [

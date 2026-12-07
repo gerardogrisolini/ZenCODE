@@ -1819,8 +1819,8 @@ The transport is opt-in and internal: the stable one-shot `--list-tools` and
 uses this mode so its package-local MCP executor and Xcode consent live for the
 whole ZenCODE session instead of being recreated for every tool call.
 
-For the local unified `macos-tools` package, `macos.run` shares the
-`desktop.run` host authorization policy. After the gate step returns, the host
+For the unified `macos-tools` feature (package and executable: `macos-tools-feature`),
+`macos.run` shares the `desktop.run` host authorization policy. After the gate step returns, the host
 sets `hostGatedToolName` on that persistent invocation, outside `inputData`.
 The feature checks it before dispatch. One-shot calls and old hosts do not
 supply it. The optional field is omitted on other requests. Selecting a legacy
