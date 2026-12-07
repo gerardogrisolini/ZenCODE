@@ -28,12 +28,6 @@ public enum ZenBundledFeatureCatalog {
             isInstalledOnLinux: true,
         ),
         ZenBundledFeatureMetadata(
-            id: "desktop-tools",
-            productName: "desktop-tools-feature",
-            sourceRelativePath: "Sources/Features/DesktopTools",
-            isInstalledOnLinux: false,
-        ),
-        ZenBundledFeatureMetadata(
             id: "figma-tools",
             productName: "figma-tools-feature",
             sourceRelativePath: "Sources/Features/FigmaTools",
@@ -50,12 +44,6 @@ public enum ZenBundledFeatureCatalog {
             productName: "jira-tools-feature",
             sourceRelativePath: "Sources/Features/JiraTools",
             isInstalledOnLinux: true,
-        ),
-        ZenBundledFeatureMetadata(
-            id: "macOS",
-            productName: "macOS",
-            sourceRelativePath: "Sources/Features/MacOS",
-            isInstalledOnLinux: false,
         ),
         ZenBundledFeatureMetadata(
             id: "macos-tools",

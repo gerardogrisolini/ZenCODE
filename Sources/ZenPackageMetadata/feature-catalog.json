@@ -13,18 +13,6 @@
       ]
     },
     {
-      "description" : "Control the local macOS desktop: system and window state, PNG screenshots, pointer, keyboard, clipboard, and app management.",
-      "discoversToolsAtRuntime" : true,
-      "id" : "desktop-tools",
-      "invocationTimeoutSeconds" : 180,
-      "isInstalledOnLinux" : false,
-      "productName" : "desktop-tools-feature",
-      "sourceRelativePath" : "Sources/Features/DesktopTools",
-      "toolNamePrefixes" : [
-        "desktop."
-      ]
-    },
-    {
       "description" : "Inspect Figma files, frames, and design data.",
       "discoversToolsAtRuntime" : true,
       "id" : "figma-tools",
@@ -57,17 +45,6 @@
       "sourceRelativePath" : "Sources/Features/JiraTools",
       "toolNamePrefixes" : [
         "jira."
-      ]
-    },
-    {
-      "description" : "Personal assistant for the user's macOS apps, one tool per app: macos.calendar, macos.reminders, macos.contacts, macos.mail, macos.messages, macos.photos, macos.notes, plus macos.permissions for privacy access (read, search, create, update, send, and delete with confirmation).",
-      "id" : "macOS",
-      "invocationTimeoutSeconds" : 180,
-      "isInstalledOnLinux" : false,
-      "productName" : "macOS",
-      "sourceRelativePath" : "Sources/Features/MacOS",
-      "toolNamePrefixes" : [
-        "macos."
       ]
     },
     {
