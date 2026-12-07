@@ -347,7 +347,10 @@ extension SwiftFeatureRuntime {
             .replacingOccurrences(of: "_", with: "-")
             .split(separator: "-")
         let displayName = words
-            .map { word in word.prefix(1).uppercased() + word.dropFirst() }
+            .map { word in
+                preferredTitleComponents[word.lowercased()]
+                    ?? word.prefix(1).uppercased() + word.dropFirst()
+            }
             .joined(separator: " ")
         return displayName.nilIfBlank ?? id
     }

@@ -10,6 +10,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Fixed
+
+- The Features menu of `zen --setup` names the macOS feature `macOS`, no
+  longer `Macos`, in the "Update installed" section and wherever the name is
+  derived from the feature ID. Installing or updating the feature also writes
+  `macOS` as its name, so the "Generated" section no longer turns into `Macos`
+  after an update.
+
 ## [8.0.0] - 2026-12-07
 
 ### Added

@@ -463,18 +463,7 @@ public enum TerminalToolSelectionCatalog {
         if let displayName = status.displayName?.nilIfBlank {
             return displayName
         }
-        var name = status.id
-        if name.hasSuffix("-tools") {
-            name.removeLast("-tools".count)
-        }
-        return name
-            .replacingOccurrences(of: "-", with: " ")
-            .replacingOccurrences(of: "_", with: " ")
-            .split(separator: " ")
-            .map { word in
-                word.prefix(1).uppercased() + word.dropFirst()
-            }
-            .joined(separator: " ")
+        return SwiftFeatureRuntime.adoptedDisplayName(for: status.id)
     }
 
     public static func featureDetail(_ status: SwiftFeatureStatus) -> String {

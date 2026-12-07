@@ -225,6 +225,20 @@ struct BundledFeatureCatalogParityTests {
         #expect(toollessIDs.isEmpty)
     }
 
+    /// The name shown in the setup Features menu and written to the installed
+    /// `feature.json` keeps brand casing instead of capitalizing the ID.
+    @Test
+    func optionalFeatureDisplayNamesKeepBrandCasing() {
+        let displayNames = Dictionary(
+            uniqueKeysWithValues: ZenBundledFeatureCatalog.all.map {
+                ($0.id, SwiftFeatureRuntime.adoptedDisplayName(for: $0.id))
+            }
+        )
+        #expect(displayNames["macos-tools"] == "macOS")
+        #expect(displayNames["xcode-tools"] == "Xcode")
+        #expect(displayNames["git-tools"] == "Git")
+    }
+
     private func dumpedPackageProducts(at packageRoot: URL) throws -> DumpedPackageProducts {
         let environment = ProcessInfo.processInfo.environment
 
