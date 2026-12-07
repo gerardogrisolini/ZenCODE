@@ -85,6 +85,24 @@ struct OpenAIRealtimeDialectTests {
         #expect(try Self.encoded(cancellation) == #"{"type":"response.cancel"}"#)
     }
 
+    @Test("the dialect configures no thinking, whatever the selection", arguments: [
+        OpenAIRealtimeStyle.openAI, OpenAIRealtimeStyle.xAI
+    ])
+    func noThinkingLevel(_ style: OpenAIRealtimeStyle) throws {
+        let dialect = Self.dialect(style)
+
+        #expect(dialect.thinkingLevel(for: nil) == nil)
+        for selection in AgentThinkingSelection.allCases {
+            #expect(dialect.thinkingLevel(for: selection) == nil, "\(selection)")
+        }
+        // A level in the configuration leaves the session as it is.
+        let plain = RealtimeSessionConfiguration(modelID: "gpt-realtime", instructions: "Be brief.", tools: [Self.echoTool])
+        let thinking = RealtimeSessionConfiguration(
+            modelID: "gpt-realtime", instructions: "Be brief.", tools: [Self.echoTool], thinkingLevel: "HIGH"
+        )
+        #expect(try Self.encoded(dialect.configurationMessage(thinking)) == Self.encoded(dialect.configurationMessage(plain)))
+    }
+
     // MARK: - Configuration
 
     @Test("the OpenAI session carries the GA audio, turn detection, transcription, and tools")

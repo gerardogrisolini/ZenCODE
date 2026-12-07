@@ -22,6 +22,19 @@ package enum RealtimeDialectKind: Sendable, Equatable {
     case openAIRealtime(OpenAIRealtimeStyle)
 }
 
+/// A voice a live provider offers, with an optional description.
+package struct RealtimeVoiceOption: Sendable, Equatable {
+    /// The voice ID sent to the provider.
+    package let id: String
+    /// A short description of the voice, when the provider publishes one.
+    package let summary: String?
+
+    package init(id: String, summary: String? = nil) {
+        self.id = id
+        self.summary = summary
+    }
+}
+
 /// A provider that can host a live conversation.
 package struct RealtimeProviderEntry: Sendable, Equatable {
     package let id: String
@@ -34,6 +47,12 @@ package struct RealtimeProviderEntry: Sendable, Equatable {
     package let inputTranscriptionModel: String?
     /// The PCM16 sample rate of the audio exchanged with the provider.
     package let sampleRate: Int
+    /// The voices the provider documents, in catalog order; empty when the
+    /// server decides which voices exist.
+    package let voices: [RealtimeVoiceOption]
+    /// Whether the input transcription model is a setting: only for endpoints
+    /// that run a local or self-hosted server.
+    package let inputTranscriptionModelIsConfigurable: Bool
 
     package init(
         id: String,
@@ -41,7 +60,9 @@ package struct RealtimeProviderEntry: Sendable, Equatable {
         dialect: RealtimeDialectKind,
         voice: String?,
         inputTranscriptionModel: String?,
-        sampleRate: Int = 24_000
+        sampleRate: Int = 24_000,
+        voices: [RealtimeVoiceOption] = [],
+        inputTranscriptionModelIsConfigurable: Bool = false
     ) {
         self.id = id
         self.displayName = displayName
@@ -49,6 +70,8 @@ package struct RealtimeProviderEntry: Sendable, Equatable {
         self.voice = voice
         self.inputTranscriptionModel = inputTranscriptionModel
         self.sampleRate = sampleRate
+        self.voices = voices
+        self.inputTranscriptionModelIsConfigurable = inputTranscriptionModelIsConfigurable
     }
 }
 
@@ -78,6 +101,30 @@ package struct RealtimeModelMatch: Sendable, Equatable {
         self.headers = headers
         self.providerDisplayName = providerDisplayName
     }
+
+    /// The same match with the voice and the input transcription model the
+    /// model's settings choose; a blank or missing value keeps the entry's
+    /// default.
+    package func applying(_ overrides: AgentGenerationParameterOverrides) -> RealtimeModelMatch {
+        let adjustedEntry = RealtimeProviderEntry(
+            id: entry.id,
+            displayName: entry.displayName,
+            dialect: entry.dialect,
+            voice: overrides.realtimeVoice?.nilIfBlank ?? entry.voice,
+            inputTranscriptionModel: overrides.realtimeInputTranscriptionModel?.nilIfBlank
+                ?? entry.inputTranscriptionModel,
+            sampleRate: entry.sampleRate,
+            voices: entry.voices,
+            inputTranscriptionModelIsConfigurable: entry.inputTranscriptionModelIsConfigurable
+        )
+        return RealtimeModelMatch(
+            entry: adjustedEntry,
+            modelID: modelID,
+            endpoint: endpoint,
+            headers: headers,
+            providerDisplayName: providerDisplayName
+        )
+    }
 }
 
 /// Resolves configured remote providers to live voice providers.
@@ -87,14 +134,16 @@ package enum RealtimeModelRegistry {
         displayName: "Gemini",
         dialect: .geminiLive,
         voice: "Charon",
-        inputTranscriptionModel: nil
+        inputTranscriptionModel: nil,
+        voices: geminiVoices
     )
     private static let openAI = RealtimeProviderEntry(
         id: "openai",
         displayName: "OpenAI",
         dialect: .openAIRealtime(.openAI),
         voice: "marin",
-        inputTranscriptionModel: "gpt-4o-mini-transcribe"
+        inputTranscriptionModel: "gpt-4o-mini-transcribe",
+        voices: openAIVoices
     )
     private static let xAI = RealtimeProviderEntry(
         id: "xai",
@@ -102,17 +151,105 @@ package enum RealtimeModelRegistry {
         dialect: .openAIRealtime(.xAI),
         // xAI takes the lowercase voice ID.
         voice: "eve",
-        inputTranscriptionModel: nil
+        inputTranscriptionModel: nil,
+        voices: xAIVoices
     )
     private static let custom = RealtimeProviderEntry(
         id: "custom",
         displayName: "Custom",
         dialect: .openAIRealtime(.openAI),
         voice: nil,
-        inputTranscriptionModel: nil
+        inputTranscriptionModel: nil,
+        voices: [],
+        inputTranscriptionModelIsConfigurable: true
     )
 
     package static let entries: [RealtimeProviderEntry] = [gemini, openAI, xAI, custom]
+
+    // MARK: - Voice catalogs
+
+    /// The Gemini Live preset voices (ai.google.dev, Live API capabilities and
+    /// speech generation).
+    private static let geminiVoices: [RealtimeVoiceOption] = [
+        ("Zephyr", "Bright"),
+        ("Puck", "Upbeat"),
+        ("Charon", "Informative"),
+        ("Kore", "Firm"),
+        ("Fenrir", "Excitable"),
+        ("Leda", "Youthful"),
+        ("Orus", "Firm"),
+        ("Aoede", "Breezy"),
+        ("Callirrhoe", "Easy-going"),
+        ("Autonoe", "Bright"),
+        ("Enceladus", "Breathy"),
+        ("Iapetus", "Clear"),
+        ("Umbriel", "Easy-going"),
+        ("Algieba", "Smooth"),
+        ("Despina", "Smooth"),
+        ("Erinome", "Clear"),
+        ("Algenib", "Gravelly"),
+        ("Rasalgethi", "Informative"),
+        ("Laomedeia", "Upbeat"),
+        ("Achernar", "Soft"),
+        ("Alnilam", "Firm"),
+        ("Schedar", "Even"),
+        ("Gacrux", "Mature"),
+        ("Pulcherrima", "Forward"),
+        ("Achird", "Friendly"),
+        ("Zubenelgenubi", "Casual"),
+        ("Vindemiatrix", "Gentle"),
+        ("Sadachbia", "Lively"),
+        ("Sadaltager", "Knowledgeable"),
+        ("Sulafat", "Warm")
+    ].map { RealtimeVoiceOption(id: $0.0, summary: $0.1) }
+
+    /// The OpenAI Realtime voices (developers.openai.com, realtime
+    /// conversations).
+    private static let openAIVoices: [RealtimeVoiceOption] = [
+        RealtimeVoiceOption(id: "alloy"),
+        RealtimeVoiceOption(id: "ash"),
+        RealtimeVoiceOption(id: "ballad"),
+        RealtimeVoiceOption(id: "coral"),
+        RealtimeVoiceOption(id: "echo"),
+        RealtimeVoiceOption(id: "sage"),
+        RealtimeVoiceOption(id: "shimmer"),
+        RealtimeVoiceOption(id: "verse"),
+        RealtimeVoiceOption(id: "marin", summary: "recommended"),
+        RealtimeVoiceOption(id: "cedar", summary: "recommended")
+    ]
+
+    /// The xAI voices (docs.grok.com, text to speech: the same roster serves
+    /// speech to speech). IDs are lowercase.
+    private static let xAIVoices: [RealtimeVoiceOption] = [
+        ("ara", "Warm and friendly"),
+        ("eve", "Energetic and upbeat, British accent"),
+        ("leo", "Authoritative and strong, British accent"),
+        ("rex", "Confident and clear"),
+        ("sal", "Smooth and balanced"),
+        ("carina", "Soft, empathetic, soothing"),
+        ("zagan", "Powerful, dramatic"),
+        ("helix", "Bold, dynamic"),
+        ("orion", "Rich, cinematic, resonant"),
+        ("luna", "Gentle, patient, nurturing"),
+        ("iris", "Friendly, upbeat, charming"),
+        ("altair", "Elegant, refined"),
+        ("zenith", "Sharp, focused, driven"),
+        ("perseus", "Strong, confident, trustworthy"),
+        ("helios", "Upbeat, energetic, versatile"),
+        ("lux", "Grounded, calm, wise"),
+        ("kepler", "Inventive, charismatic"),
+        ("rigel", "Precise, professional, Australian accent"),
+        ("cosmo", "Bright, curious"),
+        ("celeste", "Compassionate, reassuring"),
+        ("ursa", "Friendly, warm, steadfast"),
+        ("sirius", "Quick-witted, playful"),
+        ("lumen", "Warm, articulate, engaging"),
+        ("castor", "Charismatic, easygoing"),
+        ("naksh", "Warm, thoughtful, Indian accent"),
+        ("atlas", "Confident, commanding"),
+        ("aurora", "Serene, steady, radiant"),
+        ("liora", "Calm, grounded, luminous")
+    ].map { RealtimeVoiceOption(id: $0.0, summary: $0.1) }
 
     /// The fixed Gemini Live endpoint. The key travels in a header, never in
     /// the URL.

@@ -108,7 +108,7 @@ public enum AgentRemoteBackendFactory {
             provider: effectiveProvider,
             modelID: effectiveProvider.modelID,
             apiKey: apiKey
-        ) {
+        )?.applying(effectiveConfiguration.generationParameterOverrides) {
             guard sharedChatSenderID == nil else {
                 throw AgentCoreBackendError.realtimeDelegationUnsupported
             }

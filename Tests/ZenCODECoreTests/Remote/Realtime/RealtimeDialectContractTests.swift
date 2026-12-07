@@ -191,6 +191,7 @@ struct RealtimeDialectContractTests {
         #expect(configuration.inputTranscriptionModel == nil)
         #expect(configuration.sampleRate == 24_000)
         #expect(configuration.resumptionHandle == nil)
+        #expect(configuration.thinkingLevel == nil)
     }
 
     @Test("server events compare by value")
@@ -205,6 +206,9 @@ struct RealtimeDialectContractTests {
         #expect(RealtimeServerEvent.failure(RealtimeFailure(.timeout)) != .failure(RealtimeFailure(.network)))
         #expect(RealtimeServerEvent.resumptionHandle("h") != .resumptionHandle("g"))
         #expect(RealtimeServerEvent.ready != .ignored)
+        #expect(RealtimeServerEvent.thought("a") == .thought("a"))
+        #expect(RealtimeServerEvent.thought("a") != .outputTranscription("a"))
+        #expect(RealtimeServerEvent.utteranceComplete != .turnComplete)
     }
 
     // MARK: - Protocols
@@ -282,6 +286,23 @@ struct RealtimeDialectContractTests {
             try RealtimeWireJSON.encode(dialect.toolResult(callID: "1", wireName: "w", output: "done"))
                 == #"{"id":"1","name":"w","output":"done"}"#
         )
+    }
+
+    @Test("a dialect configures no thinking unless it says otherwise")
+    func defaultThinkingLevel() {
+        let dialects: [any RealtimeDialect] = [
+            StubDialect(),
+            RealtimeDialects.make(.openAIRealtime(.openAI)),
+            RealtimeDialects.make(.openAIRealtime(.xAI))
+        ]
+
+        for dialect in dialects {
+            #expect(dialect.thinkingLevel(for: nil) == nil)
+            for selection in AgentThinkingSelection.allCases {
+                #expect(dialect.thinkingLevel(for: selection) == nil, "\(selection)")
+            }
+        }
+        #expect(RealtimeDialects.make(.geminiLive).thinkingLevel(for: .high) == "HIGH")
     }
 
     @Test("a tool output is bounded, as JSON too")

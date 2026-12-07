@@ -10,8 +10,29 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Added
+
+- `zen --setup` > Providers and models asks for the voice of each live model
+  ("Configure live voice for <provider>"): the 30 preset voices of Gemini, the
+  10 of OpenAI and the 28 of xAI, or any other voice ID for a custom or cloned
+  voice. On custom OpenAI Realtime-compatible endpoints, such as local servers,
+  it asks for the voice ID and for the input transcription model too (for
+  example `whisper-1`). The choices are saved in the model's
+  `generation.overrides` (`realtimeVoice`, `realtimeInputTranscriptionModel`),
+  apply when the live session connects, and `-` goes back to the default;
+  existing settings keep the provider's default voice.
+- Gemini Live models think at the `/think` level: `low`, `medium` and `high`
+  (`xhigh` and above count as `high`) let the model reason in the background
+  while it talks, with intermediate phrases and non-blocking tools, and its
+  reasoning summaries appear in the chat as thinking, in typed and voice turns,
+  and are saved with the session. `off` and `minimal` keep the fast mode.
+  Changing the level reopens the live connection, which receives the
+  conversation so far as a summary. See [Docs/voice.md](Docs/voice.md#thinking-gemini).
+
 ### Fixed
 
+- The `/think` level of a Gemini Live model was ignored: the session always ran
+  in the fast mode (MINIMAL) and no reasoning appeared in the chat.
 - `figma.get_screenshot` no longer attaches images that model providers
   reject: a render over 4096 px on a side, 2048x2048 px in area, or 3.5 MB
   (for example a long page beyond OpenAI's 30,000-patch limit) is rendered

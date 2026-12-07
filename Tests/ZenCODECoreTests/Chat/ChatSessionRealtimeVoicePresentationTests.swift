@@ -137,6 +137,44 @@ struct ChatSessionRealtimeVoicePresentationTests {
     }
 
     @Test
+    func reasoningIsThinkingAndTheTurnStaysOpenWhileTheInteractionGoesOn() async throws {
+        try await withHarness { harness in
+            let voice = LiveVoicePresentationHarness(harness)
+            let link = try await voice.attach()
+            // An utterance of an interaction still in progress, as the live
+            // client sends it, then the end of the interaction.
+            link.yieldConversation(.userTranscript("What is the weather?"))
+            link.yieldConversation(.assistantThought("Checking the forecast."))
+            link.yieldConversation(.assistantTranscript("Let me look."))
+            link.yieldConversation(.responseEnded(toolsPending: true))
+            link.yieldConversation(.assistantThought(" Found it."))
+            link.yieldConversation(.assistantTranscript("\n\nIt is sunny."))
+
+            let streaming: [LiveVoicePresenter.Event] = [
+                .start("What is the weather?", liveVoice: true), .thought("Checking the forecast."),
+                .content("Let me look."), .thought(" Found it."), .content("\n\nIt is sunny.")
+            ]
+            try await voice.presenter.waitForEvents(streaming.count)
+            #expect(voice.presenter.events == streaming)
+            #expect(voice.reducer.snapshot.turn.isGenerating)
+            #expect(voice.reducer.snapshot.turn.liveThought == "Checking the forecast. Found it.")
+            #expect(voice.reducer.snapshot.turn.liveAssistantText == "Let me look.\n\nIt is sunny.")
+
+            link.yieldConversation(.responseEnded(toolsPending: false))
+            try await voice.presenter.waitForEvents(streaming.count + 4)
+            // The final answer holds both utterances, apart; not the reasoning.
+            #expect(voice.presenter.events == streaming + [
+                .outcome(.completed), .modelReturned, .final("Let me look.\n\nIt is sunny."), .finish
+            ])
+            #expect(!voice.reducer.snapshot.turn.isGenerating)
+            #expect(voice.controller.transcript.map(\.role) == [.user, .assistant])
+            #expect(voice.controller.transcript.map(\.content) == ["What is the weather?", "Let me look.\n\nIt is sunny."])
+            #expect(voice.controller.transcript.last?.reasoningContent == "Checking the forecast. Found it.")
+            await link.close()
+        }
+    }
+
+    @Test
     func linkClosureFinishesAssistantOnlyTurnWithoutAddingABlankPrompt() async throws {
         try await withHarness { harness in
             let voice = LiveVoicePresentationHarness(harness)
@@ -219,6 +257,7 @@ private struct LiveVoicePresentationHarness {
 private final class LiveVoicePresenter: ChatSessionPresenter {
     enum Event: Equatable {
         case start(String, liveVoice: Bool)
+        case thought(String)
         case content(String)
         case toolStarted(DirectAgentToolCall)
         case toolCompleted(DirectAgentToolCall, DirectAgentToolResult)
@@ -246,6 +285,7 @@ private final class LiveVoicePresenter: ChatSessionPresenter {
         events.append(.start(request.prompt, liveVoice: request.isLiveVoice))
     }
 
+    func presentThought(_ thought: String) async { events.append(.thought(thought)) }
     func presentAssistantContent(_ content: String) async { events.append(.content(content)) }
     func presentToolCallStarted(_ call: DirectAgentToolCall) async { events.append(.toolStarted(call)) }
 

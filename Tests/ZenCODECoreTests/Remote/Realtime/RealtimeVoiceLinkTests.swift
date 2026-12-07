@@ -626,12 +626,222 @@ struct RealtimeVoiceLinkTests {
             #expect(await fixture.server.socketCount == 1)
         }
     }
+
+    // MARK: - Thinking
+
+    @Test
+    func geminiUtteranceKeepsTheVoiceTurnOpenUntilTheInteractionEnds() async throws {
+        try await withVoiceFixture(.gemini) { fixture in
+            let dialect = fixture.dialect
+            let link = try await fixture.attach()
+            let log = VoiceEventLog()
+            let reader = log.observe(link)
+            defer { reader.cancel() }
+            let conversation = VoiceConversationLog()
+            let conversationReader = conversation.observe(link)
+            defer { conversationReader.cancel() }
+            try await log.waitFor(.ready)
+            let socket = try await fixture.socket()
+            await socket.emit(try dialect.inputTranscript("What is the weather?"))
+            await socket.emit(try voiceThought("Checking the forecast."))
+            let first = Data([1, 0])
+            await socket.emit(try dialect.audio(first))
+            await socket.emit(try dialect.outputTranscript("Let me look."))
+            // The model goes on reasoning in the background: the utterance is
+            // a playback boundary, but the turn stays open.
+            await socket.emit(voiceUtteranceComplete)
+            try await conversation.waitFor(.responseEnded(toolsPending: true))
+            try await log.waitFor(.turnComplete)
+            #expect(!conversation.events.contains(.responseEnded(toolsPending: false)))
+
+            let second = Data([2, 0])
+            await socket.emit(try dialect.audio(second))
+            await socket.emit(try dialect.outputTranscript("It is sunny."))
+            await socket.emit(voiceInteractionComplete)
+            try await conversation.waitFor(.responseEnded(toolsPending: false))
+            try await waitForVoiceFixture { log.events.count { $0 == .turnComplete } == 2 }
+
+            // The conversation separates the utterances; the history records
+            // each one apart, and never the reasoning.
+            #expect(conversation.events == [
+                .userTranscript("What is the weather?"),
+                .assistantThought("Checking the forecast."),
+                .assistantTranscript("Let me look."),
+                .responseEnded(toolsPending: true),
+                .assistantTranscript("\n\nIt is sunny."),
+                .responseEnded(toolsPending: false)
+            ])
+            #expect(log.events == [.ready, .audio(first), .turnComplete, .audio(second), .turnComplete])
+            #expect(await fixture.client.snapshotSession(id: voiceFixtureSession)?.history == [
+                AgentRuntimeMessage(role: .user, content: "What is the weather?"),
+                AgentRuntimeMessage(role: .assistant, content: "Let me look."),
+                AgentRuntimeMessage(role: .assistant, content: "It is sunny.")
+            ])
+        }
+    }
+
+    @Test
+    func geminiReasoningIsAnAssistantThought() async throws {
+        try await withVoiceFixture(.gemini) { fixture in
+            let link = try await fixture.attach()
+            let log = VoiceEventLog()
+            let reader = log.observe(link)
+            defer { reader.cancel() }
+            let conversation = VoiceConversationLog()
+            let conversationReader = conversation.observe(link)
+            defer { conversationReader.cancel() }
+            try await log.waitFor(.ready)
+            let socket = try await fixture.socket()
+            await socket.emit(try voiceThought("Weighing "))
+            await socket.emit(try voiceThought("the options."))
+            await socket.emit(voiceInteractionComplete)
+            try await conversation.waitFor(.responseEnded(toolsPending: false))
+
+            #expect(conversation.events == [
+                .assistantThought("Weighing "), .assistantThought("the options."), .responseEnded(toolsPending: false)
+            ])
+            #expect(await fixture.client.snapshotSession(id: voiceFixtureSession)?.history.isEmpty == true)
+        }
+    }
+
+    @Test
+    func geminiTextPromptWaitsForTheVoiceInteractionInProgress() async throws {
+        let timing = RealtimeClientTiming(activeResponseTimeout: .milliseconds(100))
+        try await withVoiceFixture(.gemini, timing: timing) { fixture in
+            let dialect = fixture.dialect
+            let link = try await fixture.attach()
+            let log = VoiceEventLog()
+            let reader = log.observe(link)
+            defer { reader.cancel() }
+            let conversation = VoiceConversationLog()
+            let conversationReader = conversation.observe(link)
+            defer { conversationReader.cancel() }
+            try await log.waitFor(.ready)
+            let socket = try await fixture.socket()
+            await socket.emit(try dialect.outputTranscript("Let me think."))
+            await socket.emit(voiceUtteranceComplete)
+            try await conversation.waitFor(.responseEnded(toolsPending: true))
+
+            // The model reasons in the background: its response is still
+            // active, so the prompt never reaches it.
+            do {
+                _ = try await fixture.client.sendPrompt(
+                    sessionID: voiceFixtureSession, prompt: "Typed question", attachments: []
+                ) { _ in }
+                Issue.record("Expected the interaction in progress to keep the prompt out")
+            } catch let error as RealtimeGenerationClientError {
+                #expect(error == .voiceResponseInProgress)
+            }
+            #expect(!(await socket.sawPrompt))
+
+            // Once the interaction ends, the prompt goes out on the same socket.
+            await socket.emit(try dialect.outputTranscript("Here it is."))
+            await socket.emit(voiceInteractionComplete)
+            try await conversation.waitFor(.responseEnded(toolsPending: false))
+            let text = Task {
+                try await fixture.client.sendPrompt(
+                    sessionID: voiceFixtureSession, prompt: "Typed question", attachments: []
+                ) { _ in }
+            }
+            defer { text.cancel() }
+            try await waitForVoiceFixture { await socket.sawPrompt }
+            await socket.emit(try dialect.outputTranscript("Typed answer"))
+            await socket.emit(voiceInteractionComplete)
+            #expect(try await text.value.text == "Typed answer")
+            #expect(await fixture.server.socketCount == 1)
+            #expect(await fixture.client.snapshotSession(id: voiceFixtureSession)?.history.map(\.content) == [
+                "Let me think.", "Here it is.", "Typed question", "Typed answer"
+            ])
+        }
+    }
+
+    @Test
+    func geminiGoAwayWaitsForTheVoiceInteractionInProgress() async throws {
+        try await withVoiceFixture(.gemini) { fixture in
+            let dialect = fixture.dialect
+            let link = try await fixture.attach()
+            let log = VoiceEventLog()
+            let reader = log.observe(link)
+            defer { reader.cancel() }
+            let conversation = VoiceConversationLog()
+            let conversationReader = conversation.observe(link)
+            defer { conversationReader.cancel() }
+            try await log.waitFor(.ready)
+            let old = try await fixture.socket()
+            await old.emit(try dialect.outputTranscript("Let me think."))
+            await old.emit(voiceResumptionHandle)
+            await old.emit(voiceUtteranceComplete)
+            await old.emit(#"{"goAway":{"timeLeft":"20s"}}"#)
+            await old.emit(try voiceThought("Still reasoning."))
+            try await conversation.waitFor(.assistantThought("Still reasoning."))
+            // The socket stays until the interaction ends.
+            #expect(await fixture.server.socketCount == 1)
+            #expect(!(await old.isClosed))
+
+            await old.emit(try dialect.outputTranscript("Done."))
+            await old.emit(voiceInteractionComplete)
+            try await conversation.waitFor(.responseEnded(toolsPending: false))
+            try await waitForVoiceFixture { log.events.count { $0 == .ready } == 2 }
+            #expect(await old.isClosed)
+            let setup = try await fixture.socket(index: 1).configuration()
+            #expect(setup.handle == "voice-resume-token")
+            #expect(link.isOpen)
+        }
+    }
+
+    @Test(arguments: VoiceFixtureDialect.allCases)
+    fileprivate func thinkingChangeRealignsTheOpenVoiceConnection(dialect: VoiceFixtureDialect) async throws {
+        try await withVoiceFixture(dialect) { fixture in
+            let link = try await fixture.attach()
+            let log = VoiceEventLog()
+            let reader = log.observe(link)
+            defer { reader.cancel() }
+            try await log.waitFor(.ready)
+            let old = try await fixture.socket()
+            #expect(try await old.configuration().thinkingLevel == nil)
+            await fixture.client.updateSessionOptions(
+                id: voiceFixtureSession, systemPrompt: "Speak naturally.", allowedToolNames: [voiceFixtureTool],
+                thinkingSelection: .low, preserveThinking: false
+            )
+            if dialect == .gemini {
+                try await waitForVoiceFixture { log.events.count { $0 == .ready } == 2 }
+                #expect(link.isOpen)
+                #expect(await old.isClosed)
+                let setup = try await fixture.socket(index: 1).configuration()
+                #expect(setup.thinkingLevel == "LOW")
+                #expect(setup.includesThoughts == true)
+                #expect(setup.toolBehaviors == ["NON_BLOCKING"])
+                #expect(setup.handle == nil)
+            } else {
+                // No thinking level: the next prompt finds the same socket.
+                let text = Task {
+                    try await fixture.client.sendPrompt(
+                        sessionID: voiceFixtureSession, prompt: "Text question", attachments: []
+                    ) { _ in }
+                }
+                defer { text.cancel() }
+                try await waitForVoiceFixture { await old.sawPrompt }
+                await old.emit(dialect.responseStarted)
+                await old.emit(dialect.turnComplete)
+                _ = try await text.value
+                #expect(await fixture.server.socketCount == 1)
+                #expect(await !old.isClosed)
+            }
+        }
+    }
 }
 
 private let voiceFixtureSession = "voice-fixture-session"
 private let voiceFixtureTool = "voice.echo"
 private let voiceToolWireName = "tool_voice_echo"
 private let voiceResumptionHandle = #"{"sessionResumptionUpdate":{"resumable":true,"newHandle":"voice-resume-token"}}"#
+private let voiceUtteranceComplete = #"{"serverContent":{"turnComplete":true,"interactionStatus":"IN_PROGRESS"}}"#
+private let voiceInteractionComplete = #"{"serverContent":{"turnComplete":true,"interactionStatus":"IDLE"}}"#
+
+/// A Gemini Live reasoning summary.
+private func voiceThought(_ text: String) throws -> String {
+    try RealtimeWireJSON.encode(["serverContent": ["modelTurn": ["parts": [["text": text, "thought": true]]]]])
+}
 
 fileprivate enum VoiceFixtureDialect: CaseIterable, Sendable {
     case gemini, openAI
@@ -878,6 +1088,11 @@ private actor VoiceScriptSocket: RealtimeSocket {
     struct Configuration: Sendable {
         let instructions: String?
         let handle: String?
+        /// `thinkingConfig.thinkingLevel` and `thinkingConfig.includeThoughts`.
+        var thinkingLevel: String?
+        var includesThoughts: Bool?
+        /// The `behavior` of each tool declaration, in order.
+        var toolBehaviors: [String?] = []
     }
 
     private let dialect: VoiceFixtureDialect
@@ -989,9 +1204,14 @@ private actor VoiceScriptSocket: RealtimeSocket {
         let message = try #require(messages.first)
         if let setup = message["setup"] as? [String: Any] {
             let system = setup["systemInstruction"] as? [String: Any]
+            let thinking = (setup["generationConfig"] as? [String: Any])?["thinkingConfig"] as? [String: Any]
+            let tools = (setup["tools"] as? [[String: Any]])?.first?["functionDeclarations"] as? [[String: Any]]
             return Configuration(
                 instructions: (system?["parts"] as? [[String: Any]])?.first?["text"] as? String,
-                handle: (setup["sessionResumption"] as? [String: Any])?["handle"] as? String
+                handle: (setup["sessionResumption"] as? [String: Any])?["handle"] as? String,
+                thinkingLevel: thinking?["thinkingLevel"] as? String,
+                includesThoughts: thinking?["includeThoughts"] as? Bool,
+                toolBehaviors: tools?.map { $0["behavior"] as? String } ?? []
             )
         }
         return Configuration(instructions: (message["session"] as? [String: Any])?["instructions"] as? String, handle: nil)

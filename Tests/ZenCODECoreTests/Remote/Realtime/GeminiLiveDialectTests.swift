@@ -169,6 +169,65 @@ struct GeminiLiveDialectTests {
         #expect(try RealtimeWireJSON.encode(declaration) == #"{"description":"","name":"ping"}"#)
     }
 
+    // MARK: - Thinking
+
+    @Test("every thinking selection maps to a Live API level, MINIMAL and below to none")
+    func thinkingLevels() {
+        let expected: [AgentThinkingSelection: String?] = [
+            .off: nil, .enabled: nil, .minimal: nil,
+            .low: "LOW", .medium: "MEDIUM", .high: "HIGH",
+            .xhigh: "HIGH", .max: "HIGH", .ultra: "HIGH"
+        ]
+        let dialect = GeminiLiveDialect()
+
+        #expect(Set(expected.keys) == Set(AgentThinkingSelection.allCases))
+        for (selection, level) in expected {
+            #expect(dialect.thinkingLevel(for: selection) == level, "\(selection)")
+        }
+        #expect(dialect.thinkingLevel(for: nil) == nil)
+    }
+
+    @Test("a thinking level asks for the thoughts and declares every function non-blocking")
+    func thinkingConfiguration() throws {
+        let echo = RealtimeToolDeclaration(
+            wireName: "fixture_echo",
+            description: "Echoes the text.",
+            parameters: try #require(RealtimeWireJSON.decodeValue(Self.echoSchema)) as JSONValue
+        )
+        let ping = RealtimeToolDeclaration(wireName: "ping", description: "")
+        let configuration = RealtimeSessionConfiguration(
+            modelID: "gemini-live", instructions: "", tools: [echo, ping], thinkingLevel: "LOW"
+        )
+
+        let expected = #"""
+        {"setup":{"contextWindowCompression":{"slidingWindow":{}},"generationConfig":{"responseModalities":["AUDIO"],\#
+        "thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},\#
+        "inputAudioTranscription":{},"model":"models/gemini-live","outputAudioTranscription":{},\#
+        "realtimeInputConfig":{"automaticActivityDetection":{"prefixPaddingMs":120,"silenceDurationMs":700}},\#
+        "sessionResumption":{},"tools":[{"functionDeclarations":[{"behavior":"NON_BLOCKING",\#
+        "description":"Echoes the text.","name":"fixture_echo",\#
+        "parameters":{"properties":{"count":{"type":"integer"},"text":{"type":"string"}},\#
+        "required":["text"],"type":"object"}},{"behavior":"NON_BLOCKING","description":"","name":"ping"}]}]}}
+        """#
+        #expect(try Self.configurationJSON(configuration) == expected)
+    }
+
+    @Test("without a thinking level the setup has no thinking config and no function behavior")
+    func configurationWithoutThinking() throws {
+        let tool = RealtimeToolDeclaration(wireName: "ping", description: "")
+        let none = RealtimeSessionConfiguration(modelID: "gemini-live", instructions: "", tools: [tool])
+        let blank = RealtimeSessionConfiguration(modelID: "gemini-live", instructions: "", tools: [tool], thinkingLevel: " ")
+
+        let expected = #"""
+        {"setup":{"contextWindowCompression":{"slidingWindow":{}},"generationConfig":{"responseModalities":["AUDIO"]},\#
+        "inputAudioTranscription":{},"model":"models/gemini-live","outputAudioTranscription":{},\#
+        "realtimeInputConfig":{"automaticActivityDetection":{"prefixPaddingMs":120,"silenceDurationMs":700}},\#
+        "sessionResumption":{},"tools":[{"functionDeclarations":[{"description":"","name":"ping"}]}]}}
+        """#
+        #expect(try Self.configurationJSON(none) == expected)
+        #expect(try Self.configurationJSON(blank) == expected)
+    }
+
     // MARK: - Schema reduction
 
     @Test("a type list becomes its first non-null type and nullable")
@@ -528,6 +587,90 @@ struct GeminiLiveDialectTests {
             .turnComplete
         ])
         #expect(next == [.responseStarted, .audio(Data([1]))])
+    }
+
+    // MARK: - Parsing: thinking
+
+    @Test("turnComplete ends only an utterance while the interaction is in progress", arguments: [
+        (#"{"serverContent":{"turnComplete":true,"interactionStatus":"IN_PROGRESS"}}"#, RealtimeServerEvent.utteranceComplete),
+        (#"{"serverContent":{"turnComplete":true,"interactionStatus":"IDLE"}}"#, RealtimeServerEvent.turnComplete),
+        (#"{"serverContent":{"turnComplete":true}}"#, RealtimeServerEvent.turnComplete),
+        (#"{"serverContent":{"turnComplete":true,"interactionStatus":"SOMETHING_NEW"}}"#, RealtimeServerEvent.turnComplete),
+        (#"{"serverContent":{"turnComplete":true,"interactionStatus":7}}"#, RealtimeServerEvent.turnComplete)
+    ])
+    func interactionStatus(_ message: String, _ expected: RealtimeServerEvent) throws {
+        #expect(try Self.parse(message) == [expected])
+    }
+
+    @Test("an interaction status without turnComplete is ignored", arguments: [
+        #"{"serverContent":{"interactionStatus":"IN_PROGRESS"}}"#,
+        #"{"serverContent":{"interactionStatus":"IDLE"}}"#,
+        #"{"serverContent":{"turnComplete":false,"interactionStatus":"IDLE"}}"#
+    ])
+    func interactionStatusAlone(_ message: String) throws {
+        #expect(try Self.parse(message) == [.ignored])
+    }
+
+    @Test("the end of an utterance ends the response, so the next utterance starts one")
+    func utteranceEndsTheResponse() throws {
+        var parser = GeminiLiveDialect().makeParser()
+
+        let first = try parser.parse(Self.audioMessage([1]))
+        let utterance = try parser.parse(#"{"serverContent":{"turnComplete":true,"interactionStatus":"IN_PROGRESS"}}"#)
+        let next = try parser.parse(Self.audioMessage([2]))
+        let idle = try parser.parse(#"{"serverContent":{"turnComplete":true,"interactionStatus":"IDLE"}}"#)
+
+        #expect(first == [.responseStarted, .audio(Data([1]))])
+        #expect(utterance == [.utteranceComplete])
+        #expect(next == [.responseStarted, .audio(Data([2]))])
+        #expect(idle == [.turnComplete])
+    }
+
+    @Test("reasoning parts are thoughts in their order, other text parts are ignored")
+    func thoughtParts() throws {
+        let audio = Data([1]).base64EncodedString()
+        let message = #"""
+        {"serverContent":{"modelTurn":{"parts":[{"text":"First, ","thought":true},{"text":"plain text"},\#
+        {"inlineData":{"data":"\#(audio)"}},{"text":"then.","thought":true},{"text":"","thought":true},\#
+        {"text":"not a thought","thought":false},{"thought":true}]},"outputTranscription":{"text":"Hi"}}}
+        """#
+
+        #expect(try Self.parse(message) == [
+            .responseStarted, .thought("First, "), .thought("then."), .audio(Data([1])), .outputTranscription("Hi")
+        ])
+        #expect(try Self.parse(#"{"serverContent":{"modelTurn":{"parts":[{"text":"hi","thought":false}]}}}"#) == [.ignored])
+        #expect(try Self.parse(#"{"serverContent":{"modelTurn":{"parts":[{"text":"","thought":true}]}}}"#) == [.ignored])
+    }
+
+    @Test("a reasoning part alone starts the response")
+    func thoughtStartsTheResponse() throws {
+        var parser = GeminiLiveDialect().makeParser()
+
+        let first = try parser.parse(#"{"serverContent":{"modelTurn":{"parts":[{"text":"Hmm","thought":true}]}}}"#)
+        let second = try parser.parse(#"{"serverContent":{"modelTurn":{"parts":[{"text":" right","thought":true}]}}}"#)
+
+        #expect(first == [.responseStarted, .thought("Hmm")])
+        #expect(second == [.thought(" right")])
+    }
+
+    @Test("a thinking server content message yields its events in order")
+    func thinkingServerContentOrder() throws {
+        let data = Data([9, 8]).base64EncodedString()
+        let message = #"""
+        {"serverContent":{"interactionStatus":"IN_PROGRESS","turnComplete":true,"interrupted":true,\#
+        "outputTranscription":{"text":"out"},"inputTranscription":{"text":"in"},\#
+        "modelTurn":{"parts":[{"inlineData":{"data":"\#(data)"}},{"text":"why","thought":true}]}}}
+        """#
+
+        #expect(try Self.parse(message) == [
+            .responseStarted,
+            .inputTranscription("in"),
+            .thought("why"),
+            .audio(Data([9, 8])),
+            .outputTranscription("out"),
+            .interrupted,
+            .utteranceComplete
+        ])
     }
 
     // MARK: - Parsing: tools and activity

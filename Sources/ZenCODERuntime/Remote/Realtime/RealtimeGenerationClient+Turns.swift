@@ -21,6 +21,9 @@ extension RealtimeGenerationClient {
         var terminal: RealtimeConnectionEvent?
         var didRecordHistory = false
         var text = ""
+        /// The next utterance of an interaction still in progress starts a
+        /// paragraph of its own.
+        var separatesNextUtterance = false
         let tools = TurnTools()
 
         init(userMessage: AgentRuntimeMessage) {
@@ -190,6 +193,10 @@ extension RealtimeGenerationClient {
             case let .event(.outputTranscription(delta)):
                 text += delta
                 await onEvent(.content(delta))
+            case let .event(.thought(delta)):
+                // Reasoning is shown as thinking: it joins neither the answer
+                // nor the history.
+                await onEvent(.thought(delta))
             case let .event(.toolCalls(calls)):
                 for call in calls {
                     try Task.checkCancellation()
@@ -276,8 +283,16 @@ extension RealtimeGenerationClient {
     func routeTextEvent(_ event: RealtimeServerEvent, turn: TextTurn, lease: SessionLease, live: LiveConnection) {
         turn.lastEventAt = .now
         switch event {
-        case let .outputTranscription(delta):
+        case var .outputTranscription(delta):
+            // The consumer receives the separated delta, so the answer and the
+            // history hold the same text.
+            if turn.separatesNextUtterance, !delta.isEmpty {
+                turn.separatesNextUtterance = false
+                delta = "\n\n" + delta
+            }
             turn.text += delta
+            turn.continuation.yield(.event(.outputTranscription(delta)))
+        case .thought:
             turn.continuation.yield(.event(event))
         case let .toolCalls(calls):
             turn.tools.enqueue(calls)
@@ -286,6 +301,10 @@ extension RealtimeGenerationClient {
             turn.tools.cancel(ids)
         case .toolRoundComplete:
             turn.continuation.yield(.event(event))
+        case .utteranceComplete:
+            // The interaction goes on: the turn ends only with turnComplete
+            // or an interruption, and the next utterance is a new paragraph.
+            turn.separatesNextUtterance = !turn.text.isEmpty
         case .turnComplete, .interrupted:
             endTextTurn(turn, lease: lease, terminal: .event(event))
         case .failure:
@@ -380,7 +399,8 @@ extension RealtimeGenerationClient {
             }
         default:
             // No transcript, tools, continuation, or provider error escapes a
-            // cancelled turn while we wait for the server to finish it.
+            // cancelled turn while we wait for the server to finish it. An
+            // utterance of an interaction still in progress does not finish it.
             break
         }
     }

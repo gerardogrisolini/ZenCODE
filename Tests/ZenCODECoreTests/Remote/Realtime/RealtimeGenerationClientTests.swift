@@ -385,6 +385,154 @@ struct RealtimeGenerationClientTests {
 
     private static let handle = #"{"sessionResumptionUpdate":{"resumable":true,"newHandle":"resume-fixture"}}"#
     private static let goAway = #"{"goAway":{"timeLeft":"20s"}}"#
+    private static let utteranceComplete = #"{"serverContent":{"turnComplete":true,"interactionStatus":"IN_PROGRESS"}}"#
+    private static let interactionComplete = #"{"serverContent":{"turnComplete":true,"interactionStatus":"IDLE"}}"#
+
+    private static func thought(_ text: String) throws -> String {
+        try RealtimeWireJSON.encode(["serverContent": ["modelTurn": ["parts": [["text": text, "thought": true]]]]])
+    }
+
+    // MARK: - Thinking
+
+    @Test(arguments: LiveFixtureDialect.allCases)
+    fileprivate func thinkingSelectionConfiguresTheSession(dialect: LiveFixtureDialect) async throws {
+        try await withLiveFixture(dialect) { fixture in
+            await fixture.session(thinkingSelection: .high)
+            let task = fixture.prompt("Think hard")
+            defer { task.cancel() }
+            let socket = try await fixture.socket()
+            try await socket.waitForPrompt("Think hard")
+            let setup = try await socket.configuration()
+            if dialect == .gemini {
+                #expect(setup.thinkingLevel == "HIGH")
+                #expect(setup.includesThoughts == true)
+                #expect(setup.toolBehaviors == ["NON_BLOCKING"])
+            } else {
+                // OpenAI-style sessions have no thinking level.
+                #expect(setup.thinkingLevel == nil)
+                #expect(setup.includesThoughts == nil)
+                #expect(setup.toolBehaviors == [nil])
+            }
+            await socket.emit(dialect.turnComplete)
+            _ = try await task.value
+        }
+    }
+
+    @Test
+    func geminiThinkingTextTurnSpansItsUtterancesAndTools() async throws {
+        try await withLiveFixture(.gemini) { fixture in
+            await fixture.session(thinkingSelection: .low)
+            let events = LiveEventLog()
+            let task = fixture.prompt("Check the file", events: events)
+            defer { task.cancel() }
+            let socket = try await fixture.socket()
+            try await socket.waitForPrompt("Check the file")
+            await socket.emit(try Self.thought("Looking for the file."))
+            await socket.emit(try fixture.dialect.delta("Let me check."))
+            // The first utterance ends, the interaction goes on in the background.
+            await socket.emit(Self.utteranceComplete)
+            await socket.emit(try fixture.dialect.tools(["one"]))
+            try await socket.waitForResult("one", output: "fixture output one")
+            await socket.emit(try Self.thought("Found it."))
+            await socket.emit(try fixture.dialect.delta("It is there."))
+            await socket.emit(Self.interactionComplete)
+
+            let response = try await task.value
+            #expect(response.text == "Let me check.\n\nIt is there.")
+            #expect(response.stopReason == "stop")
+            #expect(events.content == ["Let me check.", "\n\nIt is there."])
+            #expect(events.thoughts == ["Looking for the file.", "Found it."])
+            #expect(fixture.toolProbe.callIDs == ["one"])
+            #expect(events.startedTools == [fixtureToolName])
+            #expect(events.completedToolStatuses == [.completed])
+            // The reasoning joins neither the answer nor the history.
+            let snapshot = try #require(await fixture.client.snapshotSession(id: liveSessionID))
+            #expect(Array(snapshot.history.suffix(2)) == [
+                AgentRuntimeMessage(role: .user, content: "Check the file"),
+                AgentRuntimeMessage(role: .assistant, content: "Let me check.\n\nIt is there.")
+            ])
+        }
+    }
+
+    @Test
+    func geminiGoAwayWaitsForTheInteractionInProgress() async throws {
+        try await withLiveFixture(.gemini) { fixture in
+            await fixture.session(thinkingSelection: .low)
+            let events = LiveEventLog()
+            let task = fixture.prompt("Think it over", events: events)
+            defer { task.cancel() }
+            let old = try await fixture.socket()
+            try await old.waitForPrompt("Think it over")
+            await old.emit(try fixture.dialect.delta("Let me think."))
+            await old.emit(Self.handle)
+            await old.emit(Self.utteranceComplete)
+            await old.emit(Self.goAway)
+            await old.emit(try Self.thought("Still reasoning."))
+            // The turn and its socket outlive the notice while the model
+            // reasons in the background.
+            try await waitForLiveFixture { events.thoughts == ["Still reasoning."] }
+            #expect(await fixture.server.socketCount == 1)
+            #expect(!(await old.isClosed))
+
+            await old.emit(try fixture.dialect.delta("Done."))
+            await old.emit(Self.interactionComplete)
+            #expect(try await task.value.text == "Let me think.\n\nDone.")
+            // Then the connection moves, resuming the session.
+            let resumed = try await fixture.socket(index: 1)
+            let setup = try await resumed.configuration()
+            #expect(setup.resumptionHandle == "resume-fixture")
+            #expect(setup.thinkingLevel == "LOW")
+            #expect(await old.isClosed)
+        }
+    }
+
+    @Test
+    func geminiThinkingChangeOpensAFreshSocketAtTheNextPrompt() async throws {
+        try await withLiveFixture(.gemini) { fixture in
+            await fixture.session()
+            let first = fixture.prompt("First question")
+            defer { first.cancel() }
+            let old = try await fixture.socket()
+            try await old.waitForPrompt("First question")
+            #expect(try await old.configuration().thinkingLevel == nil)
+            await old.emit(Self.handle)
+            await old.emit(try fixture.dialect.delta("First answer"))
+            await old.emit(fixture.dialect.turnComplete)
+            _ = try await first.value
+
+            // A selection sent as no level keeps the session.
+            await fixture.client.updateSessionOptions(
+                id: liveSessionID, systemPrompt: "Speak naturally.", allowedToolNames: [fixtureToolName],
+                thinkingSelection: .minimal, preserveThinking: false
+            )
+            let second = fixture.prompt("Second question")
+            defer { second.cancel() }
+            try await old.waitForPrompt("Second question")
+            await old.emit(fixture.dialect.turnComplete)
+            _ = try await second.value
+            #expect(await fixture.server.socketCount == 1)
+
+            await fixture.client.updateSessionOptions(
+                id: liveSessionID, systemPrompt: "Speak naturally.", allowedToolNames: [fixtureToolName],
+                thinkingSelection: .medium, preserveThinking: false
+            )
+            let third = fixture.prompt("Third question")
+            defer { third.cancel() }
+            let fresh = try await fixture.socket(index: 1)
+            try await fresh.waitForPrompt("Third question")
+            let setup = try await fresh.configuration()
+            #expect(setup.thinkingLevel == "MEDIUM")
+            #expect(setup.includesThoughts == true)
+            #expect(setup.toolBehaviors == ["NON_BLOCKING"])
+            // The new session does not resume the old one: it gets the
+            // conversation as a summary.
+            #expect(setup.resumptionHandle == nil)
+            #expect(setup.instructions?.contains("User: First question\nAssistant: First answer") == true)
+            #expect(await old.isClosed)
+            await fresh.emit(fixture.dialect.turnComplete)
+            _ = try await third.value
+        }
+    }
 }
 
 private let liveSessionID = "live-fixture-session"
@@ -466,6 +614,9 @@ private final class LiveEventLog: Sendable {
     var content: [String] {
         events.withLock { $0.compactMap { if case let .content(text) = $0 { text } else { nil } } }
     }
+    var thoughts: [String] {
+        events.withLock { $0.compactMap { if case let .thought(text) = $0 { text } else { nil } } }
+    }
     var loadedModels: [String] {
         events.withLock { $0.compactMap { if case let .modelLoaded(model) = $0 { model } else { nil } } }
     }
@@ -497,10 +648,10 @@ private struct LiveFixture: Sendable {
     let client: RealtimeGenerationClient
     let toolProbe: LiveToolProbe
 
-    func session(history: [AgentRuntimeMessage] = []) async {
+    func session(history: [AgentRuntimeMessage] = [], thinkingSelection: AgentThinkingSelection? = nil) async {
         await client.createSession(
             id: liveSessionID, cwd: workspace.path, systemPrompt: "Speak naturally.", history: history,
-            cacheKey: "fixture-cache", allowedToolNames: [fixtureToolName]
+            cacheKey: "fixture-cache", allowedToolNames: [fixtureToolName], thinkingSelection: thinkingSelection
         )
     }
 
@@ -587,6 +738,11 @@ private actor LiveScriptSocket: RealtimeSocket {
         let instructions: String?
         let toolNames: [String]
         let resumptionHandle: String?
+        /// `thinkingConfig.thinkingLevel` and `thinkingConfig.includeThoughts`.
+        var thinkingLevel: String?
+        var includesThoughts: Bool?
+        /// The `behavior` of each tool declaration, in order.
+        var toolBehaviors: [String?] = []
     }
 
     private let dialect: LiveFixtureDialect
@@ -699,14 +855,21 @@ private actor LiveScriptSocket: RealtimeSocket {
             let instructions = (system?["parts"] as? [[String: Any]])?.first?["text"] as? String
             let tools = (setup["tools"] as? [[String: Any]])?.first?["functionDeclarations"] as? [[String: Any]]
             let handle = (setup["sessionResumption"] as? [String: Any])?["handle"] as? String
-            return Configuration(instructions: instructions, toolNames: tools?.compactMap { $0["name"] as? String } ?? [], resumptionHandle: handle)
+            let thinking = (setup["generationConfig"] as? [String: Any])?["thinkingConfig"] as? [String: Any]
+            return Configuration(
+                instructions: instructions, toolNames: tools?.compactMap { $0["name"] as? String } ?? [],
+                resumptionHandle: handle, thinkingLevel: thinking?["thinkingLevel"] as? String,
+                includesThoughts: thinking?["includeThoughts"] as? Bool,
+                toolBehaviors: tools?.map { $0["behavior"] as? String } ?? []
+            )
         }
         let session = try #require(message["session"] as? [String: Any])
         let tools = session["tools"] as? [[String: Any]]
         return Configuration(
             instructions: session["instructions"] as? String,
             toolNames: tools?.compactMap { $0["name"] as? String } ?? [],
-            resumptionHandle: nil
+            resumptionHandle: nil,
+            toolBehaviors: tools?.map { $0["behavior"] as? String } ?? []
         )
     }
 }

@@ -26,6 +26,10 @@ package struct RealtimeSessionConfiguration: Sendable, Equatable {
     /// A provider-issued handle to resume a previous session, when the
     /// dialect supports resumption.
     package let resumptionHandle: String?
+    /// The wire value of the thinking level, as
+    /// ``RealtimeDialect/thinkingLevel(for:)`` returns it; `nil` configures
+    /// no thinking.
+    package let thinkingLevel: String?
 
     package init(
         modelID: String,
@@ -34,7 +38,8 @@ package struct RealtimeSessionConfiguration: Sendable, Equatable {
         voice: String? = nil,
         inputTranscriptionModel: String? = nil,
         sampleRate: Int = 24_000,
-        resumptionHandle: String? = nil
+        resumptionHandle: String? = nil,
+        thinkingLevel: String? = nil
     ) {
         self.modelID = modelID
         self.instructions = instructions
@@ -43,6 +48,7 @@ package struct RealtimeSessionConfiguration: Sendable, Equatable {
         self.inputTranscriptionModel = inputTranscriptionModel
         self.sampleRate = sampleRate
         self.resumptionHandle = resumptionHandle
+        self.thinkingLevel = thinkingLevel
     }
 }
 
@@ -182,6 +188,9 @@ package enum RealtimeServerEvent: Sendable, Equatable {
     case inputTranscription(String)
     /// A fragment of the transcription of the model's speech.
     case outputTranscription(String)
+    /// A fragment of the summary of the model's reasoning. It is shown as
+    /// thinking and never joins the answer or the history.
+    case thought(String)
     /// The server detected that the user started speaking.
     case userSpeechStarted
     /// The response was interrupted by the user.
@@ -192,6 +201,10 @@ package enum RealtimeServerEvent: Sendable, Equatable {
     case toolCallCancellation([String])
     /// The model finished a round of tool calls and waits for the results.
     case toolRoundComplete
+    /// The model finished an utterance, but the interaction goes on: it keeps
+    /// reasoning in the background or runs tools, and speaks again. The turn
+    /// ends with a later ``turnComplete``.
+    case utteranceComplete
     /// The model finished its turn.
     case turnComplete
     /// The provider reported a failure.
@@ -224,6 +237,10 @@ package protocol RealtimeDialect: Sendable {
     /// or the client has to ask for a continuation.
     var continuesAfterToolResults: Bool { get }
 
+    /// The wire value of the thinking level that `selection` asks for, sent
+    /// in the session configuration, or `nil` to configure no thinking (the
+    /// provider's default).
+    func thinkingLevel(for selection: AgentThinkingSelection?) -> String?
     /// The message that configures the session.
     func configurationMessage(_ configuration: RealtimeSessionConfiguration) -> [String: Any]
     /// A new parser for one connection.
@@ -247,6 +264,13 @@ package protocol RealtimeDialect: Sendable {
     /// context holds nothing that was never played. `nil` when the dialect
     /// cannot truncate an answer.
     func truncation(_ item: RealtimeAudioItem, audioEndMilliseconds: Int) -> [String: Any]?
+}
+
+extension RealtimeDialect {
+    /// A dialect configures no thinking unless it says otherwise.
+    package func thinkingLevel(for selection: AgentThinkingSelection?) -> String? {
+        nil
+    }
 }
 
 // MARK: - Wire JSON

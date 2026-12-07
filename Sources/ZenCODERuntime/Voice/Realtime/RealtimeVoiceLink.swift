@@ -28,9 +28,14 @@ public enum RealtimeVoiceConversationEvent: Sendable, Equatable {
     case userTranscript(String)
     /// An incremental transcript of the assistant's speech.
     case assistantTranscript(String)
+    /// An incremental summary of the assistant's reasoning, shown as thinking
+    /// and never spoken.
+    case assistantThought(String)
     case toolStarted(DirectAgentToolCall)
     case toolCompleted(DirectAgentToolCall, DirectAgentToolResult)
-    /// A server voice turn ended; pending tools may lead to another server turn.
+    /// A server voice turn ended; pending tools, or a server interaction
+    /// still in progress, keep the turn open and may lead to another server
+    /// turn.
     case responseEnded(toolsPending: Bool)
 }
 
@@ -145,7 +150,7 @@ public final class RealtimeVoiceLink: Sendable {
         state.withLock { state in
             guard case .open = state else { return }
             switch event {
-            case .userTranscript, .assistantTranscript, .toolStarted, .toolCompleted:
+            case .userTranscript, .assistantTranscript, .assistantThought, .toolStarted, .toolCompleted:
                 conversationActivity.withLock { $0 = .now }
             case .responseEnded:
                 break

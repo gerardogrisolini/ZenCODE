@@ -450,6 +450,94 @@ struct RealtimeModelRegistryTests {
         }
     }
 
+    // MARK: - Voices and settings
+
+    @Test("each provider lists its documented voices and the default is one of them")
+    func voiceCatalogs() throws {
+        let counts = Dictionary(
+            uniqueKeysWithValues: RealtimeModelRegistry.entries.map { ($0.id, $0.voices.count) }
+        )
+        #expect(counts == ["gemini": 30, "openai": 10, "xai": 28, "custom": 0])
+
+        for entry in RealtimeModelRegistry.entries where !entry.voices.isEmpty {
+            let defaultVoice = try #require(entry.voice, "\(entry.id)")
+            #expect(entry.voices.contains { $0.id == defaultVoice }, "\(entry.id)")
+            #expect(Set(entry.voices.map(\.id)).count == entry.voices.count, "\(entry.id)")
+        }
+
+        let gemini = try #require(RealtimeModelRegistry.entries.first { $0.id == "gemini" })
+        #expect(gemini.voices.first == RealtimeVoiceOption(id: "Zephyr", summary: "Bright"))
+        #expect(gemini.voices.last == RealtimeVoiceOption(id: "Sulafat", summary: "Warm"))
+        let openAI = try #require(RealtimeModelRegistry.entries.first { $0.id == "openai" })
+        #expect(openAI.voices.map(\.id).prefix(3) == ["alloy", "ash", "ballad"])
+        #expect(openAI.voices.first { $0.id == "marin" }?.summary == "recommended")
+        #expect(openAI.voices.first { $0.id == "alloy" }?.summary == nil)
+        let xAI = try #require(RealtimeModelRegistry.entries.first { $0.id == "xai" })
+        #expect(xAI.voices.allSatisfy { $0.id == $0.id.lowercased() })
+        #expect(xAI.voices.first == RealtimeVoiceOption(id: "ara", summary: "Warm and friendly"))
+        #expect(xAI.voices.last == RealtimeVoiceOption(id: "liora", summary: "Calm, grounded, luminous"))
+    }
+
+    @Test("only the custom endpoint makes the input transcription model a setting")
+    func inputTranscriptionModelIsConfigurableOnlyOnCustomEndpoints() {
+        for entry in RealtimeModelRegistry.entries {
+            #expect(entry.inputTranscriptionModelIsConfigurable == (entry.id == "custom"), "\(entry.id)")
+        }
+    }
+
+    @Test("the settings replace the voice and the input transcription model")
+    func applyingReplacesVoiceAndTranscription() throws {
+        let gemini = try #require(Self.match(Self.geminiProvider(modelID: "gemini-live-2.5-flash-preview"), apiKey: "key"))
+        let custom = try #require(Self.match(Self.customProvider(), apiKey: "key"))
+
+        let geminiApplied = gemini.applying(AgentGenerationParameterOverrides(realtimeVoice: "Kore"))
+        #expect(geminiApplied.entry.voice == "Kore")
+        #expect(geminiApplied.entry.inputTranscriptionModel == nil)
+
+        let customApplied = custom.applying(AgentGenerationParameterOverrides(
+            realtimeVoice: "  af_heart ",
+            realtimeInputTranscriptionModel: " whisper-1 "
+        ))
+        #expect(customApplied.entry.voice == "af_heart")
+        #expect(customApplied.entry.inputTranscriptionModel == "whisper-1")
+
+        // Everything else is the same match.
+        for (original, applied) in [(gemini, geminiApplied), (custom, customApplied)] {
+            #expect(applied.modelID == original.modelID)
+            #expect(applied.endpoint == original.endpoint)
+            #expect(applied.headers == original.headers)
+            #expect(applied.providerDisplayName == original.providerDisplayName)
+            #expect(applied.entry.id == original.entry.id)
+            #expect(applied.entry.displayName == original.entry.displayName)
+            #expect(applied.entry.dialect == original.entry.dialect)
+            #expect(applied.entry.sampleRate == original.entry.sampleRate)
+            #expect(applied.entry.voices == original.entry.voices)
+            #expect(
+                applied.entry.inputTranscriptionModelIsConfigurable
+                    == original.entry.inputTranscriptionModelIsConfigurable
+            )
+        }
+    }
+
+    @Test("a missing or blank setting keeps the default of the entry")
+    func applyingKeepsDefaultsForMissingOrBlankValues() throws {
+        let openAI = try #require(Self.match(Self.openAIProvider(modelID: "gpt-realtime"), apiKey: "key"))
+
+        let empty = openAI.applying(AgentGenerationParameterOverrides())
+        #expect(empty == openAI)
+
+        let blank = openAI.applying(AgentGenerationParameterOverrides(
+            realtimeVoice: "  \n",
+            realtimeInputTranscriptionModel: ""
+        ))
+        #expect(blank == openAI)
+        #expect(blank.entry.voice == "marin")
+        #expect(blank.entry.inputTranscriptionModel == "gpt-4o-mini-transcribe")
+
+        // Settings that have nothing to do with live voice change nothing.
+        #expect(openAI.applying(AgentGenerationParameterOverrides(maxTokens: 512)) == openAI)
+    }
+
     @Test("the provider display name is the entry name, or the title of a custom provider")
     func providerDisplayNames() throws {
         let gemini = try #require(Self.match(Self.geminiProvider(modelID: "gemini-live-2.5-flash-preview")))

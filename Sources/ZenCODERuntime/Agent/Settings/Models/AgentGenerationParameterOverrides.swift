@@ -116,6 +116,11 @@ public struct AgentGenerationParameterOverrides: Codable, Equatable, Hashable, S
     public var kvBits: Int?
     public var kvGroupSize: Int?
     public var quantizedKVStart: Int?
+    /// The voice ID of a live model; nil uses the provider's default voice.
+    public var realtimeVoice: String?
+    /// The model that transcribes the user's speech on an OpenAI Realtime
+    /// compatible endpoint; nil keeps the entry's default.
+    public var realtimeInputTranscriptionModel: String?
 
     public init(
         maxTokens: Int? = nil,
@@ -136,7 +141,9 @@ public struct AgentGenerationParameterOverrides: Codable, Equatable, Hashable, S
         prefillStepSize: Int? = nil,
         kvBits: Int? = nil,
         kvGroupSize: Int? = nil,
-        quantizedKVStart: Int? = nil
+        quantizedKVStart: Int? = nil,
+        realtimeVoice: String? = nil,
+        realtimeInputTranscriptionModel: String? = nil
     ) {
         self.maxTokens = maxTokens
         self.subscriptionThinkingMode = subscriptionThinkingMode
@@ -157,6 +164,8 @@ public struct AgentGenerationParameterOverrides: Codable, Equatable, Hashable, S
         self.kvBits = kvBits
         self.kvGroupSize = kvGroupSize
         self.quantizedKVStart = quantizedKVStart
+        self.realtimeVoice = realtimeVoice
+        self.realtimeInputTranscriptionModel = realtimeInputTranscriptionModel
     }
 
     public var isEmpty: Bool {
@@ -179,6 +188,8 @@ public struct AgentGenerationParameterOverrides: Codable, Equatable, Hashable, S
             && kvBits == nil
             && kvGroupSize == nil
             && quantizedKVStart == nil
+            && realtimeVoice == nil
+            && realtimeInputTranscriptionModel == nil
     }
 
     public var nilIfEmpty: AgentGenerationParameterOverrides? {
@@ -205,7 +216,9 @@ public struct AgentGenerationParameterOverrides: Codable, Equatable, Hashable, S
             prefillStepSize: prefillStepSize.map { min(max($0, 1), 8192) },
             kvBits: kvBits.map { min(max($0, 2), 8) },
             kvGroupSize: kvGroupSize.map { min(max($0, 1), 256) },
-            quantizedKVStart: quantizedKVStart.map { min(max($0, 0), 262_144) }
+            quantizedKVStart: quantizedKVStart.map { min(max($0, 0), 262_144) },
+            realtimeVoice: realtimeVoice?.nilIfBlank,
+            realtimeInputTranscriptionModel: realtimeInputTranscriptionModel?.nilIfBlank
         )
     }
 }

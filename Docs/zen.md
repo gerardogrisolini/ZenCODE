@@ -223,8 +223,9 @@ setup). A failed reset of the configuration, or an error after **Finish setup**
   files to **Voice mode**. Inside **Agents**, Esc while adding, editing, or
   deleting agents returns to the **Agents** menu with the agents unchanged.
 - In the checkbox menus of **Providers and models** (Reconfigure providers,
-  Delete configured providers, Configure context window / thinking, Delete
-  configured models) Esc cancels as well; Enter with nothing checked means none.
+  Delete configured providers, Configure context window / thinking, Configure
+  live voice, Delete configured models) Esc cancels as well; Enter with nothing
+  checked means none.
 - An error inside a section, such as a failed `/models` request, a Telegram
   pairing that times out, or an instructions editor that fails, prints
   `<section> failed: …` and `Changes not saved.` and returns to the main setup

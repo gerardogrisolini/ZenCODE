@@ -28,6 +28,22 @@ package struct GeminiLiveDialect: RealtimeDialect {
     package var supportsResumption: Bool { true }
     package var continuesAfterToolResults: Bool { false }
 
+    /// `setup.generationConfig.thinkingConfig.thinkingLevel`: MINIMAL, the
+    /// fast mode, is the default and is never sent; the Live API has no level
+    /// above HIGH.
+    package func thinkingLevel(for selection: AgentThinkingSelection?) -> String? {
+        switch selection {
+        case nil, .off?, .enabled?, .minimal?:
+            nil
+        case .low?:
+            "LOW"
+        case .medium?:
+            "MEDIUM"
+        case .high?, .xhigh?, .max?, .ultra?:
+            "HIGH"
+        }
+    }
+
     // MARK: - Messages
 
     package func configurationMessage(_ configuration: RealtimeSessionConfiguration) -> [String: Any] {
@@ -35,6 +51,14 @@ package struct GeminiLiveDialect: RealtimeDialect {
         if let voice = configuration.voice?.nilIfBlank {
             let prebuiltVoice: [String: Any] = ["voiceName": voice]
             generationConfig["speechConfig"] = ["voiceConfig": ["prebuiltVoiceConfig": prebuiltVoice]]
+        }
+        // From LOW up the model reasons in the background while it speaks:
+        // its reasoning summaries are asked for, and only non-blocking
+        // functions are accepted.
+        let thinkingLevel = configuration.thinkingLevel?.nilIfBlank
+        if let thinkingLevel {
+            let thinkingConfig: [String: Any] = ["thinkingLevel": thinkingLevel, "includeThoughts": true]
+            generationConfig["thinkingConfig"] = thinkingConfig
         }
 
         let automaticActivityDetection: [String: Any] = ["prefixPaddingMs": 120, "silenceDurationMs": 700]
@@ -58,7 +82,9 @@ package struct GeminiLiveDialect: RealtimeDialect {
             setup["systemInstruction"] = ["parts": [["text": configuration.instructions]]]
         }
         if !configuration.tools.isEmpty {
-            setup["tools"] = [["functionDeclarations": configuration.tools.map(Self.declaration)]]
+            let nonBlocking = thinkingLevel != nil
+            let declarations = configuration.tools.map { Self.declaration($0, nonBlocking: nonBlocking) }
+            setup["tools"] = [["functionDeclarations": declarations]]
         }
         return ["setup": setup]
     }
@@ -114,12 +140,17 @@ package struct GeminiLiveDialect: RealtimeDialect {
         return id.hasPrefix("models/") ? id : "models/\(id)"
     }
 
-    private static func declaration(_ tool: RealtimeToolDeclaration) -> [String: Any] {
+    /// A function declaration. `nonBlocking` marks it `NON_BLOCKING`, the
+    /// only behavior a session that thinks accepts.
+    private static func declaration(_ tool: RealtimeToolDeclaration, nonBlocking: Bool) -> [String: Any] {
         var declaration: [String: Any] = ["name": tool.wireName, "description": tool.description]
         // The Live API rejects an object without properties, so a tool with no
         // parameter left is declared without `parameters`.
         if let schema = tool.parameters.flatMap(reducedSchema), schema["properties"] != nil {
             declaration["parameters"] = schema.mapValues(\.jsonObject)
+        }
+        if nonBlocking {
+            declaration["behavior"] = "NON_BLOCKING"
         }
         return declaration
     }
@@ -262,18 +293,26 @@ private struct GeminiLiveEventParser: RealtimeEventParser {
     // MARK: - Server content
 
     /// The events of a `serverContent` message, in order: the start of the
-    /// response, the user transcription, audio, the output transcription,
-    /// then the end of the turn.
+    /// response, the user transcription, the reasoning summaries, audio, the
+    /// output transcription, then the end of the utterance or of the turn.
     private mutating func appendServerContent(
         _ content: [String: JSONValue],
         to events: inout [RealtimeServerEvent]
     ) throws {
+        var thoughts: [String] = []
         var chunks: [Data] = []
         if case let .object(modelTurn)? = content["modelTurn"], case let .array(parts)? = modelTurn["parts"] {
             for part in parts {
-                // Text parts carry no audio and are ignored.
-                guard case let .object(fields) = part,
-                      case let .object(inlineData)? = fields["inlineData"],
+                guard case let .object(fields) = part else {
+                    continue
+                }
+                // A reasoning summary is a text part marked as a thought.
+                if fields["thought"] == .bool(true), let text = fields["text"]?.stringValue, !text.isEmpty {
+                    thoughts.append(text)
+                    continue
+                }
+                // Other text parts carry no audio and are ignored.
+                guard case let .object(inlineData)? = fields["inlineData"],
                       case let .string(encoded)? = inlineData["data"] else {
                     continue
                 }
@@ -288,12 +327,13 @@ private struct GeminiLiveEventParser: RealtimeEventParser {
         let inputText = Self.transcription(content["inputTranscription"])
         let outputText = Self.transcription(content["outputTranscription"])
 
-        if !chunks.isEmpty || outputText != nil {
+        if !thoughts.isEmpty || !chunks.isEmpty || outputText != nil {
             startResponseIfNeeded(&events)
         }
         if let inputText {
             events.append(.inputTranscription(inputText))
         }
+        events += thoughts.map(RealtimeServerEvent.thought)
         events += chunks.map(RealtimeServerEvent.audio)
         if let outputText {
             events.append(.outputTranscription(outputText))
@@ -302,8 +342,11 @@ private struct GeminiLiveEventParser: RealtimeEventParser {
             events.append(.interrupted)
             responding = false
         }
+        // A thinking model ends each utterance with `turnComplete`; the
+        // interaction status, sent with it, says whether it goes on.
         if content["turnComplete"] == .bool(true) {
-            events.append(.turnComplete)
+            let continues = content["interactionStatus"]?.stringValue == "IN_PROGRESS"
+            events.append(continues ? .utteranceComplete : .turnComplete)
             responding = false
         }
     }

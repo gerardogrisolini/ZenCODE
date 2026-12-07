@@ -62,6 +62,11 @@ extension RealtimeGenerationClient {
         var input = ""
         var output = ""
         var didReachResponse = false
+        /// The interaction spoke some text, in any of its utterances.
+        var hasSpokenText = false
+        /// The next utterance of an interaction still in progress starts a
+        /// paragraph of its own.
+        var separatesNextUtterance = false
 
         var hasStarted: Bool {
             didReachResponse || !input.isEmpty || !output.isEmpty
@@ -268,7 +273,9 @@ extension RealtimeGenerationClient {
         case .interrupted:
             attachment.isPlaybackTurnOpen = false
             attachment.link.yield(.interrupted)
-        case .turnComplete:
+        case .turnComplete, .utteranceComplete:
+            // The end of an utterance is a playback boundary too: the audio
+            // queued plays to its end while the model goes on reasoning.
             attachment.isPlaybackTurnOpen = false
             attachment.link.yield(.turnComplete)
         default: break
@@ -286,15 +293,29 @@ extension RealtimeGenerationClient {
         case let .inputTranscription(delta):
             turn.input += delta
             attachment.pendingInput += delta
-        case let .outputTranscription(delta):
+        case var .outputTranscription(delta):
             attachment.presentPendingInputAtResponseStart()
             turn.output += delta
-            if !delta.isEmpty { attachment.link.yieldConversation(.assistantTranscript(delta)) }
+            if !delta.isEmpty {
+                turn.hasSpokenText = true
+                // Only the conversation separates the utterances: the history
+                // records each one apart.
+                if turn.separatesNextUtterance {
+                    turn.separatesNextUtterance = false
+                    delta = "\n\n" + delta
+                }
+                attachment.link.yieldConversation(.assistantTranscript(delta))
+            }
+        case let .thought(delta):
+            attachment.presentPendingInputAtResponseStart()
+            if !delta.isEmpty { attachment.link.yieldConversation(.assistantThought(delta)) }
         case .audio:
             attachment.presentPendingInputAtResponseStart()
         case .userSpeechStarted: attachment.link.yield(.userSpoke)
         case .turnComplete, .interrupted:
             endVoiceTurn(attachment, lease: lease)
+        case .utteranceComplete:
+            endVoiceTurn(attachment, lease: lease, interactionContinues: true)
         case let .toolCalls(calls):
             attachment.presentPendingInputAtResponseStart()
             turn.tools.enqueue(calls)
@@ -309,23 +330,30 @@ extension RealtimeGenerationClient {
     }
 
     /// Ends the server voice turn: its transcript joins the history and the
-    /// conversation learns that the response ended.
-    private func endVoiceTurn(_ attachment: VoiceAttachment, lease: SessionLease) {
+    /// conversation learns that the response ended. `interactionContinues`
+    /// ends only an utterance of an interaction still in progress (the model
+    /// reasons in the background or runs tools, and speaks again): the turn
+    /// stays open as it does for pending tools.
+    private func endVoiceTurn(_ attachment: VoiceAttachment, lease: SessionLease, interactionContinues: Bool = false) {
         attachment.presentPendingInputAtResponseStart()
         let turn = attachment.turn
         let input = turn.input.trimmingCharacters(in: .whitespacesAndNewlines)
         let output = turn.output.trimmingCharacters(in: .whitespacesAndNewlines)
-        let toolsPending = !turn.tools.pendingCalls.isEmpty
+        let staysOpen = interactionContinues || !turn.tools.pendingCalls.isEmpty
         // A server turn can end while its tool calls still run: Gemini Live
         // completes the turn right after a toolCall, and a barge-in
         // interrupts it. The calls stay answerable until they finish or the
         // server cancels them, so only the transcript starts over.
-        if !toolsPending {
+        if !staysOpen {
             attachment.turn = VoiceTurn()
         } else {
             turn.input = ""
             turn.output = ""
             turn.didReachResponse = false
+            // Only an interaction still in progress carries its spoken text
+            // over to the next utterance.
+            if !interactionContinues { turn.hasSpokenText = false }
+            turn.separatesNextUtterance = turn.hasSpokenText
         }
         if !input.isEmpty || !output.isEmpty {
             _ = mutateSession(for: lease) { session in
@@ -333,7 +361,7 @@ extension RealtimeGenerationClient {
                 if !output.isEmpty { session.history.append(AgentRuntimeMessage(role: .assistant, content: output)) }
             }
         }
-        attachment.link.yieldConversation(.responseEnded(toolsPending: toolsPending))
+        attachment.link.yieldConversation(.responseEnded(toolsPending: staysOpen))
     }
 
     private func queueVoiceTools(

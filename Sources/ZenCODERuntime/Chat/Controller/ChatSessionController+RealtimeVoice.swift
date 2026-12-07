@@ -247,6 +247,12 @@ extension ChatSessionController {
             turn.finalAssistantBlock += delta
             await turn.transcript.appendAssistantContent(delta)
             await presenter.presentAssistantContent(delta)
+        case let .assistantThought(text):
+            // Shown and saved as the thinking of a typed turn; it is not part
+            // of the answer.
+            guard let turn = await openRealtimeVoiceTurn(link: link, configuration: configuration) else { return }
+            await turn.transcript.appendThought(text)
+            await presenter.presentThought(text)
         case let .toolStarted(call):
             await presentRealtimeVoiceToolStarted(call, link: link, configuration: configuration)
         case let .toolCompleted(call, result):

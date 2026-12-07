@@ -159,6 +159,7 @@ public actor RealtimeGenerationClient: LeasedSessionRuntimeBackend {
         guard let lease = sessionLease(for: id), var session = sessions[id] else { return }
         let mayChangeFingerprint = session.systemPrompt?.nilIfBlank != systemPrompt?.nilIfBlank
             || session.allowedToolNames != allowedToolNames
+            || dialect.thinkingLevel(for: session.thinkingSelection) != dialect.thinkingLevel(for: thinkingSelection)
         session.systemPrompt = systemPrompt
         session.allowedToolNames = allowedToolNames
         session.thinkingSelection = thinkingSelection

@@ -79,6 +79,29 @@ struct TerminalChatLiveVoiceRenderingTests: RenderCoordinatorTestSupport {
         #expect(fixture.presenter.liveVoiceTurn == nil)
     }
 
+    @Test("the reasoning of a live voice turn is written as thinking, before its answer")
+    func voiceTurnWritesItsReasoningAsThinking() async throws {
+        let fixture = try Fixture(renderer: makeRenderer(standardErrorIsTerminal: false))
+        defer { fixture.cleanUp() }
+
+        await fixture.presenter.turnWillStart(await fixture.voiceRequest("What is the weather?"))
+        await fixture.presenter.presentThought("Checking the forecast.")
+        await fixture.presenter.presentAssistantContent("It is sunny.")
+        await fixture.finishVoiceTurn(answer: "It is sunny.")
+
+        let text = await fixture.renderer.capturedPlainText()
+        let prompt = try #require(text.range(of: "> What is the weather?"))
+        let title = try #require(text.range(of: "thinking…"))
+        let thought = try #require(text.range(of: "Checking the forecast."))
+        let answer = try #require(text.range(of: "It is sunny."))
+        #expect(prompt.upperBound <= title.lowerBound)
+        #expect(title.upperBound <= thought.lowerBound)
+        #expect(thought.upperBound <= answer.lowerBound)
+        #expect(text.components(separatedBy: "Checking the forecast.").count == 2)
+        #expect(text.components(separatedBy: "It is sunny.").count == 2)
+        #expect(fixture.presenter.liveVoiceTurn == nil)
+    }
+
     @Test("a live voice turn that ends on a tool writes no Done")
     func voiceTurnWithoutAnswerWritesNoDone() async throws {
         let fixture = try Fixture(renderer: makeRenderer(standardErrorIsTerminal: false))

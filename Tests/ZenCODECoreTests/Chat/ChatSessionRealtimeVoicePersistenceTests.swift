@@ -93,6 +93,58 @@ struct ChatSessionRealtimeVoicePersistenceTests {
         }
     }
 
+    /// The reasoning of a voice turn is saved as the reasoning of a typed
+    /// turn is, and the utterances of an interaction still in progress stay
+    /// apart in the answer.
+    @Test
+    func voiceReasoningIsSavedLikeTheReasoningOfATypedTurn() async throws {
+        try await withChatHarness { harness in
+            try await harness.startSession()
+            let controller = harness.controller
+            let reducer = observingReducer(harness)
+            let link = try await attachVoice(harness)
+            // As the live client sends an interaction of a thinking model:
+            // the second utterance comes separated.
+            link.yieldConversation(.userTranscript("What is the weather?"))
+            link.yieldConversation(.assistantThought("Checking the forecast."))
+            link.yieldConversation(.assistantTranscript("Let me look."))
+            link.yieldConversation(.responseEnded(toolsPending: true))
+            link.yieldConversation(.assistantThought(" Found it."))
+            link.yieldConversation(.assistantTranscript("\n\nIt is sunny."))
+            link.yieldConversation(.responseEnded(toolsPending: false))
+            try await waitForFinishedTurns(1, on: harness.presenter)
+            await harness.runtime.append { call in
+                await call.onEvent(.thought("Typed reasoning."))
+                await call.onEvent(.content("Typed answer"))
+                await call.onEvent(.turnEnded(.completed))
+                return DirectAgentResponse(text: "Typed answer", stopReason: "stop", modelID: "scripted-model")
+            }
+            _ = try await controller.runTurn(ChatTurnRequest(
+                prompt: "Typed",
+                sessionConfiguration: await controller.currentSessionConfiguration(responseLanguageSection: nil)
+            ))
+
+            let transcript = controller.transcript
+            try #require(transcript.count == 4)
+            #expect(transcript.map(\.role) == [.user, .assistant, .user, .assistant])
+            #expect(transcript.map(\.content) == [
+                "What is the weather?", "Let me look.\n\nIt is sunny.", "Typed", "Typed answer",
+            ])
+            #expect(transcript.map(\.reasoningContent) == [nil, "Checking the forecast. Found it.", nil, "Typed reasoning."])
+
+            let saved = try await saveAndRead(controller, workspace: harness.workspace)
+            #expect(saved.transcriptHistory == transcript)
+            await link.close()
+
+            // A reload shows the reasoning of both turns again.
+            _ = try await controller.loadSavedSession(saved)
+            let restoredThoughts = reducer.snapshot.transcript.compactMap { entry -> String? in
+                if case let .thought(text) = entry.kind { text } else { nil }
+            }
+            #expect(restoredThoughts == ["Checking the forecast. Found it.", "Typed reasoning."])
+        }
+    }
+
     @Test
     func assistantOnlyVoiceTurnIsSavedWithoutABlankPrompt() async throws {
         try await withChatHarness { harness in

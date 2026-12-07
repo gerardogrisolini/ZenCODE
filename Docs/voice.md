@@ -463,10 +463,10 @@ of these rules:
 
 | Provider in ZenCODE | Recognized model IDs | Protocol | Voice |
 | --- | --- | --- | --- |
-| Google Gemini (`generativelanguage.googleapis.com`) | IDs with the word `live` or the consecutive words `native-audio`, for example `gemini-live-2.5-flash-preview` or `gemini-2.5-flash-native-audio-preview-09-2025` | Gemini Live API (BidiGenerateContent) | Charon |
-| OpenAI (`api.openai.com`, not the ChatGPT subscription) | IDs with the word `realtime`, for example `gpt-realtime` or `gpt-4o-mini-realtime-preview` | OpenAI Realtime | marin, with `gpt-4o-mini-transcribe` for transcription |
-| xAI | IDs starting with `grok-voice`, for example `grok-voice-latest` | Grok Voice Agent API (OpenAI Realtime compatible) | eve |
-| Custom (OpenAI Realtime-compatible endpoint, for example LiteLLM; not DS4) | IDs with the word `realtime` | OpenAI Realtime at `ws(s)://<base URL>/realtime` | The server's voice |
+| Google Gemini (`generativelanguage.googleapis.com`) | IDs with the word `live` or the consecutive words `native-audio`, for example `gemini-live-2.5-flash-preview` or `gemini-2.5-flash-native-audio-preview-09-2025` | Gemini Live API (BidiGenerateContent) | Charon by default; any of 30 preset voices, chosen in setup |
+| OpenAI (`api.openai.com`, not the ChatGPT subscription) | IDs with the word `realtime`, for example `gpt-realtime` or `gpt-4o-mini-realtime-preview` | OpenAI Realtime | marin by default; any of 10 voices, chosen in setup. Transcription with `gpt-4o-mini-transcribe` |
+| xAI | IDs starting with `grok-voice`, for example `grok-voice-latest` | Grok Voice Agent API (OpenAI Realtime compatible) | eve by default; any of 28 voices, chosen in setup |
+| Custom (OpenAI Realtime-compatible endpoint, for example LiteLLM; not DS4) | IDs with the word `realtime` | OpenAI Realtime at `ws(s)://<base URL>/realtime` | The server's voice by default; a voice ID and a transcription model can be set in setup |
 
 The ID rules ignore case; words are runs of letters and digits. Audio is PCM16
 mono at 24 kHz. The API key goes in the headers, never in the URL.
@@ -491,7 +491,8 @@ dictation; in the pause the microphone is closed.
 
 After 5 minutes without speech, answers or tools, live voice stops with
 `Voice: live voice stopped after 5 minutes without speech. /voice on starts it again.`
-No new setting is saved, and there is no choice of voice or audio devices.
+The voice is a setting of the model (see [Voice and settings](#voice-and-settings));
+the audio devices are not a choice.
 
 `/voice off` is kept. Live voice that you switch off with `/voice off` (also when
 it is already off), and live voice that stops by itself, by the idle timeout or
@@ -500,6 +501,81 @@ loading a saved session, `/tools`, a change of agent or a model preload, nor, in
 the app, when a window becomes active on the same model. It starts again with
 `/voice on`, or when you select another live model; a text model selected in
 between starts nothing and does not cancel the choice.
+
+### Voice and settings
+
+`zen --setup` > Providers and models > **Configure live voice for \<provider\>**
+asks for the voice of the live models of a provider. It is a checkbox menu of
+those models: the ones without a live setting start checked, Enter with nothing
+checked changes nothing and Esc cancels. For each model you check:
+
+- Gemini (30 preset voices), OpenAI (10) and xAI (28): a menu of the known
+  voices, with the description the provider publishes and the provider's
+  default marked. **Other voice ID** asks for the ID of a voice that is not
+  listed, for example a custom or cloned voice of your account.
+- Custom endpoints (a local or self-hosted OpenAI Realtime-compatible server):
+  the voice ID your server expects, and the input transcription model, for
+  example `whisper-1`. Only these endpoints ask for the transcription model;
+  the other providers choose their own.
+- `-` (or an empty field, when no value is shown) goes back to the default: the
+  voice of the provider or of the server, and no transcription model, so the
+  server decides.
+
+The audio format is fixed (PCM16 mono at 24 kHz), so there is no sample rate
+option. The choices are stored in the model's entry in `settings.json`, as
+`generation.overrides.realtimeVoice` and
+`generation.overrides.realtimeInputTranscriptionModel`, next to its other
+generation parameters; a file without them keeps the defaults of the table
+above. They apply the next time the live session connects: a conversation that
+is already running keeps the voice it started with.
+
+### Thinking (Gemini)
+
+Gemini Live models can reason in the background while they talk. The level is
+the one you choose with `/think` (or in the model picker), from the levels
+configured for the model in `zen --setup` > Providers and models > Configure
+context window / thinking, and it is sent when the live session connects:
+
+| `/think` level | Gemini Live level | What happens |
+| --- | --- | --- |
+| `off`, `enabled`, `minimal`, or no level | None sent (MINIMAL, the default) | Fast mode: the model answers at once, with no reasoning |
+| `low` | LOW | The model reasons in the background |
+| `medium` | MEDIUM | The model reasons in the background |
+| `high`, `xhigh`, `max`, `ultra` | HIGH | The model reasons in the background; the Live API has no higher level |
+
+From `low` up:
+
+- The model may speak intermediate phrases, for example to say what it is
+  checking, while it goes on reasoning or running tools. The turn stays open
+  until the model says it is done, and its phrases appear in the chat as
+  paragraphs of one answer. While live voice runs, a prompt you type meanwhile
+  waits for the model to be done, as it waits for a voice answer (see
+  [A conversation](#a-conversation)).
+- Tools are declared non-blocking (`NON_BLOCKING`), the only kind the Live API
+  accepts with thinking: the model can keep talking while a tool runs.
+- The summaries of the model's reasoning appear in the chat as thinking
+  (`🤔 thinking…` in the terminal), in typed and voice turns alike, and are
+  saved with the session like the thinking of a text model. They are never
+  read aloud and are not part of the answer.
+
+Changing `/think` to a level that sends a different Gemini level reopens the
+live connection, also while live voice runs: the new session does not resume
+the old one, and it receives the conversation so far as a summary, as after a
+change of agent or `/tools`. Levels that send the same Gemini level (for
+example `off` and `minimal`, or `high` and `xhigh`) keep the connection.
+
+Configure the levels each model accepts:
+
+- `gemini-4-live`: `minimal`, `low`, `medium` and `high`.
+- `gemini-3.8-live-extended-thinking`: `low`, `medium` and `high`.
+- `gemini-3.8-live` does not accept a thinking level: configure no thinking
+  options for it.
+- Gemini 2.5 models use a thinking budget (`thinkingBudget`) instead of a
+  level, which ZenCODE does not send: configure no thinking options for them
+  either.
+
+OpenAI, xAI and custom live models get no reasoning setting: `/think` has no
+effect on them.
 
 ### Interrupting an answer
 
@@ -583,19 +659,20 @@ ZenCODE: microphone capture stopped (<program> exited with status N: <last stder
 ### A conversation
 
 You can still type prompts: the answer appears as text, and the provider's
-spoken answer to it is played too while live voice runs. The transcription of
-Thinking does not appear because the live APIs do not transmit it. Tool calls
-for typed prompts use the usual tool lines. A prompt typed while a voice answer
-is running waits for it to end. If that answer lasts more than 30 seconds, the
-prompt fails with `The live voice answer is still running; send the prompt again when it ends.`
+spoken answer to it is played too while live voice runs. Thinking appears only
+with a Gemini Live model at a `/think` level of `low` or higher (see
+[Thinking (Gemini)](#thinking-gemini)); the other live APIs do not transmit it.
+Tool calls for typed prompts use the usual tool lines. A prompt typed while a
+voice answer is running waits for it to end. If that answer lasts more than 30
+seconds, the prompt fails with `The live voice answer is still running; send the prompt again when it ends.`
 
 Voice turns appear in the chat like typed turns, as they happen: what you said
-as your prompt, the provider's spoken answer as assistant text, and its tool
-calls with the usual tool lines and their result. The model uses the session's
-tools, with the terminal's consent; a tool result reaches the model cut to
-16,000 characters, as text, also when it is JSON. The per-turn voice
-instruction, reading answers and comments aloud, and shared-chat announcements
-are disabled in live mode.
+as your prompt, the provider's spoken answer as assistant text, its reasoning
+as thinking when the model thinks, and its tool calls with the usual tool lines
+and their result. The model uses the session's tools, with the terminal's
+consent; a tool result reaches the model cut to 16,000 characters, as text,
+also when it is JSON. The per-turn voice instruction, reading answers and
+comments aloud, and shared-chat announcements are disabled in live mode.
 
 A voice turn is a chat turn in everything else too:
 

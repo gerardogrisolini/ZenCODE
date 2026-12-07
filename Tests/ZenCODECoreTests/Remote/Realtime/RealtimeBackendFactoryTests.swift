@@ -19,14 +19,18 @@ struct RealtimeBackendFactoryTests {
         )
     }
 
-    private func selection(provider: AgentRemoteProvider, modelID: String) -> AgentModelSelection {
+    private func selection(
+        provider: AgentRemoteProvider,
+        modelID: String,
+        generationParameterOverrides: AgentGenerationParameterOverrides? = nil
+    ) -> AgentModelSelection {
         AgentModelSelection(
             providerKind: .remoteAPI,
             modelID: modelID,
             remoteProvider: provider,
             apiKey: "unit-test-key",
             configuredContextWindowLimit: nil,
-            generationParameterOverrides: nil,
+            generationParameterOverrides: generationParameterOverrides,
             thinkingOptions: nil,
             thinkingSelection: nil
         )
@@ -72,6 +76,66 @@ struct RealtimeBackendFactoryTests {
             #expect(backend is RealtimeGenerationClient)
             await backend.shutdown()
         }
+    }
+
+    @Test
+    func liveVoiceSettingsOfTheModelReachTheConnectionTarget() async throws {
+        let gemini = AgentRemoteProvider(
+            name: "Gemini",
+            baseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
+            modelID: "gemini-live-2.5-flash-preview",
+            providerProfileID: .googleGemini
+        )
+        let custom = AgentRemoteProvider(
+            name: "Custom",
+            baseURL: "http://localhost:4000/v1",
+            modelID: "gpt-realtime",
+            providerProfileID: .custom
+        )
+
+        // Without settings the entry keeps its defaults.
+        let plain = try AgentRemoteBackendFactory.makeRemoteBackend(
+            configuration: configuration(modelID: gemini.modelID),
+            mcpRuntime: DirectMCPToolRuntime(),
+            resolvedModelSelection: selection(provider: gemini, modelID: gemini.modelID)
+        )
+        let plainClient = try #require(plain as? RealtimeGenerationClient)
+        let plainMatch = await plainClient.match
+        #expect(plainMatch.entry.voice == "Charon")
+        await plain.shutdown()
+
+        let geminiBackend = try AgentRemoteBackendFactory.makeRemoteBackend(
+            configuration: configuration(modelID: gemini.modelID),
+            mcpRuntime: DirectMCPToolRuntime(),
+            resolvedModelSelection: selection(
+                provider: gemini,
+                modelID: gemini.modelID,
+                generationParameterOverrides: AgentGenerationParameterOverrides(realtimeVoice: "Kore")
+            )
+        )
+        let geminiClient = try #require(geminiBackend as? RealtimeGenerationClient)
+        let geminiMatch = await geminiClient.match
+        #expect(geminiMatch.entry.voice == "Kore")
+        #expect(geminiMatch.entry.inputTranscriptionModel == nil)
+        await geminiBackend.shutdown()
+
+        let customBackend = try AgentRemoteBackendFactory.makeRemoteBackend(
+            configuration: configuration(modelID: custom.modelID),
+            mcpRuntime: DirectMCPToolRuntime(),
+            resolvedModelSelection: selection(
+                provider: custom,
+                modelID: custom.modelID,
+                generationParameterOverrides: AgentGenerationParameterOverrides(
+                    realtimeVoice: "af_heart",
+                    realtimeInputTranscriptionModel: "whisper-1"
+                )
+            )
+        )
+        let customClient = try #require(customBackend as? RealtimeGenerationClient)
+        let customMatch = await customClient.match
+        #expect(customMatch.entry.voice == "af_heart")
+        #expect(customMatch.entry.inputTranscriptionModel == "whisper-1")
+        await customBackend.shutdown()
     }
 
     @Test

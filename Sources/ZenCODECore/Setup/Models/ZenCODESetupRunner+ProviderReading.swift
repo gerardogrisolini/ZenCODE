@@ -156,6 +156,12 @@ extension ZenCODESetupRunner {
                 ds4Runtime: existingProvider?.ds4Runtime
             )
         }
+        // The live voice follows the final profiles: the live models are
+        // recognized from the provider each model now carries.
+        let configuredModels = try configureLiveVoiceSettings(
+            providerName: name,
+            models: profiledModels
+        )
         return SetupProviderInput(
             id: id,
             name: name,
@@ -166,7 +172,7 @@ extension ZenCODESetupRunner {
             authPolicy: authPolicy,
             ds4Runtime: existingProvider?.ds4Runtime,
             apiKey: apiKey.nilIfBlank,
-            models: profiledModels
+            models: configuredModels
         )
     }
 

@@ -12,6 +12,8 @@ extension RealtimeGenerationClient {
     struct ConnectionFingerprint: Equatable {
         let instructions: String
         let tools: [RealtimeToolDeclaration]
+        /// The dialect's wire thinking level: a change opens a new session.
+        let thinkingLevel: String?
     }
 
     struct Resumption {
@@ -107,7 +109,8 @@ extension RealtimeGenerationClient {
             return ConnectionSetup(
                 fingerprint: ConnectionFingerprint(
                     instructions: instructions,
-                    tools: catalog.bindings.map { RealtimeToolDeclaration(binding: $0) }
+                    tools: catalog.bindings.map { RealtimeToolDeclaration(binding: $0) },
+                    thinkingLevel: dialect.thinkingLevel(for: current.thinkingSelection)
                 ),
                 catalog: catalog
             )
@@ -161,7 +164,8 @@ extension RealtimeGenerationClient {
                 voice: match.entry.voice,
                 inputTranscriptionModel: match.entry.inputTranscriptionModel,
                 sampleRate: match.entry.sampleRate,
-                resumptionHandle: handle
+                resumptionHandle: handle,
+                thinkingLevel: fingerprint.thinkingLevel
             )
             nextConnectionGeneration += 1
             let live = LiveConnection(
@@ -297,6 +301,11 @@ extension RealtimeGenerationClient {
             switch serverEvent {
             case .responseStarted: live.responseActive = true
             case .turnComplete, .interrupted: live.responseActive = false
+            case .utteranceComplete:
+                // The interaction goes on in the background: its response
+                // stays active, so a written prompt waits for it and a goAway
+                // retires the socket only once the interaction ends.
+                break
             case .toolRoundComplete:
                 // A voice response continues through its serial tool queue.
                 live.responseActive = turn == nil && live.drainDeadline == nil && hasOpenVoiceLink(sessionID: lease.id)
