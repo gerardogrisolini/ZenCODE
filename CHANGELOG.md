@@ -28,6 +28,11 @@ Release tags follow the strict `vX.Y.Z` contract described in
   and are saved with the session. `off` and `minimal` keep the fast mode.
   Changing the level reopens the live connection, which receives the
   conversation so far as a summary. See [Docs/voice.md](Docs/voice.md#thinking-gemini).
+- DS4 recognizes Qwen4-35B-A3B (`download_model.sh qwen4-35b-q4k`,
+  `gguf/Qwen4-35B-A3B-Q4_K-Routed-BF16.gguf`): `zen --setup` shows it as
+  "Qwen4 35B A3B Q4" and assigns the API model id `qwen4-35b-a3b` without
+  asking for it, and `qwen4-35b-a3b` is also offered when the id of an
+  unrecognized GGUF is asked.
 
 ### Fixed
 

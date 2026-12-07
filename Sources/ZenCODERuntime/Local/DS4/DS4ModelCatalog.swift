@@ -69,6 +69,7 @@ public struct DS4ModelCatalog: Codable, Equatable, Sendable {
         "deepseek-v4-pro",
         "deepseek-v4.1-flash",
         "qwen3.8-flash-next",
+        "qwen4-35b-a3b",
         "glm-5.2",
         "glm-5.3-flash"
     ]
@@ -92,6 +93,8 @@ public struct DS4ModelCatalog: Codable, Equatable, Sendable {
             return "glm-5.3-flash"
         case "qwen38-q2", "qwen38-q4k":
             return "qwen3.8-flash-next"
+        case "qwen4-35b-q4k":
+            return "qwen4-35b-a3b"
         default:
             return id.trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -107,6 +110,7 @@ public struct DS4ModelCatalog: Codable, Equatable, Sendable {
         if has("deepseek-v4-pro") || has("v4-pro") { return "deepseek-v4-pro" }
         if has("deepseek-v4-flash") { return "deepseek-v4-flash" }
         if has("qwen3.8") { return "qwen3.8-flash-next" }
+        if has("qwen4-35b") { return "qwen4-35b-a3b" }
         if has("glm-5.3") { return "glm-5.3-flash" }
         if has("glm-5.2") { return "glm-5.2" }
         return nil
@@ -216,6 +220,11 @@ public struct DS4ModelCatalog: Codable, Equatable, Sendable {
                 id: "qwen38-q4k",
                 displayName: "Qwen3.8 Flash Next Q4",
                 artifacts: [DS4ModelArtifact(relativePath: "gguf/Qwen3.8-Flash-Next-Q4.gguf")]
+            ),
+            DS4ModelCatalogEntry(
+                id: "qwen4-35b-q4k",
+                displayName: "Qwen4 35B A3B Q4",
+                artifacts: [DS4ModelArtifact(relativePath: "gguf/Qwen4-35B-A3B-Q4_K-Routed-BF16.gguf")]
             )
         ]
     }
