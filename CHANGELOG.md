@@ -10,6 +10,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+## [8.0.2] - 2026-12-08
+
 ### Added
 
 - `zen --setup` > Providers and models asks for the voice of each live model
@@ -7853,7 +7855,8 @@ First stable release.
 - Removed local inference in favor of remote providers.
 - Removed the dedicated Xcode agent profile.
 
-[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.1...HEAD
+[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.2...HEAD
+[8.0.2]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.1...v8.0.2
 [8.0.1]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.0...v8.0.1
 [8.0.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v7.0.1...v8.0.0
 [7.0.1]: https://github.com/gerardogrisolini/ZenCODE/compare/v7.0.0...v7.0.1
