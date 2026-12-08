@@ -82,6 +82,10 @@ package struct GeminiLiveDialect: RealtimeDialect {
             setup["systemInstruction"] = ["parts": [["text": configuration.instructions]]]
         }
         if !configuration.tools.isEmpty {
+            // In the fast mode the client waits for each tool result before the
+            // turn goes on, so every function is declared blocking: on
+            // `gemini-4-live` a function without a behavior is non-blocking,
+            // and the model would close the turn before receiving the result.
             let nonBlocking = thinkingLevel != nil
             let declarations = configuration.tools.map { Self.declaration($0, nonBlocking: nonBlocking) }
             setup["tools"] = [["functionDeclarations": declarations]]
@@ -141,7 +145,9 @@ package struct GeminiLiveDialect: RealtimeDialect {
     }
 
     /// A function declaration. `nonBlocking` marks it `NON_BLOCKING`, the
-    /// only behavior a session that thinks accepts.
+    /// only behavior a session that thinks accepts; otherwise it is marked
+    /// `BLOCKING`, which the fast mode accepts and which the Live API does not
+    /// assume for every model.
     private static func declaration(_ tool: RealtimeToolDeclaration, nonBlocking: Bool) -> [String: Any] {
         var declaration: [String: Any] = ["name": tool.wireName, "description": tool.description]
         // The Live API rejects an object without properties, so a tool with no
@@ -149,9 +155,7 @@ package struct GeminiLiveDialect: RealtimeDialect {
         if let schema = tool.parameters.flatMap(reducedSchema), schema["properties"] != nil {
             declaration["parameters"] = schema.mapValues(\.jsonObject)
         }
-        if nonBlocking {
-            declaration["behavior"] = "NON_BLOCKING"
-        }
+        declaration["behavior"] = nonBlocking ? "NON_BLOCKING" : "BLOCKING"
         return declaration
     }
 

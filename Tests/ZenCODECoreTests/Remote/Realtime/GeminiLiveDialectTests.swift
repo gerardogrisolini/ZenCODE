@@ -122,7 +122,7 @@ struct GeminiLiveDialectTests {
         "inputAudioTranscription":{},"model":"models/gemini-live","outputAudioTranscription":{},\#
         "realtimeInputConfig":{"automaticActivityDetection":{"prefixPaddingMs":120,"silenceDurationMs":700}},\#
         "sessionResumption":{"handle":"h-1"},"systemInstruction":{"parts":[{"text":"Be brief."}]},\#
-        "tools":[{"functionDeclarations":[{"description":"Echoes the text.","name":"fixture_echo",\#
+        "tools":[{"functionDeclarations":[{"behavior":"BLOCKING","description":"Echoes the text.","name":"fixture_echo",\#
         "parameters":{"properties":{"count":{"type":"integer"},"text":{"type":"string"}},\#
         "required":["text"],"type":"object"}}]}]}}
         """#
@@ -154,7 +154,7 @@ struct GeminiLiveDialectTests {
         #expect(setup["model"] as? String == expected)
     }
 
-    @Test("a tool without parameters is declared by name and description only")
+    @Test("a tool without parameters is declared by name, description, and behavior only")
     func declarationWithoutParameters() throws {
         let tool = RealtimeToolDeclaration(wireName: "ping", description: "")
         let configuration = RealtimeSessionConfiguration(modelID: "m", instructions: "", tools: [tool])
@@ -166,7 +166,7 @@ struct GeminiLiveDialectTests {
         #expect(tools.count == 1)
         let declarations = try #require(tools.first?["functionDeclarations"] as? [[String: Any]])
         let declaration = try #require(declarations.first)
-        #expect(try RealtimeWireJSON.encode(declaration) == #"{"description":"","name":"ping"}"#)
+        #expect(try RealtimeWireJSON.encode(declaration) == #"{"behavior":"BLOCKING","description":"","name":"ping"}"#)
     }
 
     // MARK: - Thinking
@@ -212,17 +212,19 @@ struct GeminiLiveDialectTests {
         #expect(try Self.configurationJSON(configuration) == expected)
     }
 
-    @Test("without a thinking level the setup has no thinking config and no function behavior")
+    @Test("without a thinking level the setup has no thinking config and declares every function blocking")
     func configurationWithoutThinking() throws {
         let tool = RealtimeToolDeclaration(wireName: "ping", description: "")
         let none = RealtimeSessionConfiguration(modelID: "gemini-live", instructions: "", tools: [tool])
         let blank = RealtimeSessionConfiguration(modelID: "gemini-live", instructions: "", tools: [tool], thinkingLevel: " ")
 
+        // `gemini-4-live` takes a function without a behavior as non-blocking
+        // and would close the turn before the tool result arrives.
         let expected = #"""
         {"setup":{"contextWindowCompression":{"slidingWindow":{}},"generationConfig":{"responseModalities":["AUDIO"]},\#
         "inputAudioTranscription":{},"model":"models/gemini-live","outputAudioTranscription":{},\#
         "realtimeInputConfig":{"automaticActivityDetection":{"prefixPaddingMs":120,"silenceDurationMs":700}},\#
-        "sessionResumption":{},"tools":[{"functionDeclarations":[{"description":"","name":"ping"}]}]}}
+        "sessionResumption":{},"tools":[{"functionDeclarations":[{"behavior":"BLOCKING","description":"","name":"ping"}]}]}}
         """#
         #expect(try Self.configurationJSON(none) == expected)
         #expect(try Self.configurationJSON(blank) == expected)

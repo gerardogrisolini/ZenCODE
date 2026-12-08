@@ -10,6 +10,16 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Fixed
+
+- A Gemini Live model in the fast mode (`/think` `off`, `minimal`, or no level),
+  such as the Organizer's `gemini-4-live`, no longer stops after its first tool
+  call: its tools are now declared blocking (`BLOCKING`), so the model waits for
+  each result before it goes on. Before, `gemini-4-live` ran them as
+  non-blocking and closed the turn while the tool was still running, so the
+  result never reached it and a multi-step request (for example `agent.create`
+  followed by `agent.wait`) ended after its first step.
+
 ## [8.0.2] - 2026-12-08
 
 ### Added

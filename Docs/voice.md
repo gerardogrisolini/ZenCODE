@@ -538,7 +538,7 @@ context window / thinking, and it is sent when the live session connects:
 
 | `/think` level | Gemini Live level | What happens |
 | --- | --- | --- |
-| `off`, `enabled`, `minimal`, or no level | None sent (MINIMAL, the default) | Fast mode: the model answers at once, with no reasoning |
+| `off`, `enabled`, `minimal`, or no level | None sent (MINIMAL, the default) | Fast mode: the model answers at once, with no reasoning; tools are declared blocking (`BLOCKING`), so the model waits for each tool result before it goes on |
 | `low` | LOW | The model reasons in the background |
 | `medium` | MEDIUM | The model reasons in the background |
 | `high`, `xhigh`, `max`, `ultra` | HIGH | The model reasons in the background; the Live API has no higher level |
