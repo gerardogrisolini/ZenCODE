@@ -18,10 +18,10 @@ extension ZenWindowSession {
     /// `/feature`, the terminal's, on the controller that runs the line
     /// (``ChannelFeatureCommand``): with the Builder agent only, since the
     /// dispatcher answers the hidden command before it gets here. The
-    /// creation wizard, the enable/disable menu, and the confirmations ask
-    /// through the session's requests, which the window shows as popovers
-    /// and sheets. The result is the Builder's prompt, when the command built
-    /// one.
+    /// enable/disable menu and the confirmations ask through the session's
+    /// requests, which the window shows as popovers and sheets. The result is
+    /// the Builder's prompt, when the command built one (`/feature <goal>`
+    /// and `/feature edit`).
     func runFeatureCommand(
         _ line: String,
         controller: ChatSessionController

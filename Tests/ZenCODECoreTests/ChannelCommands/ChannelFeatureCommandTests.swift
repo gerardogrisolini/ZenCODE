@@ -63,105 +63,44 @@ struct ChannelFeatureCommandTests {
         }
     }
 
-    @Test("The wizard asks through the host, scaffolds a disabled draft, and runs the Builder's prompt")
-    func theWizardScaffoldsADraftAndRunsTheImplementationPrompt() async throws {
+    @Test("/feature <goal> runs the creation prompt: no question, no scaffold, no failure")
+    func aGoalRunsTheCreationPromptWithoutAskingOrScaffolding() async throws {
         try await withFeatureHarness { harness, featuresURL, _ in
-            for answer in ["Add two numbers", "sum-tools", "", "", ""] {
-                await harness.host.answerReadLine(answer)
-            }
-            await harness.host.answerChooseOne("basic")
-            await harness.host.answerChooseOne("no")
             let recorder = ChannelOutputRecorder()
 
             let followUp = await ChannelFeatureCommand.run(
-                "/feature",
+                "/feature Add two numbers",
                 controller: harness.controller,
                 output: recorder.sink
             )
 
-            let interactions = await harness.host.interactions
-            #expect(interactions.count == 7)
-            #expect(interactions.first == .readLine(prompt: "Goal / requirements (optional): "))
-            guard interactions.count == 7 else { return }
-            guard case let .chooseOne(templateTitle, templates, templateSelection) = interactions[1] else {
-                Issue.record("expected the template menu, got \(interactions[1])")
-                return
-            }
-            #expect(templateTitle == "Feature template")
-            #expect(templates.map(\.id) == ["basic", "mcp-bridge"])
-            #expect(templateSelection == "basic")
-            #expect(Array(interactions[2...5]) == [
-                .readLine(prompt: "Feature id: "),
-                .readLine(prompt: "Display name [Sum Tools]: "),
-                .readLine(prompt: "Description [Add two numbers]: "),
-                .readLine(prompt: "Tool name [sum_tools.run]: "),
-            ])
-            #expect(interactions[6] == .chooseOne(
-                title: "Enable feature after implementation and a successful build?",
-                items: [ChatChoiceItem(id: "yes", title: "Yes"), ChatChoiceItem(id: "no", title: "No")],
-                selectedID: "yes"
-            ))
-
-            guard case let .runPrompt(prompt) = followUp else {
-                Issue.record("expected the implementation prompt to run, got \(followUp)")
-                return
-            }
-            #expect(prompt.contains("Implement the Swift feature \"Sum Tools\" (`sum-tools`)."))
-            #expect(prompt.contains("- Tool: sum_tools.run"))
-            #expect(prompt.contains("Leave `sum-tools` disabled after the successful build."))
-            #expect(prompt.hasSuffix("Goal / requirements:\nAdd two numbers"))
-            #expect(FileManager.default.fileExists(
-                atPath: featuresURL
-                    .appendingPathComponent("sum-tools", isDirectory: true)
-                    .appendingPathComponent(SwiftFeatureRegistry.manifestFilename)
-                    .path
-            ))
-            #expect(recorder.all.last == .message(ChannelCommandOutput.trimmingTrailingNewlines(
-                TerminalChat.renderFeatureDraftCompletion(id: "sum-tools", enableAfterBuild: false)
-            )))
+            #expect(followUp == .runPrompt(TerminalChat.featureCreationPrompt(goal: "Add two numbers")))
+            #expect(await harness.host.interactions.isEmpty)
             #expect(!recorder.all.contains { if case .failure = $0 { true } else { false } })
-        }
-    }
-
-    @Test("A question the operator cancels cancels the wizard, and nothing is scaffolded")
-    func aCancelledQuestionCancelsTheWizard() async throws {
-        try await withFeatureHarness { harness, featuresURL, _ in
-            await harness.host.answerReadLine("")
-            await harness.host.answerChooseOne("basic")
-            await harness.host.answerReadLine(nil)
-            let recorder = ChannelOutputRecorder()
-
-            let followUp = await ChannelFeatureCommand.run(
-                "/feature",
-                controller: harness.controller,
-                output: recorder.sink
-            )
-
-            #expect(followUp == .none)
-            #expect(recorder.all == [.message("Feature creation cancelled.")])
-            #expect(await harness.host.interactions.last == .readLine(prompt: "Feature id: "))
             let created = (try? FileManager.default.contentsOfDirectory(atPath: featuresURL.path)) ?? []
             #expect(created.isEmpty)
+
+            // The goal is the text after `/feature`, trimmed, not rebuilt from
+            // its tokens.
+            let spaced = await ChannelFeatureCommand.run(
+                "/feature   Add  two\tnumbers, then  multiply them  ",
+                controller: harness.controller,
+                output: recorder.sink
+            )
+            #expect(spaced == .runPrompt(
+                TerminalChat.featureCreationPrompt(goal: "Add  two\tnumbers, then  multiply them")
+            ))
+            #expect(await harness.host.interactions.isEmpty)
         }
     }
 
-    @Test("A required answer left empty is asked again with the terminal's failure")
-    func aRequiredAnswerIsAskedAgain() async throws {
-        try await withFeatureHarness { harness, _, _ in
-            await harness.host.answerReadLine("")
-            await harness.host.answerChooseOne("basic")
-            await harness.host.answerReadLine("  ")
-            await harness.host.answerReadLine(nil)
-            let recorder = ChannelOutputRecorder()
+    @Test("The creation prompt ends with the goal and names the tools of the workflow")
+    func theCreationPromptEndsWithTheGoalAndNamesTheFeatureTools() {
+        let prompt = TerminalChat.featureCreationPrompt(goal: "Add two numbers")
 
-            _ = await ChannelFeatureCommand.run("/feature", controller: harness.controller, output: recorder.sink)
-
-            #expect(recorder.all == [
-                .failure("ZenCODE: Feature id is required."),
-                .message("Feature creation cancelled."),
-            ])
-            let interactions = await harness.host.interactions
-            #expect(interactions.suffix(2) == [.readLine(prompt: "Feature id: "), .readLine(prompt: "Feature id: ")])
+        #expect(prompt.hasSuffix("Goal / requirements:\nAdd two numbers"))
+        for tool in ["feature.list", "feature.scaffold", "feature.validate", "feature.build", "feature.enable"] {
+            #expect(prompt.contains(tool), "the creation prompt does not name \(tool)")
         }
     }
 
@@ -310,18 +249,41 @@ struct ChannelFeatureCommandTests {
         }
     }
 
-    @Test("An unknown action and a missing id answer the terminal's failures and the usage")
-    func unknownActionsAnswerTheUsage() async throws {
+    @Test("Bare /feature lists the features and the usage on an interactive host too, asking nothing")
+    func bareFeatureListsTheFeaturesOnAnInteractiveHost() async throws {
+        try await withFeatureHarness { harness, featuresURL, runtime in
+            _ = try await SwiftFeatureSessionExposureTests.loadedScaffold(
+                "bare-fixture",
+                toolName: "bare_fixture.run",
+                in: runtime,
+                featuresURL: featuresURL
+            )
+            let recorder = ChannelOutputRecorder()
+
+            let bare = await ChannelFeatureCommand.run("/feature", controller: harness.controller, output: recorder.sink)
+
+            #expect(bare == .none)
+            #expect(recorder.all.count == 2)
+            #expect(recorder.all.last == Self.usage)
+            guard case let .message(list)? = recorder.all.first else {
+                Issue.record("expected the list of the features first, got \(recorder.all)")
+                return
+            }
+            #expect(list.contains("bare-fixture"))
+            #expect(!recorder.all.contains { if case .failure = $0 { true } else { false } })
+            #expect(await harness.host.interactions.isEmpty)
+        }
+    }
+
+    @Test("A missing id and arguments to list answer the terminal's failures and the usage")
+    func aMissingIDAndListArgumentsAnswerTheUsage() async throws {
         try await withFeatureHarness { harness, _, _ in
             let recorder = ChannelOutputRecorder()
 
-            _ = await ChannelFeatureCommand.run("/feature frobnicate", controller: harness.controller, output: recorder.sink)
             _ = await ChannelFeatureCommand.run("/feature enable", controller: harness.controller, output: recorder.sink)
             _ = await ChannelFeatureCommand.run("/feature list now", controller: harness.controller, output: recorder.sink)
 
             #expect(recorder.all == [
-                .failure("ZenCODE: unknown /feature command 'frobnicate'."),
-                Self.usage,
                 .failure("ZenCODE: /feature enable requires a feature id, name, or list number."),
                 Self.usage,
                 .failure("ZenCODE: /feature list does not accept arguments."),

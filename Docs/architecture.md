@@ -189,9 +189,10 @@ opens Console.app (bundle identifier `com.apple.Console`) natively, with
 why Console did not open. The macOS
 app runs `/feature` and `/cron` too, on `ChannelFeatureCommand` and
 `ChannelCronCommand` (`Sources/ZenCODECore/ChannelCommands`): the terminal's
-actions, validations, reports, and Builder prompts run on the controller, the
-questions of `/feature` go through the controller's `ChatInteractionHost`
-(`readLine`, `chooseOne`, `chooseMany`), the texts and notices reach the
+actions, validations, reports, and Builder prompts run on the controller
+(`/feature <goal>` asks nothing and returns the creation prompt), the
+confirmations and the menu of `/feature` go through the controller's
+`ChatInteractionHost` (`chooseOne`, `chooseMany`), the texts and notices reach the
 channel as `ChannelCommandOutput` values as they happen, and the Builder's
 prompt comes back as a `ChannelCommandFollowUp` for the channel to run or to
 put in its draft. `/cron` edits the same crontab block as the terminal, adds
@@ -1866,7 +1867,7 @@ the first `agent.*` result of the session that follows announces them once.
   arguments the model passes name the feature to build but cannot change that
   identity, the delegating session, or those checks, and the contents of the
   package are what the Builder wrote. Every other caller registers nothing, the
-  terminal's `/feature` wizard and a Builder session started by the operator
+  terminal's `/feature` and a Builder session started by the operator
   included.
 - *Namespace guard.* For the same delegated caller, `feature.scaffold`,
   `feature.build`, `feature.install`, and `feature.enable` call

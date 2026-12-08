@@ -11,153 +11,31 @@ import ZenCODERuntime
 
 extension TerminalChat {
     public nonisolated static func renderFeatureCommandUsage() -> String {
-        "Usage: /feature [list|status|reload|enable <id|name|#>|disable <id|name|#>|edit <id|name|#> [requirements]|delete <id|name|#>|build <id|name|#>|validate <id|name|#>|promote <id|name|#> (--linux|--no-linux) [--repository path] [--overwrite]]\n"
+        "Usage: /feature [<goal>|list|status|reload|enable <id|name|#>|disable <id|name|#>|edit <id|name|#> [requirements]|delete <id|name|#>|build <id|name|#>|validate <id|name|#>|promote <id|name|#> (--linux|--no-linux) [--repository path] [--overwrite]]\n"
     }
 
     public nonisolated static func renderFeatureCommandUnavailableForAgent() -> String {
         "ZenCODE: /feature is only available with the Builder agent. Switch with /agents Builder.\n"
     }
 
-    public nonisolated static func renderFeatureWizardCompletion(
-        id: String,
-        built: Bool,
-        enabled: Bool,
-        selected: Bool
-    ) -> String {
-        var actions = ["created", "validated"]
-        if built {
-            actions.append("built")
-        }
-        if enabled {
-            actions.append("enabled")
-        }
-        if selected {
-            actions.append("selected")
-        }
+    /// The Builder's prompt for `/feature <goal>`: the Builder chooses the
+    /// metadata and the template, scaffolds a disabled draft, implements it,
+    /// validates and builds it, and enables it only after both succeed.
+    public nonisolated static func featureCreationPrompt(goal: String) -> String {
+        """
+        Create a new Swift feature that satisfies the goal below.
 
-        var lines = ["Feature '\(id)' \(actions.joined(separator: ", "))."]
-        if !enabled {
-            lines.append("It is not active yet. Enable it from /feature list, then select it from /tools.")
-        } else if !selected {
-            lines.append("It is enabled. Select it from /tools to expose its tools in this session.")
-        } else {
-            lines.append("It is active in this session.")
-        }
-        return lines.joined(separator: "\n") + "\n"
-    }
+        1. Call `feature.list` first. When an existing feature already provides the capability, do not create a duplicate: tell me which one it is and that I can change it with `/feature edit <id>` or expose it with `/tools`, then stop.
+        2. Choose the metadata yourself: a new `id` that starts with a letter or digit and contains only letters, digits, `.`, `_`, and `-`; a `displayName`; a one-line `description`; and a `toolName` in a namespace of its own (for example `<prefix>.<verb>`), which must not start with `feature.` or collide with a core tool or with the tools of another feature.
+        3. Pass `template: "mcp-bridge"` to `feature.scaffold` only when the goal asks to bridge an MCP server, and only on macOS: the bridge takes `toolPrefix` in place of `toolName`, plus either an HTTP `endpointURL` or a stdio `executablePath` with optional `arguments`. When the goal does not give the endpoint or the executable, ask me for it before scaffolding. Otherwise scaffold a basic feature.
+        4. Call `feature.scaffold` without `build` or `enable`, so the scaffold stays a disabled draft.
+        5. Implement the real behavior in the generated package: tool description, input schema, output contract, and presentation metadata. Keep Swift tools 6.4 and the feature id. An MCP bridge is complete as generated: change it only to fix validation or build errors. Never embed credentials, API keys, tokens, passwords, or environment values in generated source or endpoint URLs; stdio bridges inherit the ZenCODE process environment.
+        6. Run `feature.validate` and fix every error, then `feature.build` and fix every failure. Do not enable placeholder, incomplete, invalid, or unbuilt code. A successful `feature.build` reloads the feature runtime; do not call `feature.reload` unless files changed outside the build flow.
+        7. Only after both validation and build succeed, enable the feature with `feature.enable`. Then report the feature id and, for each tool, its name and arguments, and tell me to use `/tools` to expose it in this session. If you cannot finish, leave the feature disabled and report the blocker.
 
-    public nonisolated static func renderFeatureDraftCompletion(
-        id: String,
-        enableAfterBuild: Bool
-    ) -> String {
-        var lines = [
-            "Feature '\(id)' scaffolded as a disabled draft.",
-            "Builder will implement it before validation and the first build."
-        ]
-        if enableAfterBuild {
-            lines.append("It will only be enabled after validation and build both succeed.")
-        } else {
-            lines.append("It will remain disabled after the build until you enable it explicitly.")
-        }
-        return lines.joined(separator: "\n") + "\n"
-    }
-
-    public nonisolated static func featureImplementationPrompt(
-        id: String,
-        displayName: String,
-        directoryPath: String,
-        manifestPath: String,
-        sourcePath: String,
-        toolName: String,
-        enableAfterBuild: Bool,
-        requirements: String?
-    ) -> String {
-        let activationInstruction = enableAfterBuild
-            ? "Only after both validation and build succeed, enable `\(id)` with `feature.enable`. Then tell me to use `/tools` to expose and try it in this session."
-            : "Leave `\(id)` disabled after the successful build. Tell me I can enable it later with `/feature enable \(id)` and expose it through `/tools`."
-        var sections = [
-            """
-            Implement the Swift feature "\(displayName)" (`\(id)`).
-
-            Feature directory:
-            \(directoryPath)
-
-            Main files:
-            - Manifest: \(manifestPath)
-            - Source: \(sourcePath)
-            - Tool: \(toolName)
-
-            Work on the existing Swift package using the available file/text tools.
-            Keep Swift tools 6.4 and preserve the feature id. Implement the requested behavior, tool description, input schema, output contract, and presentation metadata before building.
-            Run `feature.validate` for `\(id)` and fix every error. Then run `feature.build` and fix any build failure. Do not enable or expose placeholder, incomplete, invalid, or unbuilt code.
-            `feature.build` reloads the feature runtime after success; do not call `feature.reload` unless files changed outside the build flow or runtime discovery must be refreshed.
-            \(activationInstruction)
-            """
-        ]
-
-        if let requirements {
-            sections.append(
-                """
-
-                Goal / requirements:
-                \(requirements)
-                """
-            )
-        } else {
-            sections.append(
-                """
-
-                Goal / requirements:
-                """
-            )
-        }
-
-        return sections.joined()
-    }
-
-    public nonisolated static func featureMCPRepairPrompt(
-        report: SwiftFeatureScaffoldReport,
-        displayName: String,
-        enableAfterBuild: Bool,
-        requirements: String?
-    ) -> String {
-        let validationErrors = report.validation?.errors ?? []
-        let buildError = report.build?.stderr
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .nilIfBlank
-        let diagnostics = String(
-            (validationErrors + [buildError].compactMap { $0 })
-                .map { "- \($0)" }
-                .joined(separator: "\n")
-                .prefix(6_000)
-        )
-        let activationInstruction = enableAfterBuild
-            ? "The initial automatic selection could not complete. After validation and build succeed, enable `\(report.id)` with `feature.enable`, then tell me to select it from `/tools`."
-            : "Leave `\(report.id)` disabled after the repair."
-
-        var sections = [
-            """
-            Repair the generated MCP bridge "\(displayName)" (`\(report.id)`).
-
-            Feature directory:
-            \(report.directoryPath)
-
-            Main files:
-            - Manifest: \(report.manifestPath)
-            - Source: \(report.sourcePath)
-
-            Inspect the generated package and the diagnostics below. Fix the bridge without embedding credentials, API keys, tokens, passwords, or environment values in generated source. Stdio bridges inherit the ZenCODE process environment.
-            Run `feature.validate` and then `feature.build` for `\(report.id)`, fixing errors before continuing. `feature.build` reloads the runtime after success.
-            \(activationInstruction)
-            """
-        ]
-        if !diagnostics.isEmpty {
-            sections.append("\n\nDiagnostics:\n\(diagnostics)")
-        }
-        if let requirements {
-            sections.append("\n\nGoal / requirements:\n\(requirements)")
-        }
-        return sections.joined()
+        Goal / requirements:
+        \(goal)
+        """
     }
 
     public nonisolated static func featureModificationPrompt(
@@ -262,7 +140,7 @@ extension TerminalChat {
         throw TerminalFeatureCommandError.unknownFeature(rawValue)
     }
 
-    nonisolated static func featureWizardDisplayName(from id: String) -> String {
+    nonisolated static func featureDisplayName(fromID id: String) -> String {
         id.replacingOccurrences(of: "-", with: " ")
             .replacingOccurrences(of: "_", with: " ")
             .split(separator: " ")
@@ -270,44 +148,9 @@ extension TerminalChat {
             .joined(separator: " ")
     }
 
-    nonisolated static func featureWizardPrefix(from id: String) -> String {
-        let value = id
-            .lowercased()
-            .map { character -> Character in
-                character.isLetter || character.isNumber ? character : "_"
-            }
-        let prefix = String(value)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "_"))
-        return "\(prefix.nilIfBlank ?? "feature")."
-    }
-
-    nonisolated static func featureWizardDescription(
-        requirements: String?,
-        fallback: String
-    ) -> String {
-        guard let requirements = requirements?.nilIfBlank else {
-            return fallback
-        }
-        let collapsed = requirements
-            .split(whereSeparator: \Character.isWhitespace)
-            .joined(separator: " ")
-        guard collapsed.count > 160 else {
-            return collapsed
-        }
-        let endIndex = collapsed.index(collapsed.startIndex, offsetBy: 157)
-        return String(collapsed[..<endIndex]).trimmingCharacters(in: .whitespaces) + "..."
-    }
-
-    nonisolated static func featureWizardArguments(_ rawValue: String) -> [String] {
-        rawValue
-            .split(separator: " ")
-            .map(String.init)
-            .filter { !$0.isEmpty }
-    }
-
     nonisolated static func featureDisplayName(_ status: SwiftFeatureStatus) -> String {
         guard let displayName = status.displayName?.nilIfBlank else {
-            return featureWizardDisplayName(from: status.id)
+            return featureDisplayName(fromID: status.id)
         }
         return displayName
     }

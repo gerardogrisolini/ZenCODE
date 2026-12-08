@@ -999,20 +999,20 @@ The app runs the shared slash commands of the Chat API, with its own
 [builder.md](builder.md)), with the same actions, reports, and prompts, and
 only while the window's agent is the Builder (`/agents Builder`); with any
 other agent it answers that the command belongs to the Builder. It does not
-run while a turn runs. Its questions open as the window's other requests: the
-texts in the request sheet, where an empty answer takes the default shown in
-brackets, the choices and the confirmations (Yes or No) in the menu popover,
-and the enable/disable menu of `/feature list` as a menu with checkboxes.
-Cancelling a question cancels the command.
+run while a turn runs. Its confirmations (Yes or No, asked before `delete` and
+`promote`) open in the menu popover, as the window's other requests, and the
+enable/disable menu of `/feature list` as a menu with checkboxes. Cancelling a
+question cancels the command.
 
-- `/feature` alone starts the creation wizard: the goal, the template (basic
-  Swift feature or MCP bridge), the id, the names, and the transport of a
-  bridge. A basic feature is scaffolded as a disabled draft and handed to the
-  Builder: with a goal, its implementation prompt runs at once, as a prompt
-  you typed; without one, the prompt is put in the composer, ending with
-  `Goal / requirements:`, for you to complete and send. A bridge is built at
-  once, and enabled and selected when you asked for it; one that does not
-  build is handed to the Builder, with its repair prompt, in the same way.
+- `/feature <goal>` creates a feature. It asks nothing and scaffolds nothing
+  itself: it runs the Builder's creation prompt at once, as a prompt you typed,
+  with what follows `/feature` as the goal. The Builder picks the id, the
+  names, and the template (basic Swift feature or MCP bridge), scaffolds a
+  disabled draft, implements it, validates and builds it, and enables it only
+  after both succeed; use `/tools` then to expose the feature in the window's
+  session. A goal that starts with a subcommand word (`build`, `update`,
+  `list`, ...) is read as that subcommand.
+- `/feature` alone lists the features and prints the usage; it asks nothing.
 - `/feature edit <id> [requirements]` does the same with the modification
   prompt; what you typed in the composer meanwhile is kept after the prompt.
 - `/feature list`, `status`, `reload`, `enable`, `disable`, `build`,

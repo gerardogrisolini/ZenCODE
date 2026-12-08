@@ -40,6 +40,33 @@ Release tags follow the strict `vX.Y.Z` contract described in
   by itself now. A controller reports such a pause through the new
   `VoiceModeCallbacks.autoPaused`.
 
+- `/feature <goal>` now creates a feature, and the creation wizard of `/feature`
+  is gone, in the terminal and in the macOS app. Before, a bare `/feature` asked
+  for the goal, the template, the id, the names, and the transport of an MCP
+  bridge, scaffolded the package itself, and handed a prompt to the Builder.
+  Now anything after `/feature` that is not a subcommand is the goal: the
+  command asks nothing, scaffolds nothing, and runs a prompt at once that tells
+  the Builder to check `feature.list` for an existing feature first, choose the
+  id, the names, the tool name, and the template itself, scaffold a disabled
+  draft, implement it, run `feature.validate` and `feature.build`, and call
+  `feature.enable` only after both succeed. A bare `/feature` lists the features
+  and prints the usage, interactive or not, instead of starting the wizard. The
+  subcommands (`list`, `ls`, `status`, `reload`, `edit`, `modify`, `update`,
+  `promote`, `enable`, `disable`, `delete`, `build`, `validate`) are unchanged
+  and win over a goal: a goal that starts with one of those words, for example
+  `build` or `list`, runs that subcommand, and an unknown word is no longer
+  refused with "unknown /feature command" but taken as the start of a goal.
+  `TerminalChat.featureCreationPrompt(goal:)` is the new prompt;
+  `featureImplementationPrompt`, `featureMCPRepairPrompt`,
+  `renderFeatureDraftCompletion`, and `renderFeatureWizardCompletion` are
+  removed. An MCP bridge is no longer built, enabled, and selected for the
+  session right after its scaffold: it is a disabled draft like any other
+  feature, validated, built, and enabled by the Builder, and you expose it with
+  `/tools`, so the automatic selection in `/tools` that the wizard gave a bridge
+  is lost. Credentials are still refused where they were checked before:
+  `feature.scaffold` rejects an endpoint URL with embedded credentials and
+  non-empty `environment` or `env` values.
+
 ### Fixed
 
 - A delegated coordinator can now be created when the session already has a

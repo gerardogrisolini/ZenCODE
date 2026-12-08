@@ -18,7 +18,8 @@ Switching agents resets the conversation so the Builder system prompt and intrin
 ## Feature Commands
 
 ```text
-/feature                     # wizard: scaffold a new feature package
+/feature <goal>              # Builder creates a new feature package for the goal
+/feature                     # list the packages and print the usage
 /feature list                # checkbox menu: enable/disable packages
 /feature status              # textual package inventory
 /feature enable <id|name|#>
@@ -32,22 +33,42 @@ Switching agents resets the conversation so the Builder system prompt and intrin
 ```
 
 The macOS app runs the same commands, with the same reports and prompts, in a
-window whose agent is the Builder: the wizard's questions open as the window's
+window whose agent is the Builder: the confirmations open as the window's
 request sheets and menus, and `/feature list` as a menu with checkboxes (see
 [app.md](app.md#features)).
 
 ## Creating A Feature
 
-Run `/feature` to start the wizard. This remains the single entry point for both
-new Swift tools and MCP bridges; there are no separate creation subcommands.
-The wizard asks for the goal first, then the template and metadata, and
-scaffolds a Swift package under `~/.zencode/features/<feature-id>/`:
+Run `/feature <goal>` to create a feature, for example
+`/feature a tool that converts CSV files to JSON`. This remains the single entry
+point for both new Swift tools and MCP bridges; there are no separate creation
+subcommands. The command asks you nothing and scaffolds nothing itself: it hands
+the goal, exactly as you typed it, to the Builder in a prompt that runs at once,
+in the terminal and in the app alike. The Builder then:
+
+1. calls `feature.list`; when an existing feature already provides the
+   capability, it names it, points you to `/feature edit <id>` or `/tools`, and
+   stops instead of creating a duplicate;
+2. chooses the metadata itself: a new feature `id`, a display name, a one-line
+   description, and a tool name in a namespace of its own (see **Namespace**
+   below);
+3. chooses the template (see **Templates**) and calls `feature.scaffold`
+   without `build` or `enable`, which writes a disabled draft under
+   `~/.zencode/features/<feature-id>/`:
 
 ```text
 feature.json
 Package.swift
 Sources/<FeatureTarget>/main.swift
 ```
+
+A bare `/feature` creates nothing: it lists the packages and prints the usage.
+The first word of the argument is read as a subcommand when it is one of
+`list`, `ls`, `status`, `reload`, `edit`, `modify`, `update`, `promote`,
+`enable`, `disable`, `delete`, `build`, or `validate`, whatever its case, and the
+subcommand wins: a goal that begins with `build`, `update`, or `list` runs that
+subcommand, not a creation. Start such a goal with another word (for example
+`/feature create a tool that builds release notes`).
 
 Generated packages are plain Swift 6.4 packages. They run out of process: the kernel starts the executable, sends JSON on stdin, expects JSON on stdout.
 
@@ -67,29 +88,33 @@ Templates:
 - **Basic Swift Feature** (default) — creates one disabled starter tool. Builder
   implements the real behavior before the first validation and build. The
   placeholder is never enabled or exposed.
-- **MCP Bridge** — forwards tool calls to an HTTP or stdio MCP server. The
-  configured bridge is validated and built immediately; if requested, it is
-  enabled and selected only after that build succeeds.
+- **MCP Bridge** (macOS only) — forwards tool calls to an HTTP or stdio MCP
+  server. Builder picks it only when the goal asks to bridge an MCP server: the
+  bridge takes a `toolPrefix` in place of a tool name, plus either an HTTP
+  `endpointURL` or a stdio `executablePath` with optional `arguments`. When the
+  goal gives neither the endpoint nor the executable, Builder asks you for it
+  before scaffolding. The scaffold is a disabled draft like any other; it is
+  complete as generated, and Builder changes it only to fix validation or build
+  errors.
 
-For a Basic Feature, the wizard prepares an implementation prompt and starts it
-immediately when requirements were supplied; an empty goal leaves the prompt
-ready for review. For a successfully built MCP Bridge no second implementation
-prompt is needed. If its validation or build fails, Builder receives a repair
-prompt and the disabled scaffold remains available for inspection.
+Every scaffold starts disabled and unbuilt: the Builder implements the draft,
+validates it, builds it, and enables it only when both succeed. If it cannot
+finish, it leaves the feature disabled and reports the blocker.
 
 ## Typical Workflow
 
-1. Run `/feature` and describe the reusable capability.
-2. For a Basic Feature, Builder implements the disabled scaffold.
-3. Builder runs `feature.validate`, fixes errors, then runs `feature.build`.
-4. Builder enables the package only after both operations succeed, when that
-   option was selected in the wizard.
-5. Use `/tools` to expose a completed Basic Feature in the current session.
-
-For an MCP Bridge, steps 2–4 happen inside the wizard. When activation was
-requested and the initial build succeeds, the bridge is also selected for the
-current session. If the initial build needs a Builder repair, automatic
-selection is not claimed: after the repair, use `/tools` explicitly.
+1. Run `/feature <goal>` and describe the reusable capability.
+2. Builder checks `feature.list`, chooses the metadata and the template, and
+   scaffolds a disabled draft.
+3. Builder implements the draft (an MCP Bridge is complete as generated).
+4. Builder runs `feature.validate`, fixes errors, then runs `feature.build` and
+   fixes failures. A successful build reloads the feature runtime.
+5. Only after both operations succeed, Builder enables the package with
+   `feature.enable` and reports the feature id and, for each tool, its name and
+   arguments. A placeholder, incomplete, invalid, or unbuilt package is never
+   enabled.
+6. Use `/tools` to expose the feature in the current session. This holds for an
+   MCP Bridge too: it is no longer selected for the session automatically.
 
 After editing a generated package and running validate → build, use
 `/feature promote <id> --linux --repository /path/to/ZenCODE` to prepare a source
@@ -126,7 +151,7 @@ The model can have a tool it lacks built without you switching to Builder. When 
 
 When they hold, the coordinator's system prompt ends the roster of delegatable profiles with a *Developing a missing tool* paragraph; a coordinator that delegates by role, such as `Organizer`, gets it at the end of its *Delegation by role* section, where the Builder is `profileRole: "builder"`. The paragraph tells the model to delegate only a durable capability, to state in the prompt the capability, the expected tool name, its inputs and outputs, and every constraint, never to ask for credentials to be embedded, and to do one-off work with the tools it already has.
 
-**Flow.** The Builder sub-agent gets a *Delegated feature development* section in its system prompt. No `/feature` wizard and no operator are at its prompt, so it runs the whole workflow with the `feature.*` tools, and the section takes precedence over any profile instruction that hands a step to the operator or to `/tools`:
+**Flow.** The Builder sub-agent gets a *Delegated feature development* section in its system prompt. No operator is at its prompt, so it runs the whole workflow with the `feature.*` tools, and the section takes precedence over any profile instruction that hands a step to the operator or to `/tools`:
 
 1. `feature.list`: when a generated feature already provides the capability, reuse it instead of creating a duplicate: change it with `feature.edit` if needed, then run `feature.validate` and `feature.build` on it anyway and make sure it is enabled, because only a feature the Builder builds in this delegation is exposed. When a bundled or optional feature provides the capability, it rebuilds nothing and reports that you have to select it with `/tools`. `feature.list` marks a catalog feature with a `source` of `bundled` or, once it is installed or copied locally, with an `adoptedFrom` value.
 2. `feature.scaffold`, leaving the scaffold disabled and with a tool name in a namespace of its own (see **Namespace** below). For an MCP server it uses the `mcp-bridge` template, which is available on macOS only.
@@ -183,13 +208,17 @@ It survives compaction, a model change, and an update of the session options. On
 ## MCP Configuration And Secrets
 
 HTTP endpoint URLs must not contain usernames, passwords, tokens, API keys, or
-other credentials. The wizard rejects common credential-bearing URL forms.
+other credentials. `feature.scaffold` rejects an endpoint URL that is not an
+absolute `http://` or `https://` URL or that carries credentials, tokens, API
+keys, passwords, signatures, or other secret query or fragment values.
 
 For stdio MCP servers, the generated bridge inherits the environment of the
 `zen` process. Configure sensitive values before launching `zen` or through the
-integration's dedicated secure setup; the wizard deliberately does not collect
+integration's dedicated secure setup; `/feature <goal>` never collects
 `KEY=value` pairs, and `feature.scaffold` rejects non-empty `environment`/`env`
-values so they cannot be emitted into generated Swift source.
+values so they cannot be emitted into generated Swift source. The creation
+prompt also tells the Builder never to embed credentials, API keys, tokens,
+passwords, or environment values in generated source or endpoint URLs.
 
 ## Editing Existing Features
 

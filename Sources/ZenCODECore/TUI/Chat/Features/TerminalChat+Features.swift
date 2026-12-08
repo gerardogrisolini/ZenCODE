@@ -23,15 +23,12 @@ extension TerminalChat {
         )
 
         if rawArguments.isEmpty {
-            guard stdinIsTerminal else {
-                await runFeatureManagementTool(
-                    name: "feature.list",
-                    arguments: ["includeTools": true]
-                )
-                await writeSystemMessage(Self.renderFeatureCommandUsage())
-                return .none
-            }
-            return await runFeatureWizard()
+            await runFeatureManagementTool(
+                name: "feature.list",
+                arguments: ["includeTools": true]
+            )
+            await writeSystemMessage(Self.renderFeatureCommandUsage())
+            return .none
         }
 
         var tokens = rawArguments.split(separator: " ").map(String.init)
@@ -176,9 +173,9 @@ extension TerminalChat {
             }
             return .none
         default:
-            await writeFailureMessage("ZenCODE: unknown /feature command '\(action)'.\n")
-            await writeSystemMessage(Self.renderFeatureCommandUsage())
-            return .none
+            // Anything that is not a subcommand is the goal of a new feature:
+            // the Builder picks the metadata and scaffolds the draft itself.
+            return .runPrompt(Self.featureCreationPrompt(goal: rawArguments))
         }
     }
 

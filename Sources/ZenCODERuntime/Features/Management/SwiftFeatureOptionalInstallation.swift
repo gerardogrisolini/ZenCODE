@@ -9,7 +9,7 @@ import ZenPackageMetadata
 /// from source into `~/.zencode/features/<id>/`. Once installed they are
 /// indistinguishable from a package created by the local feature Builder, so
 /// `feature.validate`, `feature.build`, `feature.reload`, and the `/feature`
-/// wizard keep working without any special case.
+/// commands keep working without any special case.
 public struct SwiftFeatureOptionalFeature: Codable, Sendable, Hashable {
     /// Catalog identity (`git-tools`, `web-tools`, …).
     public let id: String

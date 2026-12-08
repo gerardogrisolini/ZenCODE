@@ -208,8 +208,8 @@ extension TerminalChat {
     /// `writeSystemMessage`: it must not join the immediate output of an
     /// unrelated Telegram command that happens to be running. It is shown in
     /// the terminal only. Known limit: a report arriving while another slash
-    /// command reads interactive input (e.g. the feature wizard) is printed
-    /// among that command's prompts.
+    /// command reads interactive input (e.g. the `/feature delete`
+    /// confirmation) is printed among that command's prompts.
     ///
     /// A run cancelled by chat teardown prints nothing: the terminal is being
     /// torn down.
