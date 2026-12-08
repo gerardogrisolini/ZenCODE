@@ -129,7 +129,9 @@ files.
    Each model of the DS4 provider is one of these GGUF files.
    - When no model is configured in the folder yet, setup shows every regular
      GGUF in a multi-select menu and asks the questions of each file you
-     select. An empty selection or cancelling leaves the settings unchanged.
+     select. Vision encoders and DSpark support models are not listed (see
+     **Add models** below). An empty selection or cancelling leaves the
+     settings unchanged.
    - Otherwise setup opens the **DS4 models** menu, where you work on one model
      at a time; see [Manage the DS4 models](#manage-the-ds4-models).
 
@@ -190,6 +192,12 @@ context, SSD streaming, MTP or DSpark, and vision projector.
 - Select a model, then **Configure** to answer its questions again (step 4) or
   **Delete** to remove it. The other models are not asked anything.
 - **Add models** lists the GGUF files of the folder that no model uses yet.
+  Vision encoders and DSpark support models are not listed, because they are
+  never loaded as a model: setup recognizes them by name (`*DSpark*`,
+  `mmproj-*`, `*-Vision-Encoder`, or a name that ends in `-Vision`). They are
+  still offered as vision projector and DSpark support model in the questions
+  of a model. The Vision Experimental models (`DeepSeek-V4-Flash-Vision-Exp-*`)
+  are listed.
   Setup asks the questions of each file you select. A file that had a model
   before this setup starts from that model's settings.
 - **Done** keeps the models as they are in the menu and goes on to the engine

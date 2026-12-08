@@ -268,6 +268,25 @@ extension ZenCODESetupRunner {
         }
     }
 
+    /// Whether a GGUF is, by its name, a file that ds4 loads beside a model
+    /// and never as the model: a DSpark support model (`*DSpark*`) or a vision
+    /// encoder (`mmproj-*`, `*-Vision-Encoder`, or a name ending in `-Vision`,
+    /// as `DeepSeek-V4.1-Flash-Vision.gguf`). The Vision Experimental language
+    /// models (`DeepSeek-V4-Flash-Vision-Exp-*`) are models and do not match.
+    static func ds4IsAuxiliaryGGUF(fileName: String) -> Bool {
+        let stem = ((fileName as NSString).lastPathComponent as NSString)
+            .deletingPathExtension
+            .lowercased()
+        let tokens = stem.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        if tokens.contains(where: { $0.contains("dspark") || $0.contains("mmproj") }) {
+            return true
+        }
+        if tokens.last == "vision" {
+            return true
+        }
+        return zip(tokens, tokens.dropFirst()).contains { $0 == "vision" && $1 == "encoder" }
+    }
+
     private static func ds4SetupCandidate(
         for artifact: DS4InstalledArtifact,
         entry: DS4ModelCatalogEntry?

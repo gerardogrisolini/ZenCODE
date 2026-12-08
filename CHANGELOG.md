@@ -36,6 +36,12 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- `zen --setup` no longer lists the DS4 vision encoders and DSpark support
+  models (for example `DeepSeek-V4.1-Flash-Vision.gguf`,
+  `GLM-5.3-Flash-Vision-Encoder.gguf` and
+  `DeepSeek-V4-Flash-DSpark-support-0731.gguf`) among the GGUFs to add as
+  models, so they cannot be selected as a model by mistake. They are still
+  offered as vision projector and DSpark support model of a model.
 - The `/think` level of a Gemini Live model was ignored: the session always ran
   in the fast mode (MINIMAL) and no reasoning appeared in the chat.
 - `figma.get_screenshot` no longer attaches images that model providers

@@ -45,9 +45,10 @@ enum DS4SetupModelMenuChoice: Hashable, Sendable {
 struct DS4SetupPrompts {
     /// Receives the previously saved DS4 folder; returns the folder (`nil`: none).
     let folder: (String?) throws -> String?
-    /// Receives the GGUFs that can be added (the ones no model uses yet) and
-    /// the ones to preselect (always empty); returns the chosen relative
-    /// paths (`nil`: cancelled).
+    /// Receives the GGUFs that can be added (the ones no model uses yet,
+    /// vision encoders and DSpark support models excluded) and the ones to
+    /// preselect (always empty); returns the chosen relative paths (`nil`:
+    /// cancelled).
     let files: ([DS4SetupModelCandidate], Set<String>) throws -> Set<String>?
     /// Receives the configured models and whether the folder holds GGUFs to
     /// add; returns the operator's choice. Esc throws

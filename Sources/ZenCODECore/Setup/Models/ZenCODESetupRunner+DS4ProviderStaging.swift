@@ -199,8 +199,7 @@ extension ZenCODESetupRunner {
     ) throws -> [AgentSettingsModelManifest]? {
         var models = initialModels
         while true {
-            let usedPaths = Set(models.compactMap { $0.ds4Runtime?.modelRelativePath })
-            let canAdd = stage.candidates.contains { !usedPaths.contains($0.relativePath) }
+            let canAdd = !ds4AddableCandidates(to: models, stage: stage).isEmpty
             let choice: DS4SetupModelMenuChoice
             do {
                 choice = try stage.prompts.modelMenu(models, canAdd)
@@ -306,6 +305,21 @@ extension ZenCODESetupRunner {
         return models
     }
 
+    /// The GGUFs Add models offers: the candidates that no model of `models`
+    /// uses, without the vision encoders and the DSpark support models (see
+    /// ``ds4IsAuxiliaryGGUF(fileName:)``), which are paired with a model in its
+    /// questions and never run as one.
+    private static func ds4AddableCandidates(
+        to models: [AgentSettingsModelManifest],
+        stage: DS4SetupStage
+    ) -> [DS4SetupModelCandidate] {
+        let usedPaths = Set(models.compactMap { $0.ds4Runtime?.modelRelativePath })
+        return stage.candidates.filter { candidate in
+            !usedPaths.contains(candidate.relativePath)
+                && !ds4IsAuxiliaryGGUF(fileName: candidate.fileName)
+        }
+    }
+
     /// The candidate of the GGUF of a model, when the folder holds it.
     private static func ds4Candidate(
         for model: AgentSettingsModelManifest,
@@ -318,8 +332,9 @@ extension ZenCODESetupRunner {
     }
 
     /// Add models: the GGUF selection, offering only the files no model of
-    /// `models` uses, then the questions of each file selected, in the order
-    /// of the folder. A file that had a model before this setup starts from
+    /// `models` uses (vision encoders and DSpark support models excluded, see
+    /// ``ds4AddableCandidates(to:stage:)``), then the questions of each file
+    /// selected, in the order of the folder. A file that had a model before this setup starts from
     /// that model's values and keeps its id when it is free.
     ///
     /// Returns the models added (empty when nothing is selected), or `nil`
@@ -329,8 +344,7 @@ extension ZenCODESetupRunner {
         to models: [AgentSettingsModelManifest],
         stage: DS4SetupStage
     ) throws -> [AgentSettingsModelManifest]? {
-        let usedPaths = Set(models.compactMap { $0.ds4Runtime?.modelRelativePath })
-        let available = stage.candidates.filter { !usedPaths.contains($0.relativePath) }
+        let available = ds4AddableCandidates(to: models, stage: stage)
         guard let selectedPaths = try stage.prompts.files(available, []) else {
             return nil
         }
