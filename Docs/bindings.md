@@ -149,8 +149,9 @@ lists the roles of every configured profile and no bindings, because each projec
 resolves a role among its own profiles (see
 [Organizer](organizer.md#delegated-work)). When a delegatable profile has the
 `builder` role, the roster, or the `Delegation by role:` section, ends with a
-*Developing a missing tool* paragraph that lets the model have a missing tool
-built by that profile (see
+*Developing a missing tool* paragraph that asks the model to offer you the
+development of a new feature when no tool can do the work, and to have that
+profile build it once you agree, or at once when you already asked for it (see
 [Autonomous Feature Development](builder.md#autonomous-feature-development)).
 
 The `binding:<id>` token is the only reference advertised for `model`. Its

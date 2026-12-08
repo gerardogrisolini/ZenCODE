@@ -67,6 +67,19 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `feature.scaffold` rejects an endpoint URL with embedded credentials and
   non-empty `environment` or `env` values.
 
+- When the model lacks a capability that none of its tools provides and the
+  project sees a delegatable profile with the `builder` role, it no longer
+  answers just that it cannot do it: it ends its reply with a short question
+  asking whether you want a new feature developed, and delegates the
+  construction to the Builder after you agree, or at once when you have already
+  asked for such a tool. A sub-agent asks its coordinator with `agent.message`
+  instead. It offers the feature only when its tools really cannot do the work.
+  Before, the prompt let the model delegate it on its own initiative and only
+  for a durable capability, and the model often settled for saying it could not.
+  The conditions (`sub-agents` in the session, a delegatable Builder associated
+  with the project), the exposure of the generated feature, and the security
+  implication are unchanged.
+
 ### Fixed
 
 - A delegated coordinator can now be created when the session already has a

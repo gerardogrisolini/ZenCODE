@@ -456,10 +456,14 @@ Write authority normally comes from the selected profile's configured tools. A c
 - **A child with the `builder` role** is the one case in which tools reach the
   delegating session after `agent.create`. A coordinator whose session has
   `sub-agents`, and whose project sees a delegatable `builder` profile, can have
-  a missing tool built: it delegates with `agent.create` (a `profile`, or
-  `profileRole: "builder"` for a coordinator that delegates by role), and the
-  system prompt tells it so in a *Developing a missing tool* paragraph at the
-  end of the roster or of the *Delegation by role* section. The Builder
+  a missing tool built. When a request needs a capability that none of its
+  tools provides, the system prompt (a *Developing a missing tool* paragraph at
+  the end of the roster or of the *Delegation by role* section) asks it not to
+  answer just that it cannot, but to offer the operator a new feature with one
+  short question, and to delegate after the operator agrees, or at once when the
+  operator already asked for it; a sub-agent asks its coordinator with
+  `agent.message` instead. It delegates with `agent.create` (a `profile`, or
+  `profileRole: "builder"` for a coordinator that delegates by role). The Builder
   receives a *Delegated feature development* section (whatever its profile
   instructions say, an existing `agents.json` included) and runs `feature.list`,
   `feature.scaffold` (disabled), the implementation, `feature.validate`,

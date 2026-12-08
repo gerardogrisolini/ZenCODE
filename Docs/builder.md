@@ -4,7 +4,7 @@ The `Builder` profile creates and manages reusable Dynamic Swift Features. Use i
 
 What makes a profile a builder is its `builder` role, never its ID or name: any profile with that role can use `/feature` and receives the intrinsic feature-management tools. The recommended `Builder` is the system profile with ID `builder`. See [agents.md](agents.md#profile-roles).
 
-You start Builder yourself, as described below, or an agent can do it for you: an agent whose session has the `sub-agents` tool can delegate the construction of a missing tool to a Builder sub-agent and use the result at once, without switching agents. See [Autonomous Feature Development](#autonomous-feature-development).
+You start Builder yourself, as described below, or an agent can do it for you: an agent whose session has the `sub-agents` tool can offer to have a missing tool built and, once you agree, delegate its construction to a Builder sub-agent and use the result at once, without switching agents. See [Autonomous Feature Development](#autonomous-feature-development).
 
 ## Starting Builder
 
@@ -142,14 +142,14 @@ There is one exception to the two steps. A generated feature that a Builder sub-
 
 ## Autonomous Feature Development
 
-The model can have a tool it lacks built without you switching to Builder. When the work needs a reusable tool that none of its tools provides, it delegates the construction to a Builder sub-agent with `agent.create`, waits for it, and calls the new tool in the same turn: no `/agents Builder`, no `/feature`, no `/tools`.
+The model can have a tool it lacks built without you switching to Builder. When a request needs a capability that none of its tools provides, it does not just answer that it cannot do it: it ends its reply with a short question asking whether you want a new feature developed. Once you agree, or at once when you have already asked for such a tool, it delegates the construction to a Builder sub-agent with `agent.create`, waits for it, and calls the new tool in the same turn that follows your answer: no `/agents Builder`, no `/feature`, no `/tools`.
 
 **Conditions.** Both must hold:
 
 - The session has the `sub-agents` tool.
 - The project sees a delegatable profile with the `builder` role: one associated with the project (see [Project Agents](agents.md#project-agents)) and listed among the delegatable profiles (see [What The Model Sees](bindings.md#what-the-model-sees)). The role is what counts, never the ID or the name, so a custom profile with the `builder` role qualifies as much as the recommended `Builder`.
 
-When they hold, the coordinator's system prompt ends the roster of delegatable profiles with a *Developing a missing tool* paragraph; a coordinator that delegates by role, such as `Organizer`, gets it at the end of its *Delegation by role* section, where the Builder is `profileRole: "builder"`. The paragraph tells the model to delegate only a durable capability, to state in the prompt the capability, the expected tool name, its inputs and outputs, and every constraint, never to ask for credentials to be embedded, and to do one-off work with the tools it already has.
+When they hold, the coordinator's system prompt ends the roster of delegatable profiles with a *Developing a missing tool* paragraph; a coordinator that delegates by role, such as `Organizer`, gets it at the end of its *Delegation by role* section, where the Builder is `profileRole: "builder"`. The paragraph tells the model not to answer just that it cannot do the work but to offer a new feature with one short question in the response language, to delegate only after you agree (a sub-agent asks its coordinator with `agent.message` instead) or at once when you have already asked for such a tool, and to offer it only when its tools really cannot do the work: when they can, even in more steps, it uses them. It also tells the model to state in the prompt the capability, the expected tool name, its inputs and outputs, and every constraint, and never to ask for credentials to be embedded.
 
 **Flow.** The Builder sub-agent gets a *Delegated feature development* section in its system prompt. No operator is at its prompt, so it runs the whole workflow with the `feature.*` tools, and the section takes precedence over any profile instruction that hands a step to the operator or to `/tools`:
 

@@ -229,6 +229,47 @@ extension OrganizerTaskOrchestrationPromptTests {
         #expect(!prompt.contains("- builder:"))
     }
 
+    @Test
+    func theMissingToolParagraphOffersTheFeatureAndDelegatesAfterTheOperatorAgrees() throws {
+        let rosterSection = try #require(SystemPromptBuilder.delegatableAgentsSection(
+            agents: [Self.builderProfile],
+            allowedToolNames: nil,
+            snapshot: .available(models: [])
+        ))
+        let roleSection = try #require(SystemPromptBuilder.roleDelegationSection(
+            allowedToolNames: nil,
+            roles: [.builder]
+        ))
+        let paragraphs = [
+            (
+                path: "roster",
+                section: rosterSection,
+                instruction: "To have it built, delegate it with agent.create to a profile listed above whose role is `builder`."
+            ),
+            (
+                path: "role",
+                section: roleSection,
+                instruction: "To have it built, delegate it with agent.create using `profileRole: \"builder\"`."
+            )
+        ]
+
+        for (path, section, instruction) in paragraphs {
+            let paragraph = try #require(
+                section.range(of: Self.missingToolTitle).map { String(section[$0.lowerBound...]) },
+                "\(path)"
+            )
+
+            #expect(paragraph.contains("do not just answer that you cannot do it"), "\(path)")
+            #expect(paragraph.contains("delegate only after the operator agrees"), "\(path)")
+            #expect(
+                paragraph.contains("When the operator has already asked you for such a tool, delegate without asking."),
+                "\(path)"
+            )
+            #expect(paragraph.contains(instruction), "\(path)")
+            #expect(!paragraph.contains("you may have it built"), "\(path)")
+        }
+    }
+
     // MARK: - The role line
 
     @Test

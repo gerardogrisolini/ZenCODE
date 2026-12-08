@@ -302,7 +302,7 @@ public enum SystemPromptBuilder {
             return rosterSection
         }
         return rosterSection + "\n\n" + missingToolDevelopmentSection(
-            delegationInstruction: "Delegate it with agent.create to a profile listed above whose role is `builder`."
+            delegationInstruction: "To have it built, delegate it with agent.create to a profile listed above whose role is `builder`."
         )
     }
 
@@ -366,20 +366,22 @@ public enum SystemPromptBuilder {
             return roleSection
         }
         return roleSection + "\n\n" + missingToolDevelopmentSection(
-            delegationInstruction: "Delegate it with agent.create using `profileRole: \"builder\"`."
+            delegationInstruction: "To have it built, delegate it with agent.create using `profileRole: \"builder\"`."
         )
     }
 
-    /// Tells a coordinator it may have a reusable tool it lacks built by a
-    /// delegated Builder. The text is shared by the profile roster and the role
-    /// delegation; only `delegationInstruction`, the sentence that names how the
-    /// Builder is selected, differs between them.
+    /// Asks a coordinator to offer the operator the development of a new
+    /// feature when it lacks a capability that none of its tools provides, and
+    /// to delegate the build to a Builder once the operator agrees (or at once
+    /// when the operator already asked for it). The text is shared by the
+    /// profile roster and the role delegation; only `delegationInstruction`, the
+    /// sentence that names how the Builder is selected, differs between them.
     private static func missingToolDevelopmentSection(
         delegationInstruction: String
     ) -> String {
         """
         Developing a missing tool:
-        When the work needs a reusable tool that none of your available tools provides, you may have it built instead of stopping or asking the operator to run /feature. \(delegationInstruction) In the prompt state the capability, the tool name you expect in a namespace that no existing tool uses (for example `changelog.build`, not `git.changelog`), its inputs and outputs, and every constraint; never ask for credentials to be embedded. Then call agent.wait. A feature that sub-agent builds and enables is exposed to this session automatically: its tools are in your tool list from your next step, and the agent.wait or agent.get result names them, so call them directly without /tools. Do this only for a durable capability; do one-off work with the tools you already have. An installed feature that is merely not selected is not exposed this way: ask the operator to select it with /tools.
+        When a request needs a capability that none of your available tools provides, do not just answer that you cannot do it: offer to have a new feature developed for it. End your reply with one short question in the response language, for example "None of my tools can do this. Do you want me to have a new feature developed to solve it?", and delegate only after the operator agrees; as a sub-agent, ask your coordinator with agent.message instead. When the operator has already asked you for such a tool, delegate without asking. Offer it only when your tools really cannot do the work; when they can, even in more steps, use them. \(delegationInstruction) In the prompt state the capability, the tool name you expect in a namespace that no existing tool uses (for example `changelog.build`, not `git.changelog`), its inputs and outputs, and every constraint; never ask for credentials to be embedded. Then call agent.wait. A feature that sub-agent builds and enables is exposed to this session automatically: its tools are in your tool list from your next step, and the agent.wait or agent.get result names them, so call them directly without /tools. An installed feature that is merely not selected is not exposed this way: ask the operator to select it with /tools.
         """
     }
 
