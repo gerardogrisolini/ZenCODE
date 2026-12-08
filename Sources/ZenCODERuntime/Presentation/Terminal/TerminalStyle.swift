@@ -86,10 +86,11 @@ package enum TerminalStyle {
         /// A desaturated slate blue keeps the reader visually distinct from the
         /// orange application chrome without competing for attention: transient
         /// agent-to-agent traffic stays visible but quieter than system
-        /// messages. `22` in the border sequence explicitly disables the
-        /// title's bold attribute.
+        /// messages. The frame and its key hints share the title's colour;
+        /// `22` in the border sequence explicitly disables the title's bold
+        /// attribute.
         static let darkPalette = Palette(
-            border: TerminalStyle.sequence(22, 38, 5, 60),
+            border: TerminalStyle.sequence(22, 38, 5, 66),
             title: TerminalStyle.sequence(1, 38, 5, 66),
             body: Text.secondary
         )

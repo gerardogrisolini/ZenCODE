@@ -142,6 +142,15 @@ struct TerminalSharedChatReaderRowsTests {
         }
     }
 
+    @Test("the reader's frame and key hints take the title's colour, without its bold")
+    func frameUsesTheTitleColour() {
+        for appearance in [TerminalMarkdownPalette.Appearance.dark, .light] {
+            let palette = TerminalStyle.SharedChat.palette(for: appearance)
+            #expect(palette.title.hasPrefix("\u{1B}[1;"))
+            #expect(palette.border == palette.title.replacingOccurrences(of: "\u{1B}[1;", with: "\u{1B}[22;"))
+        }
+    }
+
     @Test("the dock exists only while the reader is open")
     func theDockExistsOnlyWhileOpen() async {
         let bar = TerminalStatusBar(isEnabled: false) { _ in }

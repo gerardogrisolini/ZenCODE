@@ -10,6 +10,13 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Changed
+
+- In the terminal, the frame of the shared-chat reader and its key hints
+  (`↑/↓ scroll · ←/→ message · Home/End first/last`) now take the same colour
+  as the `Chat · i/N` title in the dark theme too, instead of a different
+  slate blue. The light theme already used a single colour.
+
 ## [8.0.3] - 2026-12-08
 
 ### Added
