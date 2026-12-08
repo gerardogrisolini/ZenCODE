@@ -513,9 +513,10 @@ sub-agent, the **delegated coordinator** (the delegate). Each `agent.create`
 `agents` item takes an optional `coordinator`, a boolean that is `false` by
 default; `true` makes that sub-agent the coordinator of the session's task
 graph, and the root coordinator stays as its supervisor. The delegate is created
-with no task, so it has no attempt of its own: it creates the graph, assigns the
-tasks with `agent.create` and `taskID`, and waits for and closes its agents, as
-the root coordinator does without a delegate.
+with no task, so it has no attempt of its own: it takes over the session's task
+graph, or creates one, assigns the tasks with `agent.create` and `taskID`, and
+waits for and closes its agents, as the root coordinator does without a
+delegate.
 
 Creation is refused, before anything is created, unless all of these hold:
 
@@ -523,9 +524,18 @@ Creation is refused, before anything is created, unless all of these hold:
 - the item is the only one of its batch and carries no `taskID`;
 - the profile the item resolves to grants `agent.create`, that is the
   `sub-agents` tools (`Developer` does, `Planner` does not);
-- the session has no delegate yet, no active task graph, no current task graph
-  that is not terminal, and no other open sub-agent without a task. For a graph,
-  the refusal asks to complete, cancel, or archive it first.
+- the session has no delegate yet, no running `/goal` workflow graph (the root
+  session drives it), no task attempt in progress, and no other open sub-agent
+  without a task. An attempt in progress belongs to the root, whose agent the
+  delegate could neither wait for nor close, so the refusal asks to let it
+  finish or to close its sub-agent first.
+
+An active task graph, or a current graph that is not terminal, does not stop
+the creation: the delegate takes it over. The root can therefore create the
+graph first, as its task workflow policy asks, and then hand it to the delegate,
+which reads it with `tasks.list` and assigns its runnable tasks. The rule that
+an active graph requires a `taskID` still holds for every other sub-agent, the
+ones the delegate creates included.
 
 While it is alive:
 

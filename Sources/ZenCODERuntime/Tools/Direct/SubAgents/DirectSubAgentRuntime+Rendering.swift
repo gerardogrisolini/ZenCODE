@@ -44,10 +44,11 @@ extension DirectSubAgentRuntime {
 
     /// The line that tells a delegated coordinator (a sub-agent created with
     /// `agent.create` `coordinator: true`) what it is: it owns the session task
-    /// graph and delegates by role, while the session that created it
-    /// supervises it. It follows the `Shared chat` line, which it qualifies:
-    /// the `coordinator` that line names is that supervising session.
-    static let delegatedCoordinatorRoleLine = "Delegated coordinator: you are the delegated coordinator of this session. You own its task graph, and you create, wait for, and close sub-agents by role. The session that created you supervises you and is reachable with agent.message to=\"coordinator\". Before you end a turn, wait for your own sub-agents with agent.wait: once the turn ends you stay idle until a message arrives in the chat."
+    /// graph, including the one the session already had when it was created,
+    /// and delegates by role, while the session that created it supervises it.
+    /// It follows the `Shared chat` line, which it qualifies: the
+    /// `coordinator` that line names is that supervising session.
+    static let delegatedCoordinatorRoleLine = "Delegated coordinator: you are the delegated coordinator of this session. You own its task graph, and you create, wait for, and close sub-agents by role. A task graph the session already has is yours too: read it with tasks.list and assign its runnable tasks with agent.create and taskID before you create another. The session that created you supervises you and is reachable with agent.message to=\"coordinator\". Before you end a turn, wait for your own sub-agents with agent.wait: once the turn ends you stay idle until a message arrives in the chat."
 
     /// The prompt sections a delegated coordinator reads, in the order
     /// ``systemPrompt(name:taskID:taskAttemptID:allowedToolNames:selectedProfile:workingDirectory:responseLanguageSection:coordinatorSections:)``

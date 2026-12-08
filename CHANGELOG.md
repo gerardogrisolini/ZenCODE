@@ -40,6 +40,21 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- A delegated coordinator can now be created when the session already has a
+  task graph, so it can actually delegate. Before, `agent.create` with
+  `coordinator: true` was refused with "Task graph '…' is active" whenever the
+  root had an active graph or a current draft. The root's task workflow policy
+  asks it to create that graph first, so the delegate was never created. The
+  root then fell back on an ordinary sub-agent bound to a task, which by rule
+  cannot create sub-agents. Now the delegate takes the graph over: it reads it
+  with `tasks.list` and assigns its tasks with `agent.create` and `taskID`.
+  Creation is still refused while a task attempt is in progress, because its
+  agent or direct work belongs to the root and the delegate could neither wait
+  for it nor close it. It is also refused while a `/goal` workflow graph that
+  the root drives is still open, and while another sub-agent without a task is
+  open. Every other sub-agent, including the ones the delegate creates, still
+  needs a `taskID` while a graph is active.
+
 - A Gemini Live session whose prepaid credits or quota are depleted now says so:
   the provider closes the WebSocket with code 1011 right after the setup and a
   reason such as "Your prepayment credits are depleted", which was shown as

@@ -154,7 +154,7 @@ extension SessionTaskOrchestratorTests {
     }
 
     @Test
-    func reserveDelegatedCoordinatorChecksActiveGraphThenCurrentGraphThenTasklessSubAgents() async throws {
+    func reserveDelegatedCoordinatorTakesOverAnActiveGraphAndACurrentDraft() async throws {
         let orchestrator = SessionTaskOrchestrator()
         _ = try await orchestrator.createGraph(
             sessionID: "root", id: "active", source: .manual, state: .active,
@@ -166,29 +166,74 @@ extension SessionTaskOrchestratorTests {
             tasks: [TaskDefinition(id: "d", title: "D")],
             archivePreviousCurrent: false
         )
+
+        let reservationID = try await orchestrator.reserveDelegatedCoordinator(
+            rootSessionID: "root", executionSessionID: Self.coordinatorSessionID
+        )
+        #expect(await orchestrator.tasklessDelegationReservations["root"] == [reservationID])
+        #expect(await orchestrator.delegatedSessions[Self.coordinatorSessionID]?.coordinatorReservationID == reservationID)
+
+        // The delegate reads the root's graphs, current one included, and
+        // drives their tasks; the root only supervises.
+        #expect(try await orchestrator.graphSnapshots(sessionID: Self.coordinatorSessionID).map(\.id) == ["active", "draft"])
+        #expect(try await orchestrator.graphSnapshot(sessionID: Self.coordinatorSessionID)?.id == "draft")
+        await #expect(throws: Self.supervisedRootDenial()) {
+            _ = try await orchestrator.updateTask(
+                sessionID: "root", taskID: "a", graphID: "active", update: TaskUpdate(status: .inProgress)
+            )
+        }
+        let started = try await orchestrator.updateTask(
+            sessionID: Self.coordinatorSessionID, taskID: "a", graphID: "active",
+            update: TaskUpdate(status: .inProgress)
+        )
+        #expect(started.task.status == .inProgress)
+        #expect(await orchestrator.sessionStates.keys.sorted() == ["root"])
+    }
+
+    @Test
+    func reserveDelegatedCoordinatorRefusesAWorkflowATaskAttemptAndTasklessSubAgents() async throws {
+        let orchestrator = SessionTaskOrchestrator()
+        // A running `/goal` workflow is driven by the root session.
+        _ = try await orchestrator.createGraph(
+            sessionID: "root", id: "workflow", source: .workflow, state: .active,
+            tasks: [TaskDefinition(id: "w", title: "W")],
+            originalGoal: "Ship it"
+        )
         await #expect(throws: SessionTaskOrchestratorError.permissionDenied(
-            "Task graph 'active' is active. Complete, cancel, or archive it before creating a delegated coordinator."
+            "Task graph 'workflow' is the /goal workflow, which the root session drives. Complete, cancel, or archive it before creating a delegated coordinator."
         )) {
             _ = try await orchestrator.reserveDelegatedCoordinator(
                 rootSessionID: "root", executionSessionID: Self.coordinatorSessionID
             )
         }
 
+        // Once the workflow is archived, a task attempt still in progress
+        // refuses the delegate, which could neither wait for nor close it.
+        _ = try await orchestrator.archiveGraph(id: "workflow", sessionID: "root")
+        _ = try await orchestrator.createGraph(
+            sessionID: "root", id: "active", source: .manual, state: .active,
+            tasks: [TaskDefinition(id: "a", title: "A"), TaskDefinition(id: "b", title: "B")]
+        )
+        _ = try await orchestrator.updateTask(
+            sessionID: "root", taskID: "a", update: TaskUpdate(status: .inProgress)
+        )
+        await #expect(throws: SessionTaskOrchestratorError.permissionDenied(
+            "Task graph 'active' has a task attempt in progress. Let it finish, or close its sub-agent with agent.close, before creating a delegated coordinator, which takes the task graph over."
+        )) {
+            _ = try await orchestrator.reserveDelegatedCoordinator(
+                rootSessionID: "root", executionSessionID: Self.coordinatorSessionID
+            )
+        }
+
+        // With no attempt in progress, another open taskless sub-agent still
+        // refuses it. A taskless sub-agent needs no active graph.
+        _ = try await orchestrator.updateTask(
+            sessionID: "root", taskID: "a", update: TaskUpdate(status: .completed)
+        )
         _ = try await orchestrator.archiveGraph(id: "active", sessionID: "root")
-        // Another taskless sub-agent is open too: the current-graph check
-        // runs before the taskless-reservation check.
         let tasklessReservations = try await orchestrator.reserveTasklessDelegations(
             sessionID: "root", count: 1, requiresExclusiveAccess: false
         )
-        await #expect(throws: SessionTaskOrchestratorError.permissionDenied(
-            "Current task graph 'draft' is still draft. Complete, cancel, or archive it before creating a delegated coordinator."
-        )) {
-            _ = try await orchestrator.reserveDelegatedCoordinator(
-                rootSessionID: "root", executionSessionID: Self.coordinatorSessionID
-            )
-        }
-
-        _ = try await orchestrator.archiveGraph(id: "draft", sessionID: "root")
         await #expect(throws: SessionTaskOrchestratorError.permissionDenied(
             "Session 'root' has 1 taskless sub-agent(s) still open. Close them with agent.close before creating a delegated coordinator."
         )) {
@@ -1200,10 +1245,13 @@ extension SessionTaskOrchestratorTests {
     // MARK: Registration guards
 
     @Test
-    func reserveDelegatedCoordinatorReportsAnActiveGraphAsPermissionDenied() async throws {
+    func reserveDelegatedCoordinatorReportsATaskAttemptInProgressAsPermissionDenied() async throws {
         let orchestrator = try await makeTwoTaskGraph(rootSessionID: "root")
+        _ = try await orchestrator.updateTask(
+            sessionID: "root", taskID: "a", update: TaskUpdate(status: .inProgress)
+        )
         await #expect(throws: SessionTaskOrchestratorError.permissionDenied(
-            "Task graph 'graph' is active. Complete, cancel, or archive it before creating a delegated coordinator."
+            "Task graph 'graph' has a task attempt in progress. Let it finish, or close its sub-agent with agent.close, before creating a delegated coordinator, which takes the task graph over."
         )) {
             _ = try await orchestrator.reserveDelegatedCoordinator(
                 rootSessionID: "root", executionSessionID: Self.coordinatorSessionID

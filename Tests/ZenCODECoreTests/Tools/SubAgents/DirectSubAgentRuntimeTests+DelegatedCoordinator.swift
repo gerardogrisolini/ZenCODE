@@ -357,36 +357,68 @@ extension DirectSubAgentRuntimeTests {
     }
 
     @Test
-    func anActiveTaskGraphRefusesADelegatedCoordinator() async throws {
+    func aDelegatedCoordinatorTakesOverTheActiveTaskGraphAndDelegatesItsTasks() async throws {
+        try await withDelegatedSurfaceSupportDirectory { workingDirectory in
+            let fixture = await makeDelegatedCoordinatorFixture(workingDirectory: workingDirectory)
+            // The root made the graph first, as its task workflow policy asks.
+            _ = try await fixture.orchestrator.createGraph(
+                sessionID: "root", id: "active", source: .manual, state: .active,
+                tasks: [TaskDefinition(id: "a", title: "A", complexity: 3)]
+            )
+            let coordinator = try await createDelegatedCoordinator(in: fixture)
+            #expect(
+                await fixture.orchestrator.delegatedCoordinatorSessionID(forRootSessionID: "root")
+                    == "\(coordinator.id)_session"
+            )
+            let executor = try await makeDelegatedCoordinatorExecutor(in: fixture)
+
+            // Its ordinary sub-agents still need a task of the active graph.
+            do {
+                _ = try await executor.run("agent.create", [
+                    "agents": [["name": "loose", "profileRole": "developer", "complexity": 3]],
+                ])
+                Issue.record("A taskless sub-agent should be refused while the graph is active")
+            } catch let error as DirectSubAgentRuntimeError {
+                guard case let .taskIDRequiredForActiveTaskGraph(graphID) = error else {
+                    Issue.record("Unexpected error: \(error.localizedDescription)")
+                    return
+                }
+                #expect(graphID == "active")
+            }
+
+            // It assigns the task the root created.
+            let created = try await executor.run("agent.create", [
+                "agents": [["name": "worker", "profileRole": "developer", "taskID": "a"]],
+            ])
+            let worker = try #require(await fixture.runtime.snapshots().first { $0.name == "worker" })
+            #expect(created.contains("parent=\(coordinator.id)"))
+            #expect(worker.parentAgentID == coordinator.id)
+            #expect(worker.taskID == "a")
+            let task = try await fixture.orchestrator.task(sessionID: "root", taskID: "a").task
+            #expect(task.activeAttempt?.agentID == worker.id)
+            #expect(await fixture.runtime.snapshots().map(\.name).sorted() == ["coordinator", "worker"])
+
+            await executor.shutdown()
+            await fixture.runtime.shutdown()
+        }
+    }
+
+    @Test
+    func aTaskAttemptInProgressRefusesADelegatedCoordinator() async throws {
         try await withDelegatedSurfaceSupportDirectory { workingDirectory in
             let fixture = await makeDelegatedCoordinatorFixture(workingDirectory: workingDirectory)
             _ = try await fixture.orchestrator.createGraph(
                 sessionID: "root", id: "active", source: .manual, state: .active,
                 tasks: [TaskDefinition(id: "a", title: "A")]
             )
-
-            await #expect(throws: SessionTaskOrchestratorError.permissionDenied(
-                "Task graph 'active' is active. Complete, cancel, or archive it before creating a delegated coordinator."
-            )) {
-                _ = try await createDelegatedCoordinator(in: fixture)
-            }
-
-            await expectNoDelegatedCoordinatorResidue(in: fixture)
-            await fixture.runtime.shutdown()
-        }
-    }
-
-    @Test
-    func aCurrentDraftTaskGraphRefusesADelegatedCoordinator() async throws {
-        try await withDelegatedSurfaceSupportDirectory { workingDirectory in
-            let fixture = await makeDelegatedCoordinatorFixture(workingDirectory: workingDirectory)
-            _ = try await fixture.orchestrator.createGraph(
-                sessionID: "root", id: "draft", source: .manual, state: .draft,
-                tasks: [TaskDefinition(id: "d", title: "D")]
+            // The root works on the task itself: the delegate could neither
+            // wait for that attempt nor close it.
+            _ = try await fixture.orchestrator.updateTask(
+                sessionID: "root", taskID: "a", update: TaskUpdate(status: .inProgress)
             )
 
             await #expect(throws: SessionTaskOrchestratorError.permissionDenied(
-                "Current task graph 'draft' is still draft. Complete, cancel, or archive it before creating a delegated coordinator."
+                "Task graph 'active' has a task attempt in progress. Let it finish, or close its sub-agent with agent.close, before creating a delegated coordinator, which takes the task graph over."
             )) {
                 _ = try await createDelegatedCoordinator(in: fixture)
             }

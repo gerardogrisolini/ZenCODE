@@ -262,11 +262,15 @@ public actor SessionTaskOrchestrator {
     /// (scoped or not), must not already have a delegated coordinator;
     /// `executionSessionID` must not already be registered as delegated, have
     /// an execution scope, or have task-graph state of its own; the root must
-    /// have no active graph, no current non-terminal graph, and no other
-    /// taskless delegation reservation. Every refusal is `permissionDenied`.
-    /// On success a taskless delegation reservation is inserted for the root
-    /// and the session is registered as delegated with that reservation ID,
-    /// which is returned. The registry is in-memory only.
+    /// have no non-terminal `/goal` workflow graph, which the root session
+    /// drives, no graph with an active attempt, whose agent or direct work
+    /// belongs to the root, and no other taskless delegation reservation.
+    /// Every refusal is `permissionDenied`. An active graph, or a current
+    /// graph that is not terminal, does not stop the reservation: the
+    /// delegated coordinator takes it over, since its session resolves to the
+    /// root's graphs. On success a taskless delegation reservation is inserted
+    /// for the root and the session is registered as delegated with that
+    /// reservation ID, which is returned. The registry is in-memory only.
     ///
     /// The reservation is kept as prescribed, but the role depends only on
     /// the registration (see ``DelegatedSession``): the reservation is
@@ -298,18 +302,20 @@ public actor SessionTaskOrchestrator {
             executionSessionID: executionSessionID,
             refusing: [.delegatedCoordinator, .delegatedSession, .executionScope, .ownTaskGraphState]
         )
-        let sessionState = sessionStates[rootSessionID]
-        if let activeGraphID = sessionState?.graphs.values
-            .first(where: { $0.state == .active })?.id {
+        // Sorted, so that the graph a refusal names does not depend on the
+        // order of the dictionary.
+        let graphs = sessionStates[rootSessionID]?.graphs.values
+            .sorted(by: Self.graphSortOrder) ?? []
+        if let workflowGraph = graphs.first(where: {
+            $0.source.isWorkflow && !$0.state.isTerminal
+        }) {
             throw SessionTaskOrchestratorError.permissionDenied(
-                "Task graph '\(activeGraphID)' is active. Complete, cancel, or archive it before creating a delegated coordinator."
+                "Task graph '\(workflowGraph.id)' is the /goal workflow, which the root session drives. Complete, cancel, or archive it before creating a delegated coordinator."
             )
         }
-        if let currentGraphID = sessionState?.currentGraphID,
-           let current = sessionState?.graphs[currentGraphID],
-           !current.state.isTerminal {
+        if let busyGraph = graphs.first(where: \.hasActiveAttempt) {
             throw SessionTaskOrchestratorError.permissionDenied(
-                "Current task graph '\(currentGraphID)' is still \(current.state.rawValue). Complete, cancel, or archive it before creating a delegated coordinator."
+                "Task graph '\(busyGraph.id)' has a task attempt in progress. Let it finish, or close its sub-agent with agent.close, before creating a delegated coordinator, which takes the task graph over."
             )
         }
         if let reservations = tasklessDelegationReservations[rootSessionID],
