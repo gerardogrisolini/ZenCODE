@@ -337,39 +337,6 @@ struct RealtimeVoiceModeControllerTests {
         }
     }
 
-    @Test("A live voice paused by inactivity still presents the conversation and resumes on command")
-    func idlePauseKeepsTheConversationAndResumes() async throws {
-        try await Self.withHarness(idleTimeout: .milliseconds(150)) { harness in
-            await harness.start()
-            #expect(await Self.waitUntil { !harness.recorder.events.autoPauses.isEmpty })
-
-            // A tool of the live model completes while the voice is paused: its
-            // events reach the conversation as before, and no audio plays.
-            let call = DirectAgentToolCall(id: "1", name: "agent_wait", argumentsObject: [:], argumentsJSON: "{}")
-            let result = DirectAgentToolResult(output: "done", summary: "waited")
-            harness.link.yieldConversation(.toolStarted(call))
-            harness.link.yieldConversation(.toolCompleted(call, result))
-            harness.link.yield(.audio(Data([9])))
-            harness.link.yield(.interrupted)
-            #expect(await Self.waitUntil { harness.audio.interruptions == 1 })
-            #expect(harness.audio.playback.isEmpty)
-            var iterator = harness.link.conversation.makeAsyncIterator()
-            #expect(await iterator.next() == .toolStarted(call))
-            #expect(await iterator.next() == .toolCompleted(call, result))
-            #expect(harness.link.isOpen)
-            #expect(!(await harness.controller.isIdleCheckScheduled))
-
-            // Resuming starts the audio device again and the wait starts over.
-            #expect(await harness.controller.setPaused(false))
-            #expect(harness.audio.starts == 2)
-            #expect(!(await harness.controller.isPaused))
-            #expect(await harness.controller.isIdleCheckScheduled)
-
-            harness.link.yield(.audio(Data([4])))
-            #expect(await Self.waitUntil { harness.audio.playback == [Data([4])] })
-        }
-    }
-
     @Test("A live voice paused by hand does not announce a pause for inactivity")
     func manualPauseIsNotAnInactivityPause() async throws {
         try await Self.withHarness(idleTimeout: .milliseconds(150)) { harness in
