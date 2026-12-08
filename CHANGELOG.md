@@ -10,6 +10,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+## [8.0.3] - 2026-12-08
+
 ### Added
 
 - `swift-tools` can locate Swift declarations (`swift.definition`) and uses of the same symbol (`swift.references`) in a SwiftPM compiler index. Both are read-only and do not require SourceKit-LSP.
@@ -40,8 +42,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
   by itself now. A controller reports such a pause through the new
   `VoiceModeCallbacks.autoPaused`.
 
-- `/feature <goal>` now creates a feature, and the creation wizard of `/feature`
-  is gone, in the terminal and in the macOS app. Before, a bare `/feature` asked
+- **Breaking (outside the Chat API):** `/feature <goal>` now creates a feature,
+  and the creation wizard of `/feature` is gone, in the terminal and in the
+  macOS app. Before, a bare `/feature` asked
   for the goal, the template, the id, the names, and the transport of an MCP
   bridge, scaffolded the package itself, and handed a prompt to the Builder.
   Now anything after `/feature` that is not a subcommand is the goal: the
@@ -7965,7 +7968,8 @@ First stable release.
 - Removed local inference in favor of remote providers.
 - Removed the dedicated Xcode agent profile.
 
-[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.2...HEAD
+[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.3...HEAD
+[8.0.3]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.2...v8.0.3
 [8.0.2]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.1...v8.0.2
 [8.0.1]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.0...v8.0.1
 [8.0.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v7.0.1...v8.0.0
