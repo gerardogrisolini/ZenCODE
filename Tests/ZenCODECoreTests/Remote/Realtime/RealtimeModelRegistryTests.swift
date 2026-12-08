@@ -478,6 +478,24 @@ struct RealtimeModelRegistryTests {
         #expect(xAI.voices.last == RealtimeVoiceOption(id: "liora", summary: "Calm, grounded, luminous"))
     }
 
+    @Test("each provider points to its official page where the voices can be heard, the custom endpoint to none")
+    func voicesPreviewURLs() {
+        let urls = Dictionary(
+            uniqueKeysWithValues: RealtimeModelRegistry.entries.map { ($0.id, $0.voicesPreviewURL?.absoluteString) }
+        )
+        #expect(urls == [
+            "gemini": "https://aistudio.google.com/generate-speech",
+            "openai": "https://www.openai.fm",
+            "xai": "https://docs.grok.com/developers/model-capabilities/audio/text-to-speech#voices",
+            "custom": nil
+        ])
+        for entry in RealtimeModelRegistry.entries {
+            if let url = entry.voicesPreviewURL {
+                #expect(url.scheme == "https", "\(entry.id)")
+            }
+        }
+    }
+
     @Test("only the custom endpoint makes the input transcription model a setting")
     func inputTranscriptionModelIsConfigurableOnlyOnCustomEndpoints() {
         for entry in RealtimeModelRegistry.entries {
@@ -501,6 +519,10 @@ struct RealtimeModelRegistryTests {
         #expect(customApplied.entry.voice == "af_heart")
         #expect(customApplied.entry.inputTranscriptionModel == "whisper-1")
 
+        // The page where the voices can be heard survives the settings.
+        #expect(geminiApplied.entry.voicesPreviewURL?.absoluteString == "https://aistudio.google.com/generate-speech")
+        #expect(customApplied.entry.voicesPreviewURL == nil)
+
         // Everything else is the same match.
         for (original, applied) in [(gemini, geminiApplied), (custom, customApplied)] {
             #expect(applied.modelID == original.modelID)
@@ -512,6 +534,7 @@ struct RealtimeModelRegistryTests {
             #expect(applied.entry.dialect == original.entry.dialect)
             #expect(applied.entry.sampleRate == original.entry.sampleRate)
             #expect(applied.entry.voices == original.entry.voices)
+            #expect(applied.entry.voicesPreviewURL == original.entry.voicesPreviewURL)
             #expect(
                 applied.entry.inputTranscriptionModelIsConfigurable
                     == original.entry.inputTranscriptionModelIsConfigurable

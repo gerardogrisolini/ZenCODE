@@ -50,6 +50,9 @@ package struct RealtimeProviderEntry: Sendable, Equatable {
     /// The voices the provider documents, in catalog order; empty when the
     /// server decides which voices exist.
     package let voices: [RealtimeVoiceOption]
+    /// The provider's official page where its voices can be heard, or `nil`
+    /// when there is none.
+    package let voicesPreviewURL: URL?
     /// Whether the input transcription model is a setting: only for endpoints
     /// that run a local or self-hosted server.
     package let inputTranscriptionModelIsConfigurable: Bool
@@ -62,6 +65,7 @@ package struct RealtimeProviderEntry: Sendable, Equatable {
         inputTranscriptionModel: String?,
         sampleRate: Int = 24_000,
         voices: [RealtimeVoiceOption] = [],
+        voicesPreviewURL: URL? = nil,
         inputTranscriptionModelIsConfigurable: Bool = false
     ) {
         self.id = id
@@ -71,6 +75,7 @@ package struct RealtimeProviderEntry: Sendable, Equatable {
         self.inputTranscriptionModel = inputTranscriptionModel
         self.sampleRate = sampleRate
         self.voices = voices
+        self.voicesPreviewURL = voicesPreviewURL
         self.inputTranscriptionModelIsConfigurable = inputTranscriptionModelIsConfigurable
     }
 }
@@ -115,6 +120,7 @@ package struct RealtimeModelMatch: Sendable, Equatable {
                 ?? entry.inputTranscriptionModel,
             sampleRate: entry.sampleRate,
             voices: entry.voices,
+            voicesPreviewURL: entry.voicesPreviewURL,
             inputTranscriptionModelIsConfigurable: entry.inputTranscriptionModelIsConfigurable
         )
         return RealtimeModelMatch(
@@ -135,7 +141,9 @@ package enum RealtimeModelRegistry {
         dialect: .geminiLive,
         voice: "Charon",
         inputTranscriptionModel: nil,
-        voices: geminiVoices
+        voices: geminiVoices,
+        // The Google AI Studio gallery asks for a Google account.
+        voicesPreviewURL: URL(string: "https://aistudio.google.com/generate-speech")
     )
     private static let openAI = RealtimeProviderEntry(
         id: "openai",
@@ -143,7 +151,8 @@ package enum RealtimeModelRegistry {
         dialect: .openAIRealtime(.openAI),
         voice: "marin",
         inputTranscriptionModel: "gpt-4o-mini-transcribe",
-        voices: openAIVoices
+        voices: openAIVoices,
+        voicesPreviewURL: URL(string: "https://www.openai.fm")
     )
     private static let xAI = RealtimeProviderEntry(
         id: "xai",
@@ -152,7 +161,8 @@ package enum RealtimeModelRegistry {
         // xAI takes the lowercase voice ID.
         voice: "eve",
         inputTranscriptionModel: nil,
-        voices: xAIVoices
+        voices: xAIVoices,
+        voicesPreviewURL: URL(string: "https://docs.grok.com/developers/model-capabilities/audio/text-to-speech#voices")
     )
     private static let custom = RealtimeProviderEntry(
         id: "custom",

@@ -519,7 +519,13 @@ checked changes nothing and Esc cancels. For each model you check:
 - Gemini (30 preset voices), OpenAI (10) and xAI (28): a menu of the known
   voices, with the description the provider publishes and the provider's
   default marked. **Other voice ID** asks for the ID of a voice that is not
-  listed, for example a custom or cloned voice of your account.
+  listed, for example a custom or cloned voice of your account. Before the menu
+  the setup shows the provider's official page where you can listen to the
+  voices: Google AI Studio for Gemini (it needs a sign-in with a Google
+  account), OpenAI.fm for OpenAI, and the table of voices of the xAI
+  documentation for xAI. The samples are read by the providers'
+  text-to-speech models, which use the same voices; the setup plays no audio
+  and does not open the page.
 - Custom endpoints (a local or self-hosted OpenAI Realtime-compatible server):
   the voice ID your server expects, and the input transcription model, for
   example `whisper-1`. Only these endpoints ask for the transcription model;

@@ -12,6 +12,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Added
 
+- `zen --setup` > Providers and models > **Configure live voice for
+  \<provider\>** now shows, before the voice menu, the provider's official page
+  where you can listen to the voices: Google AI Studio for Gemini (it needs a
+  sign-in with a Google account), OpenAI.fm for OpenAI and the table of voices
+  of the xAI documentation for xAI. It is a line of text with the link: the
+  setup plays no audio and does not open the browser. A custom endpoint has no
+  such page and shows nothing.
+
 - `VoiceModeSession.resume()` resumes a paused voice mode on command, the same
   path as `/voice resume`; a host app can call it from a button.
 

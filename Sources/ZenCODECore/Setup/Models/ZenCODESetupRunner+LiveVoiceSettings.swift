@@ -8,7 +8,8 @@
 //  transcribes the user's speech. They are stored in the model's
 //  `generation.overrides` (`realtimeVoice`, `realtimeInputTranscriptionModel`)
 //  and applied when the live session connects. The audio sample rate is fixed
-//  and is not a setting.
+//  and is not a setting. Before the voice menu the setup shows the page where
+//  the provider's voices can be heard, when it has one; it plays no audio.
 //
 
 import Foundation
@@ -218,6 +219,9 @@ extension ZenCODESetupRunner {
                 initialChoice = .other
             } else {
                 initialChoice = entry.voice.map { .voice($0) } ?? .other
+            }
+            if let url = entry.voicesPreviewURL {
+                write("Listen to the \(entry.displayName) voices: \(url.absoluteString)\n")
             }
             guard let choice = selectVoice(
                 "Voice for \(title)",

@@ -6,7 +6,8 @@
 //  models the menu offers, the voice and (on a custom endpoint only) the
 //  input transcription model it stores in the model's generation overrides,
 //  and what Esc does. Every menu and prompt is injected, so no terminal is
-//  involved.
+//  involved. The page where the provider's voices can be heard comes before the
+//  voice menu.
 //
 
 import Foundation
@@ -88,6 +89,8 @@ struct LiveVoiceSetupTests {
         var modelMenuItems: [(value: Int, title: String, detail: String?)] = []
         var preselected: Set<Int>?
         var voiceMenuTitles: [String] = []
+        /// The output written when each voice menu was shown.
+        var outputAtVoiceMenu: [String] = []
         var voiceMenuItems: [TerminalCheckboxMenuItem<ZenCODESetupRunner.LiveVoiceChoice>] = []
         var voiceMenuSelection: ZenCODESetupRunner.LiveVoiceChoice?
         var prompts: [(label: String, defaultValue: String?, help: String)] = []
@@ -117,6 +120,7 @@ struct LiveVoiceSetupTests {
             },
             selectVoice: { title, items, selected in
                 recorder.voiceMenuTitles.append(title)
+                recorder.outputAtVoiceMenu.append(recorder.output)
                 recorder.voiceMenuItems = items
                 recorder.voiceMenuSelection = selected
                 guard let voice else {
@@ -264,7 +268,11 @@ struct LiveVoiceSetupTests {
         #expect(overrides.realtimeInputTranscriptionModel == nil)
         #expect(recorder.preselected == [0])
         #expect(recorder.prompts.isEmpty)
-        #expect(recorder.output == "\nLive voice for \(models[0].displayTitle)\nLive voice: Kore.\n")
+        #expect(
+            recorder.output == "\nLive voice for \(models[0].displayTitle)\n"
+                + "Listen to the Gemini voices: https://aistudio.google.com/generate-speech\n"
+                + "Live voice: Kore.\n"
+        )
 
         // Nothing but the overrides changed.
         let updated = try #require(result.first)
@@ -304,6 +312,66 @@ struct LiveVoiceSetupTests {
         #expect(xAI.count == 29)
         #expect(xAI.first { $0.value == .voice("eve") }?.detail == "Energetic and upbeat, British accent · default")
         #expect(xAI.first { $0.value == .voice("ara") }?.detail == "Warm and friendly")
+    }
+
+    // MARK: - Page to listen to the voices
+
+    @Test("the page where the provider's voices can be heard is shown after the heading and before the voice menu")
+    func voicePreviewLinkPrecedesTheVoiceMenu() throws {
+        let cases: [(model: AgentSettingsModelManifest, line: String)] = [
+            (
+                Self.geminiLive(),
+                "Listen to the Gemini voices: https://aistudio.google.com/generate-speech\n"
+            ),
+            (
+                Self.openAILive(),
+                "Listen to the OpenAI voices: https://www.openai.fm\n"
+            ),
+            (
+                Self.model("grok-voice-latest", provider: Self.xAIProvider),
+                "Listen to the xAI voices: "
+                    + "https://docs.grok.com/developers/model-capabilities/audio/text-to-speech#voices\n"
+            )
+        ]
+
+        for (model, line) in cases {
+            let recorder = Recorder()
+
+            _ = try Self.configure([model], recorder: recorder, voice: { $0 })
+
+            let heading = "\nLive voice for \(model.displayTitle)\n"
+            // When the voice menu appeared, the output was the heading and the
+            // link, in this order and nothing else.
+            #expect(recorder.outputAtVoiceMenu == [heading + line], "\(model.modelID)")
+            #expect(recorder.output.hasPrefix(heading + line), "\(model.modelID)")
+            #expect(recorder.output.components(separatedBy: line).count == 2, "\(model.modelID)")
+        }
+    }
+
+    @Test("each model shows the page of its own provider")
+    func voicePreviewLinkFollowsTheProviderOfEachModel() throws {
+        let models = [Self.geminiLive(), Self.openAILive()]
+        let recorder = Recorder()
+
+        _ = try Self.configure(models, recorder: recorder, voice: { $0 })
+
+        let geminiLine = "Listen to the Gemini voices: https://aistudio.google.com/generate-speech\n"
+        let openAILine = "Listen to the OpenAI voices: https://www.openai.fm\n"
+        #expect(recorder.outputAtVoiceMenu.count == 2)
+        #expect(recorder.outputAtVoiceMenu.first?.hasSuffix(geminiLine) == true)
+        #expect(recorder.outputAtVoiceMenu.last?.hasSuffix(openAILine) == true)
+    }
+
+    @Test("a custom endpoint has no page to listen to and shows no link")
+    func customEndpointShowsNoVoicePreviewLink() throws {
+        let recorder = Recorder()
+
+        _ = try Self.configure([Self.customLive()], recorder: recorder, texts: ["af_heart", "whisper-1"])
+
+        #expect(!recorder.output.contains("Listen to"))
+        #expect(!recorder.output.contains("http"))
+        #expect(recorder.outputAtVoiceMenu.isEmpty)
+        #expect(recorder.output.hasPrefix("\nLive voice for \(Self.customLive().displayTitle)\n"))
     }
 
     @Test("the saved voice is preselected, matched without regard to case")
