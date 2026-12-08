@@ -212,7 +212,9 @@ struct SwiftToolsFeatureMain {
             AnyFeatureTool(SwiftTestTool()),
             AnyFeatureTool(SwiftRunTool()),
             AnyFeatureTool(SwiftPackageTool()),
-            AnyFeatureTool(SwiftOutlineTool())
+            AnyFeatureTool(SwiftOutlineTool()),
+            AnyFeatureTool(SwiftDefinitionTool()),
+            AnyFeatureTool(SwiftReferencesTool())
         ])
     }
 }

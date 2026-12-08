@@ -12,6 +12,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Added
 
+- `swift-tools` can locate Swift declarations (`swift.definition`) and uses of the same symbol (`swift.references`) in a SwiftPM compiler index. Both are read-only and do not require SourceKit-LSP.
+
 - `zen --setup` > Providers and models > **Configure live voice for
   \<provider\>** now shows, before the voice menu, the provider's official page
   where you can listen to the voices: Google AI Studio for Gemini (it needs a

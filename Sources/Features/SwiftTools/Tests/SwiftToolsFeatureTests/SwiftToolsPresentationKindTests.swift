@@ -20,7 +20,9 @@ struct SwiftToolsPresentationKindTests {
         Expectation(name: "swift.test", tool: AnyFeatureTool(SwiftTestTool()), kind: .other, action: "Test"),
         Expectation(name: "swift.run", tool: AnyFeatureTool(SwiftRunTool()), kind: .other, action: "Run"),
         Expectation(name: "swift.package", tool: AnyFeatureTool(SwiftPackageTool()), kind: .manage, action: "Manage"),
-        Expectation(name: "swift.outline", tool: AnyFeatureTool(SwiftOutlineTool()), kind: .inspect, action: "Inspect")
+        Expectation(name: "swift.outline", tool: AnyFeatureTool(SwiftOutlineTool()), kind: .inspect, action: "Inspect"),
+        Expectation(name: "swift.definition", tool: AnyFeatureTool(SwiftDefinitionTool()), kind: .inspect, action: "Inspect"),
+        Expectation(name: "swift.references", tool: AnyFeatureTool(SwiftReferencesTool()), kind: .inspect, action: "Inspect")
     ]
 
     @Test func toolKindsAndActionsMatchTheExpectedPresentation() {

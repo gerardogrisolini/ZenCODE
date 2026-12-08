@@ -665,6 +665,15 @@ tools to a profile or `/tools` selection. After installation, its package can be
 selected and managed exactly like a local Builder feature. The Web feature
 (`web.search`, `web.fetch`) is described in [web.md](web.md).
 
+`swift.definition` and `swift.references` take a Swift source `path`, a 1-based
+`line`, and a 1-based UTF-8 byte `column`. Results use the same coordinates.
+They read the compiler index, not text matches: only indexed Swift sources and
+symbols are covered. Build the relevant targets with `swift build --enable-index-store`
+(or `swift test --enable-index-store` to include tests), and rebuild after edits.
+The default store is `.build/debug/index/store` in the nearest enclosing package;
+pass `indexStorePath` for a different configuration or build directory. Neither
+tool runs a build or starts SourceKit-LSP.
+
 The **Features** step of `zen --setup` covers the same lifecycle. Its rows are
 grouped as `Bundled`/`Generated` (check to enable, uncheck to disable),
 `Installable` (not installed yet), and, only when source changes are available,

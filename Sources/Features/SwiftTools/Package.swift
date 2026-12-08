@@ -17,10 +17,12 @@ let package = Package(
         .package(name: "ZenCODE", path: "../../..")
     ],
     targets: [
+        .target(name: "SwiftIndexReader", linkerSettings: [.linkedLibrary("dl", .when(platforms: [.linux]))]),
         .executableTarget(
             name: "swift-tools-feature",
             dependencies: [
                 .product(name: "FeatureKit", package: "ZenCODE"),
+                "SwiftIndexReader",
                 .product(name: "ToolCore", package: "ZenCODE")
             ],
             swiftSettings: memberImportVisibilitySettings
