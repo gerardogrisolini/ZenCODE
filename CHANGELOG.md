@@ -10,7 +10,42 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Added
+
+- `VoiceModeSession.resume()` resumes a paused voice mode on command, the same
+  path as `/voice resume`; a host app can call it from a button.
+
+### Changed
+
+- Live voice that stays quiet for 5 minutes now pauses itself instead of
+  stopping. Before, the idle timeout failed the controller: it closed the
+  provider connection and ended the audio, and `/voice on` was needed to start
+  again. Now only the audio is suspended, as with `/voice pause`: the microphone
+  is released, the status shows the paused state, and voice mode stays on. The
+  connection with the provider stays open, so the tools the live model started
+  and the agents they run are not interrupted and their results still reach the
+  conversation; what the model says while paused is not read aloud.
+  `/voice resume` (or a bare `/voice`) listens again and the 5 minutes start
+  over. A pause for inactivity leaves no opt-out: only an error stops live voice
+  by itself now. A controller reports such a pause through the new
+  `VoiceModeCallbacks.autoPaused`.
+
 ### Fixed
+
+- A Gemini Live session whose prepaid credits or quota are depleted now says so:
+  the provider closes the WebSocket with code 1011 right after the setup and a
+  reason such as "Your prepayment credits are depleted", which was shown as
+  "Gemini reported a server error. Try again shortly." and is now reported as
+  "Gemini reports that the quota or billing limit has been reached. Check the
+  plan and billing details." The close reason is only matched against a fixed
+  list of tokens and is never kept or shown. The match applies to the close of
+  every live provider. Trade-off: a close frame has no status code, so a rate
+  limit that closes the socket with 1011 and a text that names the quota (for
+  example the standard text of a Gemini 429) is reported as a quota too, and the
+  user is told to check the plan and billing instead of to wait a moment, while
+  the `error` message of a 429 is still a rate limit. Contract tests now pin the
+  Gemini Live thinking levels, the blocking behavior of the tools and the quota
+  reporting.
 
 - A Gemini Live model in the fast mode (`/think` `off`, `minimal`, or no level),
   such as the Organizer's `gemini-4-live`, no longer stops after its first tool

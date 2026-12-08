@@ -489,18 +489,25 @@ loading a saved session. Switching to a non-live model stops it with
 `/voice on`, `/voice off`, `/voice pause` and `/voice resume` work as for
 dictation; in the pause the microphone is closed.
 
-After 5 minutes without speech, answers or tools, live voice stops with
-`Voice: live voice stopped after 5 minutes without speech. /voice on starts it again.`
-The voice is a setting of the model (see [Voice and settings](#voice-and-settings));
-the audio devices are not a choice.
+After 5 minutes without speech, answers or tools, live voice pauses itself with
+`Voice: live voice paused after 5 minutes without speech. Running tools and agents are not interrupted. /voice resume resumes it.`
+Only the audio is suspended, as with `/voice pause`: the microphone is released,
+the status shows the paused state, and the voice mode stays on. The connection
+with the provider stays open, so the tools the live model started and the
+agents they run keep working and their results still reach the conversation;
+what the model says meanwhile is not read aloud. `/voice resume` (or a bare
+`/voice`) listens again, and the 5 minutes start over. The voice is a setting of
+the model (see [Voice and settings](#voice-and-settings)); the audio devices are
+not a choice.
 
 `/voice off` is kept. Live voice that you switch off with `/voice off` (also when
-it is already off), and live voice that stops by itself, by the idle timeout or
-by an error, does not start again by itself: not after `/sessions new` or
+it is already off), and live voice that stops by itself because of an error,
+does not start again by itself: not after `/sessions new` or
 loading a saved session, `/tools`, a change of agent or a model preload, nor, in
 the app, when a window becomes active on the same model. It starts again with
 `/voice on`, or when you select another live model; a text model selected in
-between starts nothing and does not cancel the choice.
+between starts nothing and does not cancel the choice. A live voice that paused
+itself is not stopped: it is still on and `/voice resume` is enough.
 
 ### Voice and settings
 

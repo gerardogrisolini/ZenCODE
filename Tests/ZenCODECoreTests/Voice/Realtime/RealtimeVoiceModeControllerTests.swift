@@ -313,20 +313,74 @@ struct RealtimeVoiceModeControllerTests {
         }
     }
 
-    @Test("A quiet live voice stops after the idle timeout")
-    func idleTimeoutStops() async throws {
+    @Test("A quiet live voice pauses itself after the idle timeout and keeps the link open")
+    func idleTimeoutPauses() async throws {
         try await Self.withHarness(idleTimeout: .milliseconds(150)) { harness in
             await harness.start()
 
             #expect(await Self.waitUntil {
-                !harness.recorder.events.failures.isEmpty
+                !harness.recorder.events.autoPauses.isEmpty
             })
-            #expect(harness.recorder.events.failures == [
-                "Voice: live voice stopped after 5 minutes without speech. /voice on starts it again.\n"
+            #expect(harness.recorder.events.autoPauses == [
+                "Voice: live voice paused after 5 minutes without speech. Running tools and agents are not interrupted. /voice resume resumes it.\n"
             ])
-            #expect(!(await harness.controller.isActive))
+            // Paused, not stopped: the audio is released, nothing failed, and the
+            // link, which the tools and the agents of the live session run on,
+            // stays attached.
+            #expect(await harness.controller.isPaused)
+            #expect(await harness.controller.isActive)
+            #expect(harness.recorder.events.failures.isEmpty)
             #expect(harness.audio.stops == 1)
-            #expect(!harness.link.isOpen)
+            #expect(harness.linkLog.endStreams == 1)
+            #expect(harness.link.isOpen)
+            #expect(!(await harness.controller.isIdleCheckScheduled))
+        }
+    }
+
+    @Test("A live voice paused by inactivity still presents the conversation and resumes on command")
+    func idlePauseKeepsTheConversationAndResumes() async throws {
+        try await Self.withHarness(idleTimeout: .milliseconds(150)) { harness in
+            await harness.start()
+            #expect(await Self.waitUntil { !harness.recorder.events.autoPauses.isEmpty })
+
+            // A tool of the live model completes while the voice is paused: its
+            // events reach the conversation as before, and no audio plays.
+            let call = DirectAgentToolCall(id: "1", name: "agent_wait", argumentsObject: [:], argumentsJSON: "{}")
+            let result = DirectAgentToolResult(output: "done", summary: "waited")
+            harness.link.yieldConversation(.toolStarted(call))
+            harness.link.yieldConversation(.toolCompleted(call, result))
+            harness.link.yield(.audio(Data([9])))
+            harness.link.yield(.interrupted)
+            #expect(await Self.waitUntil { harness.audio.interruptions == 1 })
+            #expect(harness.audio.playback.isEmpty)
+            var iterator = harness.link.conversation.makeAsyncIterator()
+            #expect(await iterator.next() == .toolStarted(call))
+            #expect(await iterator.next() == .toolCompleted(call, result))
+            #expect(harness.link.isOpen)
+            #expect(!(await harness.controller.isIdleCheckScheduled))
+
+            // Resuming starts the audio device again and the wait starts over.
+            #expect(await harness.controller.setPaused(false))
+            #expect(harness.audio.starts == 2)
+            #expect(!(await harness.controller.isPaused))
+            #expect(await harness.controller.isIdleCheckScheduled)
+
+            harness.link.yield(.audio(Data([4])))
+            #expect(await Self.waitUntil { harness.audio.playback == [Data([4])] })
+        }
+    }
+
+    @Test("A live voice paused by hand does not announce a pause for inactivity")
+    func manualPauseIsNotAnInactivityPause() async throws {
+        try await Self.withHarness(idleTimeout: .milliseconds(150)) { harness in
+            await harness.start()
+            // Paused by hand before the timeout: no wait runs, so it cannot pause
+            // again or announce a pause nobody asked for.
+            #expect(await harness.controller.setPaused(true))
+            try await Task.sleep(for: .milliseconds(400))
+            #expect(harness.recorder.events.autoPauses.isEmpty)
+            #expect(harness.audio.stops == 1)
+            #expect(await harness.controller.isActive)
         }
     }
 
@@ -537,7 +591,8 @@ private extension RealtimeVoiceModeControllerTests {
                 listeningChanged: { listening in
                     log.appendListening(listening)
                     await log.listeningHook?(listening)
-                }
+                },
+                autoPaused: { message in log.appendAutoPause(message) }
             )
         }
 
@@ -560,6 +615,7 @@ private extension RealtimeVoiceModeControllerTests {
             var speaking: [Bool] = []
             var utterances: [VoiceModeUtterance] = []
             var dictation: [UInt64] = []
+            var autoPauses: [String] = []
         }
 
         private let storage = Mutex(Events())
@@ -599,6 +655,10 @@ private extension RealtimeVoiceModeControllerTests {
 
         func appendListening(_ listening: Bool) {
             storage.withLock { $0.listening.append(listening) }
+        }
+
+        func appendAutoPause(_ message: String) {
+            storage.withLock { $0.autoPauses.append(message) }
         }
     }
 

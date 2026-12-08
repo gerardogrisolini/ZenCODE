@@ -1146,7 +1146,9 @@ window hands them back:
   presented, or `nil`;
 - `interruptPlayback()` for `Esc`.
 
-`handleCommand(_:)` runs a whole `/voice …` line. Pass `turnInstruction()` as
+`handleCommand(_:)` runs a whole `/voice …` line; `resume()` resumes a paused
+voice mode as `/voice resume` does, e.g. from a button, also after live voice
+paused itself for inactivity (see below). Pass `turnInstruction()` as
 the `turnInstructionProvider` of each `ChatTurnRequest`: it is the voice
 instruction while voice mode listens, `nil` otherwise, also while voice mode
 is starting and has not heard the microphone a first time. Call
@@ -1184,8 +1186,8 @@ and a text model leaves a dictation alone. Call it whenever the window's model
 changes, with `sessionChanged: true` after a model preload or when the window
 runs another session, so that live voice moves to the new session; calls that
 arrive while one runs are coalesced. Voice mode that the user switched off with
-`/voice off` (also when it was off already), or that stopped by itself after the
-idle timeout or an error, is not started again by following: only `/voice on`,
+`/voice off` (also when it was off already), or that stopped by itself after an
+error, is not started again by following: only `/voice on`,
 or a window whose model is another live model, ends that opt-out. A window that
 becomes active is followed by `setHost(_:announcingMessagesSince:followingSessionModel:)`;
 a window that runs a `/voice …` line passes `followingSessionModel: false`, so
@@ -1193,6 +1195,13 @@ that the switch does not start a live voice that the line is about to decide
 on. A live voice controller belongs to the model of its host, so a new host
 stops it first. While it runs, `turnInstruction()` is `nil` and no shared-chat
 message is announced.
+
+A live voice that stays quiet for 5 minutes pauses itself instead of stopping:
+the controller reports it with `VoiceModeCallbacks.autoPaused`, the session's
+`state.isPaused` turns `true`, the host is shown the reason, and voice mode stays
+on (no opt-out, no `voiceModeDidStop()`). Only the audio is released: the link
+stays attached, so the tools of the live model and the agents they started are
+not interrupted. `resume()` or `/voice resume` listens again.
 
 ```swift
 func voiceModeUsesRealtimeModel() async -> Bool {

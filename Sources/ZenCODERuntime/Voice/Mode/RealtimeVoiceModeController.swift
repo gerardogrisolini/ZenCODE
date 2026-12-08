@@ -27,8 +27,10 @@ package actor RealtimeVoiceModeController: VoiceModeController {
 
     /// Shown when the provider connection does not become ready in time.
     static let readyTimeoutMessage = "Voice: live voice could not start: the provider connection did not become ready. Run /voice on to retry.\n"
-    /// Shown when nobody speaks and nothing is read aloud for too long.
-    static let idleTimeoutMessage = "Voice: live voice stopped after 5 minutes without speech. /voice on starts it again.\n"
+    /// Shown when nobody speaks and nothing is read aloud for too long, as live
+    /// voice pauses. Only the audio is suspended: the conversation, its tools and
+    /// the agents it started go on.
+    static let idleTimeoutMessage = "Voice: live voice paused after 5 minutes without speech. Running tools and agents are not interrupted. /voice resume resumes it.\n"
     static let sessionEndedMessage = "Voice: live voice stopped: the session ended.\n"
     static let unsupportedMessage = "ZenCODE: live voice is not available on this platform; this model still answers typed prompts.\n"
 
@@ -348,13 +350,13 @@ package actor RealtimeVoiceModeController: VoiceModeController {
 
     // MARK: - Inactivity
 
-    /// Records activity: the wait before the controller stops starts over.
+    /// Records activity: the wait before the controller pauses starts over.
     func touch() {
         lastActivity = .now
         scheduleIdleCheck()
     }
 
-    /// Whether the wait before the controller stops for inactivity runs.
+    /// Whether the wait before the controller pauses for inactivity runs.
     var isIdleCheckScheduled: Bool {
         idleTask != nil
     }
@@ -379,7 +381,7 @@ package actor RealtimeVoiceModeController: VoiceModeController {
         }
     }
 
-    /// How long the voice may stay quiet before it stops.
+    /// How long the voice may stay quiet before it pauses.
     private func idleRemaining() -> Duration {
         guard isActive, !isPaused else {
             return .zero
@@ -389,6 +391,10 @@ package actor RealtimeVoiceModeController: VoiceModeController {
         return quietFor < idleTimeout ? idleTimeout - quietFor : .zero
     }
 
+    /// The voice stayed quiet for the whole idle timeout: it pauses itself.
+    /// Only the audio device is released and the microphone stream ends; the
+    /// link stays open, so the conversation, the tools of the live model and the
+    /// agents they started run on, and `/voice resume` hears the provider again.
     private func idleTimeoutElapsed() async {
         guard isActive, !isPaused else {
             return
@@ -403,7 +409,16 @@ package actor RealtimeVoiceModeController: VoiceModeController {
             touch()
             return
         }
-        await fail(Self.idleTimeoutMessage)
+        // This runs inside the idle task, which ends here: forget it instead of
+        // cancelling it, so that the pause is not awaited from a cancelled task
+        // (a cancelled stop kills the audio programs without the grace they get).
+        idleTask = nil
+        await setPaused(true)
+        // A stop or a resume while the audio device stopped has the last word.
+        guard isActive, isPaused else {
+            return
+        }
+        await callbacks.autoPaused(Self.idleTimeoutMessage)
     }
 
     // MARK: - Shutdown

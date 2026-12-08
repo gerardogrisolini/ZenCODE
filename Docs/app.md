@@ -560,7 +560,7 @@ Switching to a non-live model stops live voice, as in the terminal. The model
 uses the window's tool consent.
 
 `/voice off` is kept for the whole app, as in the terminal: voice mode that you
-switch off, or that stops by itself after the idle timeout or an error, is not
+switch off, or that stops by itself after an error, is not
 started again by a window that becomes active on the same model, a new or
 loaded session, or a change of agent or tools. It starts again with `/voice on`
 or when a window with another live model becomes active. A `/voice …` line
@@ -568,6 +568,12 @@ typed in a window that is not the active one makes it the active window
 without starting live voice first, so the line decides on voice mode. While
 live voice plays an answer, `Esc` stops the playback and the generation of the
 answer (see [Interrupting an answer](voice.md#interrupting-an-answer)).
+
+Live voice that stays quiet for 5 minutes pauses itself, as `/voice pause` does:
+the window's status shows the paused microphone (`mic.slash`), the audio is
+released, and voice mode stays on. The window's turns, tools and agents are not
+interrupted; `/voice resume` (or a bare `/voice`) listens again. See
+[Starting and stopping](voice.md#starting-and-stopping).
 
 Voice turns show in the window voice follows like typed turns: what you said as
 your prompt, the provider's spoken answer as assistant text, and its tool calls

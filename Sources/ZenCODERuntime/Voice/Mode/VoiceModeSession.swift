@@ -23,8 +23,13 @@ import Synchronization
 /// the microphone and speaks by itself instead, and the session follows the
 /// model with ``followSessionModel()``. Following starts live voice by itself,
 /// but never against the user: `/voice off`, or live voice that stopped on its
-/// own (idle timeout, error), is remembered, and the microphone stays off until
+/// own (an error), is remembered, and the microphone stays off until
 /// `/voice on` or until the host selects another live model.
+///
+/// A live voice that stays quiet pauses itself after 5 minutes (see
+/// ``VoiceModeCallbacks/autoPaused``): voice mode stays on, only the audio is
+/// suspended, and the conversation, its tools and the agents it started run
+/// on. ``resume()``, `/voice resume` or a bare `/voice` listens again.
 ///
 /// One session drives one controller, so an app runs one session for the
 /// whole process (one microphone) and points it at the active window with
@@ -245,7 +250,7 @@ public final class VoiceModeSession {
     /// are coalesced and followed afterwards, so two controllers never start.
     ///
     /// Voice mode that is off because the user ran `/voice off`, or because its
-    /// controller stopped on its own (idle timeout, error), is not started
+    /// controller stopped on its own (an error), is not started
     /// again by following: not for a new session, a tool or agent change, a
     /// preload, nor a switch of host on the same model. That ends with
     /// `/voice on`, or when the host selects another live model, told apart by
@@ -473,6 +478,29 @@ public final class VoiceModeSession {
         publishState()
     }
 
+    /// Controller `generation` paused itself, e.g. after a long inactivity: the
+    /// state is paused from now on, as after `/voice pause`, and `message` says
+    /// why. Voice mode stays on and nothing else is touched: the host, the
+    /// turn in progress and the agents keep running, and `/voice resume` (see
+    /// ``resume()``) listens again. A report of a replaced or stopped
+    /// controller, or of one that was resumed meanwhile, changes nothing.
+    private func controllerDidAutoPause(_ message: String, generation: UInt64) async {
+        guard generation == controllerGeneration,
+              let controller,
+              await controller.isPaused,
+              // Rechecked after the suspension above: voice mode may have been
+              // stopped, replaced or paused by hand meanwhile.
+              self.controller === controller,
+              generation == controllerGeneration,
+              !facts.isPaused else {
+            return
+        }
+        facts.isPaused = true
+        publishState()
+        await cancelDialogue()
+        await showSystemMessage(message)
+    }
+
     /// The controller while it listens: the live-chat dialogue announces,
     /// reads and asks only then.
     func availableController() async -> (any VoiceModeController)? {
@@ -506,7 +534,7 @@ public final class VoiceModeSession {
         case .pause:
             await setPaused(true)
         case .resume:
-            await setPaused(false)
+            await resume()
         case .togglePause:
             guard let controller = await activeController() else {
                 await showFailureMessage(Self.offMessage)
@@ -620,6 +648,15 @@ public final class VoiceModeSession {
         await showSystemMessage(wasOn ? "Voice: off.\n" : "Voice: already off.\n")
     }
 
+    /// Resumes a paused voice mode on command, whether it was paused with
+    /// `/voice pause` or paused itself after a long inactivity: the controller
+    /// listens (and, on live voice, hears the provider) again, and the host is
+    /// shown the result like for `/voice resume`, which runs this. Voice mode
+    /// that is off is not started: that is `/voice on`.
+    public func resume() async {
+        await setPaused(false)
+    }
+
     private func setPaused(_ paused: Bool) async {
         guard let controller = await activeController() else {
             await showFailureMessage(Self.offMessage)
@@ -723,6 +760,9 @@ public final class VoiceModeSession {
             },
             listeningChanged: { [weak self] isListening in
                 await self?.listeningChanged(isListening, generation: generation)
+            },
+            autoPaused: { [weak self] message in
+                await self?.controllerDidAutoPause(message, generation: generation)
             }
         )
     }

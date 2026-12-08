@@ -339,7 +339,7 @@ struct ZenVoiceRealtimeTests {
             let controller = try #require(probe.latest)
             await waitUntil("voice mode is on") { runtime.voiceState.isOn }
 
-            // The controller gives up on its own, as on an idle timeout.
+            // The controller gives up on its own, as after an error.
             await controller.stop()
             runtime.windowDidBecomeActive(second)
             await runtime.waitForVoice()

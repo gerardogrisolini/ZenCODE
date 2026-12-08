@@ -49,6 +49,12 @@ public struct VoiceModeCallbacks: Sendable {
     /// controller that never reports it is taken to listen from the moment
     /// ``VoiceModeController/start()`` returns.
     public let listeningChanged: @Sendable (Bool) async -> Void
+    /// The controller paused itself, e.g. after a long inactivity, without
+    /// being asked to (see ``VoiceModeController/setPaused(_:)``). The session
+    /// then shows the state as paused and the text, which says why and how to
+    /// resume; it ends with a newline. Nothing but the audio is suspended:
+    /// the conversation, its tools and the agents it started keep running.
+    public let autoPaused: @Sendable (String) async -> Void
 
     init(
         systemMessage: @escaping @Sendable (String) async -> Void,
@@ -56,7 +62,8 @@ public struct VoiceModeCallbacks: Sendable {
         utteranceRecognized: @escaping @Sendable (VoiceModeUtterance) async -> Void,
         dictationChanged: @escaping @Sendable (UInt64, String) async -> Void,
         speakingChanged: @escaping @Sendable (Bool) async -> Void,
-        listeningChanged: @escaping @Sendable (Bool) async -> Void = { _ in }
+        listeningChanged: @escaping @Sendable (Bool) async -> Void = { _ in },
+        autoPaused: @escaping @Sendable (String) async -> Void = { _ in }
     ) {
         self.systemMessage = systemMessage
         self.failureMessage = failureMessage
@@ -64,6 +71,7 @@ public struct VoiceModeCallbacks: Sendable {
         self.dictationChanged = dictationChanged
         self.speakingChanged = speakingChanged
         self.listeningChanged = listeningChanged
+        self.autoPaused = autoPaused
     }
 }
 

@@ -628,9 +628,104 @@ struct VoiceModeSessionRealtimeTests {
         #expect(await otherModel.attachRequests == 1)
     }
 
+    // MARK: - Live voice that paused itself
+
+    static let inactivityPauseMessage = "Voice: live voice paused after 5 minutes without speech. Running tools and agents are not interrupted. /voice resume resumes it.\n"
+
+    @Test("Live voice that paused itself after inactivity leaves voice mode on and paused")
+    func aControllerThatPausedItselfIsPaused() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: true, modelIdentifier: "live-a")
+        await harness.session.handleCommand("/voice on")
+        let live = try await Self.startedLive(harness, count: 1)
+        let link = try #require(harness.created.links.first)
+
+        await live.pauseOnItsOwn(Self.inactivityPauseMessage)
+
+        let state = await harness.session.state
+        #expect(state.isOn)
+        #expect(state.isPaused)
+        #expect(await harness.host.systemMessages.last == Self.inactivityPauseMessage)
+        // A pause is not a stop: no opt-out, the controller and its link live on,
+        // and the host is not told that voice mode ended.
+        #expect(await harness.session.isOptedOut == false)
+        #expect(await harness.session.controller === live)
+        #expect(await live.stops == 0)
+        #expect(link.isOpen)
+        #expect(await harness.host.stops == 0)
+        // Following the model neither replaces it nor resumes it.
+        await harness.session.followSessionModel(sessionChanged: false)
+        #expect(harness.created.realtime.count == 1)
+        #expect(await harness.session.state.isPaused)
+    }
+
+    @Test("Voice mode paused for inactivity resumes on command, by the function and by /voice")
+    func anAutoPausedSessionResumesOnCommand() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: true, modelIdentifier: "live-a")
+        await harness.session.handleCommand("/voice on")
+        let live = try await Self.startedLive(harness, count: 1)
+
+        await live.pauseOnItsOwn(Self.inactivityPauseMessage)
+        await harness.session.resume()
+
+        #expect(await live.isPaused == false)
+        #expect(await harness.session.state.isOn)
+        #expect(await harness.session.state.isPaused == false)
+        #expect(await harness.host.systemMessages.last == "Voice: resumed.\n")
+        #expect(await live.stops == 0)
+
+        // Paused for inactivity again: the commands resume it as well.
+        await live.pauseOnItsOwn(Self.inactivityPauseMessage)
+        #expect(await harness.session.state.isPaused)
+        await harness.session.handleCommand("/voice resume")
+        #expect(await harness.session.state.isPaused == false)
+        #expect(await live.isPaused == false)
+
+        await live.pauseOnItsOwn(Self.inactivityPauseMessage)
+        await harness.session.handleCommand("/voice")
+        #expect(await harness.session.state.isPaused == false)
+        #expect(await live.isPaused == false)
+        #expect(harness.created.realtime.count == 1)
+    }
+
+    @Test("Resuming voice mode that is not paused or is off says so and starts nothing")
+    func resumeWithoutAPauseChangesNothing() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: true, modelIdentifier: "live-a")
+
+        await harness.session.resume()
+        #expect(await harness.host.failureMessages == ["ZenCODE: voice mode is off. Run /voice on to start it.\n"])
+        #expect(harness.created.realtime.isEmpty)
+
+        await harness.session.handleCommand("/voice on")
+        _ = try await Self.startedLive(harness, count: 1)
+        await harness.session.resume()
+        #expect(await harness.host.systemMessages.last == "Voice: already listening.\n")
+        #expect(await harness.session.state.isPaused == false)
+    }
+
+    @Test("A pause report of a replaced controller, or of one resumed meanwhile, changes nothing")
+    func aStalePauseReportChangesNothing() async throws {
+        let harness = await Self.makeHarness(usesRealtimeModel: true, modelIdentifier: "live-a")
+        await harness.session.handleCommand("/voice on")
+        let first = try await Self.startedLive(harness, count: 1)
+        await harness.session.handleCommand("/voice off")
+        await harness.session.handleCommand("/voice on")
+        let second = try await Self.startedLive(harness, count: 2)
+        let messages = await harness.host.systemMessages
+
+        // The controller of an older generation.
+        await first.pauseOnItsOwn(Self.inactivityPauseMessage)
+        #expect(await harness.session.state.isPaused == false)
+        #expect(await harness.host.systemMessages == messages)
+
+        // The current one was resumed before the report arrived.
+        await second.reportAutoPause(Self.inactivityPauseMessage)
+        #expect(await harness.session.state.isPaused == false)
+        #expect(await harness.host.systemMessages == messages)
+    }
+
     // MARK: - Voice mode that stopped by itself stays off
 
-    @Test("Live voice that stopped on its own, as on an idle timeout, is not started again by following the model")
+    @Test("Live voice that stopped on its own, as after an error, is not started again by following the model")
     func aControllerThatStoppedOnItsOwnStaysOff() async throws {
         let harness = await Self.makeHarness(usesRealtimeModel: true, modelIdentifier: "live-a")
         await harness.session.handleCommand("/voice on")
@@ -876,10 +971,23 @@ struct VoiceModeSessionRealtimeTests {
             await link?.close()
         }
 
-        /// The controller stops by itself: an idle timeout, an error. Nobody
-        /// told it to, so it is no `stop()`.
+        /// The controller stops by itself: an error. Nobody told it to, so it
+        /// is no `stop()`.
         func stopOnItsOwn() {
             isActive = false
+        }
+
+        /// The controller pauses itself, as live voice does after a long
+        /// inactivity: nobody told it to, so the session hears it only through
+        /// the callback.
+        func pauseOnItsOwn(_ message: String) async {
+            isPaused = true
+            await callbacks.autoPaused(message)
+        }
+
+        /// The report of a pause without the pause: it was resumed meanwhile.
+        func reportAutoPause(_ message: String) async {
+            await callbacks.autoPaused(message)
         }
 
         func speak(_ text: String, rendering: VoiceModeSpeechRendering) async -> Bool {

@@ -249,16 +249,117 @@ struct RealtimeConnectionFrameAssemblerTests {
         #expect(RealtimeFrameAssembler.closeFailure(code: closeCase.code) == thrown)
     }
 
-    @Test("the reason of a close frame is never kept")
-    func closeReasonIsDropped() {
+    struct DroppedReasonCase: CustomTestStringConvertible, Sendable {
+        let code: UInt16
+        let reason: String
+        let expected: RealtimeFailure
+
+        var testDescription: String { "close \(code)" }
+    }
+
+    static let droppedReasonCases: [DroppedReasonCase] = [
+        DroppedReasonCase(
+            code: 1008,
+            reason: "secret-provider-text sk-live-123",
+            expected: RealtimeFailure(.providerError, closeCode: 1008)
+        ),
+        // Here the reason is matched: its quota token decides the cause.
+        DroppedReasonCase(
+            code: 1011,
+            reason: "Quota exceeded for key sk-live-123 at https://secret.example/v1",
+            expected: RealtimeFailure(.quota, closeCode: 1011)
+        )
+    ]
+
+    @Test("the reason of a close frame is never kept, also when it decides the cause", arguments: droppedReasonCases)
+    func closeReasonIsDropped(_ dropped: DroppedReasonCase) {
         var assembler = RealtimeFrameAssembler()
-        let reason = "secret-provider-text sk-live-123"
 
-        let thrown = failure { _ = try assembler.append(.close(code: 1008, reason: reason)) }
+        let thrown = failure { _ = try assembler.append(.close(code: dropped.code, reason: dropped.reason)) }
 
-        #expect(thrown == RealtimeFailure(.providerError, closeCode: 1008))
+        // The failure is equal to one made of the cause and the code alone, so
+        // no other field holds the reason.
+        #expect(thrown == dropped.expected)
         #expect(thrown?.errorDescription?.contains("secret") == false)
+        #expect(thrown?.errorDescription?.contains("sk-live") == false)
         #expect(thrown.map { String(describing: $0).contains("secret") } == false)
+        #expect(thrown.map { String(describing: $0).contains("sk-live") } == false)
+    }
+
+    // MARK: - Close: quota
+
+    static let creditsDepletedReason =
+        "Your prepayment credits are depleted. Please go to AI Studio at https://ai.studio/projects to upgrade your plan."
+
+    /// Reasons that a 1011 close turns into a quota failure. Each token of the
+    /// list that the assembler matches is the only one present in at least one
+    /// of them.
+    static let quotaReasons = [
+        // "credits are depleted".
+        creditsDepletedReason,
+        // The same token in capitals.
+        "YOUR PREPAYMENT CREDITS ARE DEPLETED",
+        // "quota" and "billing": the standard text of a Gemini 429 (a rate
+        // limit), which a close frame cannot tell from a depleted balance.
+        "You exceeded your current quota, please check your plan and billing details.",
+        // "quota" alone.
+        "Quota exceeded for metric generate_content_requests.",
+        // "billing" alone.
+        "The billing account is closed.",
+        // "resource_exhausted" alone.
+        "RESOURCE_EXHAUSTED"
+    ]
+
+    /// Reasons that leave a 1011 close a server error. A close without a
+    /// reason is in `closeCases`.
+    static let notQuotaReasons = [
+        "",
+        "   ",
+        "Internal error encountered.",
+        "The service is currently unavailable.",
+        "Deadline expired before operation could complete."
+    ]
+
+    @Test("a 1011 close whose reason names depleted credits, quota, or billing is a quota failure", arguments: quotaReasons)
+    func quotaClose(_ reason: String) {
+        var assembler = RealtimeFrameAssembler()
+
+        let thrown = failure { _ = try assembler.append(.close(code: 1011, reason: reason)) }
+
+        #expect(thrown == RealtimeFailure(.quota, closeCode: 1011))
+    }
+
+    @Test("a 1011 close whose reason names none of them stays a server error", arguments: notQuotaReasons)
+    func serverErrorClose(_ reason: String) {
+        var assembler = RealtimeFrameAssembler()
+
+        let thrown = failure { _ = try assembler.append(.close(code: 1011, reason: reason)) }
+
+        #expect(thrown == RealtimeFailure(.serverError, closeCode: 1011))
+    }
+
+    static let closeCasesOtherThan1011 = closeCases.filter { $0.code != 1011 }
+
+    @Test("a quota reason reclassifies only a 1011 close: any other code keeps its failure", arguments: closeCasesOtherThan1011)
+    func quotaReasonOnOtherCodes(_ closeCase: CloseCase) {
+        var assembler = RealtimeFrameAssembler()
+
+        let thrown = failure {
+            _ = try assembler.append(.close(code: closeCase.code, reason: Self.creditsDepletedReason))
+        }
+
+        #expect(thrown == RealtimeFailure(closeCase.cause, closeCode: Int(closeCase.code)))
+    }
+
+    @Test("a quota reason does not turn a clean close into a failure")
+    func quotaReasonOnCleanClose() throws {
+        var assembler = RealtimeFrameAssembler()
+
+        let normal = try assembler.append(.close(code: 1000, reason: Self.creditsDepletedReason))
+        let withoutCode = try assembler.append(.close(code: nil, reason: Self.creditsDepletedReason))
+
+        #expect(normal == .closed)
+        #expect(withoutCode == .closed)
     }
 
     @Test("a close drops the fragments in progress")
