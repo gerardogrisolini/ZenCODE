@@ -179,6 +179,18 @@ enum SwiftBundledFeatureCatalog {
             discoversToolsAtRuntime: true,
             supportsPersistentSession: false,
                         invocationTimeoutSeconds: 660.0
+        ),
+        SwiftFeatureRuntime.BundledFeatureDefinition(
+            id: "debug-tools",
+            executableName: "debug-tools",
+            description: "Interactive debugging without Xcode on macOS and Linux through the Debug Adapter Protocol: lldb-dap, gdb, debugpy, dlv, js-debug, netcoredbg, or any custom DAP adapter.",
+            sourceRelativePath: "Sources/Features/DebugTools",
+            tools: [],
+            toolNamePrefixes: ["debug."],
+            toolNameAliases: [],
+            discoversToolsAtRuntime: true,
+            supportsPersistentSession: true,
+                        invocationTimeoutSeconds: 180.0
         )        ]
     }
 

@@ -28,6 +28,12 @@ public enum ZenBundledFeatureCatalog {
             isInstalledOnLinux: true,
         ),
         ZenBundledFeatureMetadata(
+            id: "debug-tools",
+            productName: "debug-tools",
+            sourceRelativePath: "Sources/Features/DebugTools",
+            isInstalledOnLinux: true,
+        ),
+        ZenBundledFeatureMetadata(
             id: "figma-tools",
             productName: "figma-tools-feature",
             sourceRelativePath: "Sources/Features/FigmaTools",

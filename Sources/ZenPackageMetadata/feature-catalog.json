@@ -13,6 +13,19 @@
       ]
     },
     {
+      "description" : "Interactive debugging without Xcode on macOS and Linux through the Debug Adapter Protocol: lldb-dap, gdb, debugpy, dlv, js-debug, netcoredbg, or any custom DAP adapter.",
+      "discoversToolsAtRuntime" : true,
+      "id" : "debug-tools",
+      "invocationTimeoutSeconds" : 180,
+      "isInstalledOnLinux" : true,
+      "productName" : "debug-tools",
+      "sourceRelativePath" : "Sources/Features/DebugTools",
+      "supportsPersistentSession" : true,
+      "toolNamePrefixes" : [
+        "debug."
+      ]
+    },
+    {
       "description" : "Inspect Figma files, frames, and design data.",
       "discoversToolsAtRuntime" : true,
       "id" : "figma-tools",

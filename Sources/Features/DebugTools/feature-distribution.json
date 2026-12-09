@@ -1,0 +1,36 @@
+{
+  "build" : {
+    "configuration" : "release",
+    "executablePath" : ".build/release/debug-tools",
+    "packagePath" : ".",
+    "product" : "debug-tools",
+    "system" : "swiftpm"
+  },
+  "description" : "Interactive debugging without Xcode on macOS and Linux through the Debug Adapter Protocol: lldb-dap, gdb, debugpy, dlv, js-debug, netcoredbg, or any custom DAP adapter.",
+  "discoversToolsAtRuntime" : true,
+  "displayName" : "Debug",
+  "distributionSchemaVersion" : 1,
+  "executable" : ".build/release/debug-tools",
+  "id" : "debug-tools",
+  "invocationTimeoutSeconds" : 180,
+  "isInstalledOnLinux" : true,
+  "origin" : {
+    "by" : "ZenCODE",
+    "createdAt" : "2026-12-08T18:01:24Z",
+    "promotionReady" : true
+  },
+  "platforms" : [
+    "macOS",
+    "linux"
+  ],
+  "productName" : "debug-tools",
+  "schemaVersion" : 2,
+  "sourceRelativePath" : "Sources/Features/DebugTools",
+  "supportsPersistentSession" : true,
+  "toolNamePrefixes" : [
+    "debug."
+  ],
+  "tools" : [
+
+  ]
+}
