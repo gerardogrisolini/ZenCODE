@@ -155,7 +155,19 @@ enum SwiftBundledFeatureCatalog {
                 supportsPersistentSession: true,
                 invocationTimeoutSeconds: 180.0
             )
-        ]
+,
+        SwiftFeatureRuntime.BundledFeatureDefinition(
+            id: "github-tools",
+            executableName: "github-tools",
+            description: "Control GitHub through the REST API: pull requests, issues, Actions runs and logs, releases, and raw API calls.",
+            sourceRelativePath: "Sources/Features/GithubTools",
+            tools: [],
+            toolNamePrefixes: ["github."],
+            toolNameAliases: [],
+            discoversToolsAtRuntime: true,
+            supportsPersistentSession: false,
+                        invocationTimeoutSeconds: 660.0
+        )        ]
     }
 
     private static func metadata(for id: String) -> ZenBundledFeatureMetadata {

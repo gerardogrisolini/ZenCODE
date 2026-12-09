@@ -1,0 +1,35 @@
+{
+  "build" : {
+    "configuration" : "release",
+    "executablePath" : ".build/release/github-tools",
+    "packagePath" : ".",
+    "product" : "github-tools",
+    "system" : "swiftpm"
+  },
+  "description" : "Control GitHub through the REST API: pull requests, issues, Actions runs and logs, releases, and raw API calls.",
+  "discoversToolsAtRuntime" : true,
+  "displayName" : "GitHub",
+  "distributionSchemaVersion" : 1,
+  "executable" : ".build/release/github-tools",
+  "id" : "github-tools",
+  "invocationTimeoutSeconds" : 660,
+  "isInstalledOnLinux" : true,
+  "origin" : {
+    "by" : "ZenCODE",
+    "createdAt" : "2026-12-08T17:03:50Z",
+    "promotionReady" : true
+  },
+  "platforms" : [
+    "macOS",
+    "linux"
+  ],
+  "productName" : "github-tools",
+  "schemaVersion" : 2,
+  "sourceRelativePath" : "Sources/Features/GithubTools",
+  "toolNamePrefixes" : [
+    "github."
+  ],
+  "tools" : [
+
+  ]
+}

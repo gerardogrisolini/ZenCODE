@@ -40,6 +40,12 @@ public enum ZenBundledFeatureCatalog {
             isInstalledOnLinux: true,
         ),
         ZenBundledFeatureMetadata(
+            id: "github-tools",
+            productName: "github-tools",
+            sourceRelativePath: "Sources/Features/GithubTools",
+            isInstalledOnLinux: true,
+        ),
+        ZenBundledFeatureMetadata(
             id: "jira-tools",
             productName: "jira-tools-feature",
             sourceRelativePath: "Sources/Features/JiraTools",

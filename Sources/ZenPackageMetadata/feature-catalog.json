@@ -36,6 +36,18 @@
       ]
     },
     {
+      "description" : "Control GitHub through the REST API: pull requests, issues, Actions runs and logs, releases, and raw API calls.",
+      "discoversToolsAtRuntime" : true,
+      "id" : "github-tools",
+      "invocationTimeoutSeconds" : 660,
+      "isInstalledOnLinux" : true,
+      "productName" : "github-tools",
+      "sourceRelativePath" : "Sources/Features/GithubTools",
+      "toolNamePrefixes" : [
+        "github."
+      ]
+    },
+    {
       "description" : "Query and manage Jira issues and projects.",
       "discoversToolsAtRuntime" : true,
       "id" : "jira-tools",
