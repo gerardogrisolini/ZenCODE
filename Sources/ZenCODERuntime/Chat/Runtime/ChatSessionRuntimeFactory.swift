@@ -63,4 +63,26 @@ public enum ChatSessionRuntimeFactory {
             backendFactory: backendFactory
         )
     }
+
+    /// Builds the session runner of an interactive terminal chat: the one of
+    /// ``makeSessionRunner(toolAuthorizationHandler:featureRuntime:mcpRuntime:backendFactory:)``
+    /// that also records the tool calls of its sessions in memory
+    /// (``ToolCallHistory``), for the terminal's `/tools logs`, the only
+    /// reader of that history. Every other channel (headless, Telegram, ACP, a
+    /// host app) builds a runner that records nothing.
+    package static func makeTerminalSessionRunner(
+        toolAuthorizationHandler: AgentToolAuthorizationHandler?,
+        featureRuntime: SwiftFeatureRuntime = SwiftFeatureRuntime(),
+        mcpRuntime: DirectMCPToolRuntime = DirectMCPToolRuntime(),
+        backendFactory: AgentRuntimeBackendFactory? = productionBackendFactory
+    ) -> AgentCoreSessionRunner {
+        AgentCoreSessionRunner(
+            defaultToolAuthorizationHandler: toolAuthorizationHandler,
+            mcpRuntime: mcpRuntime,
+            swiftFeatureRuntime: featureRuntime,
+            backendFactory: backendFactory,
+            sessionTurnLease: AgentSessionTurnLease(),
+            toolCallHistory: ToolCallHistory()
+        )
+    }
 }

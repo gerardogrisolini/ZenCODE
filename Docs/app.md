@@ -981,7 +981,6 @@ The app runs the shared slash commands of the Chat API, with its own
 | `/help` | Lists the commands the window runs |
 | `/models`, `/think`, `/agents` | Selection popovers; `/models` and `/think` change the session of the window only and are not saved as defaults |
 | `/tools`, `/skills` | Selection popovers; `/skills` also installs and uninstalls |
-| `/tools logs` | Opens Console.app for the tool execution logs; runs while a turn runs; see [Tool logs](#tool-logs) |
 | `/feature` | Swift feature packages, with the Builder agent only, as in the terminal; see [Features](#features) |
 | `/sessions` | List, save, new (this window only), compact, delete, restore |
 | `/attach`, `/open` | Attachment picker and files, default application |
@@ -1035,19 +1034,6 @@ offered with every agent, and does not run while a turn runs.
 is a message of the window that started it when the job ends, and the window
 stays usable meanwhile. One `/cron run` runs at a time in the app, whichever
 window started it; quitting the app ends it.
-
-### Tool logs
-
-`/tools logs` opens Console.app (bundle identifier `com.apple.Console`) with
-the system and answers in the conversation with where the tool execution
-records are: Unified Logging subsystem `com.zencode.zen`, category
-`tool-execution` (see [zen.md](zen.md) for the records and how to filter and
-save the search in Console). Console takes no preconfigured filter when it is
-opened this way, so type `c:tool-execution` in its search field. When Console
-cannot be opened, the answer is a failure with the reason. The line only opens
-the viewer: it changes no selection and runs while a turn runs, whereas every
-other `/tools` line is a tool selection and does not. In the composer, `/tools`
-completes `logs` among its arguments.
 
 ## Limits
 

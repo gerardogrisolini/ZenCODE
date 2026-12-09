@@ -10,30 +10,31 @@ import ZenCODERuntime
 
 /// Drives the `/tools logs` panel on the layout of the `/subagent` detail
 /// (``TerminalSubAgentDetailPanel``, titled ``title``): it lists the recent
-/// tool execution records of the session, oldest first
-/// (``TerminalToolLogReader/recent(sessionID:toolDescriptors:)``),
-/// lets the operator pick one, shows its detail wrapped to the panel, and
-/// presents the framed panel through its ``Environment``.
+/// tool calls of the session, oldest first (the session's in-memory history,
+/// `AgentCoreSessionRunner.toolCallHistory(sessionID:)`, as
+/// ``TerminalToolLogRecord`` values), lets the operator pick one, shows its
+/// detail wrapped to the panel, and presents the framed panel through its
+/// ``Environment``.
 ///
-/// The panel opens at once on ``loadingRow`` (``load(_:)``) and reads the log
-/// in the background, since the read may take seconds: only `Esc` and `q`,
-/// which close the panel and cancel the read, act meanwhile. The records are
-/// a snapshot taken when the read ends: the controller polls nothing, and the
-/// operator reads the log again by running `/tools logs` again, which
-/// replaces the panel. A single record opens its detail directly,
-/// where `Esc` closes the panel; with more records the list opens focused on
-/// the newest (last) record, a record's detail opened from it goes back to it
-/// with `Esc`, and `Esc` or `q` close the list.
+/// The panel opens on ``loadingRow`` (``load(_:)``) and reads the records in
+/// the background: the history is in memory, so the read ends at once, and
+/// meanwhile only `Esc` and `q`, which close the panel and cancel the read,
+/// act. The records are a snapshot taken when the read ends: the controller
+/// polls nothing, and the operator reads the history again by running
+/// `/tools logs` again, which replaces the panel. A single record opens its
+/// detail directly, where `Esc` closes the panel; with more records the list
+/// opens focused on the newest (last) record, a record's detail opened from it
+/// goes back to it with `Esc`, and `Esc` or `q` close the list.
 ///
 /// The texts of a record are already redacted and free of terminal control
 /// characters (``TerminalToolLogRecord``), so the controller draws them as
 /// they are, only styled on a terminal: the title, with the tool it names in
 /// the color the chat gives tool names, the multi-line detail wrapped to the
 /// panel, its JSON highlighted, and the muted position line of its own. A
-/// record's detail is the record alone, the metadata of the log and the JSON of
-/// the writer: the log carries no tool result, and the description of a failed
-/// call's error is already the `summary` of that JSON, so the panel reads
-/// nothing when a detail opens.
+/// record's detail is the record alone, its metadata and the redacted entry of
+/// the history: the history keeps no output of a call that succeeded, and the
+/// description of a failed call's error is already the `errorDescription` of
+/// that entry, so the panel reads nothing when a detail opens.
 ///
 /// Every frame is drawn for the viewport of the moment
 /// (``Environment/viewport``), checked every
@@ -51,14 +52,6 @@ final class TerminalToolLogPanelController {
     /// terminal closes every panel in one teardown.
     typealias CloseReason = TerminalSubAgentDetailController.CloseReason
 
-    /// Why a read of ``load(_:)`` shows no record.
-    enum LoadFailure: Sendable, Equatable {
-        /// The log holds no tool execution record of the session yet.
-        case empty
-        /// The log could not be read: the description of the error.
-        case unreadable(String)
-    }
-
     /// Everything the controller waits for and draws through.
     struct Environment {
         /// The rows and columns of the panel's frame, read at every frame.
@@ -74,10 +67,11 @@ final class TerminalToolLogPanelController {
         /// and a record's detail, and when a read of ``load(_:)`` opens the
         /// records.
         var modeDidChange: @ChatSessionActor (_ isChoosing: Bool) async -> Void
-        /// Called once when a read of ``load(_:)`` ends without records,
-        /// while the panel still shows ``loadingRow``: the terminal closes the
-        /// panel and says why.
-        var loadDidFail: @ChatSessionActor (LoadFailure) async -> Void
+        /// Called once when a read of ``load(_:)`` ends without records (the
+        /// history holds no tool call of the session yet), while the panel
+        /// still shows ``loadingRow``: the terminal closes the panel and says
+        /// so.
+        var loadDidFail: @ChatSessionActor () async -> Void
         /// The shared-chat messages not read yet, read at every frame for the
         /// badge of the bottom border
         /// (``TerminalSubAgentDetailPanel/BorderStatus/unreadSharedChatCount``).
@@ -98,7 +92,7 @@ final class TerminalToolLogPanelController {
             isCancelled: @escaping @ChatSessionActor () -> Bool,
             onClosed: @escaping @ChatSessionActor (CloseReason) async -> Void,
             modeDidChange: @escaping @ChatSessionActor (_ isChoosing: Bool) async -> Void = { _ in },
-            loadDidFail: @escaping @ChatSessionActor (LoadFailure) async -> Void = { _ in },
+            loadDidFail: @escaping @ChatSessionActor () async -> Void = { },
             sharedChatUnreadCount: @escaping @ChatSessionActor () -> Int = { 0 },
             standardErrorIsTerminal: Bool,
             sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
@@ -124,10 +118,10 @@ final class TerminalToolLogPanelController {
     nonisolated static let title = " 🧾 Tool logs "
     /// The body of the detail of a record that has none.
     nonisolated static let noDetailRow = "No detail recorded for this record."
-    /// The body of the panel while ``load(_:)`` reads the log.
+    /// The body of the panel while ``load(_:)`` reads the records.
     nonisolated static let loadingRow = "Loading… please wait."
-    /// The help of the bottom border while ``load(_:)`` reads the log: only
-    /// `Esc` (and `q`) act, closing the panel.
+    /// The help of the bottom border while ``load(_:)`` reads the records:
+    /// only `Esc` (and `q`) act, closing the panel.
     nonisolated static let loadingHelpText = "Esc close"
 
     // MARK: State
@@ -147,7 +141,7 @@ final class TerminalToolLogPanelController {
     private(set) var shownIndex: Int?
     /// ``stop()`` ran: the controller calls nothing from now on.
     private(set) var isStopped = false
-    /// The panel shows ``loadingRow`` while ``load(_:)`` reads the log.
+    /// The panel shows ``loadingRow`` while ``load(_:)`` reads the records.
     private(set) var isLoading = false
     /// The renderings of a detail (the cache missed), for tests.
     private(set) var detailRenderCount = 0
@@ -158,8 +152,8 @@ final class TerminalToolLogPanelController {
     /// The rows of the detail last rendered, kept for its record index and its
     /// width.
     private var detailRows: DetailRows?
-    /// The read of ``load(_:)`` in flight.
-    private var loadTask: Task<Void, Never>?
+    /// The read of ``load(_:)`` in flight, kept for tests to await its end.
+    private(set) var loadTask: Task<Void, Never>?
 
     init(environment: Environment) {
         self.environment = environment
@@ -177,12 +171,12 @@ final class TerminalToolLogPanelController {
     /// Draws the panel at once on ``loadingRow``, then runs `read` in the
     /// background. Its newest-first records open as ``open(_:)`` opens them,
     /// and ``Environment/modeDidChange`` tells whether the list or the only
-    /// record's detail is shown. A read without records, or that fails, is
-    /// reported through ``Environment/loadDidFail``; a cancelled one closes
-    /// the panel with ``CloseReason/dismissed``. While the read runs only
-    /// `Esc` and `q` act: they close the panel, and ``stop()`` cancels the
-    /// read. Does nothing after ``stop()``, or while a read runs.
-    func load(_ read: @escaping @Sendable () async throws -> [TerminalToolLogRecord]) {
+    /// record's detail is shown. A read without records is reported through
+    /// ``Environment/loadDidFail``. While the read runs only `Esc` and `q`
+    /// act: they close the panel, and ``stop()`` cancels the read, whose
+    /// records are then dropped. Does nothing after ``stop()``, or while a
+    /// read runs.
+    func load(_ read: @escaping @Sendable () async -> [TerminalToolLogRecord]) {
         guard !isStopped, loadTask == nil else { return }
         isLoading = true
         records = []
@@ -194,37 +188,27 @@ final class TerminalToolLogPanelController {
         render()
         watchViewport()
         loadTask = Task { [weak self] in
-            let result: Result<[TerminalToolLogRecord], any Error>
-            do {
-                result = .success(try await read())
-            } catch {
-                result = .failure(error)
-            }
+            let newestFirst = await read()
             guard !Task.isCancelled else { return }
-            await self?.finishLoading(result)
+            await self?.finishLoading(newestFirst)
         }
     }
 
-    /// Applies the outcome of the read of ``load(_:)``, unless the controller
-    /// stopped meanwhile.
-    private func finishLoading(_ result: Result<[TerminalToolLogRecord], any Error>) async {
+    /// Applies the records the read of ``load(_:)`` returned, unless the
+    /// controller stopped meanwhile.
+    private func finishLoading(_ newestFirst: [TerminalToolLogRecord]) async {
         guard !isStopped, isLoading else { return }
         isLoading = false
         loadTask = nil
-        switch result {
-        case let .success(newestFirst) where !newestFirst.isEmpty:
-            open(newestFirst)
-            await environment.modeDidChange(newestFirst.count > 1)
-        case .success:
-            await environment.loadDidFail(.empty)
-        case let .failure(error) where error is CancellationError:
-            await close(reason: .dismissed)
-        case let .failure(error):
-            await environment.loadDidFail(.unreadable(error.localizedDescription))
+        guard !newestFirst.isEmpty else {
+            await environment.loadDidFail()
+            return
         }
+        open(newestFirst)
+        await environment.modeDidChange(newestFirst.count > 1)
     }
 
-    /// Takes the reader's newest-first records and opens the list on the
+    /// Takes the newest-first records and opens the list on the
     /// newest record at the bottom, or its detail directly if it is the only
     /// record. Does nothing after ``stop()``, or without records.
     func open(_ newestFirst: [TerminalToolLogRecord]) {
@@ -483,8 +467,8 @@ final class TerminalToolLogPanelController {
     /// (``TerminalToolLogRecord/parameter``) in the color of the chat's tool
     /// targets (`TerminalStyle.Tool.value`), as far as the title shows it. The
     /// marker of the outcome that opens the title
-    /// (``TerminalToolLogReader/succeededMarker``,
-    /// ``TerminalToolLogReader/failedMarker``) stays in front, in the opaque
+    /// (``TerminalToolLogRecord/succeededMarker``,
+    /// ``TerminalToolLogRecord/failedMarker``) stays in front, in the opaque
     /// green or red of its outcome (`TerminalStyle.Status.toolLogSucceeded`,
     /// `TerminalStyle.Status.toolLogFailed`), and the tool is colored whether
     /// a time comes before it or not. The timestamp is gray when `mutesTime`
@@ -495,25 +479,22 @@ final class TerminalToolLogPanelController {
         mutesTime: Bool = false
     ) -> String {
         guard standardErrorIsTerminal else { return record.title }
-        let separator = TerminalToolLogReader.titleSeparator
-        // The marker of the outcome, when the title opens with one, is set
-        // apart: with no time before it, it would stick to the tool's part.
-        // The panel colors it with the outcome of the record.
+        let separator = TerminalToolLogRecord.titleSeparator
+        // The marker of the outcome that opens the title is set apart: with no
+        // time before it, it would stick to the tool's part. The panel colors
+        // it with the outcome of the record.
         var title = record.title
         var prefix = ""
-        let marker = TerminalToolLogReader.succeededMarker
+        let marker = TerminalToolLogRecord.succeededMarker
         if title.hasPrefix(marker + " ") {
             title.removeFirst(marker.count + 1)
-            switch record.callCompleted {
-            case true?:
-                prefix = "\(TerminalStyle.Status.toolLogSucceeded)\(marker)\(TerminalStyle.reset) "
-            case false?:
-                prefix = "\(TerminalStyle.Status.toolLogFailed)\(marker)\(TerminalStyle.reset) "
-            case nil:
-                prefix = marker + " "
-            }
+            let color = record.callCompleted
+                ? TerminalStyle.Status.toolLogSucceeded
+                : TerminalStyle.Status.toolLogFailed
+            prefix = "\(color)\(marker)\(TerminalStyle.reset) "
         }
-        if mutesTime, let time = record.time, title.hasPrefix(time + separator) {
+        if mutesTime, title.hasPrefix(record.time + separator) {
+            let time = record.time
             prefix += "\(TerminalStyle.Text.muted)\(time)\(TerminalStyle.reset)\(separator)"
             title.removeFirst(time.count + separator.count)
         }
@@ -566,12 +547,12 @@ final class TerminalToolLogPanelController {
     /// indentation and blank lines kept; ``noDetailRow`` for a record without
     /// detail.
     ///
-    /// On a terminal the lines are styled as the reader lays them out
+    /// On a terminal the lines are styled as the record lays them out
     /// (``TerminalToolLogRecord/detail``): before the first blank line the
     /// `Label: value` metadata, its labels in the color of the JSON keys; after
-    /// it the body, highlighted as JSON (`TerminalCodeBlockRenderer`, whose
-    /// tokenizer also takes a record cut short) when it opens with `{` or `[`,
-    /// drawn as it is otherwise. A detail without a blank line is all body.
+    /// it the body, highlighted as JSON (`TerminalCodeBlockRenderer`) when it
+    /// opens with `{` or `[`, drawn as it is otherwise. A detail without a
+    /// blank line is all body.
     nonisolated static func bodyRows(
         _ record: TerminalToolLogRecord,
         width: Int,

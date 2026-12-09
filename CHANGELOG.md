@@ -35,6 +35,22 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Removed
 
+- **Breaking:** tool calls are no longer written to the system log: no records
+  under the Unified Logging subsystem `com.zencode.zen`, category
+  `tool-execution`, on macOS, and no syslog or systemd journal records (tag
+  `zen`) on Linux/WSL, so a Console search or a `journalctl` query on them
+  finds no new calls. The terminal's `/tools logs` now shows the in-memory
+  history of the current session instead, and opens at once: only the calls of
+  the running process (kept across model, agent, and working-directory
+  changes), the latest 100 of each of the 32 sessions written most recently,
+  those of its sub-agents included, also once they ended. The history exists
+  only in the interactive terminal: headless runs, Telegram mode, ACP, the
+  macOS app, and embedding hosts record no tool call. Nothing of it is written
+  to disk. The opt-in diagnostics (`diagnostics-*` categories) are unchanged.
+- The macOS app's `/tools logs`, which opened Console.app, is removed: the
+  command now answers that it is not available in the app, and `/tools` no
+  longer completes `logs` in the composer. Tool calls stay visible in the
+  session window, each with its status, duration, and error.
 - **Breaking:** `ZENCODE_LOG` is removed and ignored; `zen --doctor` warns while
   it is set. Choose its level (`debug`, `info`, `warning`, `error`; an
   unrecognised value meant `info`) in `zen --setup` › **Diagnostic logging** and

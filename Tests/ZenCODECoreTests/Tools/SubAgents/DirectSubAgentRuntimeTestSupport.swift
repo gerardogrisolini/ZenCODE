@@ -437,7 +437,7 @@ func makeDelegatedCoordinatorExecutor(
     )
 }
 
-/// The tool-execution identity that a backend built from the sub-agent
+/// The tool execution identity that a backend built from the sub-agent
 /// backend context `context` gives its executor: agent, profile, delegating
 /// session, inheritance of the feature exposures, and delegated-coordinator
 /// flag, through the configuration path every backend uses.

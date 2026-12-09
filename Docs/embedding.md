@@ -1300,9 +1300,14 @@ switch.
   as the macOS app does (see [architecture.md](architecture.md)). With the
   default `commandRegistry` (`ChatCommandRegistry.sharedDescriptors`) those
   lines answer as unknown commands, and `/tools logs` answers
-  `.channelCommand`: the host opens its platform's log viewer itself (the
-  macOS app opens Console.app, `com.apple.Console`, with `NSWorkspace`). The
-  Chat layer starts no process.
+  `.channelCommand`: the host handles it itself or declines it (the macOS app
+  does not offer it and answers that it is not available in the app). Tool
+  calls are not written to the system log: the terminal shows the in-memory
+  history of the session's tool calls, which is not part of the Chat API, and
+  only the terminal's own runner records it. A runner built with
+  `ChatSessionRuntimeFactory.makeSessionRunner` or `AgentCoreSessionRunner.init`
+  records no tool call, so a host has no such history to read. The Chat layer
+  starts no process.
 
 ## Migrating to 7.0.0
 

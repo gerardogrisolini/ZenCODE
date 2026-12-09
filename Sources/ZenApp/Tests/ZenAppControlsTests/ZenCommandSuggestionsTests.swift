@@ -109,30 +109,21 @@ struct ZenCommandArgumentSuggestionsTests {
         #expect(names("/stats ", in: []).isEmpty)
     }
 
-    @Test("/tools completes its selections and logs; Return on logs sends the line, Tab only completes it")
+    @Test("/tools completes its selections only: the app does not offer logs")
     func toolsSubcommands() throws {
-        #expect(names("/tools ", in: shared) == ["all", "none", "off", "clear", "disabled", "logs"])
-        #expect(names("/tools lo", in: shared) == ["logs"])
+        #expect(names("/tools ", in: shared) == ["all", "none", "off", "clear", "disabled"])
+        #expect(names("/tools lo", in: shared).isEmpty)
+        #expect(!ZenCommandSuggestions.argumentSuggestions(for: "/tools").contains { $0.command == "logs" })
+        #expect(names("/tools d", in: shared) == ["disabled"])
         // Case-sensitive, as every other completion.
-        #expect(names("/tools LO", in: shared).isEmpty)
-        let logs = ZenCommandSuggestions.argumentSuggestions(for: "/tools").last
-        #expect(logs?.command == "logs")
-        #expect(logs?.summary == "open the system log viewer")
-        #expect(logs?.requiresArgument == false)
-
-        // `logs` is complete as typed: Return sends `/tools logs`, which the
-        // app answers by opening the system log viewer.
-        let sent = try #require(acceptFirst("/tools lo", in: shared, submitting: true))
-        #expect(sent.draft == "/tools logs")
-        #expect(sent.cursor == 11)
-        #expect(sent.submits)
-        let completed = try #require(acceptFirst("/tools lo", in: shared, submitting: false))
-        #expect(completed.draft == "/tools logs")
-        #expect(!completed.submits)
+        #expect(names("/tools AL", in: shared).isEmpty)
+        let accepted = try #require(acceptFirst("/tools al", in: shared, submitting: true))
+        #expect(accepted.draft == "/tools all")
+        #expect(accepted.submits)
         // Hidden, a command offers none of its arguments.
         #expect(names("/tools ", in: []).isEmpty)
         // The later slots of /tools are free-form.
-        #expect(names("/tools logs ", in: shared).isEmpty)
+        #expect(names("/tools all ", in: shared).isEmpty)
     }
 
     /// The app's own `/telegram` (`ZenAppCommands.telegram`), which runs

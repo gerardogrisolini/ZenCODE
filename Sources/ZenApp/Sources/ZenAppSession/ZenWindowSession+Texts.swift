@@ -34,19 +34,6 @@ extension ZenWindowSession {
     /// The answer to a dictated plain prompt the full queue refuses, the
     /// terminal's (a dictated line gets ``queueFullMessage``, as typed).
     static let voiceQueueFullMessage = "ZenCODE: prompt queue is full; voice prompt was not queued."
-    /// The answer to `/tools logs` once the system log viewer opened: where
-    /// the tool execution records are in it.
-    static let toolLogsOpenedText = "Opened the system log viewer. Filter subsystem \"com.zencode.zen\" "
-        + "and category \"tool-execution\" for tool execution logs."
-
-    /// The answer to `/tools logs` when the system log viewer did not open.
-    static func toolLogsFailureText(for error: any Error) -> String {
-        "ZenCODE: unable to open the system log viewer: \(error.localizedDescription)"
-    }
-
-    /// The answer to `/tools logs` when the host supplied no way to open the
-    /// system log viewer.
-    static let noSystemLogViewerText = "ZenCODE: no system log viewer is available."
 
     /// The time between two reads of an adopted turn's reservation.
     static let adoptedTelegramTurnPollInterval: Duration = .milliseconds(100)

@@ -62,9 +62,9 @@ extension TerminalChat {
         guard commandToken(from: line) != nil else {
             return false
         }
-        // `/tools logs` only reads the system log and shows it in a panel that
-        // owns its keys, so it runs while a prompt is generating even though
-        // `/tools` does not.
+        // `/tools logs` only reads the session's in-memory tool-call history and
+        // shows it in a panel that owns its keys, so it runs while a prompt is
+        // generating even though `/tools` does not.
         let arguments = line
             .split(whereSeparator: \.isWhitespace)
             .map { $0.lowercased() }
@@ -189,11 +189,10 @@ extension TerminalChat {
 
     /// `/tools` as the terminal runs it (``handleToolsCommand(_:)``): the
     /// shared tool selection, and `/tools logs`, which opens the terminal's own
-    /// viewer of the recent tool execution records
-    /// (``handleToolLogsCommand()``) instead of the platform's system log
-    /// viewer. The descriptor keeps the shared command's scope, so
-    /// `/tools logs` is the one form that runs while a prompt is generating
-    /// (``isAvailableDuringGeneration(for:)``).
+    /// viewer of the recent tool calls of the session, kept in memory
+    /// (``handleToolLogsCommand()``). The descriptor keeps the shared
+    /// command's scope, so `/tools logs` is the one form that runs while a
+    /// prompt is generating (``isAvailableDuringGeneration(for:)``).
     nonisolated static let toolsCommandDescriptor = ChatCommandDescriptor(
         command: "/tools",
         summary: "select tool groups",

@@ -25,9 +25,7 @@ public enum ZenLineRoute: Equatable, Sendable {
     /// - nothing runs and nothing waits: `.run`;
     /// - nothing runs but lines wait: `.queue`, so the queue keeps its order;
     /// - a line runs and the line is a command that runs while a prompt is
-    ///   generating (`registry.isAvailableDuringGeneration(_:)`), or
-    ///   `/tools logs`, which only opens the system log viewer, so it runs
-    ///   while a prompt is generating even though `/tools` does not:
+    ///   generating (`registry.isAvailableDuringGeneration(_:)`):
     ///   `.runBeside`;
     /// - a line runs and the line is any other command: `.refuse`, with the
     ///   terminal's message (a hidden command answers as it does when hidden);
@@ -46,7 +44,7 @@ public enum ZenLineRoute: Equatable, Sendable {
         guard trimmed.hasPrefix("/") else {
             return .queue
         }
-        if registry.isAvailableDuringGeneration(trimmed) || opensSystemLogViewer(trimmed, registry: registry) {
+        if registry.isAvailableDuringGeneration(trimmed) {
             return .runBeside
         }
         return .refuse(generatingCommandMessage(for: trimmed, registry: registry, context: context))
@@ -68,12 +66,6 @@ public enum ZenLineRoute: Equatable, Sendable {
             message = "ZenCODE: command '\(commandToken(of: line))' is unavailable while a prompt is running."
         }
         return message.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    /// Whether `line` is `/tools logs` of a registry that names `/tools`.
-    private static func opensSystemLogViewer(_ line: String, registry: ChatCommandRegistry) -> Bool {
-        ZenAppCommands.isToolLogsRequest(line)
-            && registry.descriptor(forLine: line)?.command == ZenAppCommands.toolsCommand
     }
 
     /// The first word of a command line.

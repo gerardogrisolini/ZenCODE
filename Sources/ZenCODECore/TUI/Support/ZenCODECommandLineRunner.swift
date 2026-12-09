@@ -140,7 +140,9 @@ public enum ZenCODECommandLineRunner {
             case .tui:
                 AgentOutput.silenceInheritedProcessOutput()
                 let permissionAuthorizer = LocalExecPermissionAuthorizer()
-                let sessionRunner = ChatSessionRuntimeFactory.makeSessionRunner(
+                // The terminal's runner is the one that records the tool calls
+                // `/tools logs` shows.
+                let sessionRunner = ChatSessionRuntimeFactory.makeTerminalSessionRunner(
                     toolAuthorizationHandler: { request in
                         await permissionAuthorizer.authorize(request)
                     },

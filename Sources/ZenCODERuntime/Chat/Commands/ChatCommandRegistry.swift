@@ -256,7 +256,7 @@ public struct ChatCommandRegistry: Sendable {
         ChatCommandDescriptor(
             command: "/tools",
             summary: "select tool groups",
-            help: "/tools selects which tool groups are available to the model. /tools logs opens the platform system log viewer."
+            help: "/tools selects which tool groups are available to the model. In the terminal, /tools logs shows the recent tool calls of the current session."
         ),
         ChatCommandDescriptor(
             command: "/skills",

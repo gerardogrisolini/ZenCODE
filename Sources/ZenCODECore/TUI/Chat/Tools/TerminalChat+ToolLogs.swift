@@ -60,12 +60,13 @@ extension TerminalChat {
 
     // MARK: - /tools logs
 
-    /// `/tools logs`: shows the recent tool execution records of this session
-    /// only, never the history of the others
-    /// (``TerminalToolLogReader/recent(sessionID:toolDescriptors:)``, the most
-    /// recent first, their titles completed with the descriptors the session
-    /// already knows: `AgentCoreSessionRunner.knownToolDescriptorLookup(sessionID:)`,
-    /// which never starts a discovery) in the panel of
+    /// `/tools logs`: shows the recent tool calls of this session only, never
+    /// those of the others: the session's in-memory history
+    /// (`AgentCoreSessionRunner.toolCallHistory(sessionID:)`, its own calls and
+    /// those of its delegated agents, the latest 100 of this process), the
+    /// most recent first, their titles completed with the descriptors the
+    /// session already knows (`AgentCoreSessionRunner.knownToolDescriptorLookup(sessionID:)`,
+    /// which never starts a discovery), in the panel of
     /// ``TerminalToolLogPanelController``: the list of the records, or
     /// directly the only one, with the layout and the keys of `/subagent`.
     /// Like the `/subagent` detail the panel is modal, hiding the bottom
@@ -75,22 +76,21 @@ extension TerminalChat {
     /// layout hidden from one panel to the other, and runs while a prompt is
     /// generating, which goes on meanwhile.
     ///
-    /// The read of the system log may take seconds, so the panel opens at
-    /// once on ``TerminalToolLogPanelController/loadingRow`` and the log is
-    /// read in the background (``TerminalToolLogPanelController/load(_:)``):
-    /// the command returns at once, and the loop goes on handling the keys
-    /// (`Esc` or `q` close the panel and cancel the read) and the generation.
-    /// A log that cannot be read, and an empty one, close the panel and are
-    /// written as a message (``toolLogsLoadDidFail(_:session:)``).
+    /// The panel opens on ``TerminalToolLogPanelController/loadingRow`` and
+    /// reads the records in the background
+    /// (``TerminalToolLogPanelController/load(_:)``), which ends at once: the
+    /// command returns at once, and the loop goes on handling the keys and the
+    /// generation. A session without records closes the panel and is written
+    /// as a message (``toolLogsLoadDidFail(session:)``).
     ///
     /// Without the interactive layout (``detailPanelScreen()``) it reads the
-    /// log, then prints a bounded snapshot of the records on standard error
-    /// (``toolLogsSnapshotText(_:)``) and waits for nothing; a log that cannot
-    /// be read, and an empty one, are written as a message.
+    /// records, then prints a bounded snapshot of them on standard error
+    /// (``toolLogsSnapshotText(_:)``) and waits for nothing; a session without
+    /// records is written as a message.
     ///
-    /// The panel shows each record as the log holds it, as the snapshot does: the
-    /// log carries no tool result, and a failed call's error description is
-    /// already in the `summary` of its record.
+    /// The panel shows each record as the history holds it, as the snapshot
+    /// does: no output of a call that succeeded, and a failed call's error
+    /// description in the `errorDescription` of its entry.
     func handleToolLogsCommand() async {
         guard let screen = detailPanelScreen() else {
             await writeToolLogsSnapshot()
@@ -103,17 +103,9 @@ extension TerminalChat {
     /// `/tools logs` without the interactive layout: reads the records, then
     /// prints their snapshot, or why there is none.
     private func writeToolLogsSnapshot() async {
-        let records: [TerminalToolLogRecord]
-        do {
-            records = try await toolLogsRead()()
-        } catch is CancellationError {
-            return
-        } catch {
-            await writeToolLogsMessage(for: .unreadable(error.localizedDescription))
-            return
-        }
+        let records = await toolLogsRead()()
         guard !records.isEmpty else {
-            await writeToolLogsMessage(for: .empty)
+            await writeToolLogsEmptyMessage()
             return
         }
         await writeSystemMessage(Self.toolLogsSnapshotText(records))
@@ -138,8 +130,8 @@ extension TerminalChat {
             modeDidChange: { [weak self] isChoosing in
                 await self?.detailPanelModeDidChange(isChoosing: isChoosing, session: session)
             },
-            loadDidFail: { [weak self] failure in
-                await self?.toolLogsLoadDidFail(failure, session: session)
+            loadDidFail: { [weak self] in
+                await self?.toolLogsLoadDidFail(session: session)
             },
             sharedChatUnreadCount: { [weak self] in self?.sharedChatUnreadCount ?? 0 },
             standardErrorIsTerminal: AgentOutput.standardErrorIsTerminal
@@ -153,41 +145,32 @@ extension TerminalChat {
     }
 
     /// The read of the panel opened in `session` showed no record: closes
-    /// the panel, while it is still the one open, and says why.
-    func toolLogsLoadDidFail(
-        _ failure: TerminalToolLogPanelController.LoadFailure,
-        session: TerminalModalSession
-    ) async {
+    /// the panel, while it is still the one open, and says so.
+    func toolLogsLoadDidFail(session: TerminalModalSession) async {
         guard detailPanel?.session === session else { return }
         await closeDetailPanel(reason: .dismissed)
-        await writeToolLogsMessage(for: failure)
+        await writeToolLogsEmptyMessage()
     }
 
-    /// Why `/tools logs` shows no record, as a message of the transcript.
-    private func writeToolLogsMessage(for failure: TerminalToolLogPanelController.LoadFailure) async {
-        switch failure {
-        case .empty:
-            await writeSystemMessage("ZenCODE: no tool execution logs found for this session yet.\n")
-        case let .unreadable(description):
-            // TUI messages use stderr; ACP stdout remains reserved for protocol traffic.
-            await writeFailureMessage("ZenCODE: unable to read the tool execution logs: \(description)\n")
-        }
+    /// The message of a session whose history holds no tool call.
+    private func writeToolLogsEmptyMessage() async {
+        await writeSystemMessage("ZenCODE: no tool execution logs found for this session yet.\n")
     }
 
     /// The read of the records `/tools logs` shows, off the session actor:
-    /// the descriptors the session already knows, then the system log, of this
-    /// session only. The session ID is the one the terminal shows when the panel
-    /// opens; a record of another session, or of a delegated agent that another
-    /// session started, is never part of it.
-    private func toolLogsRead() -> @Sendable () async throws -> [TerminalToolLogRecord] {
+    /// the calls of the session's in-memory history, newest first, then the
+    /// descriptors the session already knows for their titles. The session ID
+    /// is the one the terminal shows when the panel opens; a call of another
+    /// session, or of a delegated agent that another session started, is
+    /// never part of it.
+    private func toolLogsRead() -> @Sendable () async -> [TerminalToolLogRecord] {
         let sessionRunner = sessionRunner
         let sessionID = sessionID
         return {
+            let entries = sessionRunner.toolCallHistory(sessionID: sessionID)
+            guard !entries.isEmpty else { return [] }
             let toolDescriptors = await sessionRunner.knownToolDescriptorLookup(sessionID: sessionID)
-            return try await TerminalToolLogReader.recent(
-                sessionID: sessionID,
-                toolDescriptors: toolDescriptors
-            )
+            return TerminalToolLogRecord.records(entries.reversed(), toolDescriptors: toolDescriptors)
         }
     }
 

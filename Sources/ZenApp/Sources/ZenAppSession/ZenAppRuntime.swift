@@ -82,9 +82,6 @@ public final class ZenAppRuntime {
 
     @ObservationIgnored let authorizer: ChatToolConsentAuthorizer
     @ObservationIgnored let openExternal: @Sendable (ChatOpenTarget) async throws -> Void
-    /// Opens the system log viewer for `/tools logs`, throwing why it could
-    /// not; `nil` when the host supplied none.
-    @ObservationIgnored let openSystemLogViewer: (@Sendable () async throws -> Void)?
     /// The host's runner: the source of the access mode, which every window's
     /// runner follows (``ZenWindowSession/runner``, the sibling each slot
     /// runs its sessions on).
@@ -142,8 +139,7 @@ public final class ZenAppRuntime {
     ///   configuration cannot be read.
     public static func launch(
         arguments: [String],
-        openExternal: @escaping @Sendable (ChatOpenTarget) async throws -> Void,
-        openSystemLogViewer: (@Sendable () async throws -> Void)? = nil
+        openExternal: @escaping @Sendable (ChatOpenTarget) async throws -> Void
     ) async -> Result<ZenAppRuntime, ZenAppLaunchFailure> {
         let migratesProviderKeys = !didMigrateProviderKeys
         didMigrateProviderKeys = true
@@ -169,13 +165,12 @@ public final class ZenAppRuntime {
             configuration: configuration,
             featureRuntime: SwiftFeatureRuntime(),
             userHomeDirectoryURL: UserHomeDirectory.current(),
-            openExternal: openExternal,
-            openSystemLogViewer: openSystemLogViewer
+            openExternal: openExternal
         )
         return .success(runtime)
     }
 
-    /// The file work of ``launch(arguments:openExternal:openSystemLogViewer:)``, off the main
+    /// The file work of ``launch(arguments:openExternal:)``, off the main
     /// actor: the provider-key migration when `migratingProviderKeys`, the saved
     /// process settings when `applyingRuntimeSettings` (after the migration, so
     /// they read the migrated file), then the launch configuration. An
@@ -205,7 +200,7 @@ public final class ZenAppRuntime {
     }
 
     /// Composes the runtime over `configuration`: the composition seam of
-    /// ``launch(arguments:openExternal:openSystemLogViewer:)``, for tests and hosted
+    /// ``launch(arguments:openExternal:)``, for tests and hosted
     /// configurations. Asynchronous because it reads the host's first shell
     /// snapshot before returning.
     ///
@@ -219,17 +214,13 @@ public final class ZenAppRuntime {
     ///     controller (`VoiceModeSession()`); a test passes one built with
     ///     `VoiceModeSession(makeController:)`, which records nothing.
     ///   - openExternal: Opens a file or URL for `/open`.
-    ///   - openSystemLogViewer: Opens the system log viewer for `/tools logs`
-    ///     (Console.app in the app); `nil` supplies none, and the window
-    ///     answers that no viewer is available.
     public init(
         configuration: AgentConfiguration,
         featureRuntime: SwiftFeatureRuntime?,
         userHomeDirectoryURL: URL?,
         backendFactory: AgentRuntimeBackendFactory? = nil,
         voiceSession: VoiceModeSession? = nil,
-        openExternal: @escaping @Sendable (ChatOpenTarget) async throws -> Void,
-        openSystemLogViewer: (@Sendable () async throws -> Void)? = nil
+        openExternal: @escaping @Sendable (ChatOpenTarget) async throws -> Void
     ) async {
         let authorizer = ChatToolConsentAuthorizer(host: ZenRefusingInteractionHost())
         let runner = ChatSessionRuntimeFactory.makeSessionRunner(
@@ -259,7 +250,6 @@ public final class ZenAppRuntime {
         self.sessionHost = sessionHost
         self.authorizer = authorizer
         self.openExternal = openExternal
-        self.openSystemLogViewer = openSystemLogViewer
         self.runner = runner
         self.shell = shell
         self.localExecAccessMode = accessMode

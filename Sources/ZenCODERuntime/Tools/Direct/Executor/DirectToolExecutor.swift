@@ -42,6 +42,15 @@ public actor DirectToolExecutor {
     public let sharedChat: AgentSharedChat
     public let sharedChatSenderID: String?
     public let sharedChatRootSessionID: String?
+    /// The in-memory history every call of this executor is recorded in,
+    /// under the session that owns it (``ToolCallHistory``): the one its
+    /// owner gave it, or none, in which case the executor records nothing and
+    /// never creates a history of its own. Only the terminal's runner
+    /// activates one, through
+    /// ``AgentRuntimeConfiguration/toolCallHistory``; the executors of its
+    /// delegated agents get it from the configuration of their backend, which
+    /// descends from this executor's.
+    nonisolated let toolCallHistory: ToolCallHistory?
     /// Delegation identity stamped onto every authorization request this
     /// executor raises, or nil for the coordinator's own executor.
     ///
@@ -112,12 +121,45 @@ public actor DirectToolExecutor {
             swiftFeatureRuntime: swiftFeatureRuntime,
             preferredWorkspaceRootURL: preferredWorkspaceRootURL,
             borrowedSubAgentToolExecutor: borrowedSubAgentToolExecutor,
+            sharedChat: sharedChat,
+            sharedChatSenderID: sharedChatSenderID,
+            sharedChatRootSessionID: sharedChatRootSessionID,
+            toolCallHistory: nil,
+            toolExecutionContext: toolExecutionContext,
+            subAgentContextualBackendFactory: subAgentContextualBackendFactory
+        )
+    }
+
+    /// The executor of the initializer above that records its calls in
+    /// `toolCallHistory` (``toolCallHistory``); `nil` records nothing.
+    init(
+        outputLimit: Int = 48_000,
+        authorizationHandler: AgentToolAuthorizationHandler? = nil,
+        mcpRuntime: DirectMCPToolRuntime = DirectMCPToolRuntime(),
+        swiftFeatureRuntime: SwiftFeatureRuntime = SwiftFeatureRuntime(),
+        preferredWorkspaceRootURL: URL? = nil,
+        borrowedSubAgentToolExecutor: AgentBorrowedToolExecutor? = nil,
+        sharedChat: AgentSharedChat? = nil,
+        sharedChatSenderID: String? = nil,
+        sharedChatRootSessionID: String? = nil,
+        toolCallHistory: ToolCallHistory?,
+        toolExecutionContext: ToolExecutionContext = ToolExecutionContext(),
+        subAgentContextualBackendFactory: @escaping DirectSubAgentContextualBackendFactory
+    ) {
+        self.init(
+            outputLimit: outputLimit,
+            authorizationHandler: authorizationHandler,
+            mcpRuntime: mcpRuntime,
+            swiftFeatureRuntime: swiftFeatureRuntime,
+            preferredWorkspaceRootURL: preferredWorkspaceRootURL,
+            borrowedSubAgentToolExecutor: borrowedSubAgentToolExecutor,
             subAgentContextualBackendFactory: subAgentContextualBackendFactory,
             subAgentProfileResolver: DirectSubAgentRuntime.liveProfileResolver,
             coordinatesLiveManifestReads: true,
             sharedChat: sharedChat,
             sharedChatSenderID: sharedChatSenderID,
             sharedChatRootSessionID: sharedChatRootSessionID,
+            toolCallHistory: toolCallHistory,
             toolExecutionContext: toolExecutionContext
         )
     }
@@ -169,6 +211,7 @@ public actor DirectToolExecutor {
         sharedChat: AgentSharedChat? = nil,
         sharedChatSenderID: String? = nil,
         sharedChatRootSessionID: String? = nil,
+        toolCallHistory: ToolCallHistory? = nil,
         toolExecutionContext: ToolExecutionContext
     ) {
         self.outputLimit = outputLimit
@@ -178,6 +221,7 @@ public actor DirectToolExecutor {
         self.sharedChat = sharedChat ?? AgentSharedChat()
         self.sharedChatSenderID = sharedChatSenderID?.nilIfBlank
         self.sharedChatRootSessionID = sharedChatRootSessionID?.nilIfBlank
+        self.toolCallHistory = toolCallHistory
         self.toolExecutionContext = toolExecutionContext.resolved(
             fallbackAgentID: self.sharedChatSenderID
         )
@@ -340,7 +384,8 @@ public actor DirectToolExecutor {
         allowedToolNames: Set<String>? = nil
     ) async -> DirectAgentToolResult {
         // Fail closed before feature discovery, execution, shared-chat delivery
-        // or logging, including a hallucinated tool call in an isolated request.
+        // or recording in the history, including a hallucinated tool call in an
+        // isolated request.
         if MemoryConsolidationContext.isIsolated {
             return DirectAgentToolResult(output: "Tools unavailable.", summary: "Tools unavailable.", status: .permissionDenied)
         }
@@ -414,14 +459,14 @@ public actor DirectToolExecutor {
             evidencedResult,
             sessionID: sessionID
         )
-        // The one measurement of the call: the log records it, and the
+        // The one measurement of the call: the history records it, and the
         // result carries it to every surface that shows a call's time.
         let duration = started.duration(to: clock.now)
         let result = deliveredResult.withElapsed(duration)
-        // A delegated agent logs under its own private session ID; the root
-        // room is the session that owns it (see `DirectSubAgentRuntime`), however
+        // A delegated agent runs in its own private session; the root room is
+        // the session that owns its calls (`ToolCallHistory.owner`), however
         // deeply the agent is nested and even after it ended.
-        ToolExecutionLog.record(
+        toolCallHistory?.record(
             context: toolExecutionContext,
             sessionID: sessionID,
             rootSessionID: sharedChatRootSessionID,

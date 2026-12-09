@@ -175,7 +175,7 @@ swift build -c release --product zen
 /models      Select a model for the current session
 /think       Select the thinking level for the current model
 /agents      Select an agent profile
-/tools       Select tool groups (`/tools logs` browses the recent tool execution logs)
+/tools       Select tool groups (`/tools logs` browses this session's recent tool calls, kept in memory)
 /skills      Select, install, or uninstall prompt skills (`/skills uninstall`)
 /sessions    Manage sessions and checkpoint trees
 /attach      Attach image or video files to the next prompt

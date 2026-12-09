@@ -45,58 +45,51 @@ Failures to apply required POSIX permissions cause the corresponding sensitive
 manifest operation to fail rather than silently accepting a known weak mode.
 No credential values are logged by this layer.
 
-## Tool execution system logs
+## Tool call history
 
-Every direct tool execution emits one structured completion record through the
-shared platform system-log backend. On Apple platforms ZenCODE uses Swift's
-`OSLog.Logger` and Unified Logging directly, under subsystem `com.zencode.zen`
-and category `tool-execution`; Linux uses the operating system `logger(1)`
-bridge so records reach syslog or the systemd journal. ZenCODE does not create,
-rotate, retain, or parse a separate tool-log file.
+ZenCODE does not write tool calls to the platform system log: no Unified
+Logging record on macOS, and no `logger(1)`, syslog, or systemd journal record
+on Linux/WSL. The terminal's `/tools logs` reads an in-memory history of the
+current process instead, and only the interactive terminal keeps it: headless
+runs, Telegram mode, ACP sessions, the macOS app, and host apps that embed the
+Chat API record no tool call at all, since nothing there reads one. ZenCODE does
+not create, rotate, retain, or parse a tool-log file, and the history is never
+persisted: it is gone when the process exits.
 
-Records contain the tool and call identifiers, structured arguments, session and
+Every direct tool execution of the interactive terminal adds one entry to that
+history: the tool and call identifiers, structured arguments, session and
 working-directory data, agent ID/name, model, coordinator/sub-agent ownership,
-status, summary, and an optional execution duration. A delegated agent's record
-also carries the optional `rootSessionID`, the session that owns it, so a
-session's own tool log can include its sub-agents. Failed and denied calls
-also include the concrete error type, domain, code, localized description,
-debug description, failure reason, recovery suggestion, and bounded underlying
-error chain when those values exist. Child backends receive their own execution
-identity, so tools run by delegated agents are attributed to that agent and its
-resolved model; duration is omitted when a caller cannot provide it.
+status, summary, and an optional execution duration. A delegated agent's calls
+are kept under the root session that owns it, so a session's own history
+includes its sub-agents. Failed and denied calls also keep the description of
+their error and, when the call threw one, the concrete error type, domain,
+code, localized description, debug description, failure reason, recovery
+suggestion, and the underlying errors, four levels deep and four wide at most.
+Child backends receive their own execution identity, so tools run by delegated
+agents are attributed to that agent and its resolved model.
 
 Sensitive argument keys are replaced structurally, and credential-shaped values
-in arguments, identifiers, summaries, and error metadata are redacted before the
-record is made public to the system logger. Large text fields are bounded; full
-tool output is not copied into the system log. Access control, persistence, and
-retention are consequently governed by the host logging service rather than by
-ZenCODE.
+in arguments, identifiers, summaries, error descriptions, and error metadata
+are redacted before the entry is stored (an error description before it is cut).
+Large text fields are bounded in characters, and no output of a call that
+succeeded is kept. The history is bounded too: the latest 100 calls of each
+session, and the 32 sessions written most recently. Recording starts no process
+and performs no I/O, so it cannot alter or delay a tool result.
 
-Logging is local-only, performs no telemetry, never writes to ACP stdout, and is
-best-effort so a logging failure cannot alter a tool result. In the terminal,
-`/tools logs` starts no graphical viewer: it asks the system logger for the
-recent tool-execution records of the current session only (never another
-session's, nor a global history), with the same access as the user who runs `zen`
-(`log show` on macOS, `journalctl` or the syslog files on Linux/WSL), and shows
-them in a panel of its own. ZenCODE stores and indexes nothing, and the reading
-is bounded in time, in the output it keeps, and in the number of records. The
-writer redacts tool data before logging it. The viewer also treats log text as
-untrusted: terminal control characters and bidirectional controls are made inert
-before display. A log the user may not read, a missing log source,
-or a timeout is reported as a message on the terminal's standard error. See
-**Tool execution logs** in [zen.md](zen.md) for the panel's keys and the output
-without the interactive layout.
+The history is local to the process, performs no telemetry, and never writes to
+ACP stdout. In the terminal, `/tools logs` starts no graphical viewer: it shows
+the calls of the current session only (never another session's, nor a global
+history) in a panel of its own. The viewer also treats the entries as
+untrusted: terminal control characters and bidirectional controls are made
+inert before display. See **Tool execution logs** in [zen.md](zen.md) for the
+panel's keys and the output without the interactive layout.
 
-The macOS app's `/tools logs` opens Console.app instead. Console.app does not
-provide ZenCODE with a supported way to preset its search when it opens. On
-macOS, paste `c:tool-execution` into Console's search field and press Return to
-show the ZenCODE tool-execution category. Click **Save**, name the search (for
-example, **ZenCODE**), and it will remain available in Console's Favorites for
-subsequent sessions.
+The macOS app does not offer `/tools logs`: its window shows each tool call with
+its status, duration, and error.
 
 ## Opt-in diagnostics
 
-The same shared system-log backend carries ZenCODE's opt-in diagnostics
+The shared platform system-log backend carries ZenCODE's opt-in diagnostics
 (the level set in `zen --setup` › **Diagnostic logging**). Diagnostics are
 disabled by default, secret-redacted, bounded in size, published as public
 OSLog payloads, and emitted under subsystem `com.zencode.zen` with

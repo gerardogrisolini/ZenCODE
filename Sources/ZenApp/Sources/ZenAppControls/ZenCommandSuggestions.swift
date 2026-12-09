@@ -275,6 +275,8 @@ public enum ZenCommandSuggestions {
     /// - `/sessions tree`, `/sessions branches`, `/sessions checkpoint`: no
     ///   handler runs them, so the shared `/sessions` would save the session
     ///   under that name.
+    /// - `/tools logs`: the terminal's panel of the recent tool calls, which
+    ///   the app does not offer (the window shows each call as a row).
     ///
     /// Only `/cron` also completes the slots after its first argument
     /// (``laterArgumentSuggestions(for:precedingArguments:prefix:)``), as in
@@ -317,8 +319,7 @@ public enum ZenCommandSuggestions {
             argument("/tools", "none", "clear the tool selection"),
             argument("/tools", "off", "clear the tool selection"),
             argument("/tools", "clear", "clear the tool selection"),
-            argument("/tools", "disabled", "clear the tool selection"),
-            argument("/tools", "logs", "open the system log viewer")
+            argument("/tools", "disabled", "clear the tool selection")
         ],
         "/feature": [
             argument("/feature", "list", "enable/disable features"),

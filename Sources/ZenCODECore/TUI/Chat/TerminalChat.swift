@@ -226,7 +226,11 @@ public final class TerminalChat {
     /// shuts it down with the runner (``ChatSessionHost/shutdown()``), and the
     /// host's environment must be the one of `configuration`
     /// (``makeSessionHost(configuration:sessionRunner:)``). The host wins over
-    /// the runner; without both, a runner is created. The transport factory
+    /// the runner; without both, a runner is created, which records the tool
+    /// calls `/tools logs` shows (a runner or host given by the caller shows
+    /// them only if it was built to record: the command-line runner's is, one
+    /// from the public ``ChatSessionRuntimeFactory/makeSessionRunner(toolAuthorizationHandler:featureRuntime:mcpRuntime:backendFactory:)``
+    /// is not). The transport factory
     /// and the render coordinator are seams for deterministic transport and
     /// terminal-output tests; production keeps the real ones.
     init(
@@ -255,7 +259,7 @@ public final class TerminalChat {
         } else {
             host = Self.makeSessionHost(
                 configuration: configuration,
-                sessionRunner: sessionRunner ?? ChatSessionRuntimeFactory.makeSessionRunner(
+                sessionRunner: sessionRunner ?? ChatSessionRuntimeFactory.makeTerminalSessionRunner(
                     toolAuthorizationHandler: { request in
                         await permissionAuthorizer.authorize(request)
                     },

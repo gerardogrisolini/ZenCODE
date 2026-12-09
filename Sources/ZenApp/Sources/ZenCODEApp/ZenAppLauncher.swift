@@ -22,7 +22,7 @@ final class ZenAppLauncher {
         /// asks for the folder (``chooseWorkspace()``), and the runtime
         /// launches on the folder chosen.
         case choosingWorkspace
-        /// ``ZenAppRuntime/launch(arguments:openExternal:openSystemLogViewer:)`` runs.
+        /// ``ZenAppRuntime/launch(arguments:openExternal:)`` runs.
         case launching
         /// The runtime is up.
         case ready(ZenAppRuntime)
@@ -161,8 +161,7 @@ final class ZenAppLauncher {
             case let .success(arguments):
                 result = await ZenAppRuntime.launch(
                     arguments: arguments,
-                    openExternal: { target in try await ZenExternalOpener.open(target) },
-                    openSystemLogViewer: { try await ZenExternalOpener.openSystemLogViewer() }
+                    openExternal: { target in try await ZenExternalOpener.open(target) }
                 )
             case let .failure(failure):
                 result = .failure(failure)
@@ -277,8 +276,7 @@ final class ZenAppLauncher {
     }
 }
 
-/// Opens the files and URLs of `/open`, and the log viewer of `/tools logs`,
-/// with the workspace of the system.
+/// Opens the files and URLs of `/open` with the workspace of the system.
 enum ZenExternalOpener {
     /// Why a target could not be opened.
     enum OpenError: LocalizedError, Equatable {
@@ -318,16 +316,5 @@ enum ZenExternalOpener {
         guard NSWorkspace.shared.open(url) else {
             throw OpenError.openFailed(target.target)
         }
-    }
-
-    /// Opens Console.app, the system log viewer of `/tools logs`, by its
-    /// bundle identifier; a launch the system refuses is thrown as it is.
-    @MainActor
-    static func openSystemLogViewer() async throws {
-        let bundleIdentifier = "com.apple.Console"
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) else {
-            throw OpenError.openFailed("Console (\(bundleIdentifier))")
-        }
-        _ = try await NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
     }
 }

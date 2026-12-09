@@ -233,6 +233,15 @@ public struct AgentRuntimeConfiguration: Sendable {
     /// `xcode-tools`) alive when the backend is rebuilt, for example after a
     /// model or agent change. `nil` lets the backend create its own runtime.
     public private(set) var swiftFeatureRuntime: SwiftFeatureRuntime?
+    /// The in-memory history the executor of a backend built from this
+    /// configuration records its tool calls in (``ToolCallHistory``), or `nil`
+    /// to record nothing. Only the terminal's `AgentCoreSessionRunner` sets
+    /// one, its own, which outlives every backend it builds, so a backend
+    /// rebuilt for a model, agent, or working-directory change keeps the calls
+    /// already recorded. The configuration of every delegated agent descends
+    /// from its parent's (`applyingSubAgentBackendContext(_:)`), so the history
+    /// reaches the executors of the agents too, nested ones included.
+    private(set) var toolCallHistory: ToolCallHistory?
 
     public init(
         modelID: String?,
@@ -302,6 +311,14 @@ public struct AgentRuntimeConfiguration: Sendable {
         _ swiftFeatureRuntime: SwiftFeatureRuntime?
     ) -> AgentRuntimeConfiguration {
         renormalized { $0.swiftFeatureRuntime = swiftFeatureRuntime }
+    }
+
+    /// This configuration carrying `toolCallHistory` (see
+    /// ``toolCallHistory``); `nil` records nothing.
+    func withToolCallHistory(
+        _ toolCallHistory: ToolCallHistory?
+    ) -> AgentRuntimeConfiguration {
+        renormalized { $0.toolCallHistory = toolCallHistory }
     }
 
     public func withProfileIdentity(
@@ -380,7 +397,7 @@ public struct AgentRuntimeConfiguration: Sendable {
     ) -> AgentRuntimeConfiguration {
         var copy = self
         change(&copy)
-        return AgentRuntimeConfiguration(
+        var result = AgentRuntimeConfiguration(
             modelID: copy.modelID,
             workingDirectory: copy.workingDirectory,
             configuredContextWindowLimit: copy.configuredContextWindowLimit,
@@ -400,5 +417,7 @@ public struct AgentRuntimeConfiguration: Sendable {
             isDelegatedCoordinator: copy.isDelegatedCoordinator,
             swiftFeatureRuntime: copy.swiftFeatureRuntime
         )
+        result.toolCallHistory = copy.toolCallHistory
+        return result
     }
 }

@@ -82,7 +82,8 @@ public actor DirectSubAgentRuntime {
     /// is never checkpointed or restored.
     public let sharedChat: AgentSharedChat
     /// Profile identity of this coordinator. It is intentionally separate from
-    /// the transient agent identity used for collaboration and logging.
+    /// the transient agent identity used for collaboration and in the entries
+    /// of the tool-call history.
     public let parentProfileID: String?
     public let parentProfileName: String?
     /// Role of this coordinator's profile. A coordinator that works across

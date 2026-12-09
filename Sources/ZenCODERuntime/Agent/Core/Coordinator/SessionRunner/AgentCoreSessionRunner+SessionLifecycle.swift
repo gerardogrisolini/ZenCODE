@@ -507,6 +507,9 @@ extension AgentCoreSessionRunner {
             .withToolAuthorizationHandler { request in
                 await self.authorizeTool(request)
             }
+            // The runner's own history, when it records one: a backend
+            // rebuilt later records in it too.
+            .withToolCallHistory(toolCallHistoryStore)
         let backend = AgentCoreBackend(
             configuration: runtimeConfiguration,
             mcpRuntime: mcpRuntime,

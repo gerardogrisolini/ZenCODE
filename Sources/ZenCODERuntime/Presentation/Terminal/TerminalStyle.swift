@@ -42,7 +42,7 @@ package enum TerminalStyle {
         static let inactive = Text.muted
 
         /// The colors of the one-column dot that opens a tool-log record's
-        /// title (`TerminalToolLogReader.succeededMarker`): a desaturated
+        /// title (`TerminalToolLogRecord.succeededMarker`): a desaturated
         /// green for a call that completed, a desaturated red for one that
         /// ended any other way. Both are xterm-256 colors that read on a dark
         /// and on a light background and stay quieter than the vivid emoji

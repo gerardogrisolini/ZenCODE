@@ -298,14 +298,14 @@ extension ZenWindowSession {
 
     /// The commands only the window runs: `/exit`, `/artifacts`, which
     /// toggles the artifacts sidebar (with arguments it answers the core's
-    /// notice and toggles nothing), `/tools logs`, which opens the system
-    /// log viewer (``runToolLogsCommand()``), `/feature`
+    /// notice and toggles nothing), `/feature`
     /// (``runFeatureCommand(_:controller:)``), `/cron`
     /// (``runCronCommand(_:controller:)``), `/telegram`
     /// (``runTelegramCommand(_:)``), and `/voice`, which the app's voice
     /// session runs once this window became the one it follows
     /// (``ZenAppRuntime/runVoiceCommand(_:from:)``); every other channel
-    /// command of the shared layer is not offered by the app. While Telegram
+    /// command of the shared layer is not offered by the app, `/tools logs`
+    /// (the terminal's panel of the recent tool calls) among them. While Telegram
     /// drives the slot, `/voice` never gets here: the host refuses it, as
     /// every line but `/telegram`, `/telegram off`, and `/exit`, before it
     /// runs (``perform(_:stop:)``). The result is what the line does next:
@@ -328,8 +328,6 @@ extension ZenWindowSession {
             } else {
                 await ZenWindowSteps.present([.artifactsTakeNoArguments], in: sessionHost, slotID: slotID)
             }
-        case ZenAppCommands.toolsCommand where ZenAppCommands.isToolLogsRequest(line):
-            await runToolLogsCommand()
         case ZenAppCommands.telegram.command:
             await runTelegramCommand(line)
         case ZenAppCommands.voice.command:

@@ -107,6 +107,7 @@ public actor AnthropicSubscriptionGenerationClient: LeasedSessionRuntimeBackend 
             sharedChat: sharedChat,
             sharedChatSenderID: sharedChatSenderID,
             sharedChatRootSessionID: sharedChatRootSessionID,
+            toolCallHistory: configuration.toolCallHistory,
             toolExecutionContext: configuration.toolExecutionContext(
                 modelID: configuration.modelID ?? provider.modelID,
                 isSubAgent: sharedChatSenderID != nil

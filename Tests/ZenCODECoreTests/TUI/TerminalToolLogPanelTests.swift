@@ -5,7 +5,7 @@ import Testing
 
 /// Everything a `TerminalToolLogPanelController` draws through, faked: the
 /// frames, mode changes, and closings it reports. Nothing touches the terminal
-/// or the system log.
+/// or a runner's history.
 @ChatSessionActor
 private final class ToolLogPanelHarness {
     static let columns = 100
@@ -14,7 +14,7 @@ private final class ToolLogPanelHarness {
     private(set) var frames: [[String]] = []
     private(set) var modeChanges: [Bool] = []
     private(set) var closeReasons: [TerminalToolLogPanelController.CloseReason] = []
-    private(set) var loadFailures: [TerminalToolLogPanelController.LoadFailure] = []
+    private(set) var loadFailureCount = 0
 
     func makeController(rows: Int = ToolLogPanelHarness.rows) -> TerminalToolLogPanelController {
         TerminalToolLogPanelController(environment: .init(
@@ -23,7 +23,7 @@ private final class ToolLogPanelHarness {
             isCancelled: { false },
             onClosed: { [self] reason in closeReasons.append(reason) },
             modeDidChange: { [self] isChoosing in modeChanges.append(isChoosing) },
-            loadDidFail: { [self] failure in loadFailures.append(failure) },
+            loadDidFail: { [self] in loadFailureCount += 1 },
             standardErrorIsTerminal: false,
             // The viewport poll waits until `stop()` cancels it.
             viewportPollInterval: .seconds(3600),
@@ -37,17 +37,35 @@ private final class ToolLogPanelHarness {
     }
 }
 
-/// A read of the log that fails with a known description.
-private struct ToolLogReadFailure: LocalizedError {
-    var errorDescription: String? { "the log is locked" }
+/// Whether a read of the records reached a point: its cancellation, or its end.
+private actor ToolLogReadProbe {
+    private(set) var wasMarked = false
+
+    func mark() {
+        wasMarked = true
+    }
 }
 
-/// Whether a read of the log saw its cancellation.
-private actor ToolLogReadCancellationProbe {
-    private(set) var wasCancelled = false
-
-    func markCancelled() {
-        wasCancelled = true
+private extension TerminalToolLogRecord {
+    /// A record as a panel test needs it: a title and a detail, with a time
+    /// and an outcome (completed) unless the test says otherwise. The title
+    /// is whatever the test draws; it need not be the one of a real call.
+    static func fixture(
+        title: String,
+        detail: String,
+        time: String = "2026-11-09 10:00:00",
+        tool: String? = nil,
+        parameter: String? = nil,
+        callCompleted: Bool = true
+    ) -> TerminalToolLogRecord {
+        TerminalToolLogRecord(
+            title: title,
+            detail: detail,
+            time: time,
+            tool: tool,
+            parameter: parameter,
+            callCompleted: callCompleted
+        )
     }
 }
 
@@ -55,15 +73,15 @@ private actor ToolLogReadCancellationProbe {
 @Suite("Terminal tool logs panel")
 struct TerminalToolLogPanelTests {
     private static let records = [
-        TerminalToolLogRecord(
+        TerminalToolLogRecord.fixture(
             title: "2026-11-09 10:03:00 shell completed 12 ms",
             detail: "Tool: shell\nStatus: completed"
         ),
-        TerminalToolLogRecord(
+        TerminalToolLogRecord.fixture(
             title: "2026-11-09 10:02:00 file.read failed 3 ms",
             detail: "{\n  \"tool\": \"file.read\",\n  \"status\": \"failed\"\n}"
         ),
-        TerminalToolLogRecord(title: "2026-11-09 10:01:00 web.fetch completed 1.2 s", detail: ""),
+        TerminalToolLogRecord.fixture(title: "2026-11-09 10:01:00 web.fetch completed 1.2 s", detail: ""),
     ]
 
     private func choiceTitles(_ controller: TerminalToolLogPanelController) -> [String] {
@@ -103,7 +121,7 @@ struct TerminalToolLogPanelTests {
         #expect(harness.lastFrame.contains("Tool logs"))
         #expect(harness.lastFrame.contains("Esc close"))
 
-        // Nothing to choose or scroll while the log is read.
+        // Nothing to choose or scroll while the records are read.
         let frames = harness.frames.count
         await controller.handle(.focusNext)
         await controller.handle(.confirm)
@@ -122,7 +140,7 @@ struct TerminalToolLogPanelTests {
         #expect(harness.modeChanges == [true])
         #expect(!harness.lastFrame.contains(TerminalToolLogPanelController.loadingRow))
         #expect(harness.lastFrame.contains("Enter open"))
-        #expect(harness.loadFailures.isEmpty)
+        #expect(harness.loadFailureCount == 0)
     }
 
     @Test
@@ -142,56 +160,60 @@ struct TerminalToolLogPanelTests {
     }
 
     @Test
-    func anEmptyOrUnreadableLogIsReportedAndACancelledReadCloses() async {
+    func anEmptyReadIsReportedAndAReadThatEndsAfterTheStopReportsNothing() async {
         let empty = ToolLogPanelHarness()
         let emptyController = empty.makeController()
         defer { emptyController.stop() }
         emptyController.load { [] }
         await waitUntil { !emptyController.isLoading }
-        #expect(empty.loadFailures == [.empty])
+        #expect(empty.loadFailureCount == 1)
         #expect(empty.closeReasons.isEmpty)
+        #expect(empty.modeChanges.isEmpty)
 
-        let unreadable = ToolLogPanelHarness()
-        let unreadableController = unreadable.makeController()
-        defer { unreadableController.stop() }
-        unreadableController.load { throw ToolLogReadFailure() }
-        await waitUntil { !unreadableController.isLoading }
-        #expect(unreadable.loadFailures == [.unreadable("the log is locked")])
-        #expect(unreadable.closeReasons.isEmpty)
-
-        let cancelled = ToolLogPanelHarness()
-        let cancelledController = cancelled.makeController()
-        defer { cancelledController.stop() }
-        cancelledController.load { throw CancellationError() }
-        await waitUntil { !cancelledController.isLoading }
-        #expect(cancelled.loadFailures.isEmpty)
-        #expect(cancelled.closeReasons == [.dismissed])
+        // A read that ends after `stop()` reports nothing and opens nothing.
+        let stopped = ToolLogPanelHarness()
+        let stoppedController = stopped.makeController()
+        let ended = ToolLogReadProbe()
+        let records = Self.records
+        stoppedController.load {
+            await ended.mark()
+            return records
+        }
+        let readTask = stoppedController.loadTask
+        stoppedController.stop()
+        // The read runs to its end though it was cancelled; the task ends
+        // once it has dropped the records.
+        await readTask?.value
+        #expect(await ended.wasMarked)
+        #expect(stopped.loadFailureCount == 0)
+        #expect(stopped.closeReasons.isEmpty)
+        #expect(stopped.modeChanges.isEmpty)
+        #expect(stoppedController.records.isEmpty)
     }
 
     @Test
     func escWhileLoadingClosesThePanelAndCancelsTheRead() async {
         let harness = ToolLogPanelHarness()
         let controller = harness.makeController()
-        let probe = ToolLogReadCancellationProbe()
+        let probe = ToolLogReadProbe()
         let records = Self.records
 
         controller.load {
             do {
                 try await Task.sleep(for: .seconds(3600))
             } catch {
-                await probe.markCancelled()
-                throw error
+                await probe.mark()
             }
             return records
         }
         await controller.handle(.close)
-        await waitUntil { await probe.wasCancelled }
+        await waitUntil { await probe.wasMarked }
 
-        #expect(await probe.wasCancelled)
+        #expect(await probe.wasMarked)
         #expect(controller.isStopped)
         #expect(!controller.isLoading)
         #expect(harness.closeReasons == [.dismissed])
-        #expect(harness.loadFailures.isEmpty)
+        #expect(harness.loadFailureCount == 0)
         #expect(harness.modeChanges.isEmpty)
     }
 
@@ -202,7 +224,7 @@ struct TerminalToolLogPanelTests {
         let records = Self.records
 
         controller.load {
-            try await Task.sleep(for: .seconds(3600))
+            try? await Task.sleep(for: .seconds(3600))
             return records
         }
         await controller.handle(.closeList)
@@ -324,7 +346,7 @@ struct TerminalToolLogPanelTests {
         defer { controller.stop() }
         let detail = (1...60).map { "line \($0)" }.joined(separator: "\n")
 
-        controller.open([TerminalToolLogRecord(title: "long", detail: detail)])
+        controller.open([TerminalToolLogRecord.fixture(title: "long", detail: detail)])
         #expect(harness.lastFrame.contains("line 1\n") || harness.lastFrame.contains("line 1 "))
         #expect(!harness.lastFrame.contains("line 60"))
 
@@ -368,7 +390,7 @@ struct TerminalToolLogPanelTests {
 
     @Test
     func aDetailIsWrappedKeepingIndentationAndBlankLines() {
-        let record = TerminalToolLogRecord(
+        let record = TerminalToolLogRecord.fixture(
             title: "t",
             detail: "first\n\n  indented " + String(repeating: "word ", count: 12) + "\nlast"
         )
@@ -386,7 +408,7 @@ struct TerminalToolLogPanelTests {
     @Test
     func aRecordWithoutDetailSaysSo() {
         for detail in ["", " \n  "] {
-            let record = TerminalToolLogRecord(title: "t", detail: detail)
+            let record = TerminalToolLogRecord.fixture(title: "t", detail: detail)
             #expect(TerminalToolLogPanelController.bodyRows(record, width: 40, standardErrorIsTerminal: false)
                 == [TerminalToolLogPanelController.noDetailRow])
             #expect(TerminalToolLogPanelController.bodyRows(record, width: 40, standardErrorIsTerminal: true)
@@ -401,10 +423,10 @@ struct TerminalToolLogPanelTests {
         let reset = TerminalStyle.reset
         let time = "2026-12-04 08:50:45"
         let grayTime = TerminalStyle.Text.muted + time + reset
-        let succeeded = TerminalToolLogReader.succeededMarker
-        let failed = TerminalToolLogReader.failedMarker
+        let succeeded = TerminalToolLogRecord.succeededMarker
+        let failed = TerminalToolLogRecord.failedMarker
         let records = [
-            TerminalToolLogRecord(
+            TerminalToolLogRecord.fixture(
                 title: "\(succeeded) \(time) · local.read · Docs/security.md · 235 ms",
                 detail: "d",
                 time: time,
@@ -412,40 +434,42 @@ struct TerminalToolLogPanelTests {
                 parameter: "Docs/security.md",
                 callCompleted: true
             ),
-            // Without a time the marker and the tool share the first part.
-            TerminalToolLogRecord(
+            // A title that does not open with its time: the marker and the
+            // tool share the first part.
+            TerminalToolLogRecord.fixture(
                 title: "\(failed) local.read · Docs/security.md",
                 detail: "d",
                 tool: "local.read",
                 parameter: "Docs/security.md",
                 callCompleted: false
             ),
-            TerminalToolLogRecord(
+            TerminalToolLogRecord.fixture(
                 title: "\(succeeded) local.read",
                 detail: "d",
                 tool: "local.read",
                 callCompleted: true
             ),
-            // A missing marker does not affect the rest of the styling.
-            TerminalToolLogRecord(title: "local.read · unknown status", detail: "d", tool: "local.read"),
-            TerminalToolLogRecord(title: "\(time) · incomplete record", detail: "d", time: time),
+            // A title without the marker of its outcome: the rest of the
+            // styling is the same.
+            TerminalToolLogRecord.fixture(title: "local.read · unknown status", detail: "d", tool: "local.read"),
+            TerminalToolLogRecord.fixture(title: "\(time) · incomplete record", detail: "d", time: time),
             // A title cut before its tool ends: no part of it is the tool.
-            TerminalToolLogRecord(title: "\(time) · local.re…", detail: "d", time: time, tool: "local.read"),
-            TerminalToolLogRecord(
+            TerminalToolLogRecord.fixture(title: "\(time) · local.re…", detail: "d", time: time, tool: "local.read"),
+            TerminalToolLogRecord.fixture(
                 title: "\(failed) local.re…",
                 detail: "d",
                 tool: "local.read",
                 callCompleted: false
             ),
             // A parameter that holds the separator is colored whole.
-            TerminalToolLogRecord(
+            TerminalToolLogRecord.fixture(
                 title: "local.exec · echo a · b · 3 ms",
                 detail: "d",
                 tool: "local.exec",
                 parameter: "echo a · b"
             ),
             // A title cut inside its parameter colors it up to the cut.
-            TerminalToolLogRecord(
+            TerminalToolLogRecord.fixture(
                 title: "local.exec · echo abc…",
                 detail: "d",
                 tool: "local.exec",
@@ -565,7 +589,7 @@ struct TerminalToolLogPanelTests {
     @Test
     func onATerminalTheDetailHighlightsItsJSONAndTheLabelsOfItsMetadata() {
         let palette = TerminalMarkdownPalette.detected
-        let record = TerminalToolLogRecord(
+        let record = TerminalToolLogRecord.fixture(
             title: "t",
             detail: "Time: 2026-12-04 08:50:45\nSource: test\n\n{\n  \"durationMilliseconds\" : 235,\n  \"tool\" : \"local.read\"\n}"
         )
@@ -584,25 +608,26 @@ struct TerminalToolLogPanelTests {
 
     @Test
     func onATerminalABodyThatIsNotJSONIsDrawnAsItIs() {
-        let record = TerminalToolLogRecord(
+        let record = TerminalToolLogRecord.fixture(
             title: "t",
-            detail: "Source: test\n\ntool_execution status=failed tool=local.read"
+            detail: "Source: test\n\nplain text, not JSON"
         )
 
         let rows = TerminalToolLogPanelController.bodyRows(record, width: 80, standardErrorIsTerminal: true)
 
-        #expect(rows.last == "tool_execution status=failed tool=local.read")
+        #expect(rows.last == "plain text, not JSON")
     }
 
     // MARK: A failed call
 
-    /// The record the reader makes of a failed `local.exec` as the writer logs
-    /// it: its `summary` holds the description of the error, and the system log
-    /// holds nothing else of the call's output.
+    /// The record of a failed `local.exec` as the history keeps it: its
+    /// `errorDescription` holds the description of the error, and nothing else
+    /// of the call's output.
     private static func failedExecRecord() -> TerminalToolLogRecord {
-        let entry = ToolExecutionLog.makeEntry(
+        let entry = ToolCallHistory.makeEntry(
             context: ToolExecutionContext(agentID: "developer", agentName: "Developer", modelID: "model"),
-            sessionID: "session-1",
+            sessionID: "terminal-\(UUID().uuidString)",
+            rootSessionID: nil,
             toolCall: DirectAgentToolCall(
                 id: "call_1",
                 name: "local.exec",
@@ -610,17 +635,15 @@ struct TerminalToolLogPanelTests {
                 argumentsJSON: "{\"command\":\"swift build\"}"
             ),
             workingDirectory: URL(fileURLWithPath: "/work"),
-            status: .completed,
-            summary: "exit_code: 1",
-            output: "exit_code: 1\nstderr:\nerror: boom\n",
+            result: DirectAgentToolResult(
+                output: "exit_code: 1\nstderr:\nerror: boom\n",
+                summary: "exit_code: 1",
+                status: .completed
+            ),
             duration: .milliseconds(42),
             error: nil
         )
-        return TerminalToolLogReader.makeRecord(
-            message: ToolExecutionLog.encodedMessage(for: entry),
-            time: "2026-12-04 08:50:45",
-            source: "test"
-        )
+        return TerminalToolLogRecord(entry: entry, timeZone: TimeZone(identifier: "UTC") ?? .current)
     }
 
     @Test
@@ -631,8 +654,8 @@ struct TerminalToolLogPanelTests {
             let rows = TerminalToolLogPanelController
                 .bodyRows(record, width: 100, standardErrorIsTerminal: isTerminal)
                 .map(TerminalANSIText.stripANSI)
-            #expect(rows.contains { $0.contains("\"summary\" : \"exit_code: 1\\nstderr:\\nerror: boom\"") })
-            #expect(rows.contains { $0.contains("error: boom") })
+            #expect(rows.contains { $0.contains("\"errorDescription\" : \"exit_code: 1\\nstderr:\\nerror: boom\"") })
+            #expect(rows.contains { $0.contains("\"summary\" : \"exit_code: 1\"") })
             #expect(!rows.contains { $0.contains("Result:") })
         }
     }
@@ -652,7 +675,7 @@ struct TerminalToolLogPanelTests {
 
     @Test
     func aLongTitleIsWrappedInTheHeaderAboveItsPlace() {
-        let record = TerminalToolLogRecord(title: String(repeating: "title ", count: 10), detail: "d")
+        let record = TerminalToolLogRecord.fixture(title: String(repeating: "title ", count: 10), detail: "d")
 
         let header = TerminalToolLogPanelController.headerRows(
             record,
@@ -674,7 +697,7 @@ struct TerminalToolLogPanelTests {
         let wide = String(repeating: "x", count: 400)
         let detail = (1...10).map { "detail \($0)" }.joined(separator: "\n") + "\n" + wide
         let records = (1...(TerminalChat.toolLogsSnapshotRecordLimit + 5)).map {
-            TerminalToolLogRecord(title: "record \($0) " + wide, detail: detail)
+            TerminalToolLogRecord.fixture(title: "record \($0) " + wide, detail: detail)
         }
 
         let text = TerminalChat.toolLogsSnapshotText(records)

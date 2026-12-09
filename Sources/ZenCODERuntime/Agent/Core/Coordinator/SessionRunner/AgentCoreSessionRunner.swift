@@ -101,6 +101,16 @@ public actor AgentCoreSessionRunner {
     /// Xcode MCP bridge, so it must not be recreated for a live backend.
     public nonisolated let swiftFeatureRuntime: SwiftFeatureRuntime
     public let taskOrchestrator: SessionTaskOrchestrator
+    /// The in-memory history of the tool calls of this runner's sessions
+    /// (``ToolCallHistory``), read by ``toolCallHistory(sessionID:)``; `nil`
+    /// when the runner does not record, which is every runner but the
+    /// terminal's, the only one with a reader (`/tools logs`). It lasts as
+    /// long as the runner, which is the process for the terminal: a backend
+    /// rebuilt for a model, agent, or working-directory change keeps
+    /// recording in it (``AgentRuntimeConfiguration/toolCallHistory``), and so
+    /// do the executors of the delegated agents. Never persisted; a sibling
+    /// runner (``makeSiblingRunner()``) of a recording runner has its own.
+    nonisolated let toolCallHistoryStore: ToolCallHistory?
     let backendFactory: AgentRuntimeBackendFactory?
     /// Process-wide DS4 engine owner, closed by `shutdown()` once no DS4
     /// session is live. The public initializer always uses the shared registry.
@@ -147,7 +157,8 @@ public actor AgentCoreSessionRunner {
         taskGraphStore: SessionTaskGraphStore? = SessionTaskGraphStore(),
         sessionTurnLease: AgentSessionTurnLease,
         memoryGraphStoreRegistry: MemoryGraphStoreRegistry = .shared,
-        ds4EngineRegistry: DS4EngineRegistry = .shared
+        ds4EngineRegistry: DS4EngineRegistry = .shared,
+        toolCallHistory: ToolCallHistory? = nil
     ) {
         self.defaultToolAuthorizationHandler = defaultToolAuthorizationHandler
         self.mcpRuntime = mcpRuntime
@@ -158,6 +169,7 @@ public actor AgentCoreSessionRunner {
         self.sessionTurnLease = sessionTurnLease
         self.memoryGraphStoreRegistry = memoryGraphStoreRegistry
         self.ds4EngineRegistry = ds4EngineRegistry
+        self.toolCallHistoryStore = toolCallHistory
     }
 
     /// The runner's current access mode for gated tools.
@@ -200,7 +212,8 @@ public actor AgentCoreSessionRunner {
     /// task-graph store, and the memory and DS4 registries. Everything else
     /// is its own: backend, sessions, turn and mutation leases, the
     /// authorization router (starting in ``AgentLocalExecAccessMode/standard``),
-    /// shared chat, and task orchestrator (with this one's limits). A model,
+    /// shared chat, tool-call history (its own, and only when this runner
+    /// records one), and task orchestrator (with this one's limits). A model,
     /// agent, or working-directory change on one runner never resets the
     /// backend or the sessions of the other.
     ///
@@ -219,7 +232,8 @@ public actor AgentCoreSessionRunner {
             taskGraphStore: nil,
             sessionTurnLease: AgentSessionTurnLease(),
             memoryGraphStoreRegistry: memoryGraphStoreRegistry,
-            ds4EngineRegistry: ds4EngineRegistry
+            ds4EngineRegistry: ds4EngineRegistry,
+            toolCallHistory: toolCallHistoryStore == nil ? nil : ToolCallHistory()
         )
     }
 
