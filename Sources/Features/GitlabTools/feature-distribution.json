@@ -1,0 +1,35 @@
+{
+  "build" : {
+    "configuration" : "release",
+    "executablePath" : ".build/release/gitlab-tools",
+    "packagePath" : ".",
+    "product" : "gitlab-tools",
+    "system" : "swiftpm"
+  },
+  "description" : "Control GitLab (gitlab.com or self-managed) through the REST API v4 with a per-project login: merge requests, issues, pipelines and job logs, releases, and raw API calls.",
+  "discoversToolsAtRuntime" : true,
+  "displayName" : "GitLab",
+  "distributionSchemaVersion" : 1,
+  "executable" : ".build/release/gitlab-tools",
+  "id" : "gitlab-tools",
+  "invocationTimeoutSeconds" : 660,
+  "isInstalledOnLinux" : true,
+  "origin" : {
+    "by" : "ZenCODE",
+    "createdAt" : "2026-12-08T17:26:55Z",
+    "promotionReady" : true
+  },
+  "platforms" : [
+    "macOS",
+    "linux"
+  ],
+  "productName" : "gitlab-tools",
+  "schemaVersion" : 2,
+  "sourceRelativePath" : "Sources/Features/GitlabTools",
+  "toolNamePrefixes" : [
+    "gitlab."
+  ],
+  "tools" : [
+
+  ]
+}

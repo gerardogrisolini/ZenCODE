@@ -48,6 +48,18 @@
       ]
     },
     {
+      "description" : "Control GitLab (gitlab.com or self-managed) through the REST API v4 with a per-project login: merge requests, issues, pipelines and job logs, releases, and raw API calls.",
+      "discoversToolsAtRuntime" : true,
+      "id" : "gitlab-tools",
+      "invocationTimeoutSeconds" : 660,
+      "isInstalledOnLinux" : true,
+      "productName" : "gitlab-tools",
+      "sourceRelativePath" : "Sources/Features/GitlabTools",
+      "toolNamePrefixes" : [
+        "gitlab."
+      ]
+    },
+    {
       "description" : "Query and manage Jira issues and projects.",
       "discoversToolsAtRuntime" : true,
       "id" : "jira-tools",

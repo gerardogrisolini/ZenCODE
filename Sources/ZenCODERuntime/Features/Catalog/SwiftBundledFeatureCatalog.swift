@@ -167,6 +167,18 @@ enum SwiftBundledFeatureCatalog {
             discoversToolsAtRuntime: true,
             supportsPersistentSession: false,
                         invocationTimeoutSeconds: 660.0
+        ),
+        SwiftFeatureRuntime.BundledFeatureDefinition(
+            id: "gitlab-tools",
+            executableName: "gitlab-tools",
+            description: "Control GitLab (gitlab.com or self-managed) through the REST API v4 with a per-project login: merge requests, issues, pipelines and job logs, releases, and raw API calls.",
+            sourceRelativePath: "Sources/Features/GitlabTools",
+            tools: [],
+            toolNamePrefixes: ["gitlab."],
+            toolNameAliases: [],
+            discoversToolsAtRuntime: true,
+            supportsPersistentSession: false,
+                        invocationTimeoutSeconds: 660.0
         )        ]
     }
 
