@@ -256,6 +256,8 @@ extension ChatSessionController {
         switch event {
         case let .status(status):
             await turn.presenter.presentStatus(status)
+        case let .engineStarting(command):
+            await turn.presenter.presentSessionNotice(.engineStarting(command: command))
         case let .diagnostic(diagnostic):
             await turn.presenter.presentDiagnostic(diagnostic)
         case let .thought(message):

@@ -10,6 +10,12 @@
 //    matches; concurrent requests for the same identity share one open
 //    (coalescing; only the first caller's `onStatus` receives open status).
 //    A failed open is not cached: the next request retries.
+//  - `onStatus` receives a `DS4EngineStatus` for each real open: first
+//    `.starting(command:)` (the exact `key=value` options the engine is
+//    opened with, `DS4EngineConfiguration.commandLine`), reported before the
+//    factory runs so it is also seen when the open fails, then the
+//    `.message` lines of the factory. A request that finds the engine open,
+//    or an open in progress, reports nothing.
 //  - A different identity waits for the generation lease (so the turn in
 //    progress finishes), closes the open engine (every session freed, its
 //    `DS4Engine` reference then throws `engineClosed`) and opens the new one.
@@ -38,15 +44,29 @@
 
 import Foundation
 
+/// A status of an engine open, reported to `DS4EngineRegistry.StatusHandler`.
+enum DS4EngineStatus: Sendable, Equatable {
+    /// An engine is about to open. `command` holds the exact `key=value`
+    /// options it opens with, in order, separated by a space
+    /// (`DS4EngineConfiguration.commandLine`). Reported once per real open,
+    /// before the factory runs.
+    case starting(command: String)
+    /// A progress line of the open (`DS4NativeEngine.open`: the opening
+    /// notice and the log of the engine).
+    case message(String)
+}
+
 actor DS4EngineRegistry {
-    typealias StatusHandler = @Sendable (String) async -> Void
+    typealias StatusHandler = @Sendable (DS4EngineStatus) async -> Void
     /// Opens an engine (`DS4NativeEngine.open` in production, a mock in tests).
     typealias Factory = @Sendable (DS4EngineConfiguration, @escaping StatusHandler) async throws -> any DS4Engine
 
     static let shared = DS4EngineRegistry()
 
     static let nativeFactory: Factory = { configuration, onStatus in
-        try await DS4NativeEngine.open(configuration: configuration, onStatus: onStatus)
+        try await DS4NativeEngine.open(configuration: configuration) { message in
+            await onStatus(.message(message))
+        }
     }
 
     private struct OpenEngine {
@@ -228,6 +248,7 @@ actor DS4EngineRegistry {
         let factory = factory
         let task = Task<any DS4Engine, any Error> {
             do {
+                await onStatus(.starting(command: configuration.commandLine))
                 let engine = try await factory(configuration, onStatus)
                 self.finishOpen(token: token, identity: identity, engine: engine)
                 return engine

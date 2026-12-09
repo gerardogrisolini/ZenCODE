@@ -106,7 +106,7 @@ extension RemoteGenerationClient {
             trailerData = try await ds4Generation.registry.withGenerationLease(
                 configuration: configuration,
                 sessionID: sessionID,
-                onStatus: { message in await onEvent(.status(message)) }
+                onStatus: { status in await onEvent(status.directAgentEvent) }
             ) { engine in
                 try await engine.loadCheckpoint(sessionID: sessionID, from: url)
             }

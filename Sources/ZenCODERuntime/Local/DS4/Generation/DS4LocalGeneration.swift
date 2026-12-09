@@ -93,7 +93,6 @@ enum DS4EngineConfigurationMapping {
             libraryURL: libraryURL,
             options: try options(for: manifest, fileManager: fileManager),
             contextSize: manifest.contextWindow,
-            sessionCapacity: manifest.engineSessions,
             buildHint: hint
         )
     }
@@ -167,7 +166,6 @@ enum DS4EngineConfigurationMapping {
             add("n_threads", String(threads))
         }
         add("context_size", String(manifest.contextWindow))
-        add("session_count", String(manifest.engineSessions))
         if let prefillChunk = manifest.prefillChunk {
             add("prefill_chunk", String(prefillChunk))
         }

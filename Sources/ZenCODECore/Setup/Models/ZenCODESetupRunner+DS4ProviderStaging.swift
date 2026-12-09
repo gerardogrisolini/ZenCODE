@@ -485,7 +485,6 @@ extension ZenCODESetupRunner {
             warmWeights: runtime.warmWeights,
             cudaArch: runtime.cudaArch,
             rocmArch: runtime.rocmArch,
-            engineSessions: runtime.engineSessions,
             extraEngineArguments: runtime.extraEngineArguments
         )
     }

@@ -2035,8 +2035,10 @@ guide is [ds4.md](ds4.md).
 ### Components
 
 1. **Engine library.** `DS4EngineLibrary` resolves the symbols of the ABI version
-   `DS4EngineABI.expectedVersion` (2; version 2 added `zencode_ds4_tokens_push`, so
-   a version 1 library is obsolete). A version mismatch or a missing symbol is
+   `DS4EngineABI.expectedVersion` (4; version 2 added `zencode_ds4_tokens_push`,
+   version 3 removed the power and directional-steering functions and options,
+   and version 4 removed the session-count engine option, so a library built
+   for an older version is obsolete). A version mismatch or a missing symbol is
    reported as a stale or foreign build. `DS4EngineLibraryLocator` finds the
    library at `<support>/ds4/engines/<backend>-<hash16>/libzencode-ds4.{dylib,so}`.
    The hash is the first 16 hex characters of the SHA-256 of `ds4.h`,
@@ -2063,7 +2065,9 @@ guide is [ds4.md](ds4.md).
    and keeps at most one engine open. Its FIFO generation lock serializes the
    `sync` and `generate` rounds, and a different model closes the open engine
    after the round in progress. `DS4SessionPool` maps ZenCODE sessions to live
-   engine sessions, with LRU eviction and the capacity `engineSessions`.
+   engine sessions, with LRU eviction and a fixed capacity of 2
+   (`DS4EngineConfiguration.defaultSessionCapacity`, not configurable and never
+   passed to the engine).
 5. **Transcript and tools.** `Local/DS4/Generation` renders the transcript with
    the native chat template and tool syntax of the model family, compacts it
    (`DS4CompactionPolicy`), maps `/think` (`DS4ThinkModeMapping`), and stages
@@ -2140,12 +2144,14 @@ The persisted runtime contains configuration only:
   `mtpRelativePath`, relative to that root;
 - `backend`, `contextWindow`, the SSD streaming options, and the MTP, DSpark,
   and engine options;
-- `cudaArch`, `rocmArch`, `engineSessions` (1...8), and `extraEngineArguments`,
-  opaque tokens that the shim validates with DS4's public parsers.
+- `cudaArch`, `rocmArch`, and `extraEngineArguments`, opaque tokens that the
+  shim validates with DS4's public parsers.
 
 The retired keys `batchedSessions`, `power`, `steeringRelativePath`,
-`steeringFFN`, and `steeringAttn` are ignored when decoding and never written;
-the shim has no power or directional-steering option since ABI v3.
+`steeringFFN`, `steeringAttn`, and `engineSessions` are ignored when decoding
+and never written; the shim has no power or directional-steering option since
+ABI v3, and no session-count option since ABI v4. The session pool capacity of
+ZenCODE is a fixed constant, not a setting.
 Path validation canonicalizes the root and rejects absolute or traversal model
 paths, escapes, symlink components, missing required files, and non-regular
 files. Process IDs, runtime state, readiness, diagnostics, and hardware

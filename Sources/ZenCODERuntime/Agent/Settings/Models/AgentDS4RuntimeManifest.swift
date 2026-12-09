@@ -20,11 +20,8 @@ import Foundation
 /// `key=value` options of `zencode_ds4_engine_open`. The format is additive:
 /// every key introduced after the first release is optional when decoding, and
 /// the retired keys (`batchedSessions`; `power`, `steeringRelativePath`,
-/// `steeringFFN`, and `steeringAttn`) are ignored.
+/// `steeringFFN`, and `steeringAttn`; `engineSessions`) are ignored.
 public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
-    /// Default number of sessions the engine keeps (`session_count`).
-    public static let defaultEngineSessions = 2
-    public static let engineSessionsRange = 1...8
     public static let mtpDraftTokensRange = 1...16
     public static let mtpMarginRange = 0.0...1000.0
 
@@ -50,7 +47,6 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
         case warmWeights
         case cudaArch
         case rocmArch
-        case engineSessions
         case extraEngineArguments
     }
 
@@ -86,8 +82,6 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
     public let cudaArch: String?
     /// ROCm target the engine library is built for (for example `gfx1151`).
     public let rocmArch: String?
-    /// Number of sessions the engine keeps (`session_count`), 1...8.
-    public let engineSessions: Int
     /// Opaque `extra_arg` tokens (distributed / tensor-parallel / multi-GPU);
     /// the engine validates them when it opens.
     public let extraEngineArguments: [String]
@@ -114,7 +108,6 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
         warmWeights: Bool = false,
         cudaArch: String? = nil,
         rocmArch: String? = nil,
-        engineSessions: Int = AgentDS4RuntimeManifest.defaultEngineSessions,
         extraEngineArguments: [String] = [],
         fileManager: FileManager = .default
     ) throws {
@@ -132,9 +125,6 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
         }
         if let prefillChunk, prefillChunk < 1 {
             throw AgentDS4RuntimeConfigurationError.invalidPrefillChunk(prefillChunk)
-        }
-        guard Self.engineSessionsRange.contains(engineSessions) else {
-            throw AgentDS4RuntimeConfigurationError.invalidEngineSessions(engineSessions)
         }
         let normalizedCUDAArch = try Self.normalizedArchitecture(cudaArch, option: "cudaArch")
         let normalizedROCmArch = try Self.normalizedArchitecture(rocmArch, option: "rocmArch")
@@ -183,7 +173,6 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
         self.warmWeights = warmWeights
         self.cudaArch = normalizedCUDAArch
         self.rocmArch = normalizedROCmArch
-        self.engineSessions = engineSessions
         self.extraEngineArguments = extraEngineArguments
 
         // Validate every existing path component even before a selected model
@@ -200,9 +189,10 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         // The retired keys (`batchedSessions`, retired with the external
-        // ds4-server; `power` and the steering keys, retired with `/ds4`) are
-        // not coding keys, so a stored value is skipped here and dropped on
-        // the next write.
+        // ds4-server; `power` and the steering keys, retired with `/ds4`;
+        // `engineSessions`, retired when the session pool capacity became a
+        // constant of ZenCODE) are not coding keys, so a stored value is
+        // skipped here and dropped on the next write.
         let container = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
             rootDirectory: try container.decode(String.self, forKey: .rootDirectory),
@@ -238,8 +228,6 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
             warmWeights: try container.decodeIfPresent(Bool.self, forKey: .warmWeights) ?? false,
             cudaArch: try container.decodeIfPresent(String.self, forKey: .cudaArch),
             rocmArch: try container.decodeIfPresent(String.self, forKey: .rocmArch),
-            engineSessions: try container.decodeIfPresent(Int.self, forKey: .engineSessions)
-                ?? Self.defaultEngineSessions,
             extraEngineArguments: try container.decodeIfPresent(
                 [String].self,
                 forKey: .extraEngineArguments
@@ -270,7 +258,6 @@ public struct AgentDS4RuntimeManifest: Codable, Equatable, Hashable, Sendable {
         try container.encode(warmWeights, forKey: .warmWeights)
         try container.encodeIfPresent(cudaArch, forKey: .cudaArch)
         try container.encodeIfPresent(rocmArch, forKey: .rocmArch)
-        try container.encode(engineSessions, forKey: .engineSessions)
         if !extraEngineArguments.isEmpty {
             try container.encode(extraEngineArguments, forKey: .extraEngineArguments)
         }

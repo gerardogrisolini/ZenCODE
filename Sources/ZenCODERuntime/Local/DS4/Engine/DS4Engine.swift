@@ -50,8 +50,11 @@ struct DS4EngineOption: Sendable, Hashable {
 /// manifest (mapping owned by the DS4 backend factory); the registry only
 /// compares `identity`.
 struct DS4EngineConfiguration: Sendable, Hashable {
-    /// Allowed values of `sessionCapacity` (manifest `engineSessions`).
-    static let sessionCapacityRange = 1...8
+    /// Maximum number of live DS4 sessions of ZenCODE (`DS4SessionPool`, LRU
+    /// eviction beyond it). A fixed limit that lives in ZenCODE: it is not a
+    /// setting and is never passed to the engine, which sizes its memory for a
+    /// single session, like a hand-launched `ds4-agent`.
+    static let defaultSessionCapacity = 2
 
     /// Absolute URL of `libzencode-ds4.{dylib,so}`.
     let libraryURL: URL
@@ -60,8 +63,9 @@ struct DS4EngineConfiguration: Sendable, Hashable {
     let options: [DS4EngineOption]
     /// Context size of every session created by the engine.
     let contextSize: Int
-    /// Maximum number of live DS4 sessions (LRU eviction beyond it), clamped
-    /// to `sessionCapacityRange`.
+    /// Maximum number of live DS4 sessions (LRU eviction beyond it), at least
+    /// 1. Production uses `defaultSessionCapacity`; the parameter is the seam
+    /// that tests use (mock engines, eviction).
     let sessionCapacity: Int
     /// Manual build command shown when the library is missing or stale.
     let buildHint: String
@@ -70,41 +74,45 @@ struct DS4EngineConfiguration: Sendable, Hashable {
         libraryURL: URL,
         options: [DS4EngineOption],
         contextSize: Int,
-        sessionCapacity: Int,
+        sessionCapacity: Int = DS4EngineConfiguration.defaultSessionCapacity,
         buildHint: String
     ) {
         self.libraryURL = libraryURL
         self.options = options
         self.contextSize = max(1, contextSize)
-        self.sessionCapacity = min(
-            max(sessionCapacity, Self.sessionCapacityRange.lowerBound),
-            Self.sessionCapacityRange.upperBound
-        )
+        self.sessionCapacity = max(1, sessionCapacity)
         self.buildHint = buildHint
     }
 
     /// Options actually passed to `zencode_ds4_engine_open`: `options` plus the
-    /// placement hints `context_size=<contextSize>` and
-    /// `session_count=<sessionCapacity>` when `options` does not set them.
+    /// placement hint `context_size=<contextSize>` when `options` does not set
+    /// it. The session pool capacity (`sessionCapacity`) is internal to
+    /// `DS4SessionPool` and is never passed to the engine, so ds4 sizes its
+    /// memory for a single session, like a hand-launched `ds4-agent`.
     var effectiveOptions: [DS4EngineOption] {
         var result = options
         let keys = Set(options.map(\.key))
         if !keys.contains("context_size") {
             result.append(DS4EngineOption(key: "context_size", value: String(contextSize)))
         }
-        if !keys.contains("session_count") {
-            result.append(DS4EngineOption(key: "session_count", value: String(sessionCapacity)))
-        }
         return result
     }
 
     /// Registry key: library path plus every effective option (model path,
-    /// backend, context size, session count, tuning, extra args). Two
-    /// configurations with the same identity share one open engine; a
-    /// different identity closes the open engine and opens a new one.
+    /// backend, context size, tuning, extra args). Two configurations with the
+    /// same identity share one open engine; a different identity closes the
+    /// open engine and opens a new one.
     var identity: String {
         let library = libraryURL.standardizedFileURL.path
         return (["library=\(library)"] + effectiveOptions.map(\.keyValue)).joined(separator: "\n")
+    }
+
+    /// The exact options, in order, passed to `zencode_ds4_engine_open`
+    /// (`effectiveOptions`, so `context_size` is included),
+    /// as `key=value` words separated by a space. Shown in the chat when the
+    /// engine starts; nothing is quoted or left out.
+    var commandLine: String {
+        effectiveOptions.map(\.keyValue).joined(separator: " ")
     }
 
     /// `model_path` option, when set (diagnostics only).

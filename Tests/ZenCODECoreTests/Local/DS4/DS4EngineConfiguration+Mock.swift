@@ -16,7 +16,7 @@ extension DS4EngineConfiguration {
     static func mock(
         model: String = "/tmp/zencode-ds4-tests/model.gguf",
         contextSize: Int = 4096,
-        sessionCapacity: Int = 2,
+        sessionCapacity: Int = DS4EngineConfiguration.defaultSessionCapacity,
         extraOptions: [DS4EngineOption] = []
     ) -> DS4EngineConfiguration {
         DS4EngineConfiguration(

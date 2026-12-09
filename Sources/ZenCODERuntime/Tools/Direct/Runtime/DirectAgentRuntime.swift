@@ -423,6 +423,9 @@ public struct DirectAgentTurnOutcome: Sendable, Equatable {
 
 public enum DirectAgentEvent: Sendable {
     case status(String)
+    /// A local engine (DS4) is being started. `command` holds the exact
+    /// `key=value` options the engine is opened with, to show in the chat.
+    case engineStarting(command: String)
     case diagnostic(String)
     case thought(String)
     case modelLoaded(String)

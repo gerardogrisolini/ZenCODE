@@ -44,6 +44,8 @@ extension TerminalChat {
         case let .modelLoaded(modelID):
             _ = await statusBar.update(modelID: modelID)
             printedModelID = loadedModelDisplayTitle(modelID)
+        case let .engineStarting(command):
+            await writeSessionNotice(.engineStarting(command: command))
         case .status,
              .diagnostic,
              .thought,

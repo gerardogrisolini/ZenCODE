@@ -198,7 +198,8 @@ extension RemoteGenerationClient {
                 thinkMode: thinkMode,
                 sampling: Self.ds4Sampling(
                     overrides: self.configuration.generationParameterOverrides,
-                    syntax: syntax
+                    syntax: syntax,
+                    modelID: info.modelID
                 ),
                 parameterTypes: DS4ToolParameterKind.map(from: descriptors),
                 contextSize: contextSize,

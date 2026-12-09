@@ -12,7 +12,7 @@ The architecture and persistence contract behind this guide is in
 
 | Part | What it is | Where |
 | --- | --- | --- |
-| Engine library | `libzencode-ds4.dylib` (macOS) or `libzencode-ds4.so` (Linux): a ZenCODE C shim (ABI v3) compiled against the `ds4.h` of your checkout and linked with the objects of the DS4 Makefile | `<support>/ds4/engines/<backend>-<hash16>/` |
+| Engine library | `libzencode-ds4.dylib` (macOS) or `libzencode-ds4.so` (Linux): a ZenCODE C shim (ABI v4) compiled against the `ds4.h` of your checkout and linked with the objects of the DS4 Makefile | `<support>/ds4/engines/<backend>-<hash16>/` |
 | Build | `Scripts/build-ds4-engine.sh`, run by `zen --setup` or by hand | Writes the library and `build.json` next to it |
 | Runtime | Loaded at runtime with `dlopen` (`RTLD_NOW` and `RTLD_LOCAL`); every engine call runs on one dedicated thread | One engine per `zen` process |
 | Provider | The DS4 provider, with a `ds4Runtime` on each of its models | `settings.json` |
@@ -251,10 +251,9 @@ sets `dspark` and stores the file as `mtpRelativePath`; the other families get
 `dspark` off and no `mtpRelativePath`.
 
 Setup does not ask quality mode, warm weights, CPU threads, prefill chunk, MTP
-draft tokens and margin, engine sessions, extra engine arguments, or the SSD
-cache, preload, and cold options. A model keeps the values it already has,
-and a new model gets the defaults: 2 engine sessions, the DS4 defaults for the
-others. They remain in the settings file (see below).
+draft tokens and margin, extra engine arguments, or the SSD cache, preload,
+and cold options. A model keeps the values it already has, and a new model
+gets the DS4 defaults. They remain in the settings file (see below).
 
 ## What is persisted
 
@@ -275,13 +274,14 @@ unchanged.
 | `dspark`, `mtpDraftTokens`, `mtpMargin` | DSpark, draft tokens (1 to 16), and MTP margin (0 to 1000) |
 | `quality`, `threads`, `prefillChunk`, `warmWeights` | Engine options |
 | `cudaArch`, `rocmArch` | Architecture used when the library is built |
-| `engineSessions` | Sessions the engine keeps open at once (1 to 8; default 2) |
 | `extraEngineArguments` | Opaque tokens for DS4's distributed, tensor-parallel, or multi-GPU options; the shim validates them with DS4's public parsers |
 
 Auxiliary files are relative to the checkout and must not be symlinks. The
 retired keys are ignored when decoding and never written: `batchedSessions`,
-and `power`, `steeringRelativePath`, `steeringFFN`, and `steeringAttn`, so the
-engine always runs at full power and without directional steering.
+`power`, `steeringRelativePath`, `steeringFFN`, `steeringAttn`, and
+`engineSessions`. The engine always runs at full power and without
+directional steering, and the session pool capacity is not a setting (see
+[Session pool](#session-pool)).
 
 The provider base URL, `http://127.0.0.1:8000/v1`, is a compatibility
 placeholder. The engine runs in-process and does not use it.
@@ -302,9 +302,10 @@ checkpoint described in [KV checkpoints](#kv-checkpoints-ds4kv).
 
 ### Session pool
 
-- Each ZenCODE session has one DS4 session in the engine. The pool holds
-  `engineSessions` sessions (default 2, 1 to 8) and evicts the least recently
-  used one.
+- Each ZenCODE session has one DS4 session in the engine. The pool holds 2
+  sessions and evicts the least recently used one. The limit is fixed in
+  ZenCODE, is not configurable, and is never passed to the engine, which sizes
+  its memory for one session, like `ds4-agent`.
 - An evicted session is rebuilt from the common prefix on its next turn.
 
 ### Instance lock
@@ -371,9 +372,12 @@ below the minimum of the model.
 ### Sampling
 
 Without overrides, a round samples with temperature 0.6, top-p 0.95, min-p 0,
-and top-k off. GLM uses temperature 1.0 with the same other values. The
-generation parameters of the model in ZenCODE take precedence. These defaults
-differ from the defaults of ds4-agent.
+and top-k off. GLM uses temperature 1.0 with the same other values. Qwen4-35B
+uses top-k 20, as ds4-agent does: without top-k every draw goes through the
+whole vocabulary on the CPU, and exact MTP sampling (`mtp`) makes up to three
+draws per draft, which cancels most of the speedup. The generation parameters
+of the model in ZenCODE take precedence. These defaults differ from the
+defaults of ds4-agent.
 
 ### Transcript and tools
 

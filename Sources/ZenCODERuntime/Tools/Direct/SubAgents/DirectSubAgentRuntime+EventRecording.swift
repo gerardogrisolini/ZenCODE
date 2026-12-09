@@ -49,7 +49,7 @@ extension DirectSubAgentRuntime {
     ) -> DirectSubAgentToolEvent? {
         var delegatedToolEvent: DirectSubAgentToolEvent?
         switch event {
-        case .status, .diagnostic:
+        case .status, .engineStarting, .diagnostic:
             // Backend status and diagnostic events are not model-authored chat
             // updates. Keeping them out of the overview prevents incidental
             // transport chatter from republishing the whole sub-agent section.

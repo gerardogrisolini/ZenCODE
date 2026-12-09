@@ -85,6 +85,7 @@ actor AgentCorePromptTurnRecorder {
                 )
             )
         case .status,
+             .engineStarting,
              .diagnostic,
              .modelLoaded,
              .metrics,

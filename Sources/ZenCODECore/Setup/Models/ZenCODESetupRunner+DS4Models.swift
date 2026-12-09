@@ -83,7 +83,6 @@ extension ZenCODESetupRunner {
             warmWeights: tuning.warmWeights,
             cudaArch: tuning.cudaArch,
             rocmArch: tuning.rocmArch,
-            engineSessions: tuning.engineSessions,
             extraEngineArguments: tuning.extraEngineArguments
         )
     }
@@ -129,7 +128,6 @@ extension ZenCODESetupRunner {
             warmWeights: runtime.warmWeights,
             cudaArch: runtime.cudaArch,
             rocmArch: runtime.rocmArch,
-            engineSessions: runtime.engineSessions,
             extraEngineArguments: runtime.extraEngineArguments
         )
     }

@@ -115,6 +115,8 @@ public enum ChatSessionNoticeText {
             return "Restored from checkpoint \(entryID) (\(messageCount) messages on this branch).\n"
         case let .engineCheckpoint(checkpoint):
             return engineCheckpointText(checkpoint)
+        case let .engineStarting(command):
+            return "Starting DS4: \(command)\n"
         case let .help(commandHelp):
             return helpText(commandHelp: commandHelp)
         case let .unknownCommand(line):

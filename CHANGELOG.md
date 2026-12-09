@@ -10,6 +10,38 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Changed
+
+- When the in-process DS4 engine starts, the chat now shows `Starting DS4:`
+  followed by the exact `key=value` options the engine is opened with, in
+  order (for example `glm_mtp=1` when MTP is on, with `context_size`), so you
+  can check the parameters of the run. The line also appears when the open
+  fails.
+- ZenCODE no longer passes `session_count` to the DS4 engine, so DS4 sizes its
+  memory for one session, as `ds4-agent` does when you launch it by hand. The
+  engine shim moves to ABI v4, without the `session_count` engine option, so
+  rebuild the DS4 engine library once (`zen --setup` > **DS4 local runtime
+  (in-process engine)** > **Rebuild the DS4 engine**, or the command shown when
+  the model loads). The `engineSessions` key of a model's `ds4Runtime` is
+  retired: a settings file that still has it loads, the value is ignored, and
+  it is dropped on the next write, and setup no longer asks for it. ZenCODE
+  keeps at most 2 live DS4 sessions (a fixed limit, not passed to the engine).
+  The `engineSessions` member of `AgentDS4RuntimeManifest` and
+  `AgentDS4RuntimeTuning`, their `defaultEngineSessions` and
+  `engineSessionsRange` constants, and the `invalidEngineSessions` case of
+  `AgentDS4RuntimeConfigurationError` are removed with it.
+
+### Fixed
+
+- With Qwen4-35B on the in-process DS4 engine, `--mtp` (`mtp: true`) now
+  speeds up generation as much as it does in `ds4` and `ds4-agent`. ZenCODE
+  sampled without top-k, so every draw went through the whole vocabulary on
+  the CPU, and exact MTP sampling makes up to three draws per draft. It now
+  uses top-k 20 for this model, the same default as `ds4-agent`. Temperature
+  and top-p do not change, and a `topK` set in the model's generation
+  parameters still wins. On an M5 Max, MTP generation went from about 84 to
+  about 104 tokens/s.
+
 ## [8.1.0] - 2026-12-09
 
 ### Added

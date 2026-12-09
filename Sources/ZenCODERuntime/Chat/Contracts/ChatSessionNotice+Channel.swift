@@ -91,6 +91,7 @@ extension ChatSessionNotice {
              .sessionCompacted,
              .sessionLoaded,
              .checkpointRestored,
+             .engineStarting,
              .help,
              .noSavedPlans,
              .planSaved,

@@ -202,8 +202,13 @@ extension ChatSessionController {
             sessionID: sessionID,
             from: checkpointURL
         ) { event in
-            if case let .status(message) = event {
+            switch event {
+            case let .status(message):
                 await presenter.presentSessionNotice(.engineCheckpoint(.status(message)))
+            case let .engineStarting(command):
+                await presenter.presentSessionNotice(.engineStarting(command: command))
+            default:
+                break
             }
         }
         switch outcome {

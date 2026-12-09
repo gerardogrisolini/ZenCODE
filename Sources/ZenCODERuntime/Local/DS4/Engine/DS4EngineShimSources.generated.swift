@@ -69,8 +69,9 @@ extern "C" {
  * 2 - zencode_ds4_tokens_push (replay of exact token ids).
  * 3 - removes zencode_ds4_session_set_power,
  *     zencode_ds4_session_set_directional_steering_ffn and the power_percent
- *     and directional_steering_* engine options. */
-#define ZENCODE_DS4_ABI_VERSION 3
+ *     and directional_steering_* engine options.
+ * 4 - removes the session_count engine option. */
+#define ZENCODE_DS4_ABI_VERSION 4
 
 #if defined(__GNUC__) || defined(__clang__)
 #define ZENCODE_DS4_EXPORT __attribute__((visibility("default")))
@@ -242,7 +243,6 @@ ZENCODE_DS4_EXPORT int32_t zencode_ds4_think_mode_for_context(int32_t think_mode
  *                               backend id (ROCm builds of ds4-agent).
  *   n_threads=<int > 0>
  *   context_size=<int > 0>      also sets placement_ctx_hint.
- *   session_count=<int > 0>     placement_session_count_hint.
  *   prefill_chunk=<int > 0>
  *   mtp_draft_tokens=<int > 0>  default 1.
  *   mtp_margin=<0..1000>        default 3.0.
@@ -1201,9 +1201,6 @@ static int32_t zds4_apply_option(zds4_engine *ze, const char *key, char *value,
         if (!zds4_parse_long(value, 1, INT32_MAX, &iv)) return ZDS4_BAD_VALUE();
         o->context_size = (int)iv;
         o->placement_ctx_hint = (int)iv;
-    } else if (!strcmp(key, "session_count")) {
-        if (!zds4_parse_long(value, 1, INT32_MAX, &iv)) return ZDS4_BAD_VALUE();
-        o->placement_session_count_hint = (int)iv;
     } else if (!strcmp(key, "prefill_chunk")) {
         if (!zds4_parse_long(value, 1, INT32_MAX, &iv)) return ZDS4_BAD_VALUE();
         o->prefill_chunk = (uint32_t)iv;

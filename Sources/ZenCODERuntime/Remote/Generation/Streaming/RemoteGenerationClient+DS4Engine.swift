@@ -172,6 +172,19 @@ private struct DS4LeaseResult: Sendable {
     let syncStartedAt: Date
 }
 
+extension DS4EngineStatus {
+    /// The chat event of an engine open status: the options of the engine
+    /// being started, or a progress line.
+    var directAgentEvent: DirectAgentEvent {
+        switch self {
+        case let .starting(command):
+            .engineStarting(command: command)
+        case let .message(message):
+            .status(message)
+        }
+    }
+}
+
 extension RemoteGenerationClient {
     // MARK: - Lifecycle
 
@@ -184,8 +197,8 @@ extension RemoteGenerationClient {
         if await ds4.registry.currentIdentity != configuration.identity {
             await onEvent(.status("Loading DS4 model …"))
         }
-        let engine = try await ds4.registry.engine(for: configuration) { message in
-            await onEvent(.status(message))
+        let engine = try await ds4.registry.engine(for: configuration) { status in
+            await onEvent(status.directAgentEvent)
         }
         if !didEmitLoadedModel {
             didEmitLoadedModel = true
@@ -234,8 +247,8 @@ extension RemoteGenerationClient {
         onEvent: @escaping @Sendable (DirectAgentEvent) async -> Void
     ) async throws -> RemoteStreamResult {
         let configuration = try ds4.engineConfiguration()
-        let statusHandler: DS4EngineRegistry.StatusHandler = { message in
-            await onEvent(.status(message))
+        let statusHandler: DS4EngineRegistry.StatusHandler = { status in
+            await onEvent(status.directAgentEvent)
         }
         // Temporary image files of this round: deleted right after the sync
         // that encodes them, and here on every other way out.
@@ -428,18 +441,28 @@ extension RemoteGenerationClient {
     static let ds4GLMDefaultTemperature = 1.0
     static let ds4DefaultTopP = 0.95
     static let ds4DefaultMinP = 0.0
+    /// `DS4EngineInfo.modelID` of Qwen4-35B-A3B (ds4 `DS4_VARIANT_QWEN4_35B`).
+    static let ds4Qwen4_35BModelID: Int32 = 7
+    /// ds4-agent Qwen4-35B top-k (`ds4_apply_qwen4_sampling_defaults`). Without
+    /// it every draw scans the whole vocabulary on the CPU, and exact MTP
+    /// sampling draws up to three times per draft, which cancels most of the
+    /// `--mtp` speedup.
+    static let ds4Qwen4_35BDefaultTopK: Int32 = 20
 
     /// Sampling of a round: the model's generation overrides when set,
     /// otherwise temperature 0.6, top-p 0.95, min-p 0, top-k off (GLM:
-    /// temperature 1.0, top-p 0.95, min-p 0, as ds4-agent).
+    /// temperature 1.0, top-p 0.95, min-p 0, as ds4-agent; Qwen4-35B: top-k 20,
+    /// as ds4-agent).
     static func ds4Sampling(
         overrides: AgentGenerationParameterOverrides,
-        syntax: DS4ToolSyntax
+        syntax: DS4ToolSyntax,
+        modelID: Int32
     ) -> DS4SamplingParameters {
         let defaultTemperature = syntax == .glm ? ds4GLMDefaultTemperature : ds4DefaultTemperature
+        let defaultTopK: Int32 = modelID == ds4Qwen4_35BModelID ? ds4Qwen4_35BDefaultTopK : 0
         return DS4SamplingParameters(
             temperature: overrides.temperature ?? defaultTemperature,
-            topK: Int32(clamping: overrides.topK ?? 0),
+            topK: overrides.topK.map { Int32(clamping: $0) } ?? defaultTopK,
             topP: overrides.topP ?? ds4DefaultTopP,
             minP: overrides.minP ?? ds4DefaultMinP
         )

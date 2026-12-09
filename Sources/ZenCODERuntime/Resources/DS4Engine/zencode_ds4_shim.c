@@ -639,9 +639,6 @@ static int32_t zds4_apply_option(zds4_engine *ze, const char *key, char *value,
         if (!zds4_parse_long(value, 1, INT32_MAX, &iv)) return ZDS4_BAD_VALUE();
         o->context_size = (int)iv;
         o->placement_ctx_hint = (int)iv;
-    } else if (!strcmp(key, "session_count")) {
-        if (!zds4_parse_long(value, 1, INT32_MAX, &iv)) return ZDS4_BAD_VALUE();
-        o->placement_session_count_hint = (int)iv;
     } else if (!strcmp(key, "prefill_chunk")) {
         if (!zds4_parse_long(value, 1, INT32_MAX, &iv)) return ZDS4_BAD_VALUE();
         o->prefill_chunk = (uint32_t)iv;

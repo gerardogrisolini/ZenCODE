@@ -3,9 +3,9 @@
 //  ZenCODECoreTests
 //
 //  The retired keys of a persisted DS4 runtime (`batchedSessions`, `power`,
-//  and the directional-steering keys): a stored runtime that still carries
-//  them loads, whatever their values, they are never written again, and the
-//  engine is opened without a power or steering option.
+//  the directional-steering keys, and `engineSessions`): a stored runtime that
+//  still carries them loads, whatever their values, they are never written
+//  again, and the engine is opened without a power or steering option.
 //
 
 import Foundation
@@ -17,6 +17,7 @@ import Testing
 struct AgentDS4RuntimeRetiredKeysTests {
     private static let retiredKeys = [
         "batchedSessions", "power", "steeringRelativePath", "steeringFFN", "steeringAttn",
+        "engineSessions",
     ]
 
     @Test("A stored runtime with the retired keys loads, and writing it drops them")
@@ -33,6 +34,7 @@ struct AgentDS4RuntimeRetiredKeysTests {
             "steeringRelativePath": "../outside/steering.bin",
             "steeringFFN": 500,
             "steeringAttn": -500,
+            "engineSessions": 99,
         ]
 
         let manifest = try JSONDecoder().decode(

@@ -76,6 +76,8 @@ extension ChatSessionController {
             await presenter.presentModelLoaded(modelID)
         case let .status(status):
             await presenter.presentStatus(status)
+        case let .engineStarting(command):
+            await presenter.presentSessionNotice(.engineStarting(command: command))
         case let .diagnostic(diagnostic):
             await presenter.presentDiagnostic(diagnostic)
         case .thought,

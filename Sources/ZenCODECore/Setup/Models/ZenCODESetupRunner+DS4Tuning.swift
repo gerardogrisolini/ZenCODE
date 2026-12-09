@@ -20,9 +20,9 @@ extension ZenCODESetupRunner {
     /// instead (chosen with its support model) and gets MTP off.
     ///
     /// Every other value of the tuning (quality, warm weights, threads,
-    /// prefill chunk, MTP draft and margin, engine sessions, extra engine
-    /// arguments) is returned as it is in `defaults`: setup no longer asks it,
-    /// and a model keeps the value it has.
+    /// prefill chunk, MTP draft and margin, extra engine arguments) is
+    /// returned as it is in `defaults`: setup no longer asks it, and a model
+    /// keeps the value it has.
     static func promptDS4RuntimeTuning(
         modelTitle: String,
         defaults: AgentDS4RuntimeTuning,
@@ -89,7 +89,6 @@ extension ZenCODESetupRunner {
             warmWeights: defaults.warmWeights,
             cudaArch: cudaArch,
             rocmArch: rocmArch,
-            engineSessions: defaults.engineSessions,
             extraEngineArguments: defaults.extraEngineArguments
         )
     }

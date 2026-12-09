@@ -73,7 +73,6 @@ public enum AgentDS4RuntimeConfigurationError: LocalizedError, Equatable, Sendab
     case invalidMTPMargin(Double)
     case invalidThreads(Int)
     case invalidPrefillChunk(Int)
-    case invalidEngineSessions(Int)
     /// `option` is `cudaArch` or `rocmArch`.
     case invalidArchitecture(option: String, value: String)
     case invalidEngineArgument(String)
@@ -90,8 +89,6 @@ public enum AgentDS4RuntimeConfigurationError: LocalizedError, Equatable, Sendab
             return "The DS4 thread count must be greater than 0 (got \(value))."
         case let .invalidPrefillChunk(value):
             return "The DS4 prefill chunk must be greater than 0 (got \(value))."
-        case let .invalidEngineSessions(value):
-            return "The DS4 engine session count must be between 1 and 8 (got \(value))."
         case let .invalidArchitecture(option, value):
             return "The DS4 \(option) value '\(value)' is invalid: use letters, digits, '_', '.' and '-' only (for example sm_120, native or gfx1151)."
         case let .invalidEngineArgument(value):
@@ -268,7 +265,6 @@ public struct AgentDS4RuntimeTuning: Codable, Equatable, Hashable, Sendable {
     public let warmWeights: Bool
     public let cudaArch: String?
     public let rocmArch: String?
-    public let engineSessions: Int
     public let extraEngineArguments: [String]
 
     public init(
@@ -284,7 +280,6 @@ public struct AgentDS4RuntimeTuning: Codable, Equatable, Hashable, Sendable {
         warmWeights: Bool = false,
         cudaArch: String? = nil,
         rocmArch: String? = nil,
-        engineSessions: Int = AgentDS4RuntimeManifest.defaultEngineSessions,
         extraEngineArguments: [String] = []
     ) {
         self.contextWindow = contextWindow
@@ -299,7 +294,6 @@ public struct AgentDS4RuntimeTuning: Codable, Equatable, Hashable, Sendable {
         self.warmWeights = warmWeights
         self.cudaArch = cudaArch
         self.rocmArch = rocmArch
-        self.engineSessions = engineSessions
         self.extraEngineArguments = extraEngineArguments
     }
 }
