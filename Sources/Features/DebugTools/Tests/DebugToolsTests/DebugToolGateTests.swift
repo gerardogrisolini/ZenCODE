@@ -51,7 +51,7 @@ struct DebugCatalogTests {
     func waitsStayBelowTheHostInvocationTimeout() throws {
         let manifestURL = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("feature.json")
+            .appendingPathComponent("feature-distribution.json")
         let manifest = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any])
         #expect(manifest["supportsPersistentSession"] as? Bool == true)
         let hostTimeout = try #require(manifest["invocationTimeoutSeconds"] as? Double)

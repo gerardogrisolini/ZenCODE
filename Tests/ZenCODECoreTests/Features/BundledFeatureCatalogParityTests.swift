@@ -23,7 +23,7 @@ struct BundledFeatureCatalogParityTests {
             definitionsByID.values
                 .filter(\.supportsPersistentSession)
                 .map(\.id)
-                .sorted() == ["macos-tools", "xcode-tools"]
+                .sorted() == ["debug-tools", "macos-tools", "xcode-tools"]
         )
     }
 

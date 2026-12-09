@@ -10,8 +10,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+## [8.1.0] - 2026-12-09
+
 ### Added
 
+- Three optional features are now bundled for macOS and Linux: `github-tools`
+  for GitHub issues, pull requests, Actions, and releases; `gitlab-tools` for
+  GitLab issues, merge requests, pipelines, and releases; and `debug-tools`
+  for interactive debugging over the Debug Adapter Protocol.
 - Optional usage statistics, off by default (`zen --setup` › **Usage
   statistics**): each model request whose stream completes adds its requests,
   tokens, and times to the totals of its day, provider, and model (no prompt or
@@ -35,10 +41,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Removed
 
-- **Breaking:** tool calls are no longer written to the system log: no records
-  under the Unified Logging subsystem `com.zencode.zen`, category
-  `tool-execution`, on macOS, and no syslog or systemd journal records (tag
-  `zen`) on Linux/WSL, so a Console search or a `journalctl` query on them
+- **Breaking (outside the Chat API):** tool calls are no longer written to the
+  system log: no records under the Unified Logging subsystem `com.zencode.zen`,
+  category `tool-execution`, on macOS, and no syslog or systemd journal records
+  (tag `zen`) on Linux/WSL, so a Console search or a `journalctl` query on them
   finds no new calls. The terminal's `/tools logs` now shows the in-memory
   history of the current session instead, and opens at once: only the calls of
   the running process (kept across model, agent, and working-directory
@@ -51,10 +57,11 @@ Release tags follow the strict `vX.Y.Z` contract described in
   command now answers that it is not available in the app, and `/tools` no
   longer completes `logs` in the composer. Tool calls stay visible in the
   session window, each with its status, duration, and error.
-- **Breaking:** `ZENCODE_LOG` is removed and ignored; `zen --doctor` warns while
-  it is set. Choose its level (`debug`, `info`, `warning`, `error`; an
-  unrecognised value meant `info`) in `zen --setup` › **Diagnostic logging** and
-  unset the variable. API: `ZenLoggerConfiguration.resolve(environment:)` and
+- **Breaking (outside the Chat API):** `ZENCODE_LOG` is removed and ignored;
+  `zen --doctor` warns while it is set. Choose its level (`debug`, `info`,
+  `warning`, `error`; an unrecognised value meant `info`) in `zen --setup` ›
+  **Diagnostic logging** and unset the variable. API:
+  `ZenLoggerConfiguration.resolve(environment:)` and
   `ZenLogger.previewConfiguration(environment:)` are removed in favour of
   `ZenLoggerConfiguration(settingsLevel:)`; `configure(nil)` now means off.
 
@@ -8016,7 +8023,8 @@ First stable release.
 - Removed local inference in favor of remote providers.
 - Removed the dedicated Xcode agent profile.
 
-[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.3...HEAD
+[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.1.0...HEAD
+[8.1.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.3...v8.1.0
 [8.0.3]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.2...v8.0.3
 [8.0.2]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.1...v8.0.2
 [8.0.1]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.0...v8.0.1
