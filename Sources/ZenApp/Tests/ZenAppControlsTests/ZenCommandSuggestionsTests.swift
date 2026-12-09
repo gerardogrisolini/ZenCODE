@@ -98,6 +98,17 @@ struct ZenCommandArgumentSuggestionsTests {
         #expect(accepted.submits)
     }
 
+    @Test("/stats completes its periods, and Return sends the complete line")
+    func statsPeriods() throws {
+        #expect(names("/stats ", in: shared) == ["today", "week", "month", "all"])
+        #expect(names("/stats mo", in: shared) == ["month"])
+        let accepted = try #require(acceptFirst("/stats mo", in: shared, submitting: true))
+        #expect(accepted.draft == "/stats month")
+        #expect(accepted.submits)
+        // Hidden, a command offers none of its arguments.
+        #expect(names("/stats ", in: []).isEmpty)
+    }
+
     @Test("/tools completes its selections and logs; Return on logs sends the line, Tab only completes it")
     func toolsSubcommands() throws {
         #expect(names("/tools ", in: shared) == ["all", "none", "off", "clear", "disabled", "logs"])

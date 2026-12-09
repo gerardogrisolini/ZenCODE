@@ -182,6 +182,7 @@ swift build -c release --product zen
 /open        Open a referenced file, URL, or attachment
 /artifacts   Browse the files changed in the session and their diffs
 /changes     Review the latest tracked file changes
+/stats       Show response times and token usage by date, provider, and model
 /undo        Revert the latest tracked agent changes
 /tasks       Inspect, retry, cancel, or clear the session task graph
 /plan        Create, save, load, approve, inspect, or clear a delegated session plan

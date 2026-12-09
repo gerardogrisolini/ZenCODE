@@ -370,6 +370,12 @@ enum TerminalPromptCompletionCatalog {
             TerminalCommandSuggestion(command: "diff", summary: "include patches"),
             TerminalCommandSuggestion(command: "--diff", summary: "include patches")
         ],
+        "/stats": [
+            TerminalCommandSuggestion(command: "today", summary: "today"),
+            TerminalCommandSuggestion(command: "week", summary: "today and the 6 days before"),
+            TerminalCommandSuggestion(command: "month", summary: "the current calendar month"),
+            TerminalCommandSuggestion(command: "all", summary: "everything recorded")
+        ],
         "/telegram": [
             TerminalCommandSuggestion(command: "on", summary: "start Telegram control"),
             TerminalCommandSuggestion(command: "off", summary: "stop Telegram control")

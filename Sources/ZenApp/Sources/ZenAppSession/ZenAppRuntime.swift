@@ -123,9 +123,13 @@ public final class ZenAppRuntime {
     /// `true` once the provider-key migration ran in this process.
     private static var didMigrateProviderKeys = false
 
+    /// `true` once the saved process settings were applied in this process.
+    private static var didApplyRuntimeSettings = false
+
     /// Launches the runtime as `zen` does: migrates the provider keys once,
+    /// applies the saved process settings (``AgentRuntimeSettingsApplication``),
     /// reads the persisted settings of the support directory
-    /// (`AgentConfiguration(arguments: arguments)`), both off the main actor,
+    /// (`AgentConfiguration(arguments: arguments)`), all off the main actor,
     /// then composes the runtime with the production backend, the optional
     /// features, and the operator's home folder.
     ///
@@ -143,14 +147,22 @@ public final class ZenAppRuntime {
     ) async -> Result<ZenAppRuntime, ZenAppLaunchFailure> {
         let migratesProviderKeys = !didMigrateProviderKeys
         didMigrateProviderKeys = true
+        let appliesRuntimeSettings = !didApplyRuntimeSettings
+        didApplyRuntimeSettings = true
         let configuration: AgentConfiguration
         switch await readLaunchConfiguration(
             arguments: arguments,
-            migratingProviderKeys: migratesProviderKeys
+            migratingProviderKeys: migratesProviderKeys,
+            applyingRuntimeSettings: appliesRuntimeSettings
         ) {
         case let .success(launchConfiguration):
             configuration = launchConfiguration
         case let .failure(failure):
+            if appliesRuntimeSettings {
+                // Reapply only while no launch has succeeded: a retry after
+                // `zen --setup` must read the saved settings.
+                didApplyRuntimeSettings = false
+            }
             return .failure(failure)
         }
         let runtime = await ZenAppRuntime(
@@ -164,17 +176,22 @@ public final class ZenAppRuntime {
     }
 
     /// The file work of ``launch(arguments:openExternal:openSystemLogViewer:)``, off the main
-    /// actor: the provider-key migration when `migratingProviderKeys`, then
-    /// the launch configuration. An `AgentConfigurationError` is a wrong
-    /// argument, not a missing setup: it is `.invalidArguments`; any other
-    /// error is `.notConfigured`.
+    /// actor: the provider-key migration when `migratingProviderKeys`, the saved
+    /// process settings when `applyingRuntimeSettings` (after the migration, so
+    /// they read the migrated file), then the launch configuration. An
+    /// `AgentConfigurationError` is a wrong argument, not a missing setup: it is
+    /// `.invalidArguments`; any other error is `.notConfigured`.
     @concurrent
     nonisolated static func readLaunchConfiguration(
         arguments: [String],
-        migratingProviderKeys: Bool
+        migratingProviderKeys: Bool,
+        applyingRuntimeSettings: Bool
     ) async -> Result<AgentConfiguration, ZenAppLaunchFailure> {
         if migratingProviderKeys {
             AgentProviderKeyMigration.migrateIfNeededReportingFailures()
+        }
+        if applyingRuntimeSettings {
+            AgentRuntimeSettingsApplication.applyPersistedSettings()
         }
         do {
             return .success(try AgentConfiguration(arguments: arguments))

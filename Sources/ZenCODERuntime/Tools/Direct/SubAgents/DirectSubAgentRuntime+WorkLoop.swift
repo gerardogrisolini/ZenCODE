@@ -109,6 +109,9 @@ extension DirectSubAgentRuntime {
                 return
             }
             do {
+                // In a `defer`, as in `AgentCoreBackend.sendPrompt`, which sub-agent
+                // backends do not go through.
+                defer { UsageStatisticsRecorder.current.scheduleFlush() }
                 // Delegated turns get automatic recall as well. The workspace
                 // is read from the agent's own session snapshot, so a sub-agent
                 // working in a different directory recalls from that

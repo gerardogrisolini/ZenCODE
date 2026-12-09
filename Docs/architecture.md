@@ -173,8 +173,8 @@ it answers while hidden. A channel sets its registry as the controller's
 (`ChatSessionController+Commands.swift`) resolves a line there and runs it. The
 shared commands (`sharedDescriptors`) are `/help`, `/models`, `/think`,
 `/agents`, `/tools`, `/skills`, `/sessions` (also `/session`), `/attach`,
-`/open`, `/artifacts`, `/changes`, `/undo`, `/tasks`, `/plan`, `/goal`, and
-`/review`, on the operations of `+PlanLifecycle.swift`, `+PlanLibrary.swift`,
+`/open`, `/artifacts`, `/changes`, `/stats`, `/undo`, `/tasks`, `/plan`, `/goal`,
+and `/review`, on the operations of `+PlanLifecycle.swift`, `+PlanLibrary.swift`,
 `+GoalCommands.swift`, `+ReviewCommand.swift`, `+TasksCommand.swift`,
 `+WorkspaceCommands.swift`, and `+WorkspaceReferences.swift`; the gates of the
 planning commands, `commandTurn` and `superseded`, and the routing of the
@@ -2191,10 +2191,10 @@ The runtime is its own target and library product, `ZenCODERuntime`
 (`Sources/ZenCODERuntime`): `Agent`, `Chat`, `Context`, `Features`,
 `FileChanges`, `Local`, `Memory`, `Models`, `Presentation`, `Remote`,
 `Resources` (the DS4 shim sources, excluded from the target), `Runtime`
-(`Configuration`, `IO`, `Sessions`), `Skills`, `Support`, `Telegram`, `Tools`,
-and `Voice`. `ZenCODECore` (`Sources/ZenCODECore`) keeps the interfaces and
-the CLI composition over it: `TUI`, `Setup`, ACP, `ChannelCommands`, and
-`Runtime/Launcher`
+(`Configuration`, `IO`, `Sessions`), `Skills`, `Statistics`, `Support`,
+`Telegram`, `Tools`, and `Voice`. `ZenCODECore` (`Sources/ZenCODECore`) keeps
+the interfaces and the CLI composition over it: `TUI`, `Setup`, ACP,
+`ChannelCommands`, and `Runtime/Launcher`
 (`AgentRuntimeLauncher`, `ZenCODEHeadlessRunner`, `ZenCODETelegramRunner`, and
 their process and protocol files). `ZenCODECore` depends on `ZenCODERuntime`
 and re-exports it with `@_exported import ZenCODERuntime`
@@ -2340,9 +2340,9 @@ Tests/ZenCODECoreTests/
 ```
 
 Other top-level areas under `Sources/ZenCODERuntime/` (not expanded above) are
-`Chat`, `Context`, `FileChanges`, `Local`, `Memory`, `Resources`, `Skills`, and
-`Tools`; `Remote` and `Voice` show only the subtrees of the live models, and
-keep their other files and directories at their root.
+`Chat`, `Context`, `FileChanges`, `Local`, `Memory`, `Resources`, `Skills`,
+`Statistics`, and `Tools`; `Remote` and `Voice` show only the subtrees of the
+live models, and keep their other files and directories at their root.
 
 `Setup` retains its runner, requirement, and shared setup types at the root.
 Command files extend the existing `PlanningCommandKernel`; they do not create a
@@ -2437,6 +2437,47 @@ untouched, and there is no export back to version 3. The cleanup backup is the
 pair `memory.graph.json.bak` and `memory.graph.json.vectors.bak`. The layout,
 the fingerprint and the coherence guarantees are specified in
 [memory.md](memory.md).
+
+## Usage Statistics Ownership and Persistence
+
+`ZenCODERuntime` owns the optional usage statistics
+(`Sources/ZenCODERuntime/Statistics`): `UsageStatisticsRecorder` accumulates
+them in memory, `UsageStatisticsStore` persists and reads them, and
+`UsageStatisticsReport` builds what `/stats` shows
+(`ChatSessionController+StatsCommand.swift`, the only reader).
+
+**Accumulation.** Each request whose stream completes calls
+`UsageStatisticsRecorder.current.record(...)` once, from the generation clients,
+so a round retried or cancelled afterwards still counts. `record` updates a
+lock-guarded dictionary keyed by day, provider id, and trimmed model id (no I/O).
+
+**Flush points.** `scheduleFlush()` hands the pending deltas to a detached
+utility task and never waits: it runs from a `defer` at the end of
+`AgentCoreBackend.sendPrompt` and of each delegated turn in
+`DirectSubAgentRuntime+WorkLoop.swift`, whose backends skip `sendPrompt`.
+`flush()`, which waits for the writes in progress, runs in
+`AgentCoreSessionRunner.shutdown(keepingExternalTools:)` and in `/stats`. A failed
+append goes to `ZenLogger`; only the deltas that reached no file are put back, so
+a retry cannot count anything twice.
+
+**Persistence.** `<support>/usage/usage-YYYY-MM.jsonl`, by the day and month of
+`UsageStatisticsRecorder.dayCalendar`. Every line is a delta, not a total,
+versioned `"v":1` (fields in [zen.md](zen.md#usage-statistics)). The files are
+append-only and multiprocess: a flush is one `O_APPEND` `write` (mode `0600`) per
+month file, with no lock and no read-modify-write cycle, begun with a newline so
+a line cut short by a crash is not fused with the next. `load(days:)` sums the
+lines of each key at read time and skips damaged ones; only **Clean usage
+statistics** deletes whole months.
+
+**Process settings.** `AgentRuntimeSettingsApplication` (`Agent/Settings/Store`)
+is the one place that applies the saved settings that govern process-wide state:
+`diagnosticLogLevel` to `ZenLogger` and `usageStatisticsEnabled` to
+`UsageStatisticsRecorder.shared`. Only `ZenCODECommandLineRunner.main` and
+`ZenAppRuntime.readLaunchConfiguration` call it, once per process; launchers and
+session factories do not, and the manifests a host hands to the runtime are never
+applied (see [embedding.md](embedding.md#process-settings)). Both keys are
+additive and optional (tolerant decoding, manifest version still 15): earlier
+versions ignore them but drop them when they rewrite `settings.json`.
 
 ## Telegram Single-Owner Routing and Persistence
 

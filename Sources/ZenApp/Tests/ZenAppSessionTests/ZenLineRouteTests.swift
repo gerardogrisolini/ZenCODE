@@ -63,6 +63,16 @@ struct ZenLineRouteTests {
 
 
 
+    @Test("/stats only reads the statistics: it runs beside a line, as in the terminal")
+    func statsRunBeside() {
+        for line in ["/stats", "/stats today", "  /stats   all  "] {
+            #expect(route(line, running: true) == .runBeside, "\(line)")
+            #expect(route(line, running: true, queued: true) == .runBeside, "\(line)")
+            #expect(route(line, running: false) == .run, "\(line)")
+        }
+        #expect(route("/stats", running: false, queued: true) == .queue)
+    }
+
     @Test("A line runs: a hidden command answers as hidden")
     func hiddenCommandsAnswerAsHidden() {
         let registry = ChatCommandRegistry(

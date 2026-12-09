@@ -32,7 +32,8 @@ public enum ZenLogLevel: Int, Comparable, Sendable, CaseIterable {
         }
     }
 
-    /// Parses a level name from the `ZENCODE_LOG` value.
+    /// Parses a level name as `settings.json` stores it, case-insensitively, with the
+    /// aliases `trace`/`verbose`, `warn` and `err`; any other text is `nil`.
     public static func parse(_ rawValue: String) -> ZenLogLevel? {
         switch rawValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "debug", "trace", "verbose":
@@ -61,9 +62,9 @@ public enum ZenLogCategory: String, Sendable {
 /// Opt-in local diagnostic logger.
 ///
 /// Logging is disabled by default so no diagnostic output is produced and the
-/// ACP/chat stdout stream stays clean. It is enabled explicitly with the
-/// `ZENCODE_LOG` environment variable (or programmatically via
-/// ``configure(_:)``). Output is always redacted with ``ZenSecretRedactor`` and
+/// ACP/chat stdout stream stays clean. It is enabled by the saved level
+/// (`diagnosticLogLevel`, applied at startup) or programmatically via
+/// ``configure(_:)``. Output is always redacted with ``ZenSecretRedactor`` and
 /// is emitted through the shared platform system logger (Unified Logging on
 /// Apple platforms, syslog/journal through `logger(1)` on Linux/WSL) — never to
 /// stdout, stderr, or an application-owned file. There is no remote telemetry.
@@ -106,13 +107,24 @@ public enum ZenLogger {
         _ category: ZenLogCategory,
         _ message: () -> String
     ) {
-        guard let configuration = resolvedConfiguration(),
-              level >= configuration.minimumLevel else {
+        log(level, category, store: .shared, emit: SystemLogEmitter.emit, message)
+    }
+
+    /// ``log(_:_:_:)`` over an explicit store and sink, so tests never touch the
+    /// process-wide logger or the system log.
+    static func log(
+        _ level: ZenLogLevel,
+        _ category: ZenLogCategory,
+        store: ZenLogConfigurationStore,
+        emit: (SystemLogRecord) -> Void,
+        _ message: () -> String
+    ) {
+        guard store.isEnabled(for: level) else {
             // Disabled or below the active threshold: never evaluate the message
             // closure, so logging stays truly zero-cost when off.
             return
         }
-        SystemLogEmitter.emit(
+        emit(
             systemLogRecord(
                 level: level,
                 category: category,
@@ -178,28 +190,10 @@ public enum ZenLogger {
         return "[\(category.rawValue)][\(level.label)] \(body)"
     }
 
-    /// Resolves the current diagnostic destination without writing anything.
-    /// This is intentionally separate from the process-wide logger state, so
-    /// inspection commands such as `zen --doctor` remain read-only. Resolution
-    /// is pure: no support directory, file, or system-log handle is created
-    /// here.
-    public static func previewConfiguration(
-        environment: [String: String] = ProcessInfo.processInfo.environment
-    ) -> ZenLoggerConfiguration? {
-        ZenLoggerConfiguration.resolve(environment: environment)
-    }
-
-    /// Overrides the resolved configuration. Passing `nil` clears any override
-    /// and restores resolution from the process environment. Primarily for
-    /// tests and explicit hosts.
+    /// Sets the process-wide configuration; `nil` turns logging off. Primarily for
+    /// explicit hosts: `zen` and the app use `AgentRuntimeSettingsApplication`.
     public static func configure(_ configuration: ZenLoggerConfiguration?) {
-        ZenLogConfigurationStore.shared.configure(
-            configuration.map(ZenLogOverride.configuration) ?? .environment
-        )
-    }
-
-    static func resolvedConfiguration() -> ZenLoggerConfiguration? {
-        ZenLogConfigurationStore.shared.resolvedConfiguration()
+        ZenLogConfigurationStore.shared.configure(level: configuration?.minimumLevel)
     }
 
     private static func messageBody(
@@ -253,122 +247,39 @@ public struct ZenLoggerConfiguration: Sendable, Equatable {
         }
     }
 
-    /// Values that historically selected a removed application-owned
-    /// destination rather than a threshold.
-    private static let legacyDestinationValues: Set<String> = ["stderr", "2"]
-
-    /// Whether a normalized `ZENCODE_LOG` value names the removed stderr
-    /// destination (`stderr`/`2`) instead of an enabling value or threshold.
-    /// Such values must not silently enable the system log.
-    static func isLegacyDestinationValue(_ normalizedEnable: String) -> Bool {
-        legacyDestinationValues.contains(normalizedEnable)
-    }
-
-    /// Resolves configuration from an environment, or returns `nil` when logging
-    /// is not enabled. Enabling is explicit and opt-in:
-    ///
-    /// - `ZENCODE_LOG` must be present, truthy, and not a legacy destination
-    ///   value. Recognized level names (`debug`/`info`/`warning`/`error`) also
-    ///   set the threshold; `0`/`false`/`off`/`no` keep logging disabled.
-    ///   `ZENCODE_LOG=stderr` and `ZENCODE_LOG=2` no longer select a
-    ///   destination and do not enable logging.
-    /// - `ZENCODE_LOG_FILE` is a removed legacy destination override and is
-    ///   ignored entirely.
-    ///
-    /// When enabled, records are emitted through the shared platform system
-    /// logger; no application-owned file is opened and output never goes to
-    /// stdout or stderr.
-    public static func resolve(
-        environment: [String: String]
-    ) -> ZenLoggerConfiguration? {
-        guard let rawEnable = environment["ZENCODE_LOG"]?
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-            !rawEnable.isEmpty else {
+    /// The configuration of a saved level, `nil` when logging is off. Pure: it
+    /// touches no process-wide state, so `zen --doctor` stays read-only.
+    public init?(settingsLevel: ZenLogLevel?) {
+        guard let settingsLevel else {
             return nil
         }
-        let normalizedEnable = rawEnable.lowercased()
-        if ["0", "false", "off", "no", "disable", "disabled"].contains(normalizedEnable) {
-            return nil
-        }
-        if isLegacyDestinationValue(normalizedEnable) {
-            return nil
-        }
-
-        return ZenLoggerConfiguration(
-            minimumLevel: ZenLogLevel.parse(rawEnable) ?? .info,
-            destination: .systemLog
-        )
+        self.init(minimumLevel: settingsLevel, destination: .systemLog)
     }
 }
 
-/// Override state for the process-wide diagnostic configuration.
-/// ``ZenLogger/configure(_:)`` with `nil` sets ``environment``.
-enum ZenLogOverride: Sendable, Equatable {
-    /// No override: resolve from the environment.
-    case environment
-    /// Explicitly enabled with a fixed configuration.
-    case configuration(ZenLoggerConfiguration)
-}
-
-/// Process-wide resolved diagnostic configuration. Thread-safe and lazily
-/// resolved from the process environment unless overridden; resolution itself
-/// performs no I/O, so nothing is ever opened, created, or written.
+/// Process-wide diagnostic level. Lock-free: it lives in one atomic, so the check
+/// every log call makes while logging is off is a single relaxed load. It starts
+/// off; only ``AgentRuntimeSettingsApplication`` and ``ZenLogger/configure(_:)``
+/// turn it on.
 final class ZenLogConfigurationStore: Sendable {
     static let shared = ZenLogConfigurationStore()
 
-    private enum Resolution {
-        case unresolved
-        case disabled
-        case enabled(ZenLoggerConfiguration)
+    /// The stored value of an off logger; real levels are their `rawValue`.
+    private static let off = -1
+
+    private let storedLevel = Atomic(ZenLogConfigurationStore.off)
+
+    /// Turns the logger on from `level` up, or off for `nil`.
+    func configure(level: ZenLogLevel?) {
+        storedLevel.store(level?.rawValue ?? Self.off, ordering: .relaxed)
     }
 
-    private let state: Mutex<Resolution>
-    private let override: Mutex<ZenLogOverride>
-    /// Environment seam: the shared store reads the process environment, while
-    /// tests inject a fixed environment to prove the environment restore
-    /// deterministically and without mutating the process.
-    private let environmentProvider: @Sendable () -> [String: String]
-
-    init(
-        environmentProvider: @escaping @Sendable () -> [String: String] = {
-            ProcessInfo.processInfo.environment
-        }
-    ) {
-        state = Mutex(.unresolved)
-        override = Mutex(.environment)
-        self.environmentProvider = environmentProvider
+    func isEnabled(for level: ZenLogLevel) -> Bool {
+        let minimum = storedLevel.load(ordering: .relaxed)
+        return minimum != Self.off && level.rawValue >= minimum
     }
 
-    func configure(_ override: ZenLogOverride) {
-        self.override.withLock { $0 = override }
-        state.withLock { $0 = .unresolved }
-    }
-
-    /// Returns the active configuration when logging is enabled, otherwise
-    /// `nil`.
     func resolvedConfiguration() -> ZenLoggerConfiguration? {
-        state.withLock { resolution in
-            switch resolution {
-            case let .enabled(configuration):
-                return configuration
-            case .disabled:
-                return nil
-            case .unresolved:
-                let configuration = makeConfiguration()
-                resolution = configuration.map(Resolution.enabled) ?? .disabled
-                return configuration
-            }
-        }
-    }
-
-    private func makeConfiguration() -> ZenLoggerConfiguration? {
-        switch override.withLock({ $0 }) {
-        case .environment:
-            return ZenLoggerConfiguration.resolve(
-                environment: environmentProvider()
-            )
-        case let .configuration(configuration):
-            return configuration
-        }
+        ZenLoggerConfiguration(settingsLevel: ZenLogLevel(rawValue: storedLevel.load(ordering: .relaxed)))
     }
 }

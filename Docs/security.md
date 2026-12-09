@@ -97,14 +97,14 @@ subsequent sessions.
 ## Opt-in diagnostics
 
 The same shared system-log backend carries ZenCODE's opt-in diagnostics
-(`ZENCODE_LOG`, which also selects the threshold). Diagnostics are
+(the level set in `zen --setup` › **Diagnostic logging**). Diagnostics are
 disabled by default, secret-redacted, bounded in size, published as public
 OSLog payloads, and emitted under subsystem `com.zencode.zen` with
 `diagnostics-<category>` categories (for example `diagnostics-MemoryService`),
 so level and category stay identifiable in Console or the journal. Diagnostics
 never write to stdout, stderr, or an application-owned file; the legacy
 `ZENCODE_LOG_FILE` override and `ZENCODE_LOG=stderr` destination were removed
-and are reported as legacy/invalid by `zen --doctor`. One always-visible
+and `ZENCODE_LOG` is ignored; `zen --doctor` warns while set. One always-visible
 exception exists by design: semantic-embedding fallback errors always print one
 redacted ERROR line to the preserved stderr descriptor (never stdout) and
 additionally forward an opt-in copy to the system log.

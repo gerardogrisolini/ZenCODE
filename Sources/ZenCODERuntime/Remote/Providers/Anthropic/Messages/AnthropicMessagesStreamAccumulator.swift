@@ -146,10 +146,16 @@ struct AnthropicMessagesStreamAccumulator {
             reasoningText: reasoning,
             stopReason: calls.isEmpty ? stopReason : "tool_calls",
             toolCalls: calls,
-            stats: RemoteGenerationStats(usage: usage, requestStartedAt: requestStartedAt, firstDeltaAt: firstDeltaAt, finishedAt: Date(), generatedCharacterCount: text.count),
+            stats: completedStats(requestStartedAt: requestStartedAt),
             assistantThinkingBlocksJSON: AnthropicMessagesWireCodec.jsonString(thinking),
             anthropicContentBlocksJSON: AnthropicMessagesWireCodec.jsonString(ordered)
         )
+    }
+
+    /// The statistics of the request as the accumulator holds them; the only way to read them
+    /// when `result(requestStartedAt:)` throws on an invalid `tool_use` input.
+    func completedStats(requestStartedAt: Date) -> RemoteGenerationStats {
+        RemoteGenerationStats(usage: usage, requestStartedAt: requestStartedAt, firstDeltaAt: firstDeltaAt, finishedAt: Date(), generatedCharacterCount: text.count)
     }
 
     private mutating func markDelta() { if firstDeltaAt == nil { firstDeltaAt = Date() } }

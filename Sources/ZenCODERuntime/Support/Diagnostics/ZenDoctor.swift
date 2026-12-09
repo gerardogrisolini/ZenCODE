@@ -120,12 +120,14 @@ public enum ZenDoctor {
             supportDirectory: supportDirectory
         )
         let toolchain = cronToolchain ?? ZenCronToolchain.locate(fileManager: fileManager)
+        // settings.json is read once per report, so both sections describe the same read.
+        let settingsRead = readSettingsManifest(at: paths.settings, fileManager: fileManager)
         return ZenDoctorReport(sections: [
             environmentSection(environment: environment),
             supportFilesSection(paths: paths, fileManager: fileManager),
-            configurationSection(paths: paths, fileManager: fileManager),
+            configurationSection(paths: paths, fileManager: fileManager, settingsRead: settingsRead),
             permissionsSection(paths: paths, fileManager: fileManager),
-            diagnosticsSection(environment: environment),
+            diagnosticsSection(settingsRead: settingsRead, environment: environment),
             schedulingSection(toolchain: toolchain)
         ])
     }

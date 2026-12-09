@@ -132,6 +132,9 @@ extension AgentCoreBackend {
         attachments: [AgentRuntimeAttachment] = [],
         onEvent: @escaping @Sendable (DirectAgentEvent) async -> Void
     ) async throws -> DirectAgentResponse {
+        // In a `defer`: completion, failure and cancellation all hand the turn's
+        // statistics to the background writer, which the turn never waits for.
+        defer { UsageStatisticsRecorder.current.scheduleFlush() }
         let backend = try await resolveBackend(onEvent: onEvent)
         if sessions[sessionID] == nil {
             sessions[sessionID] = SessionSeed(

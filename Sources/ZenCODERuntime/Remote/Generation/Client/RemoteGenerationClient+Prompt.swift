@@ -206,6 +206,9 @@ extension RemoteGenerationClient {
                 }
             }
 
+            // Counted also when the checks below discard the round (Stop, closed session): billed.
+            // An interrupted stream never gets here; invalid tool arguments were counted in `streamRequest`.
+            recordUsageStatistics(streamResult.stats)
             try Task.checkCancellation()
             guard currentSession(for: lease) != nil else {
                 throw RemoteGenerationClientError.missingSession
@@ -285,5 +288,13 @@ extension RemoteGenerationClient {
             }
         }
         throw RemoteGenerationClientError.tooManyToolRounds(configuration.maxToolRounds)
+    }
+
+    /// Counts one finished generation request in the usage statistics; memory only, the disk write
+    /// happens at the end of the turn.
+    func recordUsageStatistics(_ stats: RemoteGenerationStats) {
+        UsageStatisticsRecorder.current.record(
+            providerID: provider.id, providerName: provider.displayTitle, modelID: provider.modelID, stats: stats
+        )
     }
 }

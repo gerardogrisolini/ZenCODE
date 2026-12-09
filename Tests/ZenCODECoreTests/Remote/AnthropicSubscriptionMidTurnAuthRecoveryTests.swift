@@ -164,6 +164,40 @@ struct AnthropicSubscriptionMidTurnAuthRecoveryTests {
         await client.shutdown()
     }
 
+    private func usageTurn(
+        _ responses: [(Int, String)]
+    ) async throws -> (usage: RecordedUsage, outcome: String, authorizations: [String]) {
+        let server = try await StatusSequenceServer.start(responses: responses)
+        defer { server.shutdown() }
+        let client = makeClient(server: server)
+        await client.setCredentialProviders(
+            load: { Self.credentials("stale-access") },
+            refresh: { _ in Self.credentials("fresh-access") }
+        )
+        let turn = await runUsageTurn {
+            try await client.sendPrompt(sessionID: "usage", prompt: "hello", attachments: [], onEvent: { _ in })
+        }
+        await client.shutdown()
+        return (turn.usage, turn.outcome, server.authorizations())
+    }
+
+    @Test("every round of a turn is counted once, under the subscription provider")
+    func everyRoundOfATurnIsCountedOnceUnderTheSubscriptionProvider() async throws {
+        let turn = try await usageTurn([(200, Self.toolResponse), (200, Self.toolResponse), (200, Self.textResponse)])
+
+        #expect(turn.outcome == "Recovered")
+        #expect(turn.usage == RecordedUsage(groups: ["claude|Claude Subscription|claude-haiku-4-5"], requests: 3, input: 3, output: 1))
+    }
+
+    @Test("a round replayed after a credential refresh is counted once: the rejected request has no usage")
+    func roundReplayedAfterAuthRefreshIsCountedOnce() async throws {
+        let turn = try await usageTurn([(401, Self.unauthorizedBody), (200, Self.textResponse)])
+
+        #expect(turn.authorizations == ["Bearer stale-access", "Bearer fresh-access"])
+        #expect(turn.outcome == "Recovered")
+        #expect(turn.usage == RecordedUsage(groups: ["claude|Claude Subscription|claude-haiku-4-5"], requests: 1, input: 3, output: 1))
+    }
+
     private static func credentials(_ accessToken: String) -> AnthropicSubscriptionCredentials {
         AnthropicSubscriptionCredentials(
             accessToken: accessToken,

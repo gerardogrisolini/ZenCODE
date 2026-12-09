@@ -95,6 +95,13 @@ public enum ZenCODECommandLineRunner {
                 stdinIsTerminal: interactiveInputAvailable
             )
 
+            // The one place `zen` applies the saved process settings, once, before any
+            // mode builds its runner. An ACP launch that still needs the setup applies
+            // nothing: the client relaunches the agent after the setup.
+            if unconfiguredACPConfiguration == nil {
+                AgentRuntimeSettingsApplication.applyPersistedSettings()
+            }
+
             switch resolvedRunMode {
             case .headless:
                 AgentOutput.silenceInheritedProcessOutput()

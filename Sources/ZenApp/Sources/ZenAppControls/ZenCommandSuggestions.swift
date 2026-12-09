@@ -343,6 +343,12 @@ public enum ZenCommandSuggestions {
             argument("/changes", "diff", "include patches"),
             argument("/changes", "--diff", "include patches")
         ],
+        "/stats": [
+            argument("/stats", "today", "today"),
+            argument("/stats", "week", "today and the 6 days before"),
+            argument("/stats", "month", "the current calendar month"),
+            argument("/stats", "all", "everything recorded")
+        ],
         "/telegram": [
             argument("/telegram", "on", "start Telegram control"),
             argument("/telegram", "off", "stop Telegram control")

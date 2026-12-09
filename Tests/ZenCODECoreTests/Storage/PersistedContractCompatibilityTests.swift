@@ -626,6 +626,52 @@ struct PersistedContractCompatibilityTests {
         }
     }
 
+    @Test
+    func usageStatisticsAndDiagnosticLevelAreAbsentByDefaultAndNotWritten() throws {
+        let legacy = try decode(AgentSettingsManifest.self, from: #"{"version": 15, "models": []}"#)
+        let written = try Self.encodedObject(AgentSettingsManifest(models: []))
+
+        #expect(legacy.usageStatisticsEnabled == false && legacy.diagnosticLogLevel == nil)
+        #expect(written.keys.contains("usageStatisticsEnabled") == false)
+        #expect(written.keys.contains("diagnosticLogLevel") == false)
+    }
+
+    @Test(arguments: [(ZenLogLevel.debug, "debug"), (.info, "info"), (.warning, "warning"), (.error, "error")])
+    func bothSettingsAreAdditiveRoundTripAndTheLevelIsWrittenAsALowercaseName(level: ZenLogLevel, name: String) throws {
+        let manifest = AgentSettingsManifest(models: [], usageStatisticsEnabled: true, diagnosticLogLevel: level)
+        let object = try Self.encodedObject(manifest)
+
+        #expect(object["usageStatisticsEnabled"] as? Bool == true)
+        #expect(object["diagnosticLogLevel"] as? String == name)
+        #expect(object["version"] as? Int == AgentSettingsManifest.currentVersion)
+        #expect(try JSONDecoder().decode(AgentSettingsManifest.self, from: JSONEncoder().encode(manifest)) == manifest)
+    }
+
+    @Test(arguments: [
+        (#""usageStatisticsEnabled": false"#, nil), (#""usageStatisticsEnabled": "true""#, nil),
+        (#""usageStatisticsEnabled": null"#, nil), (#""usageStatisticsEnabled": {"enabled": true}"#, nil),
+        (#""diagnosticLogLevel": "loud""#, nil), (#""diagnosticLogLevel": 3"#, nil),
+        (#""diagnosticLogLevel": ["debug"]"#, nil),
+        (#""diagnosticLogLevel": "warn""#, ZenLogLevel.warning), (#""diagnosticLogLevel": "DEBUG""#, .debug)
+    ] as [(String, ZenLogLevel?)])
+    func aStoredSettingOfTheWrongTypeOrUnknownDecodesAsOffAndAliasesAreAcceptedWithoutInvalidatingTheManifest(
+        fragment: String,
+        level: ZenLogLevel?
+    ) throws {
+        let manifest = try decode(
+            AgentSettingsManifest.self,
+            from: #"{"version": 15, "models": [], "responseLanguage": "it", "# + fragment + "}"
+        )
+
+        #expect(manifest.usageStatisticsEnabled == false)
+        #expect(manifest.diagnosticLogLevel == level)
+        #expect(manifest.responseLanguage == "it")
+    }
+
+    private static func encodedObject(_ manifest: AgentSettingsManifest) throws -> [String: Any] {
+        try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(manifest)) as? [String: Any])
+    }
+
     private func decode<T: Decodable>(_ type: T.Type, from fixture: String) throws -> T {
         try JSONDecoder().decode(type, from: Data(fixture.utf8))
     }

@@ -10,12 +10,37 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Added
+
+- Optional usage statistics, off by default (`zen --setup` › **Usage
+  statistics**): each model request whose stream completes adds its requests,
+  tokens, and times to the totals of its day, provider, and model (no prompt or
+  answer is stored); `/stats [today|week|month|all]` shows them. They are
+  appended, as `"v":1` delta lines safe for concurrent processes, to
+  `~/.zencode/usage/usage-YYYY-MM.jsonl`; Data management › **Clean usage
+  statistics** deletes old months.
+- `zen --setup` › **Diagnostic logging** sets the minimum level (off by default)
+  of the redacted diagnostics written to the system log. Both settings are
+  additive `settings.json` keys (`usageStatisticsEnabled`, `diagnosticLogLevel`;
+  manifest version 15) that older versions ignore, though one that rewrites the
+  file drops them. `zen` and the app apply them once at startup; an embedding
+  host calls `AgentRuntimeSettingsApplication.applyPersistedSettings()`.
+
 ### Changed
 
 - In the terminal, the frame of the shared-chat reader and its key hints
   (`↑/↓ scroll · ←/→ message · Home/End first/last`) now take the same colour
   as the `Chat · i/N` title in the dark theme too, instead of a different
   slate blue. The light theme already used a single colour.
+
+### Removed
+
+- **Breaking:** `ZENCODE_LOG` is removed and ignored; `zen --doctor` warns while
+  it is set. Choose its level (`debug`, `info`, `warning`, `error`; an
+  unrecognised value meant `info`) in `zen --setup` › **Diagnostic logging** and
+  unset the variable. API: `ZenLoggerConfiguration.resolve(environment:)` and
+  `ZenLogger.previewConfiguration(environment:)` are removed in favour of
+  `ZenLoggerConfiguration(settingsLevel:)`; `configure(nil)` now means off.
 
 ## [8.0.3] - 2026-12-08
 

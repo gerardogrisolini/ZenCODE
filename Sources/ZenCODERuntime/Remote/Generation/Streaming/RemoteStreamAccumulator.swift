@@ -119,14 +119,17 @@ public struct RemoteStreamAccumulator {
             reasoningText: accumulatedReasoningText,
             stopReason: toolCalls.isEmpty ? stopReason : "tool_calls",
             toolCalls: toolCalls,
-            stats: RemoteGenerationStats(
-                usage: usage,
-                requestStartedAt: requestStartedAt,
-                firstDeltaAt: firstDeltaAt,
-                finishedAt: Date(),
-                generatedCharacterCount: accumulatedText.count
-            ),
+            stats: completedStats(requestStartedAt: requestStartedAt),
             reasoningItemsJSON: reasoningItemsJSON()
+        )
+    }
+
+    /// The statistics of the request as the accumulator holds them; the only way to read them
+    /// when `result(requestStartedAt:)` throws on invalid tool-call arguments.
+    func completedStats(requestStartedAt: Date) -> RemoteGenerationStats {
+        RemoteGenerationStats(
+            usage: usage, requestStartedAt: requestStartedAt, firstDeltaAt: firstDeltaAt,
+            finishedAt: Date(), generatedCharacterCount: accumulatedText.count
         )
     }
 

@@ -391,6 +391,10 @@ public enum ZenCODESetupRunner {
             return SetupSectionConfigurationResult(
                 manifest: try configureResponseLanguage(existingManifest: manifest)
             )
+        case .usageStatistics:
+            return SetupSectionConfigurationResult(manifest: try configureUsageStatistics(existingManifest: manifest))
+        case .diagnosticLogging:
+            return SetupSectionConfigurationResult(manifest: try configureDiagnosticLogging(existingManifest: manifest))
         case .memoryEmbedding:
             return SetupSectionConfigurationResult(
                 manifest: try await configureMemoryEmbedding(in: manifest)

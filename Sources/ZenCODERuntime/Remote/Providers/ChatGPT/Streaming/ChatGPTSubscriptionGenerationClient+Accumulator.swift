@@ -187,6 +187,15 @@ extension ChatGPTSubscriptionGenerationClient {
             latestResponseID = responseID
         }
 
+        /// The statistics of the request as the accumulator holds them; the only way to read them
+        /// when `result()` throws on invalid tool-call arguments.
+        func requestStats(requestStartedAt: Date) -> RemoteGenerationStats {
+            RemoteGenerationStats(
+                usage: requestUsage, requestStartedAt: requestStartedAt, firstDeltaAt: firstDeltaAt,
+                finishedAt: Date(), generatedCharacterCount: responseText.count
+            )
+        }
+
         func result() throws -> StreamAccumulatorResult {
             let remoteToolCalls = try toolCallAccumulator.finalize()
             let reasoningItemsJSON: String?

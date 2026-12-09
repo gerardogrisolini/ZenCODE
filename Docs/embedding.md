@@ -222,6 +222,18 @@ yields the current incarnation at once and then each new one, or read it with
 `incarnation(in:)`. `closeSession(in:)` ends a slot's session, `closeSlot(_:)`
 ends the slot, and `shutdown()` ends every slot and the runners.
 
+## Process Settings
+
+`diagnosticLogLevel` and `usageStatisticsEnabled` in `settings.json` switch the
+diagnostic log and the [usage statistics](zen.md#usage-statistics) of the whole
+process, both off by default. `zen` and the macOS app apply them at startup; the
+runtime factories do not. A host that uses neither calls, once, after
+`AppStorageDirectory.configureSupportDirectoryURL(_:)` and before it builds the
+first session runner, `AgentRuntimeSettingsApplication.applyPersistedSettings()`;
+the process does not observe `settings.json` afterwards. To choose the values
+itself it calls `ZenLogger.configure(_:)` and
+`UsageStatisticsRecorder.shared.setEnabled(_:)`. `ZENCODE_LOG` is ignored.
+
 ## Isolation
 
 `ChatSessionHost` and `ChatSessionController` are isolated to the

@@ -364,7 +364,7 @@ The composer is at the bottom of the window.
   which you can remove, and runs when the turn ends. At most 32 prompts wait:
   a full queue refuses the prompt with the terminal's message, keeping your
   draft. A command sent during a turn is never queued: `/help`, `/artifacts`,
-  `/tasks` (alone, or with `status`, `list`, or `ls`), `/telegram`,
+  `/stats`, `/tasks` (alone, or with `status`, `list`, or `ls`), `/telegram`,
   `/telegram off`, and `/voice` (with any argument) run at once, beside the
   turn, and any other command, `/exit`
   included, is refused with the terminal's message, keeping your draft. So is
@@ -987,6 +987,7 @@ The app runs the shared slash commands of the Chat API, with its own
 | `/attach`, `/open` | Attachment picker and files, default application |
 | `/artifacts` | Shows or hides the artifacts sidebar; runs while a turn runs |
 | `/changes`, `/undo`, `/review` | Changes (`/changes diff`), undo, review |
+| `/stats` | Requests, tokens, and times of the optional [usage statistics](zen.md#usage-statistics) (`today`, `week`, `month`, `all`); runs while a turn runs |
 | `/tasks`, `/plan`, `/goal` | Task graph, planning, and goals |
 | `/cron` | Prompts scheduled in your crontab, as in the terminal; see [Scheduled prompts](#scheduled-prompts) |
 | `/telegram` | Status, `on`, `off` of the Telegram remote control; offered once Telegram is set up; `/telegram` and `/telegram off` run while a turn runs; see [Telegram](#telegram) |

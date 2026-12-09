@@ -22,6 +22,8 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
         case anthropicSubscriptionCredentials
         case responseLanguage
         case memoryEmbedding
+        case usageStatisticsEnabled
+        case diagnosticLogLevel
     }
 
     /// v15: providers are identified by stable string keys (`openrouter`,
@@ -52,6 +54,12 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
     /// environment variable; an explicit disabled value forces pure BM25
     /// retrieval.
     public let memoryEmbedding: AgentMemoryEmbeddingSettingsManifest?
+    /// Opt-in usage statistics collection. Additive key, written only while `true`;
+    /// a missing or mistyped value decodes as `false`.
+    public let usageStatisticsEnabled: Bool
+    /// Minimum level of the opt-in diagnostic log (`nil` is off). Additive key,
+    /// written as the lowercase level name; an unknown value decodes as `nil`.
+    public let diagnosticLogLevel: ZenLogLevel?
 
     public init(
         version: Int = Self.currentVersion,
@@ -66,7 +74,9 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
         chatGPTSubscriptionCredentials: CodexAgentCredentials? = nil,
         anthropicSubscriptionCredentials: AnthropicSubscriptionCredentials? = nil,
         responseLanguage: String? = nil,
-        memoryEmbedding: AgentMemoryEmbeddingSettingsManifest? = nil
+        memoryEmbedding: AgentMemoryEmbeddingSettingsManifest? = nil,
+        usageStatisticsEnabled: Bool = false,
+        diagnosticLogLevel: ZenLogLevel? = nil
     ) {
         let normalizedProviders = Self.normalizedProviders(
             providers,
@@ -112,6 +122,8 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
         } else {
             self.memoryEmbedding = nil
         }
+        self.usageStatisticsEnabled = usageStatisticsEnabled
+        self.diagnosticLogLevel = diagnosticLogLevel
     }
 
     public init(from decoder: Decoder) throws {
@@ -162,7 +174,11 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
             memoryEmbedding: try container.decodeIfPresent(
                 AgentMemoryEmbeddingSettingsManifest.self,
                 forKey: .memoryEmbedding
-            )
+            ),
+            // Both keys are optional and additive: a wrong type or unknown value is
+            // absent, never an error that would make settings.json unreadable.
+            usageStatisticsEnabled: (try? container.decodeIfPresent(Bool.self, forKey: .usageStatisticsEnabled)) ?? false,
+            diagnosticLogLevel: (try? container.decodeIfPresent(String.self, forKey: .diagnosticLogLevel)).flatMap(ZenLogLevel.parse)
         )
     }
 
@@ -201,6 +217,10 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
         if let memoryEmbedding {
             try container.encode(memoryEmbedding, forKey: .memoryEmbedding)
         }
+        if usageStatisticsEnabled {
+            try container.encode(true, forKey: .usageStatisticsEnabled)
+        }
+        try container.encodeIfPresent(diagnosticLogLevel?.settingsName, forKey: .diagnosticLogLevel)
     }
 
     /// The API key stored for `providerID` (a stable provider key), or `nil`.
@@ -311,4 +331,9 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
         }
         return normalized
     }
+}
+
+extension ZenLogLevel {
+    /// The lowercase name `settings.json` stores; `ZenLogLevel.parse` reads it back.
+    package var settingsName: String { label.lowercased() }
 }

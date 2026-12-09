@@ -180,7 +180,9 @@ public enum AgentSettingsManifestStore {
             chatGPTSubscriptionCredentials: chatGPTSubscriptionCredentials ?? current.chatGPTSubscriptionCredentials,
             anthropicSubscriptionCredentials: anthropicSubscriptionCredentials ?? current.anthropicSubscriptionCredentials,
             responseLanguage: current.responseLanguage,
-            memoryEmbedding: current.memoryEmbedding
+            memoryEmbedding: current.memoryEmbedding,
+            usageStatisticsEnabled: current.usageStatisticsEnabled,
+            diagnosticLogLevel: current.diagnosticLogLevel
         )
     }
 

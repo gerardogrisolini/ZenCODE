@@ -243,6 +243,8 @@ public enum ChatSessionNoticeText {
             return fileArtifactsFallbackText(turns)
         case .artifactsTakeNoArguments:
             return failureText("/artifacts does not accept arguments.")
+        case let .usageStatistics(report):
+            return report.markdown
         case let .openTargetNotFound(argument):
             return failureText("file not found: \(argument)")
         case .noOpenCandidates:

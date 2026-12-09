@@ -13,7 +13,8 @@ extension ZenDoctor {
 
     static func configurationSection(
         paths: ManifestPaths,
-        fileManager: FileManager
+        fileManager: FileManager,
+        settingsRead: ManifestReadOutcome<AgentSettingsManifest>
     ) -> ZenDoctorSection {
         var checks: [ZenDoctorCheck] = []
 
@@ -24,7 +25,6 @@ extension ZenDoctor {
         // raw bytes rather than through the manifest stores, which call
         // `SensitiveFilePermissions.hardenExistingFile` on load and would mutate
         // file permissions. The doctor must inspect without side effects.
-        let settingsRead = readSettingsManifest(at: settingsURL, fileManager: fileManager)
         let agentsRead = readAgentProfiles(at: agentsURL, fileManager: fileManager)
         checks.append(setupStatusCheck(
             settingsRead: settingsRead,

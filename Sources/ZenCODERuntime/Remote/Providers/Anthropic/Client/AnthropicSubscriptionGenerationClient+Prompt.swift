@@ -161,6 +161,13 @@ extension AnthropicSubscriptionGenerationClient {
 
                 RemoteGenerationClient.appendRoundText(streamResult.text, to: &accumulatedText)
                 generationStats.append(streamResult.stats)
+                // Counted once per finished stream: a failed or interrupted one has no usage, and the
+                // retries above replay failed requests, never finished ones.
+                UsageStatisticsRecorder.current.record(
+                    providerID: AgentRemoteProvider.anthropicSubscriptionProviderID,
+                    providerName: AgentRemoteProvider.anthropicSubscriptionDisplayTitle,
+                    modelID: modelID, stats: streamResult.stats
+                )
                 guard mutateSession(for: lease, { session in
                     appendAssistantMessage(streamResult: streamResult, to: &session.messages)
                 }) else {

@@ -406,6 +406,13 @@ public enum ChatSessionNotice: Sendable, Equatable {
     /// `/artifacts` with arguments (`submittedLineAction`). Failure channel.
     case artifactsTakeNoArguments
 
+    // MARK: - /stats
+
+    /// `/stats`: the requests, tokens, and times of a period, grouped by date,
+    /// provider, and model (`runStatsCommand(line:)`). The text is the report's
+    /// Markdown (``UsageStatisticsReport/markdown``). Markdown channel.
+    case usageStatistics(UsageStatisticsReport)
+
     // MARK: - /open
 
     /// `/open <argument>` names a file that does not exist

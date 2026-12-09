@@ -101,6 +101,8 @@ extension ChatSessionController {
             return await runArtifactsCommand(line: command)
         case "/changes":
             return await runChangesCommand(line: command)
+        case "/stats":
+            return await runStatsCommand(line: command)
         case "/undo":
             return await runUndoCommand(line: command)
         case "/tasks":

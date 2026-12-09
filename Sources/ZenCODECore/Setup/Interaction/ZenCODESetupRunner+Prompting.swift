@@ -200,15 +200,26 @@ extension ZenCODESetupRunner {
         manifest: AgentSettingsManifest,
         settingsWillBeWritten: Bool
     ) {
+        AgentOutput.standardError.writeString(
+            setupSummaryText(manifest: manifest, settingsWillBeWritten: settingsWillBeWritten, agentsDetail: agentsSetupDetail())
+        )
+    }
+
+    /// The final setup summary, starting with a blank line and ending with a
+    /// newline. Pure: `agentsDetail` is a parameter so tests do not read the
+    /// real support directory.
+    static func setupSummaryText(
+        manifest: AgentSettingsManifest,
+        settingsWillBeWritten: Bool,
+        agentsDetail: String
+    ) -> String {
         let telegramStatus = manifest.telegram?.isEnabled == true ? "enabled" : "disabled"
         let voiceStatus = manifest.voice?.isConfigured == true ? "enabled" : "disabled"
         let voiceSummary = "\n  Voice-message transcription: \(voiceStatus)"
-        let agentsDetail = agentsSetupDetail()
         let responseLanguageDetail = responseLanguageSetupDetail(manifest)
         let memoryEmbeddingDetail = memoryEmbeddingSetupDetail(manifest)
 
-        AgentOutput.standardError.writeString(
-            """
+        return """
 
             Setup summary:
               Providers: \(manifest.providers.count)
@@ -217,13 +228,16 @@ extension ZenCODESetupRunner {
               Response language: \(responseLanguageDetail)
               Memory embeddings: \(memoryEmbeddingDetail)
               Telegram remote control: \(telegramStatus)\(voiceSummary)
+              Usage statistics: \(usageStatisticsSetupDetail(manifest))
+              Diagnostic logging: \(diagnosticLoggingSetupDetail(manifest))
+
+            Note: usage statistics and diagnostic logging apply to zen processes started from now on.
 
             Files:
               settings.json: \(settingsWillBeWritten ? "will be updated" : "unchanged")
               base support files: will be created if missing
 
             """
-        )
     }
 
     static func printResult(

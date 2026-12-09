@@ -44,7 +44,15 @@ extension RemoteGenerationClient {
             guard !payload.isEmpty, let object = RemoteStreamTransport.jsonObject(from: payload) else { continue }
             try await accumulator.ingest(object, onEvent: onEvent)
         }
-        let result = try accumulator.result(requestStartedAt: started)
+        let result: RemoteStreamResult
+        do {
+            result = try accumulator.result(requestStartedAt: started)
+        } catch RemoteGenerationClientError.invalidToolArguments {
+            // Ended with `message_stop` and usage (billed) but invalid tool input: the prompt loop
+            // discards and retries the round, so no result reaches it to be counted.
+            recordUsageStatistics(accumulator.completedStats(requestStartedAt: started))
+            throw RemoteGenerationClientError.invalidToolArguments
+        }
         return RemoteStreamResult(
             text: result.text,
             reasoningText: result.reasoningText,

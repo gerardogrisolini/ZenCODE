@@ -145,6 +145,8 @@ enum SetupSection: Equatable, Hashable {
     case ds4Runtime
     case voiceMode
     case scheduledPrompts
+    case usageStatistics
+    case diagnosticLogging
     case dataManagement
     case finish, cancel
 
@@ -165,6 +167,8 @@ enum SetupSection: Equatable, Hashable {
         .ds4Runtime: .init(title: "DS4 local runtime (in-process engine)", category: .optional, requiresConfiguredModels: false),
         .voiceMode: .init(title: "Voice mode", category: .optional, requiresConfiguredModels: false),
         .scheduledPrompts: .init(title: "Scheduled prompts (ZenCRON)", category: .optional, requiresConfiguredModels: false),
+        .usageStatistics: .init(title: "Usage statistics", category: .optional, requiresConfiguredModels: false),
+        .diagnosticLogging: .init(title: "Diagnostic logging", category: .optional, requiresConfiguredModels: false),
         .dataManagement: .init(title: "Data management", category: .optional, requiresConfiguredModels: false),
         .finish: .init(title: "Finish setup", category: .finish, requiresConfiguredModels: false),
         .cancel: .init(title: "Cancel without saving", category: .finish, requiresConfiguredModels: false)
@@ -185,7 +189,8 @@ enum SetupSection: Equatable, Hashable {
         case .features, .scheduledPrompts:
             return false
         case .providersAndModels, .telegram, .agents, .agentModels, .responseLanguage,
-             .memoryEmbedding, .ds4Runtime, .voiceMode, .dataManagement, .finish, .cancel:
+             .memoryEmbedding, .ds4Runtime, .voiceMode, .usageStatistics, .diagnosticLogging,
+             .dataManagement, .finish, .cancel:
             return true
         }
     }

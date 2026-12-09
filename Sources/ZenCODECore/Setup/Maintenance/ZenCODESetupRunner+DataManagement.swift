@@ -24,6 +24,7 @@ extension ZenCODESetupRunner {
         case export
         case importBackup
         case cleanMemory
+        case cleanUsageStatistics
         case cleanSupportDirectory
         case rebuildEmbeddings
         case reset
@@ -60,6 +61,11 @@ extension ZenCODESetupRunner {
                 value: .cleanMemory,
                 title: "Clean memory",
                 detail: "preview and clean a memory graph, or delete an old project's memory"
+            ),
+            TerminalCheckboxMenuItem(
+                value: .cleanUsageStatistics,
+                title: "Clean usage statistics",
+                detail: "delete monthly usage statistics files you no longer need"
             ),
             TerminalCheckboxMenuItem(
                 value: .cleanSupportDirectory,
@@ -142,6 +148,10 @@ extension ZenCODESetupRunner {
             case .cleanMemory:
                 try await runningDataManagementAction("Clean memory", write: write) {
                     try await runMemoryCleanupMenu()
+                }
+            case .cleanUsageStatistics:
+                try await runningDataManagementAction("Clean usage statistics", write: write) {
+                    try runUsageStatisticsCleanup()
                 }
             case .cleanSupportDirectory:
                 try await runningDataManagementAction("Clean support directory", write: write) {

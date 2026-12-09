@@ -122,6 +122,10 @@ extension ZenCODESetupRunner {
             #endif
         case .scheduledPrompts:
             return setupStatusMarker(zenCRON.isReady, optional: true)
+        case .usageStatistics:
+            return setupStatusMarker(manifest?.usageStatisticsEnabled == true, optional: true)
+        case .diagnosticLogging:
+            return setupStatusMarker(manifest?.diagnosticLogLevel != nil, optional: true)
         case .dataManagement, .finish, .cancel, .responseLanguage:
             return nil
         }
@@ -168,9 +172,11 @@ extension ZenCODESetupRunner {
                 section: .scheduledPrompts,
                 detail: zenCRON.detail
             ),
+            SetupSectionOption(section: .usageStatistics, detail: usageStatisticsSetupDetail(manifest)),
+            SetupSectionOption(section: .diagnosticLogging, detail: diagnosticLoggingSetupDetail(manifest)),
             SetupSectionOption(
                 section: .dataManagement,
-                detail: "export, import, clean memory, and reset ZenCODE data"
+                detail: "export, import, clean memory and usage statistics, and reset ZenCODE data"
             ),
             SetupSectionOption(section: .finish, detail: "save and exit"),
             SetupSectionOption(section: .cancel, detail: "discard changes")

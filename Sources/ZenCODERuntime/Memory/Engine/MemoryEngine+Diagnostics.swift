@@ -220,7 +220,8 @@ struct MemoryEngineConfiguration: Sendable, Equatable {
 
 /// Visible, redacted diagnostic emission for semantic embedding failures.
 ///
-/// ``ZenLogger`` is opt-in (`ZENCODE_LOG`), so this always delivers one redacted
+/// ``ZenLogger`` is opt-in (the saved diagnostic log level, off by default, chosen
+/// in `zen --setup › Diagnostic logging`), so this always delivers one redacted
 /// ERROR line to an installed presentation sink or the preserved stderr
 /// descriptor (never stdout), plus an opt-in system-log copy; the channels are
 /// distinct by design. `stderrWriter` is a test seam for the fallback emission.

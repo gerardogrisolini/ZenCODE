@@ -11,16 +11,25 @@ import ToolCore
 extension ZenDoctor {
     // MARK: - Diagnostics logging
 
+    /// Variables that used to configure the log and are no longer read; the doctor only reports them.
+    static let ignoredLoggingEnvironmentVariables = ["ZENCODE_LOG", "ZENCODE_LOG_FILE"]
+    private static let loggingSetupPath = "zen --setup › Diagnostic logging"
+
     static func diagnosticsSection(
+        settingsRead: ManifestReadOutcome<AgentSettingsManifest>,
         environment: [String: String]
     ) -> ZenDoctorSection {
         var checks: [ZenDoctorCheck] = []
 
-        // Resolve the logger configuration directly from the environment rather
-        // than through the process-wide logger state. Resolution is pure (the system
-        // log is opened lazily by the platform), so the doctor stays read-only
-        // even when logging is enabled, without ever touching stdout.
-        if let configuration = ZenLogger.previewConfiguration(environment: environment) {
+        // Read-only: the level comes from the report's single read of settings.json
+        // and a pure configuration, never from the process-wide logger. A missing
+        // or undecodable file leaves logging off, as at runtime.
+        var savedLevel: ZenLogLevel?
+        if case let .value(manifest) = settingsRead {
+            savedLevel = manifest.diagnosticLogLevel
+        }
+
+        if let configuration = ZenLoggerConfiguration(settingsLevel: savedLevel) {
             let level = configuration.minimumLevel.label
             checks.append(
                 ZenDoctorCheck(
@@ -28,7 +37,7 @@ extension ZenDoctor {
                     title: "Diagnostic logging",
                     status: .info,
                     detail: "Enabled at level \(level); output is redacted and written to the \(configuration.destinationDescription) (subsystem \(SystemLogEmitter.subsystem)).",
-                    remedy: "Unset ZENCODE_LOG to disable diagnostic logging."
+                    remedy: "Change the level or turn it off with \(loggingSetupPath)."
                 )
             )
         } else {
@@ -38,33 +47,23 @@ extension ZenDoctor {
                     title: "Diagnostic logging",
                     status: .info,
                     detail: "Disabled (default). No diagnostic output is produced and stdout stays clean.",
-                    remedy: "Set ZENCODE_LOG=debug to emit redacted diagnostics to the platform system log."
+                    remedy: "Enable it with \(loggingSetupPath)."
                 )
             )
         }
 
         // Legacy destination variables no longer do anything; surface them so a
         // stale configuration is not mistaken for working diagnostics.
-        if environment["ZENCODE_LOG_FILE"]?.nilIfBlank != nil {
+        let ignoredVariables = ignoredLoggingEnvironmentVariables.filter { environment[$0]?.nilIfBlank != nil }
+        if !ignoredVariables.isEmpty {
+            let names = ignoredVariables.joined(separator: " and ")
             checks.append(
                 ZenDoctorCheck(
-                    id: "diagnostics.loggingLegacyFile",
-                    title: "Legacy diagnostic log file",
+                    id: "diagnostics.loggingEnvironmentIgnored",
+                    title: "Ignored logging environment",
                     status: .warning,
-                    detail: "ZENCODE_LOG_FILE is set, but diagnostics no longer write to an application-owned file; the value is ignored.",
-                    remedy: "Unset ZENCODE_LOG_FILE. Set ZENCODE_LOG to a level to emit redacted diagnostics to the system log."
-                )
-            )
-        }
-        if let rawEnable = environment["ZENCODE_LOG"]?.nilIfBlank,
-            ZenLoggerConfiguration.isLegacyDestinationValue(rawEnable.lowercased()) {
-            checks.append(
-                ZenDoctorCheck(
-                    id: "diagnostics.loggingLegacyDestination",
-                    title: "Invalid ZENCODE_LOG value",
-                    status: .warning,
-                    detail: "ZENCODE_LOG=\(rawEnable) named the removed stderr destination, so diagnostic logging stays disabled.",
-                    remedy: "Set ZENCODE_LOG to a level such as debug to emit redacted diagnostics to the system log."
+                    detail: "\(names) \(ignoredVariables.count == 1 ? "is" : "are") set in the environment, but ZenCODE no longer reads \(ignoredVariables.count == 1 ? "it" : "them"); the value is ignored and does not change the diagnostic log.",
+                    remedy: "Unset \(names). Enable diagnostic logging with \(loggingSetupPath)."
                 )
             )
         }

@@ -455,7 +455,14 @@ extension RemoteGenerationClient {
             )
         }
         await accumulator.finish(onEvent: onEvent)
-        return try accumulator.result(requestStartedAt: requestStartedAt)
+        do {
+            return try accumulator.result(requestStartedAt: requestStartedAt)
+        } catch RemoteGenerationClientError.invalidToolArguments {
+            // Ended with usage (billed) but invalid tool arguments: the prompt loop discards and
+            // retries the round, so no result reaches it to be counted.
+            recordUsageStatistics(accumulator.completedStats(requestStartedAt: requestStartedAt))
+            throw RemoteGenerationClientError.invalidToolArguments
+        }
     }
 
     /// Retries only while opening the transport before its response head. Once

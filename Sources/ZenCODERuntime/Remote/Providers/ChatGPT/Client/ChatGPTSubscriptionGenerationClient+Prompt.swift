@@ -344,6 +344,9 @@ extension ChatGPTSubscriptionGenerationClient {
                 do {
                     rawStreamResult = try await streamAccumulator.result()
                 } catch RemoteGenerationClientError.invalidToolArguments {
+                    // Completed and billed, but the round is discarded and retried: count it here.
+                    let discarded = await streamAccumulator.requestStats(requestStartedAt: requestStartedAt)
+                    Self.recordUsageStatistics(discarded, modelID: modelID)
                     // response.completed has already entered the pool's cache.
                     // Discard that transport even when the turn's retry is spent;
                     // only validated history may seed a subsequent request.
@@ -363,6 +366,10 @@ extension ChatGPTSubscriptionGenerationClient {
                     ))
                     continue
                 }
+                // Counted also when the checks below discard the round (Stop): billed. A discarded
+                // invalid-arguments round was counted above and does not reach this point.
+                let roundStats = await streamAccumulator.requestStats(requestStartedAt: requestStartedAt)
+                Self.recordUsageStatistics(roundStats, modelID: modelID)
                 // Cancellation must be observed before, never after, committing
                 // an assistant tool-call batch that requires matching results.
                 try Task.checkCancellation()
@@ -383,15 +390,7 @@ extension ChatGPTSubscriptionGenerationClient {
                    !streamResult.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     await roundEvents(.content(streamResult.text))
                 }
-                generationStats.append(
-                    RemoteGenerationStats(
-                        usage: streamResult.usage,
-                        requestStartedAt: requestStartedAt,
-                        firstDeltaAt: streamResult.firstDeltaAt,
-                        finishedAt: Date(),
-                        generatedCharacterCount: streamResult.text.count
-                    )
-                )
+                generationStats.append(roundStats)
                 RemoteGenerationClient.appendRoundText(streamResult.text, to: &accumulatedText)
 
                 if let cacheWarning = RemoteGenerationClient.promptCacheWarning(
@@ -559,5 +558,15 @@ extension ChatGPTSubscriptionGenerationClient {
         }) else {
             throw ChatGPTSubscriptionGenerationError.missingSession
         }
+    }
+
+    /// Counts one finished response in the usage statistics; memory only, the disk write happens
+    /// at the end of the turn.
+    static func recordUsageStatistics(_ stats: RemoteGenerationStats, modelID: String) {
+        UsageStatisticsRecorder.current.record(
+            providerID: AgentRemoteProvider.chatGPTSubscriptionProviderID,
+            providerName: AgentRemoteProvider.chatGPTSubscriptionDisplayTitle,
+            modelID: modelID, stats: stats
+        )
     }
 }

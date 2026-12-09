@@ -16,7 +16,7 @@ import ZenCODERuntime
 public enum ZenCODEDoctorRunner {
     public static let option = "--doctor"
     public static let troubleshootingHint =
-        "Run 'zen --doctor' for a redacted diagnostic report; set ZENCODE_LOG=debug to emit redacted diagnostics to the system log.\n"
+        "Run 'zen --doctor' for a redacted diagnostic report; enable diagnostic logging with zen --setup › Diagnostic logging to emit redacted diagnostics to the system log.\n"
 
     /// Whether the sanitized arguments request the doctor command.
     public static func shouldRun(arguments: [String]) -> Bool {

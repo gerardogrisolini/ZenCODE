@@ -254,7 +254,7 @@ and paired beforehand with `zen --setup` (**Telegram** section). See
 
 Creates files under `~/.zencode/`:
 
-- `settings.json` — provider/model configuration, selected model, optional Telegram, voice (Telegram voice-message transcription and the macOS voice mode reading voice), and memory-embedding settings (endpoint, optional model).
+- `settings.json` — provider/model configuration, selected model, optional Telegram, voice (Telegram voice-message transcription and the macOS voice mode reading voice), memory-embedding settings (endpoint, optional model), and the optional `usageStatisticsEnabled` and `diagnosticLogLevel` keys (see [Usage Statistics](#usage-statistics) and [Diagnostics](#diagnostics)).
 - `permissions.json` — persistent runtime approvals.
 - `agents.json` — agent profiles, authorized model bindings, tools, and instructions.
 - `AGENTS.md` — global operating guidance shared across workspaces. This is
@@ -263,6 +263,7 @@ Creates files under `~/.zencode/`:
 - `projects/` — per-project files under the project key: the agent associations (`agents.json`, see `/agents`) and the record of the folders in which sessions were opened (`project.json`, see [Known Projects](#known-projects)).
 - `sessions/` — saved session snapshots grouped by project key, including the conversations the ACP sessions save by themselves (see [Session History](#session-history)).
 - `task-graphs/` — atomic project/session task checkpoints, including explicitly saved plans, grouped by project key.
+- `usage/` — the monthly files of the [usage statistics](#usage-statistics), created at the first write.
 - `worktrees/` — the Git worktrees of `zen --worktree NAME`, at `worktrees/<project key>/<NAME>/<repository folder name>`. See [Git Worktrees](#git-worktrees).
 - `features/` — generated Builder packages and installed optional feature packages.
 - `source/` — persistent ZenCODE checkout retained by the platform installer for later optional-feature builds.
@@ -422,6 +423,13 @@ directory between machines in one step:
   another project only (not the current project and not the global graph),
   removes that project's whole memory directory after a confirmation that shows
   the exact path. No copy is kept: export a backup first if you may need it.
+- **Clean usage statistics** deletes the monthly
+  [usage statistics](#usage-statistics) files you no longer need. It lists them
+  with their sizes and asks **Months to keep** (default 12; the current month
+  counts as one, so 1 keeps only the current month and 0 deletes every file),
+  previews the files to delete, and deletes them only after you confirm
+  (default No). No copy is kept: export a backup first if you may need them. A
+  running `zen` may create a deleted month's file again at its next write.
 - **Clean support directory** frees disk space in the support directory
   (`~/.zencode/`, or `ZENCODE_SUPPORT_DIRECTORY`) by deleting only data that is
   regenerated when needed. It measures six groups (this can take a few
@@ -913,22 +921,67 @@ The `Scheduled prompts` section reports on the tools behind
 only; the exit code stays 0.
 
 Local diagnostics are off by default and never use remote telemetry. Enable a
-redacted system log explicitly when investigating an issue:
+redacted system log explicitly when investigating an issue: in `zen --setup` ›
+**Diagnostic logging**, choose the minimum level (**Off**, the default,
+**Error**, **Warning**, **Info**, or **Debug**). It is saved as
+`diagnosticLogLevel` in `settings.json` and needs no configured model.
 
-```bash
-ZENCODE_LOG=debug zen
-```
+`zen` and the macOS app apply the saved level, and the flag of the
+[usage statistics](#usage-statistics), once at startup: a running process keeps
+the values it started with, so a change reaches the processes started
+afterwards. A host that embeds the runtime calls
+`AgentRuntimeSettingsApplication.applyPersistedSettings()` itself (see
+[embedding.md](embedding.md#process-settings)).
 
 Diagnostics are emitted to the platform system log — Unified Logging on macOS
 (subsystem `com.zencode.zen`, categories `diagnostics-*`) and syslog/journal on
-Linux/WSL — with `ZENCODE_LOG` selecting the threshold (for example, `debug`,
-`info`, `warning`, or `error`). They never write
-to stdout, stderr, or an application-owned file, so ACP JSON-RPC output remains
-clean. The legacy `ZENCODE_LOG_FILE` and `ZENCODE_LOG=stderr` destinations have
-been removed and are reported as invalid by `zen --doctor`. Consult the platform
-system log for diagnostics. The terminal's `/tools logs` viewer shows only the
-tool execution records of the current session. See [security.md](security.md)
-for the protection model.
+Linux/WSL — from the chosen level up. They never write to stdout, stderr, or an
+application-owned file, so ACP JSON-RPC output remains clean. `ZENCODE_LOG` and
+`ZENCODE_LOG_FILE` are ignored, and `zen --doctor` warns while either is set.
+Consult the platform system log for diagnostics. The terminal's `/tools logs`
+viewer shows only the tool execution records of the current session. See
+[security.md](security.md) for the protection model.
+
+## Usage Statistics
+
+ZenCODE can keep local statistics of its model requests. The collection is
+optional, off by default, and the statistics never leave the machine. Enable it
+in `zen --setup` › **Usage statistics** (no configured model needed); the choice
+is saved as `usageStatisticsEnabled` in `settings.json` and applied as described
+under [Diagnostics](#diagnostics). Earlier versions of `zen` ignore the key, but
+one that rewrites `settings.json` drops it, which turns the collection off.
+
+**What is counted.** Every request to the agent's model whose stream completes
+(API providers, ChatGPT and Claude subscriptions, and the DS4 local runtime, for
+the main agent and sub-agents; not live voice) adds one request, its input,
+cached input, and output tokens, and its total, first-token, and generation
+times to the totals of its day, provider, and model. A completed stream counts
+even if its round is then retried or the turn is cancelled, because those tokens
+were consumed; one that breaks off, fails, or is stopped does not. No prompt or
+answer is stored. Days are Gregorian, in the time zone of the system.
+
+**Files.** `usage/usage-YYYY-MM.jsonl` under the support directory (`~/.zencode/`
+or `ZENCODE_SUPPORT_DIRECTORY`), one append-only JSON Lines file per month,
+created with owner-only permissions. Each line is an increment, not a total:
+`{"v":1,"day":…,"providerID":…,"provider":…,"model":…,"requests":…,
+"inputTokens":…,"cachedInputTokens":…,"outputTokens":…,"requestSeconds":…,
+"firstTokenSeconds":…,"generationSeconds":…}`. Readers sum the lines of a day,
+provider id, and model id and ignore damaged ones, so several `zen` processes
+can write the same file. The totals are held in memory and written in the
+background at the end of every turn and at shutdown; a failed write never
+interrupts a turn. **Export backup** includes the folder, and **Clean usage
+statistics** in [Data Management](#data-management-backup-exportimport) deletes
+old months.
+
+**`/stats [today|week|month|all]`** shows a Markdown table with one row per date
+(newest first), provider, and model: requests, input, cached, and output tokens,
+total time, average time per request, and output tokens per second. Without an
+argument it shows the last 7 days (`week`: today and the 6 days before); `today`
+is the current day, `month` the current calendar month, and `all` everything
+recorded. When the rows span more than one day, a **Totals** table sums them per
+provider and model. It includes the turns just finished, runs while a prompt
+runs, and with the collection off still shows what was stored, with a hint to
+enable it. The first-token time is stored, not shown.
 
 ## Agent Profiles
 
@@ -1065,6 +1118,7 @@ Commands start with `/`:
 - `/artifacts` — open the panel of the files changed in the current session; interactive terminal only, available even while a prompt is running, and it accepts no arguments. Like `/tools logs`, it opens at once on `Loading… please wait.` and reads the files in the background, since reading the turn in progress diffs every file it changed: only `Esc` and `q` act meanwhile, closing the panel and stopping the read, and with no changed file the panel closes and says so (`No file artifacts in the current session.`). It uses the panel and the keys of `/subagent`: the list shows one row per file and turn, from the oldest turn to the newest, the turn in progress last, and opens on the last row (the newest file), as the `/tools logs` list does, with aligned columns: the turn (`turn N`, followed by `in progress` for the turn in progress), the file's status, its `+`/`-` counts, and its path; a `●` before the turn marks a file whose diff you have not opened yet, until you open it (opening the panel, moving the focus, and the panel's updates do not count; closing and reopening the panel keeps it, a new row of the same file starts unread, and a new or loaded session starts over; nothing is saved), and the same rows are the `Artifacts N` badge of the composer, hidden at zero and `99+` past 99 (see [Session File Artifacts](#session-file-artifacts) for what it counts during a turn); `↑`/`↓` choose, stopping at the first and last file, `Enter` opens the file, and `Esc` or `q` close. A file's detail shows its numbered diff (the changed lines with their context, as the artifacts are rendered; one line for a binary file or a file without a diff) above a header (the file's status, path, and counts, its turn, and the artifact's explanation, if any) fixed at the bottom, just above the bottom border, while the diff scrolls; it opens at the top, scrolls with `↑`/`↓`, `PgUp`/`PgDn`, `Home`/`End`, and `Esc` goes back to the list, on that file. Like the `/subagent` detail the panel is modal, in the list and in a file's detail: it hides the bottom of the screen, shows its keys (and the unread shared-chat messages) in its bottom border, and takes every key, swallowing those it does not bind, so the draft stays as you left it until the panel closes. With a single changed file the detail opens directly, and `Esc` closes the panel there. The panel follows the new artifacts and the end of the turn, keeping the focused file and the scroll position; only one panel is open at a time, so `/subagent` replaces it, and it closes like the `/subagent` detail (a consent request writes `Artifacts panel closed: a tool asks for consent.`). Without the interactive layout it prints the artifacts of the finished turns, grouped by turn. See [Session File Artifacts](#session-file-artifacts).
 - `/changes` — show tracked file change summary.
 - `/changes diff` — include patches.
+- `/stats [today|week|month|all]` — show the requests, tokens, and times of the optional [usage statistics](#usage-statistics) by date, provider, and model; the last 7 days without an argument. Available even while a prompt is running.
 - `/undo` — revert the most recent agent-tracked changes.
 
 **Voice:**
@@ -2503,13 +2557,13 @@ timestamp. Standard output stays empty. Prompts and responses are never logged.
 ```
 
 A fatal error is logged as `ZenCODE: <error>`, followed by `Run 'zen --doctor'
-for a redacted diagnostic report; set ZENCODE_LOG=debug to emit redacted
-diagnostics to the system log.` The exception is a configuration that is
-missing or invalid (`settings.json` or `agents.json` missing or invalid, or no
-model configured): ``ZenCODE is not configured. Run `zen --setup` to configure
-it, then start zen again.`` is then printed as is, without a timestamp or the
-`ZenCODE: ` prefix, before the mode starts, and the process exits with status
-`1`.
+for a redacted diagnostic report; enable diagnostic logging with zen --setup ›
+Diagnostic logging to emit redacted diagnostics to the system log.` The
+exception is a configuration that is missing or invalid (`settings.json` or
+`agents.json` missing or invalid, or no model configured): ``ZenCODE is not
+configured. Run `zen --setup` to configure it, then start zen again.`` is then
+printed as is, without a timestamp or the `ZenCODE: ` prefix, before the mode
+starts, and the process exits with status `1`.
 
 ### Stopping
 

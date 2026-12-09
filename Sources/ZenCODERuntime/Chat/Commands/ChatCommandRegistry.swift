@@ -298,6 +298,12 @@ public struct ChatCommandRegistry: Sendable {
             help: "/changes shows the most recent file change summary. Use /changes diff to include patches."
         ),
         ChatCommandDescriptor(
+            command: "/stats",
+            summary: "show time and usage statistics",
+            help: "/stats [today|week|month|all] shows requests, tokens, and response times grouped by date, provider, and model (default: week).",
+            availableDuringGeneration: true
+        ),
+        ChatCommandDescriptor(
             command: "/undo",
             summary: "revert last file changes",
             help: "/undo reverts the most recent tracked file changes."
