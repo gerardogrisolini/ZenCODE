@@ -4,8 +4,8 @@
 //
 //  Exact contents of the canonical DS4 engine shim sources and of the engine
 //  build script, embedded so the installed `zen` binary does not depend on a
-//  resource bundle. `DS4EngineShimSourcesParityTests` compares them with the
-//  files in the repository.
+//  resource bundle. Running the generator with `--check` compares them with
+//  the files in the repository.
 //
 
 enum DS4EngineShimSources {

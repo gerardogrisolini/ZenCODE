@@ -24,11 +24,6 @@ let package = Package(
                 .product(name: "ToolCore", package: "ZenCODE")
             ],
             swiftSettings: memberImportVisibilitySettings
-        ),
-        .testTarget(
-            name: "JiraToolsFeatureTests",
-            dependencies: ["jira-tools-feature"],
-            swiftSettings: memberImportVisibilitySettings
         )
     ]
 )

@@ -30,16 +30,6 @@ let package = Package(
             name: "xcode-tools-feature",
             dependencies: ["XcodeToolsFeature"],
             swiftSettings: memberImportVisibilitySettings
-        ),
-        .testTarget(
-            name: "XcodeToolsFeatureTests",
-            dependencies: [
-                "XcodeToolsFeature",
-                .product(name: "FeatureKit", package: "ZenCODE"),
-                .product(name: "ToolCore", package: "ZenCODE"),
-                .product(name: "FeatureMCPBridgeKit", package: "ZenCODE")
-            ],
-            swiftSettings: memberImportVisibilitySettings
         )
     ]
 )

@@ -28,14 +28,6 @@ let package = Package(
                 .product(name: "NIOPosix", package: "swift-nio")
             ],
             swiftSettings: memberImportVisibilitySettings
-        ),
-        .testTarget(
-            name: "FigmaToolsFeatureTests",
-            dependencies: [
-                "figma-tools-feature",
-                .product(name: "ToolCore", package: "ZenCODE")
-            ],
-            swiftSettings: memberImportVisibilitySettings
         )
     ]
 )

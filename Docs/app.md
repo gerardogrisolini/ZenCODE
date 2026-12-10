@@ -1046,7 +1046,7 @@ terminal:
 - Files are attached while no turn runs: the paperclip and composer drops are
   disabled during one.
 
-## Package layout and tests
+## Package layout
 
 `Sources/ZenApp` is a standalone SwiftPM package (`ZenApp`, product
 `ZenCODE`, plus one library product per library target, for the Xcode
@@ -1063,11 +1063,10 @@ the root graph already resolves. The root graph never depends on it.
 | `ZenAppControls` | The composer (with the completion of slash commands and mentions), the status bar, the consent sheet, the menu popover, and the request sheet |
 | `ZenCODEApp` | The app shell: the window group, the menu bar, the sessions sidebar, the artifacts sidebar, the toolbar, the tab bar and the sub-agent tabs, the shared-chat panel, and the launch |
 
-Every target has its tests in `Tests/<Target>Tests` (`ZenCODEAppTests` covers
-the pure logic of the shell), and they run on their own:
+The package has no test target. Build it on its own:
 
 ```bash
-swift test --package-path Sources/ZenApp
+swift build --package-path Sources/ZenApp
 ```
 
 ### SwiftUI previews in Xcode

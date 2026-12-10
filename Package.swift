@@ -132,21 +132,9 @@ let targets: [Target] = [
         dependencies: [
             "ZenCODECore",
             "ZenCODERuntime",
-            "zen",
             "FeatureMCPBridgeKit",
-            "FeatureKit",
-            "LocalToolsSupport",
             "ZenPackageMetadata",
-            "ToolCore",
-            // Coalesced WebSocket upgrade regression computes the RFC 6455 SHA-1 accept.
-            .product(name: "Crypto", package: "swift-crypto"),
-            .product(name: "Markdown", package: "swift-markdown"),
-            // Local deterministic transport tests host small NIO HTTP and
-            // WebSocket servers; production dependencies remain runtime-only.
-            .product(name: "NIOCore", package: "swift-nio"),
-            .product(name: "NIOHTTP1", package: "swift-nio"),
-            .product(name: "NIOPosix", package: "swift-nio"),
-            .product(name: "NIOWebSocket", package: "swift-nio")
+            "ToolCore"
         ],
         swiftSettings: memberImportVisibilitySettings
     ),

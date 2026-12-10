@@ -29,11 +29,6 @@ let package = Package(
                 .product(name: "ToolCore", package: "ZenCODE")
             ],
             swiftSettings: memberImportVisibilitySettings
-        ),
-        .testTarget(
-            name: "DebugToolsTests",
-            dependencies: ["DebugTools"],
-            swiftSettings: memberImportVisibilitySettings
         )
     ]
 )

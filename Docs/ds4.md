@@ -112,8 +112,7 @@ Their canonical copies are
 `Sources/ZenCODERuntime/Resources/DS4Engine/zencode_ds4_shim.c`, and
 `Scripts/build-ds4-engine.sh`. `Scripts/GenerateDS4EngineShimSources.swift`
 generates the embedded copy (`DS4EngineShimSources.generated.swift`). Run it with
-`--check` to confirm that the copy is current; a parity test compares all three
-files.
+`--check` to confirm that the copy is current.
 
 ## Setup
 
@@ -554,19 +553,3 @@ defaults of ds4-agent.
 | `libzencode-ds4 at <path> was built from other sources, another DS4 root or another architecture` | The library does not match this checkout or architecture | Build it again for this checkout |
 | `DS4 instance lock is held` | Another DS4 process is using the model | Stop the other process and retry |
 | `DS4 model has no vision encoder configured; images were ignored` | Images were sent to a model without `visionRelativePath`; each one was replaced by a text notice for the model | Select a vision projector in setup, or remove the images |
-
-## Validation
-
-The regular tests use a mock engine and fixtures, and they do not need model
-weights.
-
-The live test is opt-in because it loads a real model of tens of GiB:
-
-```sh
-ZENCODE_RUN_LIVE_DS4=1 swift test --filter DS4EngineLiveTests
-```
-
-By default it opens `~/Projects/ds4` with `ds4flash.gguf` on `metal`, with a
-32,768-token context. The `ZENCODE_DS4_ROOT`, `ZENCODE_DS4_MODEL`,
-`ZENCODE_DS4_BACKEND`, `ZENCODE_DS4_CTX`, and `ZENCODE_DS4_SUPPORT_DIR` variables
-change these values. The engine library must already be built.

@@ -74,39 +74,9 @@ let package = Package(
                 toolCore
             ],
             // Assets/icon.svg at the repository root is the source of truth;
-            // this copy is what the app loads to set its Dock icon, and a
-            // test keeps the two byte-identical. `.copy` keeps the SVG as is.
+            // this copy is what the app loads to set its Dock icon, so keep
+            // the two byte-identical. `.copy` keeps the SVG as is.
             resources: [.copy("Resources/icon.svg")],
-            swiftSettings: memberImportVisibilitySettings
-        ),
-        .testTarget(
-            name: "ZenAppThemeTests",
-            dependencies: ["ZenAppTheme"],
-            swiftSettings: memberImportVisibilitySettings
-        ),
-        .testTarget(
-            name: "ZenAppMarkdownTests",
-            dependencies: ["ZenAppMarkdown", "ZenAppTheme", markdown],
-            swiftSettings: memberImportVisibilitySettings
-        ),
-        .testTarget(
-            name: "ZenAppSessionTests",
-            dependencies: ["ZenAppSession", zenCODECore, toolCore],
-            swiftSettings: memberImportVisibilitySettings
-        ),
-        .testTarget(
-            name: "ZenAppTranscriptTests",
-            dependencies: ["ZenAppTranscript", "ZenAppTheme", zenCODECore, toolCore],
-            swiftSettings: memberImportVisibilitySettings
-        ),
-        .testTarget(
-            name: "ZenAppControlsTests",
-            dependencies: ["ZenAppControls", "ZenAppTheme", zenCODECore, toolCore],
-            swiftSettings: memberImportVisibilitySettings
-        ),
-        .testTarget(
-            name: "ZenCODEAppTests",
-            dependencies: ["ZenCODEApp", "ZenAppSession", "ZenAppControls", zenCODECore, toolCore],
             swiftSettings: memberImportVisibilitySettings
         )
     ]

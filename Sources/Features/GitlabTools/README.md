@@ -76,9 +76,5 @@ barrier (the model is told to ask the user first), not the host's permission gat
 - Same-named project folders share one binding (host project identity).
 - `gitlab.mrMerge autoMerge=true` sends `merge_when_pipeline_succeeds`.
 - `gitlab.jobArtifacts` lists artifacts; it does not download them.
-- Built and tested on macOS only. The Linux path (`FoundationNetworking`, no browser page) is written for
+- Built and run on macOS only. The Linux path (`FoundationNetworking`, no browser page) is written for
   Linux but has been neither built nor run there.
-
-## Tests
-
-`swift test` — Swift Testing, no network, temporary UUID directories, never the real `~/.zencode`.

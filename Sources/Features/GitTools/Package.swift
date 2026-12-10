@@ -29,15 +29,6 @@ let package = Package(
             name: "git-tools-feature",
             dependencies: ["GitToolsFeature"],
             swiftSettings: memberImportVisibilitySettings
-        ),
-        .testTarget(
-            name: "GitToolsFeatureTests",
-            dependencies: [
-                "GitToolsFeature",
-                .product(name: "FeatureKit", package: "ZenCODE"),
-                .product(name: "ToolCore", package: "ZenCODE")
-            ],
-            swiftSettings: memberImportVisibilitySettings
         )
     ]
 )

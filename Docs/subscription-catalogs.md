@@ -139,20 +139,3 @@ expiry-based deletion of the last success. An empty successful catalog replaces
 an older catalog; it is not treated as an error or grounds for resurrecting removed
 models. Without a valid cache, failure is explicit and setup does not overwrite
 configured models. A partial paginated result never replaces the prior snapshot.
-
-## Fixture validation
-
-`SubscriptionModelCatalogTests` covers requests, metadata, visibility filtering
-without comparing ZenCODE identity to Codex version requirements, cached success/failure, account isolation, rotated tokens, authentication
-rejection, cancellation, empty catalogs, permissions/symlinks and saved candidates.
-`SubscriptionCatalogAnthropicMetadataTests` covers capability-driven new IDs,
-conservative unknown thinking, OAuth lineage persistence/legacy decode, simulated
-refresh, and Anthropic cache isolation. No live test is required for these suites.
-Build/test execution and independent review are separate gates; fixture success
-must not be reported as proof of live Anthropic subscription compatibility.
-`SubscriptionCatalogReasoningRoundTripTests` adds catalog-to-persisted/copied-manifest
-and payload coverage for none/off/minimal and legacy metadata.
-`SubscriptionCatalogPaginationValidationTests` adds malformed/missing completion
-markers on both first and second pages, asserting the prior cache is byte-identical.
-These review-correction tests require independent validation; no new build/test or
-live/login/refresh execution was performed by the implementing correction agent.

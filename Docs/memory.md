@@ -287,7 +287,7 @@ BM25 is the sole seed source. With an embedder, the semantic ranking is
 **gated per prompt** and the rankings are merged by **max-normalised score
 fusion** before the cascade; both rules were chosen by an A/B measurement of
 the engine on a real 197-entry graph (14 Italian/English queries with
-hand-judged relevance; harness: the opt-in `MemoryEmbeddingABLiveTests`).
+hand-judged relevance).
 Sentence embeddings are anisotropic: the cosine of a prompt against unrelated
 entries is not 0 but a prompt-specific baseline (about 0.35–0.45 with
 `qwen3-embedding-8b`) with a narrow spread, so the absolute floor

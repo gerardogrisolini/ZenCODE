@@ -351,13 +351,9 @@ label, that a task, memory, agent, feature, or git row shows the title it was
 given, and that a file the turn edits, creates, moves, or deletes still offers
 its artifact and diff badge.
 No live-provider/network exercise or Xcode UI verification accompanies these source
-changes. Added focused suites: `ACPCommandRoutingTests` (the plan of a turn,
-outside a turn, and with `/tasks`), `ACPStandardPresentationTests`,
-`ACPPresentationLifecycleIntegrationTests`, `ACPToolKindMappingTests` and
-`OperationFileChangeTests`; the new
-regressions require independent execution before release. Presentation observers
-are prompt-scoped for text and for the session's own tool rows and do not claim
-live updates while no ACP prompt is active. The exceptions are the plan,
+changes. Presentation observers are prompt-scoped for text and for the
+session's own tool rows and do not claim live updates while no ACP prompt is
+active. The exceptions are the plan,
 published by the session's own task-graph observer between turns and by an
 explicit `/tasks` with its answer, and the tool calls of delegated agents and the
 workflow notices, which the session's own presenter writes while no prompt does

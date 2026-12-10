@@ -33,8 +33,8 @@ swift build --target ZenCODECore          # fast shared-runtime compile
 swift test                                # full non-live suite and release/CI gate
 swift build -c release --product zen      # release product
 swift test --package-path Sources/ZenCRON # ZenCRON package; only when ZenCRON changes
-swift test --package-path Sources/ZenApp  # macOS app; when ZenApp or the ZenCODECore API it uses changes
-Scripts/test-all.sh                       # every package, features included, in parallel
+swift build --package-path Sources/ZenApp # macOS app; when ZenApp or the ZenCODECore API it uses changes
+Scripts/test-all.sh                       # every package with tests, in parallel
 bash -n Scripts/*.sh                      # shell syntax
 git diff --check                          # whitespace hygiene
 ```
@@ -51,14 +51,18 @@ ZenCRON (`Sources/ZenCRON`) is a standalone package outside the root graph, so
 runs them, and builds ZenCRON, on macOS and Linux.
 
 ZenApp (`Sources/ZenApp`) is likewise a standalone package outside the root
-graph; it builds the root package through a path dependency. `swift test` at the
-root does not run its tests. The CI job `zenapp-package` builds and tests it on
-macOS only, because the app requires macOS 26 and SwiftUI.
+graph; it builds the root package through a path dependency. It has no test
+target. The CI job `zenapp-package` builds it on macOS only, because the app
+requires macOS 26 and SwiftUI.
 
-`Scripts/test-all.sh` runs `swift test` for the root package, ZenCRON, ZenApp
-(macOS only), and every feature package in the catalog (on Linux, only the
-features installed there). Test cases run in parallel inside each package, and
-up to `--jobs` packages (default 2) run at a time. `--only` selects packages,
+The feature packages (`Sources/Features/*`) have no test target either: the CI
+job `standalone-features` builds each of them and checks its `--list-tools`
+output.
+
+`Scripts/test-all.sh` runs `swift test` for the root package and ZenCRON, and
+skips the packages that declare no test target (ZenApp and the feature
+packages). Test cases run in parallel inside each package, and up to `--jobs`
+packages (default 2) run at a time. `--only` selects packages,
 `--scratch-root` gives each package its own build directory, and `--serial`
 adds `--no-parallel` for diagnosis.
 
@@ -99,6 +103,9 @@ validation gate moves.
 
 - Tests use [Swift Testing](https://github.com/swiftlang/swift-testing)
   (`import Testing`, `@Suite`, `@Test`, `#expect`, `#require`), not XCTest.
+- The tests cover only the core areas: persisted and wire formats, the task
+  graph, memory, the feature catalog, and the public API. ZenApp and the feature
+  packages have none.
 - Use UUID-named temporary directories for filesystem tests.
 - Mark suites that mutate process-wide environment or shared state with
   `@Suite(.serialized)`. Suites always run concurrently with one another:
@@ -115,8 +122,8 @@ validation gate moves.
   several of them run the compiler at once, and on a four-vCPU runner they
   starve every other suite. Do not exec a fixture the test has just written
   either: a sibling test forking at that moment can fail the exec with "Text
-  file busy". Feature packages are built and tested by their own
-  CI jobs (`standalone-features`), which is where their build coverage lives.
+  file busy". Feature packages are built by their own CI jobs
+  (`standalone-features`), which is where their build coverage lives.
 - Never turn local runtime state (`~/.zencode`, or `ZENCODE_SUPPORT_DIRECTORY`)
   into repository fixtures.
 
@@ -131,7 +138,9 @@ same commit.
 
 - Keep changes focused; unrelated refactors make review harder.
 - Explain the intent, not just the diff, and note any compatibility impact.
-- Add or update tests covering the behavior you change.
+- Add or update tests when the change touches an area the core tests cover:
+  persisted and wire formats, the task graph, memory, the feature catalog, or
+  the public API.
 - Make sure CI is green on both macOS and Linux.
 - Add a `CHANGELOG.md` entry under `## [Unreleased]` for user-visible changes.
 

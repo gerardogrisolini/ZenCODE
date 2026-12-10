@@ -3,8 +3,8 @@
 This guide is for an app that drives ZenCODE chat sessions through the
 `ZenCODECore` library, for example the macOS app, which lives in this
 repository as the standalone package `Sources/ZenApp`: it depends on the root
-package by path (`path: "../.."`), and the `zenapp-package` CI job builds and
-tests it. A host outside this repository depends on a release tag instead (see
+package by path (`path: "../.."`), and the `zenapp-package` CI job builds it. A
+host outside this repository depends on a release tag instead (see
 [Dependency](#dependency)). The app is one more channel of the shared chat
 session, next to the terminal, ACP, and the headless runner (see the shared
 chat session controller under
@@ -1100,8 +1100,8 @@ for the operator announced, read, and answered by voice. It is
 `@ChatSessionActor`, like the host, and its initializers are `nonisolated`.
 `VoiceModeSession()` runs this platform's controller, created from the
 settings at each `/voice on`; `init(makeController:)` takes a factory instead,
-so the app's tests run a `VoiceModeController` of their own that records
-nothing and asks for no permission: the factory receives the session's
+so a host can run a `VoiceModeController` of its own that records nothing and
+asks for no permission: the factory receives the session's
 `VoiceModeCallbacks` and returns `.ready(controller)` (or `.unavailable` with
 the text to show). A controller that loads something before it can hear the
 microphone says so with the callbacks' `listeningChanged`; one that never calls

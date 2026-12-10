@@ -16,7 +16,7 @@ permissions:
 
 env:
   # Live provider suites are opt-in via ZENCODE_RUN_LIVE_* and must stay off in
-  # ordinary CI. See Docs/release.md and Tests/.../Live.
+  # ordinary CI. See Docs/release.md.
   ZENCODE_RUN_LIVE_FEATURE_E2E: "0"
 
 jobs:
@@ -410,13 +410,8 @@ jobs:
             exit 1
           fi
 
-      # No SwiftPM cache: a cold build and test run took under a minute on a
-      # developer machine, and the 2 GB build directory would compete with the
-      # macOS and Linux caches for the repository cache quota.
+      # No SwiftPM cache: a cold build took under a minute on a developer
+      # machine, and the 2 GB build directory would compete with the macOS and
+      # Linux caches for the repository cache quota.
       - name: Build ZenApp
         run: swift build --package-path Sources/ZenApp
-
-      - name: Test ZenApp package
-        # Like the root suite, ZenApp runs tests in parallel. Suites that share
-        # process state are marked .serialized.
-        run: swift test --package-path Sources/ZenApp

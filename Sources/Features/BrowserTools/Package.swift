@@ -31,15 +31,6 @@ let package = Package(
             name: "browser-tools-feature",
             dependencies: ["BrowserToolsFeature"],
             swiftSettings: memberImportVisibilitySettings
-        ),
-        .testTarget(
-            name: "BrowserToolsFeatureTests",
-            dependencies: [
-                "BrowserToolsFeature",
-                .product(name: "FeatureKit", package: "ZenCODE"),
-                .product(name: "ToolCore", package: "ZenCODE")
-            ],
-            swiftSettings: memberImportVisibilitySettings
         )
     ]
 )

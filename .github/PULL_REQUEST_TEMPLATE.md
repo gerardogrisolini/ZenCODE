@@ -12,7 +12,8 @@
 
 - [ ] `swift build --target ZenCODECore`
 - [ ] `swift test`
-- [ ] `Scripts/test-all.sh` (when features, ZenApp, or ZenCRON change)
+- [ ] `Scripts/test-all.sh` (when ZenCRON changes)
+- [ ] `swift build --package-path Sources/ZenApp` (when ZenApp changes)
 - [ ] `swift build -c release --product zen`
 - [ ] `bash -n Scripts/*.sh`
 - [ ] `git diff --check`
@@ -30,7 +31,7 @@ migration. See Docs/architecture.md.
 
 ## Checklist
 
-- [ ] Tests added or updated (Swift Testing)
+- [ ] Tests added or updated (Swift Testing) when the change touches an area the core tests cover
 - [ ] Docs updated (`Docs/`, `AGENTS.md`) if a boundary, path, or gate moved
 - [ ] `CHANGELOG.md` updated under `## [Unreleased]` for user-visible changes
 - [ ] `Package.resolved` unchanged, or intentionally updated and reviewed

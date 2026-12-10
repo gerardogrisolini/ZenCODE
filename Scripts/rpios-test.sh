@@ -17,18 +17,17 @@
 #
 # Targeted runs: call the machine directly and always pass the Linux build path,
 # because the repository `.build` directory is shared with macOS and holds
-# incompatible artifacts. The machine's `/tmp` is a 4 GB tmpfs; a root debug
-# build uses about 3 GB, and some tests compile real Swift packages in temporary
-# directories. The machine's disk has ample space, so use `/var/tmp` for build
-# and test scratch data:
+# incompatible artifacts. The machine's `/tmp` is a 4 GB tmpfs and a root debug
+# build uses about 3 GB. The machine's disk has ample space, so use `/var/tmp`
+# for build and test scratch data:
 #   container machine run -n zencode-rpios -w "$PWD" -- mkdir -p /var/tmp/zencode-tmp
 #   container machine run -n zencode-rpios -w "$PWD" -- \
 #       env TMPDIR=/var/tmp/zencode-tmp swift test --build-path /var/tmp/zencode-build [--filter <suite-or-test>]
 # Quoting is not preserved through `container machine run -- bash -c`: put
 # multi-step or looping shell in a script file and run that file instead.
-# The root suite runs in parallel, as the Linux CI legs do: about 30 s, against
-# about 190 s serially on this machine. `--no-parallel` stays available for a
-# diagnosis, through `Scripts/test-all.sh --serial --only root`.
+# The root suite runs in parallel, as the Linux CI legs do. `--no-parallel`
+# stays available for a diagnosis, through
+# `Scripts/test-all.sh --serial --only root`.
 # Concurrency and lifecycle races may not reproduce on an idle machine: when a
 # test fails only in CI, rerun it under CPU contention (background busy loops
 # oversubscribing the machine's cores) before concluding it is unrelated.
@@ -41,7 +40,7 @@
 #   Scripts/rpios-test.sh            # build + test
 #   Scripts/rpios-test.sh build      # build only
 #   Scripts/rpios-test.sh test       # test only
-#   Scripts/rpios-test.sh packages   # tests for all packages, including features
+#   Scripts/rpios-test.sh packages   # tests for every package that has tests
 #   Scripts/rpios-test.sh shell      # interactive shell
 
 set -euo pipefail

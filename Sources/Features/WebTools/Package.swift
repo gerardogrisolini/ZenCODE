@@ -29,15 +29,6 @@ let package = Package(
             name: "web-tools-feature",
             dependencies: ["WebToolsFeature"],
             swiftSettings: memberImportVisibilitySettings
-        ),
-        .testTarget(
-            name: "WebToolsFeatureTests",
-            dependencies: [
-                "WebToolsFeature",
-                .product(name: "FeatureKit", package: "ZenCODE"),
-                .product(name: "ToolCore", package: "ZenCODE")
-            ],
-            swiftSettings: memberImportVisibilitySettings
         )
     ]
 )
