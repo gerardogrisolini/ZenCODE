@@ -1,6 +1,9 @@
 import Foundation
 import Testing
 import ToolCore
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import GitlabTools
 
 @Suite
