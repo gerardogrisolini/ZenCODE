@@ -73,8 +73,18 @@ extension TerminalChat {
             return
         }
         if !wasDriving, sessionHost.activeChannel(in: terminalSlotID) == .telegram {
-            await writeSystemMessage(Self.telegramDrivingStatusText)
+            await presentTelegramDriving()
         }
+    }
+
+    /// The slot passed to Telegram, where a turn in progress goes on: what
+    /// the terminal streamed of it is closed here, complete, before the
+    /// status line. The catch-up of `/telegram off` then repeats the block
+    /// still in progress as a block of its own (``renderTelegramCatchUp(_:)``)
+    /// instead of continuing this one.
+    func presentTelegramDriving() async {
+        await finishStreamingOutput()
+        await writeSystemMessage(Self.telegramDrivingStatusText)
     }
 
     /// `/telegram off`: takes the slot back and renders the catch-up before
@@ -174,7 +184,9 @@ extension TerminalChat {
     /// slot, with the rendering of a restored transcript, under a title that
     /// says whether the session changed meanwhile and whether older entries
     /// were dropped, then the text of the block still streaming, so the
-    /// terminal does not miss the beginning of the block it adopts.
+    /// terminal does not miss the beginning of the block it adopts. That text
+    /// is the whole block: a recap of it, when the terminal streamed its
+    /// beginning before the slot passed to Telegram.
     func renderTelegramCatchUp(_ catchUp: ChatTelegramCatchUp) async {
         var title = "Catch-up from Telegram"
         if catchUp.incarnationChanged {
@@ -222,15 +234,19 @@ extension TerminalChat {
     func generationResult(for ending: ChatTurnEnding) async -> TerminalChatGenerationResult {
         switch ending.outcome {
         case let .completed(response):
-            let finalAssistantContent = await activeAssistantOutput?.finalContent(
+            // What streamed in the terminal from the move on, which the
+            // terminal shows already (see
+            // ``TerminalChatSessionPresenter/turnDidMoveToChannel(_:)``).
+            let finalAnswer = await activeAssistantOutput?.finalAnswer(
                 fallback: response.text
-            ) ?? response.text
+            ) ?? TerminalAssistantResponseBuffer.FinalAnswer(text: response.text, isPresented: false)
             return .success(TerminalChatGenerationSuccess(
                 response: response,
                 origin: .local,
                 fileChangeSummary: ending.fileChangeSummary,
                 automaticallyCompletedPlan: ending.automaticallyCompletedPlan,
-                finalAssistantContent: finalAssistantContent
+                finalAssistantContent: finalAnswer.text,
+                isFinalAssistantContentPresented: finalAnswer.isPresented
             ))
         case let .failed(message):
             return .failure(TerminalChatGenerationFailure(

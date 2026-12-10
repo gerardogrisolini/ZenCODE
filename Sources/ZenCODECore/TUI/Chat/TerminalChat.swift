@@ -67,8 +67,9 @@ public final class TerminalChat {
     }
     let chatSessionPresenter: TerminalChatSessionPresenter
     let interactionHost: TerminalInteractionHost
-    /// Holds the current turn's assistant block until a tool boundary or the
-    /// turn end decides whether it is commentary or the answer.
+    /// The current turn's assistant blocks: each streams to the screen as it
+    /// is generated, and a tool boundary or the turn end decides whether it is
+    /// commentary or the answer.
     var activeAssistantOutput: TerminalAssistantResponseBuffer?
     /// The id of the session the terminal runs. Set through the host, in
     /// place (``ChatSessionHost/adoptSessionID(_:in:)``), only before the

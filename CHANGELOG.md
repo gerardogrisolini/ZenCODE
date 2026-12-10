@@ -30,6 +30,16 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `AgentDS4RuntimeTuning`, their `defaultEngineSessions` and
   `engineSessionsRange` constants, and the `invalidEngineSessions` case of
   `AgentDS4RuntimeConfigurationError` are removed with it.
+- The TUI now shows the assistant's answer while it is generated, as it already
+  showed the thinking, instead of writing it all at once when the turn ends.
+  Each text block is trimmed as the final answer was (no blank lines before the
+  `💬` bubble or after its last line), and the end of the turn no longer writes
+  the answer again: it writes `Done.` when the turn ends right after a tool.
+  The table of a plan the turn completed now appears after the answer instead
+  of before it. A turn adopted from Telegram streams from the point it moved,
+  and `/telegram on` during a turn closes the block the terminal was streaming,
+  so the catch-up of `/telegram off` repeats the block in progress as a block
+  of its own. Live voice turns still write each block when it ends.
 
 ### Fixed
 

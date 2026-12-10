@@ -54,12 +54,13 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
         // the transcript turn opens now and the response buffer goes on. The
         // buffer stays the one the turn writes to (the terminal's own turn
         // reads its final answer from it), without the block the catch-up
-        // rendered with what streamed before the move.
+        // rendered with what streamed before the move: what streams from now
+        // on is written live, as a new block.
         await chat.renderCoordinator.beginTranscriptTurn()
         if let buffer = chat.activeAssistantOutput {
             await buffer.discardPresentedContent()
         } else {
-            let buffer = TerminalAssistantResponseBuffer()
+            let buffer = TerminalAssistantResponseBuffer(presentation: .streamed)
             await buffer.discardPresentedContent()
             chat.activeAssistantOutput = buffer
         }
@@ -79,8 +80,15 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
         await chat?.writeThought(thought)
     }
 
+    /// The answer shows while it is generated, as the thinking does: each
+    /// delta is written at once, refined by the block's buffer (see
+    /// ``TerminalAssistantResponseBuffer``). A live voice turn holds its
+    /// block, and writes nothing here.
     func presentAssistantContent(_ content: String) async {
-        await currentAssistantOutput?.append(content)
+        guard let output = currentAssistantOutput else { return }
+        let text = await output.append(content)
+        guard !text.isEmpty else { return }
+        await chat?.writeAssistantContent(text)
     }
 
     func presentModelLoaded(_ modelID: String) async {
@@ -101,15 +109,14 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
 
     func presentToolCallPreview(_ preview: DirectAgentToolCallPreview) async {
         guard let chat else { return }
-        // The header of a drawn call is where its commentary ends: the
-        // pending text goes out first and is offered to voice mode now, as
-        // ``presentToolCallStarted(_:)`` does, which then finds it taken.
+        // The header of a drawn call is where its commentary ends: the block
+        // closes first and is offered to voice mode now, as
+        // ``presentToolCallStarted(_:)`` does, which then finds it closed.
         if case let .toolStarted(name) = preview,
            TerminalToolCallPreviewFormatter.drawsTool(named: name) {
             let generation = chat.voiceCommentaryGeneration
             let offersCommentary = liveVoiceTurn == nil
-            let commentary = await currentAssistantOutput?.takePending() ?? ""
-            await chat.writeAssistantContent(commentary)
+            let commentary = await closeAssistantBlock(of: chat)
             // The provider of a live voice turn speaks by itself.
             if offersCommentary {
                 chat.offerVoiceCommentary(commentary, generation: generation)
@@ -125,8 +132,7 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
         // it aloud when it can.
         let generation = chat.voiceCommentaryGeneration
         let offersCommentary = liveVoiceTurn == nil
-        let commentary = await currentAssistantOutput?.takePending() ?? ""
-        await chat.writeAssistantContent(commentary)
+        let commentary = await closeAssistantBlock(of: chat)
         // The provider of a live voice turn speaks by itself: its comment is
         // shown, never read aloud a second time.
         if offersCommentary {
@@ -202,14 +208,24 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
         guard let chat else { return }
         // The same turn continues: its live artifacts stay accumulated for the
         // composer's badge, which follows the next turn's report or the end.
-        await chat.writeAssistantContent(await currentAssistantOutput?.takePending() ?? "")
+        _ = await closeAssistantBlock(of: chat)
         await chat.finishStreamingOutput()
+    }
+
+    /// Closes the assistant block at a tool boundary and returns its whole
+    /// text, which voice mode reads. A streamed block is on screen already;
+    /// a held one (a live voice turn's) is written now.
+    private func closeAssistantBlock(of chat: TerminalChat) async -> String {
+        guard let block = await currentAssistantOutput?.closeBlock() else { return "" }
+        await chat.writeAssistantContent(block.unwrittenText)
+        return block.text
     }
 
     /// The final answer of a live voice turn: the text after its last tool
     /// goes out and the stream closes (see ``finishLiveVoiceOutput(of:fallback:)``).
-    /// The answer of any other turn is written by the input loop when the
-    /// turn ends (``TerminalChat/finishPromptResult(_:)``).
+    /// The answer of any other turn streamed while it was generated; the
+    /// input loop ends it when the turn ends, and writes it only when nothing
+    /// streamed (``TerminalChat/finishPromptResult(_:)``).
     func presentFinalResponse(_ response: DirectAgentResponse) async {
         guard let turn = liveVoiceTurn else { return }
         await finishLiveVoiceOutput(of: turn, fallback: response.text)

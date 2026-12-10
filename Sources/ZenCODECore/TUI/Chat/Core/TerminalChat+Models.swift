@@ -63,7 +63,12 @@ struct TerminalChatGenerationSuccess: Sendable {
     let origin: TerminalPromptOrigin
     let fileChangeSummary: TurnFileChangeSummary?
     let automaticallyCompletedPlan: TerminalSessionPlan?
+    /// The turn's answer: the text of its last assistant block, or the
+    /// response's text when no content streamed. Voice mode reads it aloud.
     let finalAssistantContent: String
+    /// Whether the terminal already shows `finalAssistantContent`, streamed
+    /// while it was generated: the end of the turn does not write it again.
+    let isFinalAssistantContentPresented: Bool
 }
 
 struct TerminalChatGenerationRunError: Error, Sendable {

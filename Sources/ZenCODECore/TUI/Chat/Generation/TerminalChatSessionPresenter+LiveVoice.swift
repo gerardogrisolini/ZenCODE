@@ -24,9 +24,9 @@ import ZenCODERuntime
 @ChatSessionActor
 final class TerminalLiveVoiceTurn {
     /// Holds the assistant block until a tool boundary or the end of the turn
-    /// says whether it is commentary or the answer, as the buffer of a turn of
-    /// the terminal does.
-    let output = TerminalAssistantResponseBuffer()
+    /// says whether it is commentary or the answer, and writes it then: the
+    /// buffer of a turn of the terminal streams it instead.
+    let output = TerminalAssistantResponseBuffer(presentation: .held)
     /// The output was closed (the final answer written, the stream finished);
     /// what comes later is not written.
     fileprivate(set) var isOutputClosed = false
@@ -77,7 +77,7 @@ extension TerminalChatSessionPresenter {
     func finishLiveVoiceOutput(of turn: TerminalLiveVoiceTurn, fallback: String) async {
         guard let chat, !turn.isOutputClosed else { return }
         turn.isOutputClosed = true
-        let answer = await turn.output.finalContent(fallback: fallback)
+        let answer = await turn.output.finalAnswer(fallback: fallback).text
             .trimmingCharacters(in: .whitespacesAndNewlines)
         await chat.renderCoordinator.beginAssistantTranscriptTail()
         await chat.finishStreamingOutput()
@@ -87,9 +87,10 @@ extension TerminalChatSessionPresenter {
         await chat.writeChatOutput("\n")
     }
 
-    /// The table of the plan a live voice turn completed, written where a
-    /// typed turn writes it (``TerminalChat/finishPromptResult(_:)``): before
-    /// the answer, which the turn still holds. Presented right before
+    /// The table of the plan a live voice turn completed, written before the
+    /// answer, which the turn still holds. A typed turn writes it at the end
+    /// of the turn too (``TerminalChat/finishPromptResult(_:)``), below an
+    /// answer that streamed. Presented right before
     /// ``TerminalChatSessionPresenter/presentFinalResponse(_:)``.
     func presentLiveVoiceCompletedPlan(_ plan: TerminalSessionPlan) async {
         guard let chat else { return }

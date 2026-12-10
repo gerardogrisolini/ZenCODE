@@ -156,8 +156,8 @@ struct TerminalChatLiveVoiceRenderingTests: RenderCoordinatorTestSupport {
     func voiceTurnLeavesGenerationAndOwnOutputAlone() async throws {
         let fixture = try Fixture(renderer: makeRenderer(standardErrorIsTerminal: false))
         defer { fixture.cleanUp() }
-        let own = TerminalAssistantResponseBuffer()
-        await own.append("typed block")
+        let own = TerminalAssistantResponseBuffer(presentation: .streamed)
+        _ = await own.append("typed block")
         fixture.terminal.activeAssistantOutput = own
         let call = exampleReadFileCall(id: "voice-read")
 
@@ -170,7 +170,7 @@ struct TerminalChatLiveVoiceRenderingTests: RenderCoordinatorTestSupport {
 
         // The block of the turn the terminal runs is the same and untouched.
         #expect(fixture.terminal.activeAssistantOutput === own)
-        #expect(await own.takePending() == "typed block")
+        #expect(await own.closeBlock().text == "typed block")
         let text = await fixture.renderer.capturedPlainText()
         #expect(text.contains("Voice words"))
         // No request, no processing indicator, no replaced metrics.
@@ -192,27 +192,29 @@ struct TerminalChatLiveVoiceRenderingTests: RenderCoordinatorTestSupport {
         #expect(fixture.terminal.activeAssistantOutput == nil)
     }
 
-    @Test("a turn of the terminal still streams into its own buffer")
+    @Test("a turn of the terminal still streams through its own buffer")
     func ownTurnStillUsesItsBuffer() async throws {
         let fixture = try Fixture(renderer: makeRenderer(standardErrorIsTerminal: false))
         defer { fixture.cleanUp() }
-        let own = TerminalAssistantResponseBuffer()
+        let own = TerminalAssistantResponseBuffer(presentation: .streamed)
         fixture.terminal.activeAssistantOutput = own
 
         await fixture.presenter.turnWillStart(await fixture.typedRequest())
         await fixture.presenter.presentAssistantContent("typed answer")
 
-        #expect(await own.takePending() == "typed answer")
+        #expect(await own.closeBlock().text == "typed answer")
         #expect(fixture.presenter.liveVoiceTurn == nil)
+        // Unlike a voice turn's block, it is written as it streams.
+        await fixture.renderer.flushChatOutput()
         let text = await fixture.renderer.capturedPlainText()
-        #expect(!text.contains("typed answer"))
+        #expect(text.contains("typed answer"))
     }
 
     @Test("a turn of the terminal that starts drops a voice turn left open")
     func ownTurnDropsAStaleVoiceTurn() async throws {
         let fixture = try Fixture(renderer: makeRenderer(standardErrorIsTerminal: false))
         defer { fixture.cleanUp() }
-        let own = TerminalAssistantResponseBuffer()
+        let own = TerminalAssistantResponseBuffer(presentation: .streamed)
 
         await fixture.presenter.turnWillStart(await fixture.voiceRequest("Voice"))
         await fixture.presenter.presentAssistantContent("stale voice words")
@@ -221,9 +223,11 @@ struct TerminalChatLiveVoiceRenderingTests: RenderCoordinatorTestSupport {
         await fixture.presenter.presentAssistantContent("typed answer")
 
         #expect(fixture.presenter.liveVoiceTurn == nil)
-        #expect(await own.takePending() == "typed answer")
+        #expect(await own.closeBlock().text == "typed answer")
+        await fixture.renderer.flushChatOutput()
         let text = await fixture.renderer.capturedPlainText()
         #expect(!text.contains("stale voice words"))
+        #expect(text.contains("typed answer"))
     }
 
     @Test("a new session drops the voice turn without writing what it held")
@@ -280,7 +284,7 @@ struct TerminalChatLiveVoiceRenderingTests: RenderCoordinatorTestSupport {
         let queue = TerminalChatEventQueue()
         fixture.terminal.voiceController = FakeVoiceController()
         fixture.terminal.voiceEventQueue = queue
-        fixture.terminal.activeAssistantOutput = TerminalAssistantResponseBuffer()
+        fixture.terminal.activeAssistantOutput = TerminalAssistantResponseBuffer(presentation: .streamed)
         let call = exampleReadFileCall(id: "own-read")
 
         await fixture.presenter.presentAssistantContent("I'll read it.")
@@ -408,7 +412,7 @@ struct TerminalChatLiveVoiceRenderingTests: RenderCoordinatorTestSupport {
         #expect(!(await fixture.renderer.capturedPlainText()).contains("Summary"))
     }
 
-    @Test("a live voice turn that completes the plan writes the table before the answer, as a typed turn does")
+    @Test("a live voice turn that completes the plan writes the table before the answer, in the format of a typed turn")
     func voiceTurnWritesTheCompletedPlanTable() async throws {
         let voice = try Fixture(renderer: makeRenderer(standardErrorIsTerminal: false))
         defer { voice.cleanUp() }
@@ -430,7 +434,8 @@ struct TerminalChatLiveVoiceRenderingTests: RenderCoordinatorTestSupport {
         #expect(table.upperBound <= answer.lowerBound)
         #expect(voiceText.contains("Write the report"))
         #expect(voiceText.contains("completed"))
-        // The same table as the one a typed turn writes before its answer.
+        // The same table as the one a typed turn writes before an answer
+        // that did not stream.
         let typedTable = try #require(typedText.range(of: "Plan status"))
         let typedAnswer = try #require(typedText.range(of: "All points are done."))
         #expect(
@@ -572,6 +577,7 @@ struct TerminalChatLiveVoiceRenderingTests: RenderCoordinatorTestSupport {
 
         #expect(fixture.presenter.liveVoiceTurn == nil)
         #expect(fixture.terminal.activeAssistantOutput != nil)
+        #expect(fixture.terminal.activeAssistantOutput?.presentation == .streamed)
         let state = await fixture.terminal.statusBar.state
         #expect(state.isProcessing)
     }
@@ -581,9 +587,10 @@ struct TerminalChatLiveVoiceRenderingTests: RenderCoordinatorTestSupport {
 
 extension TerminalChatLiveVoiceRenderingTests {
     /// A terminal over a capture-only renderer, and the presenter the slot
-    /// hands the controller's calls to.
+    /// hands the controller's calls to. Shared with
+    /// ``TerminalStreamedAssistantResponseTests``.
     @ChatSessionActor
-    private struct Fixture {
+    struct Fixture {
         let terminal: TerminalChat
         let renderer: TerminalChatRenderCoordinator
         private let root: URL
@@ -653,8 +660,9 @@ extension TerminalChatLiveVoiceRenderingTests {
             }
         }
 
-        /// The end of a turn of the terminal that returned `answer`, as the
-        /// input loop presents it from the turn's result.
+        /// The end of a turn of the terminal that returned `answer` without
+        /// streaming it, as the input loop presents it from the turn's
+        /// result.
         func finishTypedTurn(
             answer: String,
             completedPlan: TerminalSessionPlan? = nil,
@@ -665,14 +673,15 @@ extension TerminalChatLiveVoiceRenderingTests {
                 origin: .local,
                 fileChangeSummary: summary,
                 automaticallyCompletedPlan: completedPlan,
-                finalAssistantContent: answer
+                finalAssistantContent: answer,
+                isFinalAssistantContentPresented: false
             )))
         }
     }
 
     /// A voice controller that records nothing: it only makes voice mode
     /// available, so a comment offered to it would reach the FIFO.
-    private actor FakeVoiceController: VoiceModeController {
+    actor FakeVoiceController: VoiceModeController {
         nonisolated let languageCode = "en"
         private(set) var isActive = true
         private(set) var isPaused = false

@@ -22,7 +22,7 @@ extension TerminalChat {
         if attempt.locksResponseLanguage {
             lockResponseLanguageIfNeeded()
         }
-        let assistantOutput = TerminalAssistantResponseBuffer()
+        let assistantOutput = TerminalAssistantResponseBuffer(presentation: .streamed)
         activeAssistantOutput = assistantOutput
         let request = ChatTurnRequest(
             prompt: attempt.prompt,
@@ -38,11 +38,16 @@ extension TerminalChat {
         )
         do {
             let result = try await chatSession.runTurn(request)
-            let finalAssistantContent: String
+            let finalAnswer: TerminalAssistantResponseBuffer.FinalAnswer
             if case .plan = attempt.purpose {
-                finalAssistantContent = result.response.text
+                // The controller hides a plan turn's content: its answer is
+                // the Planner's final text, written when the turn ends.
+                finalAnswer = TerminalAssistantResponseBuffer.FinalAnswer(
+                    text: result.response.text,
+                    isPresented: false
+                )
             } else {
-                finalAssistantContent = await assistantOutput.finalContent(
+                finalAnswer = await assistantOutput.finalAnswer(
                     fallback: result.response.text
                 )
             }
@@ -51,10 +56,12 @@ extension TerminalChat {
                 origin: attempt.origin,
                 fileChangeSummary: result.fileChangeSummary,
                 automaticallyCompletedPlan: result.automaticallyCompletedPlan,
-                finalAssistantContent: finalAssistantContent
+                finalAssistantContent: finalAnswer.text,
+                isFinalAssistantContentPresented: finalAnswer.isPresented
             )
         } catch let failure as ChatTurnFailure {
-            await writeAssistantContent(await assistantOutput.takePending())
+            // What streamed is on screen already: the block only closes.
+            _ = await assistantOutput.closeBlock()
             throw TerminalChatGenerationRunError(
                 underlying: failure.underlying,
                 fileChangeSummary: failure.fileChangeSummary
@@ -79,20 +86,28 @@ extension TerminalChat {
         switch result {
         case let .success(success):
             let response = success.response
-            // Seal the terminal transcript before publishing the final
-            // response. Task/sub-agent observations still refresh, but no
+            // Seal the terminal transcript before the final response's stream
+            // closes. Task/sub-agent observations still refresh, but no
             // automatic terminal overview may overtake the answer (or a
-            // model question) below this point.
+            // model question) below this point, not even one deferred while
+            // the answer streamed.
             await renderCoordinator.beginAssistantTranscriptTail()
             await finishStreamingOutput()
             await printModelIfNeeded(response.modelID)
             if let plan = success.automaticallyCompletedPlan {
                 await writeMarkdownMessage(Self.planStatusTable(for: plan))
             }
+            // The answer streamed while it was generated, and is not written
+            // again. It is written here when nothing streamed (a plan turn's
+            // answer, a response that did not stream), and `Done.` stands
+            // for an empty answer, a turn that ended on a tool included.
             let responseText = success.finalAssistantContent
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            let completionText = responseText.isEmpty ? "Done." : responseText
-            await writeAssistantContent(completionText)
+            if responseText.isEmpty {
+                await writeAssistantContent("Done.")
+            } else if !success.isFinalAssistantContentPresented {
+                await writeAssistantContent(responseText)
+            }
             await finishStreamingOutput()
             await writeChatOutput("\n")
             // Quiesce the debounced task-graph observer and publish the
