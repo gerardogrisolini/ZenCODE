@@ -58,9 +58,11 @@ selection is not evidence that ZenCODE's hosted gates pass; macOS CI and release
 builds must not be considered validated until those gates succeed.
 
 A GitHub Free account gets at most 5 concurrent macOS jobs. A CI run therefore
-uses at most 4 macOS jobs (`macos`, `zenapp-package`, `zencron-package` on macOS,
-and one job that checks the standalone features one after the other), so the
-macOS Release gate fits next to it. The feature matrix is generated on Linux.
+uses 2 macOS jobs (`macos`, which also tests and builds ZenCRON and builds
+ZenApp, and one job that checks the standalone features one after the other), so
+the macOS Release gate fits next to it. GitHub also cancels a macOS job that does
+not get a runner within 15 minutes (actions/runner-images#15291), so fewer jobs
+mean fewer chances of a cancellation. The feature matrix is generated on Linux.
 
 The platform gates use the resolved lockfile without updating it, run the full
 non-live test suite, and build `ZenCODECore` and the release `zen` product. CI also

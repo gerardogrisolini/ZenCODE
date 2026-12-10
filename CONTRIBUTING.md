@@ -48,21 +48,23 @@ When bundled features, manifest wiring, or installer catalogs change, run
 
 ZenCRON (`Sources/ZenCRON`) is a standalone package outside the root graph, so
 `swift test` at the root does not run its tests. The CI job `zencron-package`
-runs them, and builds ZenCRON, on macOS and Linux.
+tests and builds it on Linux, and the job `macos` does the same on macOS.
 
 ZenApp (`Sources/ZenApp`) is likewise a standalone package outside the root
 graph; it builds the root package through a path dependency. It has no test
-target. The CI job `zenapp-package` builds it on macOS only, because the app
-requires macOS 26 and SwiftUI.
+target. The CI job `macos` builds it, on macOS only, because the app requires
+macOS 26 and SwiftUI.
 
 The feature packages (`Sources/Features/*`) have no test target either. The CI
 job `standalone-features` builds each of them on Linux, one job per feature,
 and checks its `--list-tools` output. The job `standalone-features-macos` does
-the same on macOS for every feature, one after the other in a single job: a
-GitHub Free account gets at most 5 concurrent macOS jobs, so a CI run keeps to
-4 macOS jobs at most. Both use `Scripts/ci-standalone-feature.sh`, which you can
-run locally with the package path and the product name. If a package gains a
-test target, the script runs its tests too.
+the same on macOS for every feature, one after the other in a single job. A CI
+run keeps to 2 macOS jobs (this one and `macos`): a GitHub Free account gets at
+most 5 concurrent macOS jobs, and GitHub cancels a macOS job that does not get a
+runner within 15 minutes. Both feature jobs use
+`Scripts/ci-standalone-feature.sh`, which you can run locally with the package
+path and the product name. If a package gains a test target, the script runs its
+tests too.
 
 `Scripts/test-all.sh` runs `swift test` for the root package and ZenCRON, and
 skips the packages that declare no test target (ZenApp and the feature

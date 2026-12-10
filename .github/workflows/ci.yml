@@ -82,8 +82,10 @@ jobs:
   # per feature: a GitHub Free account gets at most 5 concurrent macOS jobs
   # (https://docs.github.com/en/actions/reference/limits#job-concurrency-limits-for-github-hosted-runners)
   # and the excess ones are cancelled ("The job was not acquired by Runner of
-  # type hosted"). A CI run must stay at 4 macOS jobs at most (`macos`,
-  # `zenapp-package`, `zencron-package` on macOS, and this one), so that the
+  # type hosted"). Every macOS job must also get a runner within 15 minutes,
+  # or it is cancelled the same way (actions/runner-images#15291): fewer jobs,
+  # fewer chances of a cancellation. A CI run uses 2 macOS jobs: `macos`, which
+  # also tests and builds ZenCRON and builds ZenApp, and this one, so that the
   # Release gate macOS job of release.yml fits next to it.
   standalone-features-macos:
     name: Standalone features (macOS)
@@ -229,6 +231,53 @@ jobs:
           compression-level: 0
           overwrite: true
 
+      # The ZenCRON and ZenApp checks of macOS run here and not in jobs of their
+      # own, to keep a CI run at 2 macOS jobs (see `standalone-features-macos`).
+      # `!cancelled()` runs them even when a root step above failed, so that the
+      # outcome of each package is still reported, as it was with separate jobs.
+      - name: Test ZenCRON package
+        if: ${{ !cancelled() }}
+        run: swift test --package-path Sources/ZenCRON
+
+      - name: Build ZenCRON
+        if: ${{ !cancelled() }}
+        run: swift build -c release --package-path Sources/ZenCRON --product ZenCRON
+
+      - name: Verify ZenCRON version output
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin_path="$(swift build -c release --package-path Sources/ZenCRON --show-bin-path)"
+          output="$("$bin_path/ZenCRON" --zencron-version)"
+          printf '%s\n' "$output"
+          # The pattern lives in a variable so that Bash treats it as a regex,
+          # and `^`/`$` anchor the whole string: more than one line fails.
+          pattern='^ZenCRON [0-9]+$'
+          if [[ ! "$output" =~ $pattern ]]; then
+            echo "::error::ZenCRON --zencron-version must print exactly one line matching $pattern."
+            exit 1
+          fi
+
+      # ZenApp is outside the root graph and has its own Package.resolved. It
+      # compiles the root package through a path dependency, so a change to the
+      # root dependencies can make this lockfile drift.
+      - name: Resolve ZenApp dependencies from the immutable lockfile
+        if: ${{ !cancelled() }}
+        run: |
+          swift package --package-path Sources/ZenApp resolve --only-use-versions-from-resolved-file
+          if ! git diff --exit-code -- Sources/ZenApp/Package.resolved; then
+            echo "::error::Sources/ZenApp/Package.resolved is out of date. Run 'swift package --package-path Sources/ZenApp resolve' and commit the result."
+            exit 1
+          fi
+
+      # No SwiftPM cache: a cold build took under a minute on a developer
+      # machine, and the 2 GB build directory would compete with the macOS and
+      # Linux caches for the repository cache quota.
+      - name: Build ZenApp
+        if: ${{ !cancelled() }}
+        run: swift build --package-path Sources/ZenApp
+
   linux:
     name: Ubuntu 24.04 ${{ matrix.arch }} (Swift 6.4)
     strategy:
@@ -340,18 +389,9 @@ jobs:
           overwrite: true
 
   zencron-package:
-    name: ZenCRON package (${{ matrix.name }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: macOS
-            os: xcode-27
-          - name: Linux
-            os: ubuntu-24.04
-            container: swift:6.4-noble
-    runs-on: ${{ matrix.os }}
-    container: ${{ matrix.container || null }}
+    name: ZenCRON package (Linux)
+    runs-on: ubuntu-24.04
+    container: swift:6.4-noble
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -361,7 +401,6 @@ jobs:
         run: swift --version
 
       - name: Mark workspace as a safe Git directory
-        if: matrix.container
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       # ZenCRON is a standalone package without dependencies: there is no
@@ -386,34 +425,3 @@ jobs:
             echo "::error::ZenCRON --zencron-version must print exactly one line matching $pattern."
             exit 1
           fi
-
-  zenapp-package:
-    name: ZenApp package (macOS)
-    # macOS only: the app requires macOS 26 and SwiftUI, so there is no Linux leg.
-    runs-on: xcode-27
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Show toolchain
-        run: |
-          swift --version
-          xcodebuild -version || true
-
-      # ZenApp is outside the root graph and has its own Package.resolved. It
-      # compiles the root package through a path dependency, so a change to the
-      # root dependencies can make this lockfile drift.
-      - name: Resolve dependencies from the immutable lockfile
-        run: |
-          swift package --package-path Sources/ZenApp resolve --only-use-versions-from-resolved-file
-          if ! git diff --exit-code -- Sources/ZenApp/Package.resolved; then
-            echo "::error::Sources/ZenApp/Package.resolved is out of date. Run 'swift package --package-path Sources/ZenApp resolve' and commit the result."
-            exit 1
-          fi
-
-      # No SwiftPM cache: a cold build took under a minute on a developer
-      # machine, and the 2 GB build directory would compete with the macOS and
-      # Linux caches for the repository cache quota.
-      - name: Build ZenApp
-        run: swift build --package-path Sources/ZenApp

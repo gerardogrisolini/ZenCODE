@@ -3,7 +3,7 @@
 This guide is for an app that drives ZenCODE chat sessions through the
 `ZenCODECore` library, for example the macOS app, which lives in this
 repository as the standalone package `Sources/ZenApp`: it depends on the root
-package by path (`path: "../.."`), and the `zenapp-package` CI job builds it. A
+package by path (`path: "../.."`), and the `macos` CI job builds it. A
 host outside this repository depends on a release tag instead (see
 [Dependency](#dependency)). The app is one more channel of the shared chat
 session, next to the terminal, ACP, and the headless runner (see the shared
