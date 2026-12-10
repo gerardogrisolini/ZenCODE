@@ -24,6 +24,10 @@ jobs:
     name: Generate standalone feature matrix
     runs-on: ubuntu-24.04
     container: swift:6.4-noble
+    # In a container the default shell is sh (dash), which has no pipefail.
+    defaults:
+      run:
+        shell: bash
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
