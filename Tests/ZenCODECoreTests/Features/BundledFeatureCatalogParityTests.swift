@@ -141,7 +141,7 @@ struct BundledFeatureCatalogParityTests {
     }
 
     @Test
-    func standaloneCIMatrixUsesXcode27AndPreservesLinuxEligibility() throws {
+    func standaloneCIMatrixIsPerPlatformAndPreservesLinuxEligibility() throws {
         let packageRoot = try RepositoryTestSupport.packageRoot(containing: #filePath)
         let scratchPath = FileManager.default.temporaryDirectory
             .appendingPathComponent("zencode-feature-ci-matrix-\(UUID().uuidString)", isDirectory: true)
@@ -159,40 +159,56 @@ struct BundledFeatureCatalogParityTests {
             ],
             currentDirectoryURL: packageRoot
         )
-        let data = try runProcess(
-            executableURL: generator,
-            arguments: [],
-            currentDirectoryURL: packageRoot
-        )
-        let matrix = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let entries = try #require(matrix["include"] as? [[String: String]])
-        #expect(
-            entries.count == ZenBundledFeatureCatalog.all.count
-                + ZenBundledFeatureCatalog.all.filter(\.isInstalledOnLinux).count
-        )
+        func generate(_ arguments: [String]) throws -> Data {
+            try runProcess(
+                executableURL: generator,
+                arguments: arguments,
+                currentDirectoryURL: packageRoot
+            )
+        }
 
-        for feature in ZenBundledFeatureCatalog.all {
-            let macOSEntries = entries.filter {
-                $0["feature"] == feature.id && $0["platform"] == "macos"
-            }
-            #expect(macOSEntries.count == 1)
-            let macOS = try #require(macOSEntries.first)
-            #expect(macOS["os"] == "xcode-27")
-            #expect(macOS["container"] == "")
-            #expect(macOS["product"] == feature.productName)
-            #expect(macOS["packagePath"] == feature.sourceRelativePath)
+        let allFeatures = ZenBundledFeatureCatalog.all
+        let linuxFeatures = allFeatures.filter(\.isInstalledOnLinux)
 
-            let linuxEntries = entries.filter {
-                $0["feature"] == feature.id && $0["platform"] == "linux"
-            }
-            #expect(linuxEntries.count == (feature.isInstalledOnLinux ? 1 : 0))
-            for linux in linuxEntries {
+        // Linux: one entry per feature installed on Linux, in the Swift container.
+        let linuxEntries = try matrixEntries(from: generate(["--platform", "linux"]))
+        #expect(linuxEntries.count == linuxFeatures.count)
+        for feature in allFeatures {
+            let entries = linuxEntries.filter { $0["feature"] == feature.id }
+            #expect(entries.count == (feature.isInstalledOnLinux ? 1 : 0))
+            for linux in entries {
+                #expect(linux["platform"] == "linux")
                 #expect(linux["os"] == "ubuntu-24.04")
                 #expect(linux["container"] == "swift:6.4-noble")
                 #expect(linux["product"] == feature.productName)
                 #expect(linux["packagePath"] == feature.sourceRelativePath)
             }
         }
+
+        // macOS: one entry per feature, on the xcode-27 runner without a container.
+        let macOSEntries = try matrixEntries(from: generate(["--platform", "macos"]))
+        #expect(macOSEntries.count == allFeatures.count)
+        for feature in allFeatures {
+            let entries = macOSEntries.filter { $0["feature"] == feature.id }
+            #expect(entries.count == 1)
+            let macOS = try #require(entries.first)
+            #expect(macOS["platform"] == "macos")
+            #expect(macOS["os"] == "xcode-27")
+            #expect(macOS["container"] == "")
+            #expect(macOS["product"] == feature.productName)
+            #expect(macOS["packagePath"] == feature.sourceRelativePath)
+        }
+
+        // macOS as TSV: the single macOS job loops over these rows.
+        let tsv = String(
+            decoding: try generate(["--platform", "macos", "--format", "tsv"]),
+            as: UTF8.self
+        )
+        #expect(tsv.hasSuffix("\n"))
+        #expect(
+            tsv.dropLast().components(separatedBy: "\n")
+                == allFeatures.map { "\($0.id)\t\($0.productName)\t\($0.sourceRelativePath)" }
+        )
     }
 
     @Test
@@ -291,6 +307,11 @@ struct BundledFeatureCatalogParityTests {
             }
             return url
         }
+    }
+
+    private func matrixEntries(from data: Data) throws -> [[String: String]] {
+        let matrix = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        return try #require(matrix["include"] as? [[String: String]])
     }
 
     private func runProcess(

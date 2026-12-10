@@ -51,11 +51,16 @@ but it is not a reproducible release input.
 
 The **CI** and **Release** workflows require Swift 6.4 or newer. Linux jobs use
 Ubuntu 24.04 on x86_64 and arm64 with `swift:6.4-noble`; that published image tag
-has both architectures. All macOS jobs, including standalone feature jobs, use
+has both architectures. All macOS jobs, including the standalone feature job, use
 GitHub's arm64 `xcode-27` runner with Xcode 27 and Swift 6.4. Its preview status
 and possible capacity and stability limitations are explicitly accepted. Runner
 selection is not evidence that ZenCODE's hosted gates pass; macOS CI and release
 builds must not be considered validated until those gates succeed.
+
+A GitHub Free account gets at most 5 concurrent macOS jobs. A CI run therefore
+uses at most 4 macOS jobs (`macos`, `zenapp-package`, `zencron-package` on macOS,
+and one job that checks the standalone features one after the other), so the
+macOS Release gate fits next to it. The feature matrix is generated on Linux.
 
 The platform gates use the resolved lockfile without updating it, run the full
 non-live test suite, and build `ZenCODECore` and the release `zen` product. CI also

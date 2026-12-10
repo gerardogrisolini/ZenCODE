@@ -40,6 +40,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
   and `/telegram on` during a turn closes the block the terminal was streaming,
   so the catch-up of `/telegram off` repeats the block in progress as a block
   of its own. Live voice turns still write each block when it ends.
+- The CI now runs at most 4 macOS jobs per run, so that the macOS Release gate
+  fits within the 5 concurrent macOS jobs of a GitHub Free account instead of
+  having jobs cancelled with "The job was not acquired by Runner of type
+  hosted". The standalone features are checked one after the other in a single
+  macOS job (`standalone-features-macos`) instead of one job each; the Linux
+  matrix is unchanged, and `Scripts/FeatureCIMatrix.swift` now takes
+  `--platform linux|macos` and `--format json|tsv`. The per-feature checks live
+  in `Scripts/ci-standalone-feature.sh`.
 
 ### Fixed
 

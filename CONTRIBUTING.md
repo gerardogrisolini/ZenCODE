@@ -55,9 +55,14 @@ graph; it builds the root package through a path dependency. It has no test
 target. The CI job `zenapp-package` builds it on macOS only, because the app
 requires macOS 26 and SwiftUI.
 
-The feature packages (`Sources/Features/*`) have no test target either: the CI
-job `standalone-features` builds each of them and checks its `--list-tools`
-output.
+The feature packages (`Sources/Features/*`) have no test target either. The CI
+job `standalone-features` builds each of them on Linux, one job per feature,
+and checks its `--list-tools` output. The job `standalone-features-macos` does
+the same on macOS for every feature, one after the other in a single job: a
+GitHub Free account gets at most 5 concurrent macOS jobs, so a CI run keeps to
+4 macOS jobs at most. Both use `Scripts/ci-standalone-feature.sh`, which you can
+run locally with the package path and the product name. If a package gains a
+test target, the script runs its tests too.
 
 `Scripts/test-all.sh` runs `swift test` for the root package and ZenCRON, and
 skips the packages that declare no test target (ZenApp and the feature
@@ -123,7 +128,8 @@ validation gate moves.
   starve every other suite. Do not exec a fixture the test has just written
   either: a sibling test forking at that moment can fail the exec with "Text
   file busy". Feature packages are built by their own CI jobs
-  (`standalone-features`), which is where their build coverage lives.
+  (`standalone-features` on Linux, `standalone-features-macos` on macOS), which
+  is where their build coverage lives.
 - Never turn local runtime state (`~/.zencode`, or `ZENCODE_SUPPORT_DIRECTORY`)
   into repository fixtures.
 

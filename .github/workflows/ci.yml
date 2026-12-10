@@ -22,7 +22,8 @@ env:
 jobs:
   feature-matrix:
     name: Generate standalone feature matrix
-    runs-on: xcode-27
+    runs-on: ubuntu-24.04
+    container: swift:6.4-noble
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
@@ -36,7 +37,7 @@ jobs:
             Sources/ZenPackageMetadata/ZenBundledFeatureCatalog.swift \
             Scripts/FeatureCIMatrix.swift \
             -o "$RUNNER_TEMP/feature-ci-matrix"
-          matrix="$($RUNNER_TEMP/feature-ci-matrix)"
+          matrix="$("$RUNNER_TEMP/feature-ci-matrix" --platform linux)"
           printf '%s\n' "$matrix"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
@@ -70,63 +71,60 @@ jobs:
       - name: Mark workspace as a safe Git directory
         if: matrix.container
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: Resolve from the standalone lockfile
-        run: |
-          swift package --package-path "${{ matrix.packagePath }}" resolve --only-use-versions-from-resolved-file
-          git diff --exit-code -- "${{ matrix.packagePath }}/Package.resolved"
-      - name: Test standalone package
+      - name: Check standalone feature
+        run: Scripts/ci-standalone-feature.sh "${{ matrix.packagePath }}" "${{ matrix.product }}"
+
+  # One macOS job for all the features, run one after the other, not one job
+  # per feature: a GitHub Free account gets at most 5 concurrent macOS jobs
+  # (https://docs.github.com/en/actions/reference/limits#job-concurrency-limits-for-github-hosted-runners)
+  # and the excess ones are cancelled ("The job was not acquired by Runner of
+  # type hosted"). A CI run must stay at 4 macOS jobs at most (`macos`,
+  # `zenapp-package`, `zencron-package` on macOS, and this one), so that the
+  # Release gate macOS job of release.yml fits next to it.
+  standalone-features-macos:
+    name: Standalone features (macOS)
+    # The xcode-27 arm64 preview is explicitly accepted; see Docs/release.md.
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Show toolchain
+        run: swift --version
+      - name: Check standalone features one after the other
         shell: bash
         run: |
           set -euo pipefail
-          package_path="${{ matrix.packagePath }}"
-          description="$(swift package --package-path "$package_path" describe --type json)"
-          has_test_targets="$(
-          PACKAGE_DESCRIPTION="$description" swift - <<'SWIFT'
-          import Foundation
-
-          let data = Data(ProcessInfo.processInfo.environment["PACKAGE_DESCRIPTION", default: ""].utf8)
-          guard let package = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                let targets = package["targets"] as? [[String: Any]] else {
-              fatalError("package description must contain a targets array")
-          }
-          print(targets.contains { $0["type"] as? String == "test" } ? "true" : "false")
-          SWIFT
-          )"
-          if [[ "$has_test_targets" == "true" ]]; then
-            swift test --package-path "$package_path"
-          elif [[ "$has_test_targets" == "false" ]]; then
-            echo "No test target declared for $package_path; skipping swift test."
-          else
-            echo "Unexpected test-target detection result: $has_test_targets" >&2
+          swiftc \
+            Sources/ZenPackageMetadata/ZenBundledFeatureCatalog.swift \
+            Scripts/FeatureCIMatrix.swift \
+            -o "$RUNNER_TEMP/feature-ci-matrix"
+          features_file="$RUNNER_TEMP/standalone-features-macos.tsv"
+          "$RUNNER_TEMP/feature-ci-matrix" --platform macos --format tsv > "$features_file"
+          if [[ ! -s "$features_file" ]]; then
+            echo "::error::The catalog lists no standalone feature to check on macOS."
             exit 1
           fi
-      - name: Build standalone executable
-        run: swift build -c release --package-path "${{ matrix.packagePath }}" --product "${{ matrix.product }}"
-      - name: Validate --list-tools schema
-        shell: bash
-        run: |
-          set -euo pipefail
-          output="$(swift run -c release --package-path "${{ matrix.packagePath }}" "${{ matrix.product }}" --list-tools)"
-          printf '%s\n' "$output"
-          LIST_TOOLS_OUTPUT="$output" swift - <<'SWIFT'
-          import Foundation
-          let data = Data(ProcessInfo.processInfo.environment["LIST_TOOLS_OUTPUT", default: ""].utf8)
-          guard let payload = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                let tools = payload["tools"] as? [[String: Any]] else {
-              fatalError("top-level tools must be an array")
-          }
-          for tool in tools {
-              guard let name = tool["name"] as? String, !name.isEmpty,
-                    tool["description"] is String else {
-                  fatalError("each tool requires name and description")
-              }
-              if let schema = tool["inputSchema"] as? String {
-                  _ = try JSONSerialization.jsonObject(with: Data(schema.utf8))
-              } else if !(tool["inputSchema"] is [String: Any]) {
-                  fatalError("tool.inputSchema must be JSON or a JSON string")
-              }
-          }
-          SWIFT
+          # Every feature runs even when an earlier one fails (the equivalent of
+          # fail-fast: false); the job fails at the end. The list is read from
+          # file descriptor 3 so that the swift commands cannot consume it.
+          failed=""
+          while IFS=$'\t' read -r feature product package_path <&3; do
+            echo "::group::$feature"
+            if ! Scripts/ci-standalone-feature.sh "$package_path" "$product"; then
+              failed="$failed $feature"
+              echo "::error title=$feature::Standalone feature $feature failed on macOS; see its log group."
+            fi
+            echo "::endgroup::"
+          done 3< "$features_file"
+          if [[ -n "$failed" ]]; then
+            echo "::error::Standalone features failed on macOS:$failed"
+            for feature in $failed; do
+              echo "  - $feature"
+            done
+            exit 1
+          fi
+          echo "All standalone features passed on macOS."
 
   macos:
     name: macOS (Xcode 27 preview, Swift 6.4)
