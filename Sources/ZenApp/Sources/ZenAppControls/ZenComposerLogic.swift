@@ -147,19 +147,6 @@ public enum ZenComposerLogic {
         return text.distance(from: text.startIndex, to: cursor)
     }
 
-    /// The selection of `selection` in `text`, in characters; `nil` without
-    /// one, or for an index outside `text` (a selection left over from an
-    /// older draft).
-    static func selectionOffsets(in text: String, selection: Range<String.Index>?) -> Range<Int>? {
-        guard let selection,
-              let lower = position(selection.lowerBound, in: text),
-              let upper = position(selection.upperBound, in: text) else {
-            return nil
-        }
-        let start = text.distance(from: text.startIndex, to: lower)
-        return start..<(start + text.distance(from: lower, to: max(upper, lower)))
-    }
-
     /// `index` as an index of `text`, when it lies within the bounds of
     /// `text` counted in the encoding of the index; `nil` otherwise. A
     /// `String.Index` counts UTF-8 bytes (a native string) or UTF-16 units
@@ -188,40 +175,6 @@ public enum ZenComposerLogic {
             return nil
         }
         return text.index(index, offsetBy: 0)
-    }
-
-    /// The selection, in characters, once the owner changed the draft
-    /// itself: the cursor (the end of `selection`; without one, the end of
-    /// the draft before the change, `previousDraftCount` characters) goes
-    /// where `place` puts it, clamped to the draft, now `draftCount`
-    /// characters. A selection whose end `place` leaves where it was stays
-    /// whole.
-    static func followedSelection(
-        _ selection: Range<Int>?,
-        previousDraftCount: Int,
-        draftCount: Int,
-        place: (Int) -> Int
-    ) -> Range<Int> {
-        let range = selection ?? previousDraftCount..<previousDraftCount
-        let cursor = range.upperBound
-        let target = min(max(place(cursor), 0), draftCount)
-        guard target != cursor else { return range }
-        return target..<target
-    }
-
-    /// The index `characterOffset` characters into `text`, clamped to it. A
-    /// character is a `Character`: an emoji or an accented letter is one,
-    /// however many UTF-16 units the field counts for it.
-    static func index(in text: String, characterOffset: Int) -> String.Index {
-        text.index(text.startIndex, offsetBy: min(max(characterOffset, 0), text.count))
-    }
-
-    /// The field's selection of `offsets`, characters of `text`: string
-    /// indices, which the field maps to its UTF-16 range.
-    static func textSelection(_ offsets: Range<Int>, in text: String) -> TextSelection {
-        let lower = index(in: text, characterOffset: offsets.lowerBound)
-        let upper = index(in: text, characterOffset: offsets.upperBound)
-        return lower == upper ? TextSelection(insertionPoint: lower) : TextSelection(range: lower..<upper)
     }
 
     /// What Return does in the field.

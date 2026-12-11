@@ -148,8 +148,8 @@ extension TerminalChat {
     }
 
     /// Whether the terminal may act on input that is never a line that takes
-    /// the slot back (a dictation, a live mention by voice, a shortcut, a
-    /// turn about to start): only while the terminal drives its slot. A
+    /// the slot back (a shortcut, a turn about to start): only while the
+    /// terminal drives its slot. A
     /// refused input is answered with the dormant text and runs nothing.
     func admitTerminalInput() async -> Bool {
         guard sessionHost.activeChannel(in: terminalSlotID) == .primary else {
@@ -310,12 +310,10 @@ extension TerminalChat {
     /// through the host, which would hand it back to the loop as a second
     /// generation completion. Then the channel resumes what waited for the
     /// session (``TelegramChannel/sessionReservationDidEnd()``).
-    ///
-    /// Returns whether the terminal presented the ending.
     func presentOwnTurnEndingInTelegram(
         _ result: TerminalChatGenerationResult,
         releasing reservation: ChatPromptReservation?
-    ) async -> Bool {
+    ) async {
         let channel = sessionHost.telegramChannel(in: terminalSlotID)
         await finishStreamingOutput()
         await quiesceTaskGraphObserverForTurnBoundary()
@@ -330,7 +328,6 @@ extension TerminalChat {
             sessionHost.releasePrompt(reservation)
         }
         await channel?.sessionReservationDidEnd()
-        return !presentsInTelegram
     }
 
     /// `result`, the end of a turn the terminal ran, as the ending another

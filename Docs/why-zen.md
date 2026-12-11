@@ -44,6 +44,6 @@ Why this project exists and where it differs from other coding agents.
 
 ## Extras
 
-- Voice mode with any agent: `/voice on` turns speech into prompts and reads the answers aloud, with speech recognition and synthesis on your machine (Apple speech frameworks on macOS, sherpa-onnx on Linux). See [voice.md](voice.md).
-- Remote control via Telegram, with voice notes transcribed on the machine into prompts on macOS and Linux.
+- Live voice with a live voice model: `/voice` lets you speak to any agent and hear the answers from the provider's realtime model. See [voice.md](voice.md#live-voice).
+- Remote control via Telegram, with voice notes transcribed on the machine into prompts on macOS (Apple speech recognition) and Linux (sherpa-onnx). See [voice.md](voice.md#telegram-voice-messages).
 - Simple installation via script.

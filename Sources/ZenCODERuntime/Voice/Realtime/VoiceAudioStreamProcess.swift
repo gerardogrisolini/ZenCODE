@@ -376,7 +376,7 @@ package final class VoiceAudioStreamProcess: @unchecked Sendable {
         input?.finish()
     }
 
-    /// Grace after SIGTERM before SIGKILL (as `VoiceModeProcess`).
+    /// Grace after SIGTERM before SIGKILL.
     package static let terminationGrace = Duration.milliseconds(300)
     /// How long ``terminateAndWait()`` still waits for the exit after SIGKILL.
     package static let killedExitWait = Duration.milliseconds(700)

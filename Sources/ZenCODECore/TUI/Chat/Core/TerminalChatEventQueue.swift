@@ -75,8 +75,8 @@ final class TerminalChatEventQueue: Sendable {
     /// Preserves critical terminal work using producer-side backpressure.
     ///
     /// This method intentionally parks no continuations in the queue: the
-    /// bounded producers (panel reader, at most three voice tasks, and one
-    /// generation lifecycle task) wait in their own task.
+    /// bounded producers (panel reader, the retry of a live voice speaking
+    /// change, and one generation lifecycle task) wait in their own task.
     /// Therefore a flood cannot turn the waiter list itself into another
     /// unbounded queue. Cancellation and teardown explicitly return `false`.
     @discardableResult
@@ -275,11 +275,7 @@ private final class Storage: Sendable {
             case .input,
                  .generationCompleted,
                  .startNextQueuedPrompt,
-                 .voicePromptCompleted,
-                 .voiceUtterance,
                  .voiceSpeakingChanged,
-                 .voiceCommentary,
-                 .voiceDialogueTimedOut,
                  .sharedChatMessages,
                  .sharedChatObservationEnded,
                  .sharedChatReaderCollapsed,

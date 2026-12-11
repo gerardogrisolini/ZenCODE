@@ -28,13 +28,7 @@ extension TerminalChat {
             prompt: attempt.prompt,
             attachments: attempt.attachments,
             purpose: attempt.purpose,
-            sessionConfiguration: await turnSessionConfiguration(for: attempt.purpose),
-            // Evaluated for every request, so `/voice pause` or `/voice off`
-            // while a workflow continues turn by turn takes effect on the
-            // next prompt.
-            turnInstructionProvider: { @ChatSessionActor [weak self] in
-                await self?.voiceTurnInstruction()
-            }
+            sessionConfiguration: await turnSessionConfiguration(for: attempt.purpose)
         )
         do {
             let result = try await chatSession.runTurn(request)

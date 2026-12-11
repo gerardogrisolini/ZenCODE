@@ -113,9 +113,9 @@ public final class TerminalInteractiveLineReader: Sendable {
         /// Every live terminal panel uses the conservative repeat heuristic.
         var panelSupportsPressAndHold = true
         var panelIsProcessing = false
-        /// Voice mode is reading an answer aloud; `Esc` stops it.
+        /// Live voice is speaking an answer; `Esc` stops it.
         var panelIsSpeaking = false
-        /// What voice mode does, named at the end of the mode text.
+        /// What live voice does, named at the end of the mode text.
         var panelVoiceState = VoiceModeSessionState.off
         var panelQueuedPromptCount = 0
         var panelPendingAttachmentCount = 0
@@ -141,11 +141,6 @@ public final class TerminalInteractiveLineReader: Sendable {
         /// The single-renderer pipeline that carries prompt snapshots to the
         /// status bar: queued frame, revisions and render waiters.
         var panelRender = PanelRenderPipeline<PanelWaiter>()
-        /// The voice dictation previewed at the end of the draft.
-        var voiceDictation = TerminalPromptDictation()
-        /// Told the id of a dictation an edit ended, so voice forgets what
-        /// it accumulated. Called outside the panel lock.
-        var voiceDictationEndedHandler: (@Sendable (UInt64) -> Void)?
 
         // Projections kept so existing call sites and lifecycle tests keep
         // addressing the draft by name instead of reaching into the reducer.

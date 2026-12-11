@@ -33,12 +33,10 @@ extension ZenWindowSession {
         stopFollowingPendingSubAgents()
         // Nor are its shared-chat room and messages.
         resetSharedChat()
-        // Voice mode, when it follows this window, treats the new session as
-        // a new target, as the terminal does on `/sessions`: the reading
-        // stops, the live-chat question and the queued announcements are
-        // dropped, and only what the new room sends from now on is
-        // announced, taken before its observation starts.
-        voiceHost.post(.targetDidChange(since: Date.now, host: voiceHost))
+        // Live voice, when it follows this window, treats the new session as
+        // a new target, as the terminal does on `/sessions`: the spoken
+        // answer stops.
+        voiceHost.post(.targetDidChange(host: voiceHost))
         // No task-graph card: the local rows go with the epoch, and so does
         // the card of the turn.
         lastSnapshotTaskGraph = nil

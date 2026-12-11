@@ -406,10 +406,10 @@ enum TerminalPromptCompletionCatalog {
             )
         ],
         "/voice": [
-            TerminalCommandSuggestion(command: "on", summary: "start voice mode"),
-            TerminalCommandSuggestion(command: "off", summary: "stop voice mode"),
-            TerminalCommandSuggestion(command: "pause", summary: "stop listening and reading aloud"),
-            TerminalCommandSuggestion(command: "resume", summary: "listen and read aloud again")
+            TerminalCommandSuggestion(command: "on", summary: "start live voice"),
+            TerminalCommandSuggestion(command: "off", summary: "stop live voice"),
+            TerminalCommandSuggestion(command: "pause", summary: "close the microphone and stop the spoken answer"),
+            TerminalCommandSuggestion(command: "resume", summary: "listen again")
         ],
         "/skills": [
             TerminalCommandSuggestion(command: "all", summary: "select all installed skills"),

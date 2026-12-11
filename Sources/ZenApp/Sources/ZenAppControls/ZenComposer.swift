@@ -25,26 +25,6 @@ public struct ZenComposerQueuedItem: Identifiable, Equatable, Sendable {
     }
 }
 
-/// The latest change the owner made to the draft itself, not typed in the
-/// field (in the app, the voice dictation previewed at the end of the
-/// draft). After each new one the composer moves its cursor where the
-/// owner says (``ZenComposerActions/cursorAfterDraftUpdate``).
-public struct ZenComposerDraftUpdate: Equatable, Sendable {
-    /// Grows with every change; 0 before the first.
-    public let revision: Int
-    /// The identity of the text the owner shows at the end of the draft
-    /// now (the dictation's preview); `nil` without one.
-    public let regionID: UInt64?
-
-    /// No change yet.
-    public static let none = ZenComposerDraftUpdate(revision: 0, regionID: nil)
-
-    public init(revision: Int, regionID: UInt64?) {
-        self.revision = revision
-        self.regionID = regionID
-    }
-}
-
 /// The prompt composer: a floating Liquid Glass container with a multi-line
 /// field, an attach button and the Send/Stop buttons, the queued prompts
 /// above the field and the slash-command and @mention suggestions above the
@@ -75,11 +55,6 @@ public struct ZenComposerDraftUpdate: Equatable, Sendable {
 ///   not consume keeps its ordinary meaning, and so does any key with Shift,
 ///   Option, Command or Control. An input method composing keeps priority.
 ///
-/// When the owner changes the draft itself (`draftUpdate`, the app's voice
-/// dictation), the cursor goes where the owner says
-/// (``ZenComposerActions/cursorAfterDraftUpdate``); a selection the move
-/// leaves in place stays whole.
-///
 /// Under the field, inside the container, a line names the keys that do
 /// something now, after the mode (`Prompt` or `Next prompt`), as the
 /// terminal's input panel does
@@ -109,7 +84,6 @@ public struct ZenComposer<Footer: View>: View {
     private let commands: [ChatCommandDescriptor]
     private let mentions: [SharedChatMentionParser.Suggestion]
     let queued: [ZenComposerQueuedItem]
-    private let draftUpdate: ZenComposerDraftUpdate?
     private let externalFocus: FocusState<Bool>.Binding?
     private let monospaced: Bool
     private let usesGlassContainer: Bool
@@ -143,8 +117,8 @@ public struct ZenComposer<Footer: View>: View {
     /// - Parameters:
     ///   - draft: The text being composed, owned by the caller.
     ///   - isBusy: A prompt is generating: Stop shows.
-    ///   - isSpeaking: Voice mode reads aloud and Esc stops it: the key hint
-    ///     names it while nothing generates.
+    ///   - isSpeaking: Live voice speaks an answer and Esc stops it: the key
+    ///     hint names it while nothing generates.
     ///   - isEnabled: `false` disables the field, attach and Send (Stop stays
     ///     available while busy).
     ///   - attachmentsEnabled: `false` disables the picker and file drops while
@@ -154,8 +128,6 @@ public struct ZenComposer<Footer: View>: View {
     ///     active agents), in display order; refreshed by the owner on
     ///     ``ZenComposerActions/refreshMentions``.
     ///   - queued: The prompts waiting in the queue.
-    ///   - draftUpdate: The latest change the owner made to the draft itself;
-    ///     `nil` when it makes none.
     ///   - focus: The caller's focus binding of the field; `nil` uses an
     ///     internal one that focuses the field when it appears.
     ///   - monospaced: Draws the draft in the monospaced font.
@@ -174,7 +146,6 @@ public struct ZenComposer<Footer: View>: View {
         commands: [ChatCommandDescriptor] = [],
         mentions: [SharedChatMentionParser.Suggestion] = [],
         queued: [ZenComposerQueuedItem] = [],
-        draftUpdate: ZenComposerDraftUpdate? = nil,
         focus: FocusState<Bool>.Binding? = nil,
         monospaced: Bool = false,
         usesGlassContainer: Bool = true,
@@ -189,7 +160,6 @@ public struct ZenComposer<Footer: View>: View {
         self.commands = commands
         self.mentions = mentions
         self.queued = queued
-        self.draftUpdate = draftUpdate
         self.externalFocus = focus
         self.monospaced = monospaced
         self.usesGlassContainer = usesGlassContainer
@@ -218,9 +188,6 @@ public struct ZenComposer<Footer: View>: View {
                 ) {
                     actions.refreshMentions()
                 }
-            }
-            .onChange(of: followedDraft) { old, new in
-                followDraftUpdate(from: old, to: new)
             }
             .onAppear {
                 if externalFocus == nil {
@@ -458,43 +425,6 @@ public struct ZenComposer<Footer: View>: View {
         let cursor: Int?
     }
 
-    /// The draft, the selection in it, and the owner's latest change to it,
-    /// observed together: when the change is new, the selection of the draft
-    /// before it is the one the cursor moves from
-    /// (``followDraftUpdate(from:to:)``).
-    private var followedDraft: FollowedDraft {
-        FollowedDraft(
-            draft: draft,
-            selection: ZenComposerLogic.selectionOffsets(in: draft, selection: selectedRange),
-            update: draftUpdate
-        )
-    }
-
-    /// A draft, the selection in it in characters (`nil`: the end of the
-    /// draft), and the owner's latest change.
-    private struct FollowedDraft: Equatable {
-        let draft: String
-        let selection: Range<Int>?
-        let update: ZenComposerDraftUpdate?
-    }
-
-    /// The owner changed the draft itself: the cursor moves where it says,
-    /// from where it was in the draft before the change.
-    private func followDraftUpdate(from old: FollowedDraft, to new: FollowedDraft) {
-        guard let update = new.update else { return }
-        let previous = old.update ?? .none
-        guard update.revision != previous.revision else { return }
-        let draftCount = new.draft.count
-        let followed = ZenComposerLogic.followedSelection(
-            old.selection,
-            previousDraftCount: old.draft.count,
-            draftCount: draftCount
-        ) { cursor in
-            actions.cursorAfterDraftUpdate(cursor, previous, update, draftCount)
-        }
-        selection = ZenComposerLogic.textSelection(followed, in: draft)
-    }
-
     // MARK: - Keys
 
     private func handleReturn(modifiers: EventModifiers) -> KeyPress.Result {
@@ -644,7 +574,6 @@ extension ZenComposer where Footer == EmptyView {
         commands: [ChatCommandDescriptor] = [],
         mentions: [SharedChatMentionParser.Suggestion] = [],
         queued: [ZenComposerQueuedItem] = [],
-        draftUpdate: ZenComposerDraftUpdate? = nil,
         focus: FocusState<Bool>.Binding? = nil,
         monospaced: Bool = false,
         usesGlassContainer: Bool = true,
@@ -658,7 +587,6 @@ extension ZenComposer where Footer == EmptyView {
         self.commands = commands
         self.mentions = mentions
         self.queued = queued
-        self.draftUpdate = draftUpdate
         self.externalFocus = focus
         self.monospaced = monospaced
         self.usesGlassContainer = usesGlassContainer

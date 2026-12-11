@@ -37,7 +37,6 @@ package actor RealtimeVoiceModeController: VoiceModeController {
     let link: RealtimeVoiceLink
     let audio: any RealtimeVoiceAudio
     let callbacks: VoiceModeCallbacks
-    package nonisolated let languageCode: String
     private let idleTimeout: Duration
     private let readyTimeout: Duration
 
@@ -66,21 +65,15 @@ package actor RealtimeVoiceModeController: VoiceModeController {
     private var idleTask: Task<Void, Never>?
     private var lastActivity = ContinuousClock.now
 
-    /// The controller runs a live voice conversation with the provider instead
-    /// of dictating: it is not a dictation controller.
-    package nonisolated var isRealtime: Bool { true }
-
     package init(
         link: RealtimeVoiceLink,
         audio: any RealtimeVoiceAudio,
-        languageCode: String,
         callbacks: VoiceModeCallbacks,
         idleTimeout: Duration = .seconds(300),
         readyTimeout: Duration = .seconds(30)
     ) {
         self.link = link
         self.audio = audio
-        self.languageCode = languageCode
         self.callbacks = callbacks
         self.idleTimeout = idleTimeout
         self.readyTimeout = readyTimeout
@@ -93,12 +86,10 @@ package actor RealtimeVoiceModeController: VoiceModeController {
         link: RealtimeVoiceLink,
         callbacks: VoiceModeCallbacks
     ) -> VoiceModeControllerCreation {
-        let languageCode = VoiceLanguage.resolvedCode(manifest: AgentSettingsManifestStore.load())
         #if os(macOS)
         return .ready(RealtimeVoiceModeController(
             link: link,
             audio: MacRealtimeVoiceAudio(),
-            languageCode: languageCode,
             callbacks: callbacks
         ))
         #elseif os(Linux)
@@ -107,7 +98,6 @@ package actor RealtimeVoiceModeController: VoiceModeController {
             return .ready(RealtimeVoiceModeController(
                 link: link,
                 audio: ProcessRealtimeVoiceAudio(programs: programs),
-                languageCode: languageCode,
                 callbacks: callbacks
             ))
         case let .failure(error):
@@ -207,12 +197,6 @@ package actor RealtimeVoiceModeController: VoiceModeController {
         return true
     }
 
-    /// The provider speaks what it answers: nothing is read by the controller.
-    @discardableResult
-    package func speak(_ text: String, rendering: VoiceModeSpeechRendering) async -> Bool {
-        false
-    }
-
     /// The rest of the turn being read is dropped: what still arrives of it is
     /// ignored until the turn completes. The provider stops the answer it is
     /// still generating and forgets the part that was not heard.
@@ -222,10 +206,6 @@ package actor RealtimeVoiceModeController: VoiceModeController {
         }
         await cutPlayback(cancelsResponse: true)
     }
-
-    package func setAwaitingShortAnswer(_ awaiting: Bool) async {}
-
-    package func discardDictation(through id: UInt64) async {}
 
     /// `false` once the controller failed or was stopped; `/voice on` then
     /// starts a new one.

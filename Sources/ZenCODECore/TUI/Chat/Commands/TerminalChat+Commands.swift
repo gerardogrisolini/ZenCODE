@@ -160,8 +160,8 @@ extension TerminalChat {
                 ),
                 ChatCommandDescriptor(
                     command: "/voice",
-                    summary: "voice mode on/off/pause/resume",
-                    help: "/voice on starts voice mode with any agent in the interactive terminal: utterances become prompts through local speech recognition and answers are read aloud (macOS uses the system speech frameworks; Linux uses the sherpa-onnx files downloaded from zen --setup > Voice mode and turns the microphone off while reading). Esc stops the reading. /voice off stops voice mode; /voice pause stops listening and reading aloud, /voice resume restarts both, and /voice alone toggles pause/resume. Voice mode lasts only for this TUI session.",
+                    summary: "live voice on/off/pause/resume",
+                    help: "/voice controls live voice, which runs while the session model is a live voice model (Gemini Live, OpenAI or xAI realtime, or a custom realtime endpoint): the provider hears the microphone and speaks its answers. Live voice starts by itself on a live model; /voice off stops it and /voice on starts it again. /voice pause closes the microphone and stops the spoken answer, /voice resume listens again, and /voice alone toggles pause/resume. Esc stops the spoken answer. With any other model /voice says that a live voice model is needed. Live voice lasts only for this TUI session.",
                     scope: .channel,
                     availableDuringGeneration: true
                 ),

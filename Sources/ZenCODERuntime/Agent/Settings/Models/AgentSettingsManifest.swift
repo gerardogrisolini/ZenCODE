@@ -101,7 +101,7 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
             models: normalizedModels
         )
         self.telegram = telegram?.isConfigured == true ? telegram : nil
-        // Kept while it holds Telegram transcription or a macOS reading voice.
+        // Kept while Telegram voice-message transcription is on.
         self.voice = voice?.isEmpty == false ? voice : nil
         self.remoteAPIKeysByProviderID = Self.normalizedRemoteAPIKeys(
             remoteAPIKeysByProviderID,

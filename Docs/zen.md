@@ -108,7 +108,7 @@ macOS app offer the same menu, each in its own way:
 - **macOS app (`zen --ui`)**: every new window offers the menu, as a choice
   sheet, after it opens. A graph already resumed in another open window (any
   session that a window of the app currently runs) is not offered. While the
-  sheet is open, a prompt (typed or dictated) waits and runs once the menu is
+  sheet is open, a prompt waits and runs once the menu is
   closed, and `Esc` dismisses the menu as **Start fresh**.
 
 Selecting **Delete old tasks…** lets you choose the obsolete graphs to delete. In
@@ -206,22 +206,31 @@ setup). A failed reset of the configuration, or an error after **Finish setup**
   drops the agent edits of the visit; Esc on **Model bindings for <agent>**
   drops that agent's binding changes and returns to **Agent model bindings**,
   whose own Esc drops every binding change; Esc on the action menu of a
-  binding returns to the agent's bindings with the binding unchanged; Esc on
-  **Voice mode** drops a send mode chosen in that visit, while a voice download
-  or the removal of the voice files is immediate and stays.
+  binding returns to the agent's bindings with the binding unchanged. On Linux,
+  **Telegram remote control** is a menu too, not a sequence of prompts: Esc on
+  it is **Back**, which, unlike Esc on the menus above, keeps what **Remote
+  control** staged during the visit;
+  Esc on a question of **Remote control**, or on the confirmation to download
+  the voice-message files, returns to that menu with the step discarded
+  and no message; and a download of the voice-message files is
+  immediate and stays (see
+  [voice.md](voice.md#voice-message-files-on-linux)).
 - In a section that is a sequence of prompts (**Providers and models**,
-  **Telegram remote control**, **Response language**, **Memory embeddings**,
-  …), Esc anywhere discards that pass of the section and returns to the main
-  setup menu, in general with `<section> cancelled; changes not saved.` Some
+  **Telegram remote control** on macOS, **Response language**, **Memory
+  embeddings**, …), Esc anywhere discards that pass of the section and returns
+  to the main setup menu, in general with `<section> cancelled; changes not
+  saved.` Some
   sections return without that line: **DS4 local runtime**, **Features**,
-  **Scheduled prompts (ZenCRON)**, and **Voice mode** go back silently or with
+  and **Scheduled prompts (ZenCRON)** go back silently or with
   their own note, and **Agent model bindings** prints
   `Agent model bindings not saved.` Nested menus return to their parent
   instead: the OpenAI, Anthropic, and API provider preset menus to **Provider
   family**, the OpenRouter embedding model and the endpoint URL to **Memory
-  embeddings**, and the confirmations to remove or download the Linux voice
-  files to **Voice mode**. Inside **Agents**, Esc while adding, editing, or
-  deleting agents returns to the **Agents** menu with the agents unchanged.
+  embeddings**, and, on Linux, the questions of **Remote control** and the
+  confirmation to download the voice-message files to the
+  **Telegram remote control** menu. Inside
+  **Agents**, Esc while adding, editing, or deleting agents returns to the
+  **Agents** menu with the agents unchanged.
 - In the checkbox menus of **Providers and models** (Reconfigure providers,
   Delete configured providers, Configure context window / thinking, Configure
   live voice, Delete configured models) Esc cancels as well; Enter with nothing
@@ -254,7 +263,7 @@ and paired beforehand with `zen --setup` (**Telegram** section). See
 
 Creates files under `~/.zencode/`:
 
-- `settings.json` — provider/model configuration, selected model, optional Telegram, voice (Telegram voice-message transcription and the macOS voice mode reading voice), memory-embedding settings (endpoint, optional model), and the optional `usageStatisticsEnabled` and `diagnosticLogLevel` keys (see [Usage Statistics](#usage-statistics) and [Diagnostics](#diagnostics)).
+- `settings.json` — provider/model configuration, selected model, optional Telegram, voice (the switch of Telegram voice-message transcription), memory-embedding settings (endpoint, optional model), and the optional `usageStatisticsEnabled` and `diagnosticLogLevel` keys (see [Usage Statistics](#usage-statistics) and [Diagnostics](#diagnostics)).
 - `permissions.json` — persistent runtime approvals.
 - `agents.json` — agent profiles, authorized model bindings, tools, and instructions.
 - `AGENTS.md` — global operating guidance shared across workspaces. This is
@@ -269,7 +278,7 @@ Creates files under `~/.zencode/`:
 - `source/` — persistent ZenCODE checkout retained by the platform installer for later optional-feature builds.
 - `bin/` — `ZenCRON`, the program that cron runs for scheduled prompts, built and installed from `zen --setup` > **Scheduled prompts (ZenCRON)**. See [ZenCRON](#zencron-the-host-that-cron-runs).
 - `zencron/` — the working copy of the ZenCRON package that `zen --setup` builds, kept so that later builds are incremental.
-- `voice/` — Linux only: the speech programs and models downloaded from `zen --setup` > **Voice mode** for voice mode and Telegram voice messages. They can be downloaded again at any time and are not part of backups. See [voice.md](voice.md).
+- `voice/` — Linux only: the programs and models that transcribe Telegram voice messages, downloaded from `zen --setup` > **Telegram remote control** (plus any voice that an earlier version downloaded, which **Download voice-message files** deletes). They can be downloaded again at any time and are not part of backups. Setup deletes the folder when it finishes with Telegram remote control disabled. See [voice.md](voice.md#voice-message-files-on-linux).
 
 ## Project Key
 
@@ -363,7 +372,7 @@ directory between machines in one step:
   Temporary coordination artifacts of the export itself are excluded, and
   the archive is never added to itself when saved inside `~/.zencode/`.
   The Linux `voice/` directory is excluded as well: its programs and models
-  are large and can be downloaded again from `zen --setup` > **Voice mode**.
+  are large and can be downloaded again from `zen --setup` > **Telegram remote control**.
   The build directories of the installed features (`features/<id>/.build`)
   are excluded too: they hold only regenerable build output and the
   `release` symbolic link that SwiftPM creates.
@@ -398,7 +407,7 @@ directory between machines in one step:
   The replacement also preserves the coordination lock file's inode, so
   concurrent processes keep a single shared exclusion boundary before,
   during, and after the swap. Because the whole directory is replaced, the
-  Linux voice mode files are removed: download them again afterwards.
+  Linux voice-message files are removed: download them again afterwards.
   The build directories of the installed features are not in the archive
   either, so rebuild the features after an import: the optional ones from
   `zen --setup` > **Features** (Update installed), the Builder-generated ones
@@ -1123,8 +1132,8 @@ Commands start with `/`:
 - `/undo` — revert the most recent agent-tracked changes.
 
 **Voice:**
-- `/voice on` / `/voice off` — start or stop voice mode in the interactive terminal, with any agent: each utterance becomes a prompt after a pause of about 5 seconds, or when it ends with a word you choose, and every final answer is read aloud in full, while the model is asked for short sentences; `Esc` stops the reading. The send mode and the pause are chosen in `zen --setup` > **Voice mode**. On Linux, download the speech files from `zen --setup` > **Voice mode** first.
-- `/voice pause` / `/voice resume` — stop or restart both listening and reading aloud; a bare `/voice` toggles between them. Available while a prompt runs. See [voice.md](voice.md).
+- `/voice on` / `/voice off` — start or stop live voice in the interactive terminal, with any agent. Live voice runs while the session model is a live voice model (Gemini Live, OpenAI or xAI realtime, or a custom realtime endpoint): the provider hears the microphone and speaks its answers. It starts by itself on a live model; `/voice off` stops it and `/voice on` starts it again. With any other model `/voice` says `ZenCODE: /voice needs a live voice model. Select one with /models: live voice then starts by itself.` Live voice lasts only for this TUI session.
+- `/voice pause` / `/voice resume` — close the microphone and stop the spoken answer, or listen again; a bare `/voice` toggles between them. `Esc` stops the spoken answer. Available while a prompt runs. See [voice.md](voice.md#live-voice).
 
 **Scheduling:**
 - `/cron` / `/cron list` — show the `MAILTO` recipient and the scheduled prompts, each with its number, schedule, agent, working directory, output kind (`text` or `JSONL`), and prompt. See [Scheduled Prompts (crontab)](#scheduled-prompts-crontab).
@@ -1234,8 +1243,8 @@ input panel ends, at its right, with a chip per counter, `Chat N` first and
 uses coloured text without a background fill: the shared-chat title colour
 for Chat and the artifacts' accent orange for Artifacts. A badge is hidden at
 zero and reads `99+` past 99. The `Chat` count is the number of messages not
-read yet, also while the reader is closed, and it follows them as they arrive, as
-the reader consumes them, and as voice mode reads them aloud; the `Artifacts`
+read yet, also while the reader is closed, and it follows them as they arrive and
+as the reader consumes them; the `Artifacts`
 count is the `/artifacts` rows not opened yet (see [Session File
 Artifacts](#session-file-artifacts)). Both badges are drawn only with the
 bottom layout on screen, and they are back, up to date, when a `/subagent` or
@@ -1298,8 +1307,7 @@ the terminal. The
 chat first receives the last six prompts and responses of the session as
 context. Meanwhile the terminal shows `Session driven from Telegram. Type
 /telegram off to take it back.` and accepts only `/telegram`, `/telegram off`,
-and `/exit` (a dictation, a mention by voice, and the access-mode shortcut are
-refused too); a question the session had open in the terminal is asked again in
+and `/exit` (the access-mode shortcut is refused too); a question the session had open in the terminal is asked again in
 the chat, and the prompts already queued in the terminal wait, to run after
 `/telegram off`. `/telegram off` takes the session back: the terminal renders
 what it did not see under `Catch-up from Telegram:`, with the response still in
@@ -1371,8 +1379,17 @@ Groups, shared members and per-route ACLs are not supported. Persisted routing u
 inactive and require a new pairing.
 
 Voice notes sent to the paired chat are transcribed on the machine — on macOS
-with Apple speech recognition, on Linux with the `zen --setup` > **Voice mode** files
-plus `opusdec` or `ffmpeg` — and run as ordinary prompts. See
+with Apple speech recognition, on Linux with the voice-message files from
+`zen --setup` > **Telegram remote control** plus `opusdec` or `ffmpeg` — and run
+as ordinary prompts. On Linux that section opens with an introduction and the
+state of the files (`Voice-message files: installed`, `incomplete download` when
+at least one of the three transcription files is there but they cannot
+transcribe yet, or `not installed`), then a menu: **Remote control** (the
+pairing), **Download voice-message files** (about 516 MB, with no voice; it also
+downloads again the files that are damaged, and first deletes the voices and
+files of earlier versions that are no longer used) and **Back**. Setup deletes
+the files when it finishes with Telegram remote control disabled. On macOS it
+only says that nothing is to be downloaded. See
 [voice.md](voice.md#telegram-voice-messages).
 
 **Tool execution logs:** the interactive terminal keeps the recent tool calls of
@@ -2638,5 +2655,5 @@ tries again. It does not restart it after an intentional stop (status `0`).
 - **`/plan` or `/review` needs sub-agents**: enable `sub-agents` with `/tools` or switch profile. `/goal` does not require sub-agents; delegation is optional.
 - **Xcode tools missing**: make sure Xcode is running. See [xcode.md](xcode.md).
 - **Figma tools missing**: install the bundled `figma-tools` feature and sign in with `figma.login`. The sign-in page opens in the system browser on macOS and Linux; if no browser can be opened, run `figma-tools-feature --login` in a terminal and open the address it prints in a browser on the same machine.
-- **Voice mode or Telegram voice messages do not work**: see the troubleshooting table in [voice.md](voice.md#troubleshooting).
+- **Live voice or Telegram voice messages do not work**: see the troubleshooting table in [voice.md](voice.md#troubleshooting).
 - **A scheduled prompt fails, never runs, or sends no mail**: see [Errors and fixes](#errors-and-fixes) for `/cron`.

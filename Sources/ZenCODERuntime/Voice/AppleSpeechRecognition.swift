@@ -10,19 +10,13 @@ import AVFoundation
 import Foundation
 import Speech
 
-/// The on-device model that recognizes a language on macOS, shared by the
-/// terminal's voice mode and the transcription of Telegram voice messages.
+/// The on-device model that recognizes a language on macOS, used by the
+/// transcription of Telegram voice messages.
 /// `SpeechTranscriber` is preferred; `DictationTranscriber` covers the
 /// languages it does not support.
 enum AppleSpeechModel: Sendable, Equatable {
     case speechTranscriber(Locale)
     case dictationTranscriber(Locale)
-
-    /// What the recognition is for: live microphone dictation or a whole file.
-    enum Usage: Sendable, Equatable {
-        case live
-        case file
-    }
 
     /// Keeps the model loaded between the analyzers of one session.
     static let analyzerOptions = SpeechAnalyzer.Options(
@@ -71,26 +65,13 @@ enum AppleSpeechModel: Sendable, Equatable {
         return nil
     }
 
-    /// A new module configured for `usage`. Live dictation reports volatile
-    /// results and closes a segment at each pause; a file reports only final
+    /// A new module that recognizes a whole audio file: it reports only final
     /// results.
-    func makeModule(for usage: Usage) -> AppleSpeechModule {
-        switch (self, usage) {
-        case let (.speechTranscriber(locale), .live):
-            return AppleSpeechModule(SpeechTranscriber(locale: locale, preset: .progressiveTranscription))
-        case let (.speechTranscriber(locale), .file):
+    func makeModule() -> AppleSpeechModule {
+        switch self {
+        case let .speechTranscriber(locale):
             return AppleSpeechModule(SpeechTranscriber(locale: locale, preset: .transcription))
-        case let (.dictationTranscriber(locale), .live):
-            // Without frequent finalization nothing is final before the end
-            // of the input.
-            return AppleSpeechModule(DictationTranscriber(
-                locale: locale,
-                contentHints: [],
-                transcriptionOptions: [.punctuation],
-                reportingOptions: [.volatileResults, .frequentFinalization],
-                attributeOptions: []
-            ))
-        case let (.dictationTranscriber(locale), .file):
+        case let .dictationTranscriber(locale):
             return AppleSpeechModule(DictationTranscriber(locale: locale, preset: .longDictation))
         }
     }

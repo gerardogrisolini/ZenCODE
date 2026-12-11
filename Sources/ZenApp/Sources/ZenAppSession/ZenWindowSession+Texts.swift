@@ -31,9 +31,6 @@ extension ZenWindowSession {
     static let telegramUsageText = "Usage: /telegram [on|off]"
     /// The answer of a dormant window, the host's.
     static let dormantRefusalText = withoutTrailingNewlines(ChatSlotAdmission.dormantRefusalText)
-    /// The answer to a dictated plain prompt the full queue refuses, the
-    /// terminal's (a dictated line gets ``queueFullMessage``, as typed).
-    static let voiceQueueFullMessage = "ZenCODE: prompt queue is full; voice prompt was not queued."
 
     /// The time between two reads of an adopted turn's reservation.
     static let adoptedTelegramTurnPollInterval: Duration = .milliseconds(100)

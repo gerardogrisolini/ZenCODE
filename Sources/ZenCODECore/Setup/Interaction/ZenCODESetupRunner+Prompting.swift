@@ -200,21 +200,43 @@ extension ZenCODESetupRunner {
         manifest: AgentSettingsManifest,
         settingsWillBeWritten: Bool
     ) {
+        // Linux transcribes Telegram voice messages with the files of
+        // Telegram remote control; macOS needs none.
+        #if os(Linux)
+        let voiceMessageFilesInstalled = voiceMessageFilesAreInstalled(installation: .standard())
+        #else
+        let voiceMessageFilesInstalled = true
+        #endif
         AgentOutput.standardError.writeString(
-            setupSummaryText(manifest: manifest, settingsWillBeWritten: settingsWillBeWritten, agentsDetail: agentsSetupDetail())
+            setupSummaryText(
+                manifest: manifest,
+                settingsWillBeWritten: settingsWillBeWritten,
+                agentsDetail: agentsSetupDetail(),
+                voiceMessageFilesInstalled: voiceMessageFilesInstalled
+            )
         )
     }
 
     /// The final setup summary, starting with a blank line and ending with a
-    /// newline. Pure: `agentsDetail` is a parameter so tests do not read the
-    /// real support directory.
+    /// newline. Pure: `agentsDetail` and `voiceMessageFilesInstalled` are
+    /// parameters so tests do not read the real support directory.
+    /// `voiceMessageFilesInstalled` is `false` on Linux while the files that
+    /// transcribe Telegram voice messages are not installed.
     static func setupSummaryText(
         manifest: AgentSettingsManifest,
         settingsWillBeWritten: Bool,
-        agentsDetail: String
+        agentsDetail: String,
+        voiceMessageFilesInstalled: Bool = true
     ) -> String {
         let telegramStatus = manifest.telegram?.isEnabled == true ? "enabled" : "disabled"
-        let voiceStatus = manifest.voice?.isConfigured == true ? "enabled" : "disabled"
+        let voiceStatus: String
+        if manifest.voice?.isConfigured != true {
+            voiceStatus = "disabled"
+        } else if voiceMessageFilesInstalled {
+            voiceStatus = "enabled"
+        } else {
+            voiceStatus = "enabled, files not installed"
+        }
         let voiceSummary = "\n  Voice-message transcription: \(voiceStatus)"
         let responseLanguageDetail = responseLanguageSetupDetail(manifest)
         let memoryEmbeddingDetail = memoryEmbeddingSetupDetail(manifest)

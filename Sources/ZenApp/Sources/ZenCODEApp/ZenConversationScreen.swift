@@ -7,7 +7,7 @@
 //  status bar) and the open sub-agent tabs, the artifacts sidebar on their
 //  right, the toolbar, and Esc, which in the conversation denies a waiting
 //  tool consent (its sheet answers Esc itself) and otherwise stops the turn
-//  and voice mode's reading aloud, and in a sub-agent tab does nothing. While
+//  and live voice's spoken answer, and in a sub-agent tab does nothing. While
 //  the shared-chat reader is open in the conversation, the unmodified ← →
 //  Home End move between its messages and ↑ ↓ scroll the one shown, even from
 //  the composer, as in the terminal.
@@ -23,14 +23,14 @@ import ZenCODECore
 /// What Esc does in a window, as in the terminal: while a tool consent waits,
 /// it denies the call (the answer of the consent sheet's own Esc, which
 /// handles the key while it shows); otherwise it stops the turn and the
-/// reading aloud of voice mode, and never clears the draft. ⌘. and the stop
+/// spoken answer of live voice, and never clears the draft. ⌘. and the stop
 /// buttons always stop the turn only. Esc acts only in the conversation: a
 /// sub-agent tab consumes it and does nothing.
 enum ZenEscapeAction: Equatable {
     /// Answer the consent request `requestID` with ``consentAnswer``.
     case denyConsent(requestID: UUID)
-    /// Stop the turn and, in the window voice mode follows, the reading
-    /// aloud (``ZenWindowSession/handleEscape()``).
+    /// Stop the turn and, in the window live voice follows, the spoken
+    /// answer (``ZenWindowSession/handleEscape()``).
     case stop
     /// Do nothing, and keep Esc from other responders (the system beep
     /// included): a sub-agent tab.
@@ -258,9 +258,8 @@ private struct ZenWindowMenuPopover: ViewModifier {
 
 /// The composer of a window, inside the chrome's glass container, with the
 /// live `@mentions` of the session's shared chat and the window's reader
-/// keys. Voice mode's reading aloud shows in its key hint only in the window
-/// voice mode follows, the one where Esc stops it, and its cursor follows the
-/// voice dictation (``ZenDictationCursor``). The status bar is its footer,
+/// keys. Live voice's spoken answer shows in its key hint only in the window
+/// live voice follows, the one where Esc stops it. The status bar is its footer,
 /// built here but read by its own body, so a status update does not run this
 /// one.
 struct ZenWindowComposer: View {
@@ -278,7 +277,6 @@ struct ZenWindowComposer: View {
             commands: session.commandDescriptors,
             mentions: session.mentionSuggestions,
             queued: session.queuedLines.map { ZenComposerQueuedItem(id: $0.id, text: $0.text) },
-            draftUpdate: ZenDictationCursor.draftUpdate(of: session),
             focus: focus,
             usesGlassContainer: false,
             actions: actions
@@ -302,16 +300,7 @@ struct ZenWindowComposer: View {
             historyNext: { session.recallNextPrompt() },
             removeQueued: { id in session.removeQueuedLine(id) },
             refreshMentions: { session.refreshMentionSuggestions() },
-            readerKey: readerKey,
-            cursorAfterDraftUpdate: { cursor, previous, current, draftCount in
-                ZenDictationCursor.cursor(
-                    cursor,
-                    from: previous,
-                    to: current,
-                    latest: session.voiceDictationUpdate?.change,
-                    draftCount: draftCount
-                )
-            }
+            readerKey: readerKey
         )
     }
 }

@@ -367,10 +367,10 @@ public enum ZenCommandSuggestions {
             argument("/cron", "mailto", "[address|none|default] · where cron mails results")
         ],
         "/voice": [
-            argument("/voice", "on", "start voice mode"),
-            argument("/voice", "off", "stop voice mode"),
-            argument("/voice", "pause", "stop listening and reading aloud"),
-            argument("/voice", "resume", "listen and read aloud again")
+            argument("/voice", "on", "start live voice"),
+            argument("/voice", "off", "stop live voice"),
+            argument("/voice", "pause", "close the microphone and stop the spoken answer"),
+            argument("/voice", "resume", "listen again")
         ],
         "/skills": [
             argument("/skills", "all", "select all installed skills"),

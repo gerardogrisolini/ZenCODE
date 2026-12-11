@@ -18,7 +18,7 @@ extension TerminalInteractiveLineReader {
         await renderPanel()
     }
 
-    /// Voice mode reports when it starts and stops reading an answer aloud.
+    /// Live voice reports when its spoken answer starts and stops playing.
     func setPanelSpeaking(_ isSpeaking: Bool) async {
         let changed = withPanelLock { state -> Bool in
             guard state.panelIsSpeaking != isSpeaking else {
@@ -141,16 +141,13 @@ extension TerminalInteractiveLineReader {
     }
 
     public func setPanelText(_ text: String, cursorIndex: Int? = nil) async {
-        let dictationEnded = withPanelLock { state -> (@Sendable () -> Void)? in
+        withPanelLock { state in
             // Programmatic text replaces the draft outright, so every piece of
-            // navigation state derived from the old draft has to go with it,
-            // a dictation shown in it included.
+            // navigation state derived from the old draft has to go with it.
             state.editor = TerminalPromptEditor()
             state.panelBuffer = Array(text)
             state.panelCursorIndex = min(max(0, cursorIndex ?? state.panelBuffer.count), state.panelBuffer.count)
-            return endVoiceDictationLocked(state: &state)
         }
-        dictationEnded?()
         await renderPanel()
     }
 
@@ -332,27 +329,18 @@ extension TerminalInteractiveLineReader {
         case .editor:
             break
         }
-        let (effect, dictationEnded) = withPanelLock { state -> (TerminalPromptEditorEffect, (@Sendable () -> Void)?) in
-            let bufferBefore = state.editor.buffer
+        let effect = withPanelLock { state -> TerminalPromptEditorEffect in
             let effect = state.editor.apply(
                 key,
                 context: editorContextLocked(state: state),
                 timestampMilliseconds: timestampMilliseconds,
                 consumedPickerRepeat: consumedPickerRepeat
             )
-            var isSubmitted = false
             if case let .submitted(line) = effect {
-                isSubmitted = true
                 recordHistoryLocked(line, state: &state)
             }
-            // A key that changes the draft turns a dictation shown in it into
-            // ordinary text; pure cursor moves leave it running.
-            guard isSubmitted || state.editor.buffer != bufferBefore else {
-                return (effect, nil)
-            }
-            return (effect, endVoiceDictationLocked(state: &state))
+            return effect
         }
-        dictationEnded?()
 
         switch effect {
         case .ignored:

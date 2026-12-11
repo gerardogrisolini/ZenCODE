@@ -12,6 +12,113 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- `/voice` now controls only live voice. With a model that is not live, in the
+  terminal and in the app, `/voice on`, `/voice`, `/voice pause` and
+  `/voice resume` say `ZenCODE: /voice needs a live voice model. Select one
+  with /models: live voice then starts by itself.` (in the app, as an error row
+  in the window; the **Voice Mode** and **Pause Voice**/**Resume Voice** menu
+  items stay). `/voice on` still remembers the choice: when you then select a
+  live model, live voice starts by itself. `/voice off` stays `Voice: already
+  off.`, and with a live model and live voice off, `/voice`, `/voice pause` and
+  `/voice resume` still say `ZenCODE: voice mode is off. Run /voice on to start
+  it.` Outside the interactive terminal, `/voice on` says `ZenCODE: /voice is
+  available only in the interactive terminal.` The summary and the help of
+  `/voice` describe live voice, and the macOS app asks for the microphone with
+  `ZenCODE listens to the microphone in live voice.` and for speech recognition
+  with `ZenCODE turns Telegram voice messages into text.`
+- On Linux, the files that transcribe Telegram voice messages are managed in
+  `zen --setup` > **Telegram remote control**, which opens with an introduction
+  (the files come from the sherpa-onnx GitHub releases, are checked against
+  pinned SHA-256 checksums and are saved in the `voice` folder of the support
+  directory; they are removed when setup finishes with Telegram remote control
+  disabled; then their state) and a menu: **Remote control** (the pairing flow,
+  unchanged), **Download voice-message files** and **Back**; `Esc` is **Back**.
+  The download takes only the sherpa-onnx programs, the Parakeet recognizer and
+  the Silero voice activity detector, about 516 MB from scratch, with no Piper
+  voice, after `Download <N> MB to transcribe Telegram voice messages?`. It also
+  repairs: a file that is there but damaged (not laid out as expected) counts in
+  the `<N> MB to download` and is downloaded again, replacing the copy on disk.
+  First of all, and even if there is nothing to download or you answer no, it
+  deletes the Piper voices and the other files of earlier versions that are no
+  longer used from the `voice` folder, and says `Removed the voices and files of
+  earlier versions that are no longer used.`; when nothing is to be downloaded
+  but such files are still there, its detail reads `installed · files of earlier
+  versions to remove`. There is no separate removal item: when setup finishes
+  with Telegram remote control disabled (not when it is cancelled), the whole
+  `voice` folder is deleted if it holds anything, with `Voice-message files
+  removed: Telegram remote control is disabled.` or, if it cannot,
+  `Voice-message files could not be removed: <error>` and setup goes on; this
+  holds on every platform and at every setup that ends with Telegram off, so it
+  also clears the files of the removed dictation. The download acts at once and
+  cancelling setup does not undo it. On macOS the section says `Voice messages
+  sent to the paired chat are transcribed on this Mac with Apple speech
+  recognition: nothing to download.` before the pairing, which is unchanged. In
+  the main menu, **Telegram remote control** shows `enabled` or `disabled` (on
+  Linux followed by `voice-message files: installed`, `incomplete download` or
+  `not installed`; a damaged file counts as `incomplete download`), and the
+  setup summary ends with `Voice-message transcription: disabled`, `enabled`, or,
+  only on Linux without the files, `enabled, files not installed`. The errors
+  point to the new place: `Voice-message transcription files are not installed.
+  Run zen --setup, open Telegram remote control and choose Download
+  voice-message files.`, `The <tool> program is required to unpack the
+  voice-message transcription files. Install it with your package manager and
+  try again.` and `<file> does not contain the expected files. Download it again
+  from zen --setup > Telegram remote control > Download voice-message files.`
+- The `voice` object of `settings.json` now holds only `enabled`, which turns on
+  the transcription of Telegram voice messages and exists only while Telegram is
+  active. `voice.macOSVoiceIdentifier`, `voice.sendMode`, `voice.sendKeyword` and
+  `voice.utteranceSilenceSeconds` are retired, as `voice.language` and
+  `voice.maximumSpokenCharacters` already were: they are ignored when the
+  settings are read and removed the next time they are saved. The version of
+  `settings.json` does not change.
+- In the macOS app, switching tab (to a sub-agent or back to the conversation)
+  no longer stops the answer that live voice is speaking. Esc in the
+  conversation, a change of session or of window, and `/voice` stop it.
+
+### Removed
+
+- The dictation voice mode, in the terminal and in the macOS app: speech
+  recognition from the microphone, the answers and the comments read aloud with
+  macOS system voices and Piper voices, the dictated prompt draft, the Send mode
+  (after a pause, or on a word), the voice instruction added to each turn, the
+  reading of the comments of sub-agents, the voice dialogue of the live agent
+  chat, and the choice of the macOS system voice. Live voice and the
+  transcription of Telegram voice messages stay.
+- The **Voice mode** section of `zen --setup`.
+- **Breaking (outside the Chat API):** the public voice API of `ZenCODERuntime`
+  for dictation is removed, without deprecated shells. `VoiceModeSession`: `init(makeController:)` and
+  `ControllerFactory`, `turnInstruction()`, `speakCommentary`,
+  `turnDidEnd(finalAnswer:)`, `handleUtterance`, `handleSharedChatMessages`,
+  `answerDeadlineElapsed`, `dictationEnded(through:)` and `answerTimeout`;
+  `setHost` and `targetDidChange` lose their `announcingMessagesSince`
+  parameter. `VoiceModeSessionHost`: the requirements for dictation and for the
+  shared chat. The types `VoiceModeUtterance`, `VoiceModeDictatedInput`,
+  `VoiceModeSpeechRendering`, `VoiceModeOptions`, `VoiceModeSendKeyword` and
+  `VoiceModePlatform`. `VoiceModeController`: `speak`, `setAwaitingShortAnswer`,
+  `discardDictation`, `languageCode` and `isRealtime`. `VoiceModeCallbacks`: the
+  fields `utteranceRecognized` and `dictationChanged`.
+  `AgentVoiceSettingsManifest`: the properties and `init` parameters
+  `macOSVoiceIdentifier`, `utteranceSilenceSeconds`, `sendMode` and
+  `sendKeyword`, and the `SendMode` enum. What stays is `VoiceModeSession()`,
+  `init(makeRealtimeController:)`, `RealtimeControllerFactory`, `host`,
+  `setHost(_:followingSessionModel:)`, `followSessionModel(sessionChanged:)`,
+  `targetDidChange()`, `handleCommand`, `resume`, `stop()`, `interruptPlayback`,
+  `speakingChanged` and `state`/`stateUpdates()`; the host requirements for
+  texts, lifecycle (`voiceModeDidStart`/`voiceModeDidStop`), live voice and
+  `voiceModeDeliverSpeakingChanged`; and `AgentVoiceSettingsManifest(enabled:)`.
+
+### Fixed
+
+- In the TUI, with a live voice model (Gemini Live, OpenAI or xAI realtime),
+  opening, switching or closing the `/subagent` detail, or replacing it with
+  the `/artifacts` panel, no longer stops the answer the model is speaking:
+  `Esc` inside a panel only closes it (or goes back to its list), and `Esc`
+  outside a panel still stops the model.
+
+## [8.2.0] - 2026-12-11
+
+### Changed
+
 - When the in-process DS4 engine starts, the chat now shows `Starting DS4:`
   followed by the exact `key=value` options the engine is opened with, in
   order (for example `glm_mtp=1` when MTP is on, with `context_size`), so you
@@ -8078,7 +8185,8 @@ First stable release.
 - Removed local inference in favor of remote providers.
 - Removed the dedicated Xcode agent profile.
 
-[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.1.0...HEAD
+[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.2.0...HEAD
+[8.2.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.1.0...v8.2.0
 [8.1.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.3...v8.1.0
 [8.0.3]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.2...v8.0.3
 [8.0.2]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.1...v8.0.2

@@ -73,11 +73,6 @@ public struct ZenSharedChatReader: Sendable, Equatable {
         return "Chat · \(position)/\(messages.count)"
     }
 
-    /// `true` when the message `id` is kept and not read yet.
-    public func isUnread(_ id: UUID) -> Bool {
-        unreadMessageIDs.contains(id)
-    }
-
     /// Keeps the messages not kept yet (one per `Message.id`), evicting the
     /// oldest beyond ``capacity``, and returns the ones newly kept. An open
     /// reader keeps its selection; when the selected message was evicted, the
@@ -139,12 +134,5 @@ public struct ZenSharedChatReader: Sendable, Equatable {
     /// Forgets every message and closes the reader.
     public mutating func reset() {
         self = ZenSharedChatReader()
-    }
-
-    /// Reads the message `id` alone, as voice mode does once it read it
-    /// aloud; an unknown or already read message changes nothing, and a
-    /// message is never made unread again.
-    public mutating func markRead(_ id: UUID) {
-        unreadMessageIDs.remove(id)
     }
 }

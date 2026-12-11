@@ -70,7 +70,7 @@ extension ZenWindowSession {
     /// (``watchAdoptedTelegramTurn(_:)``); otherwise the queue drains once the
     /// line ends.
     private func stopTelegramControl() async {
-        let deactivation = await ZenWindowSteps.deactivateTelegram(in: sessionHost, slotID: slotID, presenter: presenter)
+        let deactivation = await ZenWindowSteps.deactivateTelegram(in: sessionHost, slotID: slotID)
         guard !isClosed else { return }
         isDrivenFromTelegram = deactivation.isDriving
         guard deactivation.hadChannel else {
@@ -111,10 +111,7 @@ extension ZenWindowSession {
     /// channel releases the prompt, so a task reads the reservation on the
     /// chat actor every ``adoptedTelegramTurnPollInterval``; once it is gone
     /// (released, cancelled, another session, a closed slot) the turn ends
-    /// for the window (``adoptedTelegramTurnDidEnd(_:)``). For voice mode it
-    /// is a turn of the window: its comments are read while it runs, and its
-    /// final answer, presented to this window once the slot came back, when
-    /// it ends.
+    /// for the window (``adoptedTelegramTurnDidEnd(_:)``).
     func watchAdoptedTelegramTurn(_ promptID: UUID) {
         guard !isClosed else { return }
         adoptedTelegramTurnTask?.cancel()
@@ -123,20 +120,14 @@ extension ZenWindowSession {
         let sessionHost = sessionHost
         let slotID = slotID
         let sleep = adoptedTelegramTurnSleep
-        let presenter = presenter
-        let voiceHost = voiceHost
-        voiceHost.post(.turnStarted(host: voiceHost))
         adoptedTelegramTurnTask = Task { [weak self] in
             while await ZenWindowSteps.isReserved(promptID, in: sessionHost, slotID: slotID) {
                 do {
                     try await sleep(Self.adoptedTelegramTurnPollInterval)
                 } catch {
-                    voiceHost.post(.turnEnded(finalAnswer: nil, host: voiceHost))
                     return
                 }
             }
-            let finalAnswer = await ZenWindowSteps.takeAdoptedFinalAnswer(from: presenter)
-            voiceHost.post(.turnEnded(finalAnswer: Task.isCancelled ? nil : finalAnswer, host: voiceHost))
             guard !Task.isCancelled else { return }
             self?.adoptedTelegramTurnDidEnd(promptID)
         }

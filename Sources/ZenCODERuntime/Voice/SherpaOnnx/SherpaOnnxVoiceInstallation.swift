@@ -2,32 +2,20 @@
 //  SherpaOnnxVoiceInstallation.swift
 //  ZenCODE
 //
-//  Layout of the downloaded Linux voice-mode files under
+//  Layout of the downloaded Linux voice-message transcription files under
 //  `<support directory>/voice`. Each asset is installed atomically (staged,
 //  verified, then moved into place), so the presence of an asset's directory
-//  or file means it is complete. Exactly one Piper voice is kept installed.
+//  or file means it was complete when installed; whether it is still usable
+//  (laid out as expected) is checked by `condition(of:)`. Voices downloaded by
+//  earlier versions may still be there: the setup's Download deletes them
+//  (`SherpaOnnxVoiceInstaller.removeUnusedFiles()`) and a setup that finishes
+//  with Telegram remote control disabled deletes the whole folder.
 //
 
 import Foundation
 
-/// The files voice mode runs with, resolved from a complete installation.
-package struct SherpaOnnxRuntimePaths: Sendable, Equatable {
-    let recognizerProgram: URL
-    let synthesizerProgram: URL
-    let voiceActivityModel: URL
-    let encoder: URL
-    let decoder: URL
-    let joiner: URL
-    let recognizerTokens: URL
-    let voice: SherpaOnnxVoice
-    let voiceModel: URL
-    let voiceTokens: URL
-    let voiceDataDirectory: URL
-}
-
-/// The files that transcribe an audio file (Telegram voice messages). They
-/// are part of every voice mode installation; no Piper voice is needed.
-struct SherpaOnnxTranscriptionPaths: Sendable, Equatable {
+/// The files that transcribe an audio file (Telegram voice messages).
+package struct SherpaOnnxTranscriptionPaths: Sendable, Equatable {
     let program: URL
     let voiceActivityModel: URL
     let encoder: URL
@@ -37,6 +25,14 @@ struct SherpaOnnxTranscriptionPaths: Sendable, Equatable {
 }
 
 package struct SherpaOnnxVoiceInstallation: Sendable {
+    /// How an asset sits in the folder: not there, there but not laid out as
+    /// transcription needs it, or ready.
+    enum AssetCondition: Sendable, Equatable {
+        case missing
+        case damaged
+        case usable
+    }
+
     static let directoryName = "voice"
     /// Download and extraction scratch space, removed after every install.
     static let stagingDirectoryName = ".staging"
@@ -79,116 +75,120 @@ package struct SherpaOnnxVoiceInstallation: Sendable {
         }
     }
 
-    /// Catalog voices currently installed, in catalog order.
-    package func installedVoices() -> [SherpaOnnxVoice] {
-        SherpaOnnxVoiceCatalog.voices.filter { isInstalled($0.asset) }
+    /// `bin/<program>` of the runtime, which transcribes an audio file.
+    private func programURL(in runtime: SherpaOnnxAsset) -> URL {
+        installedURL(for: runtime)
+            .appendingPathComponent("bin", isDirectory: true)
+            .appendingPathComponent(SherpaOnnxVoiceCatalog.fileRecognizerProgramName)
     }
 
-    package var hasInstalledFiles: Bool {
-        let entries = (try? FileManager.default.contentsOfDirectory(atPath: directoryURL.path)) ?? []
-        return entries.contains { $0 != Self.stagingDirectoryName }
-    }
-
-    /// Assets still to download before `voice` can run. `nil` when this
-    /// architecture has no prebuilt programs.
-    package func missingAssets(for voice: SherpaOnnxVoice) -> [SherpaOnnxAsset]? {
-        guard let shared = SherpaOnnxVoiceCatalog.sharedAssets() else {
-            return nil
+    /// Where an asset stands: `missing` when its directory or file is not
+    /// there, `damaged` when it is but the runtime's program is not executable
+    /// or one of the recognizer's files (encoder, decoder, joiner, tokens) is
+    /// absent, `usable` otherwise. Assets other than the runtime and the
+    /// recognizer need nothing beyond being installed.
+    func condition(of asset: SherpaOnnxAsset) -> AssetCondition {
+        guard isInstalled(asset) else {
+            return .missing
         }
-        return (shared + [voice.asset]).filter { !isInstalled($0) }
-    }
-
-    /// Paths for running voice mode, or the reason it cannot run yet.
-    package func runtimePaths() -> Result<SherpaOnnxRuntimePaths, SherpaOnnxVoiceInstallError> {
-        guard let runtime = SherpaOnnxVoiceCatalog.runtime else {
-            return .failure(.unsupportedArchitecture)
-        }
-        guard let voice = installedVoices().first,
-              isInstalled(runtime),
-              isInstalled(SherpaOnnxVoiceCatalog.recognizer),
-              isInstalled(SherpaOnnxVoiceCatalog.voiceActivityDetector) else {
-            return .failure(.notInstalled)
-        }
-        let bin = installedURL(for: runtime).appendingPathComponent("bin", isDirectory: true)
-        let recognizerDirectory = installedURL(for: SherpaOnnxVoiceCatalog.recognizer)
-        let voiceDirectory = installedURL(for: voice.asset)
-        guard let voiceModel = Self.singleModelFile(in: voiceDirectory) else {
-            return .failure(.unexpectedLayout(voice.asset.fileName))
-        }
-        let paths = SherpaOnnxRuntimePaths(
-            recognizerProgram: bin.appendingPathComponent(SherpaOnnxVoiceCatalog.recognizerProgramName),
-            synthesizerProgram: bin.appendingPathComponent(SherpaOnnxVoiceCatalog.synthesizerProgramName),
-            voiceActivityModel: installedURL(for: SherpaOnnxVoiceCatalog.voiceActivityDetector),
-            encoder: recognizerDirectory.appendingPathComponent(SherpaOnnxVoiceCatalog.recognizerEncoderFileName),
-            decoder: recognizerDirectory.appendingPathComponent(SherpaOnnxVoiceCatalog.recognizerDecoderFileName),
-            joiner: recognizerDirectory.appendingPathComponent(SherpaOnnxVoiceCatalog.recognizerJoinerFileName),
-            recognizerTokens: recognizerDirectory.appendingPathComponent(SherpaOnnxVoiceCatalog.tokensFileName),
-            voice: voice,
-            voiceModel: voiceModel,
-            voiceTokens: voiceDirectory.appendingPathComponent(SherpaOnnxVoiceCatalog.tokensFileName),
-            voiceDataDirectory: voiceDirectory.appendingPathComponent(
-                SherpaOnnxVoiceCatalog.voiceDataDirectoryName,
-                isDirectory: true
-            )
-        )
         let fileManager = FileManager.default
-        for program in [paths.recognizerProgram, paths.synthesizerProgram]
-        where !fileManager.isExecutableFile(atPath: program.path) {
-            return .failure(.unexpectedLayout(runtime.fileName))
+        let isLaidOutAsExpected: Bool
+        if asset == SherpaOnnxVoiceCatalog.runtime {
+            isLaidOutAsExpected = fileManager.isExecutableFile(atPath: programURL(in: asset).path)
+        } else if asset == SherpaOnnxVoiceCatalog.recognizer {
+            let directory = installedURL(for: asset)
+            isLaidOutAsExpected = [
+                SherpaOnnxVoiceCatalog.recognizerEncoderFileName,
+                SherpaOnnxVoiceCatalog.recognizerDecoderFileName,
+                SherpaOnnxVoiceCatalog.recognizerJoinerFileName,
+                SherpaOnnxVoiceCatalog.tokensFileName
+            ].allSatisfy {
+                fileManager.fileExists(atPath: directory.appendingPathComponent($0).path)
+            }
+        } else {
+            isLaidOutAsExpected = true
         }
-        for file in [paths.encoder, paths.decoder, paths.joiner, paths.recognizerTokens]
-        where !fileManager.fileExists(atPath: file.path) {
-            return .failure(.unexpectedLayout(SherpaOnnxVoiceCatalog.recognizer.fileName))
+        return isLaidOutAsExpected ? .usable : .damaged
+    }
+
+    /// Whether `asset` is installed and usable: the same conditions
+    /// `transcriptionPaths()` requires.
+    func isUsable(_ asset: SherpaOnnxAsset) -> Bool {
+        condition(of: asset) == .usable
+    }
+
+    /// Whether anything at all is in the folder: transcription files, voices
+    /// downloaded by earlier versions, or the staging scratch space.
+    package var hasContents: Bool {
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: directoryURL.path)) ?? []
+        return !entries.isEmpty
+    }
+
+    /// Names of the top-level entries that are not the staging scratch space
+    /// and not the installed name of a transcription asset: Piper voices and
+    /// other files of earlier versions. Empty when this architecture has no
+    /// prebuilt programs, so nothing is ever treated as unused there.
+    func unusedEntryNames() -> [String] {
+        guard let assets = SherpaOnnxVoiceCatalog.transcriptionAssets() else {
+            return []
         }
-        for file in [paths.voiceTokens, paths.voiceDataDirectory]
-        where !fileManager.fileExists(atPath: file.path) {
-            return .failure(.unexpectedLayout(voice.asset.fileName))
-        }
-        return .success(paths)
+        let keptNames = Set(assets.map(\.installedName) + [Self.stagingDirectoryName])
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: directoryURL.path)) ?? []
+        return entries.filter { !keptNames.contains($0) }
+    }
+
+    /// Whether the folder holds voices or files that no transcription asset
+    /// accounts for. `false` when this architecture has no prebuilt programs.
+    package var hasUnusedFiles: Bool {
+        !unusedEntryNames().isEmpty
+    }
+
+    /// Whether at least one of the transcription assets is installed. `false`
+    /// when this architecture has no prebuilt programs, and when the folder
+    /// holds only voices downloaded by earlier versions.
+    package var hasInstalledTranscriptionAssets: Bool {
+        SherpaOnnxVoiceCatalog.transcriptionAssets()?.contains { isInstalled($0) } ?? false
+    }
+
+    /// Transcription assets to download: the missing ones and the installed
+    /// ones that are not usable, which the download replaces. `nil` when this
+    /// architecture has no prebuilt programs.
+    package func transcriptionAssetsToDownload() -> [SherpaOnnxAsset]? {
+        SherpaOnnxVoiceCatalog.transcriptionAssets()?.filter { !isUsable($0) }
     }
 
     /// Paths for transcribing audio files, or the reason it cannot run yet.
     /// Only the programs, the recognizer and the voice activity detector are
     /// required.
-    func transcriptionPaths() -> Result<SherpaOnnxTranscriptionPaths, SherpaOnnxVoiceInstallError> {
+    package func transcriptionPaths() -> Result<SherpaOnnxTranscriptionPaths, SherpaOnnxVoiceInstallError> {
         guard let runtime = SherpaOnnxVoiceCatalog.runtime else {
             return .failure(.unsupportedArchitecture)
         }
-        guard isInstalled(runtime),
-              isInstalled(SherpaOnnxVoiceCatalog.recognizer),
-              isInstalled(SherpaOnnxVoiceCatalog.voiceActivityDetector) else {
+        let recognizer = SherpaOnnxVoiceCatalog.recognizer
+        let voiceActivityDetector = SherpaOnnxVoiceCatalog.voiceActivityDetector
+        let runtimeCondition = condition(of: runtime)
+        let recognizerCondition = condition(of: recognizer)
+        let voiceActivityCondition = condition(of: voiceActivityDetector)
+        guard runtimeCondition != .missing,
+              recognizerCondition != .missing,
+              voiceActivityCondition != .missing else {
             return .failure(.notInstalled)
         }
-        let recognizerDirectory = installedURL(for: SherpaOnnxVoiceCatalog.recognizer)
-        let paths = SherpaOnnxTranscriptionPaths(
-            program: installedURL(for: runtime)
-                .appendingPathComponent("bin", isDirectory: true)
-                .appendingPathComponent(SherpaOnnxVoiceCatalog.fileRecognizerProgramName),
-            voiceActivityModel: installedURL(for: SherpaOnnxVoiceCatalog.voiceActivityDetector),
+        guard runtimeCondition == .usable else {
+            return .failure(.unexpectedLayout(runtime.fileName))
+        }
+        guard recognizerCondition == .usable else {
+            return .failure(.unexpectedLayout(recognizer.fileName))
+        }
+        let recognizerDirectory = installedURL(for: recognizer)
+        return .success(SherpaOnnxTranscriptionPaths(
+            program: programURL(in: runtime),
+            voiceActivityModel: installedURL(for: voiceActivityDetector),
             encoder: recognizerDirectory.appendingPathComponent(SherpaOnnxVoiceCatalog.recognizerEncoderFileName),
             decoder: recognizerDirectory.appendingPathComponent(SherpaOnnxVoiceCatalog.recognizerDecoderFileName),
             joiner: recognizerDirectory.appendingPathComponent(SherpaOnnxVoiceCatalog.recognizerJoinerFileName),
             tokens: recognizerDirectory.appendingPathComponent(SherpaOnnxVoiceCatalog.tokensFileName)
-        )
-        let fileManager = FileManager.default
-        guard fileManager.isExecutableFile(atPath: paths.program.path) else {
-            return .failure(.unexpectedLayout(runtime.fileName))
-        }
-        for file in [paths.encoder, paths.decoder, paths.joiner, paths.tokens]
-        where !fileManager.fileExists(atPath: file.path) {
-            return .failure(.unexpectedLayout(SherpaOnnxVoiceCatalog.recognizer.fileName))
-        }
-        return .success(paths)
-    }
-
-    /// The only `.onnx` file of a Piper voice directory.
-    static func singleModelFile(in directory: URL) -> URL? {
-        let models = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
-            .filter { $0.hasSuffix(".onnx") }
-        guard models.count == 1 else {
-            return nil
-        }
-        return directory.appendingPathComponent(models[0])
+        ))
     }
 }
 
@@ -207,9 +207,9 @@ package enum SherpaOnnxVoiceInstallError: LocalizedError, Equatable {
         case .unsupportedArchitecture:
             return "No prebuilt sherpa-onnx programs exist for this processor architecture."
         case .notInstalled:
-            return "Voice mode files are not installed. Run zen --setup and choose Voice mode to download them."
+            return "Voice-message transcription files are not installed. Run zen --setup, open Telegram remote control and choose Download voice-message files."
         case let .missingTool(tool):
-            return "The \(tool) program is required to unpack the voice mode files. Install it with your package manager and try again."
+            return "The \(tool) program is required to unpack the voice-message transcription files. Install it with your package manager and try again."
         case let .httpStatus(status):
             return "The download failed with HTTP status \(status)."
         case let .sizeMismatch(fileName, expected, actual):
@@ -219,7 +219,7 @@ package enum SherpaOnnxVoiceInstallError: LocalizedError, Equatable {
         case let .extractionFailed(fileName, reason):
             return "\(fileName) could not be unpacked: \(reason)"
         case let .unexpectedLayout(fileName):
-            return "\(fileName) does not contain the expected files. Reinstall it from zen --setup > Voice mode."
+            return "\(fileName) does not contain the expected files. Download it again from zen --setup > Telegram remote control > Download voice-message files."
         }
     }
 }

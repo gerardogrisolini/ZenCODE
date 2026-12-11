@@ -26,7 +26,7 @@ package enum MacRealtimeVoiceAudioError: LocalizedError, Equatable {
 /// Captured samples reach `onCapture` as PCM16 blocks of 100 ms; playback
 /// takes PCM16 and reports when it is drained. When the audio hardware
 /// changes and the engine stops itself, the device starts again once the
-/// changes settle, as the dictation voice mode does, up to a limit; the
+/// changes settle (see `VoiceChangeSettler`), up to a limit; the
 /// playback queue is dropped then. Audio never touches the disk.
 package final class MacRealtimeVoiceAudio: RealtimeVoiceAudio {
     static let audioRestartFailedMessage = "ZenCODE: live voice audio could not restart after the audio device changed: the audio engine keeps stopping. Run /voice on to retry.\n"
@@ -232,7 +232,7 @@ package final class MacRealtimeVoiceAudio: RealtimeVoiceAudio {
     private func audioConfigurationChanged() {
         let change = state.withLock { $0.audioChanges.begin() }
         Task(name: "ZenCODE.realtime-audio-change") { [weak self] in
-            try? await Task.sleep(for: DictationVoiceModeController.audioChangeSettling)
+            try? await Task.sleep(for: VoiceChangeSettler.settling)
             self?.restartDevice(after: change)
         }
     }

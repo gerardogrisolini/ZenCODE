@@ -8,9 +8,10 @@
 //  16 kHz mono WAV file; `sherpa-onnx-vad-with-offline-asr` then splits it on
 //  silences with the Silero voice activity detector and recognizes each
 //  segment with Parakeet TDT 0.6B v3 — the files installed by `zen --setup` >
-//  Voice mode. Parakeet recognizes the spoken language by itself. Every
-//  program runs as an external process, and the temporary WAV lives in a
-//  private directory removed as soon as the transcription ends.
+//  Telegram remote control > Download voice-message files. Parakeet
+//  recognizes the spoken language by itself. Every program runs as an
+//  external process, and the temporary WAV lives in a private directory
+//  removed as soon as the transcription ends.
 //
 
 import FeatureKit
@@ -119,7 +120,7 @@ struct SherpaOnnxFileTranscriber: Sendable {
         self.temporaryDirectory = temporaryDirectory
     }
 
-    /// The transcriber for `audio`, or why it cannot run: voice mode files
+    /// The transcriber for `audio`, or why it cannot run: voice-message files
     /// missing (`SherpaOnnxVoiceInstallError`) or no decoder installed.
     static func make(
         installation: SherpaOnnxVoiceInstallation,

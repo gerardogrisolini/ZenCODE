@@ -2,7 +2,8 @@
 //  SherpaOnnxVoiceInstaller.swift
 //  ZenCODE
 //
-//  Downloads, verifies and installs the pinned Linux voice-mode files.
+//  Downloads, verifies and installs the pinned Linux voice-message
+//  transcription files.
 //  Every file is streamed into a private staging directory while its SHA-256
 //  is computed, checked against the pinned size and checksum, unpacked with
 //  the system `tar` when it is an archive, and only then moved into place.
@@ -113,13 +114,13 @@ package struct SherpaOnnxVoiceInstaller: Sendable {
         self.downloader = downloader
     }
 
-    /// Installs every missing file `voice` needs, then removes any other
-    /// installed voice so exactly one voice remains.
-    package func install(
-        voice: SherpaOnnxVoice,
+    /// Installs every transcription file that is missing or not usable, which
+    /// replaces a damaged copy. Voices and files of earlier versions are left
+    /// where they are: ``removeUnusedFiles()`` deletes them.
+    package func installTranscriptionAssets(
         progress: @Sendable (Step) -> Void = { _ in }
     ) async throws {
-        guard let missing = installation.missingAssets(for: voice) else {
+        guard let missing = installation.transcriptionAssetsToDownload() else {
             throw SherpaOnnxVoiceInstallError.unsupportedArchitecture
         }
         if missing.contains(where: { $0.kind != .file }) {
@@ -129,7 +130,6 @@ package struct SherpaOnnxVoiceInstaller: Sendable {
         for asset in missing {
             try await install(asset, progress: progress)
         }
-        try removeVoices(except: voice)
     }
 
     /// Downloads, verifies and installs one asset, replacing an existing copy.
@@ -206,13 +206,29 @@ package struct SherpaOnnxVoiceInstaller: Sendable {
         progress(.installed(asset))
     }
 
-    func removeVoices(except kept: SherpaOnnxVoice) throws {
-        for voice in installation.installedVoices() where voice != kept {
-            try FileManager.default.removeItem(at: installation.installedURL(for: voice.asset))
+    /// Deletes from the folder every top-level entry that is not the installed
+    /// name of a transcription asset: the Piper voices and the other files of
+    /// earlier versions. The `.staging` scratch space, which ``install(_:progress:)``
+    /// manages, is left alone, and nothing is removed when this architecture
+    /// has no prebuilt programs. Entries are removed with `removeItem`, which
+    /// deletes a symbolic link itself and never follows it out of the folder.
+    /// Best effort: an entry that cannot be removed stays and is tried again
+    /// next time. Returns whether anything was removed.
+    package func removeUnusedFiles() -> Bool {
+        let fileManager = FileManager.default
+        var removedAny = false
+        for name in installation.unusedEntryNames() {
+            let url = installation.directoryURL.appendingPathComponent(name)
+            if (try? fileManager.removeItem(at: url)) != nil {
+                removedAny = true
+            }
         }
+        return removedAny
     }
 
-    /// Deletes every downloaded voice-mode file.
+    /// Deletes the whole folder of the downloaded files, including voices
+    /// downloaded by earlier versions. Setup does it when it finishes with
+    /// Telegram remote control disabled.
     package func removeAll() throws {
         let fileManager = FileManager.default
         guard fileManager.fileExists(atPath: installation.directoryURL.path) else {

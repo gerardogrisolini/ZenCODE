@@ -43,7 +43,8 @@ public actor AgentVoiceTranscriptionService {
     /// Language of the macOS recognizer, e.g. `it`. Linux recognizes the
     /// spoken language by itself.
     private let languageCode: String
-    /// The sherpa-onnx files of `zen --setup` > Voice mode that transcribe on Linux.
+    /// The sherpa-onnx files of `zen --setup` > Telegram remote control that
+    /// transcribe on Linux.
     private let voiceInstallation: SherpaOnnxVoiceInstallation
 
     /// Reads the voice settings and the response language from `manifest`,
@@ -101,7 +102,7 @@ public actor AgentVoiceTranscriptionService {
         guard let model = await AppleSpeechModel.resolve(for: locale) else {
             throw AgentVoiceTranscriptionError.unsupportedLanguage(locale.identifier)
         }
-        let module = model.makeModule(for: .file)
+        let module = model.makeModule()
         do {
             try await AppleSpeechModel.installAssets(for: [module.module]) {
                 await progress?("Downloading the speech recognition model")
@@ -217,8 +218,7 @@ public actor AgentVoiceTranscriptionService {
     }
     #endif
 
-    /// Maps a voice language code to the recognizer locale. Platform neutral:
-    /// the terminal's dictation mode resolves its language with it as well.
+    /// Maps a voice language code to the recognizer locale. Platform neutral.
     package static func locale(for language: String?) -> Locale {
         guard let language = language?.nilIfBlank?.lowercased() else {
             return Locale(identifier: "en-US")

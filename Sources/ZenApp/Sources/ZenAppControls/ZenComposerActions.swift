@@ -57,18 +57,6 @@ public struct ZenComposerActions {
     /// history nor moves the suggestion highlight; `false` (the default)
     /// leaves the key its ordinary meaning.
     public var readerKey: @MainActor (ZenReaderKey) -> Bool
-    /// Where the cursor goes, in characters, once the owner changed the
-    /// draft itself (``ZenComposer``'s `draftUpdate` went from the first
-    /// update to the second, maybe skipping some in one render): from the
-    /// cursor before the change and the number of characters of the draft
-    /// after it, both in characters. The default keeps the cursor, clamped
-    /// to the draft.
-    public var cursorAfterDraftUpdate: @MainActor (
-        _ cursor: Int,
-        _ from: ZenComposerDraftUpdate,
-        _ to: ZenComposerDraftUpdate,
-        _ draftCount: Int
-    ) -> Int
 
     public init(
         submit: @escaping @MainActor () -> Void = {},
@@ -79,10 +67,7 @@ public struct ZenComposerActions {
         historyNext: @escaping @MainActor () -> Bool = { false },
         removeQueued: @escaping @MainActor (UUID) -> Void = { _ in },
         refreshMentions: @escaping @MainActor () -> Void = {},
-        readerKey: @escaping @MainActor (ZenReaderKey) -> Bool = { _ in false },
-        cursorAfterDraftUpdate: @escaping @MainActor (
-            Int, ZenComposerDraftUpdate, ZenComposerDraftUpdate, Int
-        ) -> Int = { cursor, _, _, draftCount in min(cursor, draftCount) }
+        readerKey: @escaping @MainActor (ZenReaderKey) -> Bool = { _ in false }
     ) {
         self.submit = submit
         self.stop = stop
@@ -93,6 +78,5 @@ public struct ZenComposerActions {
         self.removeQueued = removeQueued
         self.refreshMentions = refreshMentions
         self.readerKey = readerKey
-        self.cursorAfterDraftUpdate = cursorAfterDraftUpdate
     }
 }

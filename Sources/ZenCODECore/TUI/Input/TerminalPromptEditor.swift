@@ -39,7 +39,7 @@ struct TerminalPromptEditorContext: Sendable {
     var isOverlayActive = false
     /// A generation is running, so `Esc` means "stop" rather than "clear".
     var isProcessing = false
-    /// Voice mode is reading an answer aloud, so `Esc` stops the reading
+    /// Live voice is speaking an answer, so `Esc` stops the spoken answer
     /// rather than clearing the draft.
     var isSpeaking = false
     /// The fallback reader has no completion menu, so it must not consume

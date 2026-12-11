@@ -66,13 +66,10 @@ extension TerminalChat {
 
     func runInteractivePanelLoop() async throws {
         let eventQueue = TerminalChatEventQueue()
-        // An observation replays the room's retained transcript. Voice mode
-        // announces only what is sent from now on, never that replay; taken
-        // before the observation starts so a message sent in between is new.
-        voiceSession.announcementsSince = Date.now
-        // `/voice on` feeds dictated utterances into this FIFO.
+        // Live voice reports the start and end of a spoken answer into this
+        // FIFO.
         voiceEventQueue = eventQueue
-        // The panel's mode text names what voice mode does while the loop
+        // The panel's mode text names what live voice does while the loop
         // runs, and the status bar shows its indicator first; the teardown
         // ends the observation and clears both.
         let voiceStates = voiceSession.stateUpdates()
@@ -162,10 +159,9 @@ extension TerminalChat {
                 await statusBar.removeSharedChatReader()
             }
             // Synchronous fallback for early exits; the normal exit path stops
-            // voice mode explicitly below.
+            // live voice explicitly below.
             let voice = voiceSession.detachController()
             voiceEventQueue = nil
-            voiceModeHost.loop = nil
             Task(name: "ZenCODE.TUI.voice-stop") {
                 await voice?.stop()
             }
@@ -223,7 +219,6 @@ extension TerminalChat {
             // below opens nothing until the operator does.
             await statusBar.removeSharedChatReader()
             sharedChatRoomID = sessionID
-            let voiceAnnouncementsSince = Date.now
             sharedChatObservation = await startInteractiveSharedChatObservation(
                 roomID: sharedChatRoomID,
                 eventQueue: eventQueue
@@ -231,9 +226,8 @@ extension TerminalChat {
             sharedChatReadingBuffer = TerminalSharedChatReadingBuffer()
             isSharedChatReaderOpen = false
             await sharedChatUnreadCountDidChange()
-            // The retired room's messages are never announced in the new one,
-            // and an announcement of its being read stops here.
-            await voiceSession.targetDidChange(announcingMessagesSince: voiceAnnouncementsSince)
+            // The spoken answer about the retired session stops here.
+            await voiceSession.targetDidChange()
             interactiveReader.setSharedChatReaderOpen(false)
             readableSharedChatMentionHandles = await sessionRunner.sharedChatMentionHandles(
                 rootSessionID: sharedChatRoomID
@@ -433,7 +427,7 @@ extension TerminalChat {
             }
         }
 
-        /// A typed or dictated line, and what the loop did with it.
+        /// A typed line, and what the loop did with it.
         func handleSubmittedInputLine(_ line: String) async -> TerminalSubmittedInputOutcome {
             // While Telegram drives the slot the terminal runs only what takes
             // it back; everything else is refused before it is routed. The
@@ -505,49 +499,16 @@ extension TerminalChat {
             return await handleSubmittedPanelLine(line) ? .handled : .endsLoop
         }
 
-        /// A dictated slash-like utterance always runs as a plain prompt.
-        @discardableResult
-        func handleVoicePromptCompleted(_ result: TerminalVoicePromptResult) async -> TerminalSubmittedInputOutcome {
-            switch result.outcome {
-            case let .success(prompt):
-                // A dictation is never a command, whatever it reads: while
-                // Telegram drives the slot it is refused, a dictated `/exit`
-                // or `/telegram off` included.
-                guard await admitTerminalInput() else { return .refused }
-                if isGenerating || !queuedPrompts.isEmpty {
-                    guard queuedPrompts.enqueue(
-                        ChatQueuedPrompt<TerminalPromptOrigin>(
-                            text: prompt,
-                            origin: result.origin,
-                            mode: .directPrompt
-                        )
-                    ) else {
-                        let message = "ZenCODE: prompt queue is full; voice prompt was not queued."
-                        await writeFailureMessage(message + "\n")
-                        return .refused
-                    }
-                    await refreshQueuedPromptCount()
-                    scheduleQueuedPromptIfNeeded()
-                } else {
-                    await startDirectPrompt(prompt, origin: result.origin)
-                }
-            case let .failure(message):
-                await writeFailureMessage("ZenCODE: \(message)\n")
-            }
-            return .handled
-        }
-
         /// Repaints the open reader from the reading buffer, e.g. after new
-        /// messages or once voice mode consumed one, and publishes the unread
-        /// counts the panel's border and the composer's badges show. A closed
-        /// reader has nothing to repaint.
+        /// messages, and publishes the unread counts the panel's border and
+        /// the composer's badges show. A closed reader has nothing to repaint.
         func refreshSharedChatDock() async {
             if isSharedChatReaderOpen {
                 let entries = await sharedChatReaderEntries()
                 await withBottomOverlayTransition {
                     // Checked again after the suspensions: a reader closed
-                    // meanwhile (Ctrl+Y while voice mode consumed a message)
-                    // must not be installed open on screen again.
+                    // meanwhile (Ctrl+Y) must not be installed open on screen
+                    // again.
                     guard isSharedChatReaderOpen else { return }
                     await statusBar.setSharedChatReader(
                         entries: entries,
@@ -559,28 +520,7 @@ extension TerminalChat {
             await sharedChatUnreadCountDidChange()
         }
 
-        // What voice mode asks of this loop (see `TerminalVoiceModeHost`):
-        // the room it observes, its reader, and how a dictated line or
-        // prompt runs. Removed by the teardown above.
-        voiceModeHost.loop = TerminalVoiceModeHost.LoopBindings(
-            participants: {
-                await self.sessionRunner.sharedChatParticipants(rootSessionID: sharedChatRoomID)
-            },
-            isUnread: { sharedChatReadingBuffer.isUnread($0) },
-            markRead: { id in
-                // Reading aloud consumes the message like opening it in the dock.
-                sharedChatReadingBuffer.markRead(id: id)
-                await refreshSharedChatDock()
-            },
-            submitLine: { line in
-                await handleSubmittedInputLine(line)
-            },
-            submitPrompt: { result in
-                await handleVoicePromptCompleted(result)
-            }
-        )
-
-        // The model the loop starts on decides how voice mode runs (see
+        // The model the loop starts on decides whether live voice runs (see
         // `VoiceModeSession/followSessionModel()`). `voiceEventQueue` is set at
         // the top of this loop, so `followVoiceModel()` reaches the session,
         // which starts its controller in a task of its own.
@@ -749,26 +689,13 @@ extension TerminalChat {
                 // The prompt consumed whatever was staged, so the indicator must
                 // not keep advertising attachments that already left.
                 await synchronizePanelPendingAttachmentCount()
-                let didPresentEnding: Bool
                 if telegramPresentsEnding {
-                    didPresentEnding = await presentOwnTurnEndingInTelegram(
+                    await presentOwnTurnEndingInTelegram(
                         result, releasing: reservation
                     )
                 } else {
                     await finishPromptResult(result)
-                    didPresentEnding = true
                 }
-                var finalAnswer: String?
-                // An answer Telegram presented is not read aloud here. One read
-                // replaces a comment still being read: `speak` takes over
-                // whatever is being read and the answer is not subject to the
-                // "nothing else is being read" rule of comments. With no answer
-                // to read (failed turn, nothing to say, voice paused) a
-                // message set aside for the turn is announced right away.
-                if didPresentEnding, case let .success(success) = result {
-                    finalAnswer = success.finalAssistantContent
-                }
-                await voiceTurnDidEnd(finalAnswer: finalAnswer)
                 await refreshSharedChatPanelSuggestions()
                 await refreshStatusBarGitStatusSummaryAfterPromptIfNeeded()
                 // Release the room only once the queue state is final, so the
@@ -809,11 +736,6 @@ extension TerminalChat {
                 guard !newMessages.isEmpty else { continue }
                 await refreshSharedChatDock()
                 await refreshSharedChatPanelSuggestions()
-                // Voice mode announces the messages for the operator sent while
-                // it listens, one at a time, after whatever is being read. A
-                // replayed transcript is older than the observation and stays
-                // silent.
-                await voiceSession.handleSharedChatMessages(newMessages)
             case let .sharedChatObservationEnded(_, observationID):
                 // Ignore a delayed completion from an observation we already
                 // retired. A current stream ending is a lifecycle boundary even
@@ -879,28 +801,13 @@ extension TerminalChat {
                     rootSessionID: sharedChatRoomID
                 )
                 await refreshSharedChatPanelSuggestions()
-            case let .voicePromptCompleted(result):
-                await handleVoicePromptCompleted(result)
-            case let .voiceUtterance(utterance):
-                guard await voiceSession.handleUtterance(utterance) else {
-                    break eventLoop
-                }
             case let .voiceSpeakingChanged(isSpeaking):
-                // Only the end of speech moves the dialogue on, and only when
-                // nothing newer is being read.
                 await voiceSession.speakingChanged(isSpeaking)
-            case let .voiceCommentary(commentary, agentID, generation):
-                await deliverVoiceCommentary(
-                    commentary, agentID: agentID, generation: generation, isGenerating: isGenerating
-                )
-            case let .voiceDialogueTimedOut(token):
-                // The question lapses in silence; its message stays unread.
-                await voiceSession.answerDeadlineElapsed(token)
             }
         }
 
-        // Every way out of the loop passes here (end of input, `/exit`, a
-        // dictated exit, the queue finishing): an open `/subagent` or
+        // Every way out of the loop passes here (end of input, `/exit`, the
+        // queue finishing): an open `/subagent` or
         // `/artifacts` panel gives the terminal back before the teardown below.
         await closeDetailPanel(reason: .sessionEnded)
 

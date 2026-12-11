@@ -110,17 +110,11 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
     func presentToolCallPreview(_ preview: DirectAgentToolCallPreview) async {
         guard let chat else { return }
         // The header of a drawn call is where its commentary ends: the block
-        // closes first and is offered to voice mode now, as
-        // ``presentToolCallStarted(_:)`` does, which then finds it closed.
+        // closes first, as ``presentToolCallStarted(_:)`` does, which then
+        // finds it closed.
         if case let .toolStarted(name) = preview,
            TerminalToolCallPreviewFormatter.drawsTool(named: name) {
-            let generation = chat.voiceCommentaryGeneration
-            let offersCommentary = liveVoiceTurn == nil
-            let commentary = await closeAssistantBlock(of: chat)
-            // The provider of a live voice turn speaks by itself.
-            if offersCommentary {
-                chat.offerVoiceCommentary(commentary, generation: generation)
-            }
+            await closeAssistantBlock(of: chat)
         }
         await chat.writeToolCallPreview(preview)
     }
@@ -128,16 +122,8 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
     func presentToolCallStarted(_ toolCall: DirectAgentToolCall) async {
         guard let chat else { return }
         // The text written before a tool call is a comment on what is about
-        // to happen: besides showing it, offer it to voice mode, which reads
-        // it aloud when it can.
-        let generation = chat.voiceCommentaryGeneration
-        let offersCommentary = liveVoiceTurn == nil
-        let commentary = await closeAssistantBlock(of: chat)
-        // The provider of a live voice turn speaks by itself: its comment is
-        // shown, never read aloud a second time.
-        if offersCommentary {
-            chat.offerVoiceCommentary(commentary, generation: generation)
-        }
+        // to happen: its block closes here.
+        await closeAssistantBlock(of: chat)
         await chat.writeToolCallStarted(toolCall)
         await chat.publishSubAgentOverviewIfChanged(relatedToolName: toolCall.name)
         if DirectSubAgentRuntime.isSubAgentToolName(toolCall.name) {
@@ -187,7 +173,6 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
     /// the baseline, records the artifacts, and publishes the overview.
     func presentSubAgentToolEvent(_ event: DirectSubAgentToolEvent) async {
         guard let chat else { return }
-        chat.offerSubAgentVoiceCommentary(event)
         await chat.renderCoordinator.recordSubAgentToolEvent(event)
         if TerminalChat.shouldRefreshGitStatus(for: event) {
             await chat.refreshStatusBarGitStatusSummaryForFileMutation()
@@ -208,17 +193,15 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
         guard let chat else { return }
         // The same turn continues: its live artifacts stay accumulated for the
         // composer's badge, which follows the next turn's report or the end.
-        _ = await closeAssistantBlock(of: chat)
+        await closeAssistantBlock(of: chat)
         await chat.finishStreamingOutput()
     }
 
-    /// Closes the assistant block at a tool boundary and returns its whole
-    /// text, which voice mode reads. A streamed block is on screen already;
-    /// a held one (a live voice turn's) is written now.
-    private func closeAssistantBlock(of chat: TerminalChat) async -> String {
-        guard let block = await currentAssistantOutput?.closeBlock() else { return "" }
+    /// Closes the assistant block at a tool boundary. A streamed block is on
+    /// screen already; a held one (a live voice turn's) is written now.
+    private func closeAssistantBlock(of chat: TerminalChat) async {
+        guard let block = await currentAssistantOutput?.closeBlock() else { return }
         await chat.writeAssistantContent(block.unwrittenText)
-        return block.text
     }
 
     /// The final answer of a live voice turn: the text after its last tool

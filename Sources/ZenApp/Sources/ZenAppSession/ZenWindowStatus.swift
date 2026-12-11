@@ -90,14 +90,10 @@ public struct ZenStartupSummary: Equatable, Sendable {
 public struct ZenQueuedLine: Identifiable, Equatable, Sendable {
     public let id: UUID
     public let text: String
-    /// Dictated text that reads as a command: it runs as a prompt, never as
-    /// a command (voice mode's rule).
-    public let isPlainPrompt: Bool
 
-    public init(id: UUID = UUID(), text: String, isPlainPrompt: Bool = false) {
+    public init(id: UUID = UUID(), text: String) {
         self.id = id
         self.text = text
-        self.isPlainPrompt = isPlainPrompt
     }
 }
 

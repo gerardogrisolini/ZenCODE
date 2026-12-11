@@ -96,17 +96,13 @@ import ZenCODECore
 /// running, with a line running) and shows itself disabled meanwhile; the
 /// refusal itself, and its message, are unchanged.
 ///
-/// Voice mode (`/voice`, ``ZenAppRuntime/voiceState``) is the app's, one for
+/// Live voice (`/voice`, ``ZenAppRuntime/voiceState``) is the app's, one for
 /// every window, and follows the active window
 /// (``ZenAppRuntime/activeVoiceWindowID``); the window is its host there
-/// (``ZenWindowVoiceHost``). While it is the active one, the speech
-/// recognized but not sent yet shows live at the end of ``draft``
-/// (``voiceDictation``), voice sends the whole draft by the voice rules, the
-/// final answers of its turns and the comments of its main agent are read
-/// aloud, the messages of its room for the operator are announced, and its
-/// prompts carry voice mode's instruction. An edit of the draft turns the
-/// dictation shown into ordinary text. Esc (``handleEscape()``) stops a
-/// reading and leaves the draft alone.
+/// (``ZenWindowVoiceHost``). While it is the active one and its model is a
+/// live voice model, the provider hears the microphone and speaks its
+/// answers. Esc (``handleEscape()``) stops the spoken answer and leaves the
+/// draft alone.
 ///
 /// Every action returns at once; the work runs in tasks that hop to the chat
 /// actor.
@@ -225,22 +221,8 @@ public final class ZenWindowSession: Identifiable {
     public internal(set) var commandContext: ChatCommandContext = []
     /// The commands the operator sees now, in display order.
     public internal(set) var commandDescriptors: [ChatCommandDescriptor] = ZenAppCommands.visibleDescriptors(in: [])
-    /// The text of the input field. A change that is not the dictation's own
-    /// (the operator typed or edited, a recall of the history, a submit)
-    /// turns the dictation shown into ordinary text: voice forgets it.
-    public var draft = "" {
-        didSet {
-            draftDidChange(from: oldValue)
-        }
-    }
-    /// The voice dictation shown at the end of ``draft``, while this window
-    /// is the one voice mode follows; its preview covers ``draft`` from
-    /// ``ZenVoiceDictationDraft/Preview/start`` to the end.
-    public internal(set) var voiceDictation = ZenVoiceDictationDraft()
-    /// The latest change the dictation made to ``draft``, for the composer's
-    /// cursor (``ZenVoiceDictationDraft/cursor(_:after:draftCount:)``);
-    /// `nil` before the first.
-    public internal(set) var voiceDictationUpdate: ZenVoiceDictationUpdate?
+    /// The text of the input field.
+    public var draft = ""
     /// The file artifacts of the transcript's `.fileArtifacts` rows, grouped
     /// by artifact turn (``ZenArtifactTurnGroup/groups(in:readIDs:)``), for the
     /// artifacts sidebar; reassigned only when they change.
@@ -371,8 +353,6 @@ public final class ZenWindowSession: Identifiable {
     @ObservationIgnored let sharedChatObservation: ZenSharedChatObservation
     /// The window as the host of the app's voice session.
     @ObservationIgnored let voiceHost: ZenWindowVoiceHost
-    /// The dictation itself is changing ``draft``: not an edit.
-    @ObservationIgnored var isApplyingVoiceDictation = false
     /// Awaited before an auto-trigger of the shared chat is answered, for
     /// tests.
     @ObservationIgnored var sharedChatTriggerWillResolve: (@Sendable () async -> Void)?
@@ -614,16 +594,9 @@ public final class ZenWindowSession: Identifiable {
             savedSessionLoadStep: { [weak self] step in
                 Task { @MainActor in self?.savedSessionLoadDidReach(step) }
             },
-            voiceCommentary: { [weak voiceHost] commentary in
-                guard let voiceHost else { return }
-                voiceHost.post(.commentary(commentary, host: voiceHost))
-            },
-            subAgentCommentary: { [weak voiceHost] commentary in
-                voiceHost?.postSubAgentCommentary(commentary)
-            },
             voiceModel: { [weak voiceHost] in
-                // The model of the session the window runs decides how voice
-                // mode runs, while the window is the active one.
+                // The model of the session the window runs decides whether
+                // live voice runs, while the window is the active one.
                 guard let voiceHost else { return }
                 voiceHost.post(.followModel(host: voiceHost))
             }

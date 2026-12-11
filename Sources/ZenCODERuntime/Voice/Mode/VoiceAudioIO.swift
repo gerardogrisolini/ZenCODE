@@ -13,14 +13,11 @@ enum VoicePCM {
 }
 
 enum VoiceAudioError: LocalizedError, Equatable {
-    case unsupportedPlatform
     case noInputDevice
     case unsupportedInputFormat
 
     var errorDescription: String? {
         switch self {
-        case .unsupportedPlatform:
-            return "Voice mode requires macOS."
         case .noInputDevice:
             return "No microphone input device is available."
         case .unsupportedInputFormat:
@@ -33,14 +30,15 @@ enum VoiceAudioError: LocalizedError, Equatable {
 import AVFoundation
 import CoreAudio
 
-/// Microphone capture and voice playback for voice mode.
+/// Microphone capture and voice playback for live voice.
 ///
 /// Capture and playback share one `AVAudioEngine` whose I/O nodes run in the
 /// system voice-processing mode, so the echo of everything played through the
-/// engine is cancelled from the microphone signal and the reading never enters
-/// the recognition. Voice mode also drops the microphone's samples while an
-/// answer is read (`setCaptureEnabled(_:)`), and the engine has to keep
-/// capturing then, since playback goes through it. When voice processing is
+/// engine is cancelled from the microphone signal and the provider's spoken
+/// answer never reaches the provider again. Live voice can also drop the
+/// microphone's samples while an answer plays (`setCaptureEnabled(_:)`), and
+/// the engine has to keep capturing then, since playback goes through it. When
+/// voice processing is
 /// unavailable, or the engine cannot start with it on the current output, the
 /// device runs without echo cancellation and `start` reports it.
 ///
@@ -53,14 +51,12 @@ import CoreAudio
 ///
 /// Captured audio is delivered as mono 24 kHz Float32 samples; playback takes
 /// the same format. Public methods are driven serially by one voice
-/// controller, except `enqueuePlayback`, which the synthesizer calls from its
-/// own queue: starting, stopping and scheduling playback are serialized by
+/// controller, except `enqueuePlayback`, which may be called from another
+/// queue: starting, stopping and scheduling playback are serialized by
 /// `engineLock`, so playback never reaches an engine being stopped. The audio
 /// callbacks only touch the state protected by `lock`. Audio never touches the
 /// disk.
 final class VoiceAudioDevice: @unchecked Sendable {
-    static let isSupported = true
-
     static let sampleFormat = AVAudioFormat(
         commonFormat: .pcmFormatFloat32,
         sampleRate: Double(VoicePCM.sampleRate),
@@ -78,8 +74,8 @@ final class VoiceAudioDevice: @unchecked Sendable {
     private let player = AVAudioPlayerNode()
     private var converter: AVAudioConverter?
     private var onSamples: (@Sendable ([Float]) -> Void)?
-    /// Whether the microphone's samples reach `onSamples`: voice mode turns
-    /// it off while an answer is read, without stopping capture or playback.
+    /// Whether the microphone's samples reach `onSamples`: live voice may turn
+    /// it off while an answer plays, without stopping capture or playback.
     private var isCaptureEnabled = true
     private var playbackGeneration: UInt64 = 0
     private var isRunning = false
@@ -297,9 +293,9 @@ final class VoiceAudioDevice: @unchecked Sendable {
 
     /// Whether the microphone's samples reach `onSamples`. The device keeps
     /// capturing and its engine keeps running, since playback goes through it
-    /// and its echo cancellation hears the reading as its own output: while
-    /// `false` the samples are dropped, so what is said over a reading is
-    /// never recognized.
+    /// and its echo cancellation hears the answer as its own output: while
+    /// `false` the samples are dropped, so nothing said over the answer is
+    /// sent.
     func setCaptureEnabled(_ enabled: Bool) {
         lock.withLock { isCaptureEnabled = enabled }
     }
@@ -430,44 +426,5 @@ final class VoiceConverterFeed: @unchecked Sendable {
         status.pointee = .haveData
         return buffer
     }
-}
-#else
-/// Voice mode needs AVFoundation; elsewhere the device never starts.
-final class VoiceAudioDevice: Sendable {
-    static let isSupported = false
-
-    static func requestMicrophoneAccess() async -> Bool {
-        false
-    }
-
-    @discardableResult
-    func start(
-        onSamples: @escaping @Sendable ([Float]) -> Void,
-        onConfigurationChange: @escaping @Sendable () -> Void
-    ) throws -> Bool {
-        throw VoiceAudioError.unsupportedPlatform
-    }
-
-    var hasStoppedItself: Bool {
-        false
-    }
-
-    var outputDeviceName: String? {
-        nil
-    }
-
-    @discardableResult
-    func enqueuePlayback(
-        _ samples: [Float],
-        completion: (@Sendable () -> Void)? = nil
-    ) -> Bool {
-        false
-    }
-
-    func interruptPlayback() {}
-
-    func setCaptureEnabled(_ enabled: Bool) {}
-
-    func stop() {}
 }
 #endif

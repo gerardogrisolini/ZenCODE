@@ -61,9 +61,8 @@ extension TerminalChat {
             modelID,
             emitStatus: reason == .agentSwitched || configuration.hostedModels != nil
         )
-        // The preloaded model decides how voice mode runs: live voice on a
-        // provider model, dictation on every other one (nothing outside the
-        // panel loop).
+        // The preloaded model decides whether live voice runs: only on a
+        // live provider model (nothing outside the panel loop).
         await followVoiceModel(sessionChanged: true)
     }
 
@@ -90,7 +89,7 @@ extension TerminalChat {
             refreshArtifactsUnreadBadge()
             // Before the panel loop rebinds the shared-chat relay to the new room.
             await rebindTelegramTopicToCurrentSession()
-            // The new session's model decides how voice mode runs.
+            // The new session's model decides whether live voice runs.
             await followVoiceModel(sessionChanged: true)
         case .savedSessionWillLoad:
             await closeDetailPanel(reason: .sessionEnded)
@@ -102,7 +101,7 @@ extension TerminalChat {
             await savedSessionLoadDidRestore(transcript: transcript, contextWindow: contextWindow)
             // As after a new session: counted again under the new epoch.
             refreshArtifactsUnreadBadge()
-            // The restored session's model decides how voice mode runs.
+            // The restored session's model decides whether live voice runs.
             await followVoiceModel(sessionChanged: true)
         case let .sessionDidCompact(contextWindow):
             _ = await statusBar.update(contextWindow: contextWindow)

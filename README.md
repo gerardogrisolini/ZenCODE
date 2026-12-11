@@ -29,7 +29,7 @@ or sign in with your existing ChatGPT or Claude subscription.
 - **Provider-agnostic** — any OpenAI-compatible endpoint (OpenRouter, local servers, any `/v1` API), or a browser sign-in with your ChatGPT or Claude subscription.
 - **One native binary** — a single compiled binary with no interpreter or Node event loop, suitable for constrained ARM boards. It runs on macOS, Linux, and Windows (via WSL); inference always stays on the configured provider, whether cloud, subscription, or local.
 - **Automation-friendly** — run a one-shot prompt as plain text or consume the versioned `--jsonl` lifecycle stream from scripts and CI.
-- **Voice and remote control** — `/voice on` lets you speak prompts to any agent and hear the answers. Speech is recognized and synthesized on your machine (Apple speech frameworks on macOS, sherpa-onnx on Linux); the provider only receives text. You can also drive ZenCODE remotely via Telegram, where voice notes become prompts. See [voice.md](Docs/voice.md).
+- **Voice and remote control** — with a live voice model (Gemini Live, OpenAI or xAI realtime, or a custom realtime endpoint), `/voice` lets you speak to any agent and hear its answers live. You can also drive ZenCODE remotely via Telegram, where voice notes are transcribed on your machine (Apple speech recognition on macOS, sherpa-onnx on Linux) and become prompts. See [voice.md](Docs/voice.md).
 
 See [Why ZenCODE](Docs/why-zen.md) for the full rationale.
 
@@ -69,7 +69,7 @@ ZenCODE supports several ways to run the model, all selected with `zen --setup`:
 
 ```bash
 curl -fsSL "https://raw.githubusercontent.com/gerardogrisolini/ZenCODE/main/Scripts/install.sh" \
-  | bash -s -- --ref v8.1.0
+  | bash -s -- --ref v8.2.0
 ```
 
 `--ref` pins the source checkout to the release tag. Replace it with the latest
@@ -93,7 +93,7 @@ requirements; confirm the selected compiler with `swift --version`.
 
 ```bash
 curl -fsSL "https://raw.githubusercontent.com/gerardogrisolini/ZenCODE/main/Scripts/install-linux.sh" \
-  | bash -s -- --ref v8.1.0
+  | bash -s -- --ref v8.2.0
 ```
 
 For a development build from the moving `main` branch:
@@ -191,7 +191,7 @@ swift build -c release --product zen
 /feature     Manage Swift features with the Builder agent
 /cron        Schedule headless prompts in your crontab (list/add/remove/run/mailto)
 /telegram    Turn Telegram remote control on/off when paired in setup
-/voice       Voice mode: speak prompts, hear answers (on/off/pause/resume)
+/voice       Live voice with a live model (on/off/pause/resume)
 /exit        Close the session
 ```
 
@@ -207,13 +207,15 @@ unapproved draft for review; use `/plan approve` only when it is ready to
 implement. The [Planner guide](Docs/planner.md#saving-and-loading-plans)
 describes the complete handoff flow.
 
-`/voice on` starts voice mode with any agent: each utterance becomes a prompt
-after a short pause and every final answer is read aloud; `Esc` stops the
-reading, `/voice` pauses or resumes, `/voice off` stops. macOS needs nothing
-more than the microphone and speech recognition permissions; on Linux, first
-download the speech files (about 580 MB) from `zen --setup` > **Voice mode**. The
-[voice guide](Docs/voice.md) covers languages, Telegram voice messages,
-privacy, and troubleshooting.
+Live voice starts by itself when the session model is a live voice model: the
+provider hears the microphone and speaks its answers. `/voice off` stops it,
+`/voice pause` and `/voice resume` close the microphone and listen again,
+`/voice` toggles them, and `Esc` stops the spoken answer. With any other model,
+`/voice` says that a live voice model is needed. On Linux, the files that
+transcribe Telegram voice messages (about 516 MB) are downloaded from
+`zen --setup` > **Telegram remote control**. The [voice guide](Docs/voice.md)
+covers live models, languages, Telegram voice messages, privacy, and
+troubleshooting.
 
 `/cron add 0 9 * * 1-5 Summarize the open pull requests` schedules a prompt in
 the crontab of your system user: cron runs it as a headless `zen -p` turn in

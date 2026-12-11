@@ -115,22 +115,21 @@ public final class TerminalChat {
         get { chatSession.pendingAttachments }
         set { chatSession.pendingAttachments = newValue }
     }
-    /// The terminal side of voice mode (see ``TerminalVoiceModeHost``): the
-    /// texts, the prompt draft, and the FIFO of the interactive panel loop.
+    /// The terminal side of live voice (see ``TerminalVoiceModeHost``): the
+    /// texts, the panel's speaking state, and the FIFO of the interactive
+    /// panel loop.
     lazy var voiceModeHost: TerminalVoiceModeHost = {
         let host = TerminalVoiceModeHost(reader: interactiveReader)
         host.chat = self
         return host
     }()
-    /// Live voice loop of the interactive panel, started by `/voice on` with
-    /// any agent: local dictation on macOS, sherpa-onnx programs on Linux,
-    /// coordinated as in every channel by ``VoiceModeSession``, whose host is
-    /// ``voiceModeHost``. Transient: it lasts only for this TUI session,
-    /// audio is never persisted, and its live-chat dialogue is never copied
-    /// into snapshots or checkpoints.
+    /// Live voice of the interactive panel, started by itself on a live voice
+    /// model or by `/voice on`, with any agent, coordinated as in every
+    /// channel by ``VoiceModeSession``, whose host is ``voiceModeHost``.
+    /// Transient: it lasts only for this TUI session, and audio is never
+    /// persisted.
     lazy var voiceSession: VoiceModeSession = {
         let session = VoiceModeSession()
-        voiceModeHost.session = session
         session.attachHost(voiceModeHost)
         return session
     }()
@@ -164,9 +163,6 @@ public final class TerminalChat {
     /// open. Transient: it lasts only while the panel is shown and is never
     /// saved.
     var detailPanel: TerminalDetailPanel?
-    /// Current spoken source and epoch; invalidates queued commentary on every switch.
-    var voiceCommentaryAgentID: String?
-    var voiceCommentaryGeneration: UInt64 = 0
     /// `true` while ``openDetailPanel(_:on:)`` runs: from its start, across
     /// the suspensions before ``detailPanel`` is set, to its end.
     var isOpeningDetailPanel = false

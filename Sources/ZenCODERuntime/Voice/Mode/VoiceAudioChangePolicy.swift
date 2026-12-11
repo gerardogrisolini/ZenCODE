@@ -1,45 +1,21 @@
 //
-//  VoiceDictationEvent.swift
+//  VoiceAudioChangePolicy.swift
 //  ZenCODE
 //
-//  The values of dictation voice mode: the recognizer events and errors, and
-//  the settling and restart policy of audio device changes.
+//  How live voice reacts to audio device changes: the settling of a burst of
+//  change notifications and the restart policy of the voice device.
 //
 
 import Foundation
-
-enum VoiceDictationEvent: Sendable, Equatable {
-    /// A recognition result. `endsSegment` marks a final one, which closes
-    /// the speech segment recognized since the previous final result: the
-    /// next results hold only what is said after it, so the earlier words
-    /// must be kept by the receiver.
-    case partial(generation: UInt64, text: String, endsSegment: Bool)
-    case ended(generation: UInt64)
-}
-
-enum VoiceDictationError: LocalizedError, Equatable {
-    case unsupportedPlatform
-    case unsupportedLanguage(String)
-    /// The language's speech model could not be downloaded: the locale and
-    /// the reason.
-    case speechModelDownloadFailed(String, String)
-
-    var errorDescription: String? {
-        switch self {
-        case .unsupportedPlatform:
-            return "Voice mode requires macOS."
-        case let .unsupportedLanguage(identifier):
-            return "Speech recognition does not support \(identifier)."
-        case let .speechModelDownloadFailed(identifier, detail):
-            return "The speech recognition model for \(identifier) could not be downloaded (\(detail)). Check the network connection and run /voice on again."
-        }
-    }
-}
 
 /// Groups a burst of change notifications, e.g. the audio configuration
 /// changes posted while headphones connect: each change waits a short
 /// settling time, and only the last one of the burst then proceeds.
 struct VoiceChangeSettler: Sendable, Equatable {
+    /// How long a change waits before it proceeds, so the later changes of
+    /// the same burst replace it.
+    static let settling = Duration.milliseconds(300)
+
     private var latest: UInt64 = 0
 
     /// Records a change and returns its token.

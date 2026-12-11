@@ -169,14 +169,8 @@ extension ZenWindowSession {
         switch event {
         case let .messages(messages):
             guard !isClosed, sharedChatObservation.isCurrent(observation) else { return }
-            var appended: [AgentSharedChat.Message] = []
-            updateSharedChat { appended = $0.append(messages) }
-            // Voice mode, when it follows this window, announces the new
-            // ones for the operator; the reader deduplicates, so a replay
-            // is never new.
-            if !appended.isEmpty {
-                voiceHost.post(.sharedChatMessages(appended, host: voiceHost))
-            }
+            // The reader deduplicates, so a replay is never new.
+            updateSharedChat { _ = $0.append(messages) }
         case .participantsChanged:
             guard !isClosed, sharedChatObservation.isCurrent(observation) else { return }
             await refreshSharedChatRoster()

@@ -116,7 +116,8 @@ extension ZenAppInstallation {
     /// without describing their use, or refuses them without asking. The
     /// usage descriptions are those of:
     ///
-    /// - voice mode, which records the microphone and transcribes it;
+    /// - live voice, which records the microphone, and the transcription of
+    ///   Telegram voice messages;
     /// - the `macos.*` tools of the `macOS` feature (the `Organizer`'s):
     ///   Calendars and Reminders through EventKit (the full-access keys and
     ///   the earlier ones, which `tccd` still checks), Contacts, and the
@@ -139,11 +140,11 @@ extension ZenAppInstallation {
             "NSCalendarsUsageDescription": "ZenCODE reads and changes your events for the macos.calendar tool.",
             "NSContactsUsageDescription": "ZenCODE reads and changes your contacts for the macos.contacts tool.",
             "NSHighResolutionCapable": true,
-            "NSMicrophoneUsageDescription": "ZenCODE listens to the microphone in voice mode.",
+            "NSMicrophoneUsageDescription": "ZenCODE listens to the microphone in live voice.",
             "NSPrincipalClass": "NSApplication",
             "NSRemindersFullAccessUsageDescription": "ZenCODE reads and changes your reminders for the macos.reminders tool.",
             "NSRemindersUsageDescription": "ZenCODE reads and changes your reminders for the macos.reminders tool.",
-            "NSSpeechRecognitionUsageDescription": "ZenCODE turns what you say into text in voice mode."
+            "NSSpeechRecognitionUsageDescription": "ZenCODE turns Telegram voice messages into text."
         ]
         if hasIcon {
             info["CFBundleIconFile"] = applicationIconName

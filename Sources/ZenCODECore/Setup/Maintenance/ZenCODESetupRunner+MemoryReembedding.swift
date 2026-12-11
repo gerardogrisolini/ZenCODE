@@ -483,7 +483,7 @@ extension ZenCODESetupRunner {
 }
 
 /// Prints the progress of one graph on one line, rewritten in place with `\r`
-/// (like `VoiceModeDownloadPrinter`). The Esc monitor's raw mode changes only
+/// (like `VoiceMessageFilesDownloadPrinter`). The Esc monitor's raw mode changes only
 /// input flags, so output processing stays on: `\n` still ends the line and a
 /// shorter rewrite is padded with spaces instead of escape sequences.
 final class MemoryReembeddingProgressPrinter: Sendable {

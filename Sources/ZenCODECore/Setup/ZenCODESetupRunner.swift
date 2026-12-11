@@ -162,6 +162,9 @@ public enum ZenCODESetupRunner {
                 await MemoryGraphStoreRegistry.shared.reset()
             }
             printResult(result, settingsWasWritten: shouldWriteSettings)
+            // Setup is complete (a cancelled setup never reaches this point):
+            // with Telegram off, the voice-message files have no use.
+            removeVoiceMessageFilesIfTelegramIsDisabled(in: finalManifest)
             // Only now, with the settings saved and the registry reset, so the
             // stores open with the new provider; a cancelled setup never
             // reaches this point.
@@ -415,16 +418,6 @@ public enum ZenCODESetupRunner {
             return SetupSectionConfigurationResult(
                 manifest: try await configureDS4Runtime(existingManifest: manifest)
             )
-        case .voiceMode:
-            #if os(macOS)
-            return SetupSectionConfigurationResult(
-                manifest: configureSpeechVoiceWithPreview(manifest: manifest)
-            )
-            #else
-            return SetupSectionConfigurationResult(
-                manifest: try await configureVoiceMode(manifest: manifest)
-            )
-            #endif
         }
     }
 }

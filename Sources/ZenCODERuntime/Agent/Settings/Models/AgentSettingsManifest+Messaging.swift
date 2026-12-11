@@ -82,118 +82,33 @@ public struct AgentTelegramSettingsManifest: Codable, Equatable, Sendable {
 
 }
 
-/// Voice settings. The language of voice transcription and voice mode is not
-/// stored here: it follows the response language (`responseLanguage`), else
-/// the system language. A `language` key written by earlier versions and a
-/// `maximumSpokenCharacters` key written by v2.4.0 (voice mode now always
-/// reads an answer whole) are ignored when decoding and dropped on the next
-/// save.
+/// Voice settings: only whether Telegram voice messages are transcribed. The
+/// language of the transcription is not stored here: it follows the response
+/// language (`responseLanguage`), else the system language. Keys written by
+/// earlier versions are ignored when decoding, whatever their type or value,
+/// and dropped on the next save: `language`, `maximumSpokenCharacters` (v2.4.0),
+/// and the options of the dictation voice mode, `macOSVoiceIdentifier`,
+/// `utteranceSilenceSeconds`, `sendMode` and `sendKeyword`.
 public struct AgentVoiceSettingsManifest: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case enabled
-        case macOSVoiceIdentifier
-        case utteranceSilenceSeconds
-        case sendMode
-        case sendKeyword
     }
-
-    /// How voice mode decides that an utterance is complete and sends it.
-    public enum SendMode: String, Codable, Sendable {
-        /// After the silence of `utteranceSilenceSeconds`.
-        case pause
-        /// When the utterance ends with `sendKeyword`; silence never sends.
-        case keyword
-    }
-
-    /// The mode 6.3.0 wrote in place of `keyword` while keeping the word: it
-    /// never asked the operator to choose it.
-    private static let legacyWalkieTalkieMode = "walkieTalkie"
 
     /// Telegram voice-message transcription.
     public let enabled: Bool
-    /// The `AVSpeechSynthesisVoice` identifier chosen in `zen --setup` > Voice mode
-    /// on macOS to read answers aloud; nil selects the best installed voice.
-    /// Independent of `enabled`, and inert on Linux.
-    public let macOSVoiceIdentifier: String?
-    /// Whole seconds of silence that end a spoken utterance in voice mode,
-    /// chosen in `zen --setup` > Voice mode; nil applies the built-in default.
-    public let utteranceSilenceSeconds: Int?
-    /// How an utterance is sent, chosen in `zen --setup` > Voice mode; nil means
-    /// `.pause`. `.keyword` applies only while `sendKeyword` is set.
-    public let sendMode: SendMode?
-    /// The spoken word that ends and sends an utterance in `.keyword` mode,
-    /// kept when the mode goes back to `.pause`.
-    public let sendKeyword: String?
 
-    public init(
-        enabled: Bool = false,
-        macOSVoiceIdentifier: String? = nil,
-        utteranceSilenceSeconds: Int? = nil,
-        sendMode: SendMode? = nil,
-        sendKeyword: String? = nil
-    ) {
+    public init(enabled: Bool = false) {
         self.enabled = enabled
-        self.macOSVoiceIdentifier = macOSVoiceIdentifier?.nilIfBlank
-        self.utteranceSilenceSeconds = utteranceSilenceSeconds.flatMap { $0 > 0 ? $0 : nil }
-        self.sendMode = sendMode
-        self.sendKeyword = sendKeyword?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let sendKeyword = try container.decodeIfPresent(String.self, forKey: .sendKeyword)
-        self.init(
-            enabled: try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false,
-            macOSVoiceIdentifier: try container.decodeIfPresent(
-                String.self,
-                forKey: .macOSVoiceIdentifier
-            ),
-            utteranceSilenceSeconds: try container.decodeIfPresent(
-                Int.self,
-                forKey: .utteranceSilenceSeconds
-            ),
-            sendMode: Self.sendMode(
-                from: try container.decodeIfPresent(String.self, forKey: .sendMode),
-                sendKeyword: sendKeyword
-            ),
-            sendKeyword: sendKeyword
-        )
-    }
-
-    /// The mode a saved value stands for. 6.3.0 saved `walkieTalkie` in place
-    /// of `keyword`, keeping the word, so that value is the word mode again
-    /// while a word is saved; without one it is "After a pause", as is a value
-    /// this version does not know.
-    private static func sendMode(from raw: String?, sendKeyword: String?) -> SendMode? {
-        guard let raw else {
-            return nil
-        }
-        if let mode = SendMode(rawValue: raw) {
-            return mode
-        }
-        guard raw == legacyWalkieTalkieMode,
-              let sendKeyword,
-              VoiceModeSendKeyword(sendKeyword) != nil else {
-            return nil
-        }
-        return .keyword
+        self.init(enabled: try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(enabled, forKey: .enabled)
-        if let macOSVoiceIdentifier {
-            try container.encode(macOSVoiceIdentifier, forKey: .macOSVoiceIdentifier)
-        }
-        if let utteranceSilenceSeconds {
-            try container.encode(utteranceSilenceSeconds, forKey: .utteranceSilenceSeconds)
-        }
-        if let sendMode {
-            try container.encode(sendMode, forKey: .sendMode)
-        }
-        if let sendKeyword {
-            try container.encode(sendKeyword, forKey: .sendKeyword)
-        }
     }
 
     /// Whether Telegram voice-message transcription is on.
@@ -201,13 +116,8 @@ public struct AgentVoiceSettingsManifest: Codable, Equatable, Sendable {
         enabled
     }
 
-    /// Nothing worth storing: transcription is off and no reading voice or
-    /// voice mode option is chosen.
+    /// Nothing worth storing: transcription is off.
     public var isEmpty: Bool {
         !enabled
-            && macOSVoiceIdentifier == nil
-            && utteranceSilenceSeconds == nil
-            && sendMode == nil
-            && sendKeyword == nil
     }
 }

@@ -25,7 +25,7 @@ import ZenCODECore
 /// (``hasOfferableResumableTaskGraphs()``) and only then runs the offer as
 /// the window's line (``runResumableTaskGraphOffer()``), so the session
 /// starts no turn meanwhile: as for a command waiting for an answer
-/// (`/models`), a prompt, typed or dictated, waits in ``queuedLines`` and
+/// (`/models`), a typed prompt waits in ``queuedLines`` and
 /// runs once the offer ended, any other line runs beside it or is refused,
 /// and ``stop()`` refuses the menu, which ends the offer. ``close()`` refuses
 /// the menu and cancels the line: the offer ends without effect. A project

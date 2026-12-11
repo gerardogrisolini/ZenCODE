@@ -116,7 +116,7 @@ extension TerminalChat {
         }
     }
 
-    /// Publishes a live mention the operator typed or dictated. Returns
+    /// Publishes a live mention the operator typed. Returns
     /// `true` when the message was accepted by the room, `false` for a
     /// destination that is no longer active or a failed publication; the
     /// failure is already written to the terminal. A mention sent from

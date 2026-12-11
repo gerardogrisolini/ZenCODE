@@ -1092,96 +1092,78 @@ What happens at the handover:
 
 ## Voice Mode
 
-`VoiceModeSession` (in `Voice/Mode`) is the terminal's voice mode for an app
-(see [Docs/voice.md](voice.md#voice-mode-in-the-terminal)): the `/voice`
-command with the terminal's texts, dictation into prompts, the final answers
-and the main agent's comments read aloud, and the live shared-chat messages
-for the operator announced, read, and answered by voice. It is
-`@ChatSessionActor`, like the host, and its initializers are `nonisolated`.
-`VoiceModeSession()` runs this platform's controller, created from the
-settings at each `/voice on`; `init(makeController:)` takes a factory instead,
-so a host can run a `VoiceModeController` of its own that records nothing and
-asks for no permission: the factory receives the session's
-`VoiceModeCallbacks` and returns `.ready(controller)` (or `.unavailable` with
-the text to show). A controller that loads something before it can hear the
-microphone says so with the callbacks' `listeningChanged`; one that never calls
-it is taken to listen from the moment its `start()` returns.
+`VoiceModeSession` (in `Voice/Mode`) is the terminal's live voice for an app
+(see [Docs/voice.md](voice.md#live-voice)): the `/voice` command with the
+terminal's texts, and live voice itself, where the provider of a live voice
+model hears the microphone and speaks its answers. It is `@ChatSessionActor`,
+like the host, and its initializers are `nonisolated`. `VoiceModeSession()` runs
+this platform's live voice controller, created at each `/voice on`;
+`init(makeRealtimeController:)` takes a factory instead, so a host can run a
+`VoiceModeController` of its own that records and plays nothing and asks for no
+permission: the factory receives the live voice link that the host attached and
+the session's `VoiceModeCallbacks`, and returns `.ready(controller)` (or
+`.unavailable` with the text to show). A controller that loads something before
+it can hear the microphone says so with the callbacks' `listeningChanged`; one
+that never calls it is taken to listen from the moment its `start()` returns.
+Earlier releases exposed more voice API than this one; its removal is a
+**Breaking** entry of the [CHANGELOG](../CHANGELOG.md).
 
 One session drives one microphone: create one for the whole app and point it
-at the active window with
-`setHost(_:announcingMessagesSince:followingSessionModel:)`. A new host
-stops the reading, drops the live-chat question and the queued
-announcements, announces only messages sent from the given instant on, and,
-while voice mode runs, tells the previous host `voiceModeDidStop()` and the
-new one `voiceModeDidStart()`. It then follows the model of the new host (see
-[Live voice](#live-voice)), unless `followingSessionModel` is `false`, which
-defaults to `true`. For another session or room in the same
-window, call `targetDidChange(announcingMessagesSince:)`: it stops the
-reading, drops the live-chat question and the queued announcements, and
-announces only messages sent from the given instant on, without changing the
-host and without calling `voiceModeDidStop()` or `voiceModeDidStart()`. The
-session holds its host weakly.
+at the active window with `setHost(_:followingSessionModel:)`. Live voice runs
+on the model of its host, so a new host stops a running live voice, and the
+previous host is told `voiceModeDidStop()`. The new host then follows its own
+model (see [Live voice](#live-voice)), unless `followingSessionModel` is
+`false`, which defaults to `true`, and is told `voiceModeDidStart()` when live
+voice starts on it. For another session or room in the same window, call
+`targetDidChange()`: it stops the spoken answer, without changing the host and
+without calling `voiceModeDidStop()` or `voiceModeDidStart()`. The session holds
+its host weakly; `host` returns it, or `nil` when there is none.
 
 ```swift
 @ChatSessionActor
 final class AppVoice {
     let session = VoiceModeSession()
 
-    /// The window that became active, its observation started at `since`.
-    func activate(_ window: some VoiceModeSessionHost, observingSince since: Date) async {
-        await session.setHost(window, announcingMessagesSince: since)
+    /// The window that became active.
+    func activate(_ window: some VoiceModeSessionHost) async {
+        await session.setHost(window)
     }
 }
 ```
 
 The host, `VoiceModeSessionHost`, is the window. Its isolated requirements
 run on the chat actor and return quickly: the texts (`Voice: off.` and the
-others, each ending with a newline), the dictation it sends by its own rules
-(`VoiceModeDictatedInput`: `.line` as if typed, `.plainPrompt` for text that
-starts with `/`, never run as a command; admission and the prompt queue are
-the window's), and its shared chat (participants, unread state, marking a
-message read, whether a destination is still active, the publication of a
-live message). Its `nonisolated` requirements are called from the
-controller's context, also while the window awaits the session: the preview
-of a dictation and its take from the draft, and the three deliveries, which
-put an utterance, a speaking change, or an answer-deadline token into the
-window's serialized context. From there, one at a time and in order, the
-window hands them back:
-
-- `handleUtterance(_:)`, `speakingChanged(_:)`, and
-  `answerDeadlineElapsed(_:)` for what it delivered;
-- `handleSharedChatMessages(_:)` with the new messages of its room;
-- `speakCommentary(_:duringTurn:)` with the text presented before a tool call
-  (`presentToolCallStarted(_:)`), read only while the turn runs, nothing else
-  is read, and no question is pending;
-- `turnDidEnd(finalAnswer:)` when a turn ends, with the answer the window
-  presented, or `nil`;
-- `interruptPlayback()` for `Esc`.
+others, each ending with a newline), shown with
+`voiceModeShowSystemMessage(_:)` for a notice and
+`voiceModeShowFailureMessage(_:)` for a failure, such as the
+`ZenCODE: /voice needs a live voice model. …` that `/voice` answers while the
+model of the window is not live (an app shows it as an error row of the
+window); the lifecycle, `voiceModeDidStart()` and `voiceModeDidStop()`; and the
+three live voice requirements (see [Live voice](#live-voice)). Its one
+`nonisolated` requirement, `voiceModeDeliverSpeakingChanged(_:)`, is called from
+the controller's context, also while the window awaits the session: it puts the
+start or the end of a spoken answer into the window's serialized context
+without waiting for room there. From there, one at a time and in order, the
+window hands it back with `speakingChanged(_:)`.
 
 `handleCommand(_:)` runs a whole `/voice …` line; `resume()` resumes a paused
-voice mode as `/voice resume` does, e.g. from a button, also after live voice
-paused itself for inactivity (see below). Pass `turnInstruction()` as
-the `turnInstructionProvider` of each `ChatTurnRequest`: it is the voice
-instruction while voice mode listens, `nil` otherwise, also while voice mode
-is starting and has not heard the microphone a first time. Call
-`dictationEnded(through:)` (from any context) when an edit, or the switch to
-another window, turns a dictation preview into ordinary text. `state`
-(`VoiceModeSessionState`: `isOn`, `isPaused`, `isSpeaking`, and `isStarting`
-while voice mode is on but does not hear the microphone yet) is what a status
-bar shows and what `Esc` stops; `stateUpdates()` returns a stream that starts
-with it and keeps only the newest change not yet delivered. A spoken question
-waits `answerTimeout` (60 seconds) for its answer. Nothing of voice mode is
-persisted.
+live voice as `/voice resume` does, e.g. from a button, also after live voice
+paused itself for inactivity (see below); `stop()` stops it; `interruptPlayback()`
+is for `Esc`. `state` (`VoiceModeSessionState`: `isOn`, `isPaused`, `isSpeaking`,
+and `isStarting` while live voice is on but does not hear the microphone yet)
+is what a status bar shows and what `Esc` stops; `stateUpdates()` returns a
+stream that starts with it and keeps only the newest change not yet delivered.
+Nothing of live voice is persisted.
 
 ### Live voice
 
 On a model that runs on a live voice provider (see
 [Docs/voice.md](voice.md#live-voice)), the provider hears the microphone and
-speaks by itself, and the session runs a live voice controller instead of
-dictation. A `VoiceModeController` tells them apart with `isRealtime`, which
-defaults to `false`. The window tells the session about its model with three
-requirements of `VoiceModeSessionHost`, each with a default for a window
-without live voice, and the window's `ChatSessionController` answers them:
+speaks by itself, and the session runs the live voice controller. With any other
+model `/voice` says that a live voice model is needed. The window tells the
+session about its model with three requirements of `VoiceModeSessionHost`, each
+with a default for a window without live voice, and the window's
+`ChatSessionController` answers them:
 
 - `voiceModeUsesRealtimeModel()`, `false` by default: whether the model of the
   window's session is live (`ChatSessionController.usesRealtimeVoiceModel()`);
@@ -1192,25 +1174,22 @@ without live voice, and the window's `ChatSessionController` answers them:
   (`statusModel().modelID`), so that the session tells that the model changed.
   A window that cannot name its model never ends an opt-out (see below).
 
-`followSessionModel(sessionChanged:)` makes voice mode follow the model of the
-host: a live model starts live voice, a model that is no longer live stops it
-and a text model leaves a dictation alone. Call it whenever the window's model
-changes, with `sessionChanged: true` after a model preload or when the window
-runs another session, so that live voice moves to the new session; calls that
-arrive while one runs are coalesced. Voice mode that the user switched off with
+`followSessionModel(sessionChanged:)` makes live voice follow the model of the
+host: a live model starts live voice, a model that is no longer live stops it,
+and any other model starts nothing. Call it whenever the window's model changes,
+with `sessionChanged: true` after a model preload or when the window runs
+another session, so that live voice moves to the new session; calls that arrive
+while one runs are coalesced. Live voice that the user switched off with
 `/voice off` (also when it was off already), or that stopped by itself after an
-error, is not started again by following: only `/voice on`,
-or a window whose model is another live model, ends that opt-out. A window that
-becomes active is followed by `setHost(_:announcingMessagesSince:followingSessionModel:)`;
-a window that runs a `/voice …` line passes `followingSessionModel: false`, so
-that the switch does not start a live voice that the line is about to decide
-on. A live voice controller belongs to the model of its host, so a new host
-stops it first. While it runs, `turnInstruction()` is `nil` and no shared-chat
-message is announced.
+error, is not started again by following: only `/voice on`, or a window whose
+model is another live model, ends that opt-out. A window that becomes active is
+followed by `setHost(_:followingSessionModel:)`; a window that runs a
+`/voice …` line passes `followingSessionModel: false`, so that the switch does
+not start a live voice that the line is about to decide on.
 
 A live voice that stays quiet for 5 minutes pauses itself instead of stopping:
 the controller reports it with `VoiceModeCallbacks.autoPaused`, the session's
-`state.isPaused` turns `true`, the host is shown the reason, and voice mode stays
+`state.isPaused` turns `true`, the host is shown the reason, and live voice stays
 on (no opt-out, no `voiceModeDidStop()`). Only the audio is released: the link
 stays attached, so the tools of the live model and the agents they started are
 not interrupted. `resume()` or `/voice resume` listens again.
@@ -1235,9 +1214,8 @@ The link, `RealtimeVoiceLink`, takes the microphone PCM16 (mono, 24 kHz) with
 in order and never dropped, `conversation` (`RealtimeVoiceConversationEvent`:
 the transcripts, the tool calls and the end of a response); `close()` detaches
 it. `VoiceModeSession()` creates the live controller of this platform, and
-`init(makeController:makeRealtimeController:)` takes a `RealtimeControllerFactory`
-for it, as `init(makeController:)` does for dictation. A host that builds its
-own runtime backend gets a link from
+`init(makeRealtimeController:)` takes a `RealtimeControllerFactory` for it. A
+host that builds its own runtime backend gets a link from
 `RealtimeGenerationClient.attachVoice(sessionID:authorizationTurnID:onToolWillExecute:)`,
 and a runtime that implements `ChatSessionManagementRuntime` from
 `attachRealtimeVoice(configuration:authorizeTool:onToolWillExecute:)`, whose
@@ -1427,13 +1405,11 @@ it comprises:
   `telegramChannelCreatingIfNeeded(in:primaryChannelDescription:)`,
   `stopTelegramTurnIfReserved(_:in:)`, and `admitLine(_:in:)`; the
   channel's `stoppedNoticeText`;
-- voice mode, in `Voice/Mode`: `VoiceModeSession` with
-  `VoiceModeSessionHost`, `VoiceModeSessionState`, and
-  `VoiceModeDictatedInput`, and the controller contract its factory uses
-  (`VoiceModeController`, `VoiceModeCallbacks`, `VoiceModeUtterance`,
-  `VoiceModeSpeechRendering`, and `VoiceModeControllerCreation`), with the live
-  voice requirements of the host and the controller (see
-  [Live voice](#live-voice)).
+- live voice, in `Voice/Mode`: `VoiceModeSession` with
+  `VoiceModeSessionHost` and `VoiceModeSessionState`, and the controller
+  contract its factory uses (`VoiceModeController`, `VoiceModeCallbacks`, and
+  `VoiceModeControllerCreation`), with the live voice requirements of the host
+  (see [Live voice](#live-voice)).
 
 The rules:
 

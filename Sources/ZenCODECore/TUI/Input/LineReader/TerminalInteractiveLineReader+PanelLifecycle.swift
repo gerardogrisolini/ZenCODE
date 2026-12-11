@@ -48,8 +48,8 @@ extension TerminalInteractiveLineReader {
     /// section. The transitions never lock, await or resume: each returns what
     /// the reader must do once the lock is released (the parked callers to
     /// resume) or, for the stop claim, the read token the reader cancels in that
-    /// same critical section. Raw mode, the loop task, the status bar, the draft
-    /// and the dictation stay with the reader.
+    /// same critical section. Raw mode, the loop task, the status bar and the
+    /// draft stay with the reader.
     struct PanelLifecycle<Waiter> {
         private(set) var phase: PanelLifecycleState = .idle
         /// The running loop's task, published by ``finishStart(task:)``.
@@ -253,10 +253,10 @@ extension TerminalInteractiveLineReader {
         commandSuggestions: [TerminalCommandSuggestion],
         preservingState: Bool
     ) -> PanelStartAdmission {
-        let (admission, dictationEnded) = withPanelLock { state -> (PanelStartAdmission, (@Sendable () -> Void)?) in
+        withPanelLock { state -> PanelStartAdmission in
             let admission = state.panelLifecycle.admitStart()
             guard admission == .admitted else {
-                return (admission, nil)
+                return admission
             }
 
             state.panelStatusBar = statusBar
@@ -266,14 +266,12 @@ extension TerminalInteractiveLineReader {
                 state.panelCommandSuggestionIndex = commandSuggestions.isEmpty
                     ? 0
                     : min(state.panelCommandSuggestionIndex, commandSuggestions.count - 1)
-                return (.admitted, nil)
+                return .admitted
             }
             state.editor = TerminalPromptEditor()
             state.panelOverlayOverride = nil
-            return (.admitted, endVoiceDictationLocked(state: &state))
+            return .admitted
         }
-        dictationEnded?()
-        return admission
     }
 
     /// Publishes the running panel and releases anyone waiting on the start.
@@ -362,12 +360,8 @@ extension TerminalInteractiveLineReader {
     }
 
     func finishPanelStop(clearPanel: Bool) {
-        let (dictationEnded, waiters) = withPanelLock { state -> (
-            (@Sendable () -> Void)?,
-            [PanelWaiter]
-        ) in
+        let waiters = withPanelLock { state -> [PanelWaiter] in
             state.panelStatusBar = nil
-            var dictationEnded: (@Sendable () -> Void)?
             if clearPanel {
                 state.panelBuffer.removeAll()
                 state.panelCursorIndex = 0
@@ -376,12 +370,10 @@ extension TerminalInteractiveLineReader {
                 state.panelCommandSuggestionIndex = 0
                 state.historyIndex = nil
                 state.draftBeforeHistory.removeAll()
-                dictationEnded = endVoiceDictationLocked(state: &state)
             }
-            return (dictationEnded, state.panelLifecycle.finishStop())
+            return state.panelLifecycle.finishStop()
         }
         waiters.forEach { $0.resume() }
-        dictationEnded?()
     }
 
     /// Suspends until the in-flight transition publishes a settled state.

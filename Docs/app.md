@@ -104,7 +104,10 @@ replaces the one an earlier build added there, and prints
 `app/current`: the executable in `Contents/MacOS`, the resource bundles in
 `Contents/Resources`, and the ZenCODE icon as `Contents/Resources/ZenCODE.icns`,
 with the bundle identifier `com.zencode.app`, signed ad hoc on the Mac that
-built it. `zen --ui` itself keeps starting the app of `app/current`.
+built it. Its `Info.plist` holds the reasons macOS shows with the permission
+requests, among them `ZenCODE listens to the microphone in live voice.` for the
+microphone and `ZenCODE turns Telegram voice messages into text.` for speech
+recognition. `zen --ui` itself keeps starting the app of `app/current`.
 
 Open `ZenCODE.app` from the Finder, Launchpad, Spotlight, or the Dock, and its
 window asks for the workspace folder at once; the app opens on the folder you
@@ -113,8 +116,9 @@ window offers **Choose Folder…** again and **Quit ZenCODE**. Opened this way,
 the app reads the settings of `~/.zencode`, has the environment of the Finder
 instead of the terminal's (`local.exec` still runs the commands in a login
 shell), and is the app that macOS asks the permissions for: the microphone
-and speech recognition of voice mode, and the Calendars, Reminders, Contacts,
-and Automation (Mail, Messages, Notes, Photos) access of the `macos.*` tools,
+of live voice, the speech recognition of Telegram voice messages, and the
+Calendars, Reminders, Contacts, and Automation (Mail, Messages, Notes, Photos)
+access of the `macos.*` tools,
 which the `Organizer` uses. Grant them to `ZenCODE` under *System Settings >
 Privacy & Security*; being signed ad hoc, it may ask them again after a
 rebuild.
@@ -377,21 +381,21 @@ The composer is at the bottom of the window.
   work as in the terminal.
 - **Stop** (Esc in the Chat tab, ⌘., or the stop button) cancels the turn and
   refuses the open requests. The queue is kept. While a consent sheet shows,
-  Esc denies the call instead. While voice mode is on, Esc also stops the
-  reading aloud (see [Voice](#voice)); it never clears the draft.
+  Esc denies the call instead. While live voice plays an answer, Esc also stops
+  it (see [Voice](#voice)); it never clears the draft.
 - Under the field, a monospaced line names the keys that do something now, in
   the words of the terminal's input panel, after its mode, `Prompt` (or `Next
   prompt` while a turn runs): `Prompt · Enter send · Ctrl+G access · Ctrl+Y
   chat` while idle, `Next prompt · Enter queue · Ctrl+G access · Ctrl+Y chat ·
   Esc stop` while a turn runs, `Prompt · Enter send · Ctrl+G access · Ctrl+Y
-  chat · Esc stop reading` while voice mode reads aloud in the window it
+  chat · Esc stop reading` while live voice plays an answer in the window it
   follows (while a turn runs too, the turn's line shows, and Esc stops both),
   and `Prompt · ↑/↓ select · Tab complete · Enter choose · Esc dismiss` (`Next
   prompt · …` while a turn runs) while suggestions show.
   Ctrl+G is **Session > Full Access** and
   Ctrl+Y shows or hides the chat reader (see
   [Toolbar and menus](#toolbar-and-menus)). When the line does not fit while
-  a turn runs or voice mode reads, `Esc stop` or `Esc stop reading` moves
+  a turn runs or live voice plays an answer, `Esc stop` or `Esc stop reading` moves
   ahead of Ctrl+G and Ctrl+Y, as in the terminal.
 - The last line of the composer, under a separator that runs from edge to
   edge, is the status bar (see [Status bar](#status-bar)), as the terminal's
@@ -505,46 +509,36 @@ reader.
 
 ## Voice
 
-Voice mode (`/voice`) works in the app as in the terminal (see
-[voice.md](voice.md#voice-mode-in-the-terminal)). With dictation, you speak your
-prompts to any agent and hear the answers read aloud. Speech recognition and
-speech synthesis run on the Mac, with the system speech frameworks, and the
-model provider receives only the recognized text. The commands and their texts
-are the terminal's: `/voice on` starts voice mode, `/voice off` stops it,
-`/voice pause` stops listening and reading aloud, `/voice resume` starts both
-again, and `/voice` alone pauses or resumes. The send mode, the pause, the
-word, and the reading voice are the ones chosen in `zen --setup` >
-**Voice mode**, read at each `/voice on`. The texts of voice mode, such as
-`Voice: listening (…)`, show as message rows in the window it follows.
+Live voice (`/voice`) works in the app as in the terminal (see
+[voice.md](voice.md#live-voice)): with a live voice model, you speak to the
+model and hear its answers. The commands and their texts are the terminal's:
+`/voice on` starts live voice, `/voice off` stops it, `/voice pause` closes the
+microphone and stops the spoken answer, `/voice resume` listens again, and
+`/voice` alone pauses or resumes. With a model that is not live, `/voice on`,
+`/voice`, `/voice pause` and `/voice resume` show an error row in the window:
 
-### One voice mode for the app
+```text
+ZenCODE: /voice needs a live voice model. Select one with /models: live voice then starts by itself.
+```
 
-There is one voice mode for the whole app, with one microphone. Every window
+`/voice on` still remembers the choice: when you then select a live model, live
+voice starts by itself. The texts of live voice, such as `Voice: listening (…)`,
+show as message rows in the window it follows.
+
+### One live voice for the app
+
+There is one live voice for the whole app, with one microphone. Every window
 shows its state in the status bar, and `/voice` in any window turns it on or
-off, pauses it, or resumes it for all of them. Voice mode follows the active
+off, pauses it, or resumes it for all of them. Live voice follows the active
 window: the window you last brought to the front, or the last one that ran
-`/voice`. Only that window gets the dictation, reads aloud the answers and
-comments of its main agent or the live comments of its selected sub-agent tab,
-announces the messages of its shared chat, and
-sends voice mode's instruction (short sentences, brief comments while it
-works) with its prompts; the other windows get none of these.
+`/voice`. It runs on the model of that window, and uses its tool consent.
 
-When another window becomes active:
-
-- The words already dictated in the previous window stay in its draft as
-  ordinary text, and voice mode forgets them. An utterance that voice mode
-  was sending from that draft at the moment of the switch goes back there,
-  unsent.
-- Dictation goes on in the new window, and its answers are read aloud from
-  then on.
-- The reading in progress stops, and the pending live-chat question and the
-  announcements waiting are dropped.
-
-Closing the active window moves voice mode to the most recently active window
-left. A new or loaded session in the active window counts as a new target, as
-in the terminal: the reading stops, the live-chat question and the
-announcements waiting are dropped, and only the messages that the new room
-receives from then on are announced. Voice mode stays on.
+When another window becomes active, live voice stops in the previous window,
+the spoken answer in progress stops with it, and the new window follows its own
+model (see [Live voice](#live-voice)). Closing the active window moves live
+voice to the most recently active window left. A new or loaded session in the
+active window counts as a new target, as in the terminal: the spoken answer
+stops.
 
 ### Live voice
 
@@ -552,26 +546,22 @@ When the active window uses a live model, live voice starts automatically as
 that window becomes active, whichever window it comes from and whether its
 model was loaded before or after it became active, after its session is
 recreated by a change of model, agent, or tools, and after a new session or a
-loaded session. A window that uses a text model starts nothing and leaves a
-dictation in progress running; a window that uses a live model replaces the
-dictation with live voice. When another window becomes active, live voice
-stops in the previous window and the new window follows its own model.
-Switching to a non-live model stops live voice, as in the terminal. The model
-uses the window's tool consent.
+loaded session. A window that uses a text model starts nothing. When another
+window becomes active, live voice stops in the previous window and the new
+window follows its own model. Switching to a non-live model stops live voice, as
+in the terminal. The model uses the window's tool consent.
 
-`/voice off` is kept for the whole app, as in the terminal: voice mode that you
+`/voice off` is kept for the whole app, as in the terminal: live voice that you
 switch off, or that stops by itself after an error, is not
 started again by a window that becomes active on the same model, a new or
 loaded session, or a change of agent or tools. It starts again with `/voice on`
 or when a window with another live model becomes active. A `/voice …` line
 typed in a window that is not the active one makes it the active window
-without starting live voice first, so the line decides on voice mode. While
-live voice plays an answer, `Esc` stops the playback and the generation of the
-answer (see [Interrupting an answer](voice.md#interrupting-an-answer)).
+without starting live voice first, so the line decides on live voice.
 
 Live voice that stays quiet for 5 minutes pauses itself, as `/voice pause` does:
 the window's status shows the paused microphone (`mic.slash`), the audio is
-released, and voice mode stays on. The window's turns, tools and agents are not
+released, and live voice stays on. The window's turns, tools and agents are not
 interrupted; `/voice resume` (or a bare `/voice`) listens again. See
 [Starting and stopping](voice.md#starting-and-stopping).
 
@@ -583,106 +573,54 @@ they happen, and the file-change summary closes the voice turn, with the
 typed turns. There is no change to the interface. For the live model rules and
 the rest of live voice, see [voice.md](voice.md#live-voice).
 
-### Dictation in the draft
+### Stopping the spoken answer
 
-While voice mode listens, the speech recognized but not sent yet shows live at
-the end of the active window's draft, after the text you typed, with a space
-between them. It is ordinary text in the field, without a highlight. While the
-cursor is in the dictation, it follows its end; a cursor you moved back into
-the typed text stays where it is.
+While live voice plays an answer, Esc in the Chat tab stops the playback and the
+generation of the answer (see
+[Interrupting an answer](voice.md#interrupting-an-answer)); while a turn runs,
+it stops the turn and the answer. Changing tab does not stop it: selecting a
+sub-agent tab, or going back to the Chat tab, leaves the spoken answer playing.
+Only these stop it: Esc in the Chat tab, a change of session or of window, and
+`/voice` when it pauses or stops live voice.
 
-- Typing or editing the draft, a completed suggestion included, turns the
-  dictation into ordinary text: voice mode forgets it, and later speech goes
-  after it. A prompt recalled with ↑ or ↓ replaces the draft and ends the
-  dictation too: voice mode forgets it. Moving the cursor alone is not an
-  edit.
-- `/voice pause` and `/voice off` remove the dictation from the draft; the
-  typed text stays.
-- When voice sends, the whole draft you see goes out, typed text and dictation
-  together, and the draft is cleared. It is not added to the prompt history
-  that ↑ and ↓ recall. Return sends the draft by the keyboard rules instead,
-  dictation included.
-
-What voice sends runs as a line you typed: a leading `@mention` sends a live
-message to the shared chat, a reply can answer a pending `/plan` or `/goal`
-question, and a prompt waits in the queue while a turn runs (a full queue
-refuses it with `ZenCODE: prompt queue is full; wait for the current prompt to
-finish.`). Text that would read as a slash command is sent as a plain prompt,
-also from the queue, so voice never runs `/exit` or any other command; a full
-queue refuses it with `ZenCODE: prompt queue is full; voice prompt was not
-queued.`
-
-A dictation the window refuses is not lost. A full queue, Telegram driving the
-session (see [Telegram](#while-telegram-drives-the-session)), or a mention
-without a message puts the dictated text back in the draft as ordinary text,
-before anything you typed since, as the draft keeps a typed line that is
-refused. A live message by voice refused while Telegram drives the session is
-not kept.
-
-### Reading aloud
-
-The final answer of every turn of the active window is read aloud as in the
-terminal: your prompts, the coordinator turns that the shared chat asks for,
-and a turn from Telegram still running when `/telegram off` takes the session
-back. The comments that the main agent writes before a tool call are read
-while its turn runs. While an answer or a comment is read, voice mode does not
-listen: what is said over a reading is not dictated, and the dictation already
-in the draft stays. Answers that complete while voice mode is paused are not
-read later.
-
-Esc in the Chat tab stops the reading; while a turn runs, it stops the turn
-and the reading. The reading shows in the status bar of every window, since
-voice mode is one for the app, but Esc stops it only in the window voice mode
-follows, which is the one in front: bringing a window to the front moves voice
-mode there, and the switch already stops the reading. Unlike the terminal, Esc
-never clears the draft. The other
-meanings of Esc stay: a consent sheet's Esc denies the call, Esc hides the
-suggestion list, and in a sub-agent tab Esc does nothing. ⌘. and the stop
-button stop the turn only. While a reading can be stopped, the line under the
+The spoken answer shows in the status bar of every window, since live voice is
+one for the app, but Esc stops it only in the window live voice follows, which
+is the one in front: bringing a window to the front moves live voice there, and
+the switch already stops the spoken answer. Esc never clears the draft. The
+other meanings of Esc stay: a consent sheet's Esc denies the call, Esc hides
+the suggestion list, and in a sub-agent tab Esc does nothing. ⌘. and the stop
+button stop the turn only. While an answer can be stopped, the line under the
 composer names `Esc stop reading` (see [Composer](#composer)).
-
-### Shared chat by voice
-
-While voice mode listens, the new messages of the active window's room that
-are addressed to you (`→ Operator` or `→ All`) are announced, and you can have
-them read and answer them by voice, with the terminal's dialogue, phrases, and
-languages (see [voice.md](voice.md#live-chat-by-voice)). A message read aloud
-is marked as read in the chat panel, as if you opened it there. A live message
-by voice ("message to the coordinator: …") is sent like a typed `@mention`, and
-a failure shows in the conversation as for a typed one.
 
 ### Menu and status bar
 
-**Session > Voice Mode**, checked while voice mode is on, runs `/voice on` or
-`/voice off`. **Pause Voice** (**Resume Voice** while voice mode is paused),
-enabled while voice mode is on, runs `/voice pause` or `/voice resume`. Like
+**Session > Voice Mode**, checked while live voice is on, runs `/voice on` or
+`/voice off`. **Pause Voice** (**Resume Voice** while live voice is paused),
+enabled while live voice is on, runs `/voice pause` or `/voice resume`. Like
 the other items that run a command, they run in the key window, which becomes
-the one voice mode follows, and select its Chat tab first; they have no
-shortcut. While voice mode is on, the status bar of every window shows its
-state after the full-access dot (see [Status bar](#status-bar)).
+the one live voice follows, and select its Chat tab first; they have no
+shortcut. With a model that is not live, **Voice Mode** shows the error row
+above. While live voice is on, the status bar of every window shows its state
+after the full-access dot (see [Status bar](#status-bar)).
 
-While Telegram drives a window's session, the window refuses `/voice` and what
-voice mode would send from it with the dormant text (see
-[Telegram](#while-telegram-drives-the-session)); a dictated prompt or line it
-refuses goes back to the draft (see
-[Dictation in the draft](#dictation-in-the-draft)).
+While Telegram drives a window's session, the window refuses `/voice` with the
+dormant text (see [Telegram](#while-telegram-drives-the-session)).
 
 ### Permissions and privacy
 
-For dictation, the first `/voice on` asks macOS for the **Microphone** and
-**Speech Recognition** permissions. The app runs without an `.app` bundle of
-its own, so macOS usually asks, and lists the permissions, on behalf of the
-app that started ZenCODE: your terminal app for `zen --ui`, and Xcode or the
-terminal for `swift run`. If you denied them, allow that app under *System
-Settings > Privacy & Security > Microphone* and *Speech Recognition*, then run
-`/voice on` again.
+The first time live voice starts, it asks macOS for the **Microphone**
+permission. The app runs without an `.app` bundle of its own, so macOS usually
+asks, and lists the permissions, on behalf of the app that started ZenCODE: your
+terminal app for `zen --ui`, and Xcode or the terminal for `swift run`. If you
+denied it, allow that app under *System Settings > Privacy & Security >
+Microphone*, then run `/voice on` again. **Speech Recognition** is asked only
+for Telegram voice messages, which the app transcribes on the Mac (see
+[voice.md](voice.md#telegram-voice-messages)).
 
-With a live model, the microphone audio and the results of its tool calls go
-to the model provider instead of only the recognized text.
-
-Voice mode never writes audio to disk (see
+The microphone audio and the results of the model's tool calls go to the model
+provider. Live voice never writes audio to disk (see
 [voice.md](voice.md#privacy-and-storage)), and it is never saved itself: it
-stops when the app quits, and every launch starts with voice mode off.
+stops when the app quits, and a `/voice off` is forgotten at the next launch.
 
 ## Tool consent, menus, and requests
 
@@ -724,10 +662,10 @@ indicator after the first one, drawn with an SF Symbol for each state:
 
 - a red dot (`●`) while **Full Access** is on (see
   [Toolbar and menus](#toolbar-and-menus));
-- while voice mode is on, its state, in every window, since it is one for the
+- while live voice is on, its state, in every window, since it is one for the
   whole app (see [Voice](#voice)): `mic.fill` while it listens, `mic` while it
   starts and does not hear the microphone yet, `mic.slash` while it is paused,
-  and `waveform` while it reads aloud, which wins over the pause; the tooltip is
+  and `waveform` while an answer plays, which wins over the pause; the tooltip is
   `Voice mode: listening`, `Voice mode: starting`, `Voice mode: paused`, or
   `Voice mode: reading aloud`;
 - the selected agent's name, the model, and the thinking level, with a spinner
@@ -864,9 +802,6 @@ with `ZenCODE: this session is driven from Telegram. Use /telegram off to take
 it back.`:
 
 - any other line, `/voice` included, and a live `@mention` to the shared chat;
-- what voice mode sends from the window: a dictated prompt or line, which goes
-  back to the draft as ordinary text, and a live message by voice (see
-  [Voice](#voice));
 - the Full Access toggle (⌃G, **Session > Full Access**);
 - attaching files;
 - loading or deleting a saved session from the sidebar.
@@ -928,9 +863,9 @@ the slash command it names, so everything is also available from the
 composer. An item that runs a command selects the Chat tab first, so its
 result shows; Stop and the **Artifacts** button leave the tab as it is, and
 the chat reader item and the **Chat** button select it only to open the reader (see
-[Shared chat](#shared-chat)). **Voice Mode**, checked while voice mode is on,
+[Shared chat](#shared-chat)). **Voice Mode**, checked while live voice is on,
 runs `/voice on` or `/voice off`, and **Pause Voice** (**Resume Voice** while
-voice mode is paused), enabled while voice mode is on, runs `/voice pause` or
+live voice is paused), enabled while live voice is on, runs `/voice pause` or
 `/voice resume`; they have no shortcut (see [Voice](#voice)).
 
 **Full Access** (⌃G) is the terminal's Ctrl+G: while it is checked,
@@ -960,7 +895,7 @@ starts in the default mode.
 | ↑, ↓ | Chat tab, reader open | Scrolls the chat message shown, also from the composer, ahead of the history and the suggestions |
 | ⌃Y | Menu bar | Shows or hides the chat reader |
 | ⌃G | Menu bar | Turns Full Access on or off, for every window |
-| Esc | Chat tab | Denies the tool call while a tool consent waits, otherwise stops the turn and, in the window voice mode follows (the one in front), voice mode's reading aloud; never clears the draft |
+| Esc | Chat tab | Denies the tool call while a tool consent waits, otherwise stops the turn and, in the window live voice follows (the one in front), the spoken answer of live voice; never clears the draft |
 | Esc | Sub-agent tab | Does nothing |
 | ⌘. | Window | Stops the turn, from any tab |
 | ←, →, Return, Esc | Consent sheet | Moves the focus, chooses the focused button, denies |
@@ -990,7 +925,7 @@ The app runs the shared slash commands of the Chat API, with its own
 | `/tasks`, `/plan`, `/goal` | Task graph, planning, and goals |
 | `/cron` | Prompts scheduled in your crontab, as in the terminal; see [Scheduled prompts](#scheduled-prompts) |
 | `/telegram` | Status, `on`, `off` of the Telegram remote control; offered once Telegram is set up; `/telegram` and `/telegram off` run while a turn runs; see [Telegram](#telegram) |
-| `/voice` | `on`, `off`, `pause`, `resume`, and alone to pause or resume voice mode, one for the whole app; runs while a turn runs; see [Voice](#voice) |
+| `/voice` | `on`, `off`, `pause`, `resume`, and alone to pause or resume live voice, one for the whole app; runs while a turn runs; see [Voice](#voice) |
 | `/exit` | Closes the window; refused while a turn runs |
 
 ### Features

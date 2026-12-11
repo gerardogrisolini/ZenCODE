@@ -56,12 +56,12 @@ public struct ZenStatusRun: Equatable, Sendable {
 public enum ZenVoiceIndicator: Equatable, Sendable {
     /// Voice mode is on and listens.
     case listening
-    /// Voice mode is on but neither listens nor reads aloud.
+    /// Voice mode is on but neither listens nor plays an answer.
     case paused
-    /// Voice mode reads aloud.
+    /// Voice mode plays the live model's spoken answer.
     case readingAloud
-    /// Voice mode is on but does not hear the microphone yet: its controller
-    /// starts, or loads its speech recognizer again.
+    /// Voice mode is on but does not hear the microphone yet: its live
+    /// controller is still starting.
     case starting
 
     /// The indicator of `state`; `nil` while voice mode is off. Reading

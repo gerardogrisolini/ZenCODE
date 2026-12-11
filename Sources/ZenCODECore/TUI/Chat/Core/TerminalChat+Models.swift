@@ -64,7 +64,7 @@ struct TerminalChatGenerationSuccess: Sendable {
     let fileChangeSummary: TurnFileChangeSummary?
     let automaticallyCompletedPlan: TerminalSessionPlan?
     /// The turn's answer: the text of its last assistant block, or the
-    /// response's text when no content streamed. Voice mode reads it aloud.
+    /// response's text when no content streamed.
     let finalAssistantContent: String
     /// Whether the terminal already shows `finalAssistantContent`, streamed
     /// while it was generated: the end of the turn does not write it again.
@@ -83,16 +83,6 @@ enum TerminalPromptOrigin: Sendable, Equatable {
     case local
 }
 
-struct TerminalVoicePromptResult: Sendable {
-    let origin: TerminalPromptOrigin
-    let outcome: Outcome
-
-    enum Outcome: Sendable {
-        case success(String)
-        case failure(String)
-    }
-}
-
 enum TerminalChatGenerationResult: Sendable {
     case success(TerminalChatGenerationSuccess)
     case failure(TerminalChatGenerationFailure)
@@ -102,22 +92,9 @@ enum TerminalChatRuntimeEvent: Sendable {
     case input(TerminalPromptInputEvent)
     case generationCompleted(TerminalChatGenerationResult)
     case startNextQueuedPrompt
-    case voicePromptCompleted(TerminalVoicePromptResult)
-    /// A dictated utterance. The runtime loop decides whether it answers a
-    /// spoken live-chat question, sends a "message to …" phrase, or becomes
-    /// an ordinary prompt.
-    case voiceUtterance(String)
-    /// The voice controller started (`true`) or stopped (`false`) reading
-    /// aloud; the end of a spoken question starts waiting for its answer.
+    /// The live voice controller started (`true`) or stopped (`false`)
+    /// speaking an answer.
     case voiceSpeakingChanged(Bool)
-    /// A comment the root agent wrote before a tool call while voice mode is
-    /// on. The runtime loop reads it aloud only while the turn runs, nothing
-    /// else is being read and no live-chat question is in progress; otherwise
-    /// it is dropped and stays on screen only.
-    case voiceCommentary(String, agentID: String? = nil, generation: UInt64 = 0)
-    /// A spoken live-chat question waited too long for its answer. The token
-    /// identifies the question so a late timer cannot close a newer one.
-    case voiceDialogueTimedOut(UUID)
     /// The originating room remains attached while the event waits in the
     /// terminal queue. A session command can rebind the live observation before
     /// an already-enqueued event is consumed.
@@ -148,11 +125,7 @@ enum TerminalChatRuntimeEvent: Sendable {
         case .input,
              .generationCompleted,
              .startNextQueuedPrompt,
-             .voicePromptCompleted,
-             .voiceUtterance,
              .voiceSpeakingChanged,
-             .voiceCommentary,
-             .voiceDialogueTimedOut,
              .sharedChatReaderCollapsed:
             nil
         }

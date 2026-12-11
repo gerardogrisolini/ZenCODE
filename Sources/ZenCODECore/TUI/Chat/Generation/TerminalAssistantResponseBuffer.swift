@@ -17,8 +17,8 @@ import Foundation
 /// - ``Presentation/held`` (a live voice turn): the block is held until a
 ///   tool boundary or the end of the turn writes it whole.
 ///
-/// Either way the whole text of the block is kept as it streamed: voice mode
-/// reads it at a tool boundary, and the last block is the turn's answer.
+/// Either way the whole text of the block is kept as it streamed: the last
+/// block is the turn's answer.
 actor TerminalAssistantResponseBuffer {
     enum Presentation: Sendable {
         /// Each delta is written as it streams.

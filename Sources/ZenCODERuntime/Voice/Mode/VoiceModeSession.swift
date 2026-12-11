@@ -2,64 +2,53 @@
 //  VoiceModeSession.swift
 //  ZenCODE
 //
-//  The coordinator of voice mode, the same in every channel: the `/voice`
-//  command and the controller's lifetime, the per-turn instruction, the
-//  answers and comments read aloud, and the spoken dialogue over the live
-//  shared chat (`VoiceChatDialogue`). One session serves one microphone: the
-//  terminal runs one for its chat, a host app one for all its windows,
-//  pointed at the active one (`setHost`). What only a channel can do (its
-//  draft, its reader, its rules for a typed line, its serialized context) is
+//  The coordinator of live voice, the same in every channel: the `/voice`
+//  command, the controller's lifetime, and following the session model. One
+//  session serves one microphone: the terminal runs one for its chat, a host
+//  app one for all its windows, pointed at the active one (`setHost`). What
+//  only a channel can do (its texts, its model, its serialized context) is
 //  behind `VoiceModeSessionHost`. Transient: nothing of it is persisted.
 //
 
 import Foundation
 import Synchronization
 
-/// Voice mode for a channel: dictation into ordinary prompts, final answers
-/// and comments read aloud, and the live shared-chat messages for the
-/// operator announced and answered by voice (see `Docs/voice.md`). On a model
-/// that runs on a live voice provider (see
+/// Live voice for a channel (see `Docs/voice.md`): on a model that runs on a
+/// live voice provider (see
 /// ``VoiceModeSessionHost/voiceModeUsesRealtimeModel()``) the provider hears
-/// the microphone and speaks by itself instead, and the session follows the
-/// model with ``followSessionModel()``. Following starts live voice by itself,
-/// but never against the user: `/voice off`, or live voice that stopped on its
-/// own (an error), is remembered, and the microphone stays off until
-/// `/voice on` or until the host selects another live model.
+/// the microphone and speaks its answers, and the session follows the model
+/// with ``followSessionModel()``. Following starts live voice by itself, but
+/// never against the user: `/voice off`, or live voice that stopped on its own
+/// (an error), is remembered, and the microphone stays off until `/voice on`
+/// or until the host selects another live model. With any other model
+/// `/voice` says that a live voice model is needed.
 ///
 /// A live voice that stays quiet pauses itself after 5 minutes (see
-/// ``VoiceModeCallbacks/autoPaused``): voice mode stays on, only the audio is
+/// ``VoiceModeCallbacks/autoPaused``): live voice stays on, only the audio is
 /// suspended, and the conversation, its tools and the agents it started run
 /// on. ``resume()``, `/voice resume` or a bare `/voice` listens again.
 ///
 /// One session drives one controller, so an app runs one session for the
 /// whole process (one microphone) and points it at the active window with
-/// ``setHost(_:announcingMessagesSince:)``. Voice mode is independent of the
+/// ``setHost(_:followingSessionModel:)``. Live voice is independent of the
 /// agent and of the session the host shows, and it is never persisted.
 ///
-/// Every call runs on the chat actor. The host calls the event entry points
-/// (``handleUtterance(_:)``, ``speakingChanged(_:)``,
-/// ``answerDeadlineElapsed(_:)``, ``handleSharedChatMessages(_:)``,
-/// ``speakCommentary(_:duringTurn:)``, ``turnDidEnd(finalAnswer:)``) one at a
-/// time, from its serialized context, in the order the events happened. The
-/// session never waits there for room in a queue: what the controller
-/// reports reaches the host through its `nonisolated` requirements.
+/// Every call runs on the chat actor. The host hands
+/// ``speakingChanged(_:)`` back from its serialized context, in the order the
+/// events happened. The session never waits there for room in a queue: what
+/// the controller reports reaches the host through its `nonisolated`
+/// requirement.
 @ChatSessionActor
 public final class VoiceModeSession {
-    /// Builds the controller `/voice on` starts. The callbacks are the
-    /// session's: a test controller calls them to pretend it heard
-    /// something or started and stopped reading.
-    public typealias ControllerFactory = @Sendable (VoiceModeCallbacks) -> VoiceModeControllerCreation
-
     /// Builds the controller of a live voice model: the link the host attached
     /// and the session's callbacks. `/voice on` closes the link when the
     /// factory has no controller for it.
     public typealias RealtimeControllerFactory = @Sendable (RealtimeVoiceLink, VoiceModeCallbacks) -> VoiceModeControllerCreation
 
-    /// Sent to the model with every prompt while voice mode listens (see
-    /// ``turnInstruction()``). English on purpose: the language of the answer
-    /// is already handled by the system prompt.
-    static let turnInstructionText = "Voice mode is on: the user is listening and your final answer is read aloud. Answer in short sentences. While you work, briefly comment on what you are doing as you do it. Keep any format the request requires."
     static let offMessage = "ZenCODE: voice mode is off. Run /voice on to start it.\n"
+    /// What `/voice` shows while the selected model is not a live voice model
+    /// and live voice is off.
+    static let liveModelRequiredMessage = "ZenCODE: /voice needs a live voice model. Select one with /models: live voice then starts by itself.\n"
     /// What `/voice on` shows when the live voice of the selected model cannot
     /// start, before the reason.
     static let liveVoiceFailurePrefix = "ZenCODE: live voice could not start: "
@@ -68,26 +57,11 @@ public final class VoiceModeSession {
     /// Shown when the selected model stops being a live one while live voice
     /// runs.
     static let liveVoiceStoppedMessage = "Voice: live voice stopped; the selected model is not a live model.\n"
-    /// What a typed mention to an agent that is gone shows, in every channel.
-    static let inactiveAgentMessage = "ZenCODE message: selected agent is no longer active.\n"
 
     /// What the session does now; every change is also delivered by
     /// ``stateUpdates()``.
     public private(set) var state = VoiceModeSessionState.off
-    /// How long a spoken live-chat question waits for its answer before it
-    /// lapses in silence: 60 seconds. A change applies from the next
-    /// question.
-    public var answerTimeout: Duration = .seconds(60)
 
-    /// Messages sent before this instant are never announced: the
-    /// transcript an observation replays when it starts.
-    package var announcementsSince: Date
-    /// The spoken dialogue over the shared chat: announcements queued, the
-    /// question being asked, the reply awaited. Transient like voice mode.
-    var dialogue = VoiceChatDialogue()
-    /// Sleeps until the answer to a spoken question is overdue.
-    var deadlineTask: Task<Void, Never>?
-    private let makeController: ControllerFactory
     private let makeRealtimeController: RealtimeControllerFactory
     nonisolated let relay = VoiceModeSessionRelay()
     private var stateStreams: [UUID: AsyncStream<VoiceModeSessionState>.Continuation] = [:]
@@ -103,7 +77,7 @@ public final class VoiceModeSession {
     /// The start of the last controller `/voice on` created, awaited by the
     /// tests.
     private(set) var controllerStart: Task<Void, Never>?
-    /// Voice mode is off against the host's own wish to run it: the user ran
+    /// Live voice is off against the host's own wish to run it: the user ran
     /// `/voice off`, or the controller stopped on its own. Following the model
     /// starts nothing while it stands; `/voice on` and another live model end
     /// it.
@@ -112,76 +86,39 @@ public final class VoiceModeSession {
     /// remembers when the controller stops on its own.
     private var lastModelIdentifier: String?
 
-    /// What an opt-out remembers: the model voice mode was off on.
+    /// What an opt-out remembers: the model live voice was off on.
     private struct OptOut {
         let modelIdentifier: String?
     }
 
-    /// Whether voice mode was switched off, or stopped by itself, and
+    /// Whether live voice was switched off, or stopped by itself, and
     /// following the model starts it no more until `/voice on` or another live
     /// model.
     var isOptedOut: Bool {
         optOut != nil
     }
 
-    /// A session that runs this platform's controller: local dictation with
-    /// the Apple speech frameworks on macOS, the downloaded sherpa-onnx
-    /// programs on Linux. `/voice on` reads the voice language, the reading
-    /// voice, and the options from the settings each time it creates one.
+    /// A session that runs this platform's live voice controller (see
+    /// `RealtimeVoiceModeController`).
     public nonisolated convenience init() {
-        self.init(makeController: { callbacks in
-            VoiceModeSession.platformController(callbacks: callbacks)
+        self.init(makeRealtimeController: { link, callbacks in
+            RealtimeVoiceModeController.creation(link: link, callbacks: callbacks)
         })
     }
 
     /// A session whose `/voice on` creates its controller with
-    /// `makeController`, e.g. a test controller that records nothing and
-    /// asks for no permission. A live voice model runs this platform's live
-    /// voice controller (see `RealtimeVoiceModeController`).
-    public nonisolated convenience init(makeController: @escaping ControllerFactory) {
-        self.init(
-            makeController: makeController,
-            makeRealtimeController: { link, callbacks in
-                RealtimeVoiceModeController.creation(link: link, callbacks: callbacks)
-            }
-        )
-    }
-
-    /// A session whose `/voice on` creates its controller with
-    /// `makeController`, or with `makeRealtimeController` on the link the host
-    /// attaches when the selected model is a live one.
-    public nonisolated init(
-        makeController: @escaping ControllerFactory,
-        makeRealtimeController: @escaping RealtimeControllerFactory
-    ) {
-        self.makeController = makeController
+    /// `makeRealtimeController`, on the link the host attaches for its live
+    /// model, e.g. a test controller that records nothing and asks for no
+    /// permission.
+    public nonisolated init(makeRealtimeController: @escaping RealtimeControllerFactory) {
         self.makeRealtimeController = makeRealtimeController
-        self.announcementsSince = Date.now
     }
 
     /// A released session ends the streams of its state.
     deinit {
-        deadlineTask?.cancel()
         for continuation in stateStreams.values {
             continuation.finish()
         }
-    }
-
-    /// The controller of this platform, configured from the settings: the
-    /// voice mode language, the macOS reading voice, and the options of
-    /// `zen --setup` > Voice mode, read again for every controller, so a failed
-    /// one is replaced with the current choices.
-    nonisolated static func platformController(
-        callbacks: VoiceModeCallbacks
-    ) -> VoiceModeControllerCreation {
-        let manifest = AgentSettingsManifestStore.load()
-        let languageCode = VoiceLanguage.resolvedCode(manifest: manifest)
-        return VoiceModePlatform.makeController(
-            languageCode: languageCode,
-            readingVoiceIdentifier: manifest?.voice?.macOSVoiceIdentifier,
-            options: VoiceModeOptions(voice: manifest?.voice),
-            callbacks: callbacks
-        )
     }
 
     // MARK: Host
@@ -191,69 +128,50 @@ public final class VoiceModeSession {
         relay.host
     }
 
-    /// Points the session at `host`, e.g. the window that became active,
-    /// with the semantics of a new target: the reading stops, the live-chat
-    /// question and every queued announcement are dropped, and only messages
-    /// sent from `since` on are announced. While voice mode runs, the
-    /// previous host is told ``VoiceModeSessionHost/voiceModeDidStop()`` and
-    /// the new one ``VoiceModeSessionHost/voiceModeDidStart()``; end the
-    /// dictation the previous host showed with ``dictationEnded(through:)``.
-    /// Live voice runs on the model of the host it was started for, so it
-    /// stops before the switch. The new host then always follows its own model
-    /// (see ``followSessionModel()``), whatever ran before: a live model starts
-    /// live voice, unless the user switched voice mode off (or it stopped by
-    /// itself) on that model, and a model without live voice starts nothing
-    /// and leaves a running dictation alone, since it is the same in every
-    /// channel. A channel that decides on voice mode right after the switch (a
-    /// `/voice` line) passes `followingSessionModel: false`, so the switch does
-    /// not start live voice only to stop it. Nothing happens when `host` is
-    /// already the session's host.
+    /// Points the session at `host`, e.g. the window that became active. Live
+    /// voice runs on the model of the host it was started for, so a running
+    /// controller always stops before the switch, and the previous host is
+    /// told ``VoiceModeSessionHost/voiceModeDidStop()``. The new host then
+    /// follows its own model (see ``followSessionModel()``): a live model
+    /// starts live voice, unless the user switched it off (or it stopped by
+    /// itself) on that model, and any other model starts nothing. A channel
+    /// that decides on live voice right after the switch (a `/voice` line)
+    /// passes `followingSessionModel: false`, so the switch does not start
+    /// live voice only to stop it. Nothing happens when `host` is already the
+    /// session's host.
     public func setHost(
         _ host: (any VoiceModeSessionHost)?,
-        announcingMessagesSince since: Date = .now,
         followingSessionModel: Bool = true
     ) async {
         let previous = relay.host
         guard previous !== host else { return }
-        // Whatever the previous host still reports reaches it until here.
-        await interruptPlayback()
         // A controller that stopped on its own meanwhile is noticed before
         // the switch, as an opt-out on the model it ran on.
         _ = await activeController()
         // A live voice controller belongs to the provider of the model the
-        // previous host selected: it stops with it.
-        if controller?.isRealtime == true {
-            await stop()
-        }
-        if controller != nil {
-            await previous?.voiceModeDidStop()
-        }
+        // previous host selected: it stops with it, and the previous host
+        // hears it.
+        await stop()
         relay.host = host
-        announcementsSince = since
-        if controller != nil {
-            await host?.voiceModeDidStart()
-        }
         if host != nil, followingSessionModel {
             await followSessionModel()
         }
     }
 
     /// Follows the model of the session's host: live voice runs while a live
-    /// model is selected and the provider speaks by itself, dictation
-    /// otherwise. The channel calls it when the model changes, also while
-    /// voice mode is off. A live model starts live voice, a dictation
-    /// controller is replaced by it, and a live voice controller stopped when
-    /// the model is no longer live; a voice mode that already matches the
-    /// model, and a voice mode that is off on a model without live voice, are
-    /// left alone, unless `sessionChanged` replaces an active live controller
-    /// with one attached to the new session. Calls arriving while another runs
-    /// are coalesced and followed afterwards, so two controllers never start.
+    /// model is selected and stops when the model is no longer live. The
+    /// channel calls it when the model changes, also while live voice is off.
+    /// A live model starts live voice; live voice that already runs on a live
+    /// model is left alone, unless `sessionChanged` replaces it with one
+    /// attached to the new session; any other model starts nothing. Calls
+    /// arriving while another runs are coalesced and followed afterwards, so
+    /// two controllers never start.
     ///
-    /// Voice mode that is off because the user ran `/voice off`, or because its
-    /// controller stopped on its own (an error), is not started
-    /// again by following: not for a new session, a tool or agent change, a
-    /// preload, nor a switch of host on the same model. That ends with
-    /// `/voice on`, or when the host selects another live model, told apart by
+    /// Live voice that is off because the user ran `/voice off`, or because its
+    /// controller stopped on its own (an error), is not started again by
+    /// following: not for a new session, a tool or agent change, a preload,
+    /// nor a switch of host on the same model. That ends with `/voice on`, or
+    /// when the host selects another live model, told apart by
     /// ``VoiceModeSessionHost/voiceModeModelIdentifier()``; a model without
     /// live voice in between starts nothing and does not end it.
     public func followSessionModel(sessionChanged: Bool = false) async {
@@ -279,8 +197,8 @@ public final class VoiceModeSession {
         // on the model it ran on: `lastModelIdentifier` still names that one.
         let active = await activeController()
         lastModelIdentifier = modelIdentifier
-        guard let active else {
-            // Voice mode is off: a live model starts it, unless the user
+        guard active != nil else {
+            // Live voice is off: a live model starts it, unless the user
             // switched it off, or it stopped by itself, on that very model.
             guard usesRealtime else { return }
             endOptOut(ifSelected: modelIdentifier)
@@ -288,7 +206,7 @@ public final class VoiceModeSession {
             await turnOn(requestedByUser: false)
             return
         }
-        guard usesRealtime != active.isRealtime || (sessionChanged && usesRealtime && active.isRealtime) else { return }
+        guard !usesRealtime || sessionChanged else { return }
         await stop()
         if usesRealtime {
             await turnOn(requestedByUser: false)
@@ -298,7 +216,7 @@ public final class VoiceModeSession {
     }
 
     /// Ends the opt-out when the host now selects a live model other than the
-    /// one voice mode was off on. A model that cannot be told apart never ends
+    /// one live voice was off on. A model that cannot be told apart never ends
     /// it.
     private func endOptOut(ifSelected modelIdentifier: String?) {
         guard let remembered = optOut?.modelIdentifier,
@@ -310,12 +228,8 @@ public final class VoiceModeSession {
     }
 
     /// The host now shows another session or room (a new or loaded session,
-    /// an observation that restarted): the reading stops, the live-chat
-    /// question and every queued announcement are dropped, and only messages
-    /// sent from `since` on are announced. Take `since` before the new
-    /// observation starts, so a message sent in between is still new.
-    public func targetDidChange(announcingMessagesSince since: Date = .now) async {
-        announcementsSince = since
+    /// an observation that restarted): the spoken answer stops.
+    public func targetDidChange() async {
         await interruptPlayback()
     }
 
@@ -354,23 +268,14 @@ public final class VoiceModeSession {
         var isPaused = false
         var isSpeaking = false
         /// `start()` has not returned yet.
-        var isStartPending: Bool {
-            didSet { noteListening() }
-        }
+        var isStartPending: Bool
         /// What the controller last reported through
         /// ``VoiceModeCallbacks/listeningChanged``; `nil` before it did.
-        var listeningReport: Bool? {
-            didSet { noteListening() }
-        }
-        /// The controller heard the microphone at least once: its start
-        /// returned without a last report that it does not, or it reported
-        /// that it does. It stays so while the recognizer loads again.
-        private(set) var hasListened: Bool
+        var listeningReport: Bool?
 
-        init(isStartPending: Bool = false, hasListened: Bool = true) {
+        init(isStartPending: Bool = false) {
             self.isStartPending = isStartPending
             self.listeningReport = nil
-            self.hasListened = hasListened
         }
 
         /// The controller does not hear the microphone: its start did not
@@ -378,17 +283,11 @@ public final class VoiceModeSession {
         var isStarting: Bool {
             isStartPending || listeningReport == false
         }
-
-        private mutating func noteListening() {
-            if listeningReport == true || (!isStartPending && listeningReport != false) {
-                hasListened = true
-            }
-        }
     }
 
     /// The one place the state changes: computed from the controller and
-    /// `facts`, so `isStarting` always agrees with the pause and the
-    /// reading. Every change reaches ``stateUpdates()``.
+    /// `facts`, so `isStarting` always agrees with the pause and the spoken
+    /// answer. Every change reaches ``stateUpdates()``.
     func publishState() {
         let newState: VoiceModeSessionState
         if controller != nil {
@@ -410,7 +309,7 @@ public final class VoiceModeSession {
 
     // MARK: Controller
 
-    /// The controller voice mode runs, or `nil` while it is off. A controller
+    /// The controller live voice runs, or `nil` while it is off. A controller
     /// that failed stays until the session notices it (see
     /// `activeController()`), which forgets it. Settable by the terminal's
     /// tests, which install a controller without starting it; such a
@@ -420,12 +319,11 @@ public final class VoiceModeSession {
         set { relay.controller = newValue }
     }
 
-    /// The running controller, or `nil` when voice mode is off or its
-    /// controller failed. Voice mode is off once its controller failed on
-    /// its own: only that is read from the controller, since the session
-    /// itself pauses, resumes, starts and stops it, and `isActive` never
-    /// comes back. A failed controller is forgotten (see
-    /// `controllerDidFail(_:)`).
+    /// The running controller, or `nil` when live voice is off or its
+    /// controller failed. Live voice is off once its controller failed on its
+    /// own: only that is read from the controller, since the session itself
+    /// pauses, resumes, starts and stops it, and `isActive` never comes back.
+    /// A failed controller is forgotten (see `controllerDidFail(_:)`).
     package func activeController() async -> (any VoiceModeController)? {
         guard let controller else { return nil }
         guard await controller.isActive else {
@@ -435,27 +333,26 @@ public final class VoiceModeSession {
         return controller
     }
 
-    /// `failed` stopped on its own: voice mode is off, as after
-    /// ``stop()``, but the controller is not stopped again, since a failed
-    /// one already released what it held. Callers race here (the start, the
-    /// failure callback, the commands): only the first one that finds
-    /// `failed` still current tears down, and it forgets the controller
-    /// before its first suspension, so the host hears
+    /// `failed` stopped on its own: live voice is off, as after ``stop()``,
+    /// but the controller is not stopped again, since a failed one already
+    /// released what it held. Callers race here (the start, the failure
+    /// callback, the commands): only the first one that finds `failed` still
+    /// current tears down, and it forgets the controller before its first
+    /// suspension, so the host hears
     /// ``VoiceModeSessionHost/voiceModeDidStop()`` once for it. Nobody asked
     /// for that: it is an opt-out like `/voice off`, so following the model
-    /// does not start voice mode again by itself.
+    /// does not start live voice again by itself.
     private func controllerDidFail(_ failed: any VoiceModeController) async {
         guard controller === failed else { return }
         controller = nil
         facts = ControllerFacts()
         optOut = OptOut(modelIdentifier: lastModelIdentifier)
-        await cancelDialogue()
         publishState()
         await host?.voiceModeDidStop()
     }
 
     /// The `start()` of controller `generation` returned. A start that
-    /// failed turns voice mode off; one that listens ends `isStarting`,
+    /// failed turns live voice off; one that listens ends `isStarting`,
     /// unless the controller last reported that it does not hear the
     /// microphone yet.
     private func controllerDidStart(generation: UInt64) async {
@@ -480,7 +377,7 @@ public final class VoiceModeSession {
 
     /// Controller `generation` paused itself, e.g. after a long inactivity: the
     /// state is paused from now on, as after `/voice pause`, and `message` says
-    /// why. Voice mode stays on and nothing else is touched: the host, the
+    /// why. Live voice stays on and nothing else is touched: the host, the
     /// turn in progress and the agents keep running, and `/voice resume` (see
     /// ``resume()``) listens again. A report of a replaced or stopped
     /// controller, or of one that was resumed meanwhile, changes nothing.
@@ -488,7 +385,7 @@ public final class VoiceModeSession {
         guard generation == controllerGeneration,
               let controller,
               await controller.isPaused,
-              // Rechecked after the suspension above: voice mode may have been
+              // Rechecked after the suspension above: live voice may have been
               // stopped, replaced or paused by hand meanwhile.
               self.controller === controller,
               generation == controllerGeneration,
@@ -497,19 +394,23 @@ public final class VoiceModeSession {
         }
         facts.isPaused = true
         publishState()
-        await cancelDialogue()
         await showSystemMessage(message)
     }
 
-    /// The controller while it listens: the live-chat dialogue announces,
-    /// reads and asks only then.
-    func availableController() async -> (any VoiceModeController)? {
-        guard let controller,
-              await controller.isActive,
-              await !controller.isPaused else {
-            return nil
-        }
-        return controller
+    // MARK: Playback
+
+    /// Stops the answer being spoken, e.g. after `Esc`.
+    public func interruptPlayback() async {
+        await controller?.interruptPlayback()
+    }
+
+    /// The controller reported that it started (`true`) or stopped
+    /// (`false`) speaking an answer. A late report of a stopped controller
+    /// changes nothing.
+    public func speakingChanged(_ isSpeaking: Bool) async {
+        guard controller != nil else { return }
+        facts.isSpeaking = isSpeaking
+        publishState()
     }
 
     // MARK: Command
@@ -520,11 +421,13 @@ public final class VoiceModeSession {
     }
 
     /// Runs `line`, the whole `/voice [on|off|pause|resume]` command; bare
-    /// `/voice` pauses a listening voice mode and resumes a paused one. The
+    /// `/voice` pauses a listening live voice and resumes a paused one. The
     /// outcome is shown through the host, with the terminal's texts.
-    /// `/voice off` is remembered: following the model starts voice mode
+    /// `/voice off` is remembered: following the model starts live voice
     /// again only after `/voice on`, or on another live model (see
-    /// ``followSessionModel(sessionChanged:)``).
+    /// ``followSessionModel(sessionChanged:)``). While live voice is off and
+    /// the selected model is not a live one, every subcommand but `off` says
+    /// that a live voice model is needed.
     public func handleCommand(_ line: String) async {
         switch Self.commandAction(for: line) {
         case .turnOn:
@@ -537,7 +440,7 @@ public final class VoiceModeSession {
             await resume()
         case .togglePause:
             guard let controller = await activeController() else {
-                await showFailureMessage(Self.offMessage)
+                await showOffMessage()
                 return
             }
             await setPaused(!(await controller.isPaused))
@@ -546,9 +449,11 @@ public final class VoiceModeSession {
         }
     }
 
-    /// Starts the controller of the host's model. `requestedByUser` is
+    /// Starts the live voice of the host's model. `requestedByUser` is
     /// `/voice on`, which ends an opt-out; following the model is not, and
-    /// starts nothing once voice mode was switched off meanwhile.
+    /// starts nothing once live voice was switched off meanwhile. A model that
+    /// is not a live one starts nothing: `/voice on` then says that a live
+    /// voice model is needed.
     private func turnOn(requestedByUser: Bool) async {
         if let controller = await activeController() {
             let state = await controller.isPaused ? " (paused). /voice resume resumes it" : ""
@@ -556,47 +461,46 @@ public final class VoiceModeSession {
             return
         }
         // After the check above, which is where a controller that stopped on
-        // its own is noticed and opts voice mode out.
+        // its own is noticed and opts live voice out.
         if requestedByUser {
             optOut = nil
         } else if optOut != nil {
             return
         }
-        // A failed controller is replaced, so the language, the reading
-        // voice and the options are read again.
+        guard let host, await host.voiceModeUsesRealtimeModel() else {
+            if requestedByUser {
+                await showFailureMessage(Self.liveModelRequiredMessage)
+            }
+            return
+        }
+        // A failed controller is replaced.
         await stop()
         controllerGeneration &+= 1
         let generation = controllerGeneration
         let callbacks = makeCallbacks(generation: generation)
-        // A live model speaks through its provider instead of dictating: its
-        // controller runs on the link the host attaches for it.
-        lastModelIdentifier = await host?.voiceModeModelIdentifier()
-        let creation: VoiceModeControllerCreation
-        if await host?.voiceModeUsesRealtimeModel() == true, let host {
-            creation = await liveVoiceCreation(host: host, callbacks: callbacks)
-        } else {
-            creation = makeController(callbacks)
-        }
+        // A live model speaks through its provider: its controller runs on
+        // the link the host attaches for it.
+        lastModelIdentifier = await host.voiceModeModelIdentifier()
         let controller: any VoiceModeController
-        switch creation {
+        switch await liveVoiceCreation(host: host, callbacks: callbacks) {
         case let .ready(ready):
             controller = ready
         case let .unavailable(message):
             await showFailureMessage(message)
             return
         }
-        // The user switched voice mode off while the controller was created.
+        // The user switched live voice off while the controller was created.
         if !requestedByUser, optOut != nil {
             await controller.stop()
             return
         }
         self.controller = controller
         // On, and starting until `start()` returns.
-        facts = ControllerFacts(isStartPending: true, hasListened: false)
+        facts = ControllerFacts(isStartPending: true)
         publishState()
-        await host?.voiceModeDidStart()
-        // Starting may wait on the system permission prompts or on loading
-        // the speech models; never hold the channel on it. The controller
+        await self.host?.voiceModeDidStart()
+        // Starting may wait on the system permission prompts or on the
+        // provider connection; never hold the channel on it. The controller
         // reports when it listens.
         controllerStart = Task(name: "ZenCODE.voice-start") { [weak self] in
             await controller.start()
@@ -635,9 +539,9 @@ public final class VoiceModeSession {
         "\(liveVoiceFailurePrefix)\(reason)\n"
     }
 
-    /// `/voice off`: stops voice mode and remembers it, on the model the host
+    /// `/voice off`: stops live voice and remembers it, on the model the host
     /// runs now, so that following the model does not start it again. Also
-    /// when voice mode was off already, e.g. stopped by itself.
+    /// when live voice was off already, e.g. stopped by itself.
     private func turnOff() async {
         let modelIdentifier = await host?.voiceModeModelIdentifier()
         let wasOn = await activeController() != nil
@@ -648,22 +552,19 @@ public final class VoiceModeSession {
         await showSystemMessage(wasOn ? "Voice: off.\n" : "Voice: already off.\n")
     }
 
-    /// Resumes a paused voice mode on command, whether it was paused with
+    /// Resumes a paused live voice on command, whether it was paused with
     /// `/voice pause` or paused itself after a long inactivity: the controller
-    /// listens (and, on live voice, hears the provider) again, and the host is
-    /// shown the result like for `/voice resume`, which runs this. Voice mode
-    /// that is off is not started: that is `/voice on`.
+    /// listens and hears the provider again, and the host is shown the result
+    /// like for `/voice resume`, which runs this. Live voice that is off is
+    /// not started: that is `/voice on`.
     public func resume() async {
         await setPaused(false)
     }
 
     private func setPaused(_ paused: Bool) async {
         guard let controller = await activeController() else {
-            await showFailureMessage(Self.offMessage)
+            await showOffMessage()
             return
-        }
-        if paused {
-            await cancelDialogue()
         }
         let changed = await controller.setPaused(paused)
         if self.controller === controller {
@@ -682,12 +583,10 @@ public final class VoiceModeSession {
         }
     }
 
-    /// Stops voice mode, without a message: the live-chat dialogue is
-    /// dropped, the controller stopped, and the host told
-    /// ``VoiceModeSessionHost/voiceModeDidStop()``. `/voice on` starts it
-    /// again.
+    /// Stops live voice, without a message: the controller is stopped and the
+    /// host told ``VoiceModeSessionHost/voiceModeDidStop()``. `/voice on`
+    /// starts it again.
     public func stop() async {
-        await cancelDialogue()
         guard let controller else {
             return
         }
@@ -698,43 +597,21 @@ public final class VoiceModeSession {
         await host?.voiceModeDidStop()
     }
 
-    /// Forgets the controller and the answer deadline without awaiting
-    /// anything, and returns the controller for the caller to stop: the
-    /// synchronous fallback of a channel's teardown.
+    /// Forgets the controller without awaiting anything, and returns it for
+    /// the caller to stop: the synchronous fallback of a channel's teardown.
     package func detachController() -> (any VoiceModeController)? {
         let controller = self.controller
         self.controller = nil
         facts = ControllerFacts()
-        cancelDeadline()
         publishState()
         return controller
-    }
-
-    /// The instruction that goes out with a prompt while voice mode listens
-    /// (running and not paused), otherwise `nil`. A controller that is
-    /// starting hears nothing yet: there is none until it listened a first
-    /// time, then also while it loads its recognizer again. Ask for it for
-    /// every prompt, so `/voice pause`, `/voice resume` and `/voice off` take
-    /// effect from the next one; it belongs to the outgoing request only
-    /// (see `AgentTurnInstructionContext`), never to history or snapshots.
-    /// Live voice has no instruction: the provider hears the microphone and
-    /// speaks by itself.
-    public func turnInstruction() async -> String? {
-        guard let controller = await activeController(),
-              await !controller.isPaused,
-              self.controller === controller,
-              !controller.isRealtime,
-              facts.hasListened else {
-            return nil
-        }
-        return Self.turnInstructionText
     }
 
     // MARK: Callbacks
 
     /// The callbacks of controller `generation`: its texts and whether it
-    /// listens are handled on the chat actor, everything else goes straight
-    /// to the current host's `nonisolated` requirements, never through the
+    /// listens are handled on the chat actor, the spoken answer goes straight
+    /// to the current host's `nonisolated` requirement, never through the
     /// chat actor.
     private func makeCallbacks(generation: UInt64) -> VoiceModeCallbacks {
         let relay = relay
@@ -744,16 +621,9 @@ public final class VoiceModeSession {
             },
             failureMessage: { [weak self] text in
                 await self?.showFailureMessage(text)
-                // A failure may have stopped the controller: voice mode is
+                // A failure may have stopped the controller: live voice is
                 // then off.
                 _ = await self?.activeController()
-            },
-            utteranceRecognized: { utterance in
-                guard let host = relay.host else { return }
-                await Self.deliver(utterance, to: host)
-            },
-            dictationChanged: { id, text in
-                await relay.host?.voiceModeDictationChanged(id: id, text: text)
             },
             speakingChanged: { isSpeaking in
                 await relay.host?.voiceModeDeliverSpeakingChanged(isSpeaking)
@@ -767,21 +637,12 @@ public final class VoiceModeSession {
         )
     }
 
-    /// A recognized utterance as the host sends it: a dictation takes the
-    /// whole visible draft (typed text, then the dictation), unless an edit
-    /// already ended it; a bare answer goes alone. Nothing blank is sent.
-    nonisolated static func deliver(_ utterance: VoiceModeUtterance, to host: any VoiceModeSessionHost) async {
-        let text: String?
-        switch utterance {
-        case let .dictation(id, dictated):
-            text = await host.voiceModeTakeDictation(id: id, text: dictated)
-        case let .answer(answer):
-            text = answer
-        }
-        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return
-        }
-        await host.voiceModeDeliverUtterance(text)
+    /// What `/voice`, `/voice pause` and `/voice resume` show while live voice
+    /// is off: how to start it on a live model, otherwise that a live voice
+    /// model is needed.
+    private func showOffMessage() async {
+        let usesRealtime = await host?.voiceModeUsesRealtimeModel() == true
+        await showFailureMessage(usesRealtime ? Self.offMessage : Self.liveModelRequiredMessage)
     }
 
     private func showSystemMessage(_ text: String) async {
@@ -794,9 +655,8 @@ public final class VoiceModeSession {
 }
 
 /// The session's host and controller, readable from the controller's
-/// callbacks and from ``VoiceModeSession/dictationEnded(through:)`` without
-/// a hop to the chat actor, so a preview reaches the draft at once. The host
-/// is held weakly.
+/// callbacks without a hop to the chat actor, so the start or end of a spoken
+/// answer reaches the host at once. The host is held weakly.
 final class VoiceModeSessionRelay: Sendable {
     private struct Current {
         weak var host: (any VoiceModeSessionHost)?

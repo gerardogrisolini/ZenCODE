@@ -168,11 +168,7 @@ extension ZenWindowSession {
         guard !isBusy, !isClosed, !isDrivenFromTelegram, adoptedTelegramPromptID == nil,
               !queuedLines.isEmpty else { return }
         let next = queuedLines.removeFirst()
-        if next.isPlainPrompt {
-            startPlainPrompt(next.text)
-        } else {
-            startLine(next.text)
-        }
+        startLine(next.text)
     }
 
     private func startBeside(_ line: String, menuAnchor: ZenMenuAnchor? = nil) {
@@ -364,7 +360,7 @@ extension ZenWindowSession {
     }
 
     /// Runs one turn in one chat-actor step (see
-    /// ``ZenWindowSteps/runTurn(_:controller:in:slotID:hooks:presenter:voiceHost:hiddenPrompts:didReserve:)``),
+    /// ``ZenWindowSteps/runTurn(_:controller:in:slotID:hooks:hiddenPrompts:didReserve:)``),
     /// then shows how it ended, and returns it.
     @discardableResult
     func runTurn(
@@ -380,8 +376,6 @@ extension ZenWindowSession {
             in: sessionHost,
             slotID: slotID,
             hooks: hooks,
-            presenter: presenter,
-            voiceHost: voiceHost,
             hiddenPrompts: hiddenPrompts,
             didReserve: turnDidReserve
         )

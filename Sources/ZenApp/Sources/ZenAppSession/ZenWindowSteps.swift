@@ -71,13 +71,9 @@ enum ZenWindowSteps {
         fileMutation: @escaping @Sendable () -> Void,
         statusFacts: @escaping @Sendable () -> Void,
         savedSessionLoadStep: @escaping @Sendable (ZenSavedSessionLoadStep) -> Void,
-        voiceCommentary: @escaping @Sendable (String) -> Void,
-        subAgentCommentary: @escaping @Sendable (ZenSubAgentCommentary) -> Void,
         voiceModel: @escaping @Sendable () -> Void
     ) {
         presenter.fileMutationHandler = fileMutation
-        presenter.voiceCommentaryHandler = voiceCommentary
-        presenter.subAgentCommentaryHandler = subAgentCommentary
         hooks.statusFactsHandler = statusFacts
         hooks.savedSessionLoadStepHandler = savedSessionLoadStep
         hooks.voiceModelHandler = voiceModel
@@ -118,21 +114,12 @@ enum ZenWindowSteps {
     /// the check and `runTurn(_:)`; the reservation is released after it. A
     /// stop that lands before the check, even before the reservation, leaves
     /// the turn unstarted, never unfenced.
-    ///
-    /// For voice mode the turn starts right before `runTurn(_:)` and ends
-    /// right after it, with the final answer the presenter read
-    /// (``ZenWindowPresenter/finalAnswer(of:purpose:)``), or none when it
-    /// failed. Each of its requests asks for voice mode's instruction, which
-    /// it gets only while the window is the one voice mode follows
-    /// (``ZenWindowVoiceHost/turnInstruction()``).
     static func runTurn(
         _ start: ZenTurnStart,
         controller: ChatSessionController,
         in sessionHost: ChatSessionHost,
         slotID: ChatSlotID,
         hooks: ZenWindowHooks,
-        presenter: ZenWindowPresenter,
-        voiceHost: ZenWindowVoiceHost,
         hiddenPrompts: ZenHiddenPromptMailbox,
         didReserve: (@Sendable () async -> Void)?
     ) async -> ZenTurnOutcome {
@@ -168,27 +155,18 @@ enum ZenWindowSteps {
             ))
         }
         let outcome: ZenTurnOutcome
-        var finalAnswer: String?
-        voiceHost.post(.turnStarted(host: voiceHost))
         do {
-            let result = try await controller.runTurn(ChatTurnRequest(
+            _ = try await controller.runTurn(ChatTurnRequest(
                 prompt: start.prompt,
                 attachments: attachments,
                 purpose: start.purpose,
                 sessionConfiguration: configuration,
-                // Asked for every request, so `/voice pause`, `/voice off`,
-                // and a switch to another window apply from the next one.
-                turnInstructionProvider: { @ChatSessionActor [weak voiceHost] in
-                    await voiceHost?.turnInstruction()
-                },
                 origin: .app
             ))
-            finalAnswer = presenter.finalAnswer(of: result, purpose: start.purpose)
             outcome = .finished
         } catch {
             outcome = .failed(error)
         }
-        voiceHost.post(.turnEnded(finalAnswer: finalAnswer, host: voiceHost))
         sessionHost.releasePrompt(reservation)
         return outcome
     }
@@ -302,12 +280,10 @@ enum ZenWindowSteps {
     /// presents the stop text through its sink. The prompt reserved while
     /// Telegram drove the slot is a turn from Telegram (the dormant window
     /// reserves none): when it is still reserved afterwards, the window adopts
-    /// it. Before the slot comes back, `presenter` starts that turn afresh,
-    /// so what the turn presents to the window from then on is its own.
+    /// it.
     static func deactivateTelegram(
         in sessionHost: ChatSessionHost,
-        slotID: ChatSlotID,
-        presenter: ZenWindowPresenter
+        slotID: ChatSlotID
     ) async -> ZenTelegramDeactivation {
         guard sessionHost.telegramChannel(in: slotID) != nil else {
             return ZenTelegramDeactivation(
@@ -318,9 +294,6 @@ enum ZenWindowSteps {
         }
         let wasDriving = sessionHost.activeChannel(in: slotID) == .telegram
         let promptID = wasDriving ? sessionHost.incarnation(in: slotID)?.activePromptID : nil
-        if promptID != nil {
-            presenter.beginAdoptedTurn()
-        }
         _ = await sessionHost.deactivateTelegram(in: slotID)
         var adoptedPromptID: UUID?
         if let promptID, isReserved(promptID, in: sessionHost, slotID: slotID) {
@@ -339,14 +312,6 @@ enum ZenWindowSteps {
     /// closed.
     static func isReserved(_ promptID: UUID, in sessionHost: ChatSessionHost, slotID: ChatSlotID) -> Bool {
         sessionHost.incarnation(in: slotID)?.activePromptID == promptID
-    }
-
-    /// The final answer of the turn adopted from Telegram, which the
-    /// presenter read once the turn presented it to the window; `nil` when
-    /// it presented none (it failed, was stopped, or ended before the slot
-    /// came back).
-    static func takeAdoptedFinalAnswer(from presenter: ZenWindowPresenter) -> String? {
-        presenter.takeAdoptedFinalAnswer()
     }
 
     /// Telegram drives the slot.

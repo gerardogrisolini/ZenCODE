@@ -41,7 +41,7 @@ import ZenCODECore
 /// `/telegram on` created one, moves its topic to it
 /// (``rebindTelegramTopicToCurrentSession()``).
 ///
-/// The model decides how voice mode runs, as in the terminal: a model preload
+/// The model decides whether live voice runs, as in the terminal: a model preload
 /// and a new or loaded session call ``voiceModelHandler``, and the window's
 /// voice follows it while the window is the active one.
 @ChatSessionActor
@@ -59,8 +59,8 @@ final class ZenWindowHooks: ChatSessionChannelHooks {
     /// (``ZenSavedSessionLoadStep/init(_:)``), first thing in the hook.
     var savedSessionLoadStepHandler: (@Sendable (ZenSavedSessionLoadStep) -> Void)?
     /// Called when the model of the slot's session was loaded again, or the
-    /// slot runs a new or restored session, whose model then decides how
-    /// voice mode runs.
+    /// slot runs a new or restored session, whose model then decides
+    /// whether live voice runs.
     var voiceModelHandler: (@Sendable () -> Void)?
 
     private var lockedEpoch: UInt64?
@@ -127,7 +127,7 @@ final class ZenWindowHooks: ChatSessionChannelHooks {
     }
 
     func modelDidPreload(_ modelID: String, reason: ChatSessionRecreationReason) async {
-        // The preloaded model decides how voice mode runs, as in the terminal.
+        // The preloaded model decides whether live voice runs, as in the terminal.
         voiceModelHandler?()
     }
 
@@ -149,7 +149,7 @@ final class ZenWindowHooks: ChatSessionChannelHooks {
             await currentController?.startTaskGraphObserver()
             await rebindTelegramTopicToCurrentSession()
             statusFactsHandler?()
-            // The session's model decides how voice mode runs.
+            // The session's model decides whether live voice runs.
             voiceModelHandler?()
         default:
             break
@@ -182,19 +182,6 @@ final class ZenWindowHooks: ChatSessionChannelHooks {
 /// tells the window when a file-mutation tool settled, the main agent's or a
 /// delegated agent's, so it refreshes the git summary. It records the task
 /// graphs `/tasks` publishes, for their cards.
-/// For voice mode, as the terminal's presenter, it follows the text of the main
-/// agent: the comment it writes before a tool call goes to
-/// ``voiceCommentaryHandler``, and the final answer of a turn is read from it
-/// (``finalAnswer(of:purpose:)``). The thinking is not part of it. The text
-/// of a delegated agent reaches it only as the comment of a tool call that
-/// starts (``DirectSubAgentToolEvent/commentary``), which goes to
-/// ``subAgentCommentaryHandler`` with the identity of its agent and of the
-/// incarnation it was written in; its replies and final answers do not.
-/// A live voice turn (``ChatTurnRequest/isLiveVoice``) is not followed at all:
-/// the provider speaks it itself, so its text is neither a comment nor an
-/// answer to read, and it records nothing of it. The window renders it from
-/// the reducer's snapshot like any turn; the rest of what the presenter does
-/// (the sub-agent overview, the git refresh) is the same.
 /// Every call returns quickly: the chat actor is shared.
 @ChatSessionActor
 final class ZenWindowPresenter: ChatSessionPresenter {
@@ -203,29 +190,9 @@ final class ZenWindowPresenter: ChatSessionPresenter {
     /// Called after a file-mutation tool settled, or a delegated agent's
     /// completed.
     var fileMutationHandler: (@Sendable () -> Void)?
-    /// Called with the comment the main agent wrote before a tool call,
-    /// never blank.
-    var voiceCommentaryHandler: (@Sendable (String) -> Void)?
-    /// Called with the comment a delegated agent wrote before a tool call,
-    /// never blank.
-    var subAgentCommentaryHandler: (@Sendable (ZenSubAgentCommentary) -> Void)?
     /// The task graphs `/tasks` published (explicit overviews), oldest first,
     /// until the window takes them (``takeExplicitTaskGraphs()``).
     private(set) var explicitTaskGraphs: [ZenExplicitTaskGraph] = []
-    /// The text the main agent wrote since the last tool call, the automatic
-    /// continuation of a `/goal` workflow, or the start of the turn: the
-    /// terminal's pending assistant output.
-    private var assistantBlock = ""
-    /// The turn presented assistant text.
-    private var receivedAssistantContent = false
-    /// The purpose of the turn presented now; `nil` for a turn adopted from
-    /// Telegram.
-    private var turnPurpose: ChatTurnPurpose?
-    /// The final response the turn presented, until it is taken.
-    private var finalResponse: DirectAgentResponse?
-    /// The turn presented now is a live voice turn, from its
-    /// ``turnWillStart(_:)`` to its ``turnWillFinish()``.
-    private var isLiveVoiceTurn = false
 
     nonisolated init() {}
 
@@ -237,13 +204,6 @@ final class ZenWindowPresenter: ChatSessionPresenter {
     }
 
     func presentToolCallStarted(_ toolCall: DirectAgentToolCall) async {
-        // The text written before a tool call is a comment on what is about
-        // to happen: voice mode reads it aloud when it can.
-        let commentary = assistantBlock
-        assistantBlock = ""
-        if !commentary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            voiceCommentaryHandler?(commentary)
-        }
         guard let controller else { return }
         await controller.publishSubAgentOverviewIfChanged(relatedToolName: toolCall.name)
         if DirectSubAgentRuntime.isSubAgentToolName(toolCall.name) {
@@ -267,41 +227,17 @@ final class ZenWindowPresenter: ChatSessionPresenter {
     /// so the window shows the sub-agents as the turn leaves them, also one
     /// that ended after the last `agent.*` call.
     func turnWillFinish() async {
-        isLiveVoiceTurn = false
         guard let controller else { return }
         await controller.stopSubAgentOverviewRefresh()
     }
 
     /// A delegated agent's file mutation refreshes the git summary when it
     /// completes, as the terminal's status bar does; its live artifacts reach
-    /// the window through the reducer. The comment it wrote before a tool
-    /// call that starts goes to voice mode (``subAgentCommentaryHandler``),
-    /// as the event of the session the slot runs now: an event whose root
-    /// session is another one, because the slot moved on while it was on its
-    /// way, is not read.
+    /// the window through the reducer.
     func presentSubAgentToolEvent(_ event: DirectSubAgentToolEvent) async {
-        switch event.lifecycle {
-        case .started:
-            presentSubAgentCommentary(of: event)
-        case .completed:
-            guard ToolMutationClassifier.isFileMutationTool(event.toolCall.name) else { return }
-            fileMutationHandler?()
-        }
-    }
-
-    private func presentSubAgentCommentary(of event: DirectSubAgentToolEvent) {
-        guard let commentary = event.commentary,
-              !commentary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let sessionHost, let slotID,
-              let incarnation = sessionHost.incarnation(in: slotID),
-              event.rootSessionID.map({ $0 == incarnation.sessionID }) ?? true
-        else { return }
-        subAgentCommentaryHandler?(ZenSubAgentCommentary(
-            epoch: incarnation.epoch,
-            agentID: event.agentID,
-            toolCallID: event.toolCall.id,
-            text: commentary
-        ))
+        guard case .completed = event.lifecycle,
+              ToolMutationClassifier.isFileMutationTool(event.toolCall.name) else { return }
+        fileMutationHandler?()
     }
 
     /// Records a graph `/tasks` published (an explicit overview), with the
@@ -326,73 +262,6 @@ final class ZenWindowPresenter: ChatSessionPresenter {
     func takeExplicitTaskGraphs() -> [ZenExplicitTaskGraph] {
         defer { explicitTaskGraphs.removeAll() }
         return explicitTaskGraphs
-    }
-
-    // MARK: Voice mode
-
-    func turnWillStart(_ request: ChatTurnRequest) async {
-        resetTurnText()
-        turnPurpose = request.purpose
-        isLiveVoiceTurn = request.isLiveVoice
-    }
-
-    func presentAssistantContent(_ content: String) async {
-        // A live voice turn collects nothing: the provider speaks it, so no
-        // comment before a tool call and no final answer is read from it.
-        guard !isLiveVoiceTurn, !content.isEmpty else { return }
-        receivedAssistantContent = true
-        assistantBlock += content
-    }
-
-    func turnWillContinueAutomatically() async {
-        assistantBlock = ""
-    }
-
-    func presentFinalResponse(_ response: DirectAgentResponse) async {
-        guard !isLiveVoiceTurn else { return }
-        finalResponse = response
-    }
-
-    func sessionDidChange(sessionID _: String) async {
-        resetTurnText()
-    }
-
-    /// The answer voice mode reads at the end of the turn that returned
-    /// `result`, as the terminal reads it: the Planner response of a `/plan`
-    /// turn; otherwise the text written after the last tool call, or the
-    /// response's text when the turn presented no text at all.
-    func finalAnswer(of result: ChatTurnResult, purpose: ChatTurnPurpose) -> String {
-        defer { resetTurnText() }
-        if case .plan = purpose {
-            return result.response.text
-        }
-        return receivedAssistantContent ? assistantBlock : result.response.text
-    }
-
-    /// A turn from Telegram is about to be adopted: what it presents to the
-    /// window from now on is its own.
-    func beginAdoptedTurn() {
-        resetTurnText()
-    }
-
-    /// The answer of the adopted turn, once it presented its final response
-    /// to the window: the text written after its last tool call, or the
-    /// response's text; `nil` when it presented none.
-    func takeAdoptedFinalAnswer() -> String? {
-        defer { resetTurnText() }
-        guard let finalResponse else { return nil }
-        if case .plan = turnPurpose {
-            return finalResponse.text
-        }
-        return receivedAssistantContent ? assistantBlock : finalResponse.text
-    }
-
-    private func resetTurnText() {
-        assistantBlock = ""
-        receivedAssistantContent = false
-        turnPurpose = nil
-        finalResponse = nil
-        isLiveVoiceTurn = false
     }
 }
 

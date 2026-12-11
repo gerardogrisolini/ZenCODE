@@ -36,14 +36,13 @@ private final class WeakWorkspaceWindow {
 /// host's runner and on the runner of every session, and every open session
 /// shows it. It is never persisted: each launch starts in the default mode.
 ///
-/// Voice mode (`/voice`) is app-wide too: one ``VoiceModeSession`` (one
+/// Live voice (`/voice`) is app-wide too: one ``VoiceModeSession`` (one
 /// microphone) for every window, with one state (``voiceState``) that every
 /// window shows. It follows the active window (``activeVoiceWindowID``), the
 /// last one that came to the front (``windowDidBecomeActive(_:)``) or ran
-/// `/voice`: dictation goes into its draft, its answers and comments are read
-/// aloud, its room's messages are announced, and its prompts carry the
-/// per-turn instruction; the other windows get none of these. It is never
-/// persisted: each launch starts with voice mode off.
+/// `/voice`, and runs while that window's model is a live voice model; the
+/// other windows get none of it. It is never persisted: each launch starts
+/// with live voice off.
 @MainActor
 @Observable
 public final class ZenAppRuntime {
@@ -61,10 +60,10 @@ public final class ZenAppRuntime {
     /// ``AgentLocalExecAccessMode/fullAccess`` they run without asking for
     /// consent.
     public private(set) var localExecAccessMode: AgentLocalExecAccessMode
-    /// What voice mode does now, for every window: on, paused, reading
-    /// aloud, starting. `isSpeaking` follows the controller's reports at
-    /// once, ahead of the session's own state, so Esc can stop a reading as
-    /// soon as it starts; `isStarting` is `false` while it reads.
+    /// What voice mode does now, for every window: on, paused, speaking,
+    /// starting. `isSpeaking` follows the controller's reports at once, ahead
+    /// of the session's own state, so Esc can stop a spoken answer as soon as
+    /// it starts; `isStarting` is `false` while one plays.
     public var voiceState: VoiceModeSessionState {
         voiceSessionState.presented(isSpeaking: isVoiceSpeaking)
     }
@@ -77,7 +76,7 @@ public final class ZenAppRuntime {
     public private(set) var worktreeClosure: ZenWorktreeClosure?
     /// The session's state, from its stream.
     private var voiceSessionState = VoiceModeSessionState.off
-    /// The controller reads aloud, as it last reported.
+    /// Whether the controller plays a spoken answer, as it last reported.
     private var isVoiceSpeaking = false
 
     @ObservationIgnored let authorizer: ChatToolConsentAuthorizer
@@ -210,9 +209,8 @@ public final class ZenAppRuntime {
     ///   - userHomeDirectoryURL: The home folder the attachment picker starts
     ///     in; `nil` disables the picker.
     ///   - backendFactory: The model backend; `nil` is the production one.
-    ///   - voiceSession: The app's voice mode: `nil` runs this platform's
-    ///     controller (`VoiceModeSession()`); a test passes one built with
-    ///     `VoiceModeSession(makeController:)`, which records nothing.
+    ///   - voiceSession: The app's live voice: `nil` runs this platform's
+    ///     controller (`VoiceModeSession()`).
     ///   - openExternal: Opens a file or URL for `/open`.
     public init(
         configuration: AgentConfiguration,
@@ -543,13 +541,12 @@ public final class ZenAppRuntime {
 
     // MARK: - Voice mode
 
-    /// `window` came to the front: voice mode follows it from now on, as
-    /// the window it reads and listens for. The dictation the previous
-    /// window shows stays in its draft as ordinary text, and dictation goes
-    /// on in `window`; the reading stops, and the live-chat question and the
-    /// queued announcements are dropped. The UI calls it whenever a window
-    /// becomes the key one; nothing happens for the window voice mode
-    /// follows already, for a closed one, and after ``shutdown()``. Returns
+    /// `window` came to the front: live voice follows it from now on, as
+    /// the window it listens for. Live voice that runs for the previous
+    /// window stops, and `window`'s model decides whether it starts again.
+    /// The UI calls it whenever a window becomes the key one; nothing
+    /// happens for the window live voice follows already, for a closed one,
+    /// and after ``shutdown()``. Returns
     /// at once; the switch runs in the order it was asked, after the voice
     /// work asked before it.
     public func windowDidBecomeActive(_ window: ZenWindowSession) {
@@ -709,7 +706,7 @@ public final class ZenAppRuntime {
 
 extension VoiceModeSessionState {
     /// The state the app shows: this one, from the session's stream, with
-    /// what the controller reports about a reading applied. It starts from a
+    /// what the controller reports about a spoken answer applied. It starts from a
     /// copy, so every field the app does not present itself is kept: a state
     /// rebuilt field by field loses what a later version of the runtime adds.
     func presented(isSpeaking: Bool) -> VoiceModeSessionState {
