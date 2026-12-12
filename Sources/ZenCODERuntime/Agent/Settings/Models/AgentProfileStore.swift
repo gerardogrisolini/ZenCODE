@@ -20,7 +20,7 @@ public enum AgentProfileStore {
     public static let builderAgentName = "Builder"
     public static let reviewerAgentName = "Reviewer"
     public static let plannerAgentName = "Planner"
-    public static let genericAgentName = "Generic"
+    public static let genericAgentName = "Assistant"
     public static let testerAgentName = "Tester"
     public static let manifestFilename = "agents.json"
     public static let codingToolNames: [String] = [
@@ -55,7 +55,7 @@ public enum AgentProfileStore {
         "memory",
         TerminalToolSelectionCatalog.featurePackageKey(id: "web-tools")
     ]
-    /// The macOS feature tools exist only on macOS; elsewhere Generic answers
+    /// The macOS feature tools exist only on macOS; elsewhere the Assistant answers
     /// and delegates without them.
     public static let genericToolNames: [String] = {
         var tools: [String] = []

@@ -141,7 +141,7 @@ extension ZenCODESetupRunner {
                 if imported == true {
                     // An imported backup may predate settings v15 and the
                     // retirement of the Organizer: migrate it to provider keys
-                    // and to the Generic agent before setup reads it again.
+                    // and to the Assistant agent before setup reads it again.
                     AgentProviderKeyMigration.migrateIfNeededReportingFailures()
                     AgentRetiredRoleMigration.migrateIfNeededReportingFailures()
                     await MemoryGraphStoreRegistry.shared.reset()

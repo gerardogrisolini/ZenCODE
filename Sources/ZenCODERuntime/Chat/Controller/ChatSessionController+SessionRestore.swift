@@ -229,7 +229,7 @@ extension ChatSessionController {
     /// The agent a saved session was saved with, found by ID and then by
     /// name among the available profiles; `nil` when it was saved without
     /// one or the profile no longer exists. A session saved with the retired
-    /// Organizer resumes with Generic
+    /// Organizer resumes with the Assistant
     /// (``AgentProfileStore/retiredProfileReplacement(forSavedAgentID:in:)``)
     /// and its saved prompt is discarded, so it is composed anew.
     func restoredAgent(

@@ -44,45 +44,58 @@ extension MemoryIndex {
 }
 
 /// Dependency-free BM25 index. This is the default retrieval backend.
+///
+/// The documents' tokenizations are kept between searches by
+/// `tokenizationCache` (the process-wide ``MemoryTokenizationCache/shared``
+/// unless another is injected), and concurrent searches over the same entries
+/// share one tokenization of each (see ``MemoryTokenizationCache``). The
+/// rankings are those of a fresh tokenization.
 struct BM25MemoryIndex: MemoryIndex {
     public var k1: Float
     public var b: Float
+    var tokenizationCache: MemoryTokenizationCache
 
-    public init(k1: Float = 1.2, b: Float = 0.75) {
+    public init(k1: Float = 1.2, b: Float = 0.75, tokenizationCache: MemoryTokenizationCache = .shared) {
         self.k1 = k1
         self.b = b
+        self.tokenizationCache = tokenizationCache
     }
 
+    /// The batch ranking of the single `query`: identical to
+    /// ``MemorySearch/lexicalBM25(memories:query:scope:limit:k1:b:requireActive:tokenizationCache:)``,
+    /// with the corpus built through the coalescing cache path.
     public func search(
         query: String,
         memories: [EngineMemoryEntry],
         scope: EngineMemoryScope,
         limit: Int
     ) async throws -> [ScoredMemoryID] {
-        MemorySearch.lexicalBM25(
+        await MemorySearch.coalescedLexicalBM25(
             memories: memories,
-            query: query,
+            queries: [query],
             scope: scope,
             limit: limit,
             k1: k1,
-            b: b
-        )
+            b: b,
+            tokenizationCache: tokenizationCache
+        ).first ?? []
     }
 
-    /// Tokenizes `memories` once and ranks every query over that corpus.
+    /// Builds the corpus of `memories` once and ranks every query over it.
     public func search(
         queries: [String],
         memories: [EngineMemoryEntry],
         scope: EngineMemoryScope,
         limit: Int
     ) async throws -> [[ScoredMemoryID]] {
-        MemorySearch.lexicalBM25(
+        await MemorySearch.coalescedLexicalBM25(
             memories: memories,
             queries: queries,
             scope: scope,
             limit: limit,
             k1: k1,
-            b: b
+            b: b,
+            tokenizationCache: tokenizationCache
         )
     }
 }

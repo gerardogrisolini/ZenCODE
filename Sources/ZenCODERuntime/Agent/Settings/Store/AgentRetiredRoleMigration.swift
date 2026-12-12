@@ -16,11 +16,12 @@ import Foundation
 /// (`SensitiveManifestCoordination`, `ZenFileService.commitManifests`), so
 /// keys this release does not decode are preserved:
 /// - the system Organizer (ID and role `organizer`) becomes the recommended
-///   Generic: `id`, `name`, `instructions`, `symbolName`, `readOnly`, `role`
-///   and `tools` take Generic's recommended values, every other key (skills,
-///   model bindings and default, legacy model keys, unknown keys) is kept. When
-///   another profile already has `generic` as its ID or name, replacing it
-///   would make the manifest ambiguous, so the Organizer is removed instead;
+///   Assistant: `id`, `name`, `instructions`, `symbolName`, `readOnly`, `role`
+///   and `tools` take the Assistant's recommended values, every other key
+///   (skills, model bindings and default, legacy model keys, unknown keys) is
+///   kept. When another profile already has the Assistant's ID (`generic`) or
+///   name (`Assistant`) as its ID or name, replacing it would make the manifest
+///   ambiguous, so the Organizer is removed instead;
 /// - a custom profile with the `organizer` role only gets the `generic` role.
 ///
 /// When no profile keeps the `organizer` ID, the project selections
@@ -159,6 +160,10 @@ public enum AgentRetiredRoleMigration {
             return nil
         }
 
+        // The migrated profile has the recommended ID and name: another
+        // profile whose ID or name matches either of them would make a
+        // reference to the new profile ambiguous.
+        let genericReferenceKeys = Set([generic.id, generic.name].map(AgentProfileStore.profileReferenceKey))
         var systemProfileOutcome: SystemProfileOutcome?
         var retypedProfileNames: [String] = []
         var index = agents.startIndex
@@ -182,8 +187,8 @@ public enum AgentRetiredRoleMigration {
                       let other = agents[otherIndex] as? [String: Any] else {
                     return false
                 }
-                return referenceKey(other["id"]) == genericKey
-                    || referenceKey(other["name"]) == genericKey
+                return [referenceKey(other["id"]), referenceKey(other["name"])]
+                    .contains { $0.map(genericReferenceKeys.contains) ?? false }
             }
             if genericExists {
                 agents.remove(at: index)
@@ -223,12 +228,12 @@ public enum AgentRetiredRoleMigration {
         switch result.systemProfileOutcome {
         case .replaced:
             sentences.append(
-                "The Organizer agent was replaced by the new Generic agent (id 'generic'): "
+                "The Organizer agent was replaced by the new Assistant agent (id 'generic'): "
                     + "its model bindings and skills were kept, its instructions and tools are now the recommended ones."
             )
         case .removed:
             sentences.append(
-                "The Organizer agent was removed: a 'generic' profile already exists and was kept."
+                "The Organizer agent was removed: a profile whose ID or name is 'generic' or 'Assistant' already exists and was kept."
             )
         case nil:
             break
@@ -250,7 +255,7 @@ public enum AgentRetiredRoleMigration {
                 + "no longer list known projects, and delegate by profile. "
                 + "The global memory at \(globalMemoryPath) is no longer read; "
                 + "delete it from zen --setup > Data management > Clean memory when you no longer need it. "
-                + "Update any --agent Organizer reference (crontab, scripts) to --agent Generic."
+                + "Update any --agent Organizer reference (crontab, scripts) to --agent Assistant."
         )
         return sentences.joined(separator: " ")
     }

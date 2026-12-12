@@ -119,7 +119,7 @@ shell), and is the app that macOS asks the permissions for: the microphone
 of live voice, the speech recognition of Telegram voice messages, and the
 Calendars, Reminders, Contacts, and Automation (Mail, Messages, Notes, Photos)
 access of the `macos.*` tools,
-which the `Generic` profile uses on macOS. Grant them to `ZenCODE` under *System Settings >
+which the `Assistant` profile uses on macOS. Grant them to `ZenCODE` under *System Settings >
 Privacy & Security*; being signed ad hoc, it may ask them again after a
 rebuild.
 

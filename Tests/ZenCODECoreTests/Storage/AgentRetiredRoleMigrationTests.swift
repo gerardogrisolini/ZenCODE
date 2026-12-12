@@ -55,7 +55,7 @@ struct AgentRetiredRoleMigrationTests {
         },
         {
           "id": "5C0F7E2A-9B1D-4E3F-8A6C-2D4B6F8A0C1E",
-          "name": "Assistant",
+          "name": "Custom assistant",
           "instructions": "Custom assistant.",
           "symbolName": "star",
           "readOnly": true,
@@ -211,7 +211,7 @@ struct AgentRetiredRoleMigrationTests {
         #expect(saved["agentIDs"] as? [String] == ["developer", "organizer"])
     }
 
-    // MARK: - Generic
+    // MARK: - Assistant
 
     @Test
     func defaultProfilesContainTheSystemGenericWithThePlatformTools() throws {
@@ -228,7 +228,8 @@ struct AgentRetiredRoleMigrationTests {
         #else
         #expect(generic.tools == ["feature:web-tools", "memory", "sub-agents"])
         #endif
-        #expect(generic.instructions?.hasPrefix("Generic agent. Act as the user's all-round assistant") == true)
+        #expect(generic.name == "Assistant")
+        #expect(generic.instructions?.hasPrefix("Assistant agent. Act as the user's all-round assistant") == true)
         #expect(profiles.count == 7)
         #expect(!profiles.contains { AgentProfileStore.profileReferenceKey($0.id) == "organizer" })
         #expect(AgentProfileStore.recommendedProfile(withID: "Generic")?.id == "generic")
@@ -286,7 +287,8 @@ struct AgentRetiredRoleMigrationTests {
 
     @Test(arguments: [
         #"{ "id": "generic", "name": "Helper", "role": "developer", "tools": [] }"#,
-        #"{ "id": "8E2D4C6A-1B3F-4A5E-9C7D-0F2B4D6E8A1C", "name": "Generic", "role": "reviewer", "tools": [] }"#
+        #"{ "id": "8E2D4C6A-1B3F-4A5E-9C7D-0F2B4D6E8A1C", "name": "Generic", "role": "reviewer", "tools": [] }"#,
+        #"{ "id": "3B5D7F9A-2C4E-4A6B-8D0F-1E3A5C7E9B2D", "name": "Assistant", "role": "reviewer", "tools": [] }"#
     ])
     func systemOrganizerIsRemovedWhenAGenericProfileExists(existing: String) throws {
         let root = try Self.temporaryDirectory()
@@ -310,7 +312,9 @@ struct AgentRetiredRoleMigrationTests {
         #expect(NSDictionary(dictionary: migrated[0]).isEqual(to: original[0]))
         #expect(migrated[1]["role"] as? String == "generic")
         let warning = try #require(warnings.first)
-        #expect(warning.hasPrefix("The Organizer agent was removed: a 'generic' profile already exists and was kept."))
+        #expect(warning.hasPrefix(
+            "The Organizer agent was removed: a profile whose ID or name is 'generic' or 'Assistant' already exists and was kept."
+        ))
         #expect(!warning.contains("was replaced"))
 
         let profiles = try AppStorageDirectory.withSupportDirectoryURL(root) {

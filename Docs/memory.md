@@ -232,7 +232,8 @@ is BM25-first: `MemoryEngine.recallDetailed` always runs lexical retrieval throu
 pluggable `MemoryIndex` protocol (default `BM25MemoryIndex`; the engine ranks
 all the queries of one retrieval through the batch `search(queries:…)`
 requirement, whose default implementation searches query by query, so the BM25
-index tokenizes the corpus once per retrieval) and uses those hits
+index builds its corpus once per retrieval and the evidence gate below reads
+the same corpus) and uses those hits
 as seeds; a breadth-first relation cascade with depth decay (`maxDepth`, off by
 default: see below) can expand them, and a per-retrieval confidence boost of the
 selected entries follows. Lexical tokens come
@@ -247,7 +248,32 @@ through a light English/Italian suffix stemmer (`tests`/`testing` → `test`,
 `stabiliz`), so the bilingual journal meets on shared roots where suffixes
 allow it; digit-bearing tokens are never altered. It is a heuristic, not a
 dictionary, and it does not translate: cross-language matches beyond shared
-roots are the semantic path's job. Every score carries an
+roots are the semantic path's job. The tokenization of an entry — the term
+frequencies and token count of its searchable text, and of its content for the
+entity ranking — is kept in process between retrievals by
+`MemoryTokenizationCache`, keyed by the exact UTF-8 bytes of the text: an entry
+unchanged since an earlier retrieval is not tokenized again (by the other
+branch of the recall race, by the next turn, by `memory.search`), while an
+edited one is, because its text is another key, and a deleted one is simply
+never looked up. Two retrievals that build the same corpus at once (the full
+recall and its lexical fallback, below) tokenize each entry once: the first
+tokenizes the missing texts in one unstructured task and the second awaits that
+task instead of tokenizing them again, so no thread blocks, and cancelling the
+losing branch of the race does not cancel the work the other one awaits; the
+synchronous lexical passes — the archived ranking of `memory.search`, the
+similar-entry check of `memory.write`, the ranking by entity
+(`metadataRanking`, which tokenizes the contents) and the evidence of the gate
+under a custom `MemoryIndex` — read and fill the same cache without waiting for
+work in flight. The cache is bounded — by default 32 768 texts (two per entry,
+so a graph of about 16 000 entries stays whole; a smaller count would evict the
+oldest texts before the next retrieval looks them up again) and about 32 MiB of
+estimated size, the real memory limit — and once an insertion passes either
+limit the least recently used texts are evicted down to a low-water mark of 90%
+of both limits, so that the ordering by recency, done under the lock, does not
+repeat at every insertion of a full cache. Nothing of it is written anywhere:
+the graph files, their format and
+`graph_version` are unchanged, and rankings, scores, evidence and selection are
+exactly those of a fresh tokenization. Every score carries an
 age discount (`MemoryAgePolicy`, `EngineMemoryEntry.effectiveConfidence`):
 age is measured from the last content change (`max(createdAt, updatedAt)` —
 a write, an update or an archive toggle; retrieval maintenance never touches

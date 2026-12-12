@@ -11,16 +11,16 @@ Release tags follow the strict `vX.Y.Z` contract described in
 ## [Unreleased]
 
 **This release breaks compatibility: the next release is 9.0.0.** The
-`Organizer` agent and its `organizer` role are replaced by `Generic`. ZenCODE
+`Organizer` agent and its `organizer` role are replaced by `Assistant`. ZenCODE
 migrates `agents.json` and the per-project agent selections by itself at the
 first start, but `--agent Organizer` no longer exists (there is no alias):
-update crontab entries, scripts, and ACP clients that name it to `Generic`. See
+update crontab entries, scripts, and ACP clients that name it to `Assistant`. See
 **Changed**, **Deprecated**, and **Removed** below, and
-[Docs/agents.md](Docs/agents.md#generic-replaces-organizer).
+[Docs/agents.md](Docs/agents.md#assistant-replaces-organizer).
 
 ### Added
 
-- The recommended `Generic` agent (ID and role `generic`), an all-round
+- The recommended `Assistant` agent (ID and role `generic`), an all-round
   assistant: it answers directly or researches on the web with the `web.*` tools,
   citing its sources; on macOS, with the `macOS` feature installed and enabled, it
   manages the day through the `macos.*` tools (desktop control only when no app
@@ -31,7 +31,7 @@ update crontab entries, scripts, and ACP clients that name it to `Generic`. See
   every platform, so `AgentProfileStore.defaultProfiles()` returns the same seven
   profiles everywhere. New public `AgentProfileStore.genericAgentName` and
   `AgentProfileStore.genericToolNames`, and `AgentRetiredRoleMigration`. See
-  [Docs/agents.md](Docs/agents.md#generic).
+  [Docs/agents.md](Docs/agents.md#assistant).
 - `zen --setup` > **Data management** > **Clean memory**: **Delete global memory
   folder**, offered for the global graph, which no agent uses any longer. It
   deletes `~/.zencode/memory/global/` after `Delete the global memory folder?`
@@ -178,17 +178,17 @@ update crontab entries, scripts, and ACP clients that name it to `Generic`. See
 - In the macOS app, switching tab (to a sub-agent or back to the conversation)
   no longer stops the answer that live voice is speaking. Esc in the
   conversation, a change of session or of window, and `/voice` stop it.
-- **Breaking:** the `Organizer` is migrated to `Generic` automatically, once. At
+- **Breaking:** the `Organizer` is migrated to `Assistant` automatically, once. At
   the start of `zen` (every mode, `zen --ui` included), of `zen --setup`, and of
   the macOS app, and after **Data management** > **Import backup**,
   `AgentRetiredRoleMigration` rewrites `agents.json` at JSON level, under the
   manifest lock, so keys ZenCODE does not read are kept: the system `Organizer`
-  (ID and role `organizer`) becomes the recommended `Generic` in place (its `id`,
+  (ID and role `organizer`) becomes the recommended `Assistant` in place (its `id`,
   `name`, `instructions`, `symbolName`, `readOnly`, `role`, and `tools` take the
   recommended values; its model bindings, default binding, and skills are kept),
-  except that, when another profile already has `generic` as its ID or name, the
-  `Organizer` is removed and that profile is kept; a custom profile with the
-  `organizer` role only gets the `generic` role. The per-project agent
+  except that, when another profile already has `generic` or `Assistant` as its
+  ID or name, the `Organizer` is removed and that profile is kept; a custom
+  profile with the `organizer` role only gets the `generic` role. The per-project agent
   selections (`projects/<project key>/agents.json`) that name `organizer` name
   `generic` instead, unless a profile still has the `organizer` ID; if they
   cannot be rewritten, `agents.json` is left as it was and the migration is
@@ -198,32 +198,32 @@ update crontab entries, scripts, and ACP clients that name it to `Generic`. See
   that these agents now use the memory of the folder they are started in, no
   longer list known projects, and delegate by profile, with the path of the
   global memory that is no longer read and the reminder to update any
-  `--agent Organizer` reference to `--agent Generic`. An edited `Organizer` loses
+  `--agent Organizer` reference to `--agent Assistant`. An edited `Organizer` loses
   its instructions and tools: they become the recommended ones.
 - **Breaking:** `--agent Organizer`, `/agents Organizer`, `/cron add -agent
   Organizer`, and an ACP agent named `Organizer` now fail as an unknown agent
   (`Unknown agent 'Organizer'. Available agents: …` in the terminal and in the
   headless modes), like any other unknown name, once the migration has run. There
   is no alias. A crontab entry that still names it fails at every run: update
-  crontab entries (`/cron remove <n>`, then `/cron add -agent Generic …`),
-  scripts, and ACP clients to `Generic`.
+  crontab entries (`/cron remove <n>`, then `/cron add -agent Assistant …`),
+  scripts, and ACP clients to `Assistant`.
 - The bundled binding presets (`binding-presets.json`) have a `generic` block
   where they had an `organizer` block, with the same model bindings, so the
   profile `generic` gets its bindings from them.
 - Every session now uses the workspace memory graph of its working directory for
   its `memory.*` tools and its automatic recall, whatever the role of its
-  profile, `Generic` included. `<support>/memory/global/` is neither read,
+  profile, `Assistant` included. `<support>/memory/global/` is neither read,
   written, nor migrated: it stays until you delete it. A session of the former
   `Organizer` no longer lists `Known projects`, delegates through the roster of
   its project's profiles instead of by role, and its `agent.create`
   `workingDirectory` is again a directory inside its own working directory.
 - A manifest that had no `Organizer` (for example on Linux) is not changed by the
-  migration: it gets `Generic` by regenerating the recommended profiles in
+  migration: it gets `Assistant` by regenerating the recommended profiles in
   `zen --setup` (which replaces the whole list) or by adding a profile with the
-  `generic` role. In setup, **Use recommended instructions** works for `Generic`
+  `generic` role. In setup, **Use recommended instructions** works for `Assistant`
   on every platform.
 - A saved session whose agent was the `Organizer` (`organizer` as its agent ID)
-  resumes with `Generic` once no profile has the `organizer` ID, in the
+  resumes with `Assistant` once no profile has the `organizer` ID, in the
   terminal, in ACP, and in the app. Saved sessions are not rewritten, and the
   chat controller composes the system prompt anew instead of reusing the one
   saved for the `Organizer`.
@@ -263,6 +263,17 @@ update crontab entries, scripts, and ACP clients that name it to `Generic`. See
   directory; the tool schemas sent to the model, Anthropic's tool estimate, and
   DS4's tools prompt are built once per tool set instead of at every request.
   The requests sent are unchanged. `DirectToolDescriptor` is now `Equatable`.
+- Automatic memory recall does far less tokenizing. The tokens of each memory
+  entry are kept in process by the bounded `MemoryTokenizationCache` (by
+  default 32,768 texts and about 32 MiB, least recently used evicted first;
+  nothing is written to disk), so an unchanged entry is not tokenized again by
+  the lexical fallback that runs beside the full recall, by the next turn, or by
+  `memory.search`; when the two recall branches start cold together, each entry
+  is tokenized once. `MemoryTokenizer` also classifies ASCII text by byte
+  instead of through Unicode properties, producing the same tokens. On a
+  500-entry graph of about 1 MB, building the BM25 corpus drops from about
+  150 ms to about 12 ms when cold and under 1 ms when cached. Rankings, scores,
+  and recalled entries are unchanged.
 
 ### Deprecated
 
@@ -273,7 +284,7 @@ update crontab entries, scripts, and ACP clients that name it to `Generic`. See
   compatible and will be removed in a later compatibility release.
 - The tolerant reading of `"role": "organizer"` as `generic` in `agents.json`
   and the mapping of saved sessions with the `organizer` agent ID to the
-  `Generic` profile
+  `Assistant` profile
   (`AgentProfileStore.retiredProfileReplacement(forSavedAgentID:in:)`), with
   `AgentRetiredRoleMigration` itself: legacy paths of this migration, to be
   removed in a later compatibility release (Migration Rule 7 in
@@ -353,8 +364,8 @@ update crontab entries, scripts, and ACP clients that name it to `Generic`. See
   `AgentSessionComposition.appProvidedPromptSections`, deprecated since 8.0.0,
   removed with this major version. `AgentStandaloneSystemPrompt.promptSections`
   keeps its `selectedAgentRole:` parameter, which no longer changes the prompt.
-- `Docs/organizer.md`: the `Generic` agent is described in
-  [Docs/agents.md](Docs/agents.md#generic), with no guide of its own.
+- `Docs/organizer.md`: the `Assistant` agent is described in
+  [Docs/agents.md](Docs/agents.md#assistant), with no guide of its own.
 
 ### Fixed
 
@@ -363,6 +374,11 @@ update crontab entries, scripts, and ACP clients that name it to `Generic`. See
   the `/artifacts` panel, no longer stops the answer the model is speaking:
   `Esc` inside a panel only closes it (or goes back to its list), and `Esc`
   outside a panel still stops the model.
+- A background `local.exec` job (`background: true`) whose command redirects or
+  closes its output (for example `server > log 2>&1`, `nohup`, or a daemon) no
+  longer keeps two CPU cores busy for as long as it runs: its output readers
+  stop once the pipes reach end of file (or a read fails), and a read no longer
+  zero-fills a 64 KiB buffer each time.
 
 ## [8.2.0] - 2026-12-11
 

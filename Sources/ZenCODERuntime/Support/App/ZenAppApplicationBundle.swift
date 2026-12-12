@@ -121,7 +121,7 @@ extension ZenAppInstallation {
     /// - live voice, which records the microphone, and the transcription of
     ///   Telegram voice messages;
     /// - the `macos.*` tools, which belong to the `macOS` feature that the
-    ///   Generic profile uses on macOS: Calendars and Reminders through
+    ///   Assistant profile uses on macOS: Calendars and Reminders through
     ///   EventKit (the full-access keys and the earlier ones, which `tccd`
     ///   still checks), Contacts, and the Apple Events that drive Mail,
     ///   Messages, Notes, and Photos.

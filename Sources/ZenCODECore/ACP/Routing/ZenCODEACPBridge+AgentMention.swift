@@ -92,7 +92,7 @@ extension ZenCODEACPBridge {
 
     /// The profile of the agent a saved session was saved with: by `id`, then
     /// by `name` (``ChatSessionController/agentSelectionKey(_:)``), then the
-    /// Generic replacement of the retired Organizer
+    /// Assistant replacement of the retired Organizer
     /// (``AgentProfileStore/retiredProfileReplacement(forSavedAgentID:in:)``),
     /// as ``ChatSessionController/restoredAgent(for:)`` finds it; `nil` when
     /// the session was saved without one, the profile no longer exists, or the

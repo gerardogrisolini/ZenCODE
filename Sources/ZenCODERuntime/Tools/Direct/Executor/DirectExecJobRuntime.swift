@@ -42,8 +42,43 @@ public enum DirectExecJobError: LocalizedError {
 #if os(macOS) || os(Linux)
 /// Serializes readability callbacks with the final pipe drain. Once `finish()`
 /// returns, every byte already written by the exited process is in the transcript.
-private final class DirectExecJobOutputReader: Sendable {
-    private let isFinishing = Mutex(false)
+///
+/// Internal (not private) only so tests can observe `diagnostics`.
+final class DirectExecJobOutputReader: Sendable {
+    /// Observable reader state, for tests: a regression where an exhausted pipe
+    /// keeps invoking the handler shows up as an ever-growing `callbackCount`.
+    struct Diagnostics: Equatable, Sendable {
+        /// Readability callbacks delivered, including ones ignored after `finish()`.
+        var callbackCount = 0
+        /// True once `read` returned 0: every write end is closed, so no byte can
+        /// arrive anymore and the readability handler has been removed.
+        var hasReachedEndOfFile = false
+    }
+
+    /// What a non-blocking drain found when it stopped reading.
+    private enum DrainOutcome {
+        /// `read` returned 0: all write ends are closed.
+        case endOfFile
+        /// `read` failed for a reason other than EINTR, EAGAIN or EWOULDBLOCK
+        /// (EBADF, EIO, ...): such a failure persists, so no byte will ever be
+        /// read from this descriptor again.
+        case readFailed
+        /// `read` would block: the pipe is empty for now, more may come.
+        case noMoreDataForNow
+    }
+
+    private struct State {
+        var isFinishing = false
+        /// True once the readability handler has been removed because the pipe
+        /// reached EOF or `read` failed for good: later callbacks, still queued
+        /// on the monitor queue, are ignored.
+        var isDetached = false
+        var diagnostics = Diagnostics()
+    }
+
+    private static let readChunkSize = 65_536
+
+    private let state = Mutex(State())
     private let handle: FileHandle
     private let transcript: DirectExecJobTranscript
 
@@ -68,11 +103,35 @@ private final class DirectExecJobOutputReader: Sendable {
         try? handle.close()
     }
 
+    /// Snapshot of the callback counter and EOF flag, taken under the reader lock.
+    var diagnostics: Diagnostics {
+        state.withLock { $0.diagnostics }
+    }
+
     func start() {
         handle.readabilityHandler = { [self] _ in
-            isFinishing.withLock { isFinishing in
-                guard !isFinishing else { return }
-                drainAvailableBytes()
+            state.withLock { state in
+                state.diagnostics.callbackCount += 1
+                guard !state.isFinishing, !state.isDetached else { return }
+                let outcome = drainAvailableBytes()
+                guard outcome != .noMoreDataForNow else { return }
+                // A pipe at EOF stays readable forever, and so does a descriptor
+                // whose `read` keeps failing (EBADF, EIO): Foundation would keep
+                // re-invoking this handler in a busy loop until the process
+                // exits. Both end the callbacks the same way; only EOF is also
+                // reported in the diagnostics. Removing our own handler from
+                // inside its callback is safe on Darwin and in
+                // swift-corelibs-foundation: the setter only swaps the dispatch
+                // source under a short internal lock and cancels it
+                // asynchronously, and handlers run on the monitor queue without
+                // that lock held. `finish()` takes the Foundation setter before
+                // this lock and never both at once, so the lock order cannot
+                // form a cycle.
+                if outcome == .endOfFile {
+                    state.diagnostics.hasReachedEndOfFile = true
+                }
+                state.isDetached = true
+                handle.readabilityHandler = nil
             }
         }
     }
@@ -80,30 +139,47 @@ private final class DirectExecJobOutputReader: Sendable {
     /// Stops future callbacks, waits for an in-flight callback, then performs a
     /// non-blocking drain. A descendant may still hold the write end open, so
     /// waiting for EOF here would incorrectly keep an exited shell alive forever.
+    /// Idempotent, also after an early EOF or a read failure already removed the
+    /// handler: the extra drain just reads 0 (or fails) again.
     func finish() {
         handle.readabilityHandler = nil
-        isFinishing.withLock { isFinishing in
-            isFinishing = true
-            drainAvailableBytes()
+        state.withLock { state in
+            state.isFinishing = true
+            _ = drainAvailableBytes()
         }
     }
 
-    private func drainAvailableBytes() {
+    /// Reads until the pipe is empty, at EOF, or unreadable. The descriptor is
+    /// non-blocking, so EAGAIN/EWOULDBLOCK ends the drain with the pipe merely
+    /// empty for now; EINTR retries; any other error is reported as
+    /// `.readFailed`, so the callback can stop being invoked. The read buffer is
+    /// uninitialized temporary storage, so no 64 KiB zero-fill happens per
+    /// callback.
+    private func drainAvailableBytes() -> DrainOutcome {
         let descriptor = handle.fileDescriptor
-        var scratch = [UInt8](repeating: 0, count: 65_536)
-        while true {
-            let bytesRead = scratch.withUnsafeMutableBytes { buffer -> Int in
-                guard let baseAddress = buffer.baseAddress else { return 0 }
-                return read(descriptor, baseAddress, buffer.count)
+        return withUnsafeTemporaryAllocation(
+            of: UInt8.self,
+            capacity: Self.readChunkSize
+        ) { buffer in
+            guard let baseAddress = buffer.baseAddress else { return .noMoreDataForNow }
+            while true {
+                let bytesRead = read(descriptor, baseAddress, buffer.count)
+                if bytesRead > 0 {
+                    transcript.append(Data(bytes: baseAddress, count: bytesRead))
+                    continue
+                }
+                if bytesRead == 0 {
+                    return .endOfFile
+                }
+                let error = errno
+                if error == EINTR {
+                    continue
+                }
+                if error == EAGAIN || error == EWOULDBLOCK {
+                    return .noMoreDataForNow
+                }
+                return .readFailed
             }
-            if bytesRead > 0 {
-                transcript.append(Data(scratch[0 ..< bytesRead]))
-                continue
-            }
-            if bytesRead < 0, errno == EINTR {
-                continue
-            }
-            return
         }
     }
 }
@@ -362,6 +438,13 @@ public actor DirectExecJobRuntime {
         \(lines.count) background job(s):
         \(lines.joined(separator: "\n"))
         """
+    }
+
+    /// Callback counters and EOF flags of a job's stdout and stderr readers, in
+    /// that order. Internal, for tests that check a closed pipe stops waking the
+    /// reader while the job keeps running.
+    func outputReaderDiagnostics(jobID: String) -> [DirectExecJobOutputReader.Diagnostics]? {
+        jobsByID[jobID]?.outputReaders.map(\.diagnostics)
     }
 
     public func shutdown() async {

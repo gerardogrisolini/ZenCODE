@@ -17,7 +17,7 @@ import Foundation
 /// - `builder`: owns `/feature` and the feature-management tools.
 /// - `generic`, `reporter`, `tester`: no runtime semantics beyond their
 ///   profile's own configuration. `generic` is the role of the recommended
-///   all-round assistant (the Generic profile) and the neutral role for
+///   all-round assistant (the Assistant profile) and the neutral role for
 ///   custom agents that fit none of the other roles.
 /// - `planner`: `/plan` delegates to it and its core tools are forced
 ///   read-only.

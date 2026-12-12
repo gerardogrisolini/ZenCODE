@@ -10,7 +10,7 @@ import Foundation
 extension AgentProfileStore {
     /// The recommended profiles: `zen --setup` creates them and the runtime
     /// treats them as the system profiles. They are the same on every
-    /// platform; only Generic's tools depend on it (``genericToolNames``).
+    /// platform; only the Assistant's tools depend on it (``genericToolNames``).
     public static func defaultProfiles() -> [AgentProfile] {
         recommendedProfiles()
     }
@@ -120,7 +120,7 @@ extension AgentProfileStore {
                 id: AgentProfileRole.generic.rawValue,
                 name: genericAgentName,
                 instructions: """
-                Generic agent. Act as the user's all-round assistant: answer questions, research on the web, manage the user's day through macOS apps where they are available, and get project work done by delegation.
+                Assistant agent. Act as the user's all-round assistant: answer questions, research on the web, manage the user's day through macOS apps where they are available, and get project work done by delegation.
 
                 Questions and research:
                 - Answer directly when the answer does not depend on recent or changing facts; otherwise, or when the user asks for sources, use the `web.*` tools.

@@ -272,7 +272,7 @@ Creates files under `~/.zencode/`:
 - `AGENTS.md` — global operating guidance shared across workspaces. This is
   separate from an optional project `AGENTS.md` in the working directory.
 - `memory/` — project memory graphs: one `memory.graph.json` per project with its binary vectors file `memory.graph.json.vectors`, under the project key (see below). An earlier `global/` directory, the global graph of the retired `organizer` role, is deprecated: no session reads or writes it, and it stays until you delete it from `zen --setup` > **Data management** > **Clean memory** (see [memory.md](memory.md#memory-cleanup)).
-- `projects/` — per-project files under the project key: the agent associations (`agents.json`, see `/agents`). A `project.json` that earlier versions wrote next to it, to record the folders in which sessions were opened, is no longer read or written: an existing one stays unused until you delete it, and no new one is created (see [Generic replaces Organizer](agents.md#generic-replaces-organizer)).
+- `projects/` — per-project files under the project key: the agent associations (`agents.json`, see `/agents`). A `project.json` that earlier versions wrote next to it, to record the folders in which sessions were opened, is no longer read or written: an existing one stays unused until you delete it, and no new one is created (see [Assistant replaces Organizer](agents.md#assistant-replaces-organizer)).
 - `sessions/` — saved session snapshots grouped by project key, including the conversations the ACP sessions save by themselves (see [Session History](#session-history)).
 - `task-graphs/` — atomic project/session task checkpoints, including explicitly saved plans, grouped by project key.
 - `usage/` — the monthly files of the [usage statistics](#usage-statistics), created at the first write.
@@ -963,7 +963,7 @@ enable it. The first-token time is stored, not shown.
 
 Agent profiles live in `~/.zencode/agents.json` and are managed in setup. The
 recommended profiles are `Developer`, `Builder`, `Planner`, `Reviewer`,
-`Reporter`, `Tester`, and `Generic`. Each defines a required `role` (`developer`,
+`Reporter`, `Tester`, and `Assistant`. Each defines a required `role` (`developer`,
 `builder`, `generic`, `planner`, `reviewer`, `reporter`, or `tester`), tools, an
 optional enforced `readOnly` core-tool
 policy, skills, instructions, and model bindings. The role alone determines
@@ -1512,7 +1512,7 @@ do (see [ZenCRON](#zencron-the-host-that-cron-runs)). Then:
 
 ```text
 /cron add 0 9 * * 1-5 Summarize the open pull requests
-/cron add -agent Generic 30 7 * * 1-5 Prepare my daily briefing
+/cron add -agent Assistant 30 7 * * 1-5 Prepare my daily briefing
 /cron add -json @daily Summarize the open pull requests
 /cron add @daily -f /Users/me/prompts/report.md
 /cron list
@@ -1701,7 +1701,7 @@ scheduled prompt is two lines after them: a marker line,
 PATH=/usr/local/bin:/usr/bin:/bin
 MAILTO=me@example.com
 # zencode-cron id=3F2C9A7E-5B1D-4C8E-9A61-0D2E7B4F8C15 created=2026-10-25T07:30:00Z
-30 7 * * 1-5 '/Users/me/.zencode/bin/ZenCRON' --agent 'Generic' --working-directory '/Users/me/Projects/app' -p 'Summarize the open issues and unread mail'
+30 7 * * 1-5 '/Users/me/.zencode/bin/ZenCRON' --agent 'Assistant' --working-directory '/Users/me/Projects/app' -p 'Summarize the open issues and unread mail'
 @daily '/Users/me/.zencode/bin/ZenCRON' --working-directory '/Users/me/Projects/app' --jsonl -p 'Summarize the open pull requests'
 # <<< ZenCODE cron <<<
 ```

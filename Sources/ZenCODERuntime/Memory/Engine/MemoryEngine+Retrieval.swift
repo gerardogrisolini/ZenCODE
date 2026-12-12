@@ -97,10 +97,14 @@ extension MemoryEngine {
     /// qualifies.
     ///
     /// The lexical evidence needs the corpus the BM25 ranks. With the default
-    /// BM25 index the memories are tokenized once per retrieval and that corpus
-    /// serves both the rankings and the evidence (the scores are those of
+    /// BM25 index the corpus is built once per retrieval and serves both the
+    /// rankings and the evidence (the scores are those of
     /// ``BM25MemoryIndex``); a custom index keeps its own ranking and the
-    /// evidence costs one more tokenization pass. `collectEvidence: false` skips
+    /// evidence builds one more corpus. Every corpus takes the tokenizations
+    /// of the entries from the engine's ``tokenizationCache``, so an entry
+    /// unchanged since an earlier retrieval is not tokenized again, and two
+    /// retrievals building the default corpus at once (the two branches of the
+    /// recall race) tokenize each entry once. `collectEvidence: false` skips
     /// the evidence unless the gate is on, in which case the selection needs it
     /// and `evidence` is filled anyway.
     ///
@@ -186,12 +190,13 @@ extension MemoryEngine {
         var rankings: [[ScoredMemoryID]] = []
         rankings.reserveCapacity(queries.count + configuration.maxSemanticQueries + 1)
 
-        // One batch call: the default BM25 index tokenizes the memories once
-        // and shares them across every query of this retrieval. When the
-        // evidence is needed too (the recall gate, or the caller asked for it)
-        // the same corpus also serves the evidence, so a retrieval does not
-        // tokenize the memories a second time; a custom index is searched as
-        // it is and the evidence builds its own corpus later.
+        // One batch call: the default BM25 index builds the corpus of the
+        // memories once and shares it across every query of this retrieval.
+        // When the evidence is needed too (the recall gate, or the caller asked
+        // for it) the same corpus also serves the evidence, so a retrieval does
+        // not build it a second time; a custom index is searched as it is and
+        // the evidence builds its own corpus later. Either way the
+        // tokenizations come from the engine's cache.
         // The cosine thresholds were measured on one model: for any other the
         // raw cosine scale differs and they count as `nil`. The gate is on when
         // at least one threshold is effectively set.
@@ -232,7 +237,8 @@ extension MemoryEngine {
             tags: plan.tags,
             entities: plan.entities,
             scope: scope,
-            limit: lexicalLimit * overfetch
+            limit: lexicalLimit * overfetch,
+            tokenizationCache: tokenizationCache
         )
         if !metadata.isEmpty { rankings.append(weighted(metadata, keeping: lexicalLimit)) }
 
@@ -349,7 +355,8 @@ extension MemoryEngine {
             let lexicalRetrieval = sharedLexical ?? MemoryLexicalRetrieval(
                 memories: activeMemories,
                 queries: queries,
-                scope: scope
+                scope: scope,
+                tokenizationCache: tokenizationCache
             )
             lexicalScale = lexicalRetrieval.scale
             evidence = Self.candidateEvidence(
@@ -391,9 +398,11 @@ extension MemoryEngine {
     /// The BM25 rankings of the default index for every query and the lexical
     /// retrieval (queries tokenized, corpus built) they were computed on, which
     /// the candidate evidence reads again. Static and `async` like the call to
-    /// a ``MemoryIndex``: the tokenization of the whole graph runs off the
+    /// a ``MemoryIndex``: the corpus of the whole graph is built off the
     /// engine actor, so a concurrent lexical-only recall is not serialized
-    /// behind it. The rankings are those of ``BM25MemoryIndex/search(queries:memories:scope:limit:)``.
+    /// behind it, and through the index's coalescing cache, so the two do not
+    /// tokenize the same entries twice. The rankings are those of
+    /// ``BM25MemoryIndex/search(queries:memories:scope:limit:)``.
     private static func sharedLexicalRetrieval(
         using index: BM25MemoryIndex,
         queries: [String],
@@ -401,8 +410,20 @@ extension MemoryEngine {
         scope: EngineMemoryScope,
         limit: Int
     ) async -> (retrieval: MemoryLexicalRetrieval, rankings: [[ScoredMemoryID]]) {
-        let retrieval = MemoryLexicalRetrieval(memories: memories, queries: queries, scope: scope)
+        let retrieval = await MemoryLexicalRetrieval.coalesced(
+            memories: memories,
+            queries: queries,
+            scope: scope,
+            tokenizationCache: index.tokenizationCache
+        )
         return (retrieval, retrieval.rankings(limit: limit, k1: index.k1, b: index.b))
+    }
+
+    /// The cache the engine's lexical passes take the entries' tokenizations
+    /// from: the default BM25 index's (``MemoryTokenizationCache/shared``
+    /// unless one was injected), or the shared one under a custom index.
+    nonisolated var tokenizationCache: MemoryTokenizationCache {
+        (lexicalIndex as? BM25MemoryIndex)?.tokenizationCache ?? .shared
     }
 
     /// The evidence of each candidate: its `lexical` evidence (computed over

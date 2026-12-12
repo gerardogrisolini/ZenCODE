@@ -3,7 +3,7 @@
 How agent profiles work and how the runtime delegates to sub-agents.
 
 - Model bindings, capability routing, and the bindings table: [bindings.md](bindings.md).
-- Per-profile guides: [builder.md](builder.md), [planner.md](planner.md), [reviewer.md](reviewer.md), [reporter.md](reporter.md). The `Generic` profile has no guide of its own: it is described under [Recommended Profiles](#recommended-profiles).
+- Per-profile guides: [builder.md](builder.md), [planner.md](planner.md), [reviewer.md](reviewer.md), [reporter.md](reporter.md). The `Assistant` profile has no guide of its own: it is described under [Recommended Profiles](#recommended-profiles).
 
 ## Agent Profiles
 
@@ -57,7 +57,7 @@ and a profile can have any name in any role.
 | --- | --- |
 | `developer` | The default agent: used when no agent is chosen at launch (`--agent`), picked among the profiles associated with the project (see **Default developer** below). Setup always keeps a profile with this role |
 | `builder` | It can use `/feature` and receives the intrinsic feature-management tools. A coordinator with the `sub-agents` tool can also delegate the construction of a missing tool to it, and the generated feature it builds is exposed to the delegating session (see [Tool Authority](#tool-authority) and [builder.md](builder.md#autonomous-feature-development)) |
-| `generic` | No runtime effect beyond the profile's own configuration. It is the role of the recommended `Generic` profile (see [Recommended Profiles](#recommended-profiles)) and the neutral role for custom agents that fit no other role |
+| `generic` | No runtime effect beyond the profile's own configuration. It is the role of the recommended `Assistant` profile (see [Recommended Profiles](#recommended-profiles)) and the neutral role for custom agents that fit no other role |
 | `planner` | `/plan` delegates to it; its catalog-owned core tools are forced read-only, whatever `readOnly` says |
 | `reviewer` | `/review` delegates to it |
 | `reporter` | No runtime effect beyond the profile's own configuration |
@@ -85,7 +85,7 @@ system profiles alone.
 seven values above. The role is never deduced from the ID or the name, and
 there is no automatic migration, with one exception: the retired `organizer`
 role is migrated to `generic` (see
-[Generic replaces Organizer](#generic-replaces-organizer)). An `agents.json`
+[Assistant replaces Organizer](#assistant-replaces-organizer)). An `agents.json`
 with a profile without `role`, or with any other value, is invalid. ZenCODE
 then requires `zen --setup` and reports the profile, for example
 `profile 'Developer' is missing the required "role" field (one of: developer, builder, generic, planner, reviewer, reporter, tester).`;
@@ -172,7 +172,7 @@ saved from.
 A `project.json` next to it, which earlier versions wrote to record the folders
 of the project, is no longer read or written: `agents.json` is the only file of
 the association. An existing `project.json` stays on disk, unused, until you
-delete it (see [Generic replaces Organizer](#generic-replaces-organizer)).
+delete it (see [Assistant replaces Organizer](#assistant-replaces-organizer)).
 
 Profiles are saved by ID, so renaming a profile keeps its association. The
 `agents.json` of the project is written only when the ticks change, so choosing
@@ -213,7 +213,7 @@ another agent in a project without a file does not create one.
 | `Reporter` | `reporter` | Code analysis and evidence-based reports | files, search, text, git; `readOnly` enforced |
 | `Tester` | `tester` | Runs builds, tests, and checks and reports the results without editing files | shell, files, search, text, git; not `readOnly` (the shell needs `local.exec`), no edits by instruction |
 | `Planner` | `planner` | Read-only planning | files, search, text, git, memory, web; `readOnly` enforced |
-| `Generic` | `generic` | All-round assistant: web research, macOS apps on macOS, delegation by profile | macOS feature (macOS only) + web-tools + memory + sub-agents |
+| `Assistant` | `generic` | All-round assistant: web research, macOS apps on macOS, delegation by profile | macOS feature (macOS only) + web-tools + memory + sub-agents |
 
 These are the system profiles: each one has its role as ID. They are examples —
 edit, add, or remove optional profiles in setup. A profile with the
@@ -226,13 +226,13 @@ it while running: regenerate the recommended profiles in setup to give an
 existing `Reporter` the read-only setting. To give a recommended profile the
 current instructions without regenerating the list, edit its instructions in
 `zen --setup` (see [Updating an Existing Profile](#updating-an-existing-profile)).
-A manifest without a `Generic` profile gets it the same way: regenerate the
+A manifest without an `Assistant` profile gets it the same way: regenerate the
 recommended profiles in setup (this replaces the whole list), or add a profile
 with the `generic` role yourself, which is then a custom profile.
 
-### Generic
+### Assistant
 
-`Generic` is the user's all-round assistant, the same on every platform. It
+`Assistant` is the user's all-round assistant, the same on every platform. It
 answers directly when the answer does not depend on recent or changing facts,
 and otherwise researches on the web with the `web.*` tools, citing the sources it
 used and saying what it could not verify. On macOS, with the `macOS` feature
@@ -280,9 +280,9 @@ so and does not imitate them with other tools.
   unvalidated until a Reviewer or a Tester has validated it.
 
 ```text
-/agents Generic                    # switch to the Generic profile
-zen --agent Generic                # launch directly
-zen --telegram --agent Generic     # reach it from Telegram alone, with no terminal open
+/agents Assistant                  # switch to the Assistant profile
+zen --agent Assistant              # launch directly
+zen --telegram --agent Assistant   # reach it from Telegram alone, with no terminal open
 ```
 
 ### Updating an Existing Profile
@@ -314,11 +314,11 @@ instructions, but replaces the whole list. A manifest whose profiles lack the
 required `role` field is invalid: `zen --setup` offers to rewrite it with the
 recommended profiles.
 
-### Generic replaces Organizer
+### Assistant replaces Organizer
 
 Earlier releases recommended an `Organizer` profile (on macOS only) with its own
 `organizer` role, global memory, and known projects. The role and the profile are
-gone: `Generic` is the recommended all-round assistant on every platform. This is
+gone: `Assistant` is the recommended all-round assistant on every platform. This is
 a breaking change (the next release is 9.0.0), and ZenCODE migrates an existing
 installation by itself, once, with nothing to do and no `zen --setup` needed. The
 migration runs at the start of `zen` (every mode: terminal, Telegram, headless,
@@ -328,14 +328,14 @@ JSONL, ACP, and `zen --ui`), of `zen --setup`, and of the macOS app, and after
 not read survive):
 
 - **The system Organizer** (ID and role `organizer`) becomes the recommended
-  Generic in place: its `id`, `name`, `instructions`, `symbolName`, `readOnly`,
-  `role`, and `tools` take Generic's recommended values, and every other key is
-  kept: model bindings, default binding, skills, legacy model keys, and unknown
-  keys. Instructions or tools that you had edited are replaced, so copy them
-  first if you want to keep them.
-- **When another profile already has `generic` as its ID or its name**, replacing
-  the Organizer would make the manifest ambiguous, so the Organizer is removed
-  and the existing profile is kept.
+  Assistant in place: its `id`, `name`, `instructions`, `symbolName`, `readOnly`,
+  `role`, and `tools` take the Assistant's recommended values, and every other
+  key is kept: model bindings, default binding, skills, legacy model keys, and
+  unknown keys. Instructions or tools that you had edited are replaced, so copy
+  them first if you want to keep them.
+- **When another profile already has `generic` or `Assistant` as its ID or its
+  name**, replacing the Organizer would make the manifest ambiguous, so the
+  Organizer is removed and the existing profile is kept.
 - **A custom profile with the `organizer` role** only gets the `generic` role;
   its ID, name, instructions, and tools are not touched.
 - **The project selections** (`~/.zencode/projects/<project key>/agents.json`,
@@ -345,8 +345,8 @@ not read survive):
   them fails, `agents.json` is not changed and the migration is retried at the
   next start.
 - **Saved sessions are never rewritten.** One saved with the Organizer resumes
-  with the `Generic` profile (terminal, ACP, and the app) once no profile has the
-  `organizer` ID; the terminal and the app compose its system prompt anew
+  with the `Assistant` profile (terminal, ACP, and the app) once no profile has
+  the `organizer` ID; the terminal and the app compose its system prompt anew
   instead of reusing the one saved for the Organizer.
 - **It is idempotent**: an `agents.json` with no `organizer` role is never
   touched. On a failure ZenCODE prints the reason on standard error and leaves
@@ -355,13 +355,14 @@ not read survive):
 
 After the manifest is written, ZenCODE prints one message on standard error,
 once. It says what happened to the Organizer (`The Organizer agent was replaced
-by the new Generic agent (id 'generic')`, or `The Organizer agent was removed: a
-'generic' profile already exists and was kept.`), names the custom profiles whose
+by the new Assistant agent (id 'generic')`, or `The Organizer agent was removed:
+a profile whose ID or name is 'generic' or 'Assistant' already exists and was
+kept.`), names the custom profiles whose
 role became `generic`, and ends with what changes for these agents: they use the
 project memory of the folder they are started in instead of the global memory, no
 longer list known projects, and delegate by profile. It gives the path of the
 global memory, `~/.zencode/memory/global/memory.graph.json`, which is no longer
-read, and reminds you to update any `--agent Organizer` reference.
+read, and reminds you to update any `--agent Organizer` reference to `--agent Assistant`.
 
 What is left on disk is not touched, read, or deleted: `~/.zencode/memory/global/`
 (delete it from `zen --setup` > **Data management** > **Clean memory** with
@@ -372,9 +373,9 @@ version reads them any more, and none writes a new one).
 
 There is no alias. `--agent Organizer` now fails like any other unknown agent
 (`Unknown agent 'Organizer'. Available agents: …`), and so does `/cron add -agent
-Organizer`. Update every reference to the name to `Generic`: scripts, ACP
+Organizer`. Update every reference to the name to `Assistant`: scripts, ACP
 clients, and the crontab entries that run `--agent 'Organizer'` (remove one with
-`/cron remove <n>` and add it again with `-agent Generic`, see
+`/cron remove <n>` and add it again with `-agent Assistant`, see
 [zen.md](zen.md#scheduled-prompts-crontab)).
 
 ## Tool Groups

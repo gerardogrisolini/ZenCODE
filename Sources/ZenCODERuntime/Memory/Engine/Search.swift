@@ -195,7 +195,9 @@ enum MemorySearch {
 
     /// BM25 over `memories`. Inactive entries are skipped unless
     /// `requireActive` is `false`, which lets a lookup that was explicitly
-    /// asked for archived entries rank them with the same scoring.
+    /// asked for archived entries rank them with the same scoring. The
+    /// documents' tokenizations come from `tokenizationCache` (see
+    /// ``MemoryTokenizationCache``), without waiting for a concurrent build.
     public static func lexicalBM25(
         memories: [EngineMemoryEntry],
         query: String,
@@ -203,20 +205,26 @@ enum MemorySearch {
         limit: Int = 10,
         k1: Float = 1.2,
         b: Float = 0.75,
-        requireActive: Bool = true
+        requireActive: Bool = true,
+        tokenizationCache: MemoryTokenizationCache = .shared
     ) -> [ScoredMemoryID] {
         guard limit > 0 else { return [] }
         let queryTokens = tokens(query)
         guard !queryTokens.isEmpty else { return [] }
-        return MemoryLexicalCorpus(memories: memories, scope: scope, requireActive: requireActive)
-            .bm25(queryTokens: queryTokens, limit: limit, k1: k1, b: b)
+        return MemoryLexicalCorpus(
+            memories: memories,
+            scope: scope,
+            requireActive: requireActive,
+            tokenizationCache: tokenizationCache
+        )
+        .bm25(queryTokens: queryTokens, limit: limit, k1: k1, b: b)
     }
 
     /// BM25 of every query in `queries` over the same `memories`: one ranking
     /// per query, in order, each identical to
-    /// ``lexicalBM25(memories:query:scope:limit:k1:b:requireActive:)`` for
-    /// that query. The memories are tokenized once — and only when some query
-    /// has tokens — and the corpus is shared by all the queries.
+    /// ``lexicalBM25(memories:query:scope:limit:k1:b:requireActive:tokenizationCache:)`` for
+    /// that query. The corpus is built once — and only when some query has
+    /// tokens — and shared by all the queries.
     static func lexicalBM25(
         memories: [EngineMemoryEntry],
         queries: [String],
@@ -224,7 +232,8 @@ enum MemorySearch {
         limit: Int = 10,
         k1: Float = 1.2,
         b: Float = 0.75,
-        requireActive: Bool = true
+        requireActive: Bool = true,
+        tokenizationCache: MemoryTokenizationCache = .shared
     ) -> [[ScoredMemoryID]] {
         guard limit > 0 else { return queries.map { _ in [] } }
         var corpus: MemoryLexicalCorpus?
@@ -239,12 +248,39 @@ enum MemorySearch {
             let shared = corpus ?? MemoryLexicalCorpus(
                 memories: memories,
                 scope: scope,
-                requireActive: requireActive
+                requireActive: requireActive,
+                tokenizationCache: tokenizationCache
             )
             corpus = shared
             rankings.append(shared.bm25(queryTokens: queryTokens, limit: limit, k1: k1, b: b))
         }
         return rankings
+    }
+
+    /// ``lexicalBM25(memories:queries:scope:limit:k1:b:requireActive:tokenizationCache:)``
+    /// with the corpus built through the coalescing
+    /// ``MemoryTokenizationCache/tokenizations(of:)``: a document a concurrent
+    /// retrieval is already tokenizing is awaited, not tokenized again. Same
+    /// rankings, in the same order, with the same scores.
+    static func coalescedLexicalBM25(
+        memories: [EngineMemoryEntry],
+        queries: [String],
+        scope: EngineMemoryScope = .all,
+        limit: Int = 10,
+        k1: Float = 1.2,
+        b: Float = 0.75,
+        requireActive: Bool = true,
+        tokenizationCache: MemoryTokenizationCache = .shared
+    ) async -> [[ScoredMemoryID]] {
+        guard limit > 0 else { return queries.map { _ in [] } }
+        return await MemoryLexicalRetrieval.coalesced(
+            memories: memories,
+            queries: queries,
+            scope: scope,
+            requireActive: requireActive,
+            tokenizationCache: tokenizationCache
+        )
+        .rankings(limit: limit, k1: k1, b: b)
     }
 
     public static func reciprocalRankFusion(
@@ -299,27 +335,34 @@ enum MemorySearch {
 
     /// Creates a lightweight ranking from analyzer-produced tags and entities. Exact tag matches
     /// are strongest; entity token matches in content provide an additional lexical signal.
+    /// The contents' tokenizations come from `tokenizationCache`.
     public static func metadataRanking(
         memories: [EngineMemoryEntry],
         tags: [String],
         entities: [String],
         scope: EngineMemoryScope = .all,
-        limit: Int = 10
+        limit: Int = 10,
+        tokenizationCache: MemoryTokenizationCache = .shared
     ) -> [ScoredMemoryID] {
         guard limit > 0, !tags.isEmpty || !entities.isEmpty else { return [] }
         let wantedTags = Set(tags.map { $0.lowercased() })
         let entityTokens = entities.flatMap(tokens)
 
-        return memories.compactMap { memory -> ScoredMemoryID? in
-            guard memory.active, scopeAllows(memory.scope, requested: scope) else { return nil }
+        let eligible = memories.filter { $0.active && scopeAllows($0.scope, requested: scope) }
+        // Without entity tokens nothing can match: skip tokenizing the content.
+        let contents = entityTokens.isEmpty
+            ? []
+            : tokenizationCache.tokenizationsWithoutCoalescing(of: eligible.map(\.content))
+        return eligible.enumerated().compactMap { position, memory -> ScoredMemoryID? in
             let memoryTags = Set(memory.tags.map { $0.lowercased() })
             let tagMatches = wantedTags.intersection(memoryTags).count
-            // Without entity tokens nothing can match: skip tokenizing the content.
             var entityMatches = 0
             if !entityTokens.isEmpty {
-                let documentTokens = Set(tokens(memory.content))
+                // The distinct tokens of the content are the keys of its term
+                // frequencies.
+                let documentTerms = contents[position].termFrequencies
                 entityMatches = entityTokens.reduce(into: 0) { count, token in
-                    if documentTokens.contains(token) { count += 1 }
+                    if documentTerms[token] != nil { count += 1 }
                 }
             }
             let score = Float(tagMatches) * 2 + Float(entityMatches)
@@ -346,16 +389,24 @@ enum MemorySearch {
     }
 }
 
-/// The BM25 documents of a memory set, tokenized once so that several queries
-/// over the same set — the queries of one retrieval — share a single
-/// tokenization and stemming pass. A document is an eligible entry (active
-/// unless `requireActive` is `false`, and allowed by `scope`) with the term
-/// frequencies and the token count of its `searchableText`.
+/// The BM25 documents of a memory set, built once so that several queries over
+/// the same set — the queries of one retrieval — share them. A document is an
+/// eligible entry (active unless `requireActive` is `false`, and allowed by
+/// `scope`) with the term frequencies and the token count of its
+/// `searchableText`, in the order of the memories given.
 ///
-/// Transient by design: it lives for one ranking call and nothing derived from
-/// ``MemoryTokenizer`` is persisted.
+/// Transient by design: a corpus lives for one ranking call. What it is built
+/// from, the tokenization of each `searchableText` (its term frequencies and
+/// token count), is kept between calls by a ``MemoryTokenizationCache``,
+/// keyed by the exact text, so an unchanged entry is not tokenized again by
+/// the next corpus — the other branch of the recall race, the next turn —
+/// while an edited one is. The cache is in process and bounded (a number of
+/// texts and estimated bytes, least recently used evicted first), and nothing
+/// derived from ``MemoryTokenizer`` is persisted: the graph files, their
+/// format and `graph_version` are unaffected. A corpus is the same whether its
+/// tokenizations were cached or not.
 struct MemoryLexicalCorpus: Sendable {
-    struct Document: Sendable {
+    struct Document: Sendable, Equatable {
         let id: String
         let termFrequencies: [String: Int]
         let length: Int
@@ -365,22 +416,58 @@ struct MemoryLexicalCorpus: Sendable {
     /// Mean token count of `documents`; `0` when there are none.
     let averageLength: Float
 
+    /// The corpus of `memories`, with the tokenizations `tokenizationCache`
+    /// has or makes now; a document a concurrent build is tokenizing is
+    /// tokenized again rather than awaited (see
+    /// ``coalesced(memories:scope:requireActive:tokenizationCache:)``).
     init(
         memories: [EngineMemoryEntry],
         scope: EngineMemoryScope = .all,
-        requireActive: Bool = true
+        requireActive: Bool = true,
+        tokenizationCache: MemoryTokenizationCache = .shared
     ) {
-        documents = memories
-            .filter { (!requireActive || $0.active) && MemorySearch.scopeAllows($0.scope, requested: scope) }
-            .map { entry in
-                let tokens = MemorySearch.tokens(entry.searchableText)
-                var frequencies: [String: Int] = [:]
-                for token in tokens { frequencies[token, default: 0] += 1 }
-                return Document(id: entry.id, termFrequencies: frequencies, length: tokens.count)
-            }
+        let eligible = Self.eligible(memories, scope: scope, requireActive: requireActive)
+        self.init(
+            eligible: eligible,
+            tokenizations: tokenizationCache.tokenizationsWithoutCoalescing(of: eligible.map(\.searchableText))
+        )
+    }
+
+    /// The corpus of `memories`, built through the coalescing
+    /// ``MemoryTokenizationCache/tokenizations(of:)``: the documents a
+    /// concurrent build is already tokenizing are awaited, so two retrievals
+    /// building the same corpus at once tokenize each document once.
+    static func coalesced(
+        memories: [EngineMemoryEntry],
+        scope: EngineMemoryScope = .all,
+        requireActive: Bool = true,
+        tokenizationCache: MemoryTokenizationCache = .shared
+    ) async -> MemoryLexicalCorpus {
+        let eligible = Self.eligible(memories, scope: scope, requireActive: requireActive)
+        let tokenizations = await tokenizationCache.tokenizations(of: eligible.map(\.searchableText))
+        return MemoryLexicalCorpus(eligible: eligible, tokenizations: tokenizations)
+    }
+
+    /// A corpus of the given documents, in order.
+    init(documents: [Document]) {
+        self.documents = documents
         averageLength = documents.isEmpty
             ? 0
             : Float(documents.reduce(0) { $0 + $1.length }) / Float(documents.count)
+    }
+
+    private init(eligible: [EngineMemoryEntry], tokenizations: [MemoryTextTokenization]) {
+        self.init(documents: zip(eligible, tokenizations).map { entry, tokenization in
+            Document(id: entry.id, termFrequencies: tokenization.termFrequencies, length: tokenization.length)
+        })
+    }
+
+    private static func eligible(
+        _ memories: [EngineMemoryEntry],
+        scope: EngineMemoryScope,
+        requireActive: Bool
+    ) -> [EngineMemoryEntry] {
+        memories.filter { (!requireActive || $0.active) && MemorySearch.scopeAllows($0.scope, requested: scope) }
     }
 
     /// The BM25 inverse document frequency of a term found in
@@ -472,11 +559,13 @@ struct MemoryLexicalCorpus: Sendable {
 
 /// The queries of one retrieval, tokenized once, together with the corpus they
 /// rank. The default BM25 rankings and the lexical evidence of the recall gate
-/// both read it, so a retrieval tokenizes and stems the memories a single time
-/// instead of once for the ranking and once more for the evidence (the pass
-/// that dominates the cost of a lexical retrieval).
+/// both read it, so a retrieval builds the corpus of the memories a single time
+/// instead of once for the ranking and once more for the evidence (the
+/// tokenization of the memories dominates the cost of a cold lexical
+/// retrieval; the ``MemoryTokenizationCache`` the corpus is built through
+/// spares it to the following ones).
 ///
-/// The rankings are those of ``MemorySearch/lexicalBM25(memories:queries:scope:limit:k1:b:requireActive:)``
+/// The rankings are those of ``MemorySearch/lexicalBM25(memories:queries:scope:limit:k1:b:requireActive:tokenizationCache:)``
 /// (the same corpus function, so identical scores and order) and the evidence
 /// that of ``MemoryLexicalCorpus/lexicalEvidence(terms:ids:)`` over the union
 /// of the query terms. Transient, like the corpus.
@@ -488,17 +577,54 @@ struct MemoryLexicalRetrieval: Sendable {
     /// tokenized at all.
     let corpus: MemoryLexicalCorpus?
 
+    /// The retrieval of `queries` over `memories`, its corpus built without
+    /// waiting for a concurrent build (see
+    /// ``MemoryLexicalCorpus/init(memories:scope:requireActive:tokenizationCache:)``).
     init(
         memories: [EngineMemoryEntry],
         queries: [String],
         scope: EngineMemoryScope = .all,
-        requireActive: Bool = true
+        requireActive: Bool = true,
+        tokenizationCache: MemoryTokenizationCache = .shared
     ) {
         let queryTokens = queries.map(MemorySearch.tokens)
-        self.queryTokens = queryTokens
-        corpus = queryTokens.contains { !$0.isEmpty }
-            ? MemoryLexicalCorpus(memories: memories, scope: scope, requireActive: requireActive)
+        let corpus = queryTokens.contains { !$0.isEmpty }
+            ? MemoryLexicalCorpus(
+                memories: memories,
+                scope: scope,
+                requireActive: requireActive,
+                tokenizationCache: tokenizationCache
+            )
             : nil
+        self.init(queryTokens: queryTokens, corpus: corpus)
+    }
+
+    /// The retrieval of `queries` over `memories`, its corpus built through
+    /// ``MemoryLexicalCorpus/coalesced(memories:scope:requireActive:tokenizationCache:)``.
+    /// Identical to the synchronous initializer for the same arguments.
+    static func coalesced(
+        memories: [EngineMemoryEntry],
+        queries: [String],
+        scope: EngineMemoryScope = .all,
+        requireActive: Bool = true,
+        tokenizationCache: MemoryTokenizationCache = .shared
+    ) async -> MemoryLexicalRetrieval {
+        let queryTokens = queries.map(MemorySearch.tokens)
+        var corpus: MemoryLexicalCorpus?
+        if queryTokens.contains(where: { !$0.isEmpty }) {
+            corpus = await MemoryLexicalCorpus.coalesced(
+                memories: memories,
+                scope: scope,
+                requireActive: requireActive,
+                tokenizationCache: tokenizationCache
+            )
+        }
+        return MemoryLexicalRetrieval(queryTokens: queryTokens, corpus: corpus)
+    }
+
+    private init(queryTokens: [[String]], corpus: MemoryLexicalCorpus?) {
+        self.queryTokens = queryTokens
+        self.corpus = corpus
     }
 
     /// BM25 of every query over the shared corpus: one ranking per query, in
