@@ -77,8 +77,18 @@ extension AnthropicSubscriptionGenerationClient {
             guard var session = currentSession(for: lease) else {
                 throw RemoteGenerationClientError.missingSession
             }
+            // Measured once for this round: the request below reuses it while
+            // no session has changed, and a compaction or any other write
+            // makes it measure again.
+            let roundConversation = Self.conversationMeasurement(
+                of: session.messages,
+                sessionID: session.id,
+                atRevision: sessionsRevision,
+                reusing: nil
+            )
             if let result = compactSessionIfNeeded(
-                &session
+                &session,
+                measurement: roundConversation.measurement
             ) {
                 guard mutateSession(for: lease, { $0.messages = session.messages }) else {
                     throw RemoteGenerationClientError.missingSession
@@ -101,6 +111,7 @@ extension AnthropicSubscriptionGenerationClient {
                         // from `session.messages`, so the block appears exactly
                         // once per request.
                         applyTurnMemory: true,
+                        roundConversation: roundConversation,
                         onEvent: onEvent
                     )
                 } catch {

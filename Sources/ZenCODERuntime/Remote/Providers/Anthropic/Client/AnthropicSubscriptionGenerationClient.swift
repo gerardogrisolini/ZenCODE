@@ -48,7 +48,13 @@ public actor AnthropicSubscriptionGenerationClient: LeasedSessionRuntimeBackend 
     public let toolExecutor: DirectToolExecutor
     /// Session dictionaries contain non-Sendable JSON bridge values. Export
     /// only `AgentRuntimeSessionSnapshot` through `snapshotSession(id:)`.
-    var sessions: [String: AgentSession] = [:]
+    var sessions: [String: AgentSession] = [:] {
+        didSet { sessionsRevision &+= 1 }
+    }
+    /// Advanced by every write to `sessions`, whatever the session: an
+    /// unchanged revision proves that no session changed in between. A round
+    /// reuses its measurement of the history on that proof only.
+    private(set) var sessionsRevision: UInt64 = 0
     var sessionGenerations: [String: UInt64] = [:]
     /// Non-conversation tokens (tool catalogue, provider system blocks) and
     /// the provider's per-conversation inflation rate, measured on the last

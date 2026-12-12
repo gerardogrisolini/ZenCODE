@@ -97,6 +97,13 @@ public struct RemoteSSEEventStream: AsyncSequence, Sendable {
     /// Absolute response-body budget. Per-line and per-event limits do not stop
     /// an endless provider from sending an unlimited number of small deltas.
     public static let defaultMaximumStreamBytes = 64 * 1_024 * 1_024
+    /// Total time a consumer that stopped at its own end marker (`[DONE]`, a
+    /// terminal event) may spend reading the rest of the response, so that the
+    /// connection can return to the keep-alive pool; see
+    /// `AsyncIterator.drainToEnd(budget:maximumBytes:)`.
+    static let defaultDrainBudget: Duration = .milliseconds(200)
+    /// Most bytes that read may discard before the connection is closed instead.
+    static let defaultDrainMaximumBytes = 64 * 1_024
 
     private let body: RemoteHTTPBody
     private let idleTimeoutNanoseconds: UInt64?
@@ -194,6 +201,89 @@ public struct RemoteSSEEventStream: AsyncSequence, Sendable {
                 return event
             }
             return nil
+        }
+
+        /// Reads what is left of the response body and discards it, for a
+        /// consumer that stops at its own end marker before the body ended.
+        ///
+        /// The connection pool only takes back a connection whose body was read
+        /// to its end, so a consumer that leaves the loop on `[DONE]` would
+        /// close a connection that is otherwise reusable. The bytes are thrown
+        /// away without reaching the SSE parser: events, comments and parse
+        /// limits no longer matter once the consumer has its result.
+        ///
+        /// The read is bounded twice. `budget` is a total deadline, not a
+        /// per-read timeout: every read gets the time that is left, so a peer
+        /// that keeps sending small chunks cannot extend it. `maximumBytes` caps
+        /// the bytes discarded. When either limit is hit, when a read fails, or
+        /// when the task is cancelled, the connection is closed exactly as if
+        /// the iterator had been abandoned; the error is swallowed, because the
+        /// consumer's result must not depend on this courtesy read.
+        ///
+        /// Call it only on an iterator whose `next()` has not thrown.
+        ///
+        /// - Returns: `true` when the body ended within the limits, which puts
+        ///   a keep-alive connection back in the pool; `false` otherwise.
+        @discardableResult
+        mutating func drainToEnd(
+            budget: Duration = RemoteSSEEventStream.defaultDrainBudget,
+            maximumBytes: Int = RemoteSSEEventStream.defaultDrainMaximumBytes
+        ) async -> Bool {
+            pendingEvents.removeAll()
+            lineBytes.removeAll()
+            builder = EventBuilder()
+            previousByteWasCR = false
+            guard !reachedEnd else {
+                return true
+            }
+            guard !Task.isCancelled else {
+                bodyIterator.cancel()
+                return false
+            }
+
+            let clock = ContinuousClock()
+            let deadline = clock.now.advanced(by: budget)
+            var discardedBytes = 0
+            do {
+                while true {
+                    // A zero timeout would disable the idle watchdog of the
+                    // read, so an exhausted budget ends the drain here.
+                    let remaining = Self.nanoseconds(
+                        of: clock.now.duration(to: deadline)
+                    )
+                    guard remaining > 0 else {
+                        bodyIterator.cancel()
+                        return false
+                    }
+                    // On expiry or cancellation `next(idleTimeoutNanoseconds:)`
+                    // invalidates the lifetime token itself before it throws.
+                    guard let chunk = try await bodyIterator.next(
+                        idleTimeoutNanoseconds: remaining
+                    ) else {
+                        reachedEnd = true
+                        return true
+                    }
+                    discardedBytes += chunk.count
+                    guard discardedBytes <= maximumBytes else {
+                        bodyIterator.cancel()
+                        return false
+                    }
+                }
+            } catch {
+                return false
+            }
+        }
+
+        /// A positive `duration` in whole nanoseconds, at least one; zero for
+        /// an exhausted one.
+        private static func nanoseconds(of duration: Duration) -> UInt64 {
+            guard duration > .zero else {
+                return 0
+            }
+            let components = duration.components
+            let seconds = UInt64(Swift.min(components.seconds, 86_400))
+            let fraction = UInt64(components.attoseconds / 1_000_000_000)
+            return Swift.max(1, seconds * 1_000_000_000 + fraction)
         }
 
         private mutating func consume(_ chunk: Data) throws {

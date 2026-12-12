@@ -17,7 +17,7 @@
             "developer": {
                 "modelBindings": [
                     {
-                        "capability" : 10,
+                        "capability" : 9,
                         "id" : "claude:claude-fable-5-2",
                         "modelID" : "claude-fable-5-2",
                         "modelProvider" : "Claude Subscription",
@@ -50,14 +50,14 @@
             "planner": {
                 "modelBindings": [
                     {
-                        "capability" : 10,
+                        "capability" : 9,
                         "id" : "claude:claude-fable-5-2",
                         "modelID" : "claude-fable-5-2",
                         "modelProvider" : "Claude Subscription",
                         "thinkingSelection" : "medium"
                     },
                     {
-                        "capability" : 6,
+                        "capability" : 7,
                         "id" : "claude:claude-opus-5-5",
                         "modelID" : "claude-opus-5-5",
                         "modelProvider" : "Claude Subscription",
@@ -69,14 +69,14 @@
             "reviewer": {
                 "modelBindings": [
                     {
-                        "capability" : 10,
+                        "capability" : 9,
                         "id" : "claude:claude-fable-5-2",
                         "modelID" : "claude-fable-5-2",
                         "modelProvider" : "Claude Subscription",
                         "thinkingSelection" : "medium"
                     },
                     {
-                        "capability" : 6,
+                        "capability" : 7,
                         "id" : "claude:claude-opus-5-5",
                         "modelID" : "claude-opus-5-5",
                         "modelProvider" : "Claude Subscription",
@@ -140,7 +140,7 @@
             "builder": {
                 "modelBindings": [
                     {
-                        "capability" : 9,
+                        "capability" : 10,
                         "id" : "chatgpt:gpt-6.3-astra",
                         "modelID" : "gpt-6.3-astra",
                         "modelProvider" : "ChatGPT Subscription",
@@ -152,21 +152,21 @@
             "developer": {
                 "modelBindings": [
                     {
-                        "capability" : 9,
+                        "capability" : 10,
                         "id" : "chatgpt:gpt-6.3-astra",
                         "modelID" : "gpt-6.3-astra",
                         "modelProvider" : "ChatGPT Subscription",
                         "thinkingSelection" : "xhigh"
                     },
                     {
-                        "capability" : 8,
+                        "capability" : 7,
                         "id" : "chatgpt:gpt-6.2-sol",
                         "modelID" : "gpt-6.2-sol",
                         "modelProvider" : "ChatGPT Subscription",
                         "thinkingSelection" : "xhigh"
                     },
                     {
-                        "capability" : 6,
+                        "capability" : 5,
                         "id" : "chatgpt:gpt-6.1-terra",
                         "modelID" : "gpt-6.1-terra",
                         "modelProvider" : "ChatGPT Subscription",
@@ -185,14 +185,14 @@
             "planner": {
                 "modelBindings": [
                     {
-                        "capability" : 9,
+                        "capability" : 10,
                         "id" : "chatgpt:gpt-6.3-astra",
                         "modelID" : "gpt-6.3-astra",
                         "modelProvider" : "ChatGPT Subscription",
                         "thinkingSelection" : "max"
                     },
                     {
-                        "capability" : 6,
+                        "capability" : 7,
                         "id" : "chatgpt:gpt-6.2-sol",
                         "modelID" : "gpt-6.2-sol",
                         "modelProvider" : "ChatGPT Subscription",
@@ -204,14 +204,14 @@
             "reviewer": {
                 "modelBindings": [
                     {
-                        "capability" : 9,
+                        "capability" : 10,
                         "id" : "chatgpt:gpt-6.3-astra",
                         "modelID" : "gpt-6.3-astra",
                         "modelProvider" : "ChatGPT Subscription",
                         "thinkingSelection" : "xhigh"
                     },
                     {
-                        "capability" : 6,
+                        "capability" : 7,
                         "id" : "chatgpt:gpt-6.2-sol",
                         "modelID" : "gpt-6.2-sol",
                         "modelProvider" : "ChatGPT Subscription",
@@ -223,14 +223,14 @@
             "reporter": {
                 "modelBindings": [
                     {
-                        "capability" : 6,
+                        "capability" : 5,
                         "id" : "chatgpt:gpt-6.1-terra",
                         "modelID" : "gpt-6.1-terra",
                         "modelProvider" : "ChatGPT Subscription",
                         "thinkingSelection" : "xhigh"
                     },
                     {
-                        "capability" : 4,
+                        "capability" : 3,
                         "id" : "chatgpt:gpt-6-luna",
                         "modelID" : "gpt-6-luna",
                         "modelProvider" : "ChatGPT Subscription",
@@ -242,7 +242,7 @@
             "tester": {
                 "modelBindings": [
                     {
-                        "capability" : 6,
+                        "capability" : 5,
                         "id" : "chatgpt:gpt-6.1-terra",
                         "modelID" : "gpt-6.1-terra",
                         "modelProvider" : "ChatGPT Subscription",
@@ -254,7 +254,7 @@
             "generic": {
                 "modelBindings": [
                     {
-                        "capability" : 8,
+                        "capability" : 7,
                         "id" : "chatgpt:gpt-6.2-sol",
                         "modelID" : "gpt-6.2-sol",
                         "modelProvider" : "ChatGPT Subscription",
@@ -366,7 +366,7 @@
             "developer": {
                 "modelBindings": [
                     {
-                        "capability" : 9,
+                        "capability" : 8,
                         "id" : "openrouter:moonshotai/kimi-k3.1-pro",
                         "modelID" : "moonshotai/kimi-k3.1-pro",
                         "modelProvider" : "OpenRouter",
@@ -374,8 +374,8 @@
                     },
                     {
                         "capability" : 7,
-                        "id" : "openrouter:z-ai/glm-5.3",
-                        "modelID" : "z-ai/glm-5.3",
+                        "id" : "openrouter:z-ai/glm-5.4",
+                        "modelID" : "z-ai/glm-5.4",
                         "modelProvider" : "OpenRouter",
                         "thinkingSelection" : "xhigh"
                     },
@@ -399,7 +399,7 @@
             "planner": {
                 "modelBindings": [
                     {
-                        "capability" : 9,
+                        "capability" : 8,
                         "id" : "openrouter:moonshotai/kimi-k3.1-pro",
                         "modelID" : "moonshotai/kimi-k3.1-pro",
                         "modelProvider" : "OpenRouter",
@@ -407,8 +407,8 @@
                     },
                     {
                         "capability" : 6,
-                        "id" : "openrouter:z-ai/glm-5.3",
-                        "modelID" : "z-ai/glm-5.3",
+                        "id" : "openrouter:z-ai/glm-5.4",
+                        "modelID" : "z-ai/glm-5.4",
                         "modelProvider" : "OpenRouter",
                         "thinkingSelection" : "max"
                     }
@@ -418,7 +418,7 @@
             "reviewer": {
                 "modelBindings": [
                     {
-                        "capability" : 9,
+                        "capability" : 8,
                         "id" : "openrouter:moonshotai/kimi-k3.1-pro",
                         "modelID" : "moonshotai/kimi-k3.1-pro",
                         "modelProvider" : "OpenRouter",
@@ -426,8 +426,8 @@
                     },
                     {
                         "capability" : 6,
-                        "id" : "openrouter:z-ai/glm-5.3",
-                        "modelID" : "z-ai/glm-5.3",
+                        "id" : "openrouter:z-ai/glm-5.4",
+                        "modelID" : "z-ai/glm-5.4",
                         "modelProvider" : "OpenRouter",
                         "thinkingSelection" : "xhigh"
                     }

@@ -29,8 +29,9 @@ update crontab entries, scripts, and ACP clients that name it to `Assistant`. Se
   macOS only), `web-tools`, `memory`, and `sub-agents`. Unlike the `Organizer`,
   which was recommended on macOS only, it is among the recommended profiles on
   every platform, so `AgentProfileStore.defaultProfiles()` returns the same seven
-  profiles everywhere. New public `AgentProfileStore.genericAgentName` and
-  `AgentProfileStore.genericToolNames`, and `AgentRetiredRoleMigration`. See
+  profiles everywhere. The guide recommends a live voice model with this profile
+  for the best experience (`/voice`). New public `AgentProfileStore.genericAgentName`
+  and `AgentProfileStore.genericToolNames`, and `AgentRetiredRoleMigration`. See
   [Docs/agents.md](Docs/agents.md#assistant).
 - `zen --setup` > **Data management** > **Clean memory**: **Delete global memory
   folder**, offered for the global graph, which no agent uses any longer. It
@@ -274,6 +275,32 @@ update crontab entries, scripts, and ACP clients that name it to `Assistant`. Se
   500-entry graph of about 1 MB, building the BM25 corpus drops from about
   150 ms to about 12 ms when cold and under 1 ms when cached. Rankings, scores,
   and recalled entries are unchanged.
+- Remote requests reuse their connections. The HTTP transport keeps idle
+  HTTP/1.1 keep-alive connections for reuse (up to 4 per endpoint and 16 in
+  all, each for at most 20 seconds of inactivity, closed at shutdown) instead
+  of opening a new TCP and TLS connection for every request, and no longer sends
+  `Connection: close`. Every model round and embedding request after the first
+  saves the connection setup (about 60-180 ms measured). A connection is reused
+  only after a response read to its end and still open; OpenAI-compatible and
+  ChatGPT streams read what follows their final event for at most 200 ms
+  (64 KiB) so their connection can be reused. No request is ever retried.
+- Each Anthropic subscription round sanitizes, converts, and encodes the
+  conversation once instead of twice, and measures it for compaction once
+  instead of up to three times. The bytes sent, the context estimates, and the
+  compaction decisions are unchanged.
+- The automatic memory recall of a turn starts when the turn starts, alongside
+  the session preparation, instead of after it.
+- Automatic project-memory consolidation no longer delays the end of a turn: it
+  runs after the answer is returned and the turn has ended. The next turn of the
+  same session waits for it (cancelling that turn cancels it too), closing or
+  resetting the session cancels it, and shutting down waits for it. Its model
+  request is limited to 8 seconds, and the built-in authorizers approve its
+  write at once. `zen -p`
+  prints its text before it; `--jsonl` still writes its success record after it,
+  as part of the teardown.
+- Headless runs (`zen -p`, `-f`, `--jsonl`, scheduled prompts) write the recall
+  maintenance of their turn in the background right after the recall, while the
+  model answers, instead of rewriting the memory graph during the teardown.
 
 ### Deprecated
 
@@ -379,6 +406,9 @@ update crontab entries, scripts, and ACP clients that name it to `Assistant`. Se
   longer keeps two CPU cores busy for as long as it runs: its output readers
   stop once the pipes reach end of file (or a read fails), and a read no longer
   zero-fills a 64 KiB buffer each time.
+- Cancelling a turn while its automatic memory recall is running now returns at
+  once instead of waiting for the recall (up to the 6-second semantic limit); the
+  cancelled recall records no maintenance and does not count as a failure.
 
 ## [8.2.0] - 2026-12-11
 

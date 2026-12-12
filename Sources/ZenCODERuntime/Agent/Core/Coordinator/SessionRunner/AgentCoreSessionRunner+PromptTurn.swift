@@ -57,6 +57,43 @@ extension AgentCoreSessionRunner {
         turnInstruction: String? = nil,
         onEvent: @escaping @Sendable (DirectAgentEvent) async -> Void
     ) async throws -> DirectAgentResponse {
+        // The consolidation the previous turn of this session left running
+        // finishes first: a turn and a consolidation never overlap on one
+        // session, and this turn's recall sees what it may have written.
+        // Cancelling the turn during the wait cancels the consolidation and
+        // ends the wait; the turn then returns before it starts the recall or
+        // anything else.
+        await waitForMemoryConsolidation(sessionID: configuration.sessionID)
+        try Task.checkCancellation()
+
+        // The recall depends only on the session, its graph, the prompt, and
+        // the profile, so it starts now and runs while the backend and the
+        // session are prepared. Bounded and best-effort: it returns nil on
+        // timeout, failure, or an empty graph, and the turn then proceeds with
+        // a request that is byte-identical to one sent with memory switched
+        // off. A turn that ends before it uses the block cancels the recall,
+        // so the engine records no maintenance for it.
+        let recall = Task(name: "Automatic memory recall") { [
+            sessionID = configuration.sessionID,
+            graphTarget = configuration.memoryGraphTarget,
+            author = configuration.agentName,
+            registry = memoryGraphStoreRegistry
+        ] in
+            await MemoryTurnCoordinator.shared.memoryBlock(
+                sessionID: sessionID,
+                graphTarget: graphTarget,
+                prompt: prompt,
+                author: author,
+                registry: registry
+            )
+        }
+        var recallDelivered = false
+        defer {
+            if !recallDelivered {
+                recall.cancel()
+            }
+        }
+
         let promptID = UUID()
         if let authorizationHandler = authorizeTool ?? defaultToolAuthorizationHandler {
             authorizationRouter.register(
@@ -124,15 +161,20 @@ extension AgentCoreSessionRunner {
             prompt: prompt
         )
 
-        // Bounded and best-effort: this returns nil on timeout, failure, or an
-        // empty graph, and the turn then proceeds with a request that is
-        // byte-identical to one sent with memory switched off.
-        let memoryBlock = await MemoryTurnCoordinator.shared.memoryBlock(
-            sessionID: configuration.sessionID,
-            graphTarget: configuration.memoryGraphTarget,
-            prompt: prompt,
-            author: configuration.agentName
-        )
+        // The recall started with the turn. Cancelling the turn while it is
+        // awaited cancels the recall too, instead of waiting for its bound.
+        let memoryBlock = await withTaskCancellationHandler {
+            await recall.value
+        } onCancel: {
+            recall.cancel()
+        }
+        recallDelivered = true
+        // Headless runs write the maintenance this recall recorded while the
+        // model is awaited, so the close and the shutdown find nothing left
+        // to rewrite.
+        if flushesRecallMaintenanceAfterRecall {
+            startRecallMaintenanceFlush()
+        }
         let turnRecorder = AgentCorePromptTurnRecorder(
             initialSnapshot: initialSnapshot,
             prompt: prompt,
@@ -178,12 +220,6 @@ extension AgentCoreSessionRunner {
             let grants: Set<String>? = configuration.appMode ? (configuration.allowedToolNames ?? []) : configuration.allowedToolNames
             let mayWriteMemory = DirectToolExecutor.isAllowed("memory.write", allowedToolNames: grants)
                 || DirectToolExecutor.isAllowed("memory.update", allowedToolNames: grants)
-            if mayWriteMemory && learnsFromTurn {
-                await consolidateMemory(ledger: learningLedger, permit: learningPermit, event: promptID,
-                    configuration: configuration, backend: backend, generation: generation,
-                    sessionGeneration: sessionGeneration,
-                    authorize: authorizeTool ?? defaultToolAuthorizationHandler)
-            }
             await finalizeTurn(
                 outcome: .completed,
                 backend: backend,
@@ -194,6 +230,18 @@ extension AgentCoreSessionRunner {
                 onEvent: onEvent
             )
             await chatCoordinator.noteTurnEnded(chatTurn)
+            // The consolidation runs after the turn has ended and its response
+            // has returned, as background work tracked for the session, with
+            // the ledger, permit, and evidence of this turn. It is best effort:
+            // errors are only logged and the response is never altered.
+            if mayWriteMemory && learnsFromTurn && !Task.isCancelled {
+                let authorize = authorizeTool ?? defaultToolAuthorizationHandler
+                startMemoryConsolidation(sessionID: configuration.sessionID) { [self] in
+                    await self.consolidateMemory(ledger: learningLedger, permit: learningPermit, event: promptID,
+                        configuration: configuration, backend: backend, generation: generation,
+                        sessionGeneration: sessionGeneration, authorize: authorize)
+                }
+            }
             return response
         } catch is CancellationError {
             await finalizeTurn(

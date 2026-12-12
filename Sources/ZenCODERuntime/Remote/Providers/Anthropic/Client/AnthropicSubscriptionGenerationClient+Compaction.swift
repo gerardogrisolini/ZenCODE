@@ -35,17 +35,21 @@ extension AnthropicSubscriptionGenerationClient {
     }
 
     func compactSessionIfNeeded(
-        _ session: inout AgentSession
+        _ session: inout AgentSession,
+        measurement: SubscriptionCompactionSupport.ConversationMeasurement? = nil
     ) -> AgentConversationCompactionResult? {
-        compactSession(&session, force: false)
+        compactSession(&session, force: false, measurement: measurement)
     }
 
+    /// `measurement`, when given, must have been taken from exactly
+    /// `session.messages`.
     func compactSession(
         _ session: inout AgentSession,
-        force: Bool
+        force: Bool,
+        measurement: SubscriptionCompactionSupport.ConversationMeasurement? = nil
     ) -> AgentConversationCompactionResult? {
         let result = Self.compactedMessagesIfNeeded(
-            session.messages,
+            measurement ?? .init(messages: session.messages),
             maxTokens: resolvedContextWindowTokenLimit(),
             maxOutputTokens: resolvedMaxOutputTokens(),
             force: force,
@@ -92,13 +96,20 @@ extension AnthropicSubscriptionGenerationClient {
     func compactSessionForEstimatedContextIfNeeded(
         lease: SessionLease,
         estimate: SubscriptionCompactionSupport.RequestEstimate,
-        maxOutputTokens: Int
+        maxOutputTokens: Int,
+        conversation: RevisionedConversationMeasurement? = nil
     ) -> SubscriptionCompactionSupport.PreflightOutcome {
         guard let session = currentSession(for: lease) else {
             return .notNeeded
         }
         let outcome = SubscriptionCompactionSupport.preflightCompaction(
             session.messages,
+            measurement: Self.conversationMeasurement(
+                of: session.messages,
+                sessionID: session.id,
+                atRevision: sessionsRevision,
+                reusing: conversation
+            ).measurement,
             estimate: estimate,
             maxTokens: resolvedContextWindowTokenLimit(),
             maxOutputTokens: maxOutputTokens,
@@ -122,6 +133,37 @@ extension AnthropicSubscriptionGenerationClient {
         return outcome
     }
 
+    /// A measurement of the messages of one session, taken while `sessions`
+    /// was at `revision`.
+    struct RevisionedConversationMeasurement: Sendable {
+        let sessionID: String
+        let revision: UInt64
+        let measurement: SubscriptionCompactionSupport.ConversationMeasurement
+    }
+
+    /// The measurement of `messages`, the current messages of session
+    /// `sessionID` read at `revision`: `previous` when it was taken from that
+    /// session at that same revision, since no session has changed since, else
+    /// a new one.
+    ///
+    /// The caller keeps `previous` for one round only, so a measurement never
+    /// outlives the history it describes.
+    static func conversationMeasurement(
+        of messages: [[String: Any]],
+        sessionID: String,
+        atRevision revision: UInt64,
+        reusing previous: RevisionedConversationMeasurement?
+    ) -> RevisionedConversationMeasurement {
+        if let previous, previous.sessionID == sessionID, previous.revision == revision {
+            return previous
+        }
+        return RevisionedConversationMeasurement(
+            sessionID: sessionID,
+            revision: revision,
+            measurement: .init(messages: messages)
+        )
+    }
+
     /// Records what the last request of a session costs beyond its
     /// conversation (tool catalogue plus provider system blocks) together with
     /// the rate the provider charges for the conversation itself.
@@ -130,23 +172,11 @@ extension AnthropicSubscriptionGenerationClient {
     /// the session options stay put, so every lifecycle mutation that can
     /// change them drops it: a stale, oversized reservation would otherwise
     /// keep compacting a conversation that already fits.
-    func recordRequestOverhead(
-        estimate: SubscriptionCompactionSupport.RequestEstimate,
-        messages: [[String: Any]],
-        for lease: SessionLease
-    ) {
-        recordRequestOverhead(
-            estimate: estimate,
-            runtimeConversationTokens: AgentConversationCompactionSupport.estimatedTokenCount(
-                for: RemoteGenerationClient.agentRuntimeMessages(from: messages)
-            ),
-            for: lease
-        )
-    }
-
-    /// Stores a request estimate that was measured while constructing a wire
-    /// payload. Keeping the actor-facing overload Sendable avoids moving the
-    /// JSON bridge dictionary across actor boundaries just to cache two numbers.
+    ///
+    /// It stores a request estimate that was measured while constructing a
+    /// wire payload. Keeping the actor-facing overload Sendable avoids moving
+    /// the JSON bridge dictionary across actor boundaries just to cache two
+    /// numbers.
     func recordRequestOverhead(
         estimate: SubscriptionCompactionSupport.RequestEstimate,
         runtimeConversationTokens: Int,
@@ -234,14 +264,14 @@ extension AnthropicSubscriptionGenerationClient {
     static let compactionReserveTokenCount = 0
 
     static func compactedMessagesIfNeeded(
-        _ messages: [[String: Any]],
+        _ measurement: SubscriptionCompactionSupport.ConversationMeasurement,
         maxTokens: Int?,
         maxOutputTokens: Int? = nil,
         force: Bool = false,
         overhead: SubscriptionCompactionSupport.RequestOverhead = .none
     ) -> AgentConversationCompactionResult {
         SubscriptionCompactionSupport.compactedMessagesIfNeeded(
-            messages,
+            measurement: measurement,
             maxTokens: maxTokens,
             maxOutputTokens: maxOutputTokens,
             reserveTokenCount: compactionReserveTokenCount,

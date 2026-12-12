@@ -56,6 +56,12 @@ public actor RemoteGenerationClient: LeasedSessionRuntimeBackend {
     /// (`RemoteGenerationClient+Compaction.swift`). Cleared whenever the
     /// session messages are rewritten or replaced.
     var contextCalibrationBySessionID: [String: ContextCalibration] = [:]
+    /// Total time, and most bytes, the OpenAI-compatible stream may spend
+    /// reading what follows its `[DONE]` marker, so that the connection can
+    /// return to the keep-alive pool (`RemoteSSEEventStream.AsyncIterator`,
+    /// `drainToEnd(budget:maximumBytes:)`). Injected by tests only.
+    let streamDrainBudget: Duration
+    let streamDrainMaximumBytes: Int
 
     public init(
         configuration: AgentRuntimeConfiguration,
@@ -106,7 +112,9 @@ public actor RemoteGenerationClient: LeasedSessionRuntimeBackend {
         sharedChat: AgentSharedChat? = nil,
         sharedChatSenderID: String? = nil,
         sharedChatRootSessionID: String? = nil,
-        subAgentContextualBackendFactory: DirectSubAgentContextualBackendFactory? = nil
+        subAgentContextualBackendFactory: DirectSubAgentContextualBackendFactory? = nil,
+        streamDrainBudget: Duration = RemoteSSEEventStream.defaultDrainBudget,
+        streamDrainMaximumBytes: Int = RemoteSSEEventStream.defaultDrainMaximumBytes
     ) {
         self.configuration = configuration
         self.provider = provider
@@ -117,6 +125,8 @@ public actor RemoteGenerationClient: LeasedSessionRuntimeBackend {
         ownsTransport = transport == nil
         self.streamEndpointBaseURLOverride = streamEndpointBaseURLOverride
         self.ds4Generation = ds4Generation
+        self.streamDrainBudget = streamDrainBudget
+        self.streamDrainMaximumBytes = streamDrainMaximumBytes
         self.toolExecutor = DirectToolExecutor(
             authorizationHandler: configuration.toolAuthorizationHandler,
             mcpRuntime: mcpRuntime,

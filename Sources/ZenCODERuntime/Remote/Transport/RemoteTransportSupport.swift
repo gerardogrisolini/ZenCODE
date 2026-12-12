@@ -71,6 +71,14 @@ actor RemoteTransportLifecycle {
     /// The gate every transport-side channel close goes through.
     nonisolated let closeGate = RemoteTransportCloseGate()
 
+    /// The idle HTTP/1.1 connections kept for reuse. They stay registered
+    /// here, with their run, for as long as their channel lives.
+    nonisolated let httpPool: RemoteHTTPConnectionPool
+
+    init(httpPoolConfiguration: RemoteHTTPConnectionPoolConfiguration = .default) {
+        httpPool = RemoteHTTPConnectionPool(configuration: httpPoolConfiguration)
+    }
+
     /// Registers `channel` and the run-task that will drive it, in one step, so
     /// a shutdown cannot observe the channel without its run.
     func register(_ channel: any Channel) throws -> RemoteTransportRuns.Run {
@@ -98,11 +106,17 @@ actor RemoteTransportLifecycle {
             return
         }
         state = .shuttingDown
+        // From here on no connection is parked or reused. The idle ones are
+        // closed first, which also ends their parked run-tasks.
+        let idleConnections = httpPool.shutdown()
         let channelsToClose = Array(channels.values)
         channels.removeAll()
         let runs = self.runs
         let closeGate = self.closeGate
         let task = Task<Void, Error>(name: "Remote transport shutdown") {
+            for connection in idleConnections {
+                connection.closeIfUnused()
+            }
             for channel in channelsToClose {
                 _ = try? await channel.close().get()
             }
@@ -309,6 +323,20 @@ final class RemoteChannelLease: Sendable {
         lifecycle.closeGate.close(channel)
         Task(name: "Remote channel lease cleanup") { [lifecycle, channel] in
             await lifecycle.unregister(channel)
+        }
+    }
+
+    /// Gives the channel up without closing it, for an HTTP/1.1 connection
+    /// that goes back to the pool: every later `close()` is a no-op. Returns
+    /// `false` when the lease was already closed, in which case the connection
+    /// must not be reused.
+    func detach() -> Bool {
+        state.withLock { state in
+            guard !state.isClosed else {
+                return false
+            }
+            state.isClosed = true
+            return true
         }
     }
 

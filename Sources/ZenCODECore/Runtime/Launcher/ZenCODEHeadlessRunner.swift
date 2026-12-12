@@ -27,10 +27,17 @@ extension AgentCoreSessionRunner: ZenCODEHeadlessSessionRunning {
     /// an empty session-scoped skill provider, so the selection is applied
     /// right after it. Without this step a headless turn never sees the
     /// selected prompt skills.
+    ///
+    /// A headless run also opts in to the background flush of the recall
+    /// maintenance, started as soon as the turn's recall has completed, so
+    /// the rewrite of the memory graph overlaps the model instead of
+    /// following the response. The terminal keeps its checkpoints and its
+    /// close/shutdown flushes.
     func headlessCreateSession(
         configuration: AgentCoreSessionConfiguration,
         promptSkills: [PromptSkill]
     ) async throws {
+        enableRecallMaintenanceFlushAfterRecall()
         try await createSession(configuration: configuration)
         await updatePromptSkillSelection(
             promptSkills,
@@ -38,7 +45,12 @@ extension AgentCoreSessionRunner: ZenCODEHeadlessSessionRunning {
         )
     }
 
+    /// Closing a session cancels the automatic consolidation its last turn
+    /// left running. A headless run closes its session right after the turn,
+    /// so it waits for that consolidation first: in JSONL mode it still
+    /// precedes the success record, as when it ran inside the turn.
     func headlessCloseSession(id: String) async throws {
+        await waitForMemoryConsolidation(sessionID: id)
         try await closeSessionThrowing(id: id)
     }
 

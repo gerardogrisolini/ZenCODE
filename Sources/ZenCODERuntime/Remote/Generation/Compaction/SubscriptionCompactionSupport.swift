@@ -20,11 +20,92 @@ enum SubscriptionCompactionSupport {
         guard !payload.isEmpty,
               let data = try? JSONValue(jsonObject: payload).jsonData(
                   outputFormatting: [.withoutEscapingSlashes]
-              ),
-              !data.isEmpty else {
+              ) else {
             return nil
         }
-        return max(Int((Double(data.count) / 4.0).rounded(.up)), 1)
+        return tokenEstimate(serializedByteCount: data.count)
+    }
+
+    /// ``serializedPayloadTokenEstimate(_:)`` of a payload whose serialization
+    /// is `serializedByteCount` bytes long: a quarter token per byte rounded
+    /// up, at least 1, and `nil` without bytes.
+    static func tokenEstimate(serializedByteCount: Int) -> Int? {
+        guard serializedByteCount > 0 else {
+            return nil
+        }
+        return max(Int((Double(serializedByteCount) / 4.0).rounded(.up)), 1)
+    }
+
+    /// The shared-estimator view of one exact remote-format message array:
+    /// its runtime messages and their character count.
+    ///
+    /// A round needs it several times for the same history (the compaction
+    /// check, the request overhead, the preflight); measuring once and passing
+    /// the measurement along saves walking the whole history again. It is only
+    /// valid for the array it was taken from, so callers hand it on only while
+    /// they can prove that array is unchanged.
+    struct ConversationMeasurement: Sendable {
+        let runtimeMessages: [AgentRuntimeMessage]
+        /// `AgentConversationCompactionSupport.estimatedCharacterCount(for:)`
+        /// of `runtimeMessages`.
+        let characterCount: Int
+
+        init(messages: [[String: Any]]) {
+            runtimeMessages = RemoteGenerationClient.agentRuntimeMessages(from: messages)
+            characterCount = AgentConversationCompactionSupport.estimatedCharacterCount(
+                for: runtimeMessages
+            )
+        }
+
+        /// `AgentConversationCompactionSupport.estimatedTokenCount(for:)` of
+        /// the measured messages.
+        var tokenCount: Int {
+            AgentConversationCompactionSupport.estimatedTokenCount(
+                forCharacterCount: characterCount
+            )
+        }
+
+        /// The token count of `copy`, a copy of the measured array that may
+        /// hold a different message only at `rewrittenIndices`.
+        func tokenCount(
+            ofCopy copy: [[String: Any]],
+            rewrittenIndices: some Sequence<Int>
+        ) -> Int {
+            AgentConversationCompactionSupport.estimatedTokenCount(
+                forCharacterCount: characterCount(
+                    ofCopy: copy,
+                    rewrittenIndices: rewrittenIndices
+                )
+            )
+        }
+
+        /// The character count of `copy`, a copy of the measured array that
+        /// may hold a different message only at `rewrittenIndices`.
+        ///
+        /// The count is a sum of independent per-message counts, so replacing
+        /// the count of those messages gives exactly the value of measuring
+        /// `copy` from scratch. A copy of another length is measured from
+        /// scratch.
+        func characterCount(
+            ofCopy copy: [[String: Any]],
+            rewrittenIndices: some Sequence<Int>
+        ) -> Int {
+            guard copy.count == runtimeMessages.count else {
+                return AgentConversationCompactionSupport.estimatedCharacterCount(
+                    for: RemoteGenerationClient.agentRuntimeMessages(from: copy)
+                )
+            }
+            var count = characterCount
+            for index in Set(rewrittenIndices) where copy.indices.contains(index) {
+                count -= AgentConversationCompactionSupport.estimatedCharacterCount(
+                    for: [runtimeMessages[index]]
+                )
+                count += AgentConversationCompactionSupport.estimatedCharacterCount(
+                    for: RemoteGenerationClient.agentRuntimeMessages(from: [copy[index]])
+                )
+            }
+            return count
+        }
     }
 
     /// Homogeneous split of a provider request estimate.
@@ -174,6 +255,29 @@ enum SubscriptionCompactionSupport {
         )
     }
 
+    /// ``compactedMessagesIfNeeded(_:maxTokens:maxOutputTokens:reserveTokenCount:force:overhead:)``
+    /// for messages that were already measured.
+    static func compactedMessagesIfNeeded(
+        measurement: ConversationMeasurement,
+        maxTokens: Int?,
+        maxOutputTokens: Int?,
+        reserveTokenCount: Int,
+        force: Bool,
+        overhead: RequestOverhead = .none
+    ) -> AgentConversationCompactionResult {
+        AgentConversationCompactionSupport.compactedMessagesIfNeeded(
+            measurement.runtimeMessages,
+            rawTokenCount: measurement.tokenCount,
+            budget: compactionBudget(
+                contextWindowTokens: maxTokens,
+                maxOutputTokens: maxOutputTokens,
+                reserveTokenCount: reserveTokenCount,
+                overhead: overhead
+            ),
+            force: force
+        )
+    }
+
     /// Compacts for the single retry that follows a provider context-limit
     /// rejection, applying a substantial and overhead-aware reduction.
     ///
@@ -229,10 +333,28 @@ enum SubscriptionCompactionSupport {
         maxOutputTokens: Int?,
         reserveTokenCount: Int
     ) -> PreflightOutcome {
-        let runtimeMessages = RemoteGenerationClient.agentRuntimeMessages(from: messages)
-        let messageTokens = AgentConversationCompactionSupport.estimatedTokenCount(
-            for: runtimeMessages
+        preflightCompaction(
+            messages,
+            measurement: ConversationMeasurement(messages: messages),
+            estimate: estimate,
+            maxTokens: maxTokens,
+            maxOutputTokens: maxOutputTokens,
+            reserveTokenCount: reserveTokenCount
         )
+    }
+
+    /// The preflight for messages that were already measured: `measurement`
+    /// must have been taken from exactly `messages`.
+    static func preflightCompaction(
+        _ messages: [[String: Any]],
+        measurement: ConversationMeasurement,
+        estimate: RequestEstimate,
+        maxTokens: Int?,
+        maxOutputTokens: Int?,
+        reserveTokenCount: Int
+    ) -> PreflightOutcome {
+        let runtimeMessages = measurement.runtimeMessages
+        let messageTokens = measurement.tokenCount
         let budget = compactionBudget(
             contextWindowTokens: maxTokens,
             maxOutputTokens: maxOutputTokens,
@@ -281,6 +403,7 @@ enum SubscriptionCompactionSupport {
 
         let result = AgentConversationCompactionSupport.compactedMessagesIfNeeded(
             runtimeMessages,
+            rawTokenCount: messageTokens,
             budget: budget,
             force: true
         )

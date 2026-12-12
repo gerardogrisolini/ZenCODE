@@ -132,6 +132,9 @@ let targets: [Target] = [
         dependencies: [
             "ZenCODECore",
             "ZenCODERuntime",
+            // The local HTTP/1.1 server of the remote-transport tests.
+            .product(name: "NIOCore", package: "swift-nio"),
+            .product(name: "NIOPosix", package: "swift-nio"),
             "FeatureMCPBridgeKit",
             "ZenPackageMetadata",
             "ToolCore"

@@ -182,6 +182,7 @@ extension AgentCoreSessionRunner {
     public func rebuildSession(id sessionID: String) async {
         memoryLearningPermits[sessionID] = memoryLearningPermits[sessionID]?.renewed()
         invalidateSessionGeneration(for: sessionID, preservingLearningBudget: true)
+        cancelMemoryConsolidation(sessionID: sessionID)
         sessions.removeValue(forKey: sessionID)
         lastKnownSessionSnapshots.removeValue(forKey: sessionID)
         promptSkillProvidersBySessionID.removeValue(forKey: sessionID)
@@ -223,6 +224,7 @@ extension AgentCoreSessionRunner {
         if sessionID == nil {
             memoryLearningPermits.values.forEach { $0.invalidate() }
             memoryLearningPermits.removeAll()
+            cancelAllMemoryConsolidations()
         }
         if let sessionID {
             memoryLearningPermits.removeValue(forKey: sessionID)?.invalidate()
@@ -282,6 +284,9 @@ extension AgentCoreSessionRunner {
         // Drop the incarnation before any suspension so a prompt that is still
         // winding down cannot cache or restore this session afterwards.
         invalidateSessionGeneration(for: sessionID)
+        // The conversation ends: so does the consolidation its last turn left
+        // running.
+        cancelMemoryConsolidation(sessionID: sessionID)
         sessions.removeValue(forKey: sessionID)
         lastKnownSessionSnapshots.removeValue(forKey: sessionID)
         authorizationRouter.discard(sessionID: sessionID)
@@ -324,8 +329,6 @@ extension AgentCoreSessionRunner {
     /// `keepingExternalTools` is `true`: for a runner that shares the MCP
     /// runtime with another one still running (see ``makeSiblingRunner()``).
     func shutdown(keepingExternalTools: Bool) async {
-        memoryLearningPermits.values.forEach { $0.invalidate() }
-        memoryLearningPermits.removeAll()
         // Latch before the first suspension: an `ensureBackend` caller that is
         // already parked in the single-flight preparation observes this and
         // gives up, instead of looping and building a fresh backend for a
@@ -333,6 +336,15 @@ extension AgentCoreSessionRunner {
         // agent switch) deliberately does *not* latch it, so those callers keep
         // their retry-and-rebuild behaviour.
         backendManager.latchShutdown()
+        // The memory work the turns left running finishes before the backend
+        // it uses stops. A consolidation's proposal request has a deadline of
+        // 8 s, but its authorization has none: the built-in authorizers
+        // approve the write at once, a custom interactive `authorizeTool`
+        // can hold the shutdown. A headless recall-maintenance flush is
+        // normally done already.
+        await waitForBackgroundMemoryWork()
+        memoryLearningPermits.values.forEach { $0.invalidate() }
+        memoryLearningPermits.removeAll()
         await shutdownBackendKeepingExternalTools()
         // Terminal teardown: no exposure of this runner's sessions survives
         // it. An ordinary backend reset (model or agent switch) keeps them; an
@@ -371,6 +383,7 @@ extension AgentCoreSessionRunner {
     public func shutdownBackendKeepingExternalToolsThrowing() async throws {
         memoryLearningPermits.values.forEach { $0.invalidate() }
         memoryLearningPermits.removeAll()
+        cancelAllMemoryConsolidations()
         authorizationRouter.discardAll()
         // Fence in-flight backend creation and session work before suspending.
         let backendToShutdown = backendManager.invalidateBackend()
@@ -539,6 +552,7 @@ extension AgentCoreSessionRunner {
     private func resetBackend() async {
         // Rotate fences, retaining the logical-session budget for subsequent turns.
         memoryLearningPermits = memoryLearningPermits.mapValues { $0.renewed() }
+        cancelAllMemoryConsolidations()
         let backendToShutdown = backendManager.invalidateBackend()
         // A runtime mismatch (for example another ACP session selecting a
         // different model or cwd) replaces the single backend, not the logical

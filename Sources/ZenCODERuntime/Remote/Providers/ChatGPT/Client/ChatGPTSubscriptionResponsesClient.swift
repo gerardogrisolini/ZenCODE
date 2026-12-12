@@ -458,8 +458,12 @@ public struct ChatGPTSubscriptionResponsesClient: Sendable {
         var responseID: String?
         var didReceiveTerminalEvent = false
         var didReceiveReplayUnsafeEvent = false
+        // An explicit iterator, not `for try await`: when the loop leaves on
+        // `[DONE]` or on the terminal event, the rest of the body must still be
+        // read from the same iterator for the connection to be reusable.
+        var eventIterator = response.body.sseEvents().makeAsyncIterator()
         do {
-            eventLoop: for try await event in response.body.sseEvents() {
+            eventLoop: while let event = try await eventIterator.next() {
                 try Task.checkCancellation()
                 let payload = event.data.trimmingCharacters(
                     in: .whitespacesAndNewlines
@@ -491,6 +495,15 @@ public struct ChatGPTSubscriptionResponsesClient: Sendable {
                         break eventLoop
                     }
                 }
+            }
+            if didReceiveTerminalEvent {
+                // The terminal event ends the response, but the body (a
+                // trailing `[DONE]`, the chunked terminator) is not read yet,
+                // and only a body read to its end lets the connection return
+                // to the keep-alive pool. The read is bounded and never
+                // throws: whatever its outcome the completion is already
+                // known, and on failure the connection is closed as before.
+                await eventIterator.drainToEnd()
             }
         } catch is CancellationError {
             throw CancellationError()

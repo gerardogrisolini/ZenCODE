@@ -278,6 +278,13 @@ so and does not imitate them with other tools.
   needs a session started in that folder or in a folder that contains it. It
   cannot read files or run commands, so it reports a delegated result as
   unvalidated until a Reviewer or a Tester has validated it.
+- **Live voice (recommended).** For the best experience with this profile, use
+  a live voice model: ask it by speaking instead of typing, and hear the answer
+  while it is produced. Live voice starts by itself when the session model is a
+  live voice model (Gemini Live, OpenAI or xAI realtime, or a custom realtime
+  endpoint) and is controlled with `/voice` (see
+  [Live voice](voice.md#live-voice)); `/voice` is shown only while such a model
+  is selected, so choose one with `/models` first.
 
 ```text
 /agents Assistant                  # switch to the Assistant profile

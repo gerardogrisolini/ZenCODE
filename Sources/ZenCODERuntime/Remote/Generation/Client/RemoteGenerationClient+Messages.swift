@@ -157,11 +157,7 @@ extension RemoteGenerationClient {
                   memoryBlock: block,
                   instruction: instruction
               ),
-              let lastUserIndex = messages.lastIndex(where: { message in
-                  stringValue(message["role"])?
-                      .trimmingCharacters(in: .whitespacesAndNewlines)
-                      .lowercased() == "user"
-              }),
+              let lastUserIndex = lastUserMessageIndex(in: messages),
               // The prompt of the running turn already carries this very
               // text, recorded when it entered the session.
               (messages[lastUserIndex][turnAdditionKey] as? String) != addition,
@@ -175,6 +171,30 @@ extension RemoteGenerationClient {
         }
         updated[lastUserIndex] = merged
         return updated
+    }
+
+    /// The indices at which ``applyingCurrentTurnMemory(to:block:instruction:)``
+    /// may return another message than the one of `messages`, whatever the
+    /// block and the instruction: every message that recorded a turn addition,
+    /// and the last user message. At every other index the copy holds the
+    /// original message.
+    static func indicesRewrittenByTurnMemory(
+        in messages: [[String: Any]]
+    ) -> [Int] {
+        var indices = messages.indices.filter { messages[$0][turnAdditionKey] != nil }
+        if let lastUserIndex = lastUserMessageIndex(in: messages) {
+            indices.append(lastUserIndex)
+        }
+        return indices
+    }
+
+    /// The message that receives the current turn's addition.
+    private static func lastUserMessageIndex(in messages: [[String: Any]]) -> Int? {
+        messages.lastIndex { message in
+            stringValue(message["role"])?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased() == "user"
+        }
     }
 
     /// `message` with `addition` appended to its content, or `nil` when the

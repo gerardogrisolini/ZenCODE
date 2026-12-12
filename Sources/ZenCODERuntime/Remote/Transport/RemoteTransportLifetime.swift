@@ -43,10 +43,22 @@ final class RemoteTransportLifetimeToken: Sendable {
         runTask: Task<Void, Never>,
         teardown: @escaping @Sendable () async -> Void
     ) {
+        install(cancelRun: { runTask.cancel() }, teardown: teardown)
+    }
+
+    /// Same as ``install(runTask:teardown:)`` for a run-task this handle does
+    /// not own outright: `cancelRun` decides whether the task is still serving
+    /// this handle. A pooled HTTP/1.1 connection keeps one run-task for all its
+    /// exchanges, which must not be cancelled on behalf of an exchange that
+    /// already ended.
+    func install(
+        cancelRun: @escaping @Sendable () -> Void,
+        teardown: @escaping @Sendable () async -> Void
+    ) {
         let installAfterFinish = state.withLock { state in
             switch state {
             case .idle:
-                state = .armed(runTask: runTask, teardown: teardown)
+                state = .armed(cancelRun: cancelRun, teardown: teardown)
                 return false
             case .armed:
                 // Defensive: installing twice is a programmer error. Ignore it
@@ -60,7 +72,7 @@ final class RemoteTransportLifetimeToken: Sendable {
             // The run already finished or the token was invalidated before
             // install completed. Tear the supplied task down immediately so its
             // driver is not left retained.
-            runTask.cancel()
+            cancelRun()
             Task(name: "Remote transport late lifetime teardown") {
                 await teardown()
             }
@@ -97,9 +109,9 @@ final class RemoteTransportLifetimeToken: Sendable {
             // install() will tear down whatever it receives.
                 state = .finished
                 return .closeOnly
-            case .armed(let runTask, let teardown):
+            case .armed(let cancelRun, let teardown):
                 state = .finished
-                return .cancel(runTask: runTask, teardown: teardown)
+                return .cancel(cancelRun: cancelRun, teardown: teardown)
             case .finished:
                 return .none
             }
@@ -107,12 +119,12 @@ final class RemoteTransportLifetimeToken: Sendable {
         switch action {
         case .closeOnly:
             lease.close()
-        case let .cancel(runTask, teardown):
+        case let .cancel(cancelRun, teardown):
             lease.close()
             // Cancelling the run-task alone does not resume the driver's
             // continuation-based waiters (they use `CheckedContinuation`), so
             // the teardown must abandon them before the task can complete.
-            runTask.cancel()
+            cancelRun()
             Task(name: "Remote transport lifetime teardown") {
                 await teardown()
             }
@@ -127,13 +139,13 @@ final class RemoteTransportLifetimeToken: Sendable {
 
     private enum State {
         case idle
-        case armed(runTask: Task<Void, Never>, teardown: @Sendable () async -> Void)
+        case armed(cancelRun: @Sendable () -> Void, teardown: @Sendable () async -> Void)
         case finished
     }
 
     private enum TeardownAction {
         case none
         case closeOnly
-        case cancel(runTask: Task<Void, Never>, teardown: @Sendable () async -> Void)
+        case cancel(cancelRun: @Sendable () -> Void, teardown: @Sendable () async -> Void)
     }
 }

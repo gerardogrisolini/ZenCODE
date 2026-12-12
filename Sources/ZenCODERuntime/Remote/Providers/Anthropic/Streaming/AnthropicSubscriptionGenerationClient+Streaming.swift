@@ -29,6 +29,9 @@ extension AnthropicSubscriptionGenerationClient {
     /// recursion below: that recursion re-issues the *same* round, so
     /// dropping the flag there would silently lose the block whenever a round
     /// happens to compact.
+    ///
+    /// `roundConversation` is the measurement the round took of the history
+    /// when it started; it is reused only while no session has changed since.
     func streamAnthropicMessages(
         lease: SessionLease,
         modelID: String,
@@ -36,6 +39,7 @@ extension AnthropicSubscriptionGenerationClient {
         includeThinkingBlocks: Bool = true,
         applyTurnMemory: Bool,
         preflightCompactionAttempt: Int = 0,
+        roundConversation: RevisionedConversationMeasurement? = nil,
         onEvent: @escaping @Sendable (DirectAgentEvent) async -> Void
     ) async throws -> RemoteStreamResult {
         guard let initialSession = currentSession(for: lease) else {
@@ -90,29 +94,47 @@ extension AnthropicSubscriptionGenerationClient {
             userSystemPrompt: anthropicPayload.system
         )
         let toolSet = Self.toolSet(for: toolDescriptors, catalog: toolCatalog)
-        let tools = toolSet.tools
-        let estimatedContextTokens = AnthropicSubscriptionRequestBuilder
-            .estimatedContextTokenCount(
-                system: systemBlocks,
-                messages: requestMessages,
-                tools: tools
-            )
+        // The body is sanitized, converted, and encoded once, and the context
+        // estimate is derived from the same bytes, with the value the
+        // separate serialization of system, messages, and tools gives.
+        let encodedRequest = AnthropicSubscriptionRequestBuilder.encodedMessagesRequest(
+            body: body,
+            system: systemBlocks,
+            messages: requestMessages,
+            tools: toolSet.tools
+        )
         // Split with a single estimator: the tool catalogue and the provider's
         // own system blocks are static, while JSON wrappers and escaping stay
         // attached to the conversation as a scale-free rate.
         let requestEstimate = Self.requestEstimate(
-            estimatedContextTokens: estimatedContextTokens,
+            estimatedContextTokens: encodedRequest.estimatedContextTokens,
             toolSet: toolSet
+        )
+        // `session.messages` as read above, with no suspension since: the
+        // overhead record and the preflight share one measurement of it, the
+        // round's own while no session has changed.
+        let conversation = Self.conversationMeasurement(
+            of: session.messages,
+            sessionID: session.id,
+            atRevision: sessionsRevision,
+            reusing: roundConversation
         )
         // Remember what this request costs beyond the conversation itself, so a
         // context-limit retry can subtract the real tool/system overhead. The
         // outgoing copy is used deliberately: the estimate above was measured
         // from that same array, so pairing it with the unmodified history would
         // charge the memory block to the static overhead and inflate the cached
-        // reservation for every later round of the turn.
+        // reservation for every later round of the turn. The copy differs from
+        // the history only where the turn memory rewrites it, so only those
+        // messages are measured again.
         recordRequestOverhead(
             estimate: requestEstimate,
-            messages: outgoingMessages,
+            runtimeConversationTokens: conversation.measurement.tokenCount(
+                ofCopy: outgoingMessages,
+                rewrittenIndices: RemoteGenerationClient.indicesRewrittenByTurnMemory(
+                    in: session.messages
+                )
+            ),
             for: lease
         )
         // Bounded: each successful compaction is guaranteed to shrink the
@@ -123,7 +145,8 @@ extension AnthropicSubscriptionGenerationClient {
             switch compactSessionForEstimatedContextIfNeeded(
                 lease: lease,
                 estimate: requestEstimate,
-                maxOutputTokens: maxOutputTokens
+                maxOutputTokens: maxOutputTokens,
+                conversation: conversation
             ) {
             case let .compacted(result):
                 await onEvent(.diagnostic(Self.compactionDiagnostic(from: result)))
@@ -162,17 +185,7 @@ extension AnthropicSubscriptionGenerationClient {
             }
         }
 
-        body["messages"] = requestMessages
-        body["system"] = systemBlocks
-        if !tools.isEmpty {
-            body["tools"] = tools
-        }
-
-        let requestBody = try JSONValue(
-            jsonObject: AnthropicSubscriptionRequestBuilder.sanitizedPayload(body)
-        ).jsonData(
-            outputFormatting: [.withoutEscapingSlashes]
-        )
+        let requestBody = try encodedRequest.body.get()
         let request = RemoteHTTPStreamingRequest(
             url: messagesEndpointURLOverride
                 ?? Self.apiBaseURL.appendingPathComponent("messages"),

@@ -142,6 +142,15 @@ public struct RemoteHTTPBody: AsyncSequence, Sendable {
             }
             return chunk
         }
+
+        /// Closes the connection on behalf of a consumer that stops reading
+        /// before the body ended. Idempotent; a connection whose exchange
+        /// already ended cleanly (and was parked for reuse) is not affected,
+        /// because its lifetime token is already finished.
+        mutating func cancel() {
+            isFinished = true
+            lifetime.invalidate()
+        }
     }
 }
 
@@ -269,12 +278,28 @@ actor RemoteHTTPBodyStorage {
     }
 
     /// Runs inside `NIOAsyncChannel.executeThenClose`. The NIO iterator remains
-    /// a task-local value for its entire lifetime, while callers request exactly
-    /// one body chunk at a time through this actor.
+    /// a value local to the connection's run-task for its entire lifetime,
+    /// while callers request exactly one body chunk at a time through this
+    /// actor.
+    ///
+    /// `parkForReuse` is called at most once, when the response reached a clean
+    /// end (its `.end` part: Content-Length satisfied or chunked terminator)
+    /// and its head allows keep-alive (no `Connection: close`, not HTTP/1.0
+    /// without `Connection: keep-alive`, not `101 Switching Protocols`, after
+    /// which the HTTP decoder no longer parses the connection). It runs before
+    /// the consumer receives the final `nil`, so the connection is already back
+    /// in the pool when the consumer sends its next request. It is asynchronous
+    /// because it first confirms with the event loop that nothing followed the
+    /// response in the read that carried the `.end` (see
+    /// `RemoteHTTPConnection.confirmResponseEnd()`). The result is `true` when
+    /// it parked the connection; in every other case the caller closes the
+    /// connection.
     nonisolated func run(
-        inbound: NIOAsyncChannelInboundStream<HTTPClientResponsePart>
-    ) async throws {
-        var iterator = inbound.makeAsyncIterator()
+        iterator: inout NIOAsyncChannelInboundStream<HTTPClientResponsePart>.AsyncIterator,
+        parkForReuse: () async -> Bool
+    ) async throws -> Bool {
+        var allowsKeepAlive = false
+        var isParked = false
         do {
             while let request = await self.nextRequest() {
                 switch request {
@@ -284,6 +309,11 @@ actor RemoteHTTPBodyStorage {
                         switch part {
                         case let .head(head):
                             receivedHead = true
+                            // A 101 hands the connection to another protocol:
+                            // the decoder stops parsing after it, so the
+                            // connection must never serve a next response.
+                            allowsKeepAlive = head.isKeepAlive
+                                && head.status != .switchingProtocols
                             await self.completeHead(
                                 RemoteHTTPResponseHead(
                                     status: Int(head.status.code),
@@ -332,6 +362,9 @@ actor RemoteHTTPBodyStorage {
                             )
                             returnedChunk = true
                         case .end:
+                            if allowsKeepAlive {
+                                isParked = await parkForReuse()
+                            }
                             await self.finish()
                             continuation.resume(returning: nil)
                             returnedChunk = true
@@ -356,6 +389,7 @@ actor RemoteHTTPBodyStorage {
             await self.finish(throwing: error)
             throw error
         }
+        return isParked
     }
 
     func fail(_ error: any Error) {

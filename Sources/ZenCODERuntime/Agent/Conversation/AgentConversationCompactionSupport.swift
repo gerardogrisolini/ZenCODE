@@ -27,8 +27,23 @@ public enum AgentConversationCompactionSupport {
         budget: AgentConversationCompactionBudget,
         force: Bool = false
     ) -> AgentConversationCompactionResult {
-        let rawTokenCount = estimatedTokenCount(for: messages)
+        compactedMessagesIfNeeded(
+            messages,
+            rawTokenCount: estimatedTokenCount(for: messages),
+            budget: budget,
+            force: force
+        )
+    }
 
+    /// ``compactedMessagesIfNeeded(_:budget:force:)`` for a caller that has
+    /// already measured `messages`: `rawTokenCount` must be
+    /// ``estimatedTokenCount(for:)`` of exactly these messages.
+    static func compactedMessagesIfNeeded(
+        _ messages: [AgentRuntimeMessage],
+        rawTokenCount: Int,
+        budget: AgentConversationCompactionBudget,
+        force: Bool
+    ) -> AgentConversationCompactionResult {
         guard let promptTokenBudget = budget.promptTokenBudget,
               AgentConversationCompactionPolicy.shouldCompactHistory(
                   usedTokens: rawTokenCount,
@@ -151,7 +166,21 @@ public enum AgentConversationCompactionSupport {
     public static func estimatedTokenCount(
         for messages: [AgentRuntimeMessage]
     ) -> Int {
-        let characterCount = messages.reduce(0) { $0 + estimatedCharacterCount(for: $1) }
+        estimatedTokenCount(forCharacterCount: estimatedCharacterCount(for: messages))
+    }
+
+    /// The character count behind ``estimatedTokenCount(for:)``. It is a plain
+    /// sum of independent per-message counts, so a caller can update it for a
+    /// few replaced messages without measuring the others again.
+    static func estimatedCharacterCount(
+        for messages: [AgentRuntimeMessage]
+    ) -> Int {
+        messages.reduce(0) { $0 + estimatedCharacterCount(for: $1) }
+    }
+
+    /// ``estimatedTokenCount(for:)`` of messages whose
+    /// ``estimatedCharacterCount(for:)`` is `characterCount`.
+    static func estimatedTokenCount(forCharacterCount characterCount: Int) -> Int {
         guard characterCount > 0 else { return 0 }
         return max(Int((Double(characterCount) / 4.0).rounded(.up)), 1)
     }

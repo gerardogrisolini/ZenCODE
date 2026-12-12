@@ -30,6 +30,118 @@ public enum AnthropicSubscriptionRequestBuilder {
         )
     }
 
+    /// The body of one Messages request, serialized once, with the context
+    /// estimate measured on the same bytes.
+    struct EncodedMessagesRequest {
+        /// The bytes sent, or the encoding error that sending them raises.
+        let body: Result<Data, any Error>
+        /// The length of `{system?, messages?, tools?}` serialized as
+        /// ``estimatedContextTokenCount(system:messages:tools:)`` does, `nil`
+        /// when the payload is empty or was measured apart.
+        let estimatedContextByteCount: Int?
+        /// Exactly ``estimatedContextTokenCount(system:messages:tools:)`` of
+        /// the same system blocks, messages, and tools.
+        let estimatedContextTokens: Int?
+    }
+
+    /// The output formatting of the request body; `JSONValue.jsonData` adds
+    /// `.sortedKeys`, as it does for the estimate.
+    static let requestOutputFormatting: JSONEncoder.OutputFormatting = [.withoutEscapingSlashes]
+
+    /// Builds `body` with `messages`, `system`, and the non-empty `tools`, then
+    /// sanitizes, converts, and encodes it once.
+    ///
+    /// The estimate serializes `{system?, messages?, tools?}`, each present
+    /// only when not empty, with the same sanitizer and formatting. Without
+    /// pretty printing a value is encoded the same whatever its siblings, so
+    /// an object of `k` pairs is `{`, the pairs, `k - 1` commas, and `}`. With
+    /// `m` estimated pairs of `P` bytes in all and `u` other pairs of `Q`
+    /// bytes in all (`m, u >= 1`):
+    ///
+    ///     body     = 2 + P + Q + (m + u - 1)
+    ///     others   = 2 + Q + (u - 1)            (the other pairs alone)
+    ///     estimate = 2 + P + (m - 1)  = body - others + 1
+    ///
+    /// The other pairs (model, limits, thinking options, an empty system or
+    /// message list) are small, so the history is serialized once, not twice.
+    static func encodedMessagesRequest(
+        body base: [String: Any],
+        system: [[String: Any]],
+        messages: [[String: Any]],
+        tools: [[String: Any]]
+    ) -> EncodedMessagesRequest {
+        var body = base
+        body["messages"] = messages
+        body["system"] = system
+        if !tools.isEmpty {
+            body["tools"] = tools
+        }
+        let bodyValue = JSONValue(jsonObject: sanitizedPayload(body))
+        let encodedBody = Result {
+            try bodyValue.jsonData(outputFormatting: requestOutputFormatting)
+        }
+
+        var estimatedKeys: Set<String> = []
+        if !system.isEmpty {
+            estimatedKeys.insert("system")
+        }
+        if !messages.isEmpty {
+            estimatedKeys.insert("messages")
+        }
+        if !tools.isEmpty {
+            estimatedKeys.insert("tools")
+        }
+        let estimatedContextByteCount: Int?
+        let estimatedContextTokens: Int?
+        if estimatedKeys.isEmpty {
+            // The estimate of an empty payload.
+            estimatedContextByteCount = nil
+            estimatedContextTokens = nil
+        } else if case let .success(data) = encodedBody,
+                  case let .object(fields) = bodyValue,
+                  let byteCount = estimatedByteCount(
+                      bodyByteCount: data.count,
+                      unestimatedFields: fields.filter { !estimatedKeys.contains($0.key) }
+                  ) {
+            estimatedContextByteCount = byteCount
+            estimatedContextTokens = SubscriptionCompactionSupport.tokenEstimate(
+                serializedByteCount: byteCount
+            )
+        } else {
+            // Not reached in practice (a converted JSON value always encodes);
+            // measured apart so the estimate stays the same even then.
+            estimatedContextByteCount = nil
+            estimatedContextTokens = estimatedContextTokenCount(
+                system: system,
+                messages: messages,
+                tools: tools
+            )
+        }
+        return EncodedMessagesRequest(
+            body: encodedBody,
+            estimatedContextByteCount: estimatedContextByteCount,
+            estimatedContextTokens: estimatedContextTokens
+        )
+    }
+
+    /// The length of the body serialized without `unestimatedFields`, from
+    /// the length of the whole body: see
+    /// ``encodedMessagesRequest(body:system:messages:tools:)``.
+    private static func estimatedByteCount(
+        bodyByteCount: Int,
+        unestimatedFields: [String: JSONValue]
+    ) -> Int? {
+        guard !unestimatedFields.isEmpty else {
+            return bodyByteCount
+        }
+        guard let unestimated = try? JSONValue.object(unestimatedFields).jsonData(
+            outputFormatting: requestOutputFormatting
+        ) else {
+            return nil
+        }
+        return bodyByteCount - unestimated.count + 1
+    }
+
     public static func sanitizedPayload(_ value: Any?) -> Any {
         guard let value else {
             return JSONValue.null
@@ -54,6 +166,9 @@ public enum AnthropicSubscriptionRequestBuilder {
     }
 
     public static func sanitizedString(_ string: String) -> String {
+        if hasValidatedUTF8Storage(string) {
+            return string
+        }
         var units: [UInt16] = []
         units.reserveCapacity(string.utf16.count)
 
@@ -83,6 +198,15 @@ public enum AnthropicSubscriptionRequestBuilder {
         }
 
         return String(decoding: units, as: UTF16.self)
+    }
+
+    /// Whether `string` is stored as UTF-8, which a String only holds once it
+    /// is validated: valid UTF-8 cannot encode a surrogate, so such a string
+    /// has no unpaired surrogate to replace and sanitizes to itself. Native
+    /// Swift strings always are; only a bridged NSString kept as UTF-16 (on
+    /// Darwin) is not, and it takes the code-unit path.
+    static func hasValidatedUTF8Storage(_ string: String) -> Bool {
+        string.utf8.withContiguousStorageIfAvailable { _ in true } ?? false
     }
 
     public static func usage(

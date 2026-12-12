@@ -21,6 +21,13 @@ public actor AgentCoreSessionRunner {
     public typealias SessionGeneration = AgentCoreSessionSnapshotStore.Generation
 
     var memoryLearningPermits: [String: MemoryLearningPermit] = [:]
+    /// Memory work a turn leaves running after it has returned: the automatic
+    /// consolidation of each session and, in headless runs, the recall
+    /// maintenance flush (see `AgentCoreSessionRunner+BackgroundMemoryWork`).
+    var backgroundMemoryWork = AgentCoreBackgroundMemoryWork()
+    /// Set by the headless runner only: each turn flushes the recall
+    /// maintenance in the background once its recall has completed.
+    var flushesRecallMaintenanceAfterRecall = false
     var backendManager = AgentCoreBackendManager()
     var backend: AgentCoreBackend? {
         get { backendManager.backend }

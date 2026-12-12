@@ -13,10 +13,12 @@ import Synchronization
 ///
 /// A `NIOSSLContext` is thread-safe and shareable across channels on any event
 /// loop, but building one is expensive: it may load and parse the platform
-/// trust store. The transport opens a fresh connection for every request
-/// (`Connection: close`, no pooling), so it reuses one context per trust
-/// configuration and creates only the per-connection `NIOSSLClientHandler`,
-/// which still carries that connection's SNI and verification hostname.
+/// trust store. The transport keeps HTTP/1.1 connections alive and reuses the
+/// idle ones (`RemoteHTTPConnectionPool`), but it still opens a new connection
+/// whenever none is available, and one per WebSocket, so it reuses one context
+/// per trust configuration and creates only the per-connection
+/// `NIOSSLClientHandler`, which still carries that connection's SNI and
+/// verification hostname.
 ///
 /// The key is the ordered list of additional PEM trust roots, the only part of
 /// `RemoteTransportTLSConfiguration` that shapes the context; `serverName` is

@@ -495,6 +495,43 @@ that a missing `<project-memory>` block means either nothing relevant was
 found or recall was unavailable, and to call `memory.search` before concluding
 that no prior context exists.
 
+**When recall runs within a turn.** On an operator turn
+(`AgentCoreSessionRunner.sendPrompt`) the recall depends only on the session,
+its graph, the prompt and the profile, so it starts as soon as the turn holds
+its session lease, in a task of its own, and runs while the backend and the
+session are prepared (backend creation and updates, session creation, the
+starting snapshot); the turn awaits it only where it needs the block, just
+before the request. Measured, the recall alone takes 0.5–0.6 s with a remote
+embedding endpoint and the preparation before it about 50–70 ms, so the
+preparation no longer adds to the recall. The block and the request are
+exactly those of a recall run at that point. A turn that fails or is
+cancelled before it uses the block cancels the recall, and cancelling a turn
+while it awaits the recall cancels it too, at once rather than at its bound:
+the cancellation reaches the racers of the deadline race, so the engine, which
+checks for cancellation under its write lock before recording maintenance,
+records none for a block nobody receives. A cancelled recall resolves to no
+block and is not an unusable attempt: it does not count toward the pause.
+
+**When recall maintenance is written.** The maintenance a recall records
+(boosts, co-relevance links) stays in memory and is written by a checkpoint
+every 4 recalls (`recallMaintenanceCheckpointSize`) or by the durability
+barrier `MemoryGraphStoreRegistry.flushAll()`, which closing a session, a
+backend reset and the runner shutdown run. Each write rewrites the whole
+`memory.graph.json` (about 50 ms for a 3.1 MB file: encode plus the re-decode
+that re-primes the cache). Headless runs (`zen -p`, `-f`, `--jsonl`, scheduled
+jobs) opt in explicitly when they create their session
+(`AgentCoreSessionRunner.enableRecallMaintenanceFlushAfterRecall()`): as soon as
+a turn's recall has completed, the runner starts the same flush as tracked
+background work, while the model is awaited, and the shutdown waits for it;
+the close and shutdown barriers then find nothing left to rewrite, so the
+rewrite no longer sits between the response and the end of the run (in JSONL,
+before the success record). A failed background flush is only logged: the
+maintenance stays pending and the close and shutdown barriers write it, with
+their errors, as before. The order of the JSONL records and the rule that the
+teardown precedes every success record are unchanged. The TUI and the other
+surfaces do not opt in: they keep the checkpoint every 4 recalls and the
+flushes at close and shutdown.
+
 **Evidence gate.** A prompt with no content of its own ("ok", "procedi", "mi
 spieghi meglio?") used to get a block of entries that merely scored best among
 weak matches. Before the selector sees the candidates, the engine now keeps only
@@ -931,12 +968,52 @@ length (the `dimension` of its record in the vectors file).
 ## Conservative project-memory consolidation
 
 `AgentCoreSessionRunner` is the sole automatic writer owner. After a successful
-root turn, while retaining the turn lease, `MemoryLearningLedger` offers a bounded
+root turn, `MemoryLearningLedger` offers a bounded
 **new tool-evidence delta**, not the conversation. Delegated runtimes do not run
 independent extractors; their summaries and task `succeeded` / `validatedAt`
 (including empty evidence) are not proof and are not imported into this ledger.
 Cancelled/failed turns and unresolved failures do not consolidate. Existing manual
 `memory.*` semantics and all public protocols/JSON formats remain unchanged.
+
+The consolidation runs outside the completion of the turn: it starts after the
+turn has been finalized (its snapshot and `turnEnded` event), after the shared
+chat has been told the turn ended and after its response has returned, as
+background work the runner tracks for the session
+(`AgentCoreSessionRunner+BackgroundMemoryWork`), with the ledger, permit and
+evidence of the turn that produced it. Its rules:
+
+- The next turn of the same session waits for it before it starts, recall
+  included, so a turn and a consolidation never overlap on one session.
+  Cancelling that turn during the wait cancels the consolidation and ends the
+  wait; the turn returns with `CancellationError` before it starts its recall
+  or anything else, instead of sitting out the consolidation. The wait ends as
+  soon as the consolidation observes the cancellation, which the proposal
+  request and the checks before the commit do at once.
+- Closing, resetting or rebuilding the session, and resetting or rebuilding
+  the backend (a model or agent switch, a runtime change), cancel it; the
+  generation and permit checks before every commit remain.
+- The runner shutdown waits for it before it stops the backend. The 8-second
+  deadline bounds the proposal request, not the consolidation as a whole (see
+  the authorization below).
+- Headless runs (`zen -p`, `-f`, `--jsonl`, scheduled jobs) close their session
+  right after the turn, so they wait for it before the close instead of having
+  it cancelled: in JSONL it still precedes the success record, as when it ran
+  inside the turn, while the text mode prints the text first. The TUI, ACP and
+  the app cancel it when they close the session.
+- It stays best effort: errors are only logged, and the response, already
+  returned, is never altered.
+
+The authorization request of the proposed mutation can therefore come after the
+turn. It has no deadline of its own, so the wait of the next turn and the
+shutdown are bounded by it, not only by the 8 seconds of the proposal request.
+Every production authorizer (terminal, headless, ACP, app, Telegram) decides it
+through `ChatToolConsentAuthorizer`, which approves the ungated `memory.write`
+and `memory.update` at once, without asking the operator and without depending
+on a running turn; the ACP broker refuses a cancelled request. A custom
+interactive `authorizeTool` (public API) is not bounded at all: it can hold the
+next turn and the shutdown for as long as it takes to answer. The next turn,
+once cancelled, is not held for longer than the authorizer takes to observe the
+cancellation.
 
 The initial, intentionally narrow evidence adapters recognize correlated
 `local.edit`, `local.multiEdit`, `local.write`, bounded `local.read`,
@@ -983,7 +1060,7 @@ missing isolated session with default grants. ChatGPT cache-key lookup/persisten
 is bypassed for this request. Its output/events never reach the normal user
 stream; the normal response is unchanged. Structured child tasks enforce an
 8-second deadline, cancel/close the temporary session and join request cleanup;
-no detached extraction survives its turn. A non-cooperative custom backend can
+no untracked extraction survives its session or the runner. A non-cooperative custom backend can
 extend cleanup latency: bounded abandonment is deliberately not used. Close,
 reset and backend replacement fence stale commits and close temporary sessions.
 Backend replacement and same-session rebuild rotate the incarnation fence while

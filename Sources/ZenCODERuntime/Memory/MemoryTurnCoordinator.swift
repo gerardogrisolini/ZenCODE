@@ -78,11 +78,18 @@ actor MemoryTurnCoordinator {
     /// `graphTarget`, or `nil` when there is nothing safe and timely to inject.
     /// `author` is the `name` of the session's agent profile (`nil`: none);
     /// only that profile's entries are recalled (see `MemoryAuthorScope`).
+    /// `registry` holds the store the recall opens, and so the maintenance it
+    /// records: the runner passes the registry its durability barriers flush.
+    ///
+    /// Cancelling the calling task stops the recall: the racers are
+    /// cancelled, so the engine records no maintenance for a block nobody
+    /// receives, and the call returns `nil` without counting a failure.
     func memoryBlock(
         sessionID: String,
         graphTarget: MemoryGraphTarget,
         prompt: String,
-        author: String? = nil
+        author: String? = nil,
+        registry: MemoryGraphStoreRegistry = .shared
     ) async -> String? {
         guard MemoryAutomationSettings.isAutoRecallEnabled else {
             return nil
@@ -103,7 +110,9 @@ actor MemoryTurnCoordinator {
             local: MemoryAutomationSettings.recallTimeout,
             semantic: MemoryAutomationSettings.semanticRecallTimeout,
             store: {
-                try await Self.store(graphTarget: graphTarget)
+                try await registry.store(
+                    graphURL: MemoryGraphLocation.graphURL(for: graphTarget)
+                )
             },
             operation: { store in
                 try await store.context(for: normalizedPrompt, visibility: visibility)
@@ -113,9 +122,15 @@ actor MemoryTurnCoordinator {
             }
         )
 
+        // A cancelled caller (a turn that failed or was cancelled before it
+        // used the block) gets nothing, and the session's health is left as
+        // it was: cancellation is not an unusable attempt.
+        guard !Task.isCancelled else {
+            return nil
+        }
         guard let raw = outcome.value else {
-            // The store failed, the task was cancelled, or the deadline expired
-            // before either semantic recall or its lexical fallback was usable.
+            // The store failed, or the deadline expired before either semantic
+            // recall or its lexical fallback was usable.
             noteFailure(key)
             return nil
         }
@@ -156,12 +171,6 @@ actor MemoryTurnCoordinator {
             sessionID: sessionID
         )
         return sessionStates[key]?.isDisabled(at: Date()) ?? false
-    }
-
-    private static func store(graphTarget: MemoryGraphTarget) async throws -> MemoryGraphStore {
-        try await MemoryGraphStoreRegistry.shared.store(
-            graphURL: MemoryGraphLocation.graphURL(for: graphTarget)
-        )
     }
 
     /// Runs the full recall against a deadline while preparing a
@@ -230,7 +239,18 @@ actor MemoryTurnCoordinator {
             }
             await latch.resolveUsingFallback()
         }
-        let (result, resolution) = await latch.value()
+        // The racers are unstructured, so the caller's cancellation does not
+        // reach them by itself: the handler cancels them. The deadline task
+        // then stops sleeping and settles the latch at once, and the engine's
+        // cancellation checks keep the cancelled retrieval from recording
+        // maintenance.
+        let (result, resolution) = await withTaskCancellationHandler {
+            await latch.value()
+        } onCancel: {
+            work.cancel()
+            lexicalFallback.cancel()
+            deadline.cancel()
+        }
         // Best effort only: no loser is awaited, so an endpoint that ignores
         // cancellation cannot hold the model turn beyond its deadline. Engine
         // cancellation checks prevent such a loser from applying maintenance.

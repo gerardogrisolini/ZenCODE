@@ -435,11 +435,24 @@ extension RemoteGenerationClient {
 
         var accumulator = RemoteStreamAccumulator()
         var didReceiveDone = false
-        for try await event in response.body.sseEvents() {
+        // An explicit iterator, not `for try await`: after `[DONE]` it must
+        // read the rest of the body, which a second iterator cannot do
+        // (`bodyAlreadyConsumed`).
+        var eventIterator = response.body.sseEvents().makeAsyncIterator()
+        while let event = try await eventIterator.next() {
             try Task.checkCancellation()
             let payload = event.data.trimmingCharacters(in: .whitespacesAndNewlines)
             if payload == "[DONE]" {
                 didReceiveDone = true
+                // The connection goes back to the keep-alive pool only when
+                // its body was read to the end, and the response normally
+                // ends right after the marker. Whatever the outcome of this
+                // bounded read, the result is already complete: when it fails
+                // or runs out of budget the connection is closed, as before.
+                await eventIterator.drainToEnd(
+                    budget: streamDrainBudget,
+                    maximumBytes: streamDrainMaximumBytes
+                )
                 break
             }
             guard let object = RemoteStreamTransport.jsonObject(from: payload) else {

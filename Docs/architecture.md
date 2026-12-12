@@ -2012,7 +2012,15 @@ The public additions are source-compatible: `sessionID` and
 `delegatingSessionID` default to `nil`, and without them the reads and
 `executeManagementTool(toolCall:)` behave as before.
 
-`RemoteTransportCore()` borrows the process-wide NIO event-loop group. A client
+`RemoteTransportCore()` borrows the process-wide NIO event-loop group. Its
+HTTP/1.1 connections are kept alive: `RemoteHTTPConnectionPool` holds the idle
+ones per scheme, host, port, and TLS configuration (at most 4 per endpoint and
+16 in all, for at most 20 seconds each). A connection is parked only when its
+response was read to a clean end, neither side sent `Connection: close`, and the
+caller neither cancelled nor dropped the body; it is reused only while its
+channel is still active, and never by two requests at once. There is no retry
+when a reused connection fails, and WebSockets are never pooled. The
+transport's `shutdown()` closes the idle connections too. A client
 that constructs its own transport closes it during `shutdown()`; an explicitly
 injected transport remains owned by its embedding composition root. The ChatGPT
 pool follows the same rule: its terminal `shutdown()` closes the transport only
