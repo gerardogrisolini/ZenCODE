@@ -51,7 +51,7 @@ extension AnthropicSubscriptionGenerationClient {
         guard let session = currentSession(for: lease) else {
             throw RemoteGenerationClientError.missingSession
         }
-        let toolCatalog = RemoteToolWireCatalog(descriptors: toolDescriptors)
+        let toolCatalog = RemoteToolWireCatalog.cached(descriptors: toolDescriptors)
         let maxOutputTokens = resolvedMaxOutputTokens()
         var body: [String: Any] = [
             "model": modelID,
@@ -89,7 +89,8 @@ extension AnthropicSubscriptionGenerationClient {
         let systemBlocks = Self.subscriptionSystemBlocks(
             userSystemPrompt: anthropicPayload.system
         )
-        let tools = Self.anthropicTools(from: toolCatalog.bindings)
+        let toolSet = Self.toolSet(for: toolDescriptors, catalog: toolCatalog)
+        let tools = toolSet.tools
         let estimatedContextTokens = AnthropicSubscriptionRequestBuilder
             .estimatedContextTokenCount(
                 system: systemBlocks,
@@ -101,7 +102,7 @@ extension AnthropicSubscriptionGenerationClient {
         // attached to the conversation as a scale-free rate.
         let requestEstimate = Self.requestEstimate(
             estimatedContextTokens: estimatedContextTokens,
-            tools: tools
+            toolSet: toolSet
         )
         // Remember what this request costs beyond the conversation itself, so a
         // context-limit retry can subtract the real tool/system overhead. The

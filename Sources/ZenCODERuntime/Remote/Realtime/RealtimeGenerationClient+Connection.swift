@@ -119,7 +119,7 @@ extension RealtimeGenerationClient {
             guard let current = currentSession(for: lease) else { break }
             // Discovery can suspend while the session's tool filter changes.
             guard current.allowedToolNames == session.allowedToolNames else { continue }
-            let catalog = RemoteToolWireCatalog(descriptors: descriptors)
+            let catalog = RemoteToolWireCatalog.cached(descriptors: descriptors)
             let instructions = Self.instructions(
                 systemPrompt: current.systemPrompt,
                 dynamicContext: current.dynamicContext,

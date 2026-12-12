@@ -18,9 +18,19 @@ import Synchronization
 /// ``withLock(_:)`` call.
 package final class ChatSessionStateStore: Sendable {
     package struct State: Sendable {
-        package var commandState = ChatCommandState()
+        package var commandState = ChatCommandState() {
+            didSet {
+                // A plan without progress forgets the progress last sent; every
+                // change of the plan, whoever makes it, passes through here.
+                if commandState.activePlan?.hasActiveProgress != true {
+                    sentActivePlanProgress = nil
+                }
+            }
+        }
         /// Identifies the running turn; `nil` when no turn may write back.
         package var activeTurnToken: UUID?
+        /// The progress last sent to the model (``ChatSessionController/sentActivePlanProgress``).
+        var sentActivePlanProgress: String?
     }
 
     private let state = Mutex(State())

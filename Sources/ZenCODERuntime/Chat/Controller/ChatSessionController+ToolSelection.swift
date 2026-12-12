@@ -92,7 +92,8 @@ extension ChatSessionController {
             items: items
         )
         await environment.featureRuntime?.revokeExposures(sessionID: sessionID)
-        savedSessionState.systemPromptOverride = nil
+        renewSystemPrompt()
+        composedTools = nil
         _ = await requestWorkspaceAccessIfNeeded()
         let shouldDiscoverExternalTools = Self.shouldDiscoverExternalTools(
             previousKeys: previousKeys,

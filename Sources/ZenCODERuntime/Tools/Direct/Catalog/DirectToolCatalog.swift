@@ -11,7 +11,7 @@ import LocalToolsSupport
 import Synchronization
 import ToolCore
 
-public struct DirectToolDescriptor: Sendable {
+public struct DirectToolDescriptor: Sendable, Equatable {
     public let name: String
     public let title: String?
     public let description: String

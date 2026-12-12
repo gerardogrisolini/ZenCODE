@@ -18,6 +18,10 @@ public enum AgentStandaloneSystemPrompt {
     ///   whose `cwd` is a `--worktree` worktree
     ///   (``SystemPromptBuilder/worktreeSection(name:path:)``), placed right
     ///   after the working-directory section; `nil` otherwise.
+    /// - Parameter promptFiles: The files already read for the session
+    ///   (``AgentStandalonePromptFiles``, loaded with the same
+    ///   `locksModelToSession`), so the composition reads nothing from disk;
+    ///   with `nil` they are read now.
     public static func promptSections(
         cwd: String,
         memoryToolEnabled: Bool = false,
@@ -29,42 +33,34 @@ public enum AgentStandaloneSystemPrompt {
         selectedAgentRole: AgentProfileRole? = nil,
         selectedSkillSection: String? = nil,
         responseLanguageSection: String? = nil,
-        worktreeSection: String? = nil
+        worktreeSection: String? = nil,
+        promptFiles: AgentStandalonePromptFiles? = nil
     ) -> SystemPromptSections {
-        let workingDirectory = URL(fileURLWithPath: cwd)
-        let agentsNotice = AgentsContextService(
+        let promptFiles = promptFiles ?? AgentStandalonePromptFiles.load(
+            cwd: cwd,
+            locksModelToSession: locksModelToSession,
             fileManager: fileManager,
             globalAgentsDirectoryURL: globalAgentsDirectoryURL
         )
-        .promptSection(workingDirectory: workingDirectory)
-        let delegatableSection: String? = locksModelToSession
-            ? nil
-            : {
-                  let liveConfiguration = AgentDelegationCatalog.liveConfiguration(
-                      fileManager: fileManager
-                  )
-                  // Only the profiles visible to this project are delegatable:
-                  // the saved selection, or the system profiles when the
-                  // project has none.
-                  let projectProfiles = ProjectAgentSelectionStore.filter(
-                      liveConfiguration.profiles,
-                      workspaceRootURL: workingDirectory,
-                      fileManager: fileManager
-                  )
-                  guard !projectProfiles.isEmpty else {
-                      return SystemPromptBuilder.noProjectAgentsSection(
-                          allowedToolNames: allowedToolNames
-                      )
-                  }
-                  return SystemPromptBuilder.delegatableAgentsSection(
-                      agents: projectProfiles,
-                      allowedToolNames: allowedToolNames,
-                      snapshot: liveConfiguration.catalog
-                  )
-              }()
+        // Composed at each call: it depends on this call's tool grant.
+        let delegatableSection: String?
+        if locksModelToSession {
+            delegatableSection = nil
+        } else if let catalog = promptFiles.catalog,
+                  !promptFiles.projectProfiles.isEmpty {
+            delegatableSection = SystemPromptBuilder.delegatableAgentsSection(
+                agents: promptFiles.projectProfiles,
+                allowedToolNames: allowedToolNames,
+                snapshot: catalog
+            )
+        } else {
+            delegatableSection = SystemPromptBuilder.noProjectAgentsSection(
+                allowedToolNames: allowedToolNames
+            )
+        }
         let agentsSection = [
             selectedAgentSection,
-            agentsNotice,
+            promptFiles.agentsSection,
             delegatableSection
         ]
             .compactMap { $0?.nilIfBlank }

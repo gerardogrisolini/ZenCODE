@@ -2232,7 +2232,11 @@ project needs durable workspace guidance. If it exists in the working
 directory, ZenCODE reads it and inserts it into the agent context. ZenCODE does
 not create or rewrite this project file automatically. This project file is
 distinct from the global `~/.zencode/AGENTS.md`, which supplies operating rules
-across workspaces.
+across workspaces. ZenCODE reads both once per session, when it is created or
+loaded, and again only when you change the project's profiles, not at every
+turn; the same holds for the default model and thinking and the feature
+catalog. A feature enabled or disabled in the same process applies from the
+next turn.
 
 ## ACP Mode
 

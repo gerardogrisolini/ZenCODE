@@ -35,14 +35,22 @@ extension TerminalChat {
     }
 
     public func currentSessionConfiguration(
-        allowedToolNames: Set<String>,
-        includesActivePlanProgress: Bool = true
+        allowedToolNames: Set<String>
     ) -> AgentCoreSessionConfiguration {
         chatSession.currentSessionConfiguration(
             allowedToolNames: allowedToolNames,
-            includesActivePlanProgress: includesActivePlanProgress,
             responseLanguageSection: responseLanguageSystemPromptSection()
         )
+    }
+
+    /// The plan progress is no longer part of the configuration (a turn sends it
+    /// as its turn instruction, see `ChatTurnRequest.includesActivePlanProgress`).
+    @available(*, deprecated, message: "The progress of the active plan is no longer part of the session configuration, so includesActivePlanProgress has no effect. Use currentSessionConfiguration(allowedToolNames:).")
+    public func currentSessionConfiguration(
+        allowedToolNames: Set<String>,
+        includesActivePlanProgress: Bool
+    ) -> AgentCoreSessionConfiguration {
+        currentSessionConfiguration(allowedToolNames: allowedToolNames)
     }
 
     public func refreshInitialStatusBarContextWindow() async {

@@ -100,6 +100,8 @@ extension ChatSessionController {
         savedSessionState.dynamicContextOverride = savedSession.dynamicContext
         activePlan = savedSession.activePlan
         queuedPlans = savedSession.activePlan == nil ? [] : (savedSession.queuedPlans ?? [])
+        // The loaded session's first turn sends its plan progress again.
+        sentActivePlanProgress = nil
         // Deliberately absent from TerminalSavedSession; abandonment above closes
         // the runtime Planner before the restored state is installed.
         pendingPlanApprovalPlanID = nil
@@ -128,6 +130,8 @@ extension ChatSessionController {
             items: items
         )
         selection.skillNames = Set(savedSession.selectedSkillNames)
+        // After the whole selection is installed, so no composition made meanwhile is kept.
+        recompose()
         await presentSessionStateChanged()
 
         await ensureWorkspaceAccess()
@@ -247,7 +251,7 @@ extension ChatSessionController {
             forSavedAgentID: savedSession.agentID,
             in: agents
         ) {
-            savedSessionState.systemPromptOverride = nil
+            renewSystemPrompt()
             return replacement
         }
         return nil

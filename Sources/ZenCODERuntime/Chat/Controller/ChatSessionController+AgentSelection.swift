@@ -186,7 +186,8 @@ extension ChatSessionController {
             // Same agent: rebuild the prompt in place, as `/tools` does, so the
             // delegatable roster follows the new association without losing
             // the conversation.
-            savedSessionState.systemPromptOverride = nil
+            renewSystemPrompt()
+            recompose()
             let change = await updateSessionToolOptionsReportingChange(
                 discoverExternalTools: false
             ).change
@@ -216,7 +217,7 @@ extension ChatSessionController {
         selection.agent = agent
         await channelHooks?.agentDidChange(agent)
         await applyAgentProfile(agent)
-        savedSessionState.systemPromptOverride = nil
+        renewSystemPrompt()
         queuedPlans = []
         activePlan = nil
         pendingPlanApprovalPlanID = nil
@@ -225,6 +226,8 @@ extension ChatSessionController {
         selection.thinkingOverride = previousModelIDOverride == nil
             ? nil
             : previousThinkingOverride
+        refreshComposedModel()
+        composedTools = nil
         _ = await requestWorkspaceAccessIfNeeded()
         await presentSessionStateChanged()
 

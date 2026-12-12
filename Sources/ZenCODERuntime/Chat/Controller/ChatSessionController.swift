@@ -131,6 +131,17 @@ public final class ChatSessionController {
     public package(set) var selection: ChatSessionSelection
     /// The link to the saved session and the prompt it was restored with.
     public package(set) var savedSessionState = ChatSavedSessionState()
+    /// What a composition reads from files and settings, kept so a turn reads
+    /// none: the prompt files, the effective model, and its thinking level.
+    struct ComposedInputs {
+        var promptFiles: AgentStandalonePromptFiles
+        var modelID: String?
+        var thinkingSelection: AgentThinkingSelection?
+    }
+    /// Read at the first composition; `nil` again after ``recompose()``.
+    var composedInputs: ComposedInputs?
+    /// The allowed tools and the feature catalog revision they were read at.
+    var composedTools: (names: Set<String>, catalogRevision: UInt64)?
     /// The installed prompt skills, discovered on first use. Cleared when a
     /// skill is installed or uninstalled.
     var availableSkillsCache: [PromptSkill]?

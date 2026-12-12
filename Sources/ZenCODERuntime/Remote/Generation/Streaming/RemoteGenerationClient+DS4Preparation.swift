@@ -54,7 +54,7 @@ extension RemoteGenerationClient {
             preferredWorkspaceRootURL: session.cwd,
             sessionID: session.id
         )
-        let toolsPrompt = DS4ToolsPrompt.toolsPrompt(
+        let toolsPrompt = DS4ToolsPrompt.cachedToolsPrompt(
             descriptors: descriptors,
             syntax: syntax,
             hasVision: info.hasVision
@@ -204,7 +204,7 @@ extension RemoteGenerationClient {
                 parameterTypes: DS4ToolParameterKind.map(from: descriptors),
                 contextSize: contextSize,
                 tokenIdentity: info.tokenIdentity,
-                toolCatalog: RemoteToolWireCatalog(descriptors: descriptors)
+                toolCatalog: RemoteToolWireCatalog.cached(descriptors: descriptors)
             )
         } catch {
             tokenized.prepared.release()

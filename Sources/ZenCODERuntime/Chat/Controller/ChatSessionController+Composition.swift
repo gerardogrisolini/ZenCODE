@@ -22,23 +22,42 @@ extension ChatSessionController {
         discoverExternalTools: Bool = false,
         responseLanguageSection: String?
     ) async -> AgentCoreSessionConfiguration {
-        let allowedToolNames = await selectedAllowedToolNames(
-            discoverExternalTools: discoverExternalTools
-        )
+        // The catalog is read again only when its revision moved.
+        let catalogRevision = environment.featureRuntime?.catalogRevision ?? 0
+        let allowedToolNames: Set<String>
+        if let composedTools, composedTools.catalogRevision == catalogRevision {
+            allowedToolNames = composedTools.names
+        } else {
+            allowedToolNames = await selectedAllowedToolNames(
+                discoverExternalTools: discoverExternalTools
+            )
+            composedTools = (allowedToolNames, catalogRevision)
+        }
         return currentSessionConfiguration(
             allowedToolNames: allowedToolNames,
             responseLanguageSection: responseLanguageSection
         )
     }
 
+    /// The plan progress is not part of the configuration: it travels as a turn
+    /// instruction (see ``activePlanProgressToSend(sentInTurn:)``), so a status
+    /// change keeps the runtime session and the provider's prompt cache.
     package func currentSessionConfiguration(
         allowedToolNames: Set<String>,
-        includesActivePlanProgress: Bool = true,
         responseLanguageSection: String?
     ) -> AgentCoreSessionConfiguration {
         let effectiveAllowedToolNames = allowedToolNamesIncludingSelectedPromptSkills(
             allowedToolNames
         )
+        let inputs = composedInputs ?? ComposedInputs(
+            promptFiles: AgentStandalonePromptFiles.load(
+                cwd: workingDirectory.path,
+                locksModelToSession: environment.hostedAgentProfiles != nil
+            ),
+            modelID: currentEffectiveModelID(),
+            thinkingSelection: currentAgentThinkingSelection()
+        )
+        composedInputs = inputs
         let promptSections: SystemPromptSections
         if let restoredSystemPrompt = savedSessionState.systemPromptOverride?.nilIfBlank {
             // Older saved sessions contain one combined prompt. Keep that
@@ -53,21 +72,19 @@ extension ChatSessionController {
         } else {
             promptSections = currentPromptSections(
                 allowedToolNames: effectiveAllowedToolNames,
-                responseLanguageSection: responseLanguageSection
+                responseLanguageSection: responseLanguageSection,
+                promptFiles: inputs.promptFiles
             )
         }
-        let dynamicContext = includesActivePlanProgress
-            ? systemPromptWithActivePlanProgress(promptSections.dynamicContext)
-            : promptSections.dynamicContext
         return AgentCoreSessionConfigurationBuilder(
             sessionID: sessionID,
-            modelID: currentEffectiveModelID(),
+            modelID: inputs.modelID,
             agentID: selection.agent?.id,
             agentName: selection.agent?.name,
             agentRole: selection.agent?.role,
             workingDirectory: workingDirectory,
             systemPrompt: promptSections.systemPrompt,
-            dynamicContext: dynamicContext,
+            dynamicContext: promptSections.dynamicContext,
             cacheKey: cacheKey ?? sessionID,
             sessionRevision: 0,
             history: history,
@@ -75,7 +92,7 @@ extension ChatSessionController {
             maxToolRounds: environment.maxToolRounds,
             maxOutputTokens: environment.maxOutputTokens,
             appMode: environment.appMode,
-            thinkingSelection: currentAgentThinkingSelection(),
+            thinkingSelection: inputs.thinkingSelection,
             preserveThinking: false,
             responseLanguageSection: responseLanguageSection
         )
@@ -85,8 +102,8 @@ extension ChatSessionController {
     /// The configuration of one turn with `purpose`: the session grant plus
     /// the purpose's coordinator tools (see ``additionalToolNames(for:)``),
     /// recomposed so the system prompt and the profile tool policy see the
-    /// final grant. `/plan` and `/review` turns leave the active plan's
-    /// progress out of the dynamic context; normal and `/goal` turns keep it.
+    /// final grant. The plan progress is not part of it: ``runTurn(_:)`` sends
+    /// it as a turn instruction (``ChatTurnRequest/includesActivePlanProgress``).
     ///
     /// It is the configuration the terminal sends each turn with, so a
     /// channel that passes it to ``runTurn(_:)`` runs the turn as the
@@ -101,21 +118,13 @@ extension ChatSessionController {
             responseLanguageSection: responseLanguageSection
         )
         let additionalToolNames = additionalToolNames(for: purpose)
-        let includesActivePlanProgress: Bool
-        switch purpose {
-        case .plan, .review:
-            includesActivePlanProgress = false
-        case .normal, .workflow:
-            includesActivePlanProgress = true
-        }
-        guard !additionalToolNames.isEmpty || !includesActivePlanProgress else {
+        guard !additionalToolNames.isEmpty else {
             return sessionConfiguration
         }
         var allowedToolNames = sessionConfiguration.allowedToolNames ?? []
         allowedToolNames.formUnion(additionalToolNames)
         return currentSessionConfiguration(
             allowedToolNames: allowedToolNames,
-            includesActivePlanProgress: includesActivePlanProgress,
             responseLanguageSection: responseLanguageSection
         )
     }
@@ -132,7 +141,8 @@ extension ChatSessionController {
 
     func currentPromptSections(
         allowedToolNames: Set<String>,
-        responseLanguageSection: String?
+        responseLanguageSection: String?,
+        promptFiles: AgentStandalonePromptFiles
     ) -> SystemPromptSections {
         AgentSessionComposition.standardPromptSections(
             cwd: workingDirectory.path,
@@ -140,8 +150,29 @@ extension ChatSessionController {
             selectedAgent: selection.agent,
             locksModelToSession: environment.hostedAgentProfiles != nil,
             responseLanguageSection: responseLanguageSection,
-            worktreeSection: worktreeSection()
+            worktreeSection: worktreeSection(),
+            promptFiles: promptFiles
         )
+    }
+
+    /// Drops the prompt of a restored session, so the next composition builds
+    /// it anew. The caller refreshes what it changed.
+    func renewSystemPrompt() {
+        savedSessionState.systemPromptOverride = nil
+    }
+
+    /// Makes the next composition read everything again: prompt files, model,
+    /// thinking, and tools. Only a new or loaded session and a change of the
+    /// project's profiles need it.
+    func recompose() {
+        composedInputs = nil
+        composedTools = nil
+    }
+
+    /// Takes the selection's model and thinking level, keeping the files.
+    func refreshComposedModel() {
+        composedInputs?.modelID = currentEffectiveModelID()
+        composedInputs?.thinkingSelection = currentAgentThinkingSelection()
     }
 
     /// The Git worktree section of the system prompt when the launch asked
@@ -164,19 +195,28 @@ extension ChatSessionController {
         directory.standardizedFileURL.resolvingSymlinksInPath().path
     }
 
-    func systemPromptWithActivePlanProgress(_ baseSystemPrompt: String?) -> String? {
-        guard let plan = activePlan,
-              plan.isApproved,
-              !plan.isCompleted,
-              !plan.points.isEmpty else {
-            return baseSystemPrompt
+    // MARK: - Active plan progress
+
+    /// The first line of the progress section: it marks the section in the
+    /// turn addition of a history prompt.
+    nonisolated static let activePlanProgressHeader = "Active approved plan progress:"
+
+    /// The progress of the active approved plan as the model receives it: goal,
+    /// one line per point, and the task graph paragraph; `nil` without progress.
+    func activePlanProgressSection() -> String? {
+        Self.activePlanProgressSection(for: activePlan)
+    }
+
+    /// The progress section of `plan` (see ``activePlanProgressSection()``).
+    nonisolated static func activePlanProgressSection(for plan: TerminalSessionPlan?) -> String? {
+        guard let plan, plan.hasActiveProgress else {
+            return nil
         }
         let pointList = plan.points.map { point in
             "- \(point.id) [\(point.status.rawValue)]: \(point.text)"
         }.joined(separator: "\n")
-        let progressSection = """
-
-            Active approved plan progress:
+        return """
+            \(activePlanProgressHeader)
             Goal: \(plan.originalGoal)
             \(pointList)
 
@@ -184,14 +224,70 @@ extension ChatSessionController {
             progress snapshot to choose and report the current plan work; the common task workflow
             policy in the session context governs graph operations and delegation.
             """
-        guard let baseSystemPrompt = baseSystemPrompt?.trimmingCharacters(
-            in: .whitespacesAndNewlines
-        ), !baseSystemPrompt.isEmpty else {
-            return progressSection.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The progress section last sent as a turn instruction, recorded once its
+    /// request returned. Forgotten when the plan loses its progress, a new
+    /// session starts, or a saved session loads, so the next one is always sent.
+    var sentActivePlanProgress: String? {
+        get { stateStore.withLock { $0.sentActivePlanProgress } }
+        set { stateStore.withLock { $0.sentActivePlanProgress = newValue } }
+    }
+
+    /// Records `section` as sent, unless the plan lost its progress meanwhile:
+    /// the plan already forgot what was sent, and the next plan must be sent.
+    func recordSentActivePlanProgress(_ section: String) {
+        stateStore.withLock { state in
+            guard state.commandState.activePlan?.hasActiveProgress == true else {
+                return
+            }
+            state.sentActivePlanProgress = section
         }
-        return baseSystemPrompt + "\n\n" + progressSection.trimmingCharacters(
+    }
+
+    /// The progress section the next request of a turn sends; `nil` without
+    /// progress or when the model already reads it: it is the last one sent
+    /// (``sentActivePlanProgress``) and went out earlier in this turn
+    /// (`sentInTurn`) or is the last in the history; a compaction resends it.
+    func activePlanProgressToSend(sentInTurn: String?) -> String? {
+        guard let section = activePlanProgressSection() else {
+            return nil
+        }
+        guard sentActivePlanProgress == section,
+              sentInTurn == section || historyEndsWithActivePlanProgress(section) else {
+            return section
+        }
+        return nil
+    }
+
+    /// Whether the latest prompt of the history carrying a progress carries
+    /// `section` at the end of its turn addition: the progress the model reads last.
+    func historyEndsWithActivePlanProgress(_ section: String) -> Bool {
+        let latest = history.last { message in
+            message.role == .user
+                && message.turnAddition?.contains(Self.activePlanProgressHeader) == true
+        }
+        guard let addition = latest?.turnAddition else {
+            return false
+        }
+        return addition == section || addition.hasSuffix("\n\n" + section)
+    }
+
+    /// The turn instruction of a request: the channel's, then the progress
+    /// section, a blank line apart; either alone when the other is blank.
+    nonisolated static func turnInstruction(
+        channelInstruction: String?,
+        activePlanProgress: String?
+    ) -> String? {
+        guard let activePlanProgress else {
+            return channelInstruction
+        }
+        guard let channelInstruction = channelInstruction?.trimmingCharacters(
             in: .whitespacesAndNewlines
-        )
+        ), !channelInstruction.isEmpty else {
+            return activePlanProgress
+        }
+        return channelInstruction + "\n\n" + activePlanProgress
     }
 
     // MARK: - Model and thinking
@@ -594,5 +690,15 @@ extension ChatSessionController {
             return
         }
         await applyAgentProfile(agent)
+        refreshComposedModel()
+        composedTools = nil
+    }
+}
+
+extension TerminalSessionPlan {
+    /// Whether the plan has a progress to send the model: approved, not
+    /// completed, and with points.
+    var hasActiveProgress: Bool {
+        isApproved && !isCompleted && !points.isEmpty
     }
 }

@@ -552,7 +552,7 @@ re-embeds nor duplicates durable entries. When a prompt enters a session
 (`sendPrompt` of each of the three concrete remote generation clients),
 `RemoteGenerationClient.recordingTurnAddition(on:block:instruction:)` records
 the text the turn adds — the block, then the turn instruction when a turn binds
-one (no caller binds one today), separated by a blank line — on that prompt's
+one (the plan progress, when it changed), separated by a blank line — on that prompt's
 user message under a private key, `RemoteGenerationClient.turnAdditionKey`
 (`zencode_turn_addition`). At request assembly,
 `RemoteGenerationClient.applyingCurrentTurnMemory(to:block:instruction:)`

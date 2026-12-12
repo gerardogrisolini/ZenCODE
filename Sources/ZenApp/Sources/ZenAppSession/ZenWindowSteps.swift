@@ -161,6 +161,7 @@ enum ZenWindowSteps {
                 attachments: attachments,
                 purpose: start.purpose,
                 sessionConfiguration: configuration,
+                includesActivePlanProgress: true,
                 origin: .app
             ))
             outcome = .finished

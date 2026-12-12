@@ -32,6 +32,17 @@ public enum ChatTurnPurpose: Sendable, Equatable {
         "tasks.create", "tasks.list", "tasks.get", "tasks.update",
     ]
 
+    /// Whether a turn of this purpose sends the plan progress when its channel
+    /// asks for it (``ChatTurnRequest/includesActivePlanProgress``).
+    var sendsActivePlanProgress: Bool {
+        switch self {
+        case .normal, .workflow:
+            return true
+        case .plan, .review:
+            return false
+        }
+    }
+
     /// The single table of coordinator tools a turn adds to the session grant.
     public func additionalToolNames(activePlan: TerminalSessionPlan?) -> Set<String> {
         switch self {
@@ -73,6 +84,11 @@ public struct ChatTurnRequest: Sendable {
     /// Evaluated before every model request of the turn, including automatic
     /// workflow continuations.
     public var turnInstructionProvider: (@Sendable () async -> String?)?
+    /// Whether the turn sends the active plan's progress after its turn
+    /// instruction (normal and `/goal` turns only, and only when it changed
+    /// since the model last read it). The terminal, the app, and Telegram ask
+    /// for it; ACP and the headless runner do not.
+    public var includesActivePlanProgress: Bool
     /// Presents this turn instead of the controller's default presenter, for
     /// channels whose presentation is bound to one request (ACP prompts).
     public var presenter: (any ChatSessionPresenter)?
@@ -89,6 +105,7 @@ public struct ChatTurnRequest: Sendable {
         sessionConfiguration: AgentCoreSessionConfiguration,
         authorizeTool: AgentToolAuthorizationHandler? = nil,
         turnInstructionProvider: (@Sendable () async -> String?)? = nil,
+        includesActivePlanProgress: Bool = false,
         presenter: (any ChatSessionPresenter)? = nil,
         origin: ChatTurnOrigin? = nil,
         isLiveVoice: Bool = false
@@ -99,6 +116,7 @@ public struct ChatTurnRequest: Sendable {
         self.sessionConfiguration = sessionConfiguration
         self.authorizeTool = authorizeTool
         self.turnInstructionProvider = turnInstructionProvider
+        self.includesActivePlanProgress = includesActivePlanProgress
         self.presenter = presenter
         self.origin = origin
         self.isLiveVoice = isLiveVoice

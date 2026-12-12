@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import Synchronization
 import ToolCore
 
 #if canImport(Darwin) || canImport(Glibc)
@@ -229,6 +230,11 @@ extension TurnFileChangeTracker {
         if let cachedRepositoryRootPath {
             return cachedRepositoryRootPath
         }
+        // A tracker lives one turn: the root found once is kept for the process.
+        if let knownRoot = Self.knownRepositoryRoots.withLock({ $0[baseDirectoryURL.path] }) {
+            cachedRepositoryRootPath = knownRoot
+            return knownRoot
+        }
         guard let result = try? await runGit(
             arguments: ["-C", baseDirectoryURL.path, "rev-parse", "--show-toplevel"]
         ),
@@ -242,8 +248,13 @@ extension TurnFileChangeTracker {
         }
         let repositoryRoot = URL(fileURLWithPath: path).standardizedFileURL.path
         cachedRepositoryRootPath = repositoryRoot
+        Self.knownRepositoryRoots.withLock { $0[baseDirectoryURL.path] = repositoryRoot }
         return repositoryRoot
     }
+
+    /// Repository roots found in this process, by working directory; only
+    /// found roots are kept, so a repository created later is still found.
+    static let knownRepositoryRoots = Mutex<[String: String]>([:])
 
     func gitStatusDirtyRelativePaths(repositoryRoot: String) async -> [String] {
         guard let result = try? await runGit(

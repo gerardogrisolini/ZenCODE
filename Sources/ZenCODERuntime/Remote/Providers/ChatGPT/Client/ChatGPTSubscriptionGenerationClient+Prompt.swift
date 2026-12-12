@@ -163,7 +163,7 @@ extension ChatGPTSubscriptionGenerationClient {
                     throw ChatGPTSubscriptionGenerationError.missingSession
                 }
                 session = turnSession
-                let toolCatalog = RemoteToolWireCatalog(
+                let toolCatalog = RemoteToolWireCatalog.cached(
                     descriptors: await toolExecutor.descriptors(
                         allowedToolNames: session.allowedToolNames,
                         preferredWorkspaceRootURL: URL(fileURLWithPath: session.cwd),

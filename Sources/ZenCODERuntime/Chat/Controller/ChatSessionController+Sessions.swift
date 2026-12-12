@@ -55,12 +55,15 @@ extension ChatSessionController {
         cacheKey = nil
         history = []
         replaceTranscript(with: [])
-        savedSessionState.systemPromptOverride = nil
+        renewSystemPrompt()
+        recompose()
         savedSessionState.dynamicContextOverride = nil
         savedSessionState.savedSessionName = nil
         savedSessionState.checkpointTree = nil
         queuedPlans = []
         activePlan = nil
+        // The new conversation has received no progress yet.
+        sentActivePlanProgress = nil
         pendingPlanApprovalPlanID = nil
         activeWorkflow = nil
         await effectivePresenter(for: nil).sessionDidChange(sessionID: sessionID)

@@ -85,13 +85,18 @@ public enum AgentSessionComposition {
     ///     whose `cwd` is a `--worktree` worktree
     ///     (``SystemPromptBuilder/worktreeSection(name:path:)``), placed right
     ///     after the working-directory section; `nil` otherwise.
+    ///   - promptFiles: The files already read for the session
+    ///     (``AgentStandalonePromptFiles``, loaded with the same
+    ///     `locksModelToSession`), so they are read once; `nil` reads them at
+    ///     each call, as the ACP bridge does.
     public static func standardPromptSections(
         cwd: String,
         allowedToolNames: Set<String>?,
         selectedAgent: AgentProfile?,
         locksModelToSession: Bool = false,
         responseLanguageSection: String? = nil,
-        worktreeSection: String? = nil
+        worktreeSection: String? = nil,
+        promptFiles: AgentStandalonePromptFiles? = nil
     ) -> SystemPromptSections {
         let memoryToolEnabled = memoryToolEnabled(allowedToolNames)
         return AgentStandaloneSystemPrompt.promptSections(
@@ -103,7 +108,8 @@ public enum AgentSessionComposition {
             selectedAgentRole: selectedAgent?.role,
             selectedSkillSection: SystemPromptBuilder.staticSkillSection,
             responseLanguageSection: responseLanguageSection,
-            worktreeSection: worktreeSection
+            worktreeSection: worktreeSection,
+            promptFiles: promptFiles
         )
     }
 

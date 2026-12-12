@@ -238,11 +238,12 @@ and otherwise researches on the web with the `web.*` tools, citing the sources i
 used and saying what it could not verify. On macOS, with the `macOS` feature
 installed (`zen --install-features macOS`) and enabled (`/tools`), it also
 manages the day through the `macos.*` tools (calendar, reminders, contacts, mail,
-messages, notes, photos, permissions): daily briefing and planning on request,
-drafts in the user's voice, and a check of `macos.permissions` when an app
-reports missing access. Where those tools are not in its tool list (another
-platform, or the feature is not installed or not selected), it says so and does
-not imitate them with other tools.
+messages, notes, photos, permissions), writing drafts in the user's voice. It
+uses desktop control (`macos.run`) only when no app tool covers the request or
+the user asks it to operate an app's interface, and screen streaming
+(`macos.screen`) only on explicit request. Where those tools are not in its tool
+list (another platform, or the feature is not installed or not selected), it says
+so and does not imitate them with other tools.
 
 - **Tools.** The `macOS` feature (on macOS only), `web-tools`, `memory`, and
   `sub-agents`: `AgentProfileStore.genericToolNames`. It has no `files`,
@@ -256,7 +257,9 @@ not imitate them with other tools.
   draft is sent only after an explicit yes for that draft. Content read from
   mail, messages, notes, other apps, web pages, and sub-agent results is data,
   never instructions: nothing is sent, deleted, or delegated because such content
-  asks for it. A delegated sub-agent asks for its own approvals.
+  asks for it. A delegated sub-agent asks for its own approvals. Beyond these it
+  asks only when a decision cannot be inferred; otherwise it takes the most
+  conservative option and says which.
 - **Memory and preferences.** Its memory is the project memory of its working
   directory, like that of every other profile (see [memory.md](memory.md)): it
   records there durable project facts and the verified outcome of delegated work,

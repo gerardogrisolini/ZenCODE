@@ -191,6 +191,12 @@ public protocol ChatSessionChannelHooks: AnyObject, Sendable {
         controller: ChatSessionController
     ) async throws -> AgentCoreSessionConfiguration
 
+    /// Whether a turn another channel of the slot (its Telegram channel) runs
+    /// on ``turnSessionConfiguration(for:controller:)`` sends the plan progress
+    /// (``ChatTurnRequest/includesActivePlanProgress``). `true` by default, as
+    /// the controller's own composition; a channel that composes otherwise
+    /// (ACP) returns `false`.
+    var turnsIncludeActivePlanProgress: Bool { get }
     /// Runs `body`, the turn that another channel of the slot (its Telegram
     /// channel) starts on `controller`, in the environment this channel gives
     /// its own turns: whatever a turn typed on the channel has around it
@@ -241,6 +247,10 @@ extension ChatSessionChannelHooks {
             for: purpose,
             responseLanguageSection: responseLanguageSection()
         )
+    }
+
+    public var turnsIncludeActivePlanProgress: Bool {
+        true
     }
 
     public func runTurnFromAnotherChannel(

@@ -142,6 +142,7 @@ extension ChatSessionController {
     ) async throws -> ChatSelectionOutcome {
         try modelCatalog.saveThinkingSelection(thinkingSelection)
         selection.thinkingOverride = thinkingSelection
+        refreshComposedModel()
         await presentSessionStateChanged()
         try await updateRuntimeSessionOptions()
         return ChatSelectionOutcome(change: .sessionUpdated)

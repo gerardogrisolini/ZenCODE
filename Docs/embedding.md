@@ -348,8 +348,9 @@ that creates the session again (`agentDidChange(_:)`,
 the channel knows (`responseLanguageSection()` and `commandContextWindow()`),
 the lock of the response language before the turn of an approved plan
 (`responseLanguageShouldLock()`), and the composition and environment of a turn
-the slot's Telegram channel runs (`turnSessionConfiguration(for:controller:)`
-and `runTurnFromAnotherChannel(controller:_:)`, see
+the slot's Telegram channel runs (`turnSessionConfiguration(for:controller:)`,
+`turnsIncludeActivePlanProgress`, and
+`runTurnFromAnotherChannel(controller:_:)`, see
 [Telegram Channel](#telegram-channel)).
 
 ```swift
@@ -477,7 +478,8 @@ A line goes through the controller in this order:
 5. `turnSessionConfiguration(for:responseLanguageSection:)`, the
    configuration of one turn with its purpose, composed as the terminal
    composes it;
-6. `runTurn(_:)` with a `ChatTurnRequest`, then `releasePrompt(_:)`.
+6. `runTurn(_:)` with a `ChatTurnRequest` (`includesActivePlanProgress: true`
+   sends the plan progress, as the terminal does), then `releasePrompt(_:)`.
 
 ```swift
 extension AppSession {
@@ -525,6 +527,7 @@ extension AppSession {
             attachments: typedByOperator ? controller.consumePendingAttachments() : [],
             purpose: purpose,
             sessionConfiguration: configuration,
+            includesActivePlanProgress: true,
             origin: .app
         ))
         presenter.showEnding(of: result)
@@ -551,6 +554,10 @@ Notes on the flow:
   command built.
 - `context` holds the facts that decide which commands the operator sees
   (`ChatCommandContext`).
+- The plan progress is not part of the configuration: with
+  `includesActivePlanProgress: true` the controller adds it to the turn
+  instruction of normal and `/goal` turns, only when it changed. Without it (the
+  default, as ACP and the headless runner) the turn sends none.
 - Route live `@mentions` before `pendingReplyAction(for:)`:
   `SharedChatMentionParser.parse(from:)` reads them, and they are never a
   reply (see [Observing the Shared Chat](#observing-the-shared-chat) for
@@ -1019,7 +1026,8 @@ What happens at the handover:
   chat. From then on the chat runs prompts, voice notes, `/plan`, `/goal`,
   `/review`, and replies to pending questions, with the composition the
   slot's hooks give (`ChatSessionChannelHooks.turnSessionConfiguration(for:controller:)`,
-  by default the controller's own) and inside the environment they give the
+  by default the controller's own, with the plan progress as
+  `turnsIncludeActivePlanProgress` says) and inside the environment they give the
   turn (`ChatSessionChannelHooks.runTurnFromAnotherChannel(controller:_:)`,
   by default none: the turn runs as it is; a hook that throws refuses the
   turn, which is released without starting), answers `/start`, `/help`, `/status`,

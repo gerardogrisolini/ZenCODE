@@ -76,12 +76,18 @@ actor TerminalTelegramPermissionBroker {
         guard LocalExecPermissionPolicy.gatedToolNames.contains(request.toolName) else {
             return true
         }
+        let cacheKeys = Self.permissionCacheKeys(for: request)
         let allowed = alwaysAllowedKeysByLease[lease] ?? []
-        if Self.permissionCacheKeys(for: request).allSatisfy(allowed.contains) {
+        if cacheKeys.allSatisfy(allowed.contains) {
             return true
         }
-        return request.toolName == "local.exec"
-            && LocalExecPermissionPolicy.isCommandPersistentlyAllowed(request.command)
+        guard request.toolName == "local.exec",
+              LocalExecPermissionPolicy.isCommandPersistentlyAllowed(request.command) else {
+            return false
+        }
+        // Kept for the lease, so permissions.json is not read again.
+        alwaysAllowedKeysByLease[lease, default: []].formUnion(cacheKeys)
+        return true
     }
 
     /// Requests remote authorization for a gated tool call.

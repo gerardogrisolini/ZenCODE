@@ -270,7 +270,7 @@ extension RemoteGenerationClient {
             preferredWorkspaceRootURL: preferredWorkspaceRootURL,
             sessionID: sessionID
         )
-        return RemoteToolWireCatalog(descriptors: descriptors)
+        return RemoteToolWireCatalog.cached(descriptors: descriptors)
     }
 
     // MARK: - Chat Completions

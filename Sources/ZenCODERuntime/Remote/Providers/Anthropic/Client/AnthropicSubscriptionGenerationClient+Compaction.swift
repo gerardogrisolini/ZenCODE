@@ -197,16 +197,38 @@ extension AnthropicSubscriptionGenerationClient {
     /// both sides.
     static func requestEstimate(
         estimatedContextTokens: Int?,
-        tools: [[String: Any]]
+        toolSet: ToolSet
     ) -> SubscriptionCompactionSupport.RequestEstimate {
         SubscriptionCompactionSupport.RequestEstimate(
             totalTokens: estimatedContextTokens,
-            staticOverheadTokens: AnthropicSubscriptionRequestBuilder.estimatedContextTokenCount(
-                system: subscriptionSystemBlocks(userSystemPrompt: nil),
-                messages: [],
-                tools: tools
-            )
+            staticOverheadTokens: toolSet.staticOverheadTokens
         )
+    }
+
+    /// The tool payloads and their static estimate, one per tool set: session
+    /// and tool-provider updates leave them alone.
+    struct ToolSet: Sendable {
+        nonisolated(unsafe) let tools: [[String: Any]] // Immutable JSON trees, only read.
+        let staticOverheadTokens: Int?
+    }
+
+    static let toolSets = ToolCatalogMemo<[DirectToolDescriptor], ToolSet>()
+
+    static func toolSet(
+        for descriptors: [DirectToolDescriptor],
+        catalog: RemoteToolWireCatalog
+    ) -> ToolSet {
+        toolSets.value(for: descriptors) {
+            let tools = anthropicTools(from: catalog.bindings)
+            return ToolSet(
+                tools: tools,
+                staticOverheadTokens: AnthropicSubscriptionRequestBuilder.estimatedContextTokenCount(
+                    system: subscriptionSystemBlocks(userSystemPrompt: nil),
+                    messages: [],
+                    tools: tools
+                )
+            )
+        }
     }
 
     static let compactionReserveTokenCount = 0

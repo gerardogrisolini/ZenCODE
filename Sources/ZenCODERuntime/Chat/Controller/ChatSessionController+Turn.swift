@@ -109,10 +109,20 @@ extension ChatSessionController {
             var generationPrompt = request.prompt
             var generationAttachments = request.attachments
             var response: DirectAgentResponse
+            // Sent by an earlier request of this turn; the history holds it only after the runner's snapshot.
+            var activePlanProgressSentInTurn: String?
             while true {
                 // Evaluated for every request, so an instruction change while a
                 // workflow continues turn by turn applies to the next one.
-                let turnInstruction = await request.turnInstructionProvider?()
+                let channelInstruction = await request.turnInstructionProvider?()
+                let activePlanProgress = request.includesActivePlanProgress
+                    && purpose.sendsActivePlanProgress
+                    ? activePlanProgressToSend(sentInTurn: activePlanProgressSentInTurn)
+                    : nil
+                let turnInstruction = Self.turnInstruction(
+                    channelInstruction: channelInstruction,
+                    activePlanProgress: activePlanProgress
+                )
                 response = try await runtime.sendPrompt(
                     configuration: request.sessionConfiguration,
                     prompt: generationPrompt,
@@ -127,6 +137,13 @@ extension ChatSessionController {
                         await self.handleTurnEvent(event, turn: turn)
                     }
                 )
+                // Marked sent only once the request returned: a failed one leaves it to the next.
+                if let activePlanProgress {
+                    activePlanProgressSentInTurn = activePlanProgress
+                    if isCurrentTurn(token, sessionID: turnSessionID) {
+                        recordSentActivePlanProgress(activePlanProgress)
+                    }
+                }
                 await presenter.modelTurnDidReturn()
                 if case let .workflow(originalGoal, graphID) = purpose {
                     let graph = try? await runtime.taskGraphSnapshot(

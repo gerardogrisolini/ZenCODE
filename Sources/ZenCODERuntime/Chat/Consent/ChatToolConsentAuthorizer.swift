@@ -315,6 +315,8 @@ public actor ChatToolConsentAuthorizer {
         }
         if request.toolName == "local.exec",
            LocalExecPermissionPolicy.isCommandPersistentlyAllowed(request.command) {
+            // Kept for the session, so permissions.json is not read again.
+            alwaysAllowedKeys.insert(cacheKey)
             return .allowedAlways
         }
         return nil

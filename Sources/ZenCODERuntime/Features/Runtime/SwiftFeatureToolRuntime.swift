@@ -7,6 +7,7 @@
 
 import FeatureKit
 import Foundation
+import Synchronization
 import ToolCore
 
 public actor SwiftFeatureRuntime {
@@ -63,6 +64,8 @@ public actor SwiftFeatureRuntime {
     var builderBuiltExecutablePathsBySessionID: [String: [String: String]] = [:]
     /// The exposed feature IDs already announced to each delegating session.
     var announcedExposedFeatureIDsBySessionID: [String: Set<String>] = [:]
+    /// Counts the reloads of the feature bundles (``catalogRevision``).
+    private nonisolated let catalogRevisionCounter = Mutex<UInt64>(0)
     /// Runs the `swift build` (and `strip`) of a feature package once
     /// ``buildFeature(manifestURL:arguments:)`` has validated it; `nil` runs
     /// the real build. Internal seam: tests inject a build that does not run
@@ -94,6 +97,20 @@ public actor SwiftFeatureRuntime {
                 await process.shutdown()
             }
         }
+    }
+
+    /// The revision of the feature catalog this runtime loaded: it advances on
+    /// every reload of the feature bundles, so every catalog change made in this
+    /// process (not by another process) moves it. A chat session reads it
+    /// without reaching the actor or the disk, and composes its tools again
+    /// when it changed.
+    package nonisolated var catalogRevision: UInt64 {
+        catalogRevisionCounter.withLock { $0 }
+    }
+
+    /// Advances ``catalogRevision``, once the reloaded bundles are in place.
+    func advanceCatalogRevision() {
+        catalogRevisionCounter.withLock { $0 &+= 1 }
     }
 
     /// Releases all opt-in feature processes owned by this runtime. Hosts that

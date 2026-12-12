@@ -490,6 +490,7 @@ extension SwiftFeatureRuntime {
             searchRoots: featureSearchRoots,
             fileManager: fileManager
         )
+        advanceCatalogRevision()
         revokeExposuresOutsideTheirNamespace()
         persistentProcessReloadCount -= 1
         if persistentProcessReloadCount == 0, !persistentProcessesWereShutDown {

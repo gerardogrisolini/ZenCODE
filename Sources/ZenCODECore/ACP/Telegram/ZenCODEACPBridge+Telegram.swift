@@ -68,6 +68,12 @@ final class ACPSessionChannelHooks: ChatSessionChannelHooks {
         return configuration.addingAllowedToolNames(controller.additionalToolNames(for: purpose))
     }
 
+    /// The editor's prompts send no progress of the active plan, so the
+    /// linked chat's turns send none either.
+    var turnsIncludeActivePlanProgress: Bool {
+        false
+    }
+
     func runTurnFromAnotherChannel(
         controller: ChatSessionController,
         _ body: () async throws -> ChatTurnResult

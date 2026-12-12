@@ -23,7 +23,8 @@ update crontab entries, scripts, and ACP clients that name it to `Generic`. See
 - The recommended `Generic` agent (ID and role `generic`), an all-round
   assistant: it answers directly or researches on the web with the `web.*` tools,
   citing its sources; on macOS, with the `macOS` feature installed and enabled, it
-  manages the day through the `macos.*` tools; and it delegates project work to
+  manages the day through the `macos.*` tools (desktop control only when no app
+  tool fits, screen streaming only on request); and it delegates project work to
   the profiles of the delegatable roster. Its tools are the `macOS` feature (on
   macOS only), `web-tools`, `memory`, and `sub-agents`. Unlike the `Organizer`,
   which was recommended on macOS only, it is among the recommended profiles on
@@ -226,6 +227,41 @@ update crontab entries, scripts, and ACP clients that name it to `Generic`. See
   terminal, in ACP, and in the app. Saved sessions are not rewritten, and the
   chat controller composes the system prompt anew instead of reusing the one
   saved for the `Organizer`.
+- The global `~/.zencode/AGENTS.md` created when missing now holds only its
+  title and adds nothing to the prompt until you write rules in it (the Xcode
+  guidance is in the `xcode.*` tool descriptions). An existing file is never
+  rewritten: delete its **Commands** section by hand if unwanted.
+- The terminal, the app, and Telegram read `AGENTS.md` (global and project), the
+  delegatable profiles, the default model and thinking, and the tool catalog
+  once per session, as ACP does, not at every turn: a changed file used to
+  recreate the session and lose the provider's prompt cache. The files are read
+  again only in a new or loaded session or when you change the project's
+  profiles; changing agent, model, or thinking updates only those, changing
+  tools only the tool list, and a feature enabled or disabled in the same
+  process applies from the next turn. New public `AgentStandalonePromptFiles`
+  and `promptFiles:` parameter of `AgentStandaloneSystemPrompt.promptSections`
+  and `AgentSessionComposition.standardPromptSections` (`nil`, the default,
+  reads the files as before).
+- The terminal, the app, and Telegram no longer put the active approved plan's
+  progress (goal and point statuses) in the dynamic context: the same text goes
+  with the prompt of a normal or `/goal` turn, only when it changed since the
+  model last received it, and stays with that prompt in the history. Every
+  status change used to change the context, recreate the session, and lose the
+  provider's prompt cache. `/plan` and `/review` turns, ACP, and headless runs
+  receive none; a live voice link no longer receives it when attached. The
+  progress is sent again after a compaction that removed its prompt, after a new
+  or loaded session, and when a plan follows a completed or cancelled one. Saved
+  sessions keep their format. New public
+  `ChatTurnRequest.includesActivePlanProgress` (default `false`; a channel sets
+  it to receive the progress),
+  `ChatSessionChannelHooks.turnsIncludeActivePlanProgress` (default `true`;
+  `false` for ACP), and `TerminalChat.currentSessionConfiguration(allowedToolNames:)`.
+- Less repeated work per turn: a `local.exec` command found allowed in
+  `permissions.json` is remembered for the session instead of re-reading the
+  file at every call; the Git repository root is looked up once per working
+  directory; the tool schemas sent to the model, Anthropic's tool estimate, and
+  DS4's tools prompt are built once per tool set instead of at every request.
+  The requests sent are unchanged. `DirectToolDescriptor` is now `Equatable`.
 
 ### Deprecated
 
@@ -241,6 +277,10 @@ update crontab entries, scripts, and ACP clients that name it to `Generic`. See
   `AgentRetiredRoleMigration` itself: legacy paths of this migration, to be
   removed in a later compatibility release (Migration Rule 7 in
   [Docs/architecture.md](Docs/architecture.md)).
+- `TerminalChat.currentSessionConfiguration(allowedToolNames:includesActivePlanProgress:)`:
+  the plan progress is no longer part of the session configuration, so the
+  parameter has no effect; use `currentSessionConfiguration(allowedToolNames:)`.
+  Source compatible; to be removed in a later compatibility release.
 
 ### Removed
 

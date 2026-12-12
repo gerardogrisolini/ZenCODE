@@ -45,6 +45,21 @@ enum DS4ToolsPrompt {
         }
     }
 
+    /// `toolsPrompt`, built once per tool set, syntax and vision flag.
+    static func cachedToolsPrompt(descriptors: [DirectToolDescriptor], syntax: DS4ToolSyntax, hasVision: Bool) -> String {
+        prompts.value(for: PromptKey(descriptors: descriptors, syntax: syntax, hasVision: hasVision)) {
+            toolsPrompt(descriptors: descriptors, syntax: syntax, hasVision: hasVision)
+        }
+    }
+
+    private struct PromptKey: Equatable, Sendable {
+        let descriptors: [DirectToolDescriptor]
+        let syntax: DS4ToolSyntax
+        let hasVision: Bool
+    }
+
+    private static let prompts = ToolCatalogMemo<PromptKey, String>()
+
     /// One `{"name":…,"description":…,"parameters":…}` line per tool, in a
     /// stable order.
     static func functionSchemas(_ descriptors: [DirectToolDescriptor]) -> [String] {

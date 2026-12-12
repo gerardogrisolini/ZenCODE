@@ -109,9 +109,10 @@ extension ChatSessionController {
             modelID: selectedModel.id,
             thinking: selectedThinkingSelection
         )
-        savedSessionState.systemPromptOverride = nil
+        renewSystemPrompt()
         selection.modelIDOverride = selectedModel.id
         selection.thinkingOverride = selectedThinkingSelection
+        refreshComposedModel()
         await presentSessionStateChanged()
 
         if keepsModel {
@@ -145,6 +146,7 @@ extension ChatSessionController {
             )
             selection.modelIDOverride = model.id
             selection.thinkingOverride = thinkingSelection
+            refreshComposedModel()
             await presentSessionStateChanged()
             return .modelSelected(model, thinking: thinkingSelection)
         }
@@ -163,6 +165,7 @@ extension ChatSessionController {
         let thinkingSelection = await chooseInitialThinking(for: model)
         selection.modelIDOverride = model.id
         selection.thinkingOverride = thinkingSelection
+        refreshComposedModel()
         await presentSessionStateChanged()
         return .modelSelected(model, thinking: thinkingSelection)
     }

@@ -6,14 +6,48 @@
 //
 
 import Foundation
+import Synchronization
 import ToolCore
+
+/// A small process-wide memo of values derived only from a tool set. Keys are
+/// compared exactly; beyond `capacity` entries the oldest one is dropped.
+nonisolated final class ToolCatalogMemo<Key: Equatable & Sendable, Value: Sendable>: Sendable {
+    private let entries = Mutex<[(key: Key, value: Value)]>([])
+    private let capacity = 16
+
+    func value(for key: Key, make: () -> Value) -> Value {
+        if let hit = entries.withLock({ list in list.first { $0.key == key }?.value }) {
+            return hit
+        }
+        let value = make()
+        entries.withLock { list in
+            guard !list.contains(where: { $0.key == key }) else { return }
+            list.insert((key, value), at: 0)
+            if list.count > capacity { list.removeLast() }
+        }
+        return value
+    }
+}
 
 public nonisolated struct RemoteToolWireCatalog: Sendable {
     public nonisolated struct Binding: Sendable {
         public let descriptor: DirectToolDescriptor
         public let wireName: String
+        // Built once per catalogue. nonisolated(unsafe): immutable JSON trees, never mutated after init.
+        public nonisolated(unsafe) let chatCompletionToolPayload: [String: Any]?
+        public nonisolated(unsafe) let responsesToolPayload: [String: Any]?
 
-        public var chatCompletionToolPayload: [String: Any]? {
+        init(descriptor: DirectToolDescriptor, wireName: String) {
+            self.descriptor = descriptor
+            self.wireName = wireName
+            chatCompletionToolPayload = Self.chatCompletionToolPayload(descriptor, wireName)
+            responsesToolPayload = Self.responsesToolPayload(descriptor, wireName)
+        }
+
+        private static func chatCompletionToolPayload(
+            _ descriptor: DirectToolDescriptor,
+            _ wireName: String
+        ) -> [String: Any]? {
             guard let schema = descriptor.schemaObject else {
                 return nil
             }
@@ -29,7 +63,10 @@ public nonisolated struct RemoteToolWireCatalog: Sendable {
             ]
         }
 
-        public var responsesToolPayload: [String: Any]? {
+        private static func responsesToolPayload(
+            _ descriptor: DirectToolDescriptor,
+            _ wireName: String
+        ) -> [String: Any]? {
             guard let schema = descriptor.schemaObject,
                   let parameters = RemoteToolSchemaCompatibility.responsesFunctionParameters(
                       from: schema
@@ -55,6 +92,12 @@ public nonisolated struct RemoteToolWireCatalog: Sendable {
     private let localNameLookup: [String: Binding]
     private let wireNameLookup: [String: Binding]
     private let compatibilityNameLookup: [String: Binding]
+    private static let cache = ToolCatalogMemo<[DirectToolDescriptor], RemoteToolWireCatalog>()
+
+    /// The catalogue for `descriptors`, built once per distinct tool set.
+    public static func cached(descriptors: [DirectToolDescriptor]) -> RemoteToolWireCatalog {
+        cache.value(for: descriptors) { RemoteToolWireCatalog(descriptors: descriptors) }
+    }
 
     public init(descriptors: [DirectToolDescriptor]) {
         var usedWireNames: Set<String> = []

@@ -232,7 +232,9 @@ extension ChatSessionHost {
     /// Runs one turn of the Telegram channel on the session `slotID` runs:
     /// reserves the prompt, composes the request as the primary channel
     /// composes its own turns
-    /// (``ChatSessionChannelHooks/turnSessionConfiguration(for:controller:)``),
+    /// (``ChatSessionChannelHooks/turnSessionConfiguration(for:controller:)``,
+    /// asking for the plan progress as
+    /// ``ChatSessionChannelHooks/turnsIncludeActivePlanProgress`` says),
     /// runs it on the controller, inside the environment the primary channel
     /// gives its own turns
     /// (``ChatSessionChannelHooks/runTurnFromAnotherChannel(controller:_:)``),
@@ -299,6 +301,8 @@ extension ChatSessionHost {
             purpose: purpose,
             sessionConfiguration: sessionConfiguration,
             authorizeTool: { request in await authorizer.authorize(request) },
+            // As the turns of the channel whose configuration it runs on.
+            includesActivePlanProgress: hooks?.turnsIncludeActivePlanProgress ?? true,
             origin: .telegram
         )
         var hooksRanBody = false

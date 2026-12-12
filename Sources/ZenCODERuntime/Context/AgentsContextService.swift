@@ -21,14 +21,12 @@ public struct AgentsContextDocument: Hashable, Sendable {
 public final class AgentsContextService {
     public static let filename = "AGENTS.md"
 
+    /// Content of the global `AGENTS.md` created when missing: only its title,
+    /// which the prompt drops, so a new file adds nothing until the user writes
+    /// rules in it. Tool guidance belongs to the tool descriptions.
     public static var defaultGlobalAgentsContent: String {
         """
         # AGENTS.md
-
-        ## Commands
-
-        - For Xcode projects, use the Xcode tool for builds, tests, diagnostics, and file navigation whenever it is active.
-        - Use `xcodebuild` only as a CLI fallback when the Xcode tool is not active or unavailable.
 
         """
     }
