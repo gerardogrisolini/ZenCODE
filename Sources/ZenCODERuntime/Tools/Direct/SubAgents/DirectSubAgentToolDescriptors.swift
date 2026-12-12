@@ -45,15 +45,9 @@ extension DirectSubAgentRuntime {
         .map { "\"\($0.rawValue)\"" }
         .joined(separator: ",")
 
-    /// Description of the `workingDirectory` property for a coordinator that
-    /// stays inside its own working directory.
+    /// Description of the `workingDirectory` property: a folder inside the
+    /// coordinator's own working directory.
     private static let agentCreateWorkingDirectoryDescription = "Optional. Directory the sub-agent works in: absolute or relative to the coordinator's working directory; must be an existing directory inside it. Omit to inherit the coordinator's working directory. Files, shell, git, project memory, and project-agent association follow this directory."
-
-    /// Description of the `workingDirectory` property for a coordinator that
-    /// works across projects (``AgentProfileRole/worksAcrossProjects``): the
-    /// runtime resolves it among the known projects. It is embedded in the JSON
-    /// schema as it is, so it holds no quote or backslash.
-    private static let agentCreateKnownProjectWorkingDirectoryDescription = "Name or absolute path of a known project (see Known projects); the sub-agent works in that project's folder. Required, except with profileRole builder, which omits it to work in the coordinator's working directory. Files, shell, git, project memory, and project-agent association follow this directory."
 
     /// Description of the `coordinator` property. It is embedded in the JSON
     /// schema as it is, so it holds no quote or backslash.
@@ -63,8 +57,7 @@ extension DirectSubAgentRuntime {
     /// `oneOf`/`not`, which different remote APIs normalize inconsistently.
     /// Root calls and aliases remain accepted only by the compatibility parser.
     /// Neither `profile` nor `profileRole` is schema-required: the runtime
-    /// enforces that exactly one of them is present. Only the description of
-    /// `workingDirectory` depends on the coordinator's role.
+    /// enforces that exactly one of them is present.
     private static func agentCreateItemSchema(workingDirectoryDescription: String) -> String {
         #"{"type":"object","properties":{"profile":{"type":"string","description":"Named-profile delegation only. Copy the exact profile name from the roster; omit profileRole."},"model":{"type":"string","description":"With profile, copy its exact binding:... reference if it has bindings; otherwise omit model to inherit the session model. Never send model with profileRole."},"taskID":{"type":"string","description":"Task ID returned by tasks.create/tasks.list. Put it in this agents item, never at the agent.create root."},"prompt":{"type":"string"},"name":{"type":"string"},"profileRole":{"type":"string","enum":[\#(agentCreateProfileRoleEnum)],"description":"Role-based delegation only. The runtime selects the profile and binding. Omit this field when naming a profile; when sending profileRole, omit both profile and model."},"complexity":{"type":"integer","minimum":1,"maximum":10,"description":"Difficulty 1-10. \#(TaskRecord.complexityRubric). Send only with profileRole and no taskID; otherwise omit. A task supplies its own complexity."},"workingDirectory":{"type":"string","description":"\#(workingDirectoryDescription)"},"coordinator":{"type":"boolean","description":"\#(agentCreateCoordinatorDescription)"}},"additionalProperties":false}"#
     }
@@ -72,13 +65,6 @@ extension DirectSubAgentRuntime {
     private static func agentCreateSchema(workingDirectoryDescription: String) -> String {
         #"{"type":"object","properties":{"agents":{"type":"array","minItems":1,"items":\#(agentCreateItemSchema(workingDirectoryDescription: workingDirectoryDescription))}},"required":["agents"],"additionalProperties":false}"#
     }
-
-    /// The `inputSchema` of `agent.create` for a coordinator that works across
-    /// projects (``AgentProfileRole/worksAcrossProjects``): the catalog's, with
-    /// only the description of `workingDirectory` replaced.
-    static let knownProjectsCreateSchema = agentCreateSchema(
-        workingDirectoryDescription: agentCreateKnownProjectWorkingDirectoryDescription
-    )
 
     private static let createDescriptor = DirectToolDescriptor(
             name: "agent.create",

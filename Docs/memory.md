@@ -26,35 +26,37 @@ the vectors are derived from the entries' content. A process-wide `MemoryGraphSt
 caches one open store per graph URL so parallel tool executions share a single
 engine instance.
 
-The global graph is a second persisted store, with the same format, version, and
-registry as the workspace graphs, at
-`<supportDirectory>/memory/global/memory.graph.json` (default
-`~/.zencode/memory/global/memory.graph.json`, honouring
-`ZENCODE_SUPPORT_DIRECTORY`). It is independent of the working directory and is
-addressed as `MemoryGraphTarget.global`. A session whose selected profile has a
-role with `AgentProfileRole.usesGlobalMemory` (today only `organizer`) uses it
-for its `memory.*` tools and its automatic `<project-memory>` recall. Every other
-role, and a session without a profile, uses the workspace graph of its working
-directory (`MemoryGraphTarget.workspace(URL)`). Project graphs are never
-aggregated into the global graph, and automatic learning (`consolidateMemory`)
-never writes to it. A delegated sub-agent selects its graph from its own session
-in the same way: the workspace graph of its working directory, or the global
-graph when its profile has the `organizer` role.
+**The global graph is deprecated and no longer used.** Earlier versions kept a
+second persisted store, with the same format, version, and registry as the
+workspace graphs, at `<supportDirectory>/memory/global/memory.graph.json`
+(default `~/.zencode/memory/global/memory.graph.json`, honouring
+`ZENCODE_SUPPORT_DIRECTORY`), addressed as `MemoryGraphTarget.global`, for the
+sessions of the retired `organizer` role. No session addresses it any longer:
+every session, whatever the role of its profile and also without a profile,
+uses the workspace graph of its working directory
+(`MemoryGraphTarget.workspace(URL)`), for its `memory.*` tools and its automatic
+`<project-memory>` recall, and a delegated sub-agent uses the one of its own
+working directory. The directory `memory/global/` is neither read, written nor
+migrated: it stays on disk until you delete it with **Delete global memory
+folder** (see [Memory cleanup](#memory-cleanup)). `MemoryGraphTarget.global` and
+`MemoryGraphTarget.resolved(profileRole:workingDirectory:)`, which now returns
+the workspace graph of `workingDirectory` whatever the role, are deprecated and
+will be removed in a later compatibility release (see the *Announced
+deprecation* paragraphs of [architecture.md](architecture.md)).
 
-A role that works across projects (`AgentProfileRole.worksAcrossProjects`, today
-only `organizer`) can read, besides the global graph, the workspace graph of a
-known project (see [Known projects](zen.md#known-projects)): `memory.read`,
-`memory.search`, and `memory.get` take an optional `project`, the name or the
-absolute path of a known project. The read is read-only and shows the entries
-of every author (see [Ownership](#ownership)). It opens the graph through
-`MemoryGraphStoreRegistry.readOnlyStore(graphURL:)`, which creates, changes, and
-caches nothing, so a project with no graph reads as empty and no file appears
-under `memory/`. The writes (`memory.write`, `memory.update`, `memory.archive`,
-`memory.restore`) refuse `project` for every role, and every other role refuses
-it on the reads, so the memory of another project is never changed through it.
-The Organizer's writes and its automatic recall stay on the global graph, and
-the automatic learning of a session never writes to it: `project` only changes
-which graph a single read opens.
+**The `project` argument was removed.** `memory.read`, `memory.search`, and
+`memory.get` used to take an optional `project`, the name or the absolute path of
+a known project, to read that project's graph; the writes refused it. None of the
+seven `memory.*` tools accepts it any longer, for any role: each one refuses it
+before anything is read or written, so no graph is opened or created, with
+`<tool> does not accept project: reading another project's memory was removed.
+Omit project to use the memory of your working directory.` (`<tool>` is the
+tool called, for example `memory.search`). An absent or `null` `project` is how a
+client spells an optional it leaves out, so it is accepted. The descriptors no
+longer advertise it, and the read-only opening of another project's graph
+(`MemoryGraphStoreRegistry.readOnlyStore(graphURL:)`) no longer exists: the
+memory of a project is read by a session, or a sub-agent, that works in that
+project's folder.
 
 Opening loads only the graph files — the JSON and, for a version 4 graph, its
 vectors file — or starts with an empty graph if no JSON file exists. `open`
@@ -217,7 +219,8 @@ aliases bridge the two).
 The facade API is async: `MemoryService`'s methods (`entry`, `readEntries`,
 `searchEntries`, `writeEntry`, `updateEntry`, `setArchived`, `deleteEntry`) are
 `async throws` and take a `target:` (`MemoryGraphTarget`), which addresses a
-workspace graph (`.workspace(url)`) or the global graph (`.global`).
+workspace graph (`.workspace(url)`) or, deprecated and unused, the global graph
+(`.global`).
 A nil target fails with `scopeUnavailable` for reads and mutations alike. The tool entry point is
 `MemoryTool.executeAsync(_:context:memoryService:)`, whose `MemoryToolContext`
 names the graph with `graphTarget:`. The synchronous surface deprecated since
@@ -408,8 +411,8 @@ developer's shell exports `ZENCODE_MEMORY_EMBEDDING_ENDPOINT`.
 
 Automatic recall is on by default and adds no second LLM call. Before every
 turn — operator and delegated sub-agent alike — `MemoryTurnCoordinator`
-resolves the session's graph (the workspace graph, or the global graph for
-`organizer` sessions) and runs the store's `context(for:scope:)`
+resolves the session's graph (the workspace graph of its working directory)
+and runs the store's `context(for:scope:)`
 inline: offline BM25 seeds (no graph expansion by default), the evidence gate
 (below) and selection through
 `ScoreThresholdMemorySelector`. Without an endpoint, retrieval is local BM25
@@ -660,7 +663,7 @@ That keeps prose such as `feat/x` or `IT/EN` from being reported. A missing
 path whose last component has no extension is also ignored when its parent
 directory (if it exists) or the root holds an entry with that name before the
 extension: `Docs/architecture` in “Docs/architecture aggiornati” is prose about
-`Docs/architecture.md`. The global graph is never annotated, and neither
+`Docs/architecture.md`. The deprecated global graph is never annotated, and neither
 ranking, the persisted graph, nor the system prompt change.
 
 The main model owns durable memory explicitly through the seven `memory.*`
@@ -680,13 +683,8 @@ with an embedding provider, gives it a vector when it has none from that model
 (see [Memory re-embedding](#memory-re-embedding)). On a workspace graph,
 `memory.read`, `memory.search` and `memory.get` with `detail` `full` (the
 default) add the same stale-path note as a line after the entry's content and
-before its `ID:` line; `detail: index`, the structured `rawResult`, the global
-graph and the results of the mutating tools are unchanged.
-A session whose role works across projects gets its own memory section
-(`MemoryService.toolUsagePromptSection(readOnly:worksAcrossProjects:)`): its
-memory is the user's global journal, the state of a project is read with
-`project`, and what the journal still holds about a project is history to
-archive when superseded.
+before its before its `ID:` line; `detail: index`, the structured `rawResult`, the
+deprecated global graph and the results of the mutating tools are unchanged.
 `memory.write` never blocks on similarity: after creating an entry it reports
 up to three active entries whose words cover much of the new content —
 scored with the engine's BM25 using the new content as the query, relative to
@@ -726,8 +724,9 @@ co-relevance links) touches only the selected, hence visible, entries.
 - A session without a selected profile reads and writes as `Developer`.
 - Entries without an author, written before this rule, are attributed on read
   and never migrated: in a project graph they belong to `Developer`; in the
-  global graph they stay visible to every profile that uses it, while what
-  those profiles write there carries their name and is private.
+  deprecated global graph, which no session uses any longer, they stay visible
+  to every profile that addresses it, while what those profiles write there
+  carries their name and is private.
 - `memory.write` and the automatic writer stamp the resolved profile name, so
   the same content written by two profiles makes two entries. `memory.update`
   never changes the author: an entry without one keeps none.
@@ -741,15 +740,6 @@ co-relevance links) touches only the selected, hence visible, entries.
   entries, so an entry never takes over another author's content.
 - `memory.get` and the full `memory.read`/`memory.search` show `Author:` for an
   entry that records one; the entries of every `rawResult` gain `author`.
-- The exception to the first rule is the read of a project's memory by a role
-  that works across projects (the `project` argument, see the beginning of this
-  document). The memory of a project is written by the agents that work in it,
-  not by the Organizer, so that read shows the entries of every author and no
-  `MemoryAuthorScope` applies to it. It is read-only: the entries stay the
-  property of their author, and the Organizer neither changes nor archives
-  them. Its results start with a line that names the project, its path, and
-  `read-only, entries of all authors`, and the `rawResult` gains
-  `project` (`name`, `path`, and `readOnly: true`).
 
 ## Memory cleanup
 
@@ -757,8 +747,8 @@ Bulk cleanup of a graph runs only from `zen --setup` › Data management ›
 **Clean memory**: there is no slash command, command-line flag, `memory.*` tool
 or automatic run, and nothing is saved in `settings.json` or read from the
 environment (the thresholds are asked for each time). The flow lists the graphs
-found under `<supportDirectory>/memory/` (the current project, the global graph,
-and the other projects), applies the chosen rules to one of them, and shows a
+found under `<supportDirectory>/memory/` (the current project, the deprecated
+global graph, and the other projects), applies the chosen rules to one of them, and shows a
 preview with counts and titles before asking for an explicit confirmation
 (default No). The rules, which can be combined, measure age from the last
 change, `max(createdAt, updatedAt)`, like retrieval does:
@@ -816,19 +806,23 @@ list of **Clean memory** shows the size of the JSON and the vectors file
 together. The on-disk formats, the `memory.*` tools and the public
 `MemoryService` API are not changed by the cleanup.
 
-For the graph of another project (never the current project and never the
-global graph), the same menu can instead delete the whole
-`<supportDirectory>/memory/<project key>/` directory. The confirmation names the
-exact path, no copy is made, and the cached store for that graph is dropped so
-a stale engine cannot write it back.
+For the graph of another project (never the current project), the same menu can
+instead delete the whole `<supportDirectory>/memory/<project key>/` directory
+(**Delete project memory folder**). For the deprecated global graph, which no
+session uses any longer, it offers **Delete global memory folder**, which
+deletes `<supportDirectory>/memory/global/`. In both cases the confirmation names
+the exact path (`Delete this project's memory folder?` or `Delete the global
+memory folder?`, default No), no copy is made, and the cached store for that
+graph is dropped so a stale engine cannot write it back. The current project's
+directory is never deleted: it is in use.
 
 ## Memory re-embedding
 
 Vectors from another model are never compared (see above), so after the
 embedding model changes every entry embedded with the previous one falls back
 to keyword matching until it is embedded again. Re-embedding does that for
-every graph under `<supportDirectory>/memory/` (the current project, the global
-graph and the other projects), with the provider each store opens with from
+every graph under `<supportDirectory>/memory/` (the current project, the
+deprecated global graph and the other projects), with the provider each store opens with from
 the saved settings. It runs from two places only; there is no slash command,
 flag, `memory.*` tool or automatic run:
 

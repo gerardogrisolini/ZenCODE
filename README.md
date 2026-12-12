@@ -221,7 +221,7 @@ troubleshooting.
 `/cron add 0 9 * * 1-5 Summarize the open pull requests` schedules a prompt in
 the crontab of your system user: cron runs it as a headless `zen -p` turn in
 the session's working directory with the default `Developer` profile, or with
-the profile named by `-agent` (`/cron add -agent Organizer @daily …`), and
+the profile named by `-agent` (`/cron add -agent Generic @daily …`), and
 mails the answer text (`/cron add -json …` runs with `--jsonl` and mails the
 JSONL records instead). `/cron add <schedule> -f <path>` reads the prompt from a
 file, checked when you add it and read again at every run. `/cron list` shows

@@ -28,10 +28,9 @@ extension ZenCODEAgentProfileSetupRunner {
         return "\(tools)\(skills)\(bindings)\(instructions)"
     }
 
-    /// The instructions of the recommended profile that `agent` is, with the
-    /// platform's filter ignored (the Organizer is recommended only on macOS,
-    /// and a manifest can carry it anywhere); `nil` for a custom profile, which
-    /// has no recommended instructions.
+    /// The instructions of the recommended profile that `agent` is (see
+    /// ``AgentProfileStore/recommendedProfile(withID:)``); `nil` for a custom
+    /// profile, which has no recommended instructions.
     static func recommendedInstructions(for agent: AgentProfile) -> String? {
         guard agent.isSystemProfile else {
             return nil

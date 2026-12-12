@@ -119,9 +119,6 @@ extension ChatSessionController {
             throw error
         }
         selection.agent = agent
-        // The restored agent counts as selected again: read the known projects
-        // anew when the restored session's prompt is composed.
-        knownProjectsCache = nil
         // Next to the suspension that follows, so the call opens no new window
         // on the state installed above.
         await effectivePresenter(for: nil).sessionDidChange(sessionID: sessionID)
@@ -225,7 +222,10 @@ extension ChatSessionController {
 
     /// The agent a saved session was saved with, found by ID and then by
     /// name among the available profiles; `nil` when it was saved without
-    /// one or the profile no longer exists.
+    /// one or the profile no longer exists. A session saved with the retired
+    /// Organizer resumes with Generic
+    /// (``AgentProfileStore/retiredProfileReplacement(forSavedAgentID:in:)``)
+    /// and its saved prompt is discarded, so it is composed anew.
     func restoredAgent(
         for savedSession: TerminalSavedSession
     ) throws -> AgentProfile? {
@@ -239,7 +239,16 @@ extension ChatSessionController {
         }
         if let agentName = savedSession.agentName {
             let key = Self.agentSelectionKey(agentName)
-            return agents.first { Self.agentSelectionKey($0.name) == key }
+            if let agent = agents.first(where: { Self.agentSelectionKey($0.name) == key }) {
+                return agent
+            }
+        }
+        if let replacement = AgentProfileStore.retiredProfileReplacement(
+            forSavedAgentID: savedSession.agentID,
+            in: agents
+        ) {
+            savedSessionState.systemPromptOverride = nil
+            return replacement
         }
         return nil
     }

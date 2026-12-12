@@ -18,7 +18,7 @@ public enum AgentProfileStore {
     public static let builderAgentName = "Builder"
     public static let reviewerAgentName = "Reviewer"
     public static let plannerAgentName = "Planner"
-    public static let organizerAgentName = "Organizer"
+    public static let genericAgentName = "Generic"
     public static let testerAgentName = "Tester"
     public static let manifestFilename = "agents.json"
     public static let codingToolNames: [String] = [
@@ -53,11 +53,20 @@ public enum AgentProfileStore {
         "memory",
         TerminalToolSelectionCatalog.featurePackageKey(id: "web-tools")
     ]
-    public static let organizerToolNames: [String] = [
-        TerminalToolSelectionCatalog.featurePackageKey(id: "macOS"),
-        "memory",
-        "sub-agents"
-    ]
+    /// The macOS feature tools exist only on macOS; elsewhere Generic answers
+    /// and delegates without them.
+    public static let genericToolNames: [String] = {
+        var tools: [String] = []
+        #if os(macOS)
+        tools.append(TerminalToolSelectionCatalog.featurePackageKey(id: "macOS"))
+        #endif
+        tools += [
+            TerminalToolSelectionCatalog.featurePackageKey(id: "web-tools"),
+            "memory",
+            "sub-agents"
+        ]
+        return tools
+    }()
     public static let featureManagementToolNames = Set(DirectToolCatalog.featureDescriptors.map(\.name))
 
     private static let identityLocale = Locale(identifier: "en_US_POSIX")

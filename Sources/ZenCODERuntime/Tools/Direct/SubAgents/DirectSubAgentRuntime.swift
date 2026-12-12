@@ -86,10 +86,6 @@ public actor DirectSubAgentRuntime {
     /// of the tool-call history.
     public let parentProfileID: String?
     public let parentProfileName: String?
-    /// Role of this coordinator's profile. A coordinator that works across
-    /// projects (``AgentProfileRole/worksAcrossProjects``) delegates to known
-    /// projects, not to folders inside its own working directory.
-    public let parentProfileRole: AgentProfileRole?
     /// Present in a child executor so `agent.message` has the real author.
     public let sharedChatSenderID: String?
     /// A child uses its parent root room, not its private backend session id.
@@ -320,8 +316,7 @@ public actor DirectSubAgentRuntime {
         sharedChatSenderID: String? = nil,
         sharedChatRootSessionID: String? = nil,
         parentProfileID: String? = nil,
-        parentProfileName: String? = nil,
-        parentProfileRole: AgentProfileRole? = nil
+        parentProfileName: String? = nil
     ) {
         self.backendFactory = contextualBackendFactory
         self.profileResolver = profileResolver
@@ -333,7 +328,6 @@ public actor DirectSubAgentRuntime {
         self.sharedChatRootSessionID = sharedChatRootSessionID?.nilIfBlank
         self.parentProfileID = parentProfileID?.nilIfBlank
         self.parentProfileName = parentProfileName?.nilIfBlank
-        self.parentProfileRole = parentProfileRole
         self.sharedChatMessageAvailableHandler = nil
         self.subAgentToolEventHandler = nil
     }

@@ -170,9 +170,10 @@ public final class ZenAppRuntime {
     }
 
     /// The file work of ``launch(arguments:openExternal:)``, off the main
-    /// actor: the provider-key migration when `migratingProviderKeys`, the saved
-    /// process settings when `applyingRuntimeSettings` (after the migration, so
-    /// they read the migrated file), then the launch configuration. An
+    /// actor: the provider-key and retired-role migrations when
+    /// `migratingProviderKeys`, the saved process settings when
+    /// `applyingRuntimeSettings` (after the migrations, so they read the
+    /// migrated files), then the launch configuration. An
     /// `AgentConfigurationError` is a wrong argument, not a missing setup: it is
     /// `.invalidArguments`; any other error is `.notConfigured`.
     @concurrent
@@ -183,6 +184,7 @@ public final class ZenAppRuntime {
     ) async -> Result<AgentConfiguration, ZenAppLaunchFailure> {
         if migratingProviderKeys {
             AgentProviderKeyMigration.migrateIfNeededReportingFailures()
+            AgentRetiredRoleMigration.migrateIfNeededReportingFailures()
         }
         if applyingRuntimeSettings {
             AgentRuntimeSettingsApplication.applyPersistedSettings()

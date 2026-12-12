@@ -68,6 +68,7 @@ struct ZenCODEMain {
                 Foundation.exit(1)
             }
             AgentProviderKeyMigration.migrateIfNeededReportingFailures()
+            AgentRetiredRoleMigration.migrateIfNeededReportingFailures()
             if ZenCODESetupRequirement.isRequired() {
                 exitNotConfigured(jsonl: false)
             }
@@ -91,7 +92,9 @@ struct ZenCODEMain {
         // and every mode (TUI, Telegram, headless, JSONL, ACP) load or save them. The
         // meta-commands above stay read-only. A failure is reported and the
         // legacy files keep loading; the migration is retried at next start.
+        // The retired `organizer` role is migrated right after, the same way.
         AgentProviderKeyMigration.migrateIfNeededReportingFailures()
+        AgentRetiredRoleMigration.migrateIfNeededReportingFailures()
 
         // The setup gate: without a usable configuration every mode stops and
         // points to `zen --setup`. ACP alone is exempt: it must answer
@@ -131,6 +134,7 @@ struct ZenCODEMain {
             Foundation.exit(1)
         }
         AgentProviderKeyMigration.migrateIfNeededReportingFailures()
+        AgentRetiredRoleMigration.migrateIfNeededReportingFailures()
         do {
             Foundation.exit(try await ZenCODESetupCommand.run() ? 0 : 1)
         } catch {

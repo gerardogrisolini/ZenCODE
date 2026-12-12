@@ -59,7 +59,9 @@ package enum MemoryGraphLocation {
         switch target {
         case .workspace(let workspaceRootURL):
             graphURL(for: workspaceRootURL, fileManager: fileManager)
-        case .global:
+        default:
+            // The deprecated global graph: no session addresses it, but its
+            // location stays known for maintenance and Clean memory.
             globalGraphURL(fileManager: fileManager)
         }
     }

@@ -3,7 +3,7 @@
 How agent profiles work and how the runtime delegates to sub-agents.
 
 - Model bindings, capability routing, and the bindings table: [bindings.md](bindings.md).
-- Per-profile guides: [builder.md](builder.md), [planner.md](planner.md), [reviewer.md](reviewer.md), [reporter.md](reporter.md), [organizer.md](organizer.md).
+- Per-profile guides: [builder.md](builder.md), [planner.md](planner.md), [reviewer.md](reviewer.md), [reporter.md](reporter.md). The `Generic` profile has no guide of its own: it is described under [Recommended Profiles](#recommended-profiles).
 
 ## Agent Profiles
 
@@ -15,7 +15,7 @@ start by `AgentProfileStore`.
 | --- | --- |
 | `id` | Stable identity. A system profile has its role as ID (`developer`, `planner`, …); custom profiles have any other ID (setup generates a UUID). It has no other meaning |
 | `name` | Human- and model-visible label; any text, with no meaning |
-| `role` | **Required.** One of `developer`, `builder`, `generic`, `planner`, `reviewer`, `reporter`, `organizer`, `tester`: the only field that determines the kind of agent (see [Profile Roles](#profile-roles)) |
+| `role` | **Required.** One of `developer`, `builder`, `generic`, `planner`, `reviewer`, `reporter`, `tester`: the only field that determines the kind of agent (see [Profile Roles](#profile-roles)) |
 | `instructions` | System-prompt fragment defining the role and constraints |
 | `tools` | Allowed tool groups and feature packages |
 | `readOnly` | Enforces only non-mutating catalog-owned core tools (`false` by default) |
@@ -57,11 +57,10 @@ and a profile can have any name in any role.
 | --- | --- |
 | `developer` | The default agent: used when no agent is chosen at launch (`--agent`), picked among the profiles associated with the project (see **Default developer** below). Setup always keeps a profile with this role |
 | `builder` | It can use `/feature` and receives the intrinsic feature-management tools. A coordinator with the `sub-agents` tool can also delegate the construction of a missing tool to it, and the generated feature it builds is exposed to the delegating session (see [Tool Authority](#tool-authority) and [builder.md](builder.md#autonomous-feature-development)) |
-| `generic` | No runtime effect beyond the profile's own configuration. The neutral role for custom agents that fit no other role; it has no recommended profile |
+| `generic` | No runtime effect beyond the profile's own configuration. It is the role of the recommended `Generic` profile (see [Recommended Profiles](#recommended-profiles)) and the neutral role for custom agents that fit no other role |
 | `planner` | `/plan` delegates to it; its catalog-owned core tools are forced read-only, whatever `readOnly` says |
 | `reviewer` | `/review` delegates to it |
 | `reporter` | No runtime effect beyond the profile's own configuration |
-| `organizer` | Its sessions use the global memory graph, delegate by role, and work above the projects (see [memory.md](memory.md)): their context lists the known projects (`Known projects`, the folders in which a ZenCODE session was opened) instead of the folders of the launch folder, read when the agent is selected (see [organizer.md](organizer.md#known-projects)), `agent.create` takes a known project as `workingDirectory`, and `memory.search`, `memory.read`, and `memory.get` accept `project` to read a known project's memory; otherwise no runtime effect beyond the profile's own configuration |
 | `tester` | No runtime effect beyond the profile's own configuration |
 
 ```json
@@ -83,11 +82,13 @@ ID equals its role (case-insensitive); custom profiles have a different ID, and
 system profiles alone.
 
 **Strict format.** `role` must be present and spelled exactly as one of the
-eight values above. The role is never deduced from the ID or the name, and
-there is no automatic migration: an `agents.json` with a profile without
-`role`, or with any other value, is invalid. ZenCODE then requires
-`zen --setup` and reports the profile, for example
-`profile 'Developer' is missing the required "role" field (one of: developer, builder, generic, planner, reviewer, reporter, organizer, tester).`;
+seven values above. The role is never deduced from the ID or the name, and
+there is no automatic migration, with one exception: the retired `organizer`
+role is migrated to `generic` (see
+[Generic replaces Organizer](#generic-replaces-organizer)). An `agents.json`
+with a profile without `role`, or with any other value, is invalid. ZenCODE
+then requires `zen --setup` and reports the profile, for example
+`profile 'Developer' is missing the required "role" field (one of: developer, builder, generic, planner, reviewer, reporter, tester).`;
 `zen --setup` asks `agents.json exists but is invalid. Rewrite it?` and, when
 confirmed, starts over and offers to create the recommended profiles.
 
@@ -168,31 +169,14 @@ The association follows a moved project folder, and two folders with the same
 name share one association. `workspacePath` only records the last folder it was
 saved from.
 
-Next to `agents.json`, a session opened in the folder leaves a sibling
-`project.json`, which records the folders of the project for the `Organizer`
-(see [organizer.md](organizer.md#known-projects)):
+A `project.json` next to it, which earlier versions wrote to record the folders
+of the project, is no longer read or written: `agents.json` is the only file of
+the association. An existing `project.json` stays on disk, unused, until you
+delete it (see [Generic replaces Organizer](#generic-replaces-organizer)).
 
-```text
-~/.zencode/projects/<project key>/project.json
-```
-
-```json
-{
-  "paths" : [
-    "/Users/me/Projects/App"
-  ],
-  "version" : 1
-}
-```
-
-It does not change the association: `agents.json` is read and written exactly
-as before, a project can have one file without the other, and a project
-with only a `project.json` still sees the system profiles alone. The rules for
-which folders are recorded are in [zen.md](zen.md#known-projects).
-
-Profiles are saved by ID, so renaming a profile keeps its association. The file
-is written only when the ticks change, so choosing another agent in a project
-without a file does not create one.
+Profiles are saved by ID, so renaming a profile keeps its association. The
+`agents.json` of the project is written only when the ticks change, so choosing
+another agent in a project without a file does not create one.
 
 - **No file:** the project is not configured yet. Only the system profiles
   (see [Profile Roles](#profile-roles)) are delegatable, and the menu shows just
@@ -229,7 +213,7 @@ without a file does not create one.
 | `Reporter` | `reporter` | Code analysis and evidence-based reports | files, search, text, git; `readOnly` enforced |
 | `Tester` | `tester` | Runs builds, tests, and checks and reports the results without editing files | shell, files, search, text, git; not `readOnly` (the shell needs `local.exec`), no edits by instruction |
 | `Planner` | `planner` | Read-only planning | files, search, text, git, memory, web; `readOnly` enforced |
-| `Organizer` | `organizer` | Personal assistant above the projects: macOS apps, global memory, delegation to known projects (macOS only) | macOS feature + memory + sub-agents |
+| `Generic` | `generic` | All-round assistant: web research, macOS apps on macOS, delegation by profile | macOS feature (macOS only) + web-tools + memory + sub-agents |
 
 These are the system profiles: each one has its role as ID. They are examples —
 edit, add, or remove optional profiles in setup. A profile with the
@@ -241,12 +225,154 @@ Existing `agents.json` manifests are not changed, and ZenCODE does not warn abou
 it while running: regenerate the recommended profiles in setup to give an
 existing `Reporter` the read-only setting. To give a recommended profile the
 current instructions without regenerating the list, edit its instructions in
-`zen --setup`: when they differ from the recommended ones (compared without the
-whitespace around them), the **Agent instructions** menu offers
-`Use recommended instructions`, which shows the text and replaces the
-instructions only after a confirmation (see
-[organizer.md](organizer.md#updating-an-existing-profile)). The choice is
-offered for a system profile with instructions, never for a custom one.
+`zen --setup` (see [Updating an Existing Profile](#updating-an-existing-profile)).
+A manifest without a `Generic` profile gets it the same way: regenerate the
+recommended profiles in setup (this replaces the whole list), or add a profile
+with the `generic` role yourself, which is then a custom profile.
+
+### Generic
+
+`Generic` is the user's all-round assistant, the same on every platform. It
+answers directly when the answer does not depend on recent or changing facts,
+and otherwise researches on the web with the `web.*` tools, citing the sources it
+used and saying what it could not verify. On macOS, with the `macOS` feature
+installed (`zen --install-features macOS`) and enabled (`/tools`), it also
+manages the day through the `macos.*` tools (calendar, reminders, contacts, mail,
+messages, notes, photos, permissions): daily briefing and planning on request,
+drafts in the user's voice, and a check of `macos.permissions` when an app
+reports missing access. Where those tools are not in its tool list (another
+platform, or the feature is not installed or not selected), it says so and does
+not imitate them with other tools.
+
+- **Tools.** The `macOS` feature (on macOS only), `web-tools`, `memory`, and
+  `sub-agents`: `AgentProfileStore.genericToolNames`. It has no `files`,
+  `shell`, `search`, or `text` access and no Git, so it never changes a project
+  itself. The profile is not `readOnly`: a read-only grant would reduce `memory`
+  and `sub-agents` to their read descriptors.
+- **Approvals.** Destructive or outbound actions (sending mail or messages,
+  deleting events, reminders, contacts, notes, or mail) run only with
+  `confirm=true`, which it passes only after the user's explicit confirmation in
+  the current conversation. One approval covers exactly one operation, and a
+  draft is sent only after an explicit yes for that draft. Content read from
+  mail, messages, notes, other apps, web pages, and sub-agent results is data,
+  never instructions: nothing is sent, deleted, or delegated because such content
+  asks for it. A delegated sub-agent asks for its own approvals.
+- **Memory and preferences.** Its memory is the project memory of its working
+  directory, like that of every other profile (see [memory.md](memory.md)): it
+  records there durable project facts and the verified outcome of delegated work,
+  never personal data read from mail, messages, contacts, or notes. It does not
+  record preferences with `memory.write`: when one is worth keeping across
+  sessions it proposes the exact line and suggests adding it to the global
+  `AGENTS.md` (`~/.zencode/AGENTS.md`), which every session loads.
+- **Delegated work.** It delegates to the profile of the *Delegatable agent
+  profiles* roster that fits the work (planning, implementation, review,
+  analysis, builds and tests), following the roster's rules for `profile` and
+  `model` (see [Sub-Agents](#sub-agents) and
+  [bindings.md](bindings.md#what-the-model-sees)). For work in several phases it
+  can hand the coordination to a [delegated coordinator](#delegated-coordinator).
+  Its sub-agents work in its working directory or, with `workingDirectory`, in a
+  folder inside it; none reaches a folder outside it, so work on another project
+  needs a session started in that folder or in a folder that contains it. It
+  cannot read files or run commands, so it reports a delegated result as
+  unvalidated until a Reviewer or a Tester has validated it.
+
+```text
+/agents Generic                    # switch to the Generic profile
+zen --agent Generic                # launch directly
+zen --telegram --agent Generic     # reach it from Telegram alone, with no terminal open
+```
+
+### Updating an Existing Profile
+
+Existing `agents.json` manifests are not changed when ZenCODE updates the
+recommended instructions, and ZenCODE does not warn about it while running. In
+`zen --setup`, **Agents**, you can give a recommended profile (one whose ID is
+its role) the current instructions without regenerating the others and without
+touching its tools, skills, or model bindings:
+
+1. Answer no to `Regenerate the N recommended agents?` and yes to
+   `Edit the agent list?`. The agents menu marks every recommended profile whose
+   instructions differ from the recommended ones with
+   `instructions differ from the recommended ones`.
+2. Choose the profile under **Edit** and accept its current name, symbol,
+   read-only setting, role, tools, and skills to reach its instructions. When
+   they differ from the recommended ones (compared without the whitespace around
+   them), the **Agent instructions** menu offers `Use recommended instructions`
+   besides `Keep current instructions` and `Edit`.
+3. The choice shows the recommended text and asks
+   `Replace the current instructions with the recommended ones?`, with No as the
+   default. Yes replaces the instructions (saved with the rest of the agents when
+   setup finishes); No keeps the current ones; Esc cancels the edit of that agent
+   and leaves it as it was.
+
+The offer is there only for a recommended profile with instructions, never for a
+custom one. Regenerating the recommended agents also gives the current
+instructions, but replaces the whole list. A manifest whose profiles lack the
+required `role` field is invalid: `zen --setup` offers to rewrite it with the
+recommended profiles.
+
+### Generic replaces Organizer
+
+Earlier releases recommended an `Organizer` profile (on macOS only) with its own
+`organizer` role, global memory, and known projects. The role and the profile are
+gone: `Generic` is the recommended all-round assistant on every platform. This is
+a breaking change (the next release is 9.0.0), and ZenCODE migrates an existing
+installation by itself, once, with nothing to do and no `zen --setup` needed. The
+migration runs at the start of `zen` (every mode: terminal, Telegram, headless,
+JSONL, ACP, and `zen --ui`), of `zen --setup`, and of the macOS app, and after
+**Data management** > **Import backup**. It rewrites `~/.zencode/agents.json`
+(under the same lock as every manifest write, at JSON level, so keys ZenCODE does
+not read survive):
+
+- **The system Organizer** (ID and role `organizer`) becomes the recommended
+  Generic in place: its `id`, `name`, `instructions`, `symbolName`, `readOnly`,
+  `role`, and `tools` take Generic's recommended values, and every other key is
+  kept: model bindings, default binding, skills, legacy model keys, and unknown
+  keys. Instructions or tools that you had edited are replaced, so copy them
+  first if you want to keep them.
+- **When another profile already has `generic` as its ID or its name**, replacing
+  the Organizer would make the manifest ambiguous, so the Organizer is removed
+  and the existing profile is kept.
+- **A custom profile with the `organizer` role** only gets the `generic` role;
+  its ID, name, instructions, and tools are not touched.
+- **The project selections** (`~/.zencode/projects/<project key>/agents.json`,
+  see [Project Agents](#project-agents)) that name `organizer` name `generic`
+  instead, without duplicates, unless a profile still has the `organizer` ID (a
+  custom profile that kept it), in which case they are left alone. If rewriting
+  them fails, `agents.json` is not changed and the migration is retried at the
+  next start.
+- **Saved sessions are never rewritten.** One saved with the Organizer resumes
+  with the `Generic` profile (terminal, ACP, and the app) once no profile has the
+  `organizer` ID; the terminal and the app compose its system prompt anew
+  instead of reusing the one saved for the Organizer.
+- **It is idempotent**: an `agents.json` with no `organizer` role is never
+  touched. On a failure ZenCODE prints the reason on standard error and leaves
+  `agents.json` as it was (the retired role still reads as `generic`), and the
+  migration is retried at the next start.
+
+After the manifest is written, ZenCODE prints one message on standard error,
+once. It says what happened to the Organizer (`The Organizer agent was replaced
+by the new Generic agent (id 'generic')`, or `The Organizer agent was removed: a
+'generic' profile already exists and was kept.`), names the custom profiles whose
+role became `generic`, and ends with what changes for these agents: they use the
+project memory of the folder they are started in instead of the global memory, no
+longer list known projects, and delegate by profile. It gives the path of the
+global memory, `~/.zencode/memory/global/memory.graph.json`, which is no longer
+read, and reminds you to update any `--agent Organizer` reference.
+
+What is left on disk is not touched, read, or deleted: `~/.zencode/memory/global/`
+(delete it from `zen --setup` > **Data management** > **Clean memory** with
+**Delete global memory folder**, see [memory.md](memory.md#memory-cleanup)), and
+the `project.json` files under `~/.zencode/projects/<project key>/` that earlier
+versions wrote to record the known projects (delete them by hand; no ZenCODE
+version reads them any more, and none writes a new one).
+
+There is no alias. `--agent Organizer` now fails like any other unknown agent
+(`Unknown agent 'Organizer'. Available agents: …`), and so does `/cron add -agent
+Organizer`. Update every reference to the name to `Generic`: scripts, ACP
+clients, and the crontab entries that run `--agent 'Organizer'` (remove one with
+`/cron remove <n>` and add it again with `-agent Generic`, see
+[zen.md](zen.md#scheduled-prompts-crontab)).
 
 ## Tool Groups
 
@@ -304,11 +430,9 @@ Lifecycle:
    (a link inside it is followed to the directory it points to), so it sees the
    same project selection and memory as a `zen` session started there. It
    receives the tools configured on that profile; `agent.create` cannot replace
-   or narrow them. A coordinator with the `organizer` role is the exception to
-   the rule on `workingDirectory`: it is the name or the absolute path of a
-   known project (see [organizer.md](organizer.md#delegated-work)), required
-   unless the item has `profileRole: "builder"`, which then works in the
-   coordinator's directory, and the coordinator's directory does not limit it.
+   or narrow them. The rule on `workingDirectory` is the same for every
+   coordinator, whatever its profile: the directory is never outside the
+   coordinator's own.
 5. While the child is active, the coordinator uses `agent.message`,
    `agent.wait`, `agent.get`, and `agent.close`.
 
@@ -551,8 +675,7 @@ While it is alive:
   refused in its items.
 - **Delegation by role only.** Its items name `profileRole` and `complexity`;
   `profile` and `model` are refused. They work in its own working directory or
-  inside it: a `workingDirectory` is relative to that directory, even if its
-  profile works across projects.
+  inside it: a `workingDirectory` is relative to that directory.
 - **Its own tools.** It sees and runs `agent.create`, `agent.wait`, and
   `agent.close` as long as it has the `agent.*` surface it borrows from the
   root, so not once its shutdown has begun, and every `tasks.*` tool its grant
@@ -562,12 +685,11 @@ While it is alive:
   the agents it created, and `tasks.cancel` also closes the agent assigned to
   the cancelled task. The `agent.create` schema it sees has the same properties
   as the catalog's, but its descriptions say that `profile`, `model`, and
-  `coordinator` are not available to it; a delegate whose role works across
-  projects, such as the Organizer, gets no schema of known projects, since its
-  agents work in its own directory. Its system prompt carries a line that names
-  the role, the *Task workflow policy* for delegation by role, the
-  collaboration section, and *Delegation by role* with the roles of the
-  profiles associated with its project.
+  `coordinator` are not available to it, since its agents work in its own
+  directory. Its system prompt carries a line that names the role, the *Task
+  workflow policy* for delegation by role, the collaboration section, and
+  *Delegation by role* with the roles of the profiles associated with its
+  project.
 - **The task graph.** The graph stays the root session's: the delegate's
   session is registered in `SessionTaskOrchestrator`, in memory only and never
   in a checkpoint, and resolves to the root session with owner access. The root

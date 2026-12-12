@@ -48,7 +48,8 @@ package struct MemoryAuthorScope: Sendable, Equatable {
         switch graphTarget {
         case .workspace:
             ownsUnattributedEntries = key == Self.fallbackAuthor.lowercased()
-        case .global:
+        default:
+            // The deprecated global graph, which no session addresses.
             ownsUnattributedEntries = true
         }
     }

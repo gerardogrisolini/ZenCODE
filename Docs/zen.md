@@ -268,8 +268,8 @@ Creates files under `~/.zencode/`:
 - `agents.json` — agent profiles, authorized model bindings, tools, and instructions.
 - `AGENTS.md` — global operating guidance shared across workspaces. This is
   separate from an optional project `AGENTS.md` in the working directory.
-- `memory/` — project memory graphs: one `memory.graph.json` per project with its binary vectors file `memory.graph.json.vectors`, under the project key (see below), plus `global/` for the global graph used by `organizer` sessions.
-- `projects/` — per-project files under the project key: the agent associations (`agents.json`, see `/agents`) and the record of the folders in which sessions were opened (`project.json`, see [Known Projects](#known-projects)).
+- `memory/` — project memory graphs: one `memory.graph.json` per project with its binary vectors file `memory.graph.json.vectors`, under the project key (see below). An earlier `global/` directory, the global graph of the retired `organizer` role, is deprecated: no session reads or writes it, and it stays until you delete it from `zen --setup` > **Data management** > **Clean memory** (see [memory.md](memory.md#memory-cleanup)).
+- `projects/` — per-project files under the project key: the agent associations (`agents.json`, see `/agents`). A `project.json` that earlier versions wrote next to it, to record the folders in which sessions were opened, is no longer read or written: an existing one stays unused until you delete it, and no new one is created (see [Generic replaces Organizer](agents.md#generic-replaces-organizer)).
 - `sessions/` — saved session snapshots grouped by project key, including the conversations the ACP sessions save by themselves (see [Session History](#session-history)).
 - `task-graphs/` — atomic project/session task checkpoints, including explicitly saved plans, grouped by project key.
 - `usage/` — the monthly files of the [usage statistics](#usage-statistics), created at the first write.
@@ -305,60 +305,6 @@ case-sensitively — not from its full path:
 
 The macOS workspace tool consent ("Trust this folder?") is not keyed by project:
 it stays tied to the resolved folder path, so it is asked again after a move.
-
-## Known Projects
-
-The `organizer` agent works above the projects, and the *known projects* are
-the ones it can reach (see [organizer.md](organizer.md#known-projects)). A
-project is known when a session was opened in its folder, and the record is a
-file next to the project's agent association, under the same
-[project key](#project-key):
-
-```text
-~/.zencode/projects/<project key>/project.json
-```
-
-```json
-{
-  "paths" : [
-    "/Users/me/Projects/App"
-  ],
-  "version" : 1
-}
-```
-
-`paths` lists the standardized absolute path of each folder the project was
-opened from, sorted, with symbolic links left unresolved; two folders with the
-same name share the key, so one file lists both. It is a new file next to
-`agents.json`, which keeps its format and is read and written as before: a
-project can have either file or both, and the files of existing installations
-are not touched. It is written like `agents.json` (pretty-printed with sorted
-keys, atomically replaced).
-
-Registration:
-
-- A top-level session records its working directory when it is opened,
-  whatever its agent (also a session with no selected agent), except a session
-  with the `organizer` role, which records nothing. The sessions of delegated
-  sub-agents record nothing.
-- Only an existing directory is recorded, and never the support directory, a
-  temporary directory (`/tmp`, `/var/tmp`, `/var/folders`, and the system
-  temporary directory), nor anything inside them.
-- A path is written once: a session opened in a folder the file already lists
-  does not touch the file. A file with a newer `version` is neither read nor
-  overwritten, and one that cannot be decoded is replaced.
-- Writing is best effort: a failure is logged and never fails the session.
-
-Reading: the known projects are the paths of every `project.json` plus the
-`workspacePath` of every `agents.json` with a supported version, so a project
-with a saved agent selection is known even when no session recorded it. Only
-folders that still exist and are eligible by the rules above are kept, and
-they are sorted by name ignoring case. Nothing else decides: there is no Git
-detection, no container folder, and no hidden state, and moving or deleting a
-folder simply changes what a later read finds. A project is named by its folder
-name or by its absolute path (a leading `~` is expanded); a name matches
-exactly first and, only when nothing matches, ignoring case, and a relative
-path never matches.
 
 ## Data Management (Backup Export/Import)
 
@@ -413,8 +359,8 @@ directory between machines in one step:
   `zen --setup` > **Features** (Update installed), the Builder-generated ones
   with `feature.build`.
 - **Clean memory** lists the memory graphs under `~/.zencode/memory/` (the
-  current project, the global graph, and the other projects, with size and
-  modification date), then lets you choose the rules to apply to one of them:
+  current project, the deprecated global graph, and the other projects, with
+  size and modification date), then lets you choose the rules to apply to one of them:
   remove archived entries unchanged for N days (default 30), archive entries
   that were never recalled and have not changed for N days (default 180, scaled
   per category), and graph hygiene (superseded entries, dangling links, links
@@ -429,9 +375,11 @@ directory between machines in one step:
   and `memory.graph.json.vectors`. See
   [Docs/memory.md](memory.md#memory-cleanup).
 - **Delete project memory folder**, offered by **Clean memory** for the graph of
-  another project only (not the current project and not the global graph),
-  removes that project's whole memory directory after a confirmation that shows
-  the exact path. No copy is kept: export a backup first if you may need it.
+  another project only (not the current project), removes that project's whole
+  memory directory after a confirmation that shows the exact path. For the
+  deprecated global graph, which no agent uses any longer, **Clean memory** offers
+  **Delete global memory folder** the same way. No copy is kept: export a backup
+  first if you may need it.
 - **Clean usage statistics** deletes the monthly
   [usage statistics](#usage-statistics) files you no longer need. It lists them
   with their sizes and asks **Months to keep** (default 12; the current month
@@ -996,9 +944,9 @@ enable it. The first-token time is stored, not shown.
 ## Agent Profiles
 
 Agent profiles live in `~/.zencode/agents.json` and are managed in setup. The
-recommended profiles are `Developer`, `Builder`, `Planner`, `Reviewer`, and
-`Reporter`. Each defines a required `role` (`developer`, `builder`, `generic`,
-`planner`, `reviewer`, `reporter`, `organizer`, or `tester`), tools, an
+recommended profiles are `Developer`, `Builder`, `Planner`, `Reviewer`,
+`Reporter`, `Tester`, and `Generic`. Each defines a required `role` (`developer`,
+`builder`, `generic`, `planner`, `reviewer`, `reporter`, or `tester`), tools, an
 optional enforced `readOnly` core-tool
 policy, skills, instructions, and model bindings. The role alone determines
 the kind of agent: it decides the default agent and which profiles `/plan`,
@@ -1015,7 +963,7 @@ from the recommended ones, and editing its instructions offers
 `Use recommended instructions`: it shows the recommended text and asks
 `Replace the current instructions with the recommended ones?` (default No).
 Nothing is replaced without the confirmation: No keeps the current
-instructions and Esc cancels the edit of the profile. See [organizer.md](organizer.md#updating-an-existing-profile).
+instructions and Esc cancels the edit of the profile. See [agents.md](agents.md#updating-an-existing-profile).
 
 Switch profiles in the TUI without restarting:
 
@@ -1544,7 +1492,7 @@ do (see [ZenCRON](#zencron-the-host-that-cron-runs)). Then:
 
 ```text
 /cron add 0 9 * * 1-5 Summarize the open pull requests
-/cron add -agent Organizer 30 7 * * 1-5 Prepare my daily briefing
+/cron add -agent Generic 30 7 * * 1-5 Prepare my daily briefing
 /cron add -json @daily Summarize the open pull requests
 /cron add @daily -f /Users/me/prompts/report.md
 /cron list
@@ -1733,7 +1681,7 @@ scheduled prompt is two lines after them: a marker line,
 PATH=/usr/local/bin:/usr/bin:/bin
 MAILTO=me@example.com
 # zencode-cron id=3F2C9A7E-5B1D-4C8E-9A61-0D2E7B4F8C15 created=2026-10-25T07:30:00Z
-30 7 * * 1-5 '/Users/me/.zencode/bin/ZenCRON' --agent 'Organizer' --working-directory '/Users/me/Projects/app' -p 'Summarize the open issues and unread mail'
+30 7 * * 1-5 '/Users/me/.zencode/bin/ZenCRON' --agent 'Generic' --working-directory '/Users/me/Projects/app' -p 'Summarize the open issues and unread mail'
 @daily '/Users/me/.zencode/bin/ZenCRON' --working-directory '/Users/me/Projects/app' --jsonl -p 'Summarize the open pull requests'
 # <<< ZenCODE cron <<<
 ```
@@ -2234,7 +2182,7 @@ Durable context is separated by responsibility:
   automatically.
 - Global `~/.zencode/AGENTS.md` — cross-workspace operating rules. This file is
   separate from the project file and applies across working directories.
-- Project memory — a per-workspace graph of durable project facts stored outside the working tree at `~/.zencode/memory/<project key>/memory.graph.json` (honouring `ZENCODE_SUPPORT_DIRECTORY`; see [Project key](#project-key)). Opening loads that JSON graph, with its `memory.graph.json.vectors` from graph version 4, or starts empty when it is absent; a cold search/read never writes. Existing `MEMORY.md` files are completely ignored, even when malformed, and are never imported, embedded, rewritten or deleted. Facts already persisted in JSON remain available. A separate global graph at `~/.zencode/memory/global/memory.graph.json` (same format) is used only by sessions whose profile has the `organizer` role, for their `memory.*` tools and recall; project graphs are never aggregated into it, and automatic learning never writes to it. Those sessions can also read the graph of a known project, read-only and with the entries of every author, through the optional `project` argument of `memory.read`, `memory.search`, and `memory.get` (see [Known Projects](#known-projects) and [memory.md](memory.md)).
+- Project memory — a per-workspace graph of durable project facts stored outside the working tree at `~/.zencode/memory/<project key>/memory.graph.json` (honouring `ZENCODE_SUPPORT_DIRECTORY`; see [Project key](#project-key)). Opening loads that JSON graph, with its `memory.graph.json.vectors` from graph version 4, or starts empty when it is absent; a cold search/read never writes. Existing `MEMORY.md` files are completely ignored, even when malformed, and are never imported, embedded, rewritten or deleted. Facts already persisted in JSON remain available. Every session, whatever the role of its profile, uses the graph of its working directory for its `memory.*` tools and its recall. The former global graph at `~/.zencode/memory/global/memory.graph.json` is deprecated: no session reads or writes it, and it stays on disk until you delete it from `zen --setup` > **Data management** > **Clean memory** (see [memory.md](memory.md)). The `project` argument of the `memory.*` tools was removed: each tool refuses it.
 
 The Memory tool group maintains project memory without accumulating avoidable duplicates:
 
@@ -2508,7 +2456,7 @@ the same until the process restarts: the chat has no `/models`, `/agents`, or
 `/sessions`. With several models configured and none selected, pass `--model`.
 The conversation is neither saved nor resumed across restarts, but the
 incomplete task graphs of earlier sessions are offered to the linked chat at
-startup (see [Startup](#startup)); project and global memory persist as usual.
+startup (see [Startup](#startup)); project memory persists as usual.
 On macOS the process keeps the Mac awake while the session is open, like the
 other modes.
 

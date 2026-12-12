@@ -60,8 +60,7 @@ extension DirectSubAgentRuntime {
     ///   working directory, which is where it delegates. Their roles (in
     ///   `AgentProfileRole.allCases` order) are the ones the role delegation
     ///   lists, and a Builder among them offers the development of a missing
-    ///   tool, as ``AgentStandaloneSystemPrompt/promptSections(cwd:memoryToolEnabled:allowedToolNames:locksModelToSession:fileManager:globalAgentsDirectoryURL:selectedAgentSection:selectedAgentRole:knownProjects:selectedSkillSection:responseLanguageSection:worktreeSection:)``
-    ///   does for an Organizer that stays in its project. With none, the
+    ///   tool. With none, the
     ///   notice that no profile is associated with the project replaces the
     ///   role delegation. The response language is not a section here: it
     ///   stays the `responseLanguageSection` of `systemPrompt`.
@@ -80,15 +79,13 @@ extension DirectSubAgentRuntime {
                 roles: AgentProfileRole.allCases.filter { role in
                     projectProfiles.contains { $0.role == role }
                 },
-                worksAcrossProjects: false,
                 missingToolDevelopment: projectProfiles.contains { $0.role == .builder }
             )
         }
         return [
             SystemPromptBuilder.taskOrchestrationSection(
                 allowedToolNames: allowedToolNames,
-                delegatesByRole: true,
-                worksAcrossProjects: false
+                delegatesByRole: true
             ),
             SystemPromptBuilder.collaborationSection(allowedToolNames: allowedToolNames),
             delegationSection

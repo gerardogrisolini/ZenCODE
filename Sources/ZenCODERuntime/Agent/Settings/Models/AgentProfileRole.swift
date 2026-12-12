@@ -14,15 +14,15 @@ import Foundation
 /// - `developer`: the default agent when none is selected.
 /// - `builder`: owns `/feature` and the feature-management tools.
 /// - `generic`, `reporter`, `tester`: no runtime semantics beyond their
-///   profile's own configuration. `generic` is the neutral role for custom
-///   agents that fit none of the other roles; it has no recommended profile.
-/// - `organizer`: keeps its memory in the `global` graph
-///   (``usesGlobalMemory``), delegates to sub-agents by role
-///   (``delegatesByRole``), and works above the projects instead of in one
-///   (``worksAcrossProjects``).
+///   profile's own configuration. `generic` is the role of the recommended
+///   all-round assistant (the Generic profile) and the neutral role for
+///   custom agents that fit none of the other roles.
 /// - `planner`: `/plan` delegates to it and its core tools are forced
 ///   read-only.
 /// - `reviewer`: `/review` delegates to it.
+///
+/// The retired `organizer` role of earlier releases is read as `generic`
+/// (see ``AgentProfile``'s decoding and ``AgentRetiredRoleMigration``).
 ///
 /// The recommended (system) profile of each role has the role as its ID; see
 /// ``AgentProfile/isSystemProfile``.
@@ -33,7 +33,6 @@ public enum AgentProfileRole: String, Codable, Sendable, CaseIterable, Hashable 
     case planner
     case reviewer
     case reporter
-    case organizer
     case tester
 
     /// Human-readable title.
@@ -45,7 +44,6 @@ public enum AgentProfileRole: String, Codable, Sendable, CaseIterable, Hashable 
         case .planner: "Planner"
         case .reviewer: "Reviewer"
         case .reporter: "Reporter"
-        case .organizer: "Organizer"
         case .tester: "Tester"
         }
     }
@@ -55,11 +53,10 @@ public enum AgentProfileRole: String, Codable, Sendable, CaseIterable, Hashable 
         switch self {
         case .developer: "General software development; the default agent"
         case .builder: "/feature and the feature-management tools"
-        case .generic: "Neutral role for custom agents; no runtime effect"
+        case .generic: "All-round assistant and neutral role for custom agents; no runtime effect"
         case .planner: "/plan delegates to it; core tools are forced read-only"
         case .reviewer: "/review delegates to it"
         case .reporter: "Evidence-based code analysis reports"
-        case .organizer: "Personal assistant with macOS apps, memory, and delegation"
         case .tester: "Runs builds, tests, and checks and reports the results without editing files"
         }
     }
@@ -69,23 +66,10 @@ public enum AgentProfileRole: String, Codable, Sendable, CaseIterable, Hashable 
         allCases.map(\.rawValue).joined(separator: ", ")
     }
 
-    /// Whether a session running this role keeps its memory in the global
-    /// graph instead of the one owned by the current workspace.
-    public var usesGlobalMemory: Bool {
-        self == .organizer
-    }
-
-    /// Whether a session running this role delegates to sub-agents by role
-    /// rather than by profile ID.
-    public var delegatesByRole: Bool {
-        self == .organizer
-    }
-
-    /// Whether a session running this role works above the projects: its
-    /// working directory is where it was launched, not a project.
-    public var worksAcrossProjects: Bool {
-        self == .organizer
-    }
+    /// Persisted value of the retired `organizer` role (and ID of its former
+    /// system profile). Legacy path (Migration Rule 7): it decodes as
+    /// ``generic`` and ``AgentRetiredRoleMigration`` rewrites it.
+    static let retiredOrganizerRawValue = "organizer"
 }
 
 /// Decoding failure of a profile's required `role` field. The manifest that

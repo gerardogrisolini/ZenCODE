@@ -81,11 +81,6 @@ public enum AgentSessionComposition {
     ///     therefore omit the delegatable-agents section.
     ///   - responseLanguageSection: Supplied by the caller that owns the
     ///     session language; `nil` keeps the prompt builder default.
-    ///   - knownProjects: Snapshot of the known projects for an agent whose
-    ///     role works across projects; `nil` loads it now (see
-    ///     `AgentStandaloneSystemPrompt.promptSections`). Callers that
-    ///     recompose the prompt per turn must pass the snapshot taken when the
-    ///     agent was selected.
     ///   - worktreeSection: The Git worktree section of a session
     ///     whose `cwd` is a `--worktree` worktree
     ///     (``SystemPromptBuilder/worktreeSection(name:path:)``), placed right
@@ -96,7 +91,6 @@ public enum AgentSessionComposition {
         selectedAgent: AgentProfile?,
         locksModelToSession: Bool = false,
         responseLanguageSection: String? = nil,
-        knownProjects: KnownProjects? = nil,
         worktreeSection: String? = nil
     ) -> SystemPromptSections {
         let memoryToolEnabled = memoryToolEnabled(allowedToolNames)
@@ -107,39 +101,8 @@ public enum AgentSessionComposition {
             locksModelToSession: locksModelToSession,
             selectedAgentSection: selectedAgent?.promptSection,
             selectedAgentRole: selectedAgent?.role,
-            knownProjects: knownProjects,
             selectedSkillSection: SystemPromptBuilder.staticSkillSection,
             responseLanguageSection: responseLanguageSection,
-            worktreeSection: worktreeSection
-        )
-    }
-
-    /// The signature that took the folders of the launch folder, which an
-    /// Organizer session no longer lists. The value is ignored: the session
-    /// context lists the known projects, as ``standardPromptSections(cwd:allowedToolNames:selectedAgent:locksModelToSession:responseLanguageSection:knownProjects:worktreeSection:)``
-    /// composes it.
-    @available(
-        *,
-        deprecated,
-        message: "The launch folder is no longer listed: a session that works across projects lists its known projects. Pass knownProjects: instead of launchFolderProjects:, which is ignored."
-    )
-    @_disfavoredOverload
-    public static func standardPromptSections(
-        cwd: String,
-        allowedToolNames: Set<String>?,
-        selectedAgent: AgentProfile?,
-        locksModelToSession: Bool = false,
-        responseLanguageSection: String? = nil,
-        launchFolderProjects: LaunchFolderProjects? = nil,
-        worktreeSection: String? = nil
-    ) -> SystemPromptSections {
-        standardPromptSections(
-            cwd: cwd,
-            allowedToolNames: allowedToolNames,
-            selectedAgent: selectedAgent,
-            locksModelToSession: locksModelToSession,
-            responseLanguageSection: responseLanguageSection,
-            knownProjects: nil,
             worktreeSection: worktreeSection
         )
     }
@@ -147,16 +110,14 @@ public enum AgentSessionComposition {
     /// Keeps application-provided system instructions authoritative while
     /// moving tool-, agent-, and workflow-specific state into the session's
     /// initial user context. Working-directory, skill, and language state
-    /// remain part of the stable provider system prefix.
-    /// `knownProjects` behaves as in `standardPromptSections`; without a `cwd`
-    /// there is no roster and no known projects to list.
+    /// remain part of the stable provider system prefix. Without a `cwd`
+    /// there is no roster.
     public static func appProvidedPromptSections(
         _ providedSystemPrompt: String,
         cwd: String? = nil,
         allowedToolNames: Set<String>?,
         selectedAgent: AgentProfile?,
-        responseLanguageSection: String? = SystemPromptBuilder.responseLanguageSection(),
-        knownProjects: KnownProjects? = nil
+        responseLanguageSection: String? = SystemPromptBuilder.responseLanguageSection()
     ) -> SystemPromptSections {
         let memoryToolEnabled = memoryToolEnabled(allowedToolNames)
         let alreadyHasSkillSection = providedSystemPrompt.contains(
@@ -176,24 +137,20 @@ public enum AgentSessionComposition {
                 allowedToolNames: allowedToolNames,
                 selectedAgentSection: selectedAgent?.promptSection,
                 selectedAgentRole: selectedAgent?.role,
-                knownProjects: knownProjects,
                 selectedSkillSection: SystemPromptBuilder.staticSkillSection
             )
             .dynamicContext
         } ?? [
             selectedAgent?.promptSection,
             SystemPromptBuilder.taskOrchestrationSection(
-                allowedToolNames: allowedToolNames,
-                delegatesByRole: selectedAgent?.role.delegatesByRole == true,
-                worksAcrossProjects: selectedAgent?.role.worksAcrossProjects == true
+                allowedToolNames: allowedToolNames
             ),
             SystemPromptBuilder.collaborationSection(
                 allowedToolNames: allowedToolNames
             ),
             memoryToolEnabled
                 ? MemoryService.toolUsagePromptSection(
-                    readOnly: memoryToolsAreReadOnly(allowedToolNames),
-                    worksAcrossProjects: selectedAgent?.role.worksAcrossProjects == true
+                    readOnly: memoryToolsAreReadOnly(allowedToolNames)
                 )
                 : nil
         ]
@@ -202,34 +159,6 @@ public enum AgentSessionComposition {
         return SystemPromptSections(
             systemPrompt: systemSections.joined(separator: "\n\n"),
             dynamicContext: dynamicContext
-        )
-    }
-
-    /// The signature that took the folders of the launch folder, which an
-    /// Organizer session no longer lists. The value is ignored: the session
-    /// context lists the known projects, as ``appProvidedPromptSections(_:cwd:allowedToolNames:selectedAgent:responseLanguageSection:knownProjects:)``
-    /// composes it.
-    @available(
-        *,
-        deprecated,
-        message: "The launch folder is no longer listed: a session that works across projects lists its known projects. Pass knownProjects: instead of launchFolderProjects:, which is ignored."
-    )
-    @_disfavoredOverload
-    public static func appProvidedPromptSections(
-        _ providedSystemPrompt: String,
-        cwd: String? = nil,
-        allowedToolNames: Set<String>?,
-        selectedAgent: AgentProfile?,
-        responseLanguageSection: String? = SystemPromptBuilder.responseLanguageSection(),
-        launchFolderProjects: LaunchFolderProjects? = nil
-    ) -> SystemPromptSections {
-        appProvidedPromptSections(
-            providedSystemPrompt,
-            cwd: cwd,
-            allowedToolNames: allowedToolNames,
-            selectedAgent: selectedAgent,
-            responseLanguageSection: responseLanguageSection,
-            knownProjects: nil
         )
     }
 }

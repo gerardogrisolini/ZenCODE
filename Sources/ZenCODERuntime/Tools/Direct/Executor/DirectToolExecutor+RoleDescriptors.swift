@@ -28,15 +28,10 @@ extension DirectToolExecutor {
     ///   description of `agent.create` and of its `profile`, `model`, and
     ///   `coordinator` properties that they are not available to it: it
     ///   delegates by `profileRole` and `complexity`, the runtime selects the
-    ///   binding, and its sub-agents work in its own directory. It never gets
-    ///   the known projects of the next case, even with a role that works
-    ///   across projects.
-    /// - A role that works across projects
-    ///   (``AgentProfileRole/worksAcrossProjects``) names the folder of an
-    ///   `agent.create` item by a known project, and reads the memory of a
-    ///   known project with the optional `project` property of `memory.read`,
-    ///   `memory.search`, and `memory.get` (the only addition to a schema, and
-    ///   never a required one).
+    ///   binding, and its sub-agents work in its own directory.
+    ///
+    /// No role rewrites a descriptor at present: every other session gets
+    /// `descriptor` unchanged.
     static func descriptor(
         _ descriptor: DirectToolDescriptor,
         forRole role: AgentProfileRole?,
@@ -45,24 +40,7 @@ extension DirectToolExecutor {
         if isDelegatedCoordinator, descriptor.name == "agent.create" {
             return delegatedCoordinatorCreateDescriptor(descriptor)
         }
-        guard let role else {
-            return descriptor
-        }
-        switch descriptor.name {
-        case "agent.create" where role.worksAcrossProjects:
-            return descriptor.replacing(inputSchema: DirectSubAgentRuntime.knownProjectsCreateSchema)
-        case "memory.read", "memory.search", "memory.get":
-            guard role.worksAcrossProjects,
-                  let schema = MemoryTool.addingProjectProperty(to: descriptor.inputSchema) else {
-                return descriptor
-            }
-            return descriptor.replacing(
-                description: "\(descriptor.description) \(MemoryTool.projectDescriptionSentence)",
-                inputSchema: schema
-            )
-        default:
-            return descriptor
-        }
+        return descriptor
     }
 
     // MARK: - The delegated coordinator's agent.create
@@ -84,8 +62,8 @@ extension DirectToolExecutor {
     /// The `agent.create` descriptor the delegated coordinator sees: the one of
     /// the catalog with the same properties, types, and `required`, in which the
     /// description of the tool and of `profile`, `model`, and `coordinator` say
-    /// they are not available to it, and which names no known project, because
-    /// the runtime confines its sub-agents to its own directory.
+    /// they are not available to it; the runtime confines its sub-agents to its
+    /// own directory.
     ///
     /// Each description is replaced in place, so everything else of the schema
     /// stays as it is, key order included. A property the schema lacks is left

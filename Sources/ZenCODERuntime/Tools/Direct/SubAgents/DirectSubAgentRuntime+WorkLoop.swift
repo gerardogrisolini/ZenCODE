@@ -115,10 +115,10 @@ extension DirectSubAgentRuntime {
                 // Delegated turns get automatic recall as well. The workspace
                 // is read from the agent's own session snapshot, so a sub-agent
                 // working in a different directory recalls from that
-                // workspace's graph rather than the coordinator's; an organizer
-                // profile recalls from the global graph instead, as its memory
-                // tools do. The main model reads and writes durable memory
-                // explicitly through the `memory.*` tools — there is no automatic
+                // workspace's graph rather than the coordinator's, as its
+                // memory tools do, whatever its role. The main model reads and
+                // writes durable memory explicitly through the `memory.*`
+                // tools — there is no automatic
                 // extraction and no second LLM call after any turn.
                 let memoryBlock: String?
                 if let workspaceRootURL = await work.backend
@@ -126,10 +126,7 @@ extension DirectSubAgentRuntime {
                     .map({ URL(fileURLWithPath: $0.workingDirectoryPath) }) {
                     memoryBlock = await MemoryTurnCoordinator.shared.memoryBlock(
                         sessionID: work.sessionID,
-                        graphTarget: MemoryGraphTarget.resolved(
-                            profileRole: agents[agentID]?.profileRole,
-                            workingDirectory: workspaceRootURL
-                        ),
+                        graphTarget: .workspace(workspaceRootURL.standardizedFileURL),
                         prompt: work.prompt,
                         // Only the entries the agent's own profile wrote.
                         author: agents[agentID]?.profileName

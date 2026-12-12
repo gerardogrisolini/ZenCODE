@@ -53,8 +53,6 @@ extension ChatSessionController {
         sessionID = newSessionID
         resetFileArtifactState()
         cacheKey = nil
-        // The new session reads the known projects anew when it is created.
-        knownProjectsCache = nil
         history = []
         replaceTranscript(with: [])
         savedSessionState.systemPromptOverride = nil

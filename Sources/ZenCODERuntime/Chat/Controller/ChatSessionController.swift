@@ -131,25 +131,9 @@ public final class ChatSessionController {
     public package(set) var selection: ChatSessionSelection
     /// The link to the saved session and the prompt it was restored with.
     public package(set) var savedSessionState = ChatSavedSessionState()
-    /// The known projects read for the selected agent when its role works
-    /// across projects, together with the selection they were read for. The
-    /// prompt is recomposed on every send, so the listing must be a snapshot
-    /// taken at selection time instead of a fresh read: selecting an agent,
-    /// loading a saved session, and starting a new one clear it, and the next
-    /// composition (the session creation) reads the projects again. Transient:
-    /// never copied into snapshots, checkpoints, or persisted session models.
-    var knownProjectsCache: KnownProjectsCache?
     /// The installed prompt skills, discovered on first use. Cleared when a
     /// skill is installed or uninstalled.
     var availableSkillsCache: [PromptSkill]?
-
-    /// A known-projects listing and the key (see
-    /// ``ProjectAgentSelectionStore/selectionKey(for:)``) of the agent
-    /// selection it was read for.
-    struct KnownProjectsCache: Sendable {
-        let agentKey: String
-        let projects: KnownProjects
-    }
 
     /// A controller that only runs turns: session operations and the MCP part
     /// of the tool catalog are unavailable (``managementRuntime`` is `nil`).

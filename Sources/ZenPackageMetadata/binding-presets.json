@@ -116,7 +116,7 @@
                 ],
                 "defaultModelBindingID": "claude:claude-sonnet-5-5"
             },
-            "organizer": {
+            "generic": {
                 "modelBindings": [
                     {
                         "capability" : 8,
@@ -244,7 +244,7 @@
                 ],
                 "defaultModelBindingID": "chatgpt:gpt-6.1-terra"
             },
-            "organizer": {
+            "generic": {
                 "modelBindings": [
                     {
                         "capability" : 8,
@@ -330,7 +330,7 @@
                 ],
                 "defaultModelBindingID": "deepseek:deepseek-flash"
             },
-            "organizer": {
+            "generic": {
                 "modelBindings": [
                     {
                         "capability" : 7,
@@ -458,7 +458,7 @@
                 ],
                 "defaultModelBindingID": "openrouter:z-ai/glm-5.3-flash"
             },
-            "organizer": {
+            "generic": {
                 "modelBindings": [
                     {
                         "capability" : 6,

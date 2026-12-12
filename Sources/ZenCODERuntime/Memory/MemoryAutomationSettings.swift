@@ -13,7 +13,7 @@ import ToolCore
 /// Environment-driven configuration for the automatic recall pipeline.
 ///
 /// Recall runs over the session's memory graph inline before each turn: the
-/// workspace graph, or the global graph for an organizer profile. With no
+/// workspace graph of its working directory, for every profile. With no
 /// embedding endpoint configured it is pure lexical BM25 (the graph expansion
 /// is off by default), which is local and bounded by the recall timeout. When
 /// an endpoint is configured, semantic similarity adds a bounded HTTP call to

@@ -89,9 +89,11 @@ extension ZenCODEACPBridge {
     }
 
     /// The profile of the agent a saved session was saved with: by `id`, then
-    /// by `name` (``ChatSessionController/agentSelectionKey(_:)``), as
-    /// ``ChatSessionController/restoredAgent(for:)`` finds it; `nil` when the
-    /// session was saved without one, the profile no longer exists, or the
+    /// by `name` (``ChatSessionController/agentSelectionKey(_:)``), then the
+    /// Generic replacement of the retired Organizer
+    /// (``AgentProfileStore/retiredProfileReplacement(forSavedAgentID:in:)``),
+    /// as ``ChatSessionController/restoredAgent(for:)`` finds it; `nil` when
+    /// the session was saved without one, the profile no longer exists, or the
     /// profiles cannot be read.
     private func savedACPAgentProfile(id: String?, name: String?) -> AgentProfile? {
         guard id != nil || name != nil,
@@ -103,9 +105,11 @@ extension ZenCODEACPBridge {
         }
         if let name {
             let key = ChatSessionController.agentSelectionKey(name)
-            return agents.first { ChatSessionController.agentSelectionKey($0.name) == key }
+            if let agent = agents.first(where: { ChatSessionController.agentSelectionKey($0.name) == key }) {
+                return agent
+            }
         }
-        return nil
+        return AgentProfileStore.retiredProfileReplacement(forSavedAgentID: id, in: agents)
     }
 
     /// The configuration of the live `session` routed to `agent` for the rest of

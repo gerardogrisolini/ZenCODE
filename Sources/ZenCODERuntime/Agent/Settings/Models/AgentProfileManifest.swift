@@ -235,6 +235,8 @@ public struct AgentProfile: Codable, Hashable, Sendable {
 
     /// Strict decoding of the required role: a missing, non-string, or unknown
     /// value fails with an error that names the profile and the valid roles.
+    /// The retired `organizer` role is read as `generic` (legacy path kept for
+    /// manifests not yet rewritten by ``AgentRetiredRoleMigration``).
     private static func decodeRole(
         from container: KeyedDecodingContainer<CodingKeys>,
         profileName: String
@@ -247,6 +249,9 @@ public struct AgentProfile: Codable, Hashable, Sendable {
             rawValue = try container.decode(String.self, forKey: .role)
         } catch {
             throw AgentProfileRoleDecodingError.invalid(profile: profileName, value: nil)
+        }
+        if rawValue == AgentProfileRole.retiredOrganizerRawValue {
+            return .generic
         }
         guard let role = AgentProfileRole(rawValue: rawValue) else {
             throw AgentProfileRoleDecodingError.invalid(profile: profileName, value: rawValue)

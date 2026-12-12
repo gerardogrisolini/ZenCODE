@@ -10,6 +10,32 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+**This release breaks compatibility: the next release is 9.0.0.** The
+`Organizer` agent and its `organizer` role are replaced by `Generic`. ZenCODE
+migrates `agents.json` and the per-project agent selections by itself at the
+first start, but `--agent Organizer` no longer exists (there is no alias):
+update crontab entries, scripts, and ACP clients that name it to `Generic`. See
+**Changed**, **Deprecated**, and **Removed** below, and
+[Docs/agents.md](Docs/agents.md#generic-replaces-organizer).
+
+### Added
+
+- The recommended `Generic` agent (ID and role `generic`), an all-round
+  assistant: it answers directly or researches on the web with the `web.*` tools,
+  citing its sources; on macOS, with the `macOS` feature installed and enabled, it
+  manages the day through the `macos.*` tools; and it delegates project work to
+  the profiles of the delegatable roster. Its tools are the `macOS` feature (on
+  macOS only), `web-tools`, `memory`, and `sub-agents`. Unlike the `Organizer`,
+  which was recommended on macOS only, it is among the recommended profiles on
+  every platform, so `AgentProfileStore.defaultProfiles()` returns the same seven
+  profiles everywhere. New public `AgentProfileStore.genericAgentName` and
+  `AgentProfileStore.genericToolNames`, and `AgentRetiredRoleMigration`. See
+  [Docs/agents.md](Docs/agents.md#generic).
+- `zen --setup` > **Data management** > **Clean memory**: **Delete global memory
+  folder**, offered for the global graph, which no agent uses any longer. It
+  deletes `~/.zencode/memory/global/` after `Delete the global memory folder?`
+  (default No) with the exact path; no copy is kept.
+
 ### Changed
 
 - `/voice` now controls only live voice, and it is offered only while the
@@ -92,6 +118,70 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - In the macOS app, switching tab (to a sub-agent or back to the conversation)
   no longer stops the answer that live voice is speaking. Esc in the
   conversation, a change of session or of window, and `/voice` stop it.
+- **Breaking:** the `Organizer` is migrated to `Generic` automatically, once. At
+  the start of `zen` (every mode, `zen --ui` included), of `zen --setup`, and of
+  the macOS app, and after **Data management** > **Import backup**,
+  `AgentRetiredRoleMigration` rewrites `agents.json` at JSON level, under the
+  manifest lock, so keys ZenCODE does not read are kept: the system `Organizer`
+  (ID and role `organizer`) becomes the recommended `Generic` in place (its `id`,
+  `name`, `instructions`, `symbolName`, `readOnly`, `role`, and `tools` take the
+  recommended values; its model bindings, default binding, and skills are kept),
+  except that, when another profile already has `generic` as its ID or name, the
+  `Organizer` is removed and that profile is kept; a custom profile with the
+  `organizer` role only gets the `generic` role. The per-project agent
+  selections (`projects/<project key>/agents.json`) that name `organizer` name
+  `generic` instead, unless a profile still has the `organizer` ID; if they
+  cannot be rewritten, `agents.json` is left as it was and the migration is
+  retried at the next start. A manifest with no `organizer` role is never
+  touched. After the commit ZenCODE prints one message on standard error, once:
+  what became of the `Organizer`, the custom profiles whose role changed, and
+  that these agents now use the memory of the folder they are started in, no
+  longer list known projects, and delegate by profile, with the path of the
+  global memory that is no longer read and the reminder to update any
+  `--agent Organizer` reference to `--agent Generic`. An edited `Organizer` loses
+  its instructions and tools: they become the recommended ones.
+- **Breaking:** `--agent Organizer`, `/agents Organizer`, `/cron add -agent
+  Organizer`, and an ACP agent named `Organizer` now fail as an unknown agent
+  (`Unknown agent 'Organizer'. Available agents: …` in the terminal and in the
+  headless modes), like any other unknown name, once the migration has run. There
+  is no alias. A crontab entry that still names it fails at every run: update
+  crontab entries (`/cron remove <n>`, then `/cron add -agent Generic …`),
+  scripts, and ACP clients to `Generic`.
+- The bundled binding presets (`binding-presets.json`) have a `generic` block
+  where they had an `organizer` block, with the same model bindings, so the
+  profile `generic` gets its bindings from them.
+- Every session now uses the workspace memory graph of its working directory for
+  its `memory.*` tools and its automatic recall, whatever the role of its
+  profile, `Generic` included. `<support>/memory/global/` is neither read,
+  written, nor migrated: it stays until you delete it. A session of the former
+  `Organizer` no longer lists `Known projects`, delegates through the roster of
+  its project's profiles instead of by role, and its `agent.create`
+  `workingDirectory` is again a directory inside its own working directory.
+- A manifest that had no `Organizer` (for example on Linux) is not changed by the
+  migration: it gets `Generic` by regenerating the recommended profiles in
+  `zen --setup` (which replaces the whole list) or by adding a profile with the
+  `generic` role. In setup, **Use recommended instructions** works for `Generic`
+  on every platform.
+- A saved session whose agent was the `Organizer` (`organizer` as its agent ID)
+  resumes with `Generic` once no profile has the `organizer` ID, in the
+  terminal, in ACP, and in the app. Saved sessions are not rewritten, and the
+  chat controller composes the system prompt anew instead of reusing the one
+  saved for the `Organizer`.
+
+### Deprecated
+
+- `MemoryGraphTarget.global` and
+  `MemoryGraphTarget.resolved(profileRole:workingDirectory:)`: no session
+  addresses the global graph any more, and `resolved` always returns the
+  workspace graph of `workingDirectory`, whatever the role. They stay source
+  compatible and will be removed in a later compatibility release.
+- The tolerant reading of `"role": "organizer"` as `generic` in `agents.json`
+  and the mapping of saved sessions with the `organizer` agent ID to the
+  `Generic` profile
+  (`AgentProfileStore.retiredProfileReplacement(forSavedAgentID:in:)`), with
+  `AgentRetiredRoleMigration` itself: legacy paths of this migration, to be
+  removed in a later compatibility release (Migration Rule 7 in
+  [Docs/architecture.md](Docs/architecture.md)).
 
 ### Removed
 
@@ -124,6 +214,47 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `speakingChanged` and `state`/`stateUpdates()`; the host requirements for
   texts, lifecycle (`voiceModeDidStart`/`voiceModeDidStop`), live voice and
   `voiceModeDeliverSpeakingChanged`; and `AgentVoiceSettingsManifest(enabled:)`.
+- **Breaking:** the `Organizer` role and profile. `AgentProfileRole.organizer`
+  (a manifest that still says `"role": "organizer"` is read as `generic` and
+  migrated, see Deprecated), `AgentProfileStore.organizerAgentName` and
+  `AgentProfileStore.organizerToolNames` (replaced by `genericAgentName` and
+  `genericToolNames`), and the three role flags `AgentProfileRole.usesGlobalMemory`,
+  `delegatesByRole`, and `worksAcrossProjects`. The recommended profiles no
+  longer include an `Organizer`.
+- **Breaking:** the known projects. A session no longer records its folder in
+  `<support>/projects/<project key>/project.json`, and nothing reads that file
+  or lists `Known projects` in a session context: the files that earlier
+  versions wrote stay on disk, unused, until you delete them. Public API
+  removed: `KnownProject`, `KnownProjects`, `KnownProjectResolutionError`,
+  `SystemPromptBuilder.knownProjectsSection(_:)`, and the `knownProjects:`
+  parameter of `AgentStandaloneSystemPrompt.promptSections`,
+  `AgentSessionComposition.standardPromptSections`, and
+  `AgentSessionComposition.appProvidedPromptSections`.
+- **Breaking:** the `project` argument of the memory tools, which let the
+  `Organizer` read another project's memory. `memory.read`, `memory.search`,
+  `memory.get`, `memory.write`, `memory.update`, `memory.archive`, and
+  `memory.restore` refuse it, with `<tool> does not accept project: reading
+  another project's memory was removed. Omit project to use the memory of your
+  working directory.`; an absent or `null` `project` is accepted, and no
+  descriptor advertises it. The global memory graph is no longer used by any
+  session (see Deprecated).
+- **Breaking:** `DirectSubAgentRuntime.parentProfileRole`, the `delegatesByRole:`
+  and `worksAcrossProjects:` parameters of
+  `SystemPromptBuilder.standalonePromptSections`, and the `worksAcrossProjects:`
+  parameter of `SystemPromptBuilder.taskOrchestrationSection` and
+  `SystemPromptBuilder.roleDelegationSection`. `agent.create` takes no known
+  project as `workingDirectory` any more: it is a directory inside the
+  coordinator's own for every profile.
+- **Breaking:** `LaunchFolderProjects`,
+  `SystemPromptBuilder.launchFolderProjectsSection(_:)`, and the deprecated
+  `launchFolderProjects:` and `listLaunchFolder:` overloads of
+  `AgentStandaloneSystemPrompt.promptSections`,
+  `AgentSessionComposition.standardPromptSections`, and
+  `AgentSessionComposition.appProvidedPromptSections`, deprecated since 8.0.0,
+  removed with this major version. `AgentStandaloneSystemPrompt.promptSections`
+  keeps its `selectedAgentRole:` parameter, which no longer changes the prompt.
+- `Docs/organizer.md`: the `Generic` agent is described in
+  [Docs/agents.md](Docs/agents.md#generic), with no guide of its own.
 
 ### Fixed
 

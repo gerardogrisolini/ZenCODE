@@ -6,7 +6,7 @@
 //
 //  Setup › Data management › Clean memory: pick a memory graph, preview what a
 //  cleanup would do, and apply it after an explicit confirmation, or delete
-//  the memory folder of another project.
+//  the memory folder of another project or of the unused global graph.
 //
 
 import Foundation
@@ -27,7 +27,8 @@ extension ZenCODESetupRunner {
         /// its stores by.
         let graphURL: URL
         let directoryName: String
-        /// The graph shared by every project.
+        /// The deprecated global graph, which no agent uses any longer: it is
+        /// neither read nor written, and stays until the operator deletes it.
         let isGlobal: Bool
         /// The graph of the project this session was launched in.
         let isCurrent: Bool
@@ -145,8 +146,9 @@ extension ZenCODESetupRunner {
         }
     }
 
-    /// Deleting a folder is offered only for another project: the current
-    /// project's graph is in use and the global graph is shared.
+    /// Deleting a folder is offered for every graph but the current project's,
+    /// which is in use: for another project, and for the global graph, which
+    /// no agent uses any longer.
     static func memoryCleanupActionItems(
         for item: MemoryGraphInventoryItem
     ) -> [TerminalCheckboxMenuItem<MemoryCleanupAction>] {
@@ -157,7 +159,15 @@ extension ZenCODESetupRunner {
                 detail: "preview, then clean this graph"
             )
         ]
-        if !item.isGlobal, !item.isCurrent {
+        if item.isGlobal {
+            items.append(
+                TerminalCheckboxMenuItem(
+                    value: .deleteFolder,
+                    title: "Delete global memory folder",
+                    detail: "no longer used by any agent; remove the whole directory"
+                )
+            )
+        } else if !item.isCurrent {
             items.append(
                 TerminalCheckboxMenuItem(
                     value: .deleteFolder,
@@ -451,13 +461,14 @@ extension ZenCODESetupRunner {
         AgentOutput.standardError.writeString(summary + "\n")
     }
 
-    /// Deletes another project's whole memory directory after an explicit
-    /// confirmation naming the exact path. No copy is kept.
+    /// Deletes the whole memory directory of another project, or of the global
+    /// graph, after an explicit confirmation naming the exact path. No copy is
+    /// kept. The current project's directory is never deleted: it is in use.
     private static func runMemoryFolderDeletion(
         _ item: MemoryGraphInventoryItem,
         fileManager: FileManager
     ) async throws {
-        guard !item.isCurrent, !item.isGlobal else {
+        guard !item.isCurrent else {
             return
         }
         AgentOutput.standardError.writeString(
@@ -469,7 +480,9 @@ extension ZenCODESetupRunner {
             """
         )
         guard try promptYesNo(
-            "Delete this project's memory folder?",
+            item.isGlobal
+                ? "Delete the global memory folder?"
+                : "Delete this project's memory folder?",
             defaultValue: false
         ) else {
             AgentOutput.standardError.writeString("Deletion cancelled.\n\n")

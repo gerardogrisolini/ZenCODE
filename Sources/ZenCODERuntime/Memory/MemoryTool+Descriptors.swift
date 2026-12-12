@@ -5,7 +5,6 @@
 //  The memory tool descriptors and their JSON input schemas.
 //
 
-import Foundation
 import ToolCore
 
 extension MemoryTool {
@@ -200,33 +199,4 @@ extension MemoryTool {
         archiveDescriptor,
         restoreDescriptor
     ]
-
-    // MARK: - Reading the memory of a project
-
-    /// Description of the optional `project` property that `memory.read`,
-    /// `memory.search`, and `memory.get` have for a role that works across
-    /// projects (``AgentProfileRole/worksAcrossProjects``).
-    static let projectPropertyDescription = "Optional. Name or absolute path of a known project (see Known projects). Reads that project's memory instead of yours: read-only, with the entries of all authors."
-
-    /// The sentence the description of those tools gains for the same role.
-    static let projectDescriptionSentence = "With project (the name or absolute path of a known project; see Known projects) it reads that project's memory instead of yours: read-only, with the entries of all authors."
-
-    /// `schema`, the input schema of a read tool, with the optional `project`
-    /// property added to its `properties`; the rest, `required` included, is
-    /// kept. `nil` when `schema` is not an object schema with `properties`.
-    static func addingProjectProperty(to schema: String) -> String? {
-        guard case var .object(fields)? = try? JSONDecoder().decode(JSONValue.self, from: Data(schema.utf8)),
-              case var .object(properties)? = fields["properties"] else {
-            return nil
-        }
-        properties[projectArgumentName] = .object([
-            "type": .string("string"),
-            "description": .string(projectPropertyDescription),
-        ])
-        fields["properties"] = .object(properties)
-        guard case let .success(text) = JSONValue.object(fields).compactStringResult(sortedKeys: true) else {
-            return nil
-        }
-        return text
-    }
 }

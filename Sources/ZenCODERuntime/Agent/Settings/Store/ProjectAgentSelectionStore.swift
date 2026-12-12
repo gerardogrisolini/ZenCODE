@@ -88,6 +88,69 @@ public enum ProjectAgentSelectionStore {
         workspaceRootURL: URL,
         fileManager: FileManager = .default
     ) throws where IDs.Element == String {
+        let data = try encodedManifest(
+            agentIDs: agentIDs,
+            workspacePath: workspacePath(workspaceRootURL: workspaceRootURL)
+        )
+        let url = manifestURL(workspaceRootURL: workspaceRootURL, fileManager: fileManager)
+        try fileManager.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try data.write(to: url, options: .atomic)
+    }
+
+    /// Rewrites every saved selection in `<supportDirectoryURL>/projects/`
+    /// that names `reference` so it names `replacement` instead, in the
+    /// format ``save(agentIDs:workspaceRootURL:fileManager:)`` writes (the
+    /// identifiers de-duplicated by key, the saved `workspacePath` kept), with
+    /// an atomic write. Selections that do not name `reference`, and files
+    /// ``load(workspaceRootURL:fileManager:)`` would ignore (unreadable,
+    /// corrupt, another version), are not touched. Returns the rewritten
+    /// files; a failed write throws.
+    static func replacingAgentReference(
+        _ reference: String,
+        with replacement: String,
+        supportDirectoryURL: URL,
+        fileManager: FileManager = .default
+    ) throws -> [URL] {
+        let projectsURL = supportDirectoryURL.standardizedFileURL
+            .appendingPathComponent(directoryName, isDirectory: true)
+        guard fileManager.fileExists(atPath: projectsURL.path) else {
+            return []
+        }
+        let referenceKey = AgentProfileStore.profileReferenceKey(reference)
+        var rewrittenURLs: [URL] = []
+        let projectURLs = try fileManager.contentsOfDirectory(
+            at: projectsURL,
+            includingPropertiesForKeys: nil
+        ).sorted { $0.lastPathComponent < $1.lastPathComponent }
+        for projectURL in projectURLs {
+            let url = projectURL
+                .appendingPathComponent(manifestFilename, isDirectory: false)
+                .standardizedFileURL
+            guard let data = fileManager.contents(atPath: url.path),
+                  let manifest = try? JSONDecoder().decode(Manifest.self, from: data),
+                  manifest.version == currentVersion,
+                  manifest.agentIDs.contains(where: {
+                      AgentProfileStore.profileReferenceKey($0) == referenceKey
+                  }) else {
+                continue
+            }
+            let agentIDs = manifest.agentIDs.map {
+                AgentProfileStore.profileReferenceKey($0) == referenceKey ? replacement : $0
+            }
+            try encodedManifest(agentIDs: agentIDs, workspacePath: manifest.workspacePath)
+                .write(to: url, options: .atomic)
+            rewrittenURLs.append(url)
+        }
+        return rewrittenURLs
+    }
+
+    private static func encodedManifest<IDs: Sequence>(
+        agentIDs: IDs,
+        workspacePath: String
+    ) throws -> Data where IDs.Element == String {
         var identifiersByKey: [String: String] = [:]
         for agentID in agentIDs {
             guard let identifier = agentID.nilIfBlank else { continue }
@@ -97,19 +160,12 @@ public enum ProjectAgentSelectionStore {
         }
         let manifest = Manifest(
             version: currentVersion,
-            workspacePath: workspacePath(workspaceRootURL: workspaceRootURL),
+            workspacePath: workspacePath,
             agentIDs: identifiersByKey.sorted { $0.key < $1.key }.map(\.value)
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(manifest)
-
-        let url = manifestURL(workspaceRootURL: workspaceRootURL, fileManager: fileManager)
-        try fileManager.createDirectory(
-            at: url.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-        try data.write(to: url, options: .atomic)
+        return try encoder.encode(manifest)
     }
 
     // MARK: - Profile identity

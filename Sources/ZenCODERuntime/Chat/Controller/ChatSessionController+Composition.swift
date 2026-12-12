@@ -140,7 +140,6 @@ extension ChatSessionController {
             selectedAgent: selection.agent,
             locksModelToSession: environment.hostedAgentProfiles != nil,
             responseLanguageSection: responseLanguageSection,
-            knownProjects: knownProjectsForSelectedAgent(),
             worktreeSection: worktreeSection()
         )
     }
@@ -163,30 +162,6 @@ extension ChatSessionController {
 
     private nonisolated static func resolvedPath(of directory: URL) -> String {
         directory.standardizedFileURL.resolvingSymlinksInPath().path
-    }
-
-    /// The known projects for the selected agent, or `nil` when there is no
-    /// selected agent or its role does not work across projects.
-    ///
-    /// The projects are read once per selection: the cache is cleared whenever
-    /// the agent is selected (again), a session is loaded, or a new session
-    /// starts, so a prompt recomposed on a later send, a `/tools` change, or an
-    /// unchanged `/agents` menu choice reuses the same listing and never reads
-    /// the registry again.
-    func knownProjectsForSelectedAgent() -> KnownProjects? {
-        guard let agent = selection.agent, agent.role.worksAcrossProjects else {
-            return nil
-        }
-        let agentKey = ProjectAgentSelectionStore.selectionKey(for: agent)
-        if let cache = knownProjectsCache, cache.agentKey == agentKey {
-            return cache.projects
-        }
-        let projects = KnownProjects.load()
-        knownProjectsCache = KnownProjectsCache(
-            agentKey: agentKey,
-            projects: projects
-        )
-        return projects
     }
 
     func systemPromptWithActivePlanProgress(_ baseSystemPrompt: String?) -> String? {

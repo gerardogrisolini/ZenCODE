@@ -141,13 +141,10 @@ public struct AgentCoreSessionConfiguration: Sendable {
         workingDirectory.path
     }
 
-    /// The memory graph this session addresses: the global graph for an
-    /// `organizer` profile, the working directory's workspace graph otherwise.
+    /// The memory graph this session addresses: the workspace graph of its
+    /// working directory, whatever the profile's role.
     public var memoryGraphTarget: MemoryGraphTarget {
-        MemoryGraphTarget.resolved(
-            profileRole: agentRole,
-            workingDirectory: workingDirectory
-        )
+        .workspace(workingDirectory.standardizedFileURL)
     }
 
     /// Projects the shared runtime fields and adds the model-scoped settings

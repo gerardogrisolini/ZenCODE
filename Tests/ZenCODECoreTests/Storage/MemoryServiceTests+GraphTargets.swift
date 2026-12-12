@@ -36,7 +36,7 @@ extension MemoryServiceTests {
             #expect(!FileManager.default.fileExists(atPath: globalURL.path))
 
             let globalOutcome = try await service.writeEntryOutcome(
-                content: "Summary: the organizer keeps one machine-wide memory graph.",
+                content: "Summary: the global graph keeps one machine-wide memory graph.",
                 target: .global
             )
             #expect(globalOutcome.created)
@@ -130,7 +130,7 @@ extension MemoryServiceTests {
             await #expect(throws: MemoryServiceError.self) {
                 try await service.readEntries(target: nil, limit: 10)
             }
-            #expect(!FileManager.default.fileExists(atPath: MemoryGraphLocation.graphURL(for: .global).path))
+            #expect(!FileManager.default.fileExists(atPath: MemoryGraphLocation.globalGraphURL().path))
         }
     }
 }
