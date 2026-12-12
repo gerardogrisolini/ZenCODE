@@ -88,22 +88,30 @@ struct ChatCompositionTests {
 
 @Suite
 struct AgentsContextServiceTests {
-    @Test("A new global AGENTS.md holds only its title and adds nothing; the user's rules reach the prompt and are kept")
-    func theGlobalFileHoldsOnlyItsTitleUntilTheUserWritesRules() throws {
+    @Test("A missing global AGENTS.md is created with the default rules, which reach the prompt; the user's rules replace them and are kept")
+    func theGlobalFileIsCreatedWithTheDefaultRulesUntilTheUserWritesRules() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("agents-context-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let workspace = root.appendingPathComponent("workspace")
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         let service = AgentsContextService(globalAgentsDirectoryURL: root.appendingPathComponent("support"))
 
-        #expect(service.promptSection(workspaceRootURL: workspace) == nil)
-        #expect(try String(contentsOf: service.globalAgentsFileURL(), encoding: .utf8) == "# AGENTS.md\n")
+        let defaultSection = try #require(service.promptSection(workspaceRootURL: workspace))
+        let expectedDefault = AgentsContextService.defaultGlobalAgentsContent
+            .trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
+        #expect(try String(contentsOf: service.globalAgentsFileURL(), encoding: .utf8) == expectedDefault)
+        #expect(defaultSection.contains("Global context:\n## Global Operating Rules"))
+        #expect(defaultSection.contains("- Preserve unrelated user changes and do not revert work you did not make."))
+        #expect(!defaultSection.contains("## Commands"))
+        #expect(!defaultSection.contains("xcodebuild"))
+        #expect(!defaultSection.contains("# AGENTS.md"))
 
         let rules = "# AGENTS.md\n\n- Ask before destructive actions.\n"
         try rules.write(to: service.globalAgentsFileURL(), atomically: true, encoding: .utf8)
         let section = try #require(service.promptSection(workspaceRootURL: workspace))
 
         #expect(section.contains("Global context:\n- Ask before destructive actions."))
+        #expect(!section.contains("## Global Operating Rules"))
         #expect(!section.contains("# AGENTS.md"))
         #expect(try String(contentsOf: service.globalAgentsFileURL(), encoding: .utf8) == rules)
     }

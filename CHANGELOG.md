@@ -227,10 +227,11 @@ update crontab entries, scripts, and ACP clients that name it to `Generic`. See
   terminal, in ACP, and in the app. Saved sessions are not rewritten, and the
   chat controller composes the system prompt anew instead of reusing the one
   saved for the `Organizer`.
-- The global `~/.zencode/AGENTS.md` created when missing now holds only its
-  title and adds nothing to the prompt until you write rules in it (the Xcode
-  guidance is in the `xcode.*` tool descriptions). An existing file is never
-  rewritten: delete its **Commands** section by hand if unwanted.
+- The global `~/.zencode/AGENTS.md` created when missing holds again the
+  **Global Operating Rules** section, and no longer the **Commands** section
+  with the Xcode guidance (now in the `xcode.*` tool descriptions). An existing
+  file is never rewritten: edit it by hand to add the rules or drop the Xcode
+  lines.
 - The terminal, the app, and Telegram read `AGENTS.md` (global and project), the
   delegatable profiles, the default model and thinking, and the tool catalog
   once per session, as ACP does, not at every turn: a changed file used to
