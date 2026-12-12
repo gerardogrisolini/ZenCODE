@@ -127,9 +127,9 @@ unless `workingDirectory` is set (see [Sub-Agents](#sub-agents)). `/agents`
 opens one multiple-selection menu for both choices:
 
 ```text
-> [x] Developer * - General software development; the default agent
-  [x] Reviewer - /review delegates to it
-  [ ] Pippo - /review delegates to it
+> (x) Developer * - General software development; the default agent
+  (x) Reviewer - /review delegates to it
+  ( ) Pippo - /review delegates to it
 ```
 
 | Key | Effect |

@@ -12,6 +12,8 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
     struct Geometry: Equatable, Sendable { var rows: Int; var columns: Int }
     struct Modal: Equatable, Sendable {
         var title: String
+        /// Descriptive lines drawn in the body, below the title (for example
+        /// the explanation of a prompt).
         var help: [String]
         var lines: [TerminalCheckboxMenu.RenderedMenuLine]
         var focusedIndex: Int
@@ -26,6 +28,14 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
         var headerScrollOffset: Int = 0
         /// Whether the header table, not the item list, currently has control.
         var headerFocused: Bool = false
+        /// Label drawn in the top border (`╭─ Label ───╮`), in the border
+        /// colour: where the menu or prompt was opened from. `nil` draws the
+        /// plain border. A `title` equal to it is not repeated in the body.
+        var frameTitle: String? = nil
+        /// Key-help lines of a menu (`↑/↓ move · Enter select · Esc/Q cancel`).
+        /// Without a frame title they follow `help` in the body; with one they
+        /// are drawn in the bottom border, on the right (`╰─── Keys ─╯`).
+        var keys: [String] = []
     }
     private enum Presentation: Equatable, Sendable {
         case menu(Modal)
@@ -496,7 +506,9 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
             items = wrapped.enumerated().map { .init(text: $0.element, itemIndex: $0.offset) }
         }
         let capacity = max(1, geometry.rows - footerRows - 4)
-        let fixed = [modal.title] + modal.help + [""]
+        let fixed = Self.menuFixedLines(
+            title: modal.title, help: modal.help, keys: modal.keys, frameTitle: modal.frameTitle
+        )
         let itemCapacity = max(1, capacity - fixed.count)
         // A header that does not fit scrolls inside a share of the rows; the
         // items keep the rest.
@@ -510,6 +522,58 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
             fixed: fixed, items: items, focusedIndex: focusedIndex,
             capacity: capacity, itemCapacity: itemCapacity, header: header
         )
+    }
+    /// The lines a menu shows above its items. Without a frame title they are
+    /// the title, the help, the key help and a blank separator. With one, the
+    /// body always opens with a blank line under the top border; the key help
+    /// goes to the bottom border (see ``menuBottomBorder(keys:columns:)``);
+    /// the title is left out when it is empty or the same as the frame title,
+    /// which already shows it in the top border; and a blank separator follows
+    /// the title and the help only when there is one of them.
+    static func menuFixedLines(
+        title: String,
+        help: [String],
+        keys: [String] = [],
+        frameTitle: String?
+    ) -> [String] {
+        guard let frame = framedTitle(frameTitle) else { return [title] + help + keys + [""] }
+        let shown = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lines = (shown.isEmpty || shown == frame ? [] : [title]) + help
+        return [""] + (lines.isEmpty ? [] : lines + [""])
+    }
+    /// `frameTitle` without surrounding blanks, or `nil` when there is none:
+    /// only a menu with a frame title draws labels in its borders.
+    private static func framedTitle(_ frameTitle: String?) -> String? {
+        let frame = frameTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return frame.isEmpty ? nil : frame
+    }
+    /// The top border of a menu frame `columns` wide. Plain (`╭───╮`) without a
+    /// title, or with fewer than 6 columns, where a label does not fit; with one,
+    /// `╭─ Title ───╮`, the title cut to fit. The whole line is in the border
+    /// colour, the title included.
+    static func menuTopBorder(title: String?, columns: Int) -> String {
+        let border = TerminalStyle.Chrome.border, reset = TerminalStyle.reset
+        let label = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !label.isEmpty, columns >= 6 else {
+            return border + "╭" + String(repeating: "─", count: max(0, columns - 2)) + "╮" + reset
+        }
+        let fitted = TerminalCheckboxMenu.fitLine(label, width: columns - 5)
+        let rule = String(repeating: "─", count: max(0, columns - TerminalANSIText.visibleWidth(fitted) - 5))
+        return border + "╭─ " + fitted + " " + rule + "╮" + reset
+    }
+    /// The bottom border of a menu frame `columns` wide. Plain (`╰───╯`)
+    /// without key help, or with fewer than 6 columns, where it does not fit;
+    /// with it, the key help on the right, `╰─── Keys ─╯`, cut to fit. The
+    /// whole line is in the border colour, the key help included.
+    static func menuBottomBorder(keys: String?, columns: Int) -> String {
+        let border = TerminalStyle.Chrome.border, reset = TerminalStyle.reset
+        let label = keys?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !label.isEmpty, columns >= 6 else {
+            return border + "╰" + String(repeating: "─", count: max(0, columns - 2)) + "╯" + reset
+        }
+        let fitted = TerminalCheckboxMenu.fitLine(label, width: columns - 5)
+        let rule = String(repeating: "─", count: max(0, columns - TerminalANSIText.visibleWidth(fitted) - 5))
+        return border + "╰" + rule + " " + fitted + " ─╯" + reset
     }
     /// Largest header scroll offset `modal` accepts with the current geometry
     /// and footer; `0` when the header is not scrollable.
@@ -589,11 +653,20 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
     private func menuSequence() -> String {
         let width = max(1, geometry.columns - 4)
         let border = TerminalStyle.Chrome.border, reset = TerminalStyle.reset
-        let rule = String(repeating: "─", count: max(0, geometry.columns - 2))
         let lines = modalLines()
-        let box = [border + "╭" + rule + "╮" + reset]
+        let frameTitle: String?
+        let keys: String?
+        if case let .menu(modal)? = modals.last?.value {
+            frameTitle = modal.frameTitle
+            // Only a framed menu moves its key help to the bottom border.
+            keys = Self.framedTitle(modal.frameTitle) == nil ? nil : modal.keys.joined(separator: " · ")
+        } else {
+            frameTitle = nil
+            keys = nil
+        }
+        let box = [Self.menuTopBorder(title: frameTitle, columns: geometry.columns)]
             + lines.map { border + "│" + reset + " " + TerminalCheckboxMenu.padded(TerminalCheckboxMenu.fitLine($0, width: width), width: width) + " " + border + "│" + reset }
-            + [border + "╰" + rule + "╯" + reset]
+            + [Self.menuBottomBorder(keys: keys, columns: geometry.columns)]
         return Array(box.suffix(menuRowCount(lineCount: lines.count))).enumerated().map { cup(chromeTop + $0.offset) + "\u{1B}[2K" + $0.element }.joined()
     }
 }

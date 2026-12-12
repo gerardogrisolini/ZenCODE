@@ -84,11 +84,14 @@ extension ZenCODEAgentProfileSetupRunner {
 
             case .add:
                 let currentAgent = agent
-                let prompted = try ZenCODESetupRunner.returningToMenuOnCancel(
-                    "Add model binding cancelled.",
-                    write: write,
-                    { try promptBinding(currentAgent, models) }
-                )
+                // What the chosen entry opens shows it in its top border.
+                let prompted = try ZenCODESetupRunner.inSetupFrame(for: action, in: items, {
+                    try ZenCODESetupRunner.returningToMenuOnCancel(
+                        "Add model binding cancelled.",
+                        write: write,
+                        { try promptBinding(currentAgent, models) }
+                    )
+                })
                 // `nil` (Esc) or `.some(nil)` ("No dedicated model"): nothing to add.
                 guard let binding = prompted ?? nil else {
                     continue
@@ -107,11 +110,13 @@ extension ZenCODEAgentProfileSetupRunner {
                     continue
                 }
                 let currentAgent = agent
-                let edited = try ZenCODESetupRunner.returningToMenuOnCancel(
-                    "Edit binding cancelled.",
-                    write: write,
-                    { try editBinding(binding, currentAgent, models) }
-                )
+                let edited = try ZenCODESetupRunner.inSetupFrame(for: action, in: items, {
+                    try ZenCODESetupRunner.returningToMenuOnCancel(
+                        "Edit binding cancelled.",
+                        write: write,
+                        { try editBinding(binding, currentAgent, models) }
+                    )
+                })
                 // `nil` (Esc in Edit binding) or `.some(nil)` (Esc on the
                 // action menu): the binding stays as it was.
                 if let updatedAgent = edited ?? nil {
@@ -175,7 +180,12 @@ extension ZenCODEAgentProfileSetupRunner {
 
         switch action {
         case .edit:
-            guard let updatedBinding = try promptBinding(agent, binding, models) else {
+            // Only Edit binding opens prompts; Make default and Remove binding
+            // act at once.
+            let prompted = try ZenCODESetupRunner.inSetupFrame(for: action, in: actions, {
+                try promptBinding(agent, binding, models)
+            })
+            guard let updatedBinding = prompted else {
                 let remainingBindings = agent.modelBindings.filter { $0.id != binding.id }
                 return profile(
                     basedOn: agent,

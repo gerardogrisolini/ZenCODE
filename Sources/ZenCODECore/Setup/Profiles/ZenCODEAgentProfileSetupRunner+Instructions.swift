@@ -61,42 +61,46 @@ extension ZenCODEAgentProfileSetupRunner {
                 """
             )
 
+            let choices = instructionEditChoiceItems(
+                hasExistingInstructions: true,
+                offersRecommendedInstructions: recommended != nil
+            )
             guard let choice = selectChoice(
                 "Agent instructions",
-                instructionEditChoiceItems(
-                    hasExistingInstructions: true,
-                    offersRecommendedInstructions: recommended != nil
-                ),
+                choices,
                 AgentInstructionsEditChoice.keep
             ) else {
                 throw ZenCODESetupError.cancelled
             }
 
-            switch choice {
-            case .keep:
-                return defaultValue
-            case .editInEditor:
-                return try editInstructionsInEditor(defaultValue: defaultValue)
-            case .useRecommended:
-                guard let recommended else {
+            // What the chosen entry opens shows it in its top border.
+            return try ZenCODESetupRunner.inSetupFrame(for: choice, in: choices) { () throws -> String? in
+                switch choice {
+                case .keep:
                     return defaultValue
+                case .editInEditor:
+                    return try editInstructionsInEditor(defaultValue: defaultValue)
+                case .useRecommended:
+                    guard let recommended else {
+                        return defaultValue
+                    }
+                    write(
+                        """
+
+                        Recommended agent instructions:
+                        ---
+                        \(recommended)
+                        ---
+
+                        """
+                    )
+                    let replace = try promptYesNo(
+                        "Replace the current instructions with the recommended ones?",
+                        defaultValue: false,
+                        selectOne: confirmReplacement
+                    )
+                    return replace ? recommended : defaultValue
                 }
-                write(
-                    """
-
-                    Recommended agent instructions:
-                    ---
-                    \(recommended)
-                    ---
-
-                    """
-                )
-                let replace = try promptYesNo(
-                    "Replace the current instructions with the recommended ones?",
-                    defaultValue: false,
-                    selectOne: confirmReplacement
-                )
-                return replace ? recommended : defaultValue
             }
         }
 

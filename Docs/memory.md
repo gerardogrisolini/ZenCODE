@@ -748,10 +748,14 @@ Bulk cleanup of a graph runs only from `zen --setup` › Data management ›
 or automatic run, and nothing is saved in `settings.json` or read from the
 environment (the thresholds are asked for each time). The flow lists the graphs
 found under `<supportDirectory>/memory/` (the current project, the deprecated
-global graph, and the other projects), applies the chosen rules to one of them, and shows a
-preview with counts and titles before asking for an explicit confirmation
-(default No). The rules, which can be combined, measure age from the last
-change, `max(createdAt, updatedAt)`, like retrieval does:
+global graph, and the other projects), applies the chosen rules to the graphs
+ticked on the list (Space or X ticks, A all, N none; with nothing ticked,
+Enter takes the graph under the cursor), and shows a preview with counts and
+titles before asking for an explicit confirmation (default No). With several
+graphs the rules and thresholds are asked once, then each graph gets its own
+preview and confirmation: a no skips that graph, Esc stops the run and the
+graphs already cleaned stay cleaned. The rules, which can be combined, measure
+age from the last change, `max(createdAt, updatedAt)`, like retrieval does:
 
 - **Remove archived entries** physically deletes archived entries
   (`active == false`) unchanged for at least N days (default 30; 0 removes
@@ -813,8 +817,11 @@ session uses any longer, it offers **Delete global memory folder**, which
 deletes `<supportDirectory>/memory/global/`. In both cases the confirmation names
 the exact path (`Delete this project's memory folder?` or `Delete the global
 memory folder?`, default No), no copy is made, and the cached store for that
-graph is dropped so a stale engine cannot write it back. The current project's
-directory is never deleted: it is in use.
+graph is dropped so a stale engine cannot write it back. With several graphs
+ticked, **Delete memory folders** lists the exact paths and asks once
+(`Delete these <N> memory folders?`, default No). The current project's
+directory is never deleted: it is in use, and a multiple selection that
+includes it leaves it out.
 
 ## Memory re-embedding
 

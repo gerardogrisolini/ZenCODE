@@ -176,14 +176,17 @@ extension ZenCODESetupRunner {
             }
             selectedChoice = choice
             let selection = try await returningToMenuOnCancel(nil) { () async throws -> MemoryEmbeddingSetupSelection in
-                if let followUp {
-                    return try await followUp(choice)
+                // What the chosen entry opens shows it in its top border.
+                try await inSetupFrame(for: choice, in: menu.items) { () async throws -> MemoryEmbeddingSetupSelection in
+                    if let followUp {
+                        return try await followUp(choice)
+                    }
+                    return try await memoryEmbeddingSelection(
+                        for: choice,
+                        existingSettings: existingSettings,
+                        openRouterProposal: openRouterProposal
+                    )
                 }
-                return try await memoryEmbeddingSelection(
-                    for: choice,
-                    existingSettings: existingSettings,
-                    openRouterProposal: openRouterProposal
-                )
             }
             if let selection {
                 return selection

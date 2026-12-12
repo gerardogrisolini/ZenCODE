@@ -134,20 +134,20 @@
                 "modelBindings": [
                     {
                         "capability" : 9,
-                        "id" : "chatgpt:gpt-6.2-astra",
-                        "modelID" : "gpt-6.2-astra",
+                        "id" : "chatgpt:gpt-6.3-astra",
+                        "modelID" : "gpt-6.3-astra",
                         "modelProvider" : "ChatGPT Subscription",
                         "thinkingSelection" : "xhigh"
                     }
                 ],
-                "defaultModelBindingID": "chatgpt:gpt-6.2-astra"
+                "defaultModelBindingID": "chatgpt:gpt-6.3-astra"
             },
             "developer": {
                 "modelBindings": [
                     {
                         "capability" : 9,
-                        "id" : "chatgpt:gpt-6.2-astra",
-                        "modelID" : "gpt-6.2-astra",
+                        "id" : "chatgpt:gpt-6.3-astra",
+                        "modelID" : "gpt-6.3-astra",
                         "modelProvider" : "ChatGPT Subscription",
                         "thinkingSelection" : "xhigh"
                     },
@@ -179,8 +179,8 @@
                 "modelBindings": [
                     {
                         "capability" : 9,
-                        "id" : "chatgpt:gpt-6.2-astra",
-                        "modelID" : "gpt-6.2-astra",
+                        "id" : "chatgpt:gpt-6.3-astra",
+                        "modelID" : "gpt-6.3-astra",
                         "modelProvider" : "ChatGPT Subscription",
                         "thinkingSelection" : "max"
                     },
@@ -192,14 +192,14 @@
                         "thinkingSelection" : "max"
                     }
                 ],
-                "defaultModelBindingID": "chatgpt:gpt-6.2-astra"
+                "defaultModelBindingID": "chatgpt:gpt-6.3-astra"
             },
             "reviewer": {
                 "modelBindings": [
                     {
                         "capability" : 9,
-                        "id" : "chatgpt:gpt-6.2-astra",
-                        "modelID" : "gpt-6.2-astra",
+                        "id" : "chatgpt:gpt-6.3-astra",
+                        "modelID" : "gpt-6.3-astra",
                         "modelProvider" : "ChatGPT Subscription",
                         "thinkingSelection" : "xhigh"
                     },
@@ -211,7 +211,7 @@
                         "thinkingSelection" : "xhigh"
                     }
                 ],
-                "defaultModelBindingID": "chatgpt:gpt-6.2-astra"
+                "defaultModelBindingID": "chatgpt:gpt-6.3-astra"
             },
             "reporter": {
                 "modelBindings": [

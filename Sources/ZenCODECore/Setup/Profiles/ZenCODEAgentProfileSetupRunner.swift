@@ -221,21 +221,26 @@ public enum ZenCODEAgentProfileSetupRunner {
                 return agents
             }
             if choice == 1 {
-                if let agent = try ZenCODESetupRunner.returningToMenuOnCancel(
-                    "Add agent cancelled.",
-                    write: write,
-                    { try readAgent(nil) }
-                ) {
+                // What the chosen entry opens shows it in its top border.
+                if let agent = try ZenCODESetupRunner.inSetupFrame(for: choice, in: items, {
+                    try ZenCODESetupRunner.returningToMenuOnCancel(
+                        "Add agent cancelled.",
+                        write: write,
+                        { try readAgent(nil) }
+                    )
+                }) {
                     agents.append(agent)
                 }
                 continue
             }
             if choice == 2 {
-                let deletedAgentIndexes = try ZenCODESetupRunner.returningToMenuOnCancel(
-                    "Deletion cancelled.",
-                    write: write,
-                    { try promptDeletion(agents) }
-                ) ?? []
+                let deletedAgentIndexes = try ZenCODESetupRunner.inSetupFrame(for: choice, in: items, {
+                    try ZenCODESetupRunner.returningToMenuOnCancel(
+                        "Deletion cancelled.",
+                        write: write,
+                        { try promptDeletion(agents) }
+                    )
+                }) ?? []
                 if !deletedAgentIndexes.isEmpty {
                     agents = agents.enumerated()
                         .filter { !deletedAgentIndexes.contains($0.offset) }
@@ -248,11 +253,13 @@ public enum ZenCODEAgentProfileSetupRunner {
                 continue
             }
             let editedAgent = agents[index]
-            if let agent = try ZenCODESetupRunner.returningToMenuOnCancel(
-                "Edit \(editedAgent.displayName) cancelled.",
-                write: write,
-                { try readAgent(editedAgent) }
-            ) {
+            if let agent = try ZenCODESetupRunner.inSetupFrame(for: choice, in: items, {
+                try ZenCODESetupRunner.returningToMenuOnCancel(
+                    "Edit \(editedAgent.displayName) cancelled.",
+                    write: write,
+                    { try readAgent(editedAgent) }
+                )
+            }) {
                 agents[index] = agent
             }
         }

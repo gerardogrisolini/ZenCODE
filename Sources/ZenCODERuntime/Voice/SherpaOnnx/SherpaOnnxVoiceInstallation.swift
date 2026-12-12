@@ -9,7 +9,7 @@
 //  (laid out as expected) is checked by `condition(of:)`. Voices downloaded by
 //  earlier versions may still be there: the setup's Download deletes them
 //  (`SherpaOnnxVoiceInstaller.removeUnusedFiles()`) and a setup that finishes
-//  with Telegram remote control disabled deletes the whole folder.
+//  with voice messages disabled deletes the whole folder.
 //
 
 import Foundation

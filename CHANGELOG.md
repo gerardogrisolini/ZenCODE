@@ -74,10 +74,11 @@ update crontab entries, scripts, and ACP clients that name it to `Generic`. See
   `zen --setup` > **Telegram remote control**, which opens with an introduction
   (the files come from the sherpa-onnx GitHub releases, are checked against
   pinned SHA-256 checksums and are saved in the `voice` folder of the support
-  directory; they are removed when setup finishes with Telegram remote control
+  directory; they are removed when setup finishes with Voice messages
   disabled; then their state) and a menu: **Remote control** (the pairing flow,
-  unchanged), **Download voice-message files** and **Back**; `Esc` is **Back**.
-  The download takes only the sherpa-onnx programs, the Parakeet recognizer and
+  unchanged), **Voice messages** (described below) and **Download voice-message
+  files**; `Esc` leaves the section. The download takes only the sherpa-onnx
+  programs, the Parakeet recognizer and
   the Silero voice activity detector, about 516 MB from scratch, with no Piper
   voice, after `Download <N> MB to transcribe Telegram voice messages?`. It also
   repairs: a file that is there but damaged (not laid out as expected) counts in
@@ -88,19 +89,22 @@ update crontab entries, scripts, and ACP clients that name it to `Generic`. See
   earlier versions that are no longer used.`; when nothing is to be downloaded
   but such files are still there, its detail reads `installed · files of earlier
   versions to remove`. There is no separate removal item: when setup finishes
-  with Telegram remote control disabled (not when it is cancelled), the whole
-  `voice` folder is deleted if it holds anything, with `Voice-message files
-  removed: Telegram remote control is disabled.` or, if it cannot,
-  `Voice-message files could not be removed: <error>` and setup goes on; this
-  holds on every platform and at every setup that ends with Telegram off, so it
-  also clears the files of the removed dictation. The download acts at once and
-  cancelling setup does not undo it. On macOS the section says `Voice messages
-  sent to the paired chat are transcribed on this Mac with Apple speech
-  recognition: nothing to download.` before the pairing, which is unchanged. In
-  the main menu, **Telegram remote control** shows `enabled` or `disabled` (on
-  Linux followed by `voice-message files: installed`, `incomplete download` or
-  `not installed`; a damaged file counts as `incomplete download`), and the
-  setup summary ends with `Voice-message transcription: disabled`, `enabled`, or,
+  with voice messages disabled, Telegram off included (not when it is
+  cancelled), the whole `voice` folder is deleted if it holds anything, with
+  `Voice-message files removed: voice messages are disabled.` or, if it
+  cannot, `Voice-message files could not be removed: <error>` and setup goes
+  on; this holds on every platform and at every setup that ends with voice
+  messages off, so it also clears the files of the removed dictation. The
+  download acts at once and cancelling setup does not undo it. On macOS the
+  section shows the same menu without **Download voice-message files**, after
+  the note `Voice messages sent to the paired chat are transcribed on this Mac
+  with Apple speech recognition: nothing to download.` In the main menu,
+  **Telegram remote
+  control** shows `enabled · voice messages enabled`, `enabled · voice messages
+  disabled` or `disabled` (on Linux followed by ` · voice-message files:
+  installed`, `incomplete download` or `not installed`; a damaged file counts as
+  `incomplete download`), and the setup summary ends with
+  `Voice-message transcription: disabled`, `enabled`, or,
   only on Linux without the files, `enabled, files not installed`. The errors
   point to the new place: `Voice-message transcription files are not installed.
   Run zen --setup, open Telegram remote control and choose Download
@@ -110,11 +114,66 @@ update crontab entries, scripts, and ACP clients that name it to `Generic`. See
   from zen --setup > Telegram remote control > Download voice-message files.`
 - The `voice` object of `settings.json` now holds only `enabled`, which turns on
   the transcription of Telegram voice messages and exists only while Telegram is
-  active. `voice.macOSVoiceIdentifier`, `voice.sendMode`, `voice.sendKeyword` and
+  active and **Voice messages** is enabled. `voice.macOSVoiceIdentifier`,
+  `voice.sendMode`, `voice.sendKeyword` and
   `voice.utteranceSilenceSeconds` are retired, as `voice.language` and
   `voice.maximumSpokenCharacters` already were: they are ignored when the
   settings are read and removed the next time they are saved. The version of
   `settings.json` does not change.
+- `zen --setup` > **Telegram remote control** is now a menu on macOS too, where
+  it was a sequence of prompts: **Remote control** (Telegram on or off, the bot
+  token, the pairing), **Voice messages** and, on Linux only, **Download
+  voice-message files**. **Voice messages** (**Enabled** or **Disabled**, the
+  `voice.enabled` setting) is the new switch of the transcription of Telegram
+  voice messages; it is available only while Telegram is on, and otherwise
+  writes `Enable Remote control first: voice messages are transcribed only while
+  Telegram remote control is enabled.` **Remote control** keeps that choice when
+  Telegram was already on, and enables the transcription when Telegram is turned
+  on now. `Esc` on the menu leaves the section and keeps what the visit staged;
+  `Esc` inside **Remote control**, **Voice messages** or the download
+  confirmation returns to the menu with nothing changed.
+- The reply to a Telegram voice note while the transcription is off,
+  `AgentVoiceTranscriptionError.notEnabledMessage`, now reads `Voice-message
+  transcription is off. Run zen --setup, open Telegram remote control and enable
+  Voice messages.`
+- The menus of the terminal (`zen --setup` and the chat: `/agents`, `/tools`, the
+  task-graph lists, and the others) show other markers. A multiple selection
+  shows `( )` and `(x)` instead of `[ ]` and `[x]`; a single selection shows no
+  marker, only `>` on the active row, with the other rows aligned. The text of
+  the active row is also bold. The keys do not change.
+- The **Back** entries are gone from **Data management**, from the action menu
+  of a graph of **Data management** > **Clean memory**, from **Telegram remote
+  control** and from **Scheduled prompts (ZenCRON)**: `Esc` goes back and does
+  exactly what **Back** did. The **Done** entries of the other menus stay: they
+  confirm, while `Esc` discards.
+- `zen --setup` > **Data management** > **Clean memory** now lists the graphs
+  (titled `Clean memory: graphs`) as a multiple selection: `Space` or `X` ticks
+  a graph, `A` ticks all, `N` none and `Enter` confirms, and with nothing ticked
+  `Enter` takes the graph under the cursor. With one graph the flow is as
+  before. With several graphs the action menu is titled `Clean memory: <N>
+  graphs`. **Clean up entries** asks the rules and the thresholds once, then
+  shows, for each graph (`[i/N] <name>`), its preview and `Apply this cleanup
+  to <path>?`: No skips the graph (`Skipped <name>.`), and `Esc` stops the run
+  (`Cleanup cancelled.`), leaving the graphs already cleaned as they are.
+  **Delete memory folders** leaves out the current project's graph, lists the
+  paths, asks once `Delete these <M> memory folders?` (default No) and writes
+  `Deleted <path>` for each (with M = 1 the texts are those of a single graph);
+  it is offered only when at least one chosen graph can be deleted, and its
+  detail says that the current project's graph is kept.
+- In `zen --setup` the top border of every menu and prompt now shows, in the
+  colour of the border, where it was opened from: `╭─ ZenCODE setup ───╮` on the
+  main menu, then the entry that was selected to get there (for example **Data
+  management**, then **Clean memory**, then **Clean up entries**). The title
+  `ZenCODE setup` / `ZenCODE agents setup` is no longer repeated in the body of
+  the prompts, and a menu whose title is the one in the border does not repeat
+  it either. The menus of the chat keep the plain border.
+- In `zen --setup` the key help of every menu (`↑/↓ move · Enter select ·
+  Esc/Q cancel`, or the multiple-selection one) is no longer a line of the
+  body: it is drawn on the right of the bottom border, in the colour of the
+  border (`╰─── ↑/↓ move · Enter select · Esc/Q cancel ─╯`), cut with `...`
+  when the terminal is too narrow. The body of every setup menu and prompt now
+  always opens with a blank line under the top border. The menus of the chat
+  keep the key help in the body.
 - In the macOS app, switching tab (to a sub-agent or back to the conversation)
   no longer stops the answer that live voice is speaking. Esc in the
   conversation, a change of session or of window, and `/voice` stop it.

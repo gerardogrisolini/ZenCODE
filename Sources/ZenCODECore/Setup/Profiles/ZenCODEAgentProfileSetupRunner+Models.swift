@@ -111,17 +111,23 @@ extension ZenCODEAgentProfileSetupRunner {
                 )
                 return normalized
             case Self.applyBindingPresetsChoice?:
-                agents = applyBindingPresets(
-                    to: agents,
-                    configuredProviderNames: currentManifest.providers.map(\.displayTitle),
-                    selectProviders: Self.selectBindingPresetProviders
-                )
+                // What the chosen entry opens shows it in its top border.
+                agents = ZenCODESetupRunner.inSetupFrame(for: Self.applyBindingPresetsChoice, in: items) {
+                    applyBindingPresets(
+                        to: agents,
+                        configuredProviderNames: currentManifest.providers.map(\.displayTitle),
+                        selectProviders: Self.selectBindingPresetProviders
+                    )
+                }
             case Self.resetBindingsChoice?:
                 agents = resetBindings(of: agents)
             case let choice?:
                 let index = choice - 1
                 guard agents.indices.contains(index) else { continue }
-                agents[index] = try configureModelBindingsForAgent(agents[index], models: models)
+                let agent = agents[index]
+                agents[index] = try ZenCODESetupRunner.inSetupFrame(for: choice, in: items) {
+                    try configureModelBindingsForAgent(agent, models: models)
+                }
             }
         }
     }

@@ -394,11 +394,38 @@ removed the next time the settings are saved.
 
 ## Telegram voice messages
 
-When Telegram remote control is configured in `zen --setup`, voice-message
-transcription is on, on macOS and on Linux. The setup summary shows
+When Telegram remote control is turned on in `zen --setup`, voice-message
+transcription starts enabled, on macOS and on Linux. The setup summary shows
 `Voice-message transcription: enabled`; on Linux it shows
 `Voice-message transcription: enabled, files not installed` until the files
 below are downloaded.
+
+`zen --setup` > **Telegram remote control** is a menu on both platforms, shown
+again after each action:
+
+1. **Remote control**: the pairing flow of Telegram (on or off, the bot token,
+   the pairing). Telegram that was already on keeps the choice made in **Voice
+   messages**; Telegram turned on now starts with it enabled; with Telegram off
+   there is no transcription.
+2. **Voice messages**: **Enabled** or **Disabled**, the `voice.enabled`
+   setting. With **Disabled**, a voice note gets a reply saying that
+   transcription is off. It is available only while Telegram is on: otherwise
+   the item writes `Enable Remote control first: voice messages are transcribed
+   only while Telegram remote control is enabled.`
+3. **Download voice-message files**, on Linux only (see
+   [Voice-message files on Linux](#voice-message-files-on-linux)).
+
+`Esc` on the menu leaves the section and keeps what **Remote control** and
+**Voice messages** staged during the visit, for **Finish setup** to save. `Esc`
+in **Remote control**, in **Voice messages** or, on Linux, on the download
+confirmation returns to the menu with that step discarded (nothing is
+downloaded). On macOS a note before the menu says that nothing is to be
+downloaded (see below); on Linux an introduction comes first.
+
+In the main setup menu, **Telegram remote control** shows
+`enabled · voice messages enabled`, `enabled · voice messages disabled` or
+`disabled` and, on Linux, adds the state of the files, for example
+`enabled · voice messages enabled · voice-message files: not installed`.
 
 Record a voice note in the paired chat or topic. ZenCODE downloads it (up to
 20 MB) and transcribes it on the machine while the chat shows ZenCODE typing.
@@ -413,7 +440,7 @@ live cards must be typed. Live voice does not need to be on.
   uses Apple's SpeechTranscriber model, or the system's other speech
   transcriber for languages that SpeechTranscriber does not support, such as
   Russian, Polish, Dutch, Swedish or Turkish. The first voice note in a
-  language without an installed model downloads it from Apple. Telegram setup says so before it starts:
+  language without an installed model downloads it from Apple. Telegram setup says so before the menu:
   `Voice messages sent to the paired chat are transcribed on this Mac with Apple speech recognition: nothing to download.`
 - **Linux** uses the files that `zen --setup` > **Telegram remote control**
   downloads (see [Voice-message files on Linux](#voice-message-files-on-linux)).
@@ -430,9 +457,11 @@ live cards must be typed. Live voice does not need to be on.
   `sherpa-onnx-vad-with-offline-asr` splits it on silences and recognizes each
   part with Parakeet, which detects the language by itself.
 
-Settings saved by an earlier version on Linux have transcription off. A voice
-note then gets the reply *Voice-message transcription is off*. To turn it on,
-open the Telegram section of `zen --setup` again; you can keep the current pairing.
+Settings saved by an earlier version on Linux have transcription off, and so
+do the settings in which **Voice messages** is disabled. A voice note then gets
+the reply *Voice-message transcription is off. Run zen --setup, open Telegram
+remote control and enable Voice messages.* Enable it there; you can keep the
+current pairing.
 
 ### Voice-message files on Linux
 
@@ -451,7 +480,7 @@ messages are transcribed on the machine with sherpa-onnx (Parakeet, 25 European
 languages), and the files come from the sherpa-onnx GitHub releases, are
 verified against pinned SHA-256 checksums and are saved in the `voice` folder of
 the support directory. It adds that the files are removed when setup finishes
-with Telegram remote control disabled, and shows `Voice-message files:` with the
+with Voice messages disabled, and shows `Voice-message files:` with the
 state of that folder:
 
 - `installed`: all three transcription files (the programs, the recognition
@@ -463,55 +492,48 @@ state of that folder:
   folder has only Piper voices downloaded by earlier versions, and on a
   processor architecture without prebuilt programs.
 
-The **Telegram remote control** menu follows, with these items:
+The menu follows (see above). On Linux its third item is **Download
+voice-message files**: it downloads only what transcribes voice messages, about
+516 MB from scratch:
 
-1. **Remote control**: the pairing flow of Telegram, unchanged.
-2. **Download voice-message files**: downloads only what transcribes voice
-   messages, about 516 MB from scratch:
-   - the sherpa-onnx v1.13.8 programs (about 28 MB);
-   - the Parakeet TDT 0.6B v3 speech recognition model (about 487 MB);
-   - the Silero voice activity detector (under 1 MB).
+- the sherpa-onnx v1.13.8 programs (about 28 MB);
+- the Parakeet TDT 0.6B v3 speech recognition model (about 487 MB);
+- the Silero voice activity detector (under 1 MB).
 
-   No voice is downloaded. Before anything else, choosing the item deletes from
-   the `voice` folder the Piper voices and every other file of earlier versions
-   that is no longer used (only the three files above, and the `.staging`
-   scratch space, are kept), and says `Removed the voices and files of earlier
-   versions that are no longer used.`; this happens even when there is nothing
-   to download, and even if you then answer no to the download. Setup then
-   lists what is missing or damaged and asks `Download <N> MB to transcribe
-   Telegram voice messages?` Each file is downloaded from the sherpa-onnx GitHub
-   releases and checked against its pinned size and SHA-256 checksum. It is then
-   unpacked in a staging directory and moved into place only when complete: a
-   failed download installs nothing incomplete, and choosing the item again
-   retries. A damaged file is downloaded again and replaces the copy on disk,
-   which repairs it.
+No voice is downloaded. Before anything else, choosing the item deletes from
+the `voice` folder the Piper voices and every other file of earlier versions
+that is no longer used (only the three files above, and the `.staging`
+scratch space, are kept), and says `Removed the voices and files of earlier
+versions that are no longer used.`; this happens even when there is nothing
+to download, and even if you then answer no to the download. Setup then
+lists what is missing or damaged and asks `Download <N> MB to transcribe
+Telegram voice messages?` Each file is downloaded from the sherpa-onnx GitHub
+releases and checked against its pinned size and SHA-256 checksum. It is then
+unpacked in a staging directory and moved into place only when complete: a
+failed download installs nothing incomplete, and choosing the item again
+retries. A damaged file is downloaded again and replaces the copy on disk,
+which repairs it.
 
-   The detail of the item says where things stand: `<N> MB to download` while
-   something is missing or damaged, `installed` when nothing is to be
-   downloaded, `installed · files of earlier versions to remove` when nothing is
-   to be downloaded but the folder still holds files of earlier versions, and
-   `not available on this processor architecture` where there are no prebuilt
-   programs. Choosing it when everything is installed says `Voice-message files
-   are already installed.`
-3. **Back**.
+The detail of the item says where things stand: `<N> MB to download` while
+something is missing or damaged, `installed` when nothing is to be
+downloaded, `installed · files of earlier versions to remove` when nothing is
+to be downloaded but the folder still holds files of earlier versions, and
+`not available on this processor architecture` where there are no prebuilt
+programs. Choosing it when everything is installed says `Voice-message files
+are already installed.`
 
-`Esc` on the menu is **Back**, and `Esc` on the download confirmation returns to
-the menu with nothing downloaded. The download acts immediately: it is not part
-of the settings that **Finish setup** saves, and cancelling setup does not undo
-it.
+The download acts immediately: it is not part of the settings that **Finish
+setup** saves, and cancelling setup does not undo it.
 
-The files are deleted when setup finishes with Telegram remote control
-disabled; cancelling setup deletes nothing. If the `voice` folder holds anything,
-setup deletes the whole folder and says `Voice-message files removed: Telegram
-remote control is disabled.`; if it cannot, it says `Voice-message files could
-not be removed: <error>` and setup goes on. This happens at every setup that
-finishes with Telegram off, not only when you turn it off, so it also clears the
-files left by the removed voice dictation, and it holds on every platform (on
-macOS the folder is normally absent).
-
-In the main setup menu, **Telegram remote control** shows `enabled` or `disabled`
-and, on Linux, adds the state of the files, for example `enabled · voice-message
-files: not installed`.
+The files are deleted when setup finishes with Voice messages disabled, which
+includes Telegram off, where there is no transcription; cancelling setup deletes
+nothing. If the `voice` folder holds anything, setup deletes the whole folder
+and says `Voice-message files removed: voice messages are disabled.`; if it
+cannot, it says `Voice-message files could not be removed: <error>` and setup
+goes on. This happens at every setup that finishes with voice messages off, not
+only when you turn them off, so it also clears the files left by the removed
+voice dictation, and it holds on every platform (on macOS the folder is
+normally absent).
 
 ## Privacy and storage
 
@@ -529,8 +551,8 @@ files: not installed`.
 - On macOS, speech recognition runs on the Mac. The first use of a language
   downloads its speech model from Apple.
 - `settings.json` keeps a `voice` object only while Telegram remote control is
-  enabled, and its only field is `enabled`, which turns on Telegram
-  voice-message transcription.
+  enabled and **Voice messages** is enabled, and its only field is `enabled`,
+  which turns on Telegram voice-message transcription.
   The keys that earlier versions also saved are retired: `voice.language`,
   `voice.maximumSpokenCharacters`, `voice.macOSVoiceIdentifier`,
   `voice.sendMode`, `voice.sendKeyword` and `voice.utteranceSilenceSeconds`.
@@ -539,10 +561,11 @@ files: not installed`.
 - The Linux files live in `~/.zencode/voice/`, or in `voice/` under
   `ZENCODE_SUPPORT_DIRECTORY`: the transcription files, plus any Piper voice an
   earlier version downloaded, which stays only until you choose **Download
-  voice-message files** or until setup finishes with Telegram remote control
-  disabled, which deletes the whole folder. They are re-downloadable programs
-  and models: a **Data management** export skips them. An import replaces the
-  whole support directory, so download the files again afterwards.
+  voice-message files** or until setup finishes with Voice messages disabled
+  (Telegram off included), which deletes the whole folder. They are
+  re-downloadable programs and models: a **Data management** export skips them.
+  An import replaces the whole support directory, so download the files again
+  afterwards.
 
 ## Troubleshooting
 
@@ -556,7 +579,7 @@ files: not installed`.
 | `The live voice answer is still running; send the prompt again when it ends.` | A prompt typed during a voice answer that lasted more than 30 seconds was not sent. Send it again once the answer has ended. |
 | Telegram: `Speech recognition permission was denied` | macOS: allow the app under *Privacy & Security > Speech Recognition*, then send the voice note again. |
 | Telegram: `The speech recognition model for … could not be downloaded` | macOS: check the network connection, then resend the voice note. |
-| Telegram: `Voice-message transcription is off` | Open the Telegram section of `zen --setup` again; you can keep the current pairing. |
+| Telegram: `Voice-message transcription is off` | Run `zen --setup`, open **Telegram remote control** and enable **Voice messages**; you can keep the current pairing. |
 | Telegram: `Voice-message transcription files are not installed. …` | Linux: run `zen --setup`, open **Telegram remote control** and choose **Download voice-message files**. |
 | Telegram: `… does not contain the expected files. …` | Linux: the files are damaged. Choose **Download voice-message files** in `zen --setup` > **Telegram remote control**: the item then shows the size to download, and the damaged files are downloaded again. |
 | Telegram: `No prebuilt sherpa-onnx programs exist for this processor architecture` | Linux: voice-message transcription needs x86_64 or arm64. |

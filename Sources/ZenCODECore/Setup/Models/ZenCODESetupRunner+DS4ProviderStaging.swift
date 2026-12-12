@@ -221,8 +221,11 @@ extension ZenCODESetupRunner {
             case .add:
                 guard canAdd else { continue }
                 let current = models
-                if let added = ds4ModelMenuStep("Add models", {
-                    try addDS4Models(to: current, stage: stage)
+                // What the chosen entry opens shows it in its top border.
+                if let added = ZenCODESetupRunner.inSetupFrame(DS4SetupModelMenuChoice.addTitle, {
+                    ds4ModelMenuStep("Add models") {
+                        try addDS4Models(to: current, stage: stage)
+                    }
                 }) ?? nil {
                     models += added
                 }
@@ -233,8 +236,10 @@ extension ZenCODESetupRunner {
                     continue
                 }
                 let model = models[index]
-                if let answers = ds4ModelMenuStep("Configure \(model.displayTitle)", {
-                    try promptDS4Model(candidate, previousModel: model, stage: stage)
+                if let answers = ZenCODESetupRunner.inSetupFrame(DS4SetupModelMenuChoice.configureTitle, {
+                    ds4ModelMenuStep("Configure \(model.displayTitle)") {
+                        try promptDS4Model(candidate, previousModel: model, stage: stage)
+                    }
                 }) ?? nil {
                     models[index] = ds4ModelManifest(
                         candidate: candidate,

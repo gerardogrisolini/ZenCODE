@@ -26,13 +26,17 @@ extension ZenCODESetupRunner {
             AgentOutput.standardError.writeString("\n\(message)\n")
             return nil
         }
-        switch kind {
-        case let .remoteAPI(preset):
-            return try await readRemoteAPIProvider(preset: preset)
-        case .chatGPTSubscription:
-            return try await readChatGPTSubscriptionProvider()
-        case .anthropicSubscription:
-            return try await readAnthropicSubscriptionProvider()
+        // The questions of the provider chosen: its title, as the menu shows it,
+        // is in their top border.
+        return try await inSetupFrame(providerKindTitle(kind)) { () async throws -> SetupProviderInput? in
+            switch kind {
+            case let .remoteAPI(preset):
+                return try await readRemoteAPIProvider(preset: preset)
+            case .chatGPTSubscription:
+                return try await readChatGPTSubscriptionProvider()
+            case .anthropicSubscription:
+                return try await readAnthropicSubscriptionProvider()
+            }
         }
     }
 

@@ -405,7 +405,6 @@ extension ZenCODESetupRunner {
 
     enum ScheduledPromptsAction: Hashable {
         case build
-        case back
     }
 
     static func scheduledPromptsMenuItems(
@@ -424,17 +423,12 @@ extension ZenCODESetupRunner {
                 title: isInstalled ? "Rebuild and update ZenCRON" : "Build and install ZenCRON",
                 detail: "build \(ZenCRONInstallation.packageRelativePath) from the ZenCODE source checkout "
                     + "and install it at \(status.path)"
-            ),
-            TerminalCheckboxMenuItem(
-                value: .back,
-                title: "Back",
-                detail: "return to the main setup menu"
             )
         ]
     }
 
     /// The "Scheduled prompts (ZenCRON)" section: shows what is installed and
-    /// offers to build and install (or update) ZenCRON. Back or Esc leaves
+    /// offers to build and install (or update) ZenCRON. Esc leaves
     /// without doing anything. Nothing is saved in the settings manifest.
     static func configureScheduledPrompts(
         tools: ZenCRONSetupTools = .live,
@@ -460,20 +454,23 @@ extension ZenCODESetupRunner {
 
             """
         )
+        let items = scheduledPromptsMenuItems(status: status)
         guard selectOne(
             SetupSection.scheduledPrompts.title,
-            scheduledPromptsMenuItems(status: status),
+            items,
             .build
         ) == .build else {
             return
         }
 
-        let outcome = await buildAndInstallZenCRON(
-            tools: tools,
-            supportDirectory: supportDirectory,
-            fileManager: fileManager,
-            progress: { write("  • \($0)\n") }
-        )
+        let outcome = await inSetupFrame(for: ScheduledPromptsAction.build, in: items) {
+            await buildAndInstallZenCRON(
+                tools: tools,
+                supportDirectory: supportDirectory,
+                fileManager: fileManager,
+                progress: { write("  • \($0)\n") }
+            )
+        }
         write("\(outcome.message)\n")
     }
 }

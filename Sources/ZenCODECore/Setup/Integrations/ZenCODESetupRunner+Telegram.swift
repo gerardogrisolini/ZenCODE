@@ -10,53 +10,84 @@ import Synchronization
 import ToolCore
 import ZenCODERuntime
 
-// The "Telegram remote control" setup section. Voice messages sent to the
-// paired chat are transcribed on this machine: macOS uses Apple speech
-// recognition and needs no download; Linux uses the pinned sherpa-onnx files,
-// which this section downloads (and repairs). Setup deletes them when it
-// finishes with Telegram remote control disabled. Like Data management, a
-// download acts immediately: nothing of it is staged in the settings manifest,
-// and cancelling setup does not undo it.
+// The "Telegram remote control" setup section: a menu, shown again after each
+// action, with Remote control (Telegram on or off, the bot token, the pairing),
+// Voice messages (whether the voice messages sent to the paired chat are
+// transcribed) and, on Linux, Download voice-message files. Esc on the menu
+// leaves the section with what the visit staged. The transcription runs on
+// this machine: macOS uses Apple speech recognition and needs no download;
+// Linux uses the pinned sherpa-onnx files, which this section downloads (and
+// repairs). Setup deletes them when it finishes with Voice messages disabled
+// (Telegram off included). Like Data management, a download acts immediately:
+// nothing of it is staged in the settings manifest, and cancelling setup does
+// not undo it.
 extension ZenCODESetupRunner {
-    /// What the Linux section offers.
+    /// What the section offers.
     enum TelegramSetupAction: Hashable {
         case remoteControl
+        case voiceMessages
         case downloadVoiceMessageFiles
-        case back
     }
 
-    /// Written on macOS before the first question of the section.
+    /// Written on macOS before the menu of the section.
     static let macOSVoiceMessagesNotice =
         "Voice messages sent to the paired chat are transcribed on this Mac with Apple speech recognition: nothing to download.\n"
 
+    /// Written when Voice messages is chosen with Telegram remote control off.
+    static let voiceMessagesNeedRemoteControlNotice =
+        "Enable Remote control first: voice messages are transcribed only while Telegram remote control is enabled.\n\n"
+
+    /// Writes what the platform has to say about the voice-message
+    /// transcription (macOS: nothing to download; Linux: the files, where they
+    /// are stored and their state), then opens the menu of the section, which
+    /// offers the download of the files on Linux only.
     static func configureTelegram(
         in manifest: AgentSettingsManifest
     ) async throws -> AgentSettingsManifest {
         #if os(Linux)
-        return try await configureTelegramWithVoiceMessageFiles(in: manifest)
+        AgentOutput.standardError.writeString(voiceMessageFilesIntroduction(installation: .standard()))
+        return try await configureTelegramMenu(in: manifest, offersVoiceMessageFiles: true)
         #else
         #if os(macOS)
         AgentOutput.standardError.writeString(macOSVoiceMessagesNotice)
         #endif
-        return try await configureTelegramRemoteControl(in: manifest)
+        return try await configureTelegramMenu(in: manifest, offersVoiceMessageFiles: false)
         #endif
     }
 
     /// The remote-control questions: Telegram on or off, the bot token and
     /// the pairing. Returns `manifest` with Telegram and voice-message
-    /// transcription staged.
+    /// transcription staged. Telegram that was already on keeps the choice made
+    /// in Voice messages, Telegram turned on now starts with the transcription
+    /// enabled, and with Telegram off there is none.
     static func configureTelegramRemoteControl(
         in manifest: AgentSettingsManifest
     ) async throws -> AgentSettingsManifest {
+        let telegramWasEnabled = manifest.telegram?.isEnabled == true
         let telegram = try await promptTelegramSettings(existingSettings: manifest.telegram)
-        return AgentSettingsManifest(
+        let voiceEnabled = telegramWasEnabled ? manifest.voice?.isConfigured == true : true
+        return manifestByUpdatingTelegram(
+            manifest,
+            telegram: telegram,
+            voice: voiceSettings(for: telegram, voiceEnabled: voiceEnabled)
+        )
+    }
+
+    /// Sets Telegram and the voice-message transcription and keeps every other
+    /// setting.
+    static func manifestByUpdatingTelegram(
+        _ manifest: AgentSettingsManifest,
+        telegram: AgentTelegramSettingsManifest?,
+        voice: AgentVoiceSettingsManifest?
+    ) -> AgentSettingsManifest {
+        AgentSettingsManifest(
             version: manifest.version,
             providers: manifest.providers,
             models: manifest.models,
             selectedModelID: manifest.selectedModelID,
             selectedThinkingSelection: manifest.selectedThinkingSelection,
             telegram: telegram,
-            voice: voiceSettings(for: telegram),
+            voice: voice,
             remoteAPIKeysByProviderID: manifest.remoteAPIKeysByProviderID,
             localExecAllowedCommands: manifest.localExecAllowedCommands,
             chatGPTSubscriptionCredentials: manifest.chatGPTSubscriptionCredentials,
@@ -68,27 +99,34 @@ extension ZenCODESetupRunner {
         )
     }
 
-    /// Voice-message transcription is a Telegram capability, on whenever
-    /// Telegram is active: macOS transcribes with the system speech
-    /// frameworks, Linux with the sherpa-onnx files of `zen --setup` >
-    /// Telegram remote control. Kept absent whenever Telegram is not active,
-    /// so disabling Telegram cannot leave voice enabled. The language follows
-    /// the response language.
+    /// The voice-message transcription staged along with `telegram`:
+    /// `voiceEnabled` while Telegram is active, absent whenever it is not, so
+    /// disabling Telegram cannot leave voice enabled. macOS transcribes with
+    /// the system speech frameworks, Linux with the sherpa-onnx files of `zen
+    /// --setup` > Telegram remote control. The language follows the response
+    /// language.
     static func voiceSettings(
-        for telegram: AgentTelegramSettingsManifest?
+        for telegram: AgentTelegramSettingsManifest?,
+        voiceEnabled: Bool
     ) -> AgentVoiceSettingsManifest? {
-        telegram?.isEnabled == true ? AgentVoiceSettingsManifest(enabled: true) : nil
+        telegram?.isEnabled == true && voiceEnabled ? AgentVoiceSettingsManifest(enabled: true) : nil
     }
 
     // MARK: Main menu
 
     /// The detail of the section in the main setup menu: whether Telegram is
-    /// enabled and, on Linux, the state of the voice-message files.
+    /// enabled and, when it is, whether voice messages are transcribed; on
+    /// Linux also the state of the voice-message files.
     static func telegramSetupDetail(
         manifest: AgentSettingsManifest?,
         installation: SherpaOnnxVoiceInstallation = .standard()
     ) -> String {
-        let status = telegramStatusDetail(manifest?.telegram)
+        let status: String
+        if manifest?.telegram?.isEnabled == true {
+            status = "enabled · voice messages \(manifest?.voice?.isConfigured == true ? "enabled" : "disabled")"
+        } else {
+            status = "disabled"
+        }
         #if os(Linux)
         return "\(status) · voice-message files: \(voiceMessageFilesStatus(installation: installation))"
         #else
@@ -98,6 +136,16 @@ extension ZenCODESetupRunner {
 
     static func telegramStatusDetail(_ telegram: AgentTelegramSettingsManifest?) -> String {
         telegram?.isEnabled == true ? "enabled" : "disabled"
+    }
+
+    /// The detail of Voice messages in the menu of the section: `enabled` or
+    /// `disabled` while Telegram is enabled, and `disabled · enable Remote
+    /// control first` while it is not.
+    static func telegramVoiceMessagesDetail(_ manifest: AgentSettingsManifest) -> String {
+        guard manifest.telegram?.isEnabled == true else {
+            return "disabled · enable Remote control first"
+        }
+        return manifest.voice?.isConfigured == true ? "enabled" : "disabled"
     }
 
     /// Whether the voice-message files transcribe: every file is there and
@@ -121,18 +169,20 @@ extension ZenCODESetupRunner {
         return installation.hasInstalledTranscriptionAssets ? "incomplete download" : "not installed"
     }
 
-    // MARK: Linux section
+    // MARK: Menu of the section
 
-    /// The Linux section: a menu with the remote control and the download of
-    /// the voice-message files, shown again after each action until Back, or
-    /// Esc, which is Back. Returns the manifest with what Remote control
-    /// staged; Esc inside it, or on the download confirmation, returns to the
-    /// menu with nothing changed. The download first deletes the voices and
-    /// files of earlier versions that are no longer used, and repairs files
+    /// The menu of the section, shown again after each action until Esc, which
+    /// leaves it. Returns the manifest with what Remote control and Voice
+    /// messages staged; Esc inside either of them, or on the download
+    /// confirmation, returns to the menu with nothing changed. The download,
+    /// offered when `offersVoiceMessageFiles` (Linux), first deletes the voices
+    /// and files of earlier versions that are no longer used, and repairs files
     /// that are damaged. `selectAction`, `configureRemoteControl`,
-    /// `downloadFiles` and `write` replace the terminal interaction.
-    static func configureTelegramWithVoiceMessageFiles(
+    /// `selectVoiceMessages`, `downloadFiles` and `write` replace the terminal
+    /// interaction.
+    static func configureTelegramMenu(
         in initialManifest: AgentSettingsManifest,
+        offersVoiceMessageFiles: Bool,
         installation: SherpaOnnxVoiceInstallation = .standard(),
         selectAction: (
             String,
@@ -144,33 +194,54 @@ extension ZenCODESetupRunner {
         configureRemoteControl: (AgentSettingsManifest) async throws -> AgentSettingsManifest = {
             try await configureTelegramRemoteControl(in: $0)
         },
+        selectVoiceMessages: (
+            String,
+            [TerminalCheckboxMenuItem<Bool>],
+            Bool
+        ) -> Bool? = {
+            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
+        },
         downloadFiles: (SherpaOnnxVoiceInstallation) async throws -> Void = {
             try await downloadVoiceMessageFiles(installation: $0)
         },
         write: (String) -> Void = { AgentOutput.standardError.writeString($0) }
     ) async throws -> AgentSettingsManifest {
-        write(voiceMessageFilesIntroduction(installation: installation))
         var manifest = initialManifest
         var selected = TelegramSetupAction.remoteControl
         while true {
-            let items = telegramMenuItems(manifest: manifest, installation: installation)
+            let items = telegramMenuItems(
+                manifest: manifest,
+                installation: installation,
+                offersVoiceMessageFiles: offersVoiceMessageFiles
+            )
             guard let action = selectAction(SetupSection.telegram.title, items, selected) else {
                 return manifest
             }
             selected = action
-            switch action {
-            case .back:
-                return manifest
-            case .remoteControl:
-                if let updated = try await returningToMenuOnCancel(nil, {
-                    try await configureRemoteControl(manifest)
-                }) {
-                    manifest = updated
+            // What the chosen entry opens shows it in its top border.
+            try await inSetupFrame(for: action, in: items) {
+                switch action {
+                case .remoteControl:
+                    if let updated = try await returningToMenuOnCancel(nil, {
+                        try await configureRemoteControl(manifest)
+                    }) {
+                        manifest = updated
+                    }
+                case .voiceMessages:
+                    if let updated = try returningToMenuOnCancel(nil, {
+                        try configureTelegramVoiceMessages(
+                            in: manifest,
+                            select: selectVoiceMessages,
+                            write: write
+                        )
+                    }) {
+                        manifest = updated
+                    }
+                case .downloadVoiceMessageFiles:
+                    try await returningToMenuOnCancel(nil, {
+                        try await downloadFiles(installation)
+                    })
                 }
-            case .downloadVoiceMessageFiles:
-                try await returningToMenuOnCancel(nil, {
-                    try await downloadFiles(installation)
-                })
             }
         }
     }
@@ -183,32 +254,77 @@ extension ZenCODESetupRunner {
             + "the sherpa-onnx GitHub releases, checked against pinned SHA-256 checksums, and\n"
             + "stored in:\n"
             + "\(installation.directoryURL.path)\n"
-            + "The files are removed when setup finishes with Telegram remote control disabled.\n"
+            + "The files are removed when setup finishes with Voice messages disabled.\n"
             + "Voice-message files: \(voiceMessageFilesStatus(installation: installation))\n\n"
     }
 
-    /// Remote control, the download, then Back.
+    /// Remote control, Voice messages and, when `offersVoiceMessageFiles`, the
+    /// download.
     static func telegramMenuItems(
         manifest: AgentSettingsManifest,
-        installation: SherpaOnnxVoiceInstallation
+        installation: SherpaOnnxVoiceInstallation,
+        offersVoiceMessageFiles: Bool
     ) -> [TerminalCheckboxMenuItem<TelegramSetupAction>] {
-        [
+        var items = [
             TerminalCheckboxMenuItem(
                 value: TelegramSetupAction.remoteControl,
                 title: "Remote control",
                 detail: telegramStatusDetail(manifest.telegram)
             ),
             TerminalCheckboxMenuItem(
-                value: TelegramSetupAction.downloadVoiceMessageFiles,
-                title: "Download voice-message files",
-                detail: voiceMessageFilesDownloadDetail(installation: installation)
-            ),
-            TerminalCheckboxMenuItem(
-                value: TelegramSetupAction.back,
-                title: "Back",
-                detail: "return to the main setup menu"
+                value: TelegramSetupAction.voiceMessages,
+                title: "Voice messages",
+                detail: telegramVoiceMessagesDetail(manifest)
             )
         ]
+        if offersVoiceMessageFiles {
+            items.append(
+                TerminalCheckboxMenuItem(
+                    value: TelegramSetupAction.downloadVoiceMessageFiles,
+                    title: "Download voice-message files",
+                    detail: voiceMessageFilesDownloadDetail(installation: installation)
+                )
+            )
+        }
+        return items
+    }
+
+    /// Voice messages: whether the voice messages sent to the paired chat are
+    /// transcribed. With Telegram remote control off in `manifest` it only
+    /// writes that Remote control comes first and returns `manifest`.
+    /// Otherwise it asks, starting from the current state, and returns
+    /// `manifest` with the transcription staged and every other setting kept;
+    /// Esc throws `ZenCODESetupError.cancelled`. `select` replaces the terminal
+    /// menu.
+    static func configureTelegramVoiceMessages(
+        in manifest: AgentSettingsManifest,
+        select: (String, [TerminalCheckboxMenuItem<Bool>], Bool) -> Bool?,
+        write: (String) -> Void
+    ) throws -> AgentSettingsManifest {
+        guard manifest.telegram?.isEnabled == true else {
+            write(voiceMessagesNeedRemoteControlNotice)
+            return manifest
+        }
+        let items = [
+            TerminalCheckboxMenuItem(
+                value: true,
+                title: "Enabled",
+                detail: "transcribe voice messages sent to the paired chat and run them as prompts"
+            ),
+            TerminalCheckboxMenuItem(
+                value: false,
+                title: "Disabled",
+                detail: "voice messages get a reply saying that transcription is off"
+            )
+        ]
+        guard let enabled = select("Voice messages", items, manifest.voice?.isConfigured == true) else {
+            throw ZenCODESetupError.cancelled
+        }
+        return manifestByUpdatingTelegram(
+            manifest,
+            telegram: manifest.telegram,
+            voice: enabled ? AgentVoiceSettingsManifest(enabled: true) : nil
+        )
     }
 
     /// What is left to download (the missing files and the damaged ones,
@@ -280,24 +396,25 @@ extension ZenCODESetupRunner {
         }
     }
 
-    /// Run when setup finishes (never on Cancel): with Telegram remote control
-    /// disabled in `manifest`, deletes the whole folder of the voice-message
-    /// files if anything is in it, voices and files of earlier versions
-    /// included, on every platform. It runs at each setup that completes with
-    /// Telegram off, not only when Telegram goes from on to off. A failure is
-    /// written and setup goes on. `installation` and `write` replace the
-    /// support directory and the terminal.
-    static func removeVoiceMessageFilesIfTelegramIsDisabled(
+    /// Run when setup finishes (never on Cancel): with voice-message
+    /// transcription not enabled in `manifest` (Telegram off, where `voice` is
+    /// always absent, or Voice messages disabled), deletes the whole folder of
+    /// the voice-message files if anything is in it, voices and files of earlier
+    /// versions included, on every platform. It runs at each setup that
+    /// completes with voice messages off, not only when they go from on to off.
+    /// A failure is written and setup goes on. `installation` and `write`
+    /// replace the support directory and the terminal.
+    static func removeVoiceMessageFilesIfVoiceMessagesAreDisabled(
         in manifest: AgentSettingsManifest,
         installation: SherpaOnnxVoiceInstallation = .standard(),
         write: (String) -> Void = { AgentOutput.standardError.writeString($0) }
     ) {
-        guard manifest.telegram?.isEnabled != true, installation.hasContents else {
+        guard manifest.voice?.isConfigured != true, installation.hasContents else {
             return
         }
         do {
             try SherpaOnnxVoiceInstaller(installation: installation).removeAll()
-            write("Voice-message files removed: Telegram remote control is disabled.\n")
+            write("Voice-message files removed: voice messages are disabled.\n")
         } catch {
             write("Voice-message files could not be removed: \(error.localizedDescription)\n")
         }

@@ -521,7 +521,10 @@ extension ZenCODESetupRunner {
         while true {
             let family = try promptFamily()
             let kind = try returningToMenuOnCancel(nil) { () throws -> SetupProviderKind in
-                try promptKind(in: family)
+                // The submenu is what the chosen family opens.
+                try inSetupFrame(for: family, in: providerFamilyMenuItems()) {
+                    try promptKind(in: family)
+                }
             }
             if let kind {
                 return kind

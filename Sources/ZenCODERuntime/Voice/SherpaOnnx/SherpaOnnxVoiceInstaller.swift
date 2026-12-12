@@ -228,7 +228,7 @@ package struct SherpaOnnxVoiceInstaller: Sendable {
 
     /// Deletes the whole folder of the downloaded files, including voices
     /// downloaded by earlier versions. Setup does it when it finishes with
-    /// Telegram remote control disabled.
+    /// voice messages disabled.
     package func removeAll() throws {
         let fileManager = FileManager.default
         guard fileManager.fileExists(atPath: installation.directoryURL.path) else {

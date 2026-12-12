@@ -84,7 +84,7 @@ macOS app offer the same menu, each in its own way:
 
 - **Terminal (`zen`)**: in an interactive terminal, an orange, scrollable picker
   opens before the model session is created. Use `↑`/`↓` to move and `Enter` to
-  select the entry marked with `(x)`. The notices of the result (the graph
+  select the entry marked with `>`. The notices of the result (the graph
   resumed, the graphs deleted) are written after the startup summary. Without an
   interactive terminal (for example, with piped standard input) nothing is
   offered.
@@ -113,7 +113,7 @@ macOS app offer the same menu, each in its own way:
 
 Selecting **Delete old tasks…** lets you choose the obsolete graphs to delete. In
 the terminal it opens a multi-selection list: use `Space` to mark graphs with
-`[x]`, `A` to select all, `N` to select none, and `Enter` to delete the selected
+`(x)`, `A` to select all, `N` to select none, and `Enter` to delete the selected
 graphs. In Telegram it sends a list of toggles (☑/☐) with **Done** and
 **Cancel**. ACP has no multiple selection, so there the option **Delete all old
 tasks** deletes every listed graph. Deletion is graph-specific: other graphs
@@ -201,34 +201,37 @@ setup). A failed reset of the configuration, or an error after **Finish setup**
 - Esc on a prompt returns to the menu that opened that step. The step in
   progress is discarded; what other sections staged is kept until **Finish
   setup** saves it or **Cancel without saving** drops it.
-- Esc on a menu that has **Done** or **Back** discards the changes made in that
-  menu during this visit, while Done and Back keep them. Esc on **Agents**
+- Esc on a menu that has **Done** discards the changes made in that
+  menu during this visit, while Done keeps them. Esc on **Agents**
   drops the agent edits of the visit; Esc on **Model bindings for <agent>**
   drops that agent's binding changes and returns to **Agent model bindings**,
   whose own Esc drops every binding change; Esc on the action menu of a
-  binding returns to the agent's bindings with the binding unchanged. On Linux,
-  **Telegram remote control** is a menu too, not a sequence of prompts: Esc on
-  it is **Back**, which, unlike Esc on the menus above, keeps what **Remote
-  control** staged during the visit;
-  Esc on a question of **Remote control**, or on the confirmation to download
-  the voice-message files, returns to that menu with the step discarded
-  and no message; and a download of the voice-message files is
-  immediate and stays (see
+  binding returns to the agent's bindings with the binding unchanged.
+  **Telegram remote control**, on macOS and on Linux, is a menu too, not a
+  sequence of prompts, and has no **Done**: Esc on it leaves the section and,
+  unlike Esc on the menus above, keeps what **Remote control** and **Voice
+  messages** staged during the visit;
+  Esc on a question of **Remote control**, on the choice of **Voice messages**,
+  or, on Linux, on the confirmation to download the voice-message files,
+  returns to that menu with the step discarded and no message; and a download
+  of the voice-message files is immediate and stays (see
   [voice.md](voice.md#voice-message-files-on-linux)).
+- The menus of **Data management**, **Telegram remote control**, and
+  **Scheduled prompts (ZenCRON)** have no **Back** entry: Esc leaves them and
+  returns to the main setup menu.
 - In a section that is a sequence of prompts (**Providers and models**,
-  **Telegram remote control** on macOS, **Response language**, **Memory
-  embeddings**, …), Esc anywhere discards that pass of the section and returns
-  to the main setup menu, in general with `<section> cancelled; changes not
-  saved.` Some
+  **Response language**, **Memory embeddings**, …), Esc anywhere discards that
+  pass of the section and returns to the main setup menu, in general with
+  `<section> cancelled; changes not saved.` Some
   sections return without that line: **DS4 local runtime**, **Features**,
   and **Scheduled prompts (ZenCRON)** go back silently or with
   their own note, and **Agent model bindings** prints
   `Agent model bindings not saved.` Nested menus return to their parent
   instead: the OpenAI, Anthropic, and API provider preset menus to **Provider
   family**, the OpenRouter embedding model and the endpoint URL to **Memory
-  embeddings**, and, on Linux, the questions of **Remote control** and the
-  confirmation to download the voice-message files to the
-  **Telegram remote control** menu. Inside
+  embeddings**, and the questions of **Remote control**, the choice of **Voice
+  messages** and, on Linux, the confirmation to download the voice-message
+  files to the **Telegram remote control** menu. Inside
   **Agents**, Esc while adding, editing, or deleting agents returns to the
   **Agents** menu with the agents unchanged.
 - In the checkbox menus of **Providers and models** (Reconfigure providers,
@@ -278,7 +281,7 @@ Creates files under `~/.zencode/`:
 - `source/` — persistent ZenCODE checkout retained by the platform installer for later optional-feature builds.
 - `bin/` — `ZenCRON`, the program that cron runs for scheduled prompts, built and installed from `zen --setup` > **Scheduled prompts (ZenCRON)**. See [ZenCRON](#zencron-the-host-that-cron-runs).
 - `zencron/` — the working copy of the ZenCRON package that `zen --setup` builds, kept so that later builds are incremental.
-- `voice/` — Linux only: the programs and models that transcribe Telegram voice messages, downloaded from `zen --setup` > **Telegram remote control** (plus any voice that an earlier version downloaded, which **Download voice-message files** deletes). They can be downloaded again at any time and are not part of backups. Setup deletes the folder when it finishes with Telegram remote control disabled. See [voice.md](voice.md#voice-message-files-on-linux).
+- `voice/` — Linux only: the programs and models that transcribe Telegram voice messages, downloaded from `zen --setup` > **Telegram remote control** (plus any voice that an earlier version downloaded, which **Download voice-message files** deletes). They can be downloaded again at any time and are not part of backups. Setup deletes the folder when it finishes with Voice messages disabled (Telegram off included). See [voice.md](voice.md#voice-message-files-on-linux).
 
 ## Project Key
 
@@ -360,25 +363,38 @@ directory between machines in one step:
   with `feature.build`.
 - **Clean memory** lists the memory graphs under `~/.zencode/memory/` (the
   current project, the deprecated global graph, and the other projects, with
-  size and modification date), then lets you choose the rules to apply to one of them:
-  remove archived entries unchanged for N days (default 30), archive entries
-  that were never recalled and have not changed for N days (default 180, scaled
-  per category), and graph hygiene (superseded entries, dangling links, links
-  beyond 12 per entry, unused tags and clusters, unusable embedding vectors).
-  The days are asked each time
+  size and modification date) in a multiple-selection list: `Space` or `X`
+  ticks a graph, `A` ticks all, `N` none, and `Enter` confirms; with nothing
+  ticked, `Enter` takes the graph under the cursor. For the graphs chosen it
+  then lets you choose the rules to apply: remove archived entries unchanged
+  for N days (default 30), archive entries that were never recalled and have
+  not changed for N days (default 180, scaled per category), and graph hygiene
+  (superseded entries, dangling links, links beyond 12 per entry, unused tags
+  and clusters, unusable embedding vectors). The days are asked each time
   and never saved. A preview shows the counts and the titles that would be
   affected; nothing changes until you confirm (default No). The current graph is
   then copied to `memory.graph.json.bak` and its vectors to
   `memory.graph.json.vectors.bak` next to it, replacing any previous copy, and
   the cleanup is applied as one atomic transaction. The copy is never loaded by
   `zen`: to undo, close `zen` and copy the two files over `memory.graph.json`
-  and `memory.graph.json.vectors`. See
+  and `memory.graph.json.vectors`. With several graphs the rules and the days
+  are asked once; then, for each graph in turn (`[1/3] <name>`), the preview
+  and the confirmation `Apply this cleanup to <path>?` (default No), and each
+  graph has its own copy. Answering No skips that graph (`Skipped <name>.`) and
+  goes on with the next one; Esc stops the run (`Cleanup cancelled.`), and the
+  graphs already cleaned stay cleaned. See
   [Docs/memory.md](memory.md#memory-cleanup).
 - **Delete project memory folder**, offered by **Clean memory** for the graph of
   another project only (not the current project), removes that project's whole
   memory directory after a confirmation that shows the exact path. For the
   deprecated global graph, which no agent uses any longer, **Clean memory** offers
-  **Delete global memory folder** the same way. No copy is kept: export a backup
+  **Delete global memory folder** the same way. With several graphs chosen the
+  entry is **Delete memory folders**: the current project's graph, which is in
+  use, is left out and its detail says that it is kept; the exact paths of the
+  others are listed and one confirmation, `Delete these <N> memory folders?`
+  (default No), covers all of them, followed by `Deleted <path>` for each. The
+  entry is offered only when at least one chosen graph can be deleted; with just
+  one the texts are those of a single graph. No copy is kept: export a backup
   first if you may need it.
 - **Clean usage statistics** deletes the monthly
   [usage statistics](#usage-statistics) files you no longer need. It lists them
@@ -440,13 +456,15 @@ directory between machines in one step:
   [Docs/memory.md](memory.md#memory-re-embedding).
 - **Reset configuration** is the same reset previously found in the
   main setup menu, now grouped here with the other data operations.
-- **Back**, or Esc on the Data management menu, returns to the main setup
+- Esc on the Data management menu returns to the main setup
   menu. Esc on a prompt of an action (Export, Import, Clean support directory,
   Reset) returns to Data management with the data untouched; for Export,
   after a confirmed cleanup, Esc on the archive path prompt returns with the
   cleaned files already deleted. In **Clean memory**, Esc on the action menu
-  of a graph or on a prompt of its cleanup or deletion (the days, "Apply this
-  cleanup?", the folder deletion) returns to the graph list, and Esc on the
+  of the graphs or on a prompt of its cleanup or deletion (the days, "Apply this
+  cleanup to <path>?", the folder deletion) returns to the graph list, with the
+  graphs of a multiple selection that were already cleaned or deleted staying so,
+  and Esc on the
   graph list returns to Data management. An
   action that fails, such as an archive rejected by Import (`Import failed: …`)
   or an export that cannot be written, prints the error and returns to Data
@@ -973,13 +991,13 @@ Switch profiles in the TUI without restarting:
 /agents 2               # by number
 ```
 
-The `/agents` menu is a single multiple-selection list with `[x]` marks. The
+The `/agents` menu is a single multiple-selection list with `(x)` marks. The
 active agent carries a ` *` and the cursor starts on it:
 
 ```text
-> [x] Developer * - General software development; the default agent
-  [x] Reviewer - /review delegates to it
-  [ ] Pippo - /review delegates to it
+> (x) Developer * - General software development; the default agent
+  (x) Reviewer - /review delegates to it
+  ( ) Pippo - /review delegates to it
 ```
 
 - `Space` or `X` ticks or unticks the highlighted profile for the current
@@ -1329,16 +1347,18 @@ inactive and require a new pairing.
 Voice notes sent to the paired chat are transcribed on the machine — on macOS
 with Apple speech recognition, on Linux with the voice-message files from
 `zen --setup` > **Telegram remote control** plus `opusdec` or `ffmpeg` — and run
-as ordinary prompts. On Linux that section opens with an introduction and the
-state of the files (`Voice-message files: installed`, `incomplete download` when
-at least one of the three transcription files is there but they cannot
-transcribe yet, or `not installed`), then a menu: **Remote control** (the
-pairing), **Download voice-message files** (about 516 MB, with no voice; it also
-downloads again the files that are damaged, and first deletes the voices and
-files of earlier versions that are no longer used) and **Back**. Setup deletes
-the files when it finishes with Telegram remote control disabled. On macOS it
-only says that nothing is to be downloaded. See
-[voice.md](voice.md#telegram-voice-messages).
+as ordinary prompts. That section is a menu on both platforms: **Remote control**
+(Telegram on or off, the bot token, the pairing), **Voice messages** (**Enabled**
+or **Disabled**, available only while Telegram is on) and, on Linux only,
+**Download voice-message files** (about 516 MB, with no voice; it also downloads
+again the files that are damaged, and first deletes the voices and files of
+earlier versions that are no longer used). Esc leaves the section. Before the
+menu, Linux shows an introduction and the state of the files
+(`Voice-message files: installed`, `incomplete download` when at least one of
+the three transcription files is there but they cannot transcribe yet, or
+`not installed`), and macOS says that nothing is to be downloaded. Setup deletes
+the files when it finishes with Voice messages disabled (Telegram off
+included). See [voice.md](voice.md#telegram-voice-messages).
 
 **Tool execution logs:** the interactive terminal keeps the recent tool calls of
 each session in memory, for `/tools logs`. Every direct tool call adds one
@@ -1755,7 +1775,7 @@ ZenCRON: installed at /Users/me/.zencode/bin/ZenCRON, but it does not start (it 
 ```
 
 Then choose **Build and install ZenCRON** (**Rebuild and update ZenCRON** when it
-is installed) or **Back**. The build:
+is installed), or press Esc to leave without doing anything. The build:
 
 - uses the ZenCODE source checkout of the optional features (the checkout
   `zen` was built from, the installer copy in `~/.zencode/source`, or the current

@@ -30,6 +30,13 @@ enum DS4SetupModelMenuChoice: Hashable, Sendable {
     case configure(String)
     /// Removes the model with this id.
     case delete(String)
+
+    /// The title of the "Add models" entry of the "DS4 models" menu, and the
+    /// label of the frame of the step it opens.
+    static let addTitle = "Add models"
+    /// The title of the "Configure" entry of the action menu of a model, and the
+    /// label of the frame of the questions it opens.
+    static let configureTitle = "Configure"
 }
 
 /// Every question the DS4 setup asks: the folder, then the "DS4 models" menu
@@ -152,7 +159,7 @@ struct DS4SetupPrompts {
                 items.append(
                     TerminalCheckboxMenuItem(
                         value: .add,
-                        title: "Add models",
+                        title: DS4SetupModelMenuChoice.addTitle,
                         detail: "configure GGUF files of the DS4 folder that no model uses yet",
                         groupTitle: "Actions"
                     )
@@ -181,22 +188,25 @@ struct DS4SetupPrompts {
                 guard let model = models.first(where: { $0.id == id }) else {
                     continue
                 }
-                let action = TerminalCheckboxMenu.selectOne(
-                    title: model.displayTitle,
-                    items: [
-                        TerminalCheckboxMenuItem(
-                            value: DS4SetupModelMenuChoice.configure(id),
-                            title: "Configure",
-                            detail: "backend, context, SSD streaming, MTP or DSpark, vision"
-                        ),
-                        TerminalCheckboxMenuItem(
-                            value: DS4SetupModelMenuChoice.delete(id),
-                            title: "Delete",
-                            detail: "remove this model from DS4"
-                        )
-                    ],
-                    selected: .configure(id)
-                )
+                // The action menu is what the chosen model opens.
+                let action = ZenCODESetupRunner.inSetupFrame(for: entry, in: items) {
+                    TerminalCheckboxMenu.selectOne(
+                        title: model.displayTitle,
+                        items: [
+                            TerminalCheckboxMenuItem(
+                                value: DS4SetupModelMenuChoice.configure(id),
+                                title: DS4SetupModelMenuChoice.configureTitle,
+                                detail: "backend, context, SSD streaming, MTP or DSpark, vision"
+                            ),
+                            TerminalCheckboxMenuItem(
+                                value: DS4SetupModelMenuChoice.delete(id),
+                                title: "Delete",
+                                detail: "remove this model from DS4"
+                            )
+                        ],
+                        selected: .configure(id)
+                    )
+                }
                 if let action {
                     return action
                 }

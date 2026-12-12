@@ -4,9 +4,10 @@
 //
 //  Created by Gerardo Grisolini on 20/10/26.
 //
-//  Setup › Data management › Clean memory: pick a memory graph, preview what a
-//  cleanup would do, and apply it after an explicit confirmation, or delete
-//  the memory folder of another project or of the unused global graph.
+//  Setup › Data management › Clean memory: pick one or more memory graphs,
+//  preview what a cleanup would do to each, and apply it after an explicit
+//  confirmation, or delete the memory folders of other projects or of the
+//  unused global graph.
 //
 
 import Foundation
@@ -41,7 +42,6 @@ extension ZenCODESetupRunner {
     enum MemoryCleanupAction: Hashable, Sendable {
         case clean
         case deleteFolder
-        case back
     }
 
     enum MemoryCleanupRule: Hashable, Sendable {
@@ -140,50 +140,100 @@ extension ZenCODESetupRunner {
             }
             return TerminalCheckboxMenuItem(
                 value: item,
-                title: item.isGlobal ? "Global graph" : item.directoryName,
+                title: memoryGraphDisplayName(item),
                 detail: detail
             )
         }
     }
 
+    /// The graphs the operator confirmed on the graph list: the ticked ones, in
+    /// inventory order, or just the one under the cursor when none is ticked.
+    static func memoryGraphSelection(
+        selected: Set<MemoryGraphInventoryItem>,
+        focused: MemoryGraphInventoryItem,
+        in inventory: [MemoryGraphInventoryItem]
+    ) -> [MemoryGraphInventoryItem] {
+        guard !selected.isEmpty else {
+            return [focused]
+        }
+        return inventory.filter { selected.contains($0) }
+    }
+
+    /// Title of the action menu: the graph's name for one graph, the count
+    /// for several.
+    static func memoryCleanupActionTitle(
+        for items: [MemoryGraphInventoryItem]
+    ) -> String {
+        guard items.count == 1, let item = items.first else {
+            return "Clean memory: \(items.count) graphs"
+        }
+        return "Clean memory: \(memoryGraphDisplayName(item))"
+    }
+
     /// Deleting a folder is offered for every graph but the current project's,
     /// which is in use: for another project, and for the global graph, which
-    /// no agent uses any longer.
+    /// no agent uses any longer. With several graphs the current project's is
+    /// skipped, and the entry is left out when nothing else remains.
     static func memoryCleanupActionItems(
-        for item: MemoryGraphInventoryItem
+        for items: [MemoryGraphInventoryItem]
     ) -> [TerminalCheckboxMenuItem<MemoryCleanupAction>] {
-        var items = [
+        guard let first = items.first else {
+            return []
+        }
+        guard items.count > 1 else {
+            var actions = [
+                TerminalCheckboxMenuItem(
+                    value: MemoryCleanupAction.clean,
+                    title: "Clean up entries",
+                    detail: "preview, then clean this graph"
+                )
+            ]
+            if first.isGlobal {
+                actions.append(
+                    TerminalCheckboxMenuItem(
+                        value: .deleteFolder,
+                        title: "Delete global memory folder",
+                        detail: "no longer used by any agent; remove the whole directory"
+                    )
+                )
+            } else if !first.isCurrent {
+                actions.append(
+                    TerminalCheckboxMenuItem(
+                        value: .deleteFolder,
+                        title: "Delete project memory folder",
+                        detail: "remove this project's whole memory directory"
+                    )
+                )
+            }
+            return actions
+        }
+
+        var actions = [
             TerminalCheckboxMenuItem(
                 value: MemoryCleanupAction.clean,
                 title: "Clean up entries",
-                detail: "preview, then clean this graph"
+                detail: "preview, then clean each selected graph"
             )
         ]
-        if item.isGlobal {
-            items.append(
+        let deletableCount = items.filter { !$0.isCurrent }.count
+        if deletableCount >= 1 {
+            var detail = "remove the whole memory directory of \(plural(deletableCount, "graph"))"
+            if items.contains(where: \.isCurrent) {
+                detail += "; the current project's is kept, it is in use"
+            }
+            actions.append(
                 TerminalCheckboxMenuItem(
                     value: .deleteFolder,
-                    title: "Delete global memory folder",
-                    detail: "no longer used by any agent; remove the whole directory"
-                )
-            )
-        } else if !item.isCurrent {
-            items.append(
-                TerminalCheckboxMenuItem(
-                    value: .deleteFolder,
-                    title: "Delete project memory folder",
-                    detail: "remove this project's whole memory directory"
+                    title: "Delete memory folders",
+                    detail: detail
                 )
             )
         }
-        items.append(
-            TerminalCheckboxMenuItem(
-                value: .back,
-                title: "Back",
-                detail: "choose another graph"
-            )
-        )
-        return items
+        return actions
+    }
+
+    private static func memoryGraphDisplayName(_ item: MemoryGraphInventoryItem) -> String {
+        item.isGlobal ? "Global graph" : item.directoryName
     }
 
     static func memoryCleanupRuleItems() -> [TerminalCheckboxMenuItem<MemoryCleanupRule>] {
@@ -303,13 +353,18 @@ extension ZenCODESetupRunner {
 
     // MARK: - Interactive flow
 
-    /// Lets the operator pick a graph and clean it, or delete another
-    /// project's memory folder, until they leave. Esc on the graph list
-    /// returns to Data management. Esc on the action menu, or on a prompt of
-    /// an action (`ZenCODESetupError.cancelled`), returns to the graph list
-    /// with the data untouched; a graph list closed by the end of input then
-    /// returns to Data management as well. `selectGraph`, `selectAction`,
-    /// `runAction` and `write` replace the terminal in tests.
+    /// Lets the operator pick one or more graphs and clean them, or delete the
+    /// memory folders of other projects, until they leave. The graph list is a
+    /// multiple selection (Space/X ticks, A all, N none); Enter takes the ticked
+    /// graphs, or the one under the cursor when none is ticked. Esc on the graph
+    /// list returns to Data management. Esc on the action menu, or on a prompt
+    /// of an action (`ZenCODESetupError.cancelled`), returns to the graph list;
+    /// the graphs of a multiple selection already cleaned or deleted before the
+    /// Esc stay so, the others are untouched. A graph list closed by the end of
+    /// input returns to Data management as well. `selectGraph`, `selectAction`,
+    /// `runAction` and `write` replace the terminal in tests; `selectGraph`
+    /// receives the title, the rows and the graph to put the cursor on, and
+    /// returns the chosen graphs in inventory order.
     static func runMemoryCleanupMenu(
         fileManager: FileManager = .default,
         write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
@@ -317,8 +372,20 @@ extension ZenCODESetupRunner {
             String,
             [TerminalCheckboxMenuItem<MemoryGraphInventoryItem>],
             MemoryGraphInventoryItem
-        ) -> MemoryGraphInventoryItem? = {
-            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
+        ) -> [MemoryGraphInventoryItem]? = { title, items, focused in
+            guard let choice = TerminalCheckboxMenu.selectWithFocus(
+                title: title,
+                items: items,
+                selected: [],
+                focused: focused
+            ) else {
+                return nil
+            }
+            return memoryGraphSelection(
+                selected: choice.selected,
+                focused: choice.focused,
+                in: items.map(\.value)
+            )
         },
         selectAction: (
             String,
@@ -327,7 +394,7 @@ extension ZenCODESetupRunner {
         ) -> MemoryCleanupAction? = {
             TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
         },
-        runAction: ((MemoryCleanupAction, MemoryGraphInventoryItem) async throws -> Void)? = nil
+        runAction: ((MemoryCleanupAction, [MemoryGraphInventoryItem]) async throws -> Void)? = nil
     ) async throws {
         let supportDirectoryURL = ZenFileService.supportDirectoryURL(fileManager: fileManager)
         let workspaceURL = AgentConfiguration.launchWorkingDirectoryURL(
@@ -347,37 +414,39 @@ extension ZenCODESetupRunner {
                 return
             }
 
-            guard let item = selectGraph(
-                "Clean memory: graph",
+            guard let items = selectGraph(
+                "Clean memory: graphs",
                 memoryGraphMenuItems(inventory),
                 first
-            ) else {
+            ), !items.isEmpty else {
                 return
             }
 
+            let actionItems = memoryCleanupActionItems(for: items)
             guard let action = selectAction(
-                "Clean memory: \(item.isGlobal ? "Global graph" : item.directoryName)",
-                memoryCleanupActionItems(for: item),
+                memoryCleanupActionTitle(for: items),
+                actionItems,
                 .clean
             ) else {
                 continue
             }
 
             do {
-                switch action {
-                case .back:
-                    continue
-                case .clean:
-                    if let runAction {
-                        try await runAction(action, item)
-                    } else {
-                        try await runMemoryGraphCleanup(item)
-                    }
-                case .deleteFolder:
-                    if let runAction {
-                        try await runAction(action, item)
-                    } else {
-                        try await runMemoryFolderDeletion(item, fileManager: fileManager)
+                // What the chosen action opens shows it in its top border.
+                try await inSetupFrame(for: action, in: actionItems) {
+                    switch action {
+                    case .clean:
+                        if let runAction {
+                            try await runAction(action, items)
+                        } else {
+                            try await runMemoryGraphCleanup(items)
+                        }
+                    case .deleteFolder:
+                        if let runAction {
+                            try await runAction(action, items)
+                        } else {
+                            try await runMemoryFolderDeletion(items, fileManager: fileManager)
+                        }
                     }
                 }
             } catch ZenCODESetupError.cancelled {
@@ -389,9 +458,12 @@ extension ZenCODESetupRunner {
         }
     }
 
-    /// Rules, thresholds, preview, confirmation, then one atomic cleanup.
+    /// Rules and thresholds, asked once, then for each graph in order its
+    /// preview, a confirmation and one atomic cleanup. A "no" skips that graph
+    /// and goes on with the next; Esc (`ZenCODESetupError.cancelled`) stops
+    /// the whole run, leaving the graphs already cleaned as they are.
     private static func runMemoryGraphCleanup(
-        _ item: MemoryGraphInventoryItem
+        _ items: [MemoryGraphInventoryItem]
     ) async throws {
         guard let choice = TerminalCheckboxMenu.selectWithFocus(
             title: "Clean memory: rules",
@@ -429,10 +501,30 @@ extension ZenCODESetupRunner {
             staleInactivityDays: staleInactivityDays
         )
 
+        for (index, item) in items.enumerated() {
+            try await cleanMemoryGraph(
+                item,
+                policy: policy,
+                heading: items.count > 1
+                    ? "[\(index + 1)/\(items.count)] \(memoryGraphDisplayName(item))"
+                    : nil
+            )
+        }
+    }
+
+    /// Preview, confirmation, then one atomic cleanup of one graph. `heading`
+    /// names the graph above its preview when several graphs are cleaned in a
+    /// row; it also turns a "no" into a skip instead of a cancellation.
+    private static func cleanMemoryGraph(
+        _ item: MemoryGraphInventoryItem,
+        policy: MemoryCleanupPolicy,
+        heading: String?
+    ) async throws {
         let store = try await MemoryGraphStoreRegistry.shared.store(graphURL: item.graphURL)
         let preview = try await store.cleanupPreview(policy)
         AgentOutput.standardError.writeString(
-            "\n"
+            (heading.map { "\n\($0)" } ?? "")
+                + "\n"
                 + renderMemoryCleanupReport(preview, graphURL: item.graphURL, policy: policy)
                 + "\n\n"
         )
@@ -447,7 +539,9 @@ extension ZenCODESetupRunner {
             defaultValue: false,
             help: "The current graph is first copied to \(backupPath) and its vectors to \(backup.vectors.lastPathComponent) (replacing any previous copy); the cleanup is one atomic transaction."
         ) else {
-            AgentOutput.standardError.writeString("Cleanup cancelled.\n\n")
+            AgentOutput.standardError.writeString(
+                heading == nil ? "Cleanup cancelled.\n\n" : "Skipped \(memoryGraphDisplayName(item)).\n\n"
+            )
             return
         }
 
@@ -461,36 +555,43 @@ extension ZenCODESetupRunner {
         AgentOutput.standardError.writeString(summary + "\n")
     }
 
-    /// Deletes the whole memory directory of another project, or of the global
-    /// graph, after an explicit confirmation naming the exact path. No copy is
-    /// kept. The current project's directory is never deleted: it is in use.
+    /// Deletes the whole memory directory of the other projects, and of the
+    /// global graph, among `items`, after one explicit confirmation naming the
+    /// exact paths. No copy is kept. The current project's directory is never
+    /// deleted: it is in use.
     private static func runMemoryFolderDeletion(
-        _ item: MemoryGraphInventoryItem,
+        _ items: [MemoryGraphInventoryItem],
         fileManager: FileManager
     ) async throws {
-        guard !item.isCurrent else {
+        let targets = items.filter { !$0.isCurrent }
+        guard let first = targets.first else {
             return
         }
+        let directoryLines = targets.map { "  \($0.directoryURL.path)" }.joined(separator: "\n")
+        let intro = targets.count == 1
+            ? "This removes the directory and every file in it:"
+            : "This removes these directories and every file in them:"
         AgentOutput.standardError.writeString(
             """
-            This removes the directory and every file in it:
-              \(item.directoryURL.path)
+            \(intro)
+            \(directoryLines)
             No copy is kept; export a backup from Data management first if needed.
 
             """
         )
-        guard try promptYesNo(
-            item.isGlobal
-                ? "Delete the global memory folder?"
-                : "Delete this project's memory folder?",
-            defaultValue: false
-        ) else {
+        let question = targets.count == 1
+            ? (first.isGlobal ? "Delete the global memory folder?" : "Delete this project's memory folder?")
+            : "Delete these \(targets.count) memory folders?"
+        guard try promptYesNo(question, defaultValue: false) else {
             AgentOutput.standardError.writeString("Deletion cancelled.\n\n")
             return
         }
-        await MemoryGraphStoreRegistry.shared.remove(graphURL: item.graphURL)
-        try fileManager.removeItem(at: item.directoryURL)
-        AgentOutput.standardError.writeString("Deleted \(item.directoryURL.path)\n\n")
+        for target in targets {
+            await MemoryGraphStoreRegistry.shared.remove(graphURL: target.graphURL)
+            try fileManager.removeItem(at: target.directoryURL)
+            AgentOutput.standardError.writeString("Deleted \(target.directoryURL.path)\n")
+        }
+        AgentOutput.standardError.writeString("\n")
     }
 
     /// Asks for a whole number of days, repeating until it is valid.

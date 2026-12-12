@@ -127,26 +127,55 @@ extension ZenCODESetupRunner {
         engine: DS4SetupEngineOptions = DS4SetupEngineOptions()
     ) async throws -> AgentSettingsManifest? {
         if let existingManifest, let configured = existingDS4Runtime(in: existingManifest) {
+            let actionItems = ds4SetupActionItems()
             let action: DS4SetupAction
             do {
-                action = try selectDS4SetupAction(select: selectAction)
+                action = try selectDS4SetupAction(items: actionItems, select: selectAction)
             } catch {
                 return existingManifest
             }
-            if action == .rebuildEngine {
-                let runtimes = existingManifest.models.compactMap {
-                    $0.ds4Runtime ?? $0.provider?.ds4Runtime
+            // What the chosen entry opens shows it in its top border.
+            return try await inSetupFrame(for: action, in: actionItems) { () async throws -> AgentSettingsManifest? in
+                if action == .rebuildEngine {
+                    let runtimes = existingManifest.models.compactMap {
+                        $0.ds4Runtime ?? $0.provider?.ds4Runtime
+                    }
+                    // Settings are never modified, and a failed or cancelled build
+                    // must not make the setup throw.
+                    try? await rebuildDS4Engines(
+                        runtimes: runtimes.isEmpty ? [configured] : runtimes,
+                        engine: engine
+                    )
+                    return existingManifest
                 }
-                // Settings are never modified, and a failed or cancelled build
-                // must not make the setup throw.
-                try? await rebuildDS4Engines(
-                    runtimes: runtimes.isEmpty ? [configured] : runtimes,
+                return try await stageDS4Runtime(
+                    existingManifest: existingManifest,
+                    scanner: scanner,
+                    catalog: catalog,
+                    prompts: prompts,
                     engine: engine
                 )
-                return existingManifest
             }
         }
+        return try await stageDS4Runtime(
+            existingManifest: existingManifest,
+            scanner: scanner,
+            catalog: catalog,
+            prompts: prompts,
+            engine: engine
+        )
+    }
 
+    /// The DS4 provider questions of ``configureDS4Runtime(existingManifest:scanner:catalog:prompts:selectAction:engine:)``
+    /// that follow the choice of the action, or come first when DS4 is not
+    /// configured yet.
+    private static func stageDS4Runtime(
+        existingManifest: AgentSettingsManifest?,
+        scanner: DS4InstallationScanner,
+        catalog: DS4ModelCatalog,
+        prompts: DS4SetupPrompts,
+        engine: DS4SetupEngineOptions
+    ) async throws -> AgentSettingsManifest? {
         let previousProvider = existingManifest?.providers.first { $0.ds4Runtime != nil }
         let previousModels = previousProvider.map { provider in
             ds4Models(for: provider, in: existingManifest?.models ?? [])
@@ -176,9 +205,26 @@ extension ZenCODESetupRunner {
         )
     }
 
+    /// The entries of the question asked when DS4 is already configured.
+    private static func ds4SetupActionItems() -> [TerminalCheckboxMenuItem<DS4SetupAction>] {
+        [
+            TerminalCheckboxMenuItem(
+                value: DS4SetupAction.reconfigure,
+                title: "Manage DS4 models",
+                detail: "configure, add or delete one model at a time"
+            ),
+            TerminalCheckboxMenuItem(
+                value: DS4SetupAction.rebuildEngine,
+                title: "Rebuild the DS4 engine",
+                detail: "recompile libzencode-ds4 for the configured models, settings unchanged"
+            )
+        ]
+    }
+
     /// Asks whether to reconfigure DS4 or to rebuild its engine. Esc throws
     /// `ZenCODESetupError.cancelled`.
     private static func selectDS4SetupAction(
+        items: [TerminalCheckboxMenuItem<DS4SetupAction>],
         select: (() throws -> DS4SetupAction)?
     ) throws -> DS4SetupAction {
         if let select {
@@ -186,18 +232,7 @@ extension ZenCODESetupRunner {
         }
         return try promptMenuChoice(
             title: "DS4 local runtime",
-            items: [
-                TerminalCheckboxMenuItem(
-                    value: DS4SetupAction.reconfigure,
-                    title: "Manage DS4 models",
-                    detail: "configure, add or delete one model at a time"
-                ),
-                TerminalCheckboxMenuItem(
-                    value: DS4SetupAction.rebuildEngine,
-                    title: "Rebuild the DS4 engine",
-                    detail: "recompile libzencode-ds4 for the configured models, settings unchanged"
-                )
-            ],
+            items: items,
             selected: .reconfigure
         )
     }

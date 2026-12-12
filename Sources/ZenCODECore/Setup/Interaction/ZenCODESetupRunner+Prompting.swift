@@ -14,6 +14,61 @@ import Foundation
 import ZenCODERuntime
 
 extension ZenCODESetupRunner {
+    // MARK: - Frame title
+
+    /// Runs `body` with `title` in the top border of every menu and prompt it
+    /// opens (see ``TerminalMenuFrame``): the screen the operator came from. A
+    /// nested call replaces it for its own scope, and the outer title comes
+    /// back when the scope ends.
+    @discardableResult
+    static func inSetupFrame<Value>(
+        _ title: String,
+        _ body: () throws -> Value
+    ) rethrows -> Value {
+        try TerminalMenuFrame.$title.withValue(title, operation: body)
+    }
+
+    /// The asynchronous form of the overload above.
+    @discardableResult
+    static func inSetupFrame<Value>(
+        _ title: String,
+        _ body: () async throws -> Value
+    ) async rethrows -> Value {
+        try await TerminalMenuFrame.$title.withValue(title) {
+            try await body()
+        }
+    }
+
+    /// Runs `body`, the code of the entry `choice` of a navigation menu, in a
+    /// frame titled like that entry in `items`, so what it opens shows the
+    /// entry that was chosen in its top border. The title comes from `items`,
+    /// the very entries the menu showed. `body` keeps the inherited title when
+    /// `items` has no entry for `choice`.
+    @discardableResult
+    static func inSetupFrame<Value: Hashable, Result>(
+        for choice: Value,
+        in items: [TerminalCheckboxMenuItem<Value>],
+        _ body: () throws -> Result
+    ) rethrows -> Result {
+        guard let title = items.first(where: { $0.value == choice })?.title else {
+            return try body()
+        }
+        return try inSetupFrame(title, body)
+    }
+
+    /// The asynchronous form of the overload above.
+    @discardableResult
+    static func inSetupFrame<Value: Hashable, Result>(
+        for choice: Value,
+        in items: [TerminalCheckboxMenuItem<Value>],
+        _ body: () async throws -> Result
+    ) async rethrows -> Result {
+        guard let title = items.first(where: { $0.value == choice })?.title else {
+            return try await body()
+        }
+        return try await inSetupFrame(title, body)
+    }
+
     static func promptString(
         _ label: String,
         defaultValue: String?,
@@ -22,7 +77,8 @@ extension ZenCODESetupRunner {
     ) throws -> String {
         while true {
             guard let value = TerminalCheckboxMenu.promptLine(
-                title: "ZenCODE setup",
+                // The frame title already says where the prompt comes from.
+                title: "",
                 prompt: label,
                 defaultValue: defaultValue,
                 allowEmpty: allowEmpty,

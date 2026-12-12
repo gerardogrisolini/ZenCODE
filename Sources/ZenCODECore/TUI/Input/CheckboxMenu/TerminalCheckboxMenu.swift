@@ -21,9 +21,10 @@ public struct TerminalCheckboxMenuItem<Value: Hashable> {
     public let detail: String?
     public let groupTitle: String?
     /// Whether the row can be ticked. Only multiple-selection menus honour it:
-    /// there a row that is not selectable shows no checkbox, and toggling it or
-    /// selecting all leaves it out, while the cursor can still rest on it (for
-    /// example a folder to open). Single-selection menus ignore it.
+    /// there a row that is not selectable shows no `( )` marker, and toggling it
+    /// or selecting all leaves it out, while the cursor can still rest on it (for
+    /// example a folder to open). Single-selection menus show no marker at all
+    /// and ignore it.
     public let isSelectable: Bool
 
     public init(
@@ -106,14 +107,18 @@ public enum TerminalCheckboxMenu {
         selected initialSelection: Set<Value>,
         reservedBottomRows: Int = 0
     ) async -> Set<Value>? {
-        await TerminalBlockingRead.run { token in
-            select(
-                title: title,
-                items: items,
-                selected: initialSelection,
-                reservedBottomRows: reservedBottomRows,
-                shouldCancel: token.isCancelled
-            )
+        let frameTitle = TerminalMenuFrame.title
+        return await TerminalBlockingRead.run { token in
+            // The dedicated thread does not inherit the task-locals.
+            TerminalMenuFrame.$title.withValue(frameTitle) {
+                select(
+                    title: title,
+                    items: items,
+                    selected: initialSelection,
+                    reservedBottomRows: reservedBottomRows,
+                    shouldCancel: token.isCancelled
+                )
+            }
         }
     }
 
@@ -124,14 +129,17 @@ public enum TerminalCheckboxMenu {
         selected initialSelection: Value?,
         reservedBottomRows: Int = 0
     ) async -> Value? {
-        await TerminalBlockingRead.run { token in
-            selectOne(
-                title: title,
-                items: items,
-                selected: initialSelection,
-                reservedBottomRows: reservedBottomRows,
-                shouldCancel: token.isCancelled
-            )
+        let frameTitle = TerminalMenuFrame.title
+        return await TerminalBlockingRead.run { token in
+            TerminalMenuFrame.$title.withValue(frameTitle) {
+                selectOne(
+                    title: title,
+                    items: items,
+                    selected: initialSelection,
+                    reservedBottomRows: reservedBottomRows,
+                    shouldCancel: token.isCancelled
+                )
+            }
         }
     }
 
@@ -153,17 +161,20 @@ public enum TerminalCheckboxMenu {
         titleForSelection: (@Sendable (Set<Value>) -> String)? = nil,
         reservedBottomRows: Int = 0
     ) async -> (selected: Set<Value>, focused: Value)? {
-        await TerminalBlockingRead.run { token in
-            selectWithFocus(
-                title: title,
-                items: items,
-                selected: initialSelection,
-                focused: initialFocus,
-                helpLines: helpLines,
-                titleForSelection: titleForSelection,
-                reservedBottomRows: reservedBottomRows,
-                shouldCancel: token.isCancelled
-            )
+        let frameTitle = TerminalMenuFrame.title
+        return await TerminalBlockingRead.run { token in
+            TerminalMenuFrame.$title.withValue(frameTitle) {
+                selectWithFocus(
+                    title: title,
+                    items: items,
+                    selected: initialSelection,
+                    focused: initialFocus,
+                    helpLines: helpLines,
+                    titleForSelection: titleForSelection,
+                    reservedBottomRows: reservedBottomRows,
+                    shouldCancel: token.isCancelled
+                )
+            }
         }
     }
 
@@ -338,6 +349,8 @@ public enum TerminalCheckboxMenu {
         // only matter while the header is taller than the room it gets.
         var headerFocused = false
         var headerOffset = 0
+        // Read once, on entry: where the menu was opened from.
+        let frameTitle = TerminalMenuFrame.title
         let modal = TerminalModalSession(screen: screen)
         defer { modal.close() }
         let layoutCancelled = modal.cancellationCheck
@@ -365,11 +378,13 @@ public enum TerminalCheckboxMenu {
                     }
                     return .init(
                         title: shownTitle,
-                        help: headerScrollLimit > 0
-                            ? scrollableHeaderHelpLines(help, tableFocused: headerFocused)
-                            : help,
+                        help: [],
                         lines: lines, focusedIndex: focusedIndex, header: header,
-                        headerScrollOffset: headerOffset, headerFocused: headerFocused
+                        headerScrollOffset: headerOffset, headerFocused: headerFocused,
+                        frameTitle: frameTitle,
+                        keys: headerScrollLimit > 0
+                            ? scrollableHeaderHelpLines(help, tableFocused: headerFocused)
+                            : help
                     )
                 }
                 if !header.isEmpty {
@@ -409,43 +424,71 @@ public enum TerminalCheckboxMenu {
 
     /// The text of the menu line of `item`.
     ///
+    /// A multiple selection shows the `( )` / `(x)` marker in front of the
+    /// title (see ``checkboxMarker(for:in:)``), preceded by the cursor on the
+    /// active row: `> (x) Title - detail`. A single selection shows no marker:
+    /// the active row is `> Title - detail` and every other row keeps a
+    /// two-space gutter, `  Title - detail`, so the titles stay aligned. The
+    /// text after the cursor of the active row is bold (see
+    /// ``emphasized(_:)``).
+    ///
     /// A line is dimmed and loses its cursor while the header table has
-    /// control (`tableFocused`). `fitLine` trims the blank cursor column of an
-    /// unfocused row; a dimmed row starts with an escape and would keep it, so
-    /// it drops the column to stay in place. A row without a checkbox (see
-    /// ``checkboxMarker(for:in:)``) would lose the width of its blank marker
-    /// to the same trim, so it also starts with an escape and drops the column.
+    /// control (`tableFocused`). A single-selection row keeps its two-space
+    /// gutter then, so it stays in place. `fitLine` trims the leading blanks of
+    /// a line, so a line that must keep them starts with an escape: an
+    /// unfocused single-selection row (its gutter) and an unfocused
+    /// multiple-selection row without a marker (the width of its blank marker).
+    /// In a multiple selection `fitLine` also trims the blank cursor column of
+    /// an unfocused row; a dimmed row starts with an escape and would keep it,
+    /// so it drops the column to stay in place.
     static func itemLine<Value: Hashable>(
         for item: TerminalCheckboxMenuItem<Value>,
         in state: SelectionState<Value>,
         isFocused: Bool,
         tableFocused: Bool
     ) -> String {
-        let marker = checkboxMarker(for: item, in: state)
-        let entry = "\(marker) \(item.title)\(detailSuffix(for: item))"
+        let text = "\(item.title)\(detailSuffix(for: item))"
+        guard let marker = checkboxMarker(for: item, in: state) else {
+            if tableFocused {
+                return TerminalStyle.Text.muted + "  " + text + TerminalStyle.reset
+            }
+            return isFocused ? "> " + emphasized(text) : TerminalStyle.reset + "  " + text
+        }
+        let entry = "\(marker) \(text)"
         if tableFocused {
             return TerminalStyle.Text.muted + entry + TerminalStyle.reset
         }
         if !isFocused, marker.first == " " {
             return TerminalStyle.reset + entry
         }
-        return "\(isFocused ? ">" : " ") \(entry)"
+        return isFocused ? "> " + emphasized(entry) : "  " + entry
     }
 
-    /// The three-column marker in front of `item`'s title. In a multiple
-    /// selection a row that is not selectable shows no checkbox but keeps the
-    /// marker's width, so the titles stay aligned; a single selection ignores
+    /// `text` in bold, closed by a reset so the style does not reach the
+    /// frame border. A reset inside `text` would end the bold run early, so
+    /// bold is restored after each one.
+    static func emphasized(_ text: String) -> String {
+        let bold = TerminalStyle.Attribute.bold
+        let reset = TerminalStyle.reset
+        return bold + text.replacingOccurrences(of: reset, with: reset + bold) + reset
+    }
+
+    /// The three-column marker in front of `item`'s title, or `nil` when the
+    /// menu shows none. In a multiple selection it is `(x)` for a ticked row
+    /// and `( )` for the others; a row that is not selectable shows no marker
+    /// but keeps its width, so the titles stay aligned. A single selection
+    /// shows no marker at all and ignores
     /// ``TerminalCheckboxMenuItem/isSelectable``.
     static func checkboxMarker<Value: Hashable>(
         for item: TerminalCheckboxMenuItem<Value>,
         in state: SelectionState<Value>
-    ) -> String {
+    ) -> String? {
         switch state {
         case let .multiple(values):
             guard item.isSelectable else { return "   " }
-            return values.contains(item.value) ? "[x]" : "[ ]"
-        case let .single(value):
-            return value == item.value ? "(x)" : "( )"
+            return values.contains(item.value) ? "(x)" : "( )"
+        case .single:
+            return nil
         }
     }
 
@@ -538,10 +581,11 @@ public enum TerminalCheckboxMenu {
             modal.close()
         }
         let suffix = defaultValue.map { " [\($0)]" } ?? ""
+        let frameTitle = TerminalMenuFrame.title
         func repaint(_ value: String) {
             modal.update(.init(title: title, help: inputHelpLines(help),
                 lines: [.init(text: "\(prompt)\(suffix): ", itemIndex: 0)],
-                focusedIndex: 0, input: value))
+                focusedIndex: 0, input: value, frameTitle: frameTitle))
         }
         while true {
             if cancel() { return nil }
@@ -592,13 +636,14 @@ public enum TerminalCheckboxMenu {
     ) -> String? {
         let modal = TerminalModalSession(screen: screen)
         defer { modal.close() }
+        let frameTitle = TerminalMenuFrame.title
         var inputBuffer = ""
         while true {
             guard !modal.isCancelled else { return nil }
             let suffix = defaultValue.map { " [\($0)]" } ?? ""
             modal.update(.init(title: title, help: inputHelpLines(help),
                 lines: [.init(text: "\(prompt)\(suffix): ", itemIndex: 0)],
-                focusedIndex: 0, input: inputBuffer))
+                focusedIndex: 0, input: inputBuffer, frameTitle: frameTitle))
             switch read() {
             case let .submitted(rawValue):
                 guard !modal.isCancelled else { return nil }

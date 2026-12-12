@@ -115,7 +115,8 @@ extension ZenCODEAgentProfileSetupRunner {
         allowEmpty: Bool,
         promptLine: (String, String?, Bool) -> String? = {
             TerminalCheckboxMenu.promptLine(
-                title: "ZenCODE agents setup",
+                // The frame title already says where the prompt comes from.
+                title: "",
                 prompt: $0,
                 defaultValue: $1,
                 allowEmpty: $2

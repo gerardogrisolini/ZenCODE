@@ -13,8 +13,9 @@ public enum ZenCODESetupRunner {
     ///
     /// Esc on any prompt returns to the menu that opened that step, with the
     /// step discarded and the changes staged by other sections kept. Esc on a
-    /// menu that has Done or Back discards the changes made in that menu
-    /// during the visit. Only Esc on the first menu (the main setup menu, the
+    /// menu that has Done discards the changes made in that menu during the
+    /// visit. Menus have no Back item: Esc is the way back. Only Esc on the
+    /// first menu (the main setup menu, the
     /// Quick/Custom mode menu, or the prompt to rewrite an invalid
     /// settings.json) leaves setup, with `.cancelled`.
     ///
@@ -24,7 +25,9 @@ public enum ZenCODESetupRunner {
     /// `.cancelled`.
     public static func run() async throws -> SetupOutcome {
         do {
-            return try await runInteractiveSetup()
+            return try await inSetupFrame("ZenCODE setup") {
+                try await runInteractiveSetup()
+            }
         } catch ZenCODESetupError.cancelled {
             // Last resort: every menu handles its own Esc.
             printSetupNotSaved()
@@ -122,7 +125,7 @@ public enum ZenCODESetupRunner {
                 return .cancelled
             }
             if section == .dataManagement {
-                switch try await runDataManagementMenu() {
+                switch try await inSetupFrame(SetupSection.dataManagement.title, { try await runDataManagementMenu() }) {
                 case .dataReplaced:
                     AgentOutput.standardError.writeString(
                         """
@@ -163,8 +166,8 @@ public enum ZenCODESetupRunner {
             }
             printResult(result, settingsWasWritten: shouldWriteSettings)
             // Setup is complete (a cancelled setup never reaches this point):
-            // with Telegram off, the voice-message files have no use.
-            removeVoiceMessageFilesIfTelegramIsDisabled(in: finalManifest)
+            // with voice messages off, the voice-message files have no use.
+            removeVoiceMessageFilesIfVoiceMessagesAreDisabled(in: finalManifest)
             // Only now, with the settings saved and the registry reset, so the
             // stores open with the new provider; a cancelled setup never
             // reaches this point.
@@ -214,11 +217,13 @@ public enum ZenCODESetupRunner {
         }
     ) async throws {
         do {
-            let result = try await configure(
-                section,
-                session.manifest,
-                session.agentProfiles
-            )
+            let result = try await inSetupFrame(section.title) {
+                try await configure(
+                    section,
+                    session.manifest,
+                    session.agentProfiles
+                )
+            }
             session.apply(result)
         } catch {
             try reportInterruptedSetupStep(
@@ -230,11 +235,15 @@ public enum ZenCODESetupRunner {
         }
     }
 
+    /// The title of the Quick option of the setup mode menu, and the label of
+    /// the frame of the steps it opens.
+    static let quickSetupTitle = "Quick setup"
+
     static func promptQuickSetupMode() throws -> Bool {
         let items = [
             TerminalCheckboxMenuItem(
                 value: true,
-                title: "Quick setup",
+                title: quickSetupTitle,
                 detail: "recommended path to configure a remote provider"
             ),
             TerminalCheckboxMenuItem(
@@ -288,56 +297,58 @@ public enum ZenCODESetupRunner {
             )
         }
     ) async throws -> QuickSetupOutcome {
-        write(
-            """
+        try await inSetupFrame(quickSetupTitle) {
+            write(
+                """
 
-            Quick setup configures a remote provider and its models.
-            Advanced options like Telegram can be enabled later with zen --setup.
+                Quick setup configures a remote provider and its models.
+                Advanced options like Telegram can be enabled later with zen --setup.
 
-            """
-        )
-
-        let providersManifest: AgentSettingsManifest
-        do {
-            providersManifest = try await configureProviders(session.manifest)
-        } catch {
-            try reportInterruptedSetupStep(
-                error,
-                title: SetupSection.providersAndModels.title,
-                write: write
+                """
             )
-            return .providersCancelled
-        }
-        session.applyQuickSetup(providersManifest)
 
-        let languageManifest: AgentSettingsManifest
-        do {
-            languageManifest = try configureLanguage(providersManifest)
-        } catch {
-            try reportInterruptedSetupStep(
-                error,
-                title: SetupSection.responseLanguage.title,
-                write: write
-            )
-            write(quickSetupIncompleteNotice)
-            return .incomplete
-        }
-        session.applyQuickSetup(languageManifest)
+            let providersManifest: AgentSettingsManifest
+            do {
+                providersManifest = try await configureProviders(session.manifest)
+            } catch {
+                try reportInterruptedSetupStep(
+                    error,
+                    title: SetupSection.providersAndModels.title,
+                    write: write
+                )
+                return .providersCancelled
+            }
+            session.applyQuickSetup(providersManifest)
 
-        let agentProfiles: [AgentProfile]
-        do {
-            agentProfiles = try configureAgents()
-        } catch {
-            try reportInterruptedSetupStep(
-                error,
-                title: SetupSection.agents.title,
-                write: write
-            )
-            write(quickSetupIncompleteNotice)
-            return .incomplete
+            let languageManifest: AgentSettingsManifest
+            do {
+                languageManifest = try configureLanguage(providersManifest)
+            } catch {
+                try reportInterruptedSetupStep(
+                    error,
+                    title: SetupSection.responseLanguage.title,
+                    write: write
+                )
+                write(quickSetupIncompleteNotice)
+                return .incomplete
+            }
+            session.applyQuickSetup(languageManifest)
+
+            let agentProfiles: [AgentProfile]
+            do {
+                agentProfiles = try configureAgents()
+            } catch {
+                try reportInterruptedSetupStep(
+                    error,
+                    title: SetupSection.agents.title,
+                    write: write
+                )
+                write(quickSetupIncompleteNotice)
+                return .incomplete
+            }
+            session.applyQuickSetup(languageManifest, agentProfiles: agentProfiles)
+            return .completed
         }
-        session.applyQuickSetup(languageManifest, agentProfiles: agentProfiles)
-        return .completed
     }
 
     static func requireExistingManifest(

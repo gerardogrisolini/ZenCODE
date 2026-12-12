@@ -28,7 +28,6 @@ extension ZenCODESetupRunner {
         case cleanSupportDirectory
         case rebuildEmbeddings
         case reset
-        case back
     }
 
     /// Terminal outcome of the data management submenu.
@@ -39,7 +38,7 @@ extension ZenCODESetupRunner {
         case reset
         /// The support directory was replaced by an imported backup.
         case dataReplaced
-        /// The operator returned to the main setup menu.
+        /// The operator left the submenu with Esc and returned to the main setup menu.
         case back
     }
 
@@ -81,11 +80,6 @@ extension ZenCODESetupRunner {
                 value: .reset,
                 title: "Reset configuration",
                 detail: "remove provider settings and ZenCODE support files"
-            ),
-            TerminalCheckboxMenuItem(
-                value: .back,
-                title: "Back",
-                detail: "return to the main setup menu"
             )
         ]
     }
@@ -106,7 +100,7 @@ extension ZenCODESetupRunner {
 
     /// Runs the data management submenu until the operator leaves it.
     ///
-    /// Esc on the submenu, like Back, returns to the main setup menu. Esc
+    /// Esc on the submenu returns to the main setup menu. Esc
     /// inside an action prints a message and opens the submenu again with the
     /// data untouched. Another error the action raises is printed and the
     /// submenu opens again as well, but the action may have been partly
@@ -129,14 +123,20 @@ extension ZenCODESetupRunner {
             guard let action = promptAction() else {
                 return .back
             }
+            // What the chosen entry opens shows that entry in its top border.
+            let items = dataManagementMenuItems()
             switch action {
             case .export:
-                try await runningDataManagementAction("Export", write: write) {
-                    try runDataExport()
+                try await inSetupFrame(for: action, in: items) {
+                    try await runningDataManagementAction("Export", write: write) {
+                        try runDataExport()
+                    }
                 }
             case .importBackup:
-                let imported = try await runningDataManagementAction("Import", write: write) {
-                    try importBackup()
+                let imported = try await inSetupFrame(for: action, in: items) {
+                    try await runningDataManagementAction("Import", write: write) {
+                        try importBackup()
+                    }
                 }
                 if imported == true {
                     // An imported backup may predate settings v15 and the
@@ -148,22 +148,32 @@ extension ZenCODESetupRunner {
                     return .dataReplaced
                 }
             case .cleanMemory:
-                try await runningDataManagementAction("Clean memory", write: write) {
-                    try await runMemoryCleanupMenu()
+                try await inSetupFrame(for: action, in: items) {
+                    try await runningDataManagementAction("Clean memory", write: write) {
+                        try await runMemoryCleanupMenu()
+                    }
                 }
             case .cleanUsageStatistics:
-                try await runningDataManagementAction("Clean usage statistics", write: write) {
-                    try runUsageStatisticsCleanup()
+                try await inSetupFrame(for: action, in: items) {
+                    try await runningDataManagementAction("Clean usage statistics", write: write) {
+                        try runUsageStatisticsCleanup()
+                    }
                 }
             case .cleanSupportDirectory:
-                try await runningDataManagementAction("Clean support directory", write: write) {
-                    try runSupportDirectoryCleanup()
+                try await inSetupFrame(for: action, in: items) {
+                    try await runningDataManagementAction("Clean support directory", write: write) {
+                        try runSupportDirectoryCleanup()
+                    }
                 }
             case .rebuildEmbeddings:
-                await runMemoryReembeddingFromDataManagement()
+                await inSetupFrame(for: action, in: items) {
+                    await runMemoryReembeddingFromDataManagement()
+                }
             case .reset:
-                let confirmed = try await runningDataManagementAction("Reset", write: write) {
-                    try confirmRemoteConfigurationReset()
+                let confirmed = try await inSetupFrame(for: action, in: items) {
+                    try await runningDataManagementAction("Reset", write: write) {
+                        try confirmRemoteConfigurationReset()
+                    }
                 }
                 guard confirmed == true else {
                     continue
@@ -173,8 +183,6 @@ extension ZenCODESetupRunner {
                 try resetRemoteConfiguration()
                 await MemoryGraphStoreRegistry.shared.reset()
                 return .reset
-            case .back:
-                return .back
             }
         }
     }
