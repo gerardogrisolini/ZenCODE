@@ -2,6 +2,8 @@
 //  SwiftFeatureManagementTools+Build.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The `swift build` of a feature package for the management tools, with the
 //  invocation and the executor seam used in tests.
 //

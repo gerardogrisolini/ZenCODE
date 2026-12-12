@@ -2,6 +2,8 @@
 //  ZenAppIconExport.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  `ZenCODE --write-app-icon PATH`: writes the icon of the `ZenCODE.app`
 //  bundle that `zen --ui` adds to /Applications, then exits without starting
 //  the app. The icon is the tile of the Dock icon (``ZenAppIcon``), so the

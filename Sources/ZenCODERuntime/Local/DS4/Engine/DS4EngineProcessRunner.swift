@@ -2,6 +2,8 @@
 //  DS4EngineProcessRunner.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Process seam of `DS4EngineBuilder`: the builder never launches processes
 //  directly, so unit tests substitute a fake and never run a real build.
 //

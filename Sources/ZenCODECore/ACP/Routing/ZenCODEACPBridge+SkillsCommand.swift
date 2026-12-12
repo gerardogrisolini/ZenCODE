@@ -2,6 +2,8 @@
 //  ZenCODEACPBridge+SkillsCommand.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  ACP answer to /skills: the installed prompt skills, the selection a client
 //  with no skill menu makes by naming one, and the usage line.
 //

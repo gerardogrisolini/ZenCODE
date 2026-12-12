@@ -2,6 +2,8 @@
 //  ZenCommandSuggestions.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Slash-command suggestions of the composer, matched and completed like the
 //  terminal UI's prompt editor (`TerminalPromptCompletion` and
 //  `TerminalPromptEditor.acceptSuggestion`).

@@ -2,6 +2,8 @@
 //  TerminalPanelViewportWatch.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The viewport checks the full-screen panels (`/subagent`, `/artifacts`)
 //  share: a poll and the resize signals compare the viewport with the last
 //  frame's, so the panel draws again for a new geometry and closes once the

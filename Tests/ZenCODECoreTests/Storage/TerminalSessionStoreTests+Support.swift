@@ -2,6 +2,8 @@
 //  TerminalSessionStoreTests+Support.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Fixtures of the terminal session store tests: a sample saved session and a
 //  temporary support directory.
 //

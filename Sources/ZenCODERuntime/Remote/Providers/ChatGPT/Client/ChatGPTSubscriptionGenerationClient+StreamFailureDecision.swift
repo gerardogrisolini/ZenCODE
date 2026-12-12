@@ -2,6 +2,8 @@
 //  ChatGPTSubscriptionGenerationClient+StreamFailureDecision.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Pure classification of a failed ChatGPT Subscription stream request.
 //
 

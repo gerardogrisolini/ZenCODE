@@ -2,6 +2,8 @@
 //  ToolCallHistory.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The recent tool calls of each session, kept in memory for the terminal's
 //  `/tools logs` viewer.
 //

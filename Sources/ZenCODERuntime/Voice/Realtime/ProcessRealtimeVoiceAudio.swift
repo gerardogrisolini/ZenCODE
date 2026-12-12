@@ -2,6 +2,8 @@
 //  ProcessRealtimeVoiceAudio.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Live voice audio on Linux/WSL over external audio programs: the capture
 //  program whose output is the microphone, one playback program per answer
 //  whose input receives it, and the message shown when either of them dies.

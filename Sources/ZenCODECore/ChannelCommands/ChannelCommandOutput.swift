@@ -2,6 +2,8 @@
 //  ChannelCommandOutput.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  What a channel command shows while it runs, and what the channel does
 //  once it ended.
 //

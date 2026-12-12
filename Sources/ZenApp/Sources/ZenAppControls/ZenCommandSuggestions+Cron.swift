@@ -2,6 +2,8 @@
 //  ZenCommandSuggestions+Cron.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The completion of the slots of `/cron` after its subcommand, ported from
 //  the terminal UI's `TerminalPromptCompletion+Cron.swift`.
 //

@@ -2,6 +2,8 @@
 //  ChatSessionController+AgentSelection.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Agent selection: the agent menu, the project's agent association, and
 //  switching the active agent.
 //

@@ -2,6 +2,8 @@
 //  MCPHTTPTransportClient+EventStream.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Reads the JSON-RPC message out of a `text/event-stream` response body.
 //
 

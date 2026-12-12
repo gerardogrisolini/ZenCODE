@@ -2,6 +2,8 @@
 //  DirectExecJobTranscript.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Lock-protected, bounded transcript of the interleaved output of one
 //  background job.
 //

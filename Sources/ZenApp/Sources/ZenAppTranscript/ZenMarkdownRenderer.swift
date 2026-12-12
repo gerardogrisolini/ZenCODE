@@ -2,6 +2,8 @@
 //  ZenMarkdownRenderer.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The injectable Markdown renderer of the transcript views.
 //
 

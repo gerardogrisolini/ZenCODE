@@ -2,6 +2,8 @@
 //  ZenWindowSession+Slot.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The window following its slot: each new incarnation, its snapshots, the
 //  block still streaming, the task-graph card of a turn, and the sub-agents
 //  still at work.

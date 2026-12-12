@@ -2,6 +2,8 @@
 //  BrowserInteraction+Fill.swift
 //  BrowserToolsFeature
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Robust text entry for `browser.act` fill. Text controls and rich-text
 //  editors (Draft.js, Lexical, ProseMirror, Quill, plain contenteditable) are
 //  filled with trusted CDP text input, so editors update their own model, and

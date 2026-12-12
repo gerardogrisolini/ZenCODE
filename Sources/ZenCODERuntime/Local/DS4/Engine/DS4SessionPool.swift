@@ -2,6 +2,8 @@
 //  DS4SessionPool.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Per-engine map ZenCODE sessionID -> live DS4 session handle with LRU
 //  eviction. Generic over the handle so it is testable without C
 //  (`DS4NativeEngine` uses it with `void *` session handles on its engine

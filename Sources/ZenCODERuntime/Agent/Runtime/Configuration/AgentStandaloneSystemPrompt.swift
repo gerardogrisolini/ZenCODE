@@ -2,6 +2,8 @@
 //  AgentStandaloneSystemPrompt.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Composition of the system prompt of a standalone agent session.
 //
 

@@ -2,6 +2,8 @@
 //  TerminalMenuFrame.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 
 /// Context a menu or prompt frame shows in its top border.
 enum TerminalMenuFrame {

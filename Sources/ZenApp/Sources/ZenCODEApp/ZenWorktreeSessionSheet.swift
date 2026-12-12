@@ -2,6 +2,8 @@
 //  ZenWorktreeSessionSheet.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Asks for a worktree before opening a session in its workspace.
 //
 

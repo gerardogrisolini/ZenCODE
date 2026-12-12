@@ -2,6 +2,8 @@
 //  FigmaLoginNIOTransport.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  SwiftNIO socket layer of the Figma sign-in server, used wherever the
 //  Network framework is unavailable (Linux). Routing and every security rule
 //  live in `FigmaLoginFlow`; this file only binds 127.0.0.1, reads one request

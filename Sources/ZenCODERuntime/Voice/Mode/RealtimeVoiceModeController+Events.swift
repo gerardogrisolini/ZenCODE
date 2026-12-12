@@ -2,6 +2,8 @@
 //  RealtimeVoiceModeController+Events.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  What the live link and the audio device report while voice mode runs: the
 //  playback of the provider's audio, its boundaries, and the end of the
 //  connection.

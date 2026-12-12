@@ -2,6 +2,8 @@
 //  TerminalInteractiveLineReader+ModifiedKeys.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Decoding of the modified keys reported through Kitty's CSI-u protocol and
 //  xterm's modifyOtherKeys, and of bracketed paste.
 //

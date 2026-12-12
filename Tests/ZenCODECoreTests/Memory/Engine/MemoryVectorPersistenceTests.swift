@@ -2,6 +2,8 @@
 //  MemoryVectorPersistenceTests.swift
 //  ZenCODECoreTests (memory engine)
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Graph version 4 on disk: the JSON without vectors and the binary vectors
 //  file next to it. Write order, every mix of files from two saves, a vectors
 //  file left alone when no vector changes, the v3 → v4 migration, rejection by

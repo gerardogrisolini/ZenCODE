@@ -2,6 +2,8 @@
 //  FigmaReference.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Parses Figma links and explicit fileKey/nodeId arguments into the file
 //  key and API node id used by the REST API.
 //

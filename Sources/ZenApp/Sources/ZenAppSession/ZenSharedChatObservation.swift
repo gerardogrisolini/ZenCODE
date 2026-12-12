@@ -2,6 +2,8 @@
 //  ZenSharedChatObservation.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The window's one observation of its session's shared-chat room: attached,
 //  moved with the session, recovered when its stream ends on its own, and the
 //  window's busy state declared on it.

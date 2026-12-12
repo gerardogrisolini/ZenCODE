@@ -2,6 +2,8 @@
 //  DS4ToolParameterKind.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Declared JSON-schema type of a tool parameter, used to decide how a
 //  generated argument value is interpreted (string vs JSON).
 //

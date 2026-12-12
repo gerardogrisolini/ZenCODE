@@ -2,6 +2,8 @@
 //  ZenCODESetupRunner+SubscriptionCredentials.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Detection of the ChatGPT and Claude subscription providers and the sign-in
 //  that provides their credentials during setup.
 //

@@ -2,6 +2,8 @@
 //  RemoteGenerationClient+DS4Checkpoint.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Explicit KV checkpoints of the in-process DS4 engine. These two methods are
 //  the ONLY code of the client that touches `DS4Engine.saveCheckpoint` /
 //  `loadCheckpoint`, and they run only when the user saves a session

@@ -2,6 +2,8 @@
 //  ZenCODESetupRunner+UsageStatisticsCleanup.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Setup › Data management › Clean usage statistics.
 //
 

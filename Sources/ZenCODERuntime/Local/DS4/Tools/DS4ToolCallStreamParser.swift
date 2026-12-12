@@ -2,6 +2,8 @@
 //  DS4ToolCallStreamParser.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Port of ds4-agent's streaming tool-call parser (`agent_dsml_parser`,
 //  ds4_agent.c agent_dsml_feed/agent_dsml_parse/agent_glm_tool_parse/
 //  agent_qwen_tool_parse/agent_dsml_finish). It is fed one byte at a time:

@@ -2,6 +2,8 @@
 //  ZenCODEAgentProfileSetupRunner+AgentBindings.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Per-agent configuration of the model bindings: the binding menu, editing,
 //  the binding prompt and its capability question.
 //

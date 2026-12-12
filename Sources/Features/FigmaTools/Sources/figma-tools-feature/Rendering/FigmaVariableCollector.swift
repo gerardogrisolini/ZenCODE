@@ -2,6 +2,8 @@
 //  FigmaVariableCollector.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Collects the styles and variables a node subtree uses, with the values
 //  applied in the design, and resolves variable names through the Figma
 //  Variables REST API when the token and plan allow it.

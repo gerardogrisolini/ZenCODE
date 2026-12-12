@@ -2,6 +2,8 @@
 //  DS4CheckpointTrailer.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Opaque trailer stored in an explicitly saved DS4 KV checkpoint (`.ds4kv`).
 //
 //  Why it exists. The KV cache holds the exact tokens of the turns already

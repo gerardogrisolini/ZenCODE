@@ -2,6 +2,8 @@
 //  DS4TranscriptRenderer.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Builds the DS4 prompt (`[DS4TranscriptOperation]`) of a turn from the
 //  `RemoteGenerationClient` session messages, replicating how ds4-agent grows
 //  its token transcript:

@@ -2,6 +2,8 @@
 //  VoiceAudioStreamProcess.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  One external audio program of live voice on Linux/WSL: a capture program
 //  whose standard output delivers raw samples, or a playback program whose
 //  standard input receives them. Output is read on dedicated threads, input is

@@ -2,6 +2,8 @@
 //  ZenCODEACPBridge+AvailableCommands.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The slash commands an ACP session advertises (available_commands_update)
 //  and their publication when they change.
 //

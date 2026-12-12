@@ -2,6 +2,8 @@
 //  ChatConsentCommandLine.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The command of a tool-consent request as one line of text, split into the
 //  runs a consent surface emphasizes.
 //

@@ -2,6 +2,8 @@
 //  RecallRevalidationTests.swift
 //  ZenCODECoreTests (memory engine)
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Deterministic coverage for the recall re-validation contract: after the
 //  selector `await`, a concurrent forget/archive can make previously retrieved
 //  candidates stale. The maintenance transaction must re-check them against the

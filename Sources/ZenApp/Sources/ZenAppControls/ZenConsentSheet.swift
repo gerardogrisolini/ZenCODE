@@ -2,6 +2,8 @@
 //  ZenConsentSheet.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The tool-consent sheet of a window: the content of the terminal consent
 //  card (`LocalExecPermissionDialog`) with the run once / always / cancel
 //  choices.

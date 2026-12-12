@@ -2,6 +2,8 @@
 //  ZenMarkdownView.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Native SwiftUI rendering of Markdown in the terminal UI colors.
 //
 

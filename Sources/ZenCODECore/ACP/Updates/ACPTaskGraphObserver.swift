@@ -2,6 +2,8 @@
 //  ACPTaskGraphObserver.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The live publication of a session's task graph to the ACP client: the
 //  `plan` update — the client's Tasks section — follows the graph while the
 //  session is idle, as the terminal's and the host app's overviews do.

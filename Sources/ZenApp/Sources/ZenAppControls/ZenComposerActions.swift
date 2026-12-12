@@ -2,6 +2,8 @@
 //  ZenComposerActions.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  What the composer asks its owner to do (``ZenComposerActions``) and the
 //  shared-chat reader keys it forwards (``ZenReaderKey``).
 //

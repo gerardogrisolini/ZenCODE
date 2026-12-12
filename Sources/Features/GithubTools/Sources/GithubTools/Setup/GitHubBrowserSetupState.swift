@@ -2,6 +2,8 @@
 //  GitHubBrowserSetupState.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Thread-safe continuation storage of the GitHub browser setup server, shared
 //  between the listener queue and the awaiting task.
 //

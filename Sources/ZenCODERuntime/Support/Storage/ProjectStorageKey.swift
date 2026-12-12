@@ -2,6 +2,8 @@
 //  ProjectStorageKey.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Name-based identity of a project in the support directory, shared by the
 //  per-project stores.
 //

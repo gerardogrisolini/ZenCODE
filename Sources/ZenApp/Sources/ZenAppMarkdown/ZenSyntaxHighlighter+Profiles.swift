@@ -2,6 +2,8 @@
 //  ZenSyntaxHighlighter+Profiles.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Language profiles of `ZenSyntaxHighlighter`. The keyword, type and
 //  constant sets are the shared `CodeSyntaxVocabulary`, the ones the terminal
 //  renderer's `TerminalCodeBlockRenderer.profile(for:)` uses.

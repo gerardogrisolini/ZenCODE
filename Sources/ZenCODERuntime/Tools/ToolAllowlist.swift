@@ -2,6 +2,8 @@
 //  ToolAllowlist.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 
 /// The base matching rule of a tool allowlist: an entry grants the tool with
 /// exactly its name, and an entry ending in "." grants every tool whose name

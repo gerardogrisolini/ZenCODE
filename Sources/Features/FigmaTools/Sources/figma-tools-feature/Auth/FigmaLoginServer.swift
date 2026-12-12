@@ -2,6 +2,8 @@
 //  FigmaLoginServer.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Loopback HTTP server of the Figma sign-in page. It only binds 127.0.0.1;
 //  every POST must carry the one-time form token embedded in the page it
 //  served and come from a loopback origin, so another website open in the

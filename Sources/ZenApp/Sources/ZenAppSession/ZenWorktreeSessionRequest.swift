@@ -2,6 +2,8 @@
 //  ZenWorktreeSessionRequest.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Validates and prepares a worktree before any new session is opened.
 //
 

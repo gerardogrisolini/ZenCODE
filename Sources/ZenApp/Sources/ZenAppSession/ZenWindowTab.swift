@@ -2,6 +2,8 @@
 //  ZenWindowTab.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The tabs of a window: the conversation, always first, then the transcripts
 //  of the sub-agents the operator opened, and which tab a close selects.
 //

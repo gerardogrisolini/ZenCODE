@@ -2,6 +2,8 @@
 //  ZenStatusBar.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The one-line status bar at the bottom of the composer, under a separator,
 //  as in the terminal UI's input panel: the terminal UI's status fragments,
 //  in its order and colors.

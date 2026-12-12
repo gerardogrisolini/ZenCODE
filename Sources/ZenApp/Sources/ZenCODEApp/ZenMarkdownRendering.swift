@@ -2,6 +2,8 @@
 //  ZenMarkdownRendering.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The Markdown renderer and the code highlighter the app installs for the
 //  transcript views.
 //

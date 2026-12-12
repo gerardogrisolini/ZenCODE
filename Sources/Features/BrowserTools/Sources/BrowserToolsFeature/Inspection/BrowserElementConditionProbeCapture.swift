@@ -2,6 +2,8 @@
 //  BrowserElementConditionProbeCapture.swift
 //  BrowserToolsFeature
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Fixed JavaScript probe for element conditions and the decoding of its
 //  bounded result.
 //

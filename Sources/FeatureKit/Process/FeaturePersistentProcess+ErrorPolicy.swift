@@ -2,6 +2,8 @@
 //  FeaturePersistentProcess+ErrorPolicy.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Decides which transport failures invalidate the child process of a
 //  persistent feature session.
 //

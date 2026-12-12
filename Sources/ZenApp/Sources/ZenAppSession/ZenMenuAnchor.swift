@@ -2,6 +2,8 @@
 //  ZenMenuAnchor.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  A point of a window, other than the composer, that launched a line.
 //
 

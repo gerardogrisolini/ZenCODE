@@ -2,6 +2,8 @@
 //  ChatSessionController+ToolSelection.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Tool selection: the tool menu, `/tools`, and keeping the running
 //  session's tool options in step with the selection.
 //

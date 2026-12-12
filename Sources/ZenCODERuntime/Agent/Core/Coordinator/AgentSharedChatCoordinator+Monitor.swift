@@ -2,6 +2,8 @@
 //  AgentSharedChatCoordinator+Monitor.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The monitor cycle of a shared chat room: bounded, generation-fenced drains
 //  of the coordinator mailbox, ingestion of participants and messages, and
 //  trigger re-offers.

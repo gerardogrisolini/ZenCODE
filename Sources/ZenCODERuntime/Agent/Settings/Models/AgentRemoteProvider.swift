@@ -2,6 +2,8 @@
 //  AgentRemoteProvider.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  A configured remote model provider: its persisted fields, the well-known
 //  provider identifiers, model ID scoping, and base URL classification.
 //

@@ -2,6 +2,8 @@
 //  DirectToolExecutor+DesktopGating.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Authorization gate for `desktop.run` actions that can run code or end
 //  processes: opening documents/non-web URLs, launching applications by path,
 //  terminating applications, and typing text that presses Return (gated as a

@@ -2,6 +2,8 @@
 //  DS4LocalGeneration.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  What a `RemoteGenerationClient` needs to generate through the in-process
 //  DS4 engine: the model manifest, the process-wide engine registry and the
 //  resolver that turns the manifest into a `DS4EngineConfiguration`.

@@ -2,6 +2,8 @@
 //  AgentCoreBackend+MemoryProposal.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Isolated, same-backend conservative memory proposals: a throwaway session
 //  that bypasses runner snapshots and is always closed before the turn ends.
 //

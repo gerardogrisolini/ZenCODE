@@ -2,6 +2,8 @@
 //  MemoryGraphStore+Automatic.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Automatic memory: the per-turn recall pipeline and the conservative
 //  automatic writer.
 //

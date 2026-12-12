@@ -2,6 +2,8 @@
 //  ZenSavedSessionLoadStep.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The step a saved session the sidebar loads is at, for the loading
 //  indicator of the conversation.
 //

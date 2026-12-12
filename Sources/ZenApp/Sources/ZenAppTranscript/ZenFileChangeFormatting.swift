@@ -2,6 +2,8 @@
 //  ZenFileChangeFormatting.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Pure helpers of the file-change views: the summary hint, the lines of a
 //  unified patch, and the diff of a file artifact. They mirror the terminal
 //  UI's file-change summary (`TurnFileChangeSummaryPresentation`) and file

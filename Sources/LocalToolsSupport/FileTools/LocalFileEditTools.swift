@@ -2,6 +2,8 @@
 //  LocalFileEditTools.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The in-place edit tools local.replace, local.edit, and local.multiEdit
 //  with their presentations and failure messages.
 //

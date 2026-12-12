@@ -2,6 +2,8 @@
 //  MCPLocalTransportWriterJobRegistry.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Sole owner of the unresolved job continuations of the local MCP transport
 //  writer, tracking each job through its queued and in-flight lifecycle.
 //

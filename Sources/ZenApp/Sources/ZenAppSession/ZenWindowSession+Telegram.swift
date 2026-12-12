@@ -2,6 +2,8 @@
 //  ZenWindowSession+Telegram.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  `/telegram` in a window: the slot handed to Telegram and taken back,
 //  and the turn from Telegram the window adopts.
 //

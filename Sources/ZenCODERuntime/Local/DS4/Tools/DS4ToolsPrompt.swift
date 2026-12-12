@@ -2,6 +2,8 @@
 //  DS4ToolsPrompt.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The tools section of the system prompt in each model's native tool syntax.
 //  Its structure follows ds4-agent (ds4_agent.c agent_tools_prompt_intro,
 //  agent_build_dsml_tools_prompt, agent_build_glm_tools_prompt,

@@ -2,6 +2,8 @@
 //  DirectSubAgentRuntime+AgentRecord.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The status, activity, and per-agent record types of the sub-agent runtime,
 //  including the bounded tool-call durations and the state that agent waits
 //  observe.

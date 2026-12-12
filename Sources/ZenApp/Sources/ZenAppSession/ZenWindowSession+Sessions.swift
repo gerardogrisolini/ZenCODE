@@ -2,6 +2,8 @@
 //  ZenWindowSession+Sessions.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The session operations of a window (new, save, load, delete) and the
 //  loading indicator of a sidebar load.
 //

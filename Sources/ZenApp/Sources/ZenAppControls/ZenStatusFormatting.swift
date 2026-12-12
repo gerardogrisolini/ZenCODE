@@ -2,6 +2,8 @@
 //  ZenStatusFormatting.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The status-bar text of the app, formatted exactly like the terminal UI's
 //  status bar: the text of each metric is the shared
 //  `StatusMetricsFormatting`, and the fragments and their order mirror

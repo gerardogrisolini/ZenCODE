@@ -2,6 +2,8 @@
 //  ZenComposer+Accessories.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The accessory views of the prompt composer: the queued prompt chips above
 //  the field and the key hint under it (`Prompt · Enter send · …`).
 //

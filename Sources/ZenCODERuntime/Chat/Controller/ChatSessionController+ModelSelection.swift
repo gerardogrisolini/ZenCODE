@@ -2,6 +2,8 @@
 //  ChatSessionController+ModelSelection.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Model selection: the model menu, `/models`, and the model a session
 //  starts with.
 //

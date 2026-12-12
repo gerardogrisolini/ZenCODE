@@ -2,6 +2,8 @@
 //  ZenTranscriptItem.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  One row of a window's transcript, projected from the session log
 //  (`ChatSessionSnapshot.log`) or created by the window itself.
 //

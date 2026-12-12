@@ -2,6 +2,8 @@
 //  AgentCoreSessionRunner+ToolCallHistory.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The reader of the tool-call history a runner may own.
 //
 

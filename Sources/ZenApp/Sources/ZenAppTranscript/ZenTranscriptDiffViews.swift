@@ -2,6 +2,8 @@
 //  ZenTranscriptDiffViews.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The line-diff and unified-patch blocks of the transcript: numbered rows with
 //  the change markers, the diff colors, and the language highlighting.
 //

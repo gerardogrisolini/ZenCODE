@@ -2,6 +2,8 @@
 //  ChatSessionController+RealtimeVoice.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The live voice attachment of the session: whether the selected model runs
 //  live, and the link a channel keeps open beside its text turns. Each voice
 //  turn ends like a typed turn: its transcript, its file artifacts and their

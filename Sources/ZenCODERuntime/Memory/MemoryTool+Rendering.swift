@@ -2,6 +2,8 @@
 //  MemoryTool+Rendering.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Text and JSON rendering of memory entries for tool results.
 //
 

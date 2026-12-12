@@ -2,6 +2,8 @@
 //  ZenToolCallFormatting.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Pure helpers of the tool-call views: lifecycle status, compact title and
 //  target, completion detail, line diff, and parameter rows. They mirror the
 //  terminal UI's compact tool line (`TerminalChat+ToolRendering`).

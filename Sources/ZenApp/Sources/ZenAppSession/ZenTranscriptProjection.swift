@@ -2,6 +2,8 @@
 //  ZenTranscriptProjection.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The projection of a session snapshot, the window's own rows, and the
 //  prompts the window hid into the rows of a transcript, and the projection
 //  of a sub-agent's transcript with the same row rules.

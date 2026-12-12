@@ -2,6 +2,8 @@
 //  LeasedSessionRuntimeBackend.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The session table the direct-tool clients share: sessions by id, each
 //  with the generation of its installed incarnation, the leases that fence
 //  work to one incarnation, and the session-scoped lookups built on them.

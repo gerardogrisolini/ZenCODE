@@ -2,6 +2,8 @@
 //  ACPSharedChatPresentation.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The live shared chat of a session on the ACP wire.
 //
 //  The terminal and the macOS app show every live message of the session's

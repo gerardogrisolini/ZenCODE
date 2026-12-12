@@ -2,6 +2,8 @@
 //  ZenNoticeView.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Session notices and `/goal` workflow notices.
 //
 

@@ -2,6 +2,8 @@
 //  ZenToolCallPayload.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  What a conversation row keeps of a tool call: its metadata, and the
 //  description of its error when it failed.
 //

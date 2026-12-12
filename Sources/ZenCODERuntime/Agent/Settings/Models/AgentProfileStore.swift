@@ -2,6 +2,8 @@
 //  AgentProfileStore.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Agent profile store: the built-in agent names and tool sets, profile
 //  lookup by reference, and loading, normalizing and saving the agents
 //  manifest.

@@ -2,6 +2,8 @@
 //  CDPSession+Scripts.swift
 //  BrowserTools
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  JavaScript extraction scripts evaluated by CDPSession for consent dialogs,
 //  search results, page content and dynamic scrolling.
 //

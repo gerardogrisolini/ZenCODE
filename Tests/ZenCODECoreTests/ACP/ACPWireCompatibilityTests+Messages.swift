@@ -2,6 +2,8 @@
 //  ACPWireCompatibilityTests+Messages.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Wire compatibility tests of the other ACP messages: session resume,
 //  permission replies, session update notifications, image prompt blocks,
 //  config options, and usage updates.

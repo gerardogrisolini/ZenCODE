@@ -2,6 +2,8 @@
 //  TerminalTelegramSharedChatRelay+Forwarding.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The card pipeline of the shared-chat relay: admission of an observer
 //  batch, card rendering, the bounded queue with its backpressure, and the
 //  drain that delivers each card.

@@ -2,6 +2,8 @@
 //  TerminalMarkdownStreamFormatter+InlineSpanStreaming.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Early emission of closed inline constructs on a pending prose line, and
 //  the validated word-level continuation of a line committed that way.
 //

@@ -2,6 +2,8 @@
 //  ZenWindowToolbar.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The glass toolbar of a window: one group with the agent, the model, and the
 //  thinking level as icons, then the session's capabilities and work (tools,
 //  skills, tasks, changes), and, after a spacer, a group of its own with the

@@ -2,6 +2,8 @@
 //  TerminalMarkdownStreamFormatter+InlineStreaming.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Inline rendering of partially streamed lines: the safe emit boundary, the
 //  incremental line-start state and the Markdown renderer configuration.
 //

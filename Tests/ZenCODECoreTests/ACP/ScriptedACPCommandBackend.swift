@@ -2,6 +2,8 @@
 //  ScriptedACPCommandBackend.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The scripted runtime backend of the ACP command tests: it answers each
 //  prompt with a canned turn, drives the workflow scenarios, and records the
 //  prompts and tool grants it receives.

@@ -2,6 +2,8 @@
 //  AgentCoreSessionRunner+EngineCheckpoint.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Entry points of the optional engine checkpoint (DS4 KV cache) of a saved
 //  session. The runner only forwards to the active backend: the file path is
 //  computed by `TerminalSessionStore.engineCheckpointURL`, and the callers

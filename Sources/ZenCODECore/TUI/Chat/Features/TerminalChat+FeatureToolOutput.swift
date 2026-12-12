@@ -2,6 +2,8 @@
 //  TerminalChat+FeatureToolOutput.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Rendering of the Swift feature management tool outputs: the decoded
 //  scaffold, validation, build, install, promotion, edit and delete reports
 //  and the list and mutation outputs.

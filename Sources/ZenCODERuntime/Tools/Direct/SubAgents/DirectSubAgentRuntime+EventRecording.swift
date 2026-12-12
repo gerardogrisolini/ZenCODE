@@ -2,6 +2,8 @@
 //  DirectSubAgentRuntime+EventRecording.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Projection of streamed agent events onto the agent record, the streamed-
 //  thought paragraph helpers, and the recording of a completed turn.
 //

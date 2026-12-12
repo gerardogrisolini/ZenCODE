@@ -2,6 +2,8 @@
 //  SherpaOnnxVoiceInstaller.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Downloads, verifies and installs the pinned Linux voice-message
 //  transcription files.
 //  Every file is streamed into a private staging directory while its SHA-256

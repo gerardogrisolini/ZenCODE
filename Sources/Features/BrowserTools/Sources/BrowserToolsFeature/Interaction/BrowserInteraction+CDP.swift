@@ -2,6 +2,8 @@
 //  BrowserInteraction+CDP.swift
 //  BrowserToolsFeature
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  CDP-backed semantic actions and DOM helpers.
 //
 

@@ -2,6 +2,8 @@
 //  ZenMarkdownParser.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Converts Markdown into `ZenMarkdownBlock`s with swift-markdown (CommonMark
 //  plus the GFM tables, strikethrough, autolink and task-list extensions).
 //

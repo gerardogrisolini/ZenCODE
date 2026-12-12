@@ -2,6 +2,8 @@
 //  ZenDoctor+Configuration.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The configuration section of the doctor report: setup status, models, selected model and agents.
 //
 

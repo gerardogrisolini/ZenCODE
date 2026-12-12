@@ -2,6 +2,8 @@
 //  ZenSubAgentTabView.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The content of a sub-agent tab, read-only: the notice of a transcript not
 //  available, the last transcript read with the rows of the conversation, and
 //  the live activity while the agent works, following the bottom as the

@@ -2,6 +2,8 @@
 //  ProjectAgentSelectionStore.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Per-project association between a workspace and the agent profiles the
 //  `sub-agents` tool is allowed to delegate to.
 //

@@ -2,6 +2,8 @@
 //  ZenMarkdownCodeBlockView.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Fenced code blocks: a header bar with the language and a Copy button over
 //  a horizontally scrolling, syntax-highlighted or diff-colored body.
 //

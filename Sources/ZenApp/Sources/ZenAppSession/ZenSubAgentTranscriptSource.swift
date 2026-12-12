@@ -2,6 +2,8 @@
 //  ZenSubAgentTranscriptSource.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Where a sub-agent tab reads from: the snapshot stream and the transcript
 //  of its agent, and the chat-actor reads behind them.
 //

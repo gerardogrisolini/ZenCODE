@@ -2,6 +2,8 @@
 //  ZenToolCallView.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  A tool call: the terminal's compact tool line, with the resolved
 //  presentation and, for a failed call, its error description behind a
 //  disclosure.

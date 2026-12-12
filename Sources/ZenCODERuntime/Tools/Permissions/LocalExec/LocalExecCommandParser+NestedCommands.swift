@@ -2,6 +2,8 @@
 //  LocalExecCommandParser+NestedCommands.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Extraction of nested commands from shell -c payloads and from command,
 //  backtick, and process substitutions.
 //

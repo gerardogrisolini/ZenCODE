@@ -2,6 +2,8 @@
 //  DS4EngineThread.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  One dedicated OS thread per DS4 engine, running submitted jobs in FIFO
 //  order. The shim is not thread-safe and keeps per-thread error state, so
 //  every C call touching an engine, its sessions or token buffers is made from

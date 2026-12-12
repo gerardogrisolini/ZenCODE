@@ -2,6 +2,8 @@
 //  ChatGPTSubscriptionWebSocketPool+HTTPStreams.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  HTTP streaming owned by the ChatGPT Subscription WebSocket pool: opening
 //  and releasing HTTP streams and the per-scope HTTP fallback state.
 //

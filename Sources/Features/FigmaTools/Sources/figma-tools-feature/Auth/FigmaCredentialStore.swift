@@ -2,6 +2,8 @@
 //  FigmaCredentialStore.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  File-backed store of the Figma login. Only the login flow writes it:
 //  `<support>/figma/credentials/login.json`, 0600 inside a 0700 directory,
 //  written atomically. Nothing reads credentials from the environment.

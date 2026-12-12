@@ -2,6 +2,8 @@
 //  ZenCODESetupRunner+LiveVoiceSettings.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The live voice settings of `zen --setup` > Providers and models: for each
 //  live (realtime) model of a provider, the voice and, on a custom endpoint
 //  (a local or self-hosted OpenAI Realtime compatible server), the model that

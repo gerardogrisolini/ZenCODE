@@ -2,6 +2,8 @@
 //  ZenTurnOutcome.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  How a turn step of a window ended.
 //
 

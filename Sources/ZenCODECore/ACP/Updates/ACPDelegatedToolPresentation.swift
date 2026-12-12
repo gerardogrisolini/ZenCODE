@@ -2,6 +2,8 @@
 //  ACPDelegatedToolPresentation.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The delegated agents' tool calls on the ACP wire, and the writer of every
 //  update of a session that no prompt produced.
 //

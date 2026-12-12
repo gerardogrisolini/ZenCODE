@@ -2,6 +2,8 @@
 //  BrowserInspectTool.swift
 //  BrowserToolsFeature
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The browser.inspect tool and the read-only CDP DOM/CSS inspection it runs
 //  on a snapshot-authorized target.
 //

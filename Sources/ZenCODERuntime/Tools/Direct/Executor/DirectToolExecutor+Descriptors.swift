@@ -2,6 +2,8 @@
 //  DirectToolExecutor+Descriptors.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The tool descriptors offered to a session and the static allowlist
 //  filtering of tool names, including the core coordination aliases.
 //

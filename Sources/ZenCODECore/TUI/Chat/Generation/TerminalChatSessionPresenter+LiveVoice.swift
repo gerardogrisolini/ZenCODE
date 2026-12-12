@@ -2,6 +2,8 @@
 //  TerminalChatSessionPresenter+LiveVoice.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The terminal's rendering of a live voice turn: what the user said and what
 //  the provider answered and ran, written like the turn of a typed prompt, and
 //  what a typed turn's result carries to the end of the turn: the plan it

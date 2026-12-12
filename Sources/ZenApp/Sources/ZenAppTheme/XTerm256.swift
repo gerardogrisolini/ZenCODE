@@ -2,6 +2,8 @@
 //  XTerm256.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The xterm 256-color table, so the app can reuse the exact colors the
 //  terminal UI selects with `38;5;N` and `48;5;N` sequences.
 //

@@ -2,6 +2,8 @@
 //  DirectSubAgentRuntime+AgentControl.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Listing, waiting for, closing, and interrupting delegated agents, plus the
 //  task-attempt bookkeeping shared by those commands.
 //

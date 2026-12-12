@@ -2,6 +2,8 @@
 //  FigmaLoginNetworkTransport.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  macOS socket layer of the Figma sign-in server, built on the Network
 //  framework. Routing and every security rule live in `FigmaLoginFlow`.
 //

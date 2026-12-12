@@ -2,6 +2,8 @@
 //  TerminalInteractiveLineReader+PanelRenderPipeline.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 
 extension TerminalInteractiveLineReader {
     /// A complete, immutable prompt projection waiting to reach the status bar.

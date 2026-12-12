@@ -2,6 +2,8 @@
 //  DS4ToolTextCoding.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Byte-level helpers shared by the DS4 tool-call parser, renderer and prompt
 //  builder: the closing-delimiter escape of ds4_tool_text.h, XML attribute
 //  escaping, and order-preserving JSON helpers.

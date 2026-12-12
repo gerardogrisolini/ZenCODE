@@ -2,6 +2,8 @@
 //  DS4NativeEngine.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  `DS4Engine` backed by `libzencode-ds4`: every C call runs on one dedicated
 //  `DS4EngineThread` in FIFO order (open included), the caller awaits it
 //  through a checked continuation. C handles stay inside

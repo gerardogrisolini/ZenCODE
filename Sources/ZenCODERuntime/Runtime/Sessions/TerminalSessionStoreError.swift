@@ -2,6 +2,8 @@
 //  TerminalSessionStoreError.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Errors thrown when a saved session is validated before it is written or
 //  after it is read.
 //

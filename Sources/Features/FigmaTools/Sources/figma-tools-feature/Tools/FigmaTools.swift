@@ -2,6 +2,8 @@
 //  FigmaTools.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Figma tools backed by the Figma cloud REST API. Tool names match the
 //  Figma MCP server's so existing prompts keep working without the Figma
 //  desktop app.

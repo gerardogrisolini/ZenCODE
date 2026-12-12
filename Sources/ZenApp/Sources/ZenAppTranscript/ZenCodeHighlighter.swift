@@ -2,6 +2,8 @@
 //  ZenCodeHighlighter.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The injectable syntax highlighter of the source lines of the transcript's
 //  file-artifact diffs.
 //

@@ -2,6 +2,8 @@
 //  SherpaOnnxFileTranscriber.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Linux transcription of Telegram voice messages. The downloaded message is
 //  decoded with `opusdec` (opus-tools), else `ffmpeg` — also when `opusdec`
 //  fails on a file that is not really Ogg Opus — into a temporary

@@ -2,6 +2,8 @@
 //  AgentSettingsStore.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Read access to the saved settings manifest: effective model, thinking
 //  selection, generation parameters and API keys.
 //

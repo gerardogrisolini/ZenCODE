@@ -2,6 +2,8 @@
 //  ZenConversationScreen.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The detail of a window: the tab bar, the conversation with the floating
 //  bottom chrome (shared-chat panel and composer, whose last line is the
 //  status bar) and the open sub-agent tabs, the artifacts sidebar on their

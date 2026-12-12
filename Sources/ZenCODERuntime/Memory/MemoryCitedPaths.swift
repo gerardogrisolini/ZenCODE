@@ -2,6 +2,8 @@
 //  MemoryCitedPaths.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Detects repository paths cited by a memory entry that are gone from the
 //  current checkout, so the model knows what to verify before trusting it.
 //

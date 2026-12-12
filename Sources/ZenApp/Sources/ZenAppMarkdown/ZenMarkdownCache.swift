@@ -2,6 +2,8 @@
 //  ZenMarkdownCache.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  A small thread-safe memo used to parse each distinct Markdown string, and
 //  highlight each distinct code block, only once.
 //

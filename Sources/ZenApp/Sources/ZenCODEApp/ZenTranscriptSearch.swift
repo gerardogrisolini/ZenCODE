@@ -2,6 +2,8 @@
 //  ZenTranscriptSearch.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Search of the visible conversation rows and the live block, with stable
 //  row IDs for scrolling and a small, testable selection state.
 //

@@ -2,6 +2,8 @@
 //  StatusMetricsFormatting.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The text of the status metrics the terminal status bar and the macOS app
 //  show: token counts, the context window, speeds, subscription usage, and
 //  durations. Styling stays with each channel.

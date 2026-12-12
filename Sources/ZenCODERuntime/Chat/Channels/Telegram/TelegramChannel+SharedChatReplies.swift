@@ -2,6 +2,8 @@
 //  TelegramChannel+SharedChatReplies.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Telegram replies to a shared-chat card, delivered back to their sender,
 //  and the live `@mention` messages sent from Telegram, with the route each
 //  message arrived on.

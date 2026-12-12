@@ -2,6 +2,8 @@
 //  MemoryAuthorScope.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Which entries of a memory graph one agent profile owns.
 //
 

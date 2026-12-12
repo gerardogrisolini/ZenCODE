@@ -2,6 +2,8 @@
 //  ZenPromptHistory.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The in-memory history of the lines a window submitted, navigated like the
 //  terminal's ↑/↓.
 //

@@ -2,6 +2,8 @@
 //  ChatSessionController+GoalCommands.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  `/goal`: the workflow command and the reply its workflow awaits.
 //
 

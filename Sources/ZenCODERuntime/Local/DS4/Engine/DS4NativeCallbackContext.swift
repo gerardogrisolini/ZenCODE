@@ -2,6 +2,8 @@
 //  DS4NativeCallbackContext.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The C callbacks of the DS4 shim and their `void *ud` context: progress,
 //  streamed text and the cancellation flag polled on the engine thread.
 //

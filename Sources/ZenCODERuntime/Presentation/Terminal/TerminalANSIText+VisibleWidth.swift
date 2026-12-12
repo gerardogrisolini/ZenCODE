@@ -2,6 +2,8 @@
 //  TerminalANSIText+VisibleWidth.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Visible terminal width of text and characters, ignoring ANSI escape
 //  sequences and counting double-width graphemes.
 //

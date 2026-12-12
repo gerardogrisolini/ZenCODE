@@ -2,6 +2,8 @@
 //  LocalExecCommandParser+Locations.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Locates, in a `local.exec` command string, the characters of every
 //  executable the authorization covers, so consent surfaces can emphasize
 //  each occurrence. Presentation only: authorization, cache keys, and

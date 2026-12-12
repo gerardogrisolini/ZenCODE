@@ -2,6 +2,8 @@
 //  PersistenceCharacterizationTests.swift
 //  ZenCODECoreTests (memory engine)
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Characterization of the graph persistence contract, written before the
 //  vectors moved out of the JSON: every earlier wire version loads, loading
 //  never writes, a future version is rejected without touching anything, the

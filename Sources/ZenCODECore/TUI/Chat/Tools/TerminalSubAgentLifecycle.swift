@@ -2,6 +2,8 @@
 //  TerminalSubAgentLifecycle.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The lifecycle of a sub-agent in a snapshot and the key that decides when
 //  its transcript is read again, shared by the `/subagent` detail controller,
 //  the snapshot mailbox, and the sub-agent tabs of the macOS app.

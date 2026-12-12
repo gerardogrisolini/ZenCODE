@@ -2,6 +2,8 @@
 //  DS4PreparedTranscript.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  A transcript tokenized once by an engine (`DS4Engine.prepare`) and then
 //  reused by `DS4Engine.sync(sessionID:prepared:)`. A transcript with images
 //  is expensive to tokenize (every image is encoded by the vision projector),

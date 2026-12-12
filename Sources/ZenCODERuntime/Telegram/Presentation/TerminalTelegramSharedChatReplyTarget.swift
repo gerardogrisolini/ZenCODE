@@ -2,6 +2,8 @@
 //  TerminalTelegramSharedChatReplyTarget.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The resolved destination of a Telegram reply to a forwarded shared-chat
 //  card.
 //

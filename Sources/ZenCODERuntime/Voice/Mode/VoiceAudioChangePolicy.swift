@@ -2,6 +2,8 @@
 //  VoiceAudioChangePolicy.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  How live voice reacts to audio device changes: the settling of a burst of
 //  change notifications and the restart policy of the voice device.
 //

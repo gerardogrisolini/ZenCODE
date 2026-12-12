@@ -2,6 +2,8 @@
 //  ACPWireCompatibilityTests+Permissions.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Wire compatibility tests of the `toolCall` of `session/request_permission`.
 //  It is a `ToolCallUpdate` the client merges into the call it already shows,
 //  so the permission never changes the description of a call the client knows:

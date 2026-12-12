@@ -2,6 +2,8 @@
 //  ZenWindowLifetime.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Ties the sessions of a window to the NSWindow that shows them: they open
 //  once and close when that window really closes, never when SwiftUI only
 //  hides the content (a background tab, a minimized or ordered-out window).

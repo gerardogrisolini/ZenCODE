@@ -2,6 +2,8 @@
 //  RemoteToolBatchDispatcher.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Dispatches a committed assistant tool-call batch for every remote
 //  generation client and closes it on cancellation.
 //

@@ -2,6 +2,8 @@
 //  AgentWorktreeManager.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Git worktrees requested with `--worktree NAME`: created (or reused) in the
 //  support directory before the arguments are parsed, and merged, kept or
 //  discarded when the session closes.

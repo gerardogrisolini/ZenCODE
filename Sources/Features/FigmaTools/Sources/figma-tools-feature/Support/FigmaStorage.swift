@@ -2,6 +2,8 @@
 //  FigmaStorage.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Locations owned by the Figma feature inside the ZenCODE support
 //  directory (`~/.zencode`, or the directory ZenCODE itself was started
 //  with): the login credential store and rendered image artifacts.

@@ -2,6 +2,8 @@
 //  ZenCODEACPBridge+SessionMCPServers.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The MCP servers an ACP client provides to a session, installed unless a
 //  loaded feature of the same name already provides their tools.
 //

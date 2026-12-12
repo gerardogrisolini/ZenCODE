@@ -2,6 +2,8 @@
 //  DS4EngineLibraryVerifier.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Post-build check of a freshly built engine library: it must load with
 //  dlopen() and report the ABI version this build of ZenCODE was written for.
 //

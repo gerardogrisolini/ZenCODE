@@ -2,6 +2,8 @@
 //  BrowserKeyStroke.swift
 //  BrowserToolsFeature
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Keyboard key resolution for browser.act: platform, modifiers and key
 //  strokes with their CDP key codes.
 //

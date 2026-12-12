@@ -2,6 +2,8 @@
 //  FigmaLoginPage.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  HTML pages of the local Figma sign-in flow.
 //
 

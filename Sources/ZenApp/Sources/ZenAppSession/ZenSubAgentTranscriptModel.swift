@@ -2,6 +2,8 @@
 //  ZenSubAgentTranscriptModel.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The model of a sub-agent tab: the agent's latest snapshot and the last
 //  transcript it read, as rows, followed live from the session the tab was
 //  opened in and kept for as long as the tab stays open.

@@ -2,6 +2,8 @@
 //  ZenAppDelegate.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The application delegate: makes the bundle-less SwiftPM executable a
 //  regular app with the ZenCODE icon, starts the runtime, and shuts it down
 //  before the app quits.

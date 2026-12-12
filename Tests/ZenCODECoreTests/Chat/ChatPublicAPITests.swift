@@ -2,6 +2,8 @@
 //  ChatPublicAPITests.swift
 //  ZenCODECoreTests
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The public Chat API as a host app sees it: everything here is reached
 //  through `import ZenCODECore` without `@testable`, so a symbol of the
 //  composition path that is not public fails the build of this target. The

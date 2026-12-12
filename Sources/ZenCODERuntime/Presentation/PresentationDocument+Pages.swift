@@ -2,6 +2,8 @@
 //  PresentationDocument+Pages.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The split of a presentation document into ordered pages, each within the
 //  budget of one message of a transport, and the cut of a plain text into
 //  pieces within a length.

@@ -2,6 +2,8 @@
 //  DirectSubAgentRuntime+RoleDelegation.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Role-based delegation: `agent.create` items that name a `profileRole`
 //  instead of an explicit profile.
 //

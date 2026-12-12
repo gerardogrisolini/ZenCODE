@@ -2,6 +2,8 @@
 //  AgentCoreSessionRunner+FeatureExposure.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Lifecycle of the Swift features a Builder sub-agent exposed to a session.
 //
 

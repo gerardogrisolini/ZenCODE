@@ -2,6 +2,8 @@
 //  MemoryTimestampLegacyZoneTests.swift
 //  ZenCODECoreTests (memory)
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Legacy zone names a `DateFormatter` cannot use on Linux: journal
 //  timestamps in them render and parse as a `DateFormatter` does on Darwin.
 //

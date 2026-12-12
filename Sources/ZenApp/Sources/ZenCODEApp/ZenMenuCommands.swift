@@ -2,6 +2,8 @@
 //  ZenMenuCommands.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The menu bar of the app: New Window, New Session, Close Session and Save
 //  Session in the File menu, and the Session menu, acting on the session of
 //  the key window; its Show/Hide Chat Reader item (⌃Y) opens and closes the

@@ -2,6 +2,8 @@
 //  ZenWindowSession+ChannelCommands.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The channel commands that the window runs through the shared runners of
 //  ZenCODECore: `/feature` and `/cron`. Their texts are rows of the window,
 //  their notices go to the session's log, and their questions open as the

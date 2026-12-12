@@ -2,6 +2,8 @@
 //  DS4CompactionPolicy.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  When the in-process DS4 path compacts the conversation and how many tokens
 //  a round may generate. Mirrors ds4-agent:
 //  - `agent_worker_should_compact` (ds4_agent.c:9686-9697): compact when the

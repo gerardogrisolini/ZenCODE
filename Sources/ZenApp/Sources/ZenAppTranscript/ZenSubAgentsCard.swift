@@ -2,6 +2,8 @@
 //  ZenSubAgentsCard.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The sub-agents in progress, like the terminal's `👥 Sub-Agents:` section.
 //
 

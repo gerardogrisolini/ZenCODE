@@ -2,6 +2,8 @@
 //  TelegramChannel+Lifecycle.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The lifecycle of a Telegram channel: attach, detach, and shutdown, the
 //  notices it presents on the primary channel, and the control service's
 //  poll-health notices.

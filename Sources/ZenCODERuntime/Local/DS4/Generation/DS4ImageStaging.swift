@@ -2,6 +2,8 @@
 //  DS4ImageStaging.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Temporary image files of one DS4 generation round. The engine encodes images
 //  from files (`zencode_ds4_engine_vision_encode_file`), while ZenCODE keeps
 //  the images of a conversation as `image_url` content items (data URLs).

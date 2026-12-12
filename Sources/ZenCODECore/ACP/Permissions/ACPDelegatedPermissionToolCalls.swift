@@ -2,6 +2,8 @@
 //  ACPDelegatedPermissionToolCalls.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  What a permission request refers to, and what the client knows of it.
 //
 //  A permission never changes the description of a call the client already

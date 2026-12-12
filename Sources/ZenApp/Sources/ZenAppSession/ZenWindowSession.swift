@@ -2,6 +2,8 @@
 //  ZenWindowSession.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  One window of the app: one slot of the session host, the observable state
 //  of its session, and the operator's actions on it.
 //

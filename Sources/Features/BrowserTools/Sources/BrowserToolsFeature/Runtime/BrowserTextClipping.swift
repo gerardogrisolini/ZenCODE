@@ -2,6 +2,8 @@
 //  BrowserTextClipping.swift
 //  BrowserToolsFeature
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Shared UTF-8 byte-budget clipping for untrusted page text.
 //
 

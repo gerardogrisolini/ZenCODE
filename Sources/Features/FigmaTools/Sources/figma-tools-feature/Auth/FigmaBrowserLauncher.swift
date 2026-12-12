@@ -2,6 +2,8 @@
 //  FigmaBrowserLauncher.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Opens the local sign-in page in the system browser: `open` on macOS;
 //  `wslview` (WSL) and then `xdg-open` (desktop Linux), the same launchers
 //  and order ZenCODE uses for its other browser sign-ins.

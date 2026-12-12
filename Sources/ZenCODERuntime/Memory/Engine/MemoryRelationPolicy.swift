@@ -2,6 +2,8 @@
 //  MemoryRelationPolicy.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  How co-relevance (`relatesTo`) links are born, grow and are capped. Nothing
 //  here is persisted: the wire format of the edges is unchanged.
 //

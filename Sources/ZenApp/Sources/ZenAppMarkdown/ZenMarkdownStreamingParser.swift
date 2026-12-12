@@ -2,6 +2,8 @@
 //  ZenMarkdownStreamingParser.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Incremental parsing of a Markdown document that is still streaming: the
 //  blocks of a stable prefix are reused and only the tail is parsed again,
 //  so each token costs the size of the tail instead of the whole document.

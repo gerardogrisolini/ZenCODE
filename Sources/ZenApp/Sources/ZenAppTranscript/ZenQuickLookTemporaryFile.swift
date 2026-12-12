@@ -2,6 +2,8 @@
 //  ZenQuickLookTemporaryFile.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The private temporary copy of an attachment that has no file of its own, so
 //  that Quick Look can show it: a file in a directory only the user can read,
 //  removed when Quick Look closes.

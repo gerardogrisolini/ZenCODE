@@ -2,6 +2,8 @@
 //  ZenTranscriptRows.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The rows of the conversation: which transcript items show, where the turn
 //  separators go, the closed rows and the block still streaming, and the
 //  view of each item.

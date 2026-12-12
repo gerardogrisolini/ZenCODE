@@ -2,6 +2,8 @@
 //  TerminalChat+Worktree.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The end of a `zen --worktree NAME` chat: the terminal offers to merge the
 //  worktree into the main branch, keep it, or remove it without merging, and
 //  prints what was done.

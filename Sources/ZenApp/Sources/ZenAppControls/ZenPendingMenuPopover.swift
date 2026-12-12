@@ -2,6 +2,8 @@
 //  ZenPendingMenuPopover.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Presents the session's pending choice menus in a popover over the view
 //  it points to, and answers each one exactly once. The other requests are
 //  sheets of the window (`ZenPendingRequests.swift`).

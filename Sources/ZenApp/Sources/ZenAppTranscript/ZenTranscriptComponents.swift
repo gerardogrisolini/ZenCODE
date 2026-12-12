@@ -2,6 +2,8 @@
 //  ZenTranscriptComponents.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Building blocks shared by the transcript views: styled text runs, the
 //  streaming indicator, status glyphs, and bounded code and output blocks.
 //

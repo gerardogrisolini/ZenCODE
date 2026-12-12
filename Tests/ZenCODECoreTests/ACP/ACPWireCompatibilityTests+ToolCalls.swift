@@ -2,6 +2,8 @@
 //  ACPWireCompatibilityTests+ToolCalls.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Wire compatibility tests of the ACP tool-call updates: the v1 keys, the
 //  complete create and completion payloads (standard `name` and `rawInput`
 //  on the `tool_call`, the tool and its arguments as the first `content`

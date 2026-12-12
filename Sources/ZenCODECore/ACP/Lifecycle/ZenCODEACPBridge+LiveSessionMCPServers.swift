@@ -2,6 +2,8 @@
 //  ZenCODEACPBridge+LiveSessionMCPServers.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The MCP servers of a live ACP session that a `session/load` or
 //  `session/resume` of it provides again: the list the request brings is
 //  applied to the incarnation as a reconfiguration, removals and

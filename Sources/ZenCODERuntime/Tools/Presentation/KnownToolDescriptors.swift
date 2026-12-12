@@ -2,6 +2,8 @@
 //  KnownToolDescriptors.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The tool descriptors a process already knows, and the presentation they
 //  give to a tool call rebuilt from a transcript.
 //

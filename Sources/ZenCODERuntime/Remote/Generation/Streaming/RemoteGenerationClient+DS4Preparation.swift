@@ -2,6 +2,8 @@
 //  RemoteGenerationClient+DS4Preparation.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Preparation of a DS4 engine round, outside the generation lease: images,
 //  frozen current-turn user content, the hints note of a restored context,
 //  prompt rendering and tokenization, compaction and the reserved output

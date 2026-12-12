@@ -2,6 +2,8 @@
 //  ChatGPTSubscriptionNIOWebSocketDriver.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The single-reader frame dispatcher behind the ChatGPT Subscription NIO
 //  WebSocket task: bounded application queue, pong waiters and fragmented
 //  message reassembly.

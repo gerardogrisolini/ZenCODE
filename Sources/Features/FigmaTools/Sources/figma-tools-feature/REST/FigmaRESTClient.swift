@@ -2,6 +2,8 @@
 //  FigmaRESTClient.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Minimal client for the Figma cloud REST API (https://api.figma.com).
 //  Authenticates with the access token of the stored Figma login, sent in
 //  the X-Figma-Token header.

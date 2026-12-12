@@ -2,6 +2,8 @@
 //  DS4EngineError.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Errors of the in-process DS4 engine. Every `ZENCODE_DS4_ERR_*` code maps to
 //  one case (see `init(code:message:)`), carrying the shim message read from
 //  `zencode_ds4_engine_last_error` / `zencode_ds4_last_error` on the engine

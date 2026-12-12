@@ -2,6 +2,8 @@
 //  MCPClientError+PermissionDenied.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The generic, cross-platform classification of MCP permission failures, so
 //  every MCP connector and the host follow the same result contract.
 //

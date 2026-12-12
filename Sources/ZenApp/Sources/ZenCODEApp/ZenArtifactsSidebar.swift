@@ -2,6 +2,8 @@
 //  ZenArtifactsSidebar.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The artifacts sidebar of a window, on the right like Xcode's inspectors:
 //  the file artifacts of the session grouped by turn with a sticky header
 //  per turn, at most one turn open (the latest, followed as it changes, or an

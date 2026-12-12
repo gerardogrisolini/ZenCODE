@@ -2,6 +2,8 @@
 //  MCPLocalTransportWriterTests+Bridge.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Tests of the local MCP transport that run a fixture bridge process:
 //  cancelled requests that never reach the bridge, disconnect with requests
 //  in flight, and reconnect after a spontaneous bridge exit.

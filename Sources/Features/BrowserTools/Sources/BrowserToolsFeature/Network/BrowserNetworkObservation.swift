@@ -2,6 +2,8 @@
 //  BrowserNetworkObservation.swift
 //  BrowserToolsFeature
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Result of a network observation snapshot, plus the response-body candidate
 //  and fetching types used to capture bodies afterwards.
 //

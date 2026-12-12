@@ -2,6 +2,8 @@
 //  AgentCoreBackend+Forwarding.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Requests that resolve or forward to the active runtime backend: prompts,
 //  model preload, sub-agents, shared chat, background jobs, and engine
 //  checkpoints.

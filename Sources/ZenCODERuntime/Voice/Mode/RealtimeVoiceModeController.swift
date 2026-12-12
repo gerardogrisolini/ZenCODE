@@ -2,6 +2,8 @@
 //  RealtimeVoiceModeController.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Live voice mode: the microphone audio goes to the live provider of
 //  ``RealtimeVoiceLink``, its audio is played as it arrives, and the tools it
 //  asks for run in the session that owns the link. Nothing is persisted.

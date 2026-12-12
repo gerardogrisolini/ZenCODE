@@ -2,6 +2,8 @@
 //  DS4ToolCallStreamParser+LivePreview.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Close-prefix tracking of the open parameter value and the live tool-call
 //  preview of DS4ToolCallStreamParser, with the incremental closing-tag
 //  matcher.

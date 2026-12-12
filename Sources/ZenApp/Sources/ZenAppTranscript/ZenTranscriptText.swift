@@ -2,6 +2,8 @@
 //  ZenTranscriptText.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Pure text helpers shared by the transcript views: bounding, single-line
 //  sanitizing, path abbreviation, origin badges, and slash-command tokens.
 //

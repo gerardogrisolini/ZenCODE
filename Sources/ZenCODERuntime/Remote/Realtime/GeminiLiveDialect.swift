@@ -2,6 +2,8 @@
 //  GeminiLiveDialect.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The Gemini Live (BidiGenerateContent) wire protocol: the `setup` message,
 //  the realtime input and tool response messages, and the parser that turns
 //  the server messages into provider-neutral events. The server owns turn

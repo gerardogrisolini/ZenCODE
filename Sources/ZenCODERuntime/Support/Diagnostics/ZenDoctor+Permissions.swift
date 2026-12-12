@@ -2,6 +2,8 @@
 //  ZenDoctor+Permissions.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The permissions section of the doctor report: the local.exec allowlist.
 //
 

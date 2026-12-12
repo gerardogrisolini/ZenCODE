@@ -2,6 +2,8 @@
 //  ZenFlowLayout.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  A wrapping layout for chips: it places its subviews left to right and
 //  starts a new row when the width runs out.
 //

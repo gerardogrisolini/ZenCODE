@@ -2,6 +2,8 @@
 //  SensitiveManifestFile.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The reading and the encoding the versioned manifests of the support
 //  directory share (`settings.json`, `permissions.json`): permissions
 //  hardened before every read, one error for each way a read fails, and the

@@ -2,6 +2,8 @@
 //  DS4EngineRegistry.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Process-wide owner of the in-process DS4 engine. DS4 holds an instance
 //  lock and maps tens of GiB, so at most one engine is open per process.
 //

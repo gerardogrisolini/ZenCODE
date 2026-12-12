@@ -2,6 +2,8 @@
 //  DS4ToolSyntax.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Native tool-call syntaxes spoken by the model families served by the
 //  in-process DS4 engine. Markers mirror ds4_agent.c (agent_tool_start,
 //  agent_dsml_tag_name, agent_dsml_param_close and the syntax reminders) and the

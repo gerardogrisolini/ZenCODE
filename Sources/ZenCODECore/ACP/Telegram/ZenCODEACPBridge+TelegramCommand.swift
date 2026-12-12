@@ -2,6 +2,8 @@
 //  ZenCODEACPBridge+TelegramCommand.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  ACP answer to the /telegram command: status, on, and off for an ACP
 //  session, with the texts of the activation and of the catch-up.
 //

@@ -2,6 +2,8 @@
 //  ZenChatToolbarButton.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The toolbar's Chat button: it shows and hides the shared-chat reader, as ⌃Y
 //  and the Session menu do, and carries the messages not read yet as its
 //  badge. It is the only signal of unread messages: the reader never opens by

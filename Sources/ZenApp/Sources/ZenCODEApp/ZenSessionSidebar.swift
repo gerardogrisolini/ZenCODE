@@ -2,6 +2,8 @@
 //  ZenSessionSidebar.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The sidebar of a window: open and saved sessions of the workspace, with
 //  New and Save in the sidebar's part of the toolbar.
 //

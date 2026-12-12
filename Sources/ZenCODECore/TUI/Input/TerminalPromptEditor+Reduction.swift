@@ -2,6 +2,8 @@
 //  TerminalPromptEditor+Reduction.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Key reduction of the prompt editor: press-and-hold handling, the editing
 //  primitives and the completion acceptance they share.
 //

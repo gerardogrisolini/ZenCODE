@@ -2,6 +2,8 @@
 //  TerminalSubAgentOverviewLayout+PhysicalRows.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Physical rows of the sub-agent overview: wrapping the logical lines to the
 //  terminal width while keeping the in-place rewrite slot.
 //

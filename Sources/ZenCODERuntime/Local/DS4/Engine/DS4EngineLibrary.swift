@@ -2,6 +2,8 @@
 //  DS4EngineLibrary.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Loads `libzencode-ds4.{dylib,so}` with `dlopen(RTLD_NOW | RTLD_LOCAL)` and
 //  resolves every ABI v3 symbol into `DS4EngineSymbols`. The library is never
 //  unloaded once accepted: DS4 registers `atexit` handlers (instance lock) and

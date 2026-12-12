@@ -2,6 +2,8 @@
 //  DS4EngineBuilder.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Builds `libzencode-ds4.{dylib,so}` on the user's machine: extracts the
 //  embedded shim sources and `build-ds4-engine.sh` into `<support>/ds4/shim/`,
 //  runs the script against the user's DS4 checkout, then checks that the

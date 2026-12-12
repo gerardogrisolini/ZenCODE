@@ -2,6 +2,8 @@
 //  ZenPendingRequests.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Presents the session's pending operator requests (tool consents, text
 //  line, attachment picker, workspace access) and answers each one exactly
 //  once. The choice menus are a popover of their own

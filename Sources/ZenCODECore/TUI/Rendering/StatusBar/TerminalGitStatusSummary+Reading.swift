@@ -2,6 +2,8 @@
 //  TerminalGitStatusSummary+Reading.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  How the working-tree summary of the status bar is read, shared by the
 //  terminal status bar and the macOS app: the same git commands, time limit,
 //  and parsing.

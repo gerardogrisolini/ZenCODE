@@ -2,6 +2,8 @@
 //  DirectToolExecutor+RoleDescriptors.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The descriptors a session sees depend on the role of its profile: the
 //  catalog describes a tool for every role, and a role whose behavior differs
 //  has the text the model reads rewritten here, in one place, and at most an

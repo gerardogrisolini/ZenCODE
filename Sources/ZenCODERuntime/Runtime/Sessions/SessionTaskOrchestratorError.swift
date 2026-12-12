@@ -2,6 +2,8 @@
 //  SessionTaskOrchestratorError.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Errors thrown by the session task orchestrator when a task graph operation
 //  is invalid, not permitted, or exceeds its limits.
 //

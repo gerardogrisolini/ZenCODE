@@ -2,6 +2,8 @@
 //  RealtimeDialects.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Creates the dialect that speaks the protocol of a live (realtime) provider.
 //
 

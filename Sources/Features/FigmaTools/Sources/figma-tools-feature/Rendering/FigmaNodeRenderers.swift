@@ -2,6 +2,8 @@
 //  FigmaNodeRenderers.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Renders Figma REST node trees as a compact XML outline (metadata) and as
 //  a readable implementation spec (design context).
 //

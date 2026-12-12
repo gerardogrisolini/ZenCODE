@@ -2,6 +2,8 @@
 //  AgentEngineCheckpoint.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Outcomes of the optional "engine checkpoint" of a runtime backend: the
 //  in-process DS4 engine can persist the KV cache of a session next to the
 //  saved `.session` file, so a restored session does not re-evaluate its whole

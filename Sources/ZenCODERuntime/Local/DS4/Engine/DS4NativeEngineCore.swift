@@ -2,6 +2,8 @@
 //  DS4NativeEngineCore.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Thread-confined state of `DS4NativeEngine`: the C engine handle, the
 //  session pool and every shim call. Only ever used from the engine's
 //  `DS4EngineThread` (hence `@unchecked Sendable`: it is handed to the thread,

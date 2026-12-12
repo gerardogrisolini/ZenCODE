@@ -2,6 +2,8 @@
 //  ZenChoiceMenuState.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The pure logic of the choice menus (single, multiple, multiple with a
 //  focused row): highlight, toggling, filtering and the answer, following the
 //  terminal UI's checkbox menu.

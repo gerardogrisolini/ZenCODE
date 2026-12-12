@@ -2,6 +2,8 @@
 //  TerminalRawInput+ForegroundTerminal.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Job-control helpers of the raw input: claiming the foreground process
 //  group of the terminal and reclaiming it from a stale owner.
 //

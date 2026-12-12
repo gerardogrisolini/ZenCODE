@@ -2,6 +2,8 @@
 //  CodeSyntaxVocabulary.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The words the code-block highlighters color for each language family,
 //  shared by the terminal renderer and the macOS app so the two color code
 //  alike. How each one scans comments, strings, and attributes stays with it.

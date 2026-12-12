@@ -2,6 +2,8 @@
 //  DS4ThinkSplitter.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Streaming splitter that separates reasoning spans (`<think>…</think>`) from
 //  visible content. Ported from TranscriptThinkSplitter (abd128942,
 //  Sources/zen/Shared/TranscriptThinkSplitter.swift) and adapted for DS4:

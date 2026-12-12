@@ -2,6 +2,8 @@
 //  TerminalSubAgentOverviewLayout+Overview.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The terminal's sub-agent section: its density variants within the rows
 //  it may replace in place, the full and compact entries with their metadata
 //  and model rows, and the elision of the agents that do not fit. The inline

@@ -2,6 +2,8 @@
 //  ChatGPTSubscriptionGenerationClient+StreamRetry.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Retry support of the ChatGPT Subscription prompt loop: classification of
 //  stream interruptions, authentication failures and lost continuations, and
 //  the diagnostics reported when a turn is retried.

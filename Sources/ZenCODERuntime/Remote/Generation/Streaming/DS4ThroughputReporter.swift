@@ -2,6 +2,8 @@
 //  DS4ThroughputReporter.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Live prefill and generation throughput of the DS4 engine, reported as
 //  throttled `.metrics` events.
 //

@@ -2,6 +2,8 @@
 //  ChromeBrowserManager+Launch.swift
 //  BrowserToolsFeature
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Chrome executable discovery and launch-argument builders of the dedicated
 //  Chrome instance manager.
 //

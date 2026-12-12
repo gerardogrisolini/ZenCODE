@@ -2,6 +2,8 @@
 //  ZenCompletionOrdering.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The order the composer's completion menus share: the candidates whose
 //  command starts with the typed prefix, the exact matches first, as the
 //  terminal UI's `TerminalPromptCompletion.ordered`.

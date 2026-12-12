@@ -2,6 +2,8 @@
 //  TerminalSubAgentDetailController+ChoiceEntries.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The entries of the agent list of the sub-agent detail panel: one title and
 //  a block of aligned, muted detail fields per snapshot.
 //

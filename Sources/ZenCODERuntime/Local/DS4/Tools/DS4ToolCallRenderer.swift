@@ -2,6 +2,8 @@
 //  DS4ToolCallRenderer.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Renders assistant tool calls in the model's native markup for transcript
 //  replay, byte-compatible with the model's chat template as reproduced by
 //  ds4_server.c (append_dsml_tool_calls_text, append_glm_tool_calls_text,

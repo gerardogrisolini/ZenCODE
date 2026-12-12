@@ -2,6 +2,8 @@
 //  ZenAppLaunchArguments.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The options the app reads from its command line: the ones `zen --ui`
 //  forwards, so that the app opens with the agent, the model, the skills,
 //  the workspace and the worktree asked for in the terminal.

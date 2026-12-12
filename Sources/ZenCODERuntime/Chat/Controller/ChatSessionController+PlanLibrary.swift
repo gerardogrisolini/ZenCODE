@@ -2,6 +2,8 @@
 //  ChatSessionController+PlanLibrary.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The saved-plan library of `/plan`: save, load, list, and delete.
 //
 

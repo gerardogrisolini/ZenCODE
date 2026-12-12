@@ -2,6 +2,8 @@
 //  BrowserElementConditions+Tools.swift
 //  BrowserToolsFeature
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Public wait/assert element tools and their presentation.
 //
 

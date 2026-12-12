@@ -2,6 +2,8 @@
 //  DS4UTF8StreamDecoder.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Streaming UTF-8 decoder for the DS4 emit callback: a token's raw bytes may
 //  split a scalar across calls, so incomplete trailing bytes are held until the
 //  next chunk. Ported from `DS4UTF8StreamDecoder` (commit abd128942,

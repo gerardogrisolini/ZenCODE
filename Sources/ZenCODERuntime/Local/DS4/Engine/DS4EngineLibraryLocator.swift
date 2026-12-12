@@ -2,6 +2,8 @@
 //  DS4EngineLibraryLocator.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Where the in-process DS4 engine library lives and whether it is current.
 //
 //  The library is built on the user's machine by `DS4EngineBuilder` into

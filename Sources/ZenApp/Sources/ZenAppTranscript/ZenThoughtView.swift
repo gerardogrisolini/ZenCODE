@@ -2,6 +2,8 @@
 //  ZenThoughtView.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  A block of model reasoning, like the terminal's thinking section.
 //
 

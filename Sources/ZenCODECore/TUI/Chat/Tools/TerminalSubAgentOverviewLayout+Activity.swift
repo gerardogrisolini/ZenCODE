@@ -2,6 +2,8 @@
 //  TerminalSubAgentOverviewLayout+Activity.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Activity and detail rows of the terminal's sub-agent overview: the current
 //  tool with its canonical rows or the thinking line with its rendered
 //  paragraph, and the latest error. The inline activity and the completed

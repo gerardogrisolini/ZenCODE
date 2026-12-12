@@ -2,6 +2,8 @@
 //  MemoryPersistenceExecutor.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The dedicated serial executor `JSONMemoryPersistence` runs on, so its
 //  blocking `flock` waits and file I/O never park the cooperative pool.
 //

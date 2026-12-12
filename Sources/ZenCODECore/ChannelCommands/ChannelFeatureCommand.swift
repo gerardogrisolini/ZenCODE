@@ -2,6 +2,8 @@
 //  ChannelFeatureCommand.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  `/feature` for the channels that run it on the session controller and ask
 //  their questions through its interaction host (the macOS app): the
 //  terminal's actions, reports, and Builder prompts. `/feature <goal>` creates

@@ -2,6 +2,8 @@
 //  RemoteGenerationClient+DS4Engine.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Generation through the in-process DS4 engine. When the client has a
 //  `DS4LocalGeneration`, `sendPrompt` calls `streamDS4Engine` for each round
 //  instead of an HTTP stream; tool rounds, tool execution, history updates,

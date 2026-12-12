@@ -2,6 +2,8 @@
 //  ZenCODESetupRunner+SupportDirectoryCleanupFlow.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Menu items, reports and the interactive flow of the support directory
 //  cleanup.
 //

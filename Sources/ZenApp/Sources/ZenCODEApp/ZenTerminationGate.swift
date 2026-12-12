@@ -2,6 +2,8 @@
 //  ZenTerminationGate.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Answers a quit request the app delegate deferred, exactly once: when the
 //  shutdown ends or when the timeout passes, whichever comes first.
 //

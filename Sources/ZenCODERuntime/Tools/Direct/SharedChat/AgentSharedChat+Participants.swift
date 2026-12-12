@@ -2,6 +2,8 @@
 //  AgentSharedChat+Participants.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Participant, message, destination, and error types of the shared chat,
 //  plus the static identity helpers for coordinators, the operator, and
 //  transcripts.

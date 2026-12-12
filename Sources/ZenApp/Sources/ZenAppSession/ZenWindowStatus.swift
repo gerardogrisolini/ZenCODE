@@ -2,6 +2,8 @@
 //  ZenWindowStatus.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The status bar of a window, and a line waiting in its queue.
 //
 

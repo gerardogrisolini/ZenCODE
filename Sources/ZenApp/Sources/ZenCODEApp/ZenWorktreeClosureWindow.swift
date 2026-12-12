@@ -2,6 +2,8 @@
 //  ZenWorktreeClosureWindow.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The Worktree window shares its choices and results between local closes
 //  and the end of a `--worktree` launch.
 //

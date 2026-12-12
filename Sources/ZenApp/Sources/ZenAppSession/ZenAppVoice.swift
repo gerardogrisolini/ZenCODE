@@ -2,6 +2,8 @@
 //  ZenAppVoice.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The app's live voice: one `VoiceModeSession` for the whole app (one
 //  microphone), owned by the runtime and pointed at the active window, and
 //  the app's serialized voice context, where everything live voice is handed

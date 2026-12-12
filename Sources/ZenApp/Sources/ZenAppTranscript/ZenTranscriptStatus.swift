@@ -2,6 +2,8 @@
 //  ZenTranscriptStatus.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Status glyphs and color roles of tasks, task graphs, and sub-agents,
 //  mirroring the terminal UI's task and sub-agent overviews.
 //

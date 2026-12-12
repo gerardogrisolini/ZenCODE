@@ -2,6 +2,8 @@
 //  ZenWindowTabBar.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The tab bar of a window, under the toolbar and above the conversation:
 //  the Chat tab, with a badge while the session waits for an answer from
 //  another tab, then one tab per open sub-agent with its status color, its

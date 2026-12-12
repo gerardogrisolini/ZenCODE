@@ -2,6 +2,8 @@
 //  MemoryVectorFileTests.swift
 //  ZenCODECoreTests (memory engine)
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The binary vectors file of graph version 4: deterministic little-endian
 //  encoding, decoding with bounds checks on every length, the content-and-model
 //  fingerprint, and the rule that assigns a vector only to the entry it was

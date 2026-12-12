@@ -2,6 +2,8 @@
 //  LocalExecCommandParser+Tokenization.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Shell word tokenization and the token classifiers used to resolve
 //  executable identities, including wrapper option classification.
 //

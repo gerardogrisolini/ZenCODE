@@ -2,6 +2,8 @@
 //  ZenComposerLogic.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The pure rules behind the composer: button visibility, the key hint,
 //  cursor and selection arithmetic, the meaning of Return and the reader keys.
 //

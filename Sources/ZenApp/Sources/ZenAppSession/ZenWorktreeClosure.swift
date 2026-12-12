@@ -2,6 +2,8 @@
 //  ZenWorktreeClosure.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The end of a `--worktree NAME` launch of the app: before the app quits,
 //  the operator merges the worktree into the main branch, keeps it, or
 //  removes it without merging, as the terminal asks when its chat ends.

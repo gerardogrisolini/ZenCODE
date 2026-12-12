@@ -2,6 +2,8 @@
 //  ZenConversationList.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The scrolling conversation of a window: the closed rows, the block still
 //  streaming after them, the welcome view of an empty session, the overview
 //  cards pinned after the rows, the bottom-following scroll with its "jump

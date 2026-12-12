@@ -2,6 +2,8 @@
 //  SwiftFeaturePromotion+Publication.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Publication support of feature promotion: the Git checkout of the target,
 //  the publication lock and the rollback of a failed publication.
 //

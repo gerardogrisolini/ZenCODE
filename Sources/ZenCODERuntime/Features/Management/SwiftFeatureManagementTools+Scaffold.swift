@@ -2,6 +2,8 @@
 //  SwiftFeatureManagementTools+Scaffold.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The `feature.scaffold` management tool: generation of a basic or MCP
 //  bridge feature package, its optional build and enablement, and the
 //  scaffold tool names.

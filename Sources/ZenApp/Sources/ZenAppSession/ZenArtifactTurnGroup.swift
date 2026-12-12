@@ -2,6 +2,8 @@
 //  ZenArtifactTurnGroup.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The file artifacts of a window's transcript, grouped by artifact turn,
 //  for the artifacts sidebar, each with whether the operator opened it.
 //

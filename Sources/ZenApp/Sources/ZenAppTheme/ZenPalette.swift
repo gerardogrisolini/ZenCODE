@@ -2,6 +2,8 @@
 //  ZenPalette.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The color palette of the app: the terminal UI's xterm-256 palette
 //  (`TerminalStyle`) translated to SwiftUI colors, in dark and light variants.
 //

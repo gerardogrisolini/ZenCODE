@@ -2,6 +2,8 @@
 //  AgentRuntimeSettingsApplication.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 
 /// The single point that applies the saved settings governing process-wide
 /// state: the ``ZenLogger`` level (`diagnosticLogLevel`, `nil` is off) and

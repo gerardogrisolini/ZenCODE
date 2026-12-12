@@ -2,6 +2,8 @@
 //  AgentCoreSessionRunner+RealtimeVoice.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The live voice attachment of a session: the same preparation a prompt turn
 //  performs, the authorization entry of the link's own turn, and the read that
 //  says whether the session runs on a live model.

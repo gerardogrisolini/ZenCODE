@@ -2,6 +2,8 @@
 //  DS4GeneratedOutputParser.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Streaming projection of DS4 generated text, modelled on ds4-agent's
 //  agent_stream_text/agent_stream_normal_byte (ds4_agent.c): reasoning is split
 //  from visible text, the native tool-call block is hidden and parsed, and

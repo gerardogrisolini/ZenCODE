@@ -2,6 +2,8 @@
 //  ChatGPTSubscriptionAuthService+Credentials.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Credential store of ChatGPT Subscription and JWT/account id decoding.
 //
 

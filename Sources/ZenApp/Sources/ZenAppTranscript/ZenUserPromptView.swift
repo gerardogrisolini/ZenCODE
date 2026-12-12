@@ -2,6 +2,8 @@
 //  ZenUserPromptView.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The prompt block of a turn, like the terminal's prompt block.
 //
 

@@ -2,6 +2,8 @@
 //  TerminalSavedSession.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The saved session file format: the persisted session with its context
 //  window, and the header that lookups decode without the conversation.
 //

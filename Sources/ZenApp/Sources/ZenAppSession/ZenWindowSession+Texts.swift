@@ -2,6 +2,8 @@
 //  ZenWindowSession+Texts.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The texts a window shows, most of them the terminal's.
 //
 

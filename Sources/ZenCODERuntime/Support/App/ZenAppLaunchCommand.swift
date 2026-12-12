@@ -2,6 +2,8 @@
 //  ZenAppLaunchCommand.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  `zen --ui` (macOS only): validates the options forwarded to the ZenCODE
 //  app, builds and installs the app when the running `zen` is new to it (and
 //  adds `ZenCODE.app` to `/Applications`), and starts it detached so that the

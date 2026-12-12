@@ -2,6 +2,8 @@
 //  ZenCODEACPBridge+SessionConfigOptions.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  ACP session/set_mode, session/set_config_option, and
 //  _zencode/session/set_model, with the publication of the config options of
 //  a session.

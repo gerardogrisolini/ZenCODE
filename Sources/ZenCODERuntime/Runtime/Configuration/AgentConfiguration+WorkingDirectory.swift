@@ -2,6 +2,8 @@
 //  AgentConfiguration+WorkingDirectory.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Resolution of the agent working directory from arguments, the environment
 //  and the launch directory, and validation of worktree names.
 //

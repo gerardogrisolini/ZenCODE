@@ -2,6 +2,8 @@
 //  FigmaToolsError.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  User-visible failures of the Figma cloud tools. Messages never include the
 //  access token value.
 //

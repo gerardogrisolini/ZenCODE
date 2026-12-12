@@ -2,6 +2,8 @@
 //  ZenWindowSession+Status.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The status bar of a window: the facts of the next turn and the git
 //  summary of the workspace.
 //

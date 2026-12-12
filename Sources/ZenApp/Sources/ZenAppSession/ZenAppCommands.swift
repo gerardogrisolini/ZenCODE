@@ -2,6 +2,8 @@
 //  ZenAppCommands.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The slash commands of an app window: the shared ones, with `/artifacts`
 //  run by the window, `/feature` after `/tools`, and `/cron` after
 //  `/review`, then `/telegram`, `/voice`, and `/exit`.

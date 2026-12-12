@@ -2,6 +2,8 @@
 //  ChatSessionController+SessionRestore.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The load of a saved session in place of the active one, with its engine
 //  checkpoint, agent, and workflow, and the restore from an entry of the
 //  checkpoint tree.

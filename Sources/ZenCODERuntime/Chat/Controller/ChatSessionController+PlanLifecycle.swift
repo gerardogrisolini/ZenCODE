@@ -2,6 +2,8 @@
 //  ChatSessionController+PlanLifecycle.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The `/plan` lifecycle: start, status, approval, and clear, with the
 //  replies the Planner and the approval wait for.
 //

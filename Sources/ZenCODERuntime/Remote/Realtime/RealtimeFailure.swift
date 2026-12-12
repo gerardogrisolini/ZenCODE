@@ -2,6 +2,8 @@
 //  RealtimeFailure.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The closed failure vocabulary of a live (realtime) voice connection. A
 //  failure carries a cause and optional numeric evidence only: never provider
 //  text, message bodies, URLs, or credentials.

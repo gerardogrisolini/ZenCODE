@@ -2,6 +2,8 @@
 //  ZenAppRuntime.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The composition root of the app: one per process. It owns the session
 //  host, the host's runner, and the consent authorizer every session shares;
 //  each session runs on a runner of its own that the host owns.

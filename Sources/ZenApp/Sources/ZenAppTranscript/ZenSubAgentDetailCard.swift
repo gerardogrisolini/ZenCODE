@@ -2,6 +2,8 @@
 //  ZenSubAgentDetailCard.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The views of a sub-agent tab from this package: the detail card, fixed at
 //  its bottom, and the live activity after its transcript.
 //

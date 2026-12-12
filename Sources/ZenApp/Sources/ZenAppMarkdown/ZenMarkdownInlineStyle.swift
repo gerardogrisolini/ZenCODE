@@ -2,6 +2,8 @@
 //  ZenMarkdownInlineStyle.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Turns the semantic inline model into a displayable AttributedString with
 //  the ZenPalette (terminal UI) colors.
 //

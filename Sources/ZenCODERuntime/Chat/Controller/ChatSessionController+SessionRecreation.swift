@@ -2,6 +2,8 @@
 //  ChatSessionController+SessionRecreation.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Recreation of the runtime session for the current selection: creating it,
 //  loading its model, and calling the channel hooks between the steps.
 //

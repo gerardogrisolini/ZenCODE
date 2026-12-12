@@ -2,6 +2,8 @@
 //  SessionTaskOrchestratorTests+DelegatedCoordinator.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Tests for the delegated coordinator of a root session: the reservation
 //  preconditions, the coordinator owning the root task graph, the
 //  supervised root, and the in-memory-only registry.

@@ -2,6 +2,8 @@
 //  ChatSessionController+ThinkingSelection.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Thinking-level selection: the thinking menu, `/think`, and the level
 //  chosen when the session starts.
 //

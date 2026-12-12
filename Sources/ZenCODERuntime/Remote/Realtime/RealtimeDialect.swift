@@ -2,6 +2,8 @@
 //  RealtimeDialect.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The common contract of the live (realtime) voice dialects: the session
 //  configuration, the tool declaration and call models, the provider-neutral
 //  server events, the per-connection event parser, and the wire JSON helpers

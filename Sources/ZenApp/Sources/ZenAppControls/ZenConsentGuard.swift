@@ -2,6 +2,8 @@
 //  ZenConsentGuard.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Keeps the consent sheet from being answered by a key or a click meant
 //  for something else: the Return that sent the prompt, a held key, a click
 //  that lands as the sheet slides in.

@@ -2,6 +2,8 @@
 //  FigmaLogin.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Figma sign-in. The feature opens a local sign-in page in the user's
 //  browser, verifies the access token entered there against Figma
 //  (`GET /v1/me`), and stores the login with FigmaCredentialStore. Tools

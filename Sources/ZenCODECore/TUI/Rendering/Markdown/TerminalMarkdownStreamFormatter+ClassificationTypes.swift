@@ -2,6 +2,8 @@
 //  TerminalMarkdownStreamFormatter+ClassificationTypes.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Value types shared by the line classification of the stream formatter:
 //  block kinds, code fences, ordered-list markers and the pending line-start
 //  state.

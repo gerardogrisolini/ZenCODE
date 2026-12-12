@@ -2,6 +2,8 @@
 //  EmbeddingWireCoding+TestEncoding.swift
 //  ZenCODECoreTests
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The version 3 encoding of an embedding vector, which production only
 //  decodes: the tests use it to build graph files of that version.
 //

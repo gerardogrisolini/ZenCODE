@@ -2,6 +2,8 @@
 //  ZenWindowRoot.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  One window of a workspace: opens its sessions when it appears, closes
 //  them when the window closes, and lays out the sidebar and the selected
 //  conversation.

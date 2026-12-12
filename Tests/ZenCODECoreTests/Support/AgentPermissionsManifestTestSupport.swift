@@ -2,6 +2,8 @@
 //  AgentPermissionsManifestTestSupport.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Fixture the tests use to seed a permissions manifest: production only
 //  writes it through `AgentPermissionsManifestStore.appendingLocalExecAllowedCommandIdentities(_:to:)`.
 //

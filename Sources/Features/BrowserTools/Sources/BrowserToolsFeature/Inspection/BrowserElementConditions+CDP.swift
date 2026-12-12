@@ -2,6 +2,8 @@
 //  BrowserElementConditions+CDP.swift
 //  BrowserToolsFeature
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Snapshot-bound CDP helpers for element conditions.
 //
 

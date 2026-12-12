@@ -2,6 +2,8 @@
 //  BrowserInteraction+Scroll.swift
 //  BrowserToolsFeature
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  `browser.act` scroll: moves the page, or the scroll container of a ref,
 //  with a real mouse-wheel event (so lazy loading and scroll listeners run)
 //  and falls back to a programmatic scroll when the wheel had no effect.

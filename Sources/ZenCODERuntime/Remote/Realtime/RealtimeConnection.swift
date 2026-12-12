@@ -2,6 +2,8 @@
 //  RealtimeConnection.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The WebSocket connection of a live (realtime) voice session: the socket
 //  abstraction and its production adapter over the remote transport, the
 //  reassembly of WebSocket frames into text messages, and the connection actor

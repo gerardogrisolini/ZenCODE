@@ -2,6 +2,8 @@
 //  RealtimePlaybackPosition.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 
 /// Estimates how much of the live voice audio was heard, so that an answer
 /// cut short can be truncated where the user stopped hearing it.

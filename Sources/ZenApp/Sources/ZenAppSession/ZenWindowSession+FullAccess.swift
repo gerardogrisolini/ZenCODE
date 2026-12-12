@@ -2,6 +2,8 @@
 //  ZenWindowSession+FullAccess.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The app's access mode as a window shows and switches it.
 //
 

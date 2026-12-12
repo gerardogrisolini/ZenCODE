@@ -2,6 +2,8 @@
 //  SessionTaskOrchestrator+PlanDrafts.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Saving unapproved plans as non-current draft graphs, replacing earlier
 //  copies of the same plan in one checkpoint commit.
 //

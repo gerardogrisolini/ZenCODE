@@ -2,6 +2,8 @@
 //  FeatureURLRedaction.swift
 //  FeatureKit
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The diagnostic form of a URL that network-aware features report.
 //
 

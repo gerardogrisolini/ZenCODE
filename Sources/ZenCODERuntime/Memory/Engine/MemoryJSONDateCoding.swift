@@ -2,6 +2,8 @@
 //  MemoryJSONDateCoding.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The ISO-8601 date coding of the graph persistence format, with nanosecond
 //  fractions on write and whole-second or fractional dates on read.
 //

@@ -2,6 +2,8 @@
 //  ZenLineStop.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The stop of one exclusive line of a window.
 //
 

@@ -2,6 +2,8 @@
 //  TelegramChannel+TurnProgress.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The progress of the turn in progress as the linked chat receives it: the
 //  root response and reasoning blocks, the tool activity, the overviews, and
 //  the ordered reporter that sends them.

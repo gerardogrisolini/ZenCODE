@@ -2,6 +2,8 @@
 //  ZenCODESetupRunner+DS4Tuning.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Per-model DS4 launch options asked by the setup, in sequence. Every prompt
 //  starts from the value saved for that model.
 //

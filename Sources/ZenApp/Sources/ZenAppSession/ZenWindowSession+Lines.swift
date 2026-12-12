@@ -2,6 +2,8 @@
 //  ZenWindowSession+Lines.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The lines of a window: the routing of a submitted line (and whether the
 //  window would refuse one now, for the controls that launch a command), the
 //  serial executor, the flow of a line and of its turn, the stop, the prompt

@@ -2,6 +2,8 @@
 //  ZenFileArtifactPresentation.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The presentation the sidebar's artifact cards share: the status icon, the
 //  disclosure, what it reveals (explanation and diff, or why there is no
 //  diff), and how an unread card shows.

@@ -2,6 +2,8 @@
 //  SherpaOnnxVoiceInstallation.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Layout of the downloaded Linux voice-message transcription files under
 //  `<support directory>/voice`. Each asset is installed atomically (staged,
 //  verified, then moved into place), so the presence of an asset's directory

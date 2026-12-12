@@ -2,6 +2,8 @@
 //  TerminalPromptCompletion+Cron.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 
 /// Completion vocabulary for the slots of `/cron` after its subcommand.
 ///

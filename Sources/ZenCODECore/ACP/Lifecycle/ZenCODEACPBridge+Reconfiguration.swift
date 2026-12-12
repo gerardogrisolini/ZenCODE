@@ -2,6 +2,8 @@
 //  ZenCODEACPBridge+Reconfiguration.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Reservation, commit, and rollback of the reconfiguration of an ACP session
 //  (session/set_config_option and _zencode/session/set_model).
 //

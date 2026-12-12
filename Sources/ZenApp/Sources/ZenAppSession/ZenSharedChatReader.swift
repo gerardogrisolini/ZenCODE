@@ -2,6 +2,8 @@
 //  ZenSharedChatReader.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The window's bounded history of the session's shared chat, read one
 //  message at a time, as the terminal's reader dock does.
 //

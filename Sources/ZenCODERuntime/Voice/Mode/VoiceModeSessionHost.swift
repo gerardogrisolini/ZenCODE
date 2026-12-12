@@ -2,6 +2,8 @@
 //  VoiceModeSessionHost.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  What a channel does for the live voice coordinator (`VoiceModeSession`):
 //  it shows the session's texts, attaches the live voice of its model, and
 //  carries the controller's events into its serialized context. The terminal

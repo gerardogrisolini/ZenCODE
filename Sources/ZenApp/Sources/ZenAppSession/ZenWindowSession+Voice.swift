@@ -2,6 +2,8 @@
 //  ZenWindowSession+Voice.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  A window as the host of the app's live voice: its model, Esc, and the
 //  texts of live voice.
 //

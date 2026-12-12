@@ -2,6 +2,8 @@
 //  ChannelCronCommand.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  `/cron` for the channels that run it without a terminal (the macOS app):
 //  the terminal's subcommands, validations, and reports on the user's
 //  crontab, with the `/cron run` report delivered when the job ends.

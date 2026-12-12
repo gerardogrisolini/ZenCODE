@@ -2,6 +2,8 @@
 //  ZenWorkspaceWindow.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  One system window of the app on a workspace: the sessions it hosts, each
 //  one a slot of its own that works in parallel with the others, and the one
 //  it shows.

@@ -2,6 +2,8 @@
 //  DS4EngineABI+Symbols.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Swift mirror of `zencode_ds4_abi.h` (ABI v3): one `@convention(c)`
 //  typealias per exported function, the callback types and every constant.
 //  `zen` never links DS4: `DS4EngineLibrary` resolves each symbol with

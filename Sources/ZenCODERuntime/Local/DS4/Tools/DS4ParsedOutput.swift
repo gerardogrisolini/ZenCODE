@@ -2,6 +2,8 @@
 //  DS4ParsedOutput.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The output of DS4GeneratedOutputParser: the streamed visible and reasoning
 //  deltas and the parsed result of one generated assistant turn.
 //

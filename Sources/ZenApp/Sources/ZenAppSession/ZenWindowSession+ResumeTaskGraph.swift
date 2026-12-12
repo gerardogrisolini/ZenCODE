@@ -2,6 +2,8 @@
 //  ZenWindowSession+ResumeTaskGraph.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The startup offer of a window: the task graphs earlier sessions of the
 //  project left incomplete, offered once, right after the window opens.
 //

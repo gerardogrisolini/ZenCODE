@@ -2,6 +2,8 @@
 //  ZenWindowSession+Tabs.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The tabs of a window: the conversation and the transcript of each
 //  sub-agent the operator opened.
 //

@@ -2,6 +2,8 @@
 //  ZenMentionSuggestions.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Shared-chat `@mention` suggestions of the composer, matched and completed
 //  like the terminal UI's prompt editor (`TerminalPromptCompletion`'s
 //  `.mention` kind and `TerminalPromptEditor.acceptSuggestion`), and the row

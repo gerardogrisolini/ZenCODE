@@ -2,6 +2,8 @@
 //  ZenLiveTranscriptCoalescer.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Limits visual updates of one streaming block while keeping session state
 //  immediate and preserving block boundaries and the end of a turn.
 //

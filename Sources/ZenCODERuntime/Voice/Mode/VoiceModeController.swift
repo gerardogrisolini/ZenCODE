@@ -2,6 +2,8 @@
 //  VoiceModeController.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The platform-neutral contract of live voice: a controller hears the
 //  microphone for the provider of a live voice model and plays what it
 //  answers. Audio is never persisted.

@@ -2,6 +2,8 @@
 //  OpenAIRealtimeDialect.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The OpenAI Realtime wire protocol of the live (realtime) voice: OpenAI,
 //  xAI, and OpenAI-compatible custom endpoints. The two styles differ only in
 //  the session configuration; the input messages and the server events are

@@ -2,6 +2,8 @@
 //  ZenAttachmentPreview.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  An attachment of a prompt in the prompt block: an image shown small, a
 //  video as its chip. A click shows the attachment in Quick Look: its file
 //  when it exists, else its bytes through a private temporary copy that is

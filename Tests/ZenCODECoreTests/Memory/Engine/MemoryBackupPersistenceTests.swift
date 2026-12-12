@@ -2,6 +2,8 @@
 //  MemoryBackupPersistenceTests.swift
 //  ZenCODECoreTests
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The rotating cleanup backup — `memory.graph.json.bak` and
 //  `memory.graph.json.vectors.bak` — written in the persisted format, replaced
 //  atomically, private to the owner.

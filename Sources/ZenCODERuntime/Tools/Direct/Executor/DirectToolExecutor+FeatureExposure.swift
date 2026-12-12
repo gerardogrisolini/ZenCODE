@@ -2,6 +2,8 @@
 //  DirectToolExecutor+FeatureExposure.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Session exposure of the Swift features a Builder sub-agent built: the
 //  identity gate of the registration, the session whose exposures an
 //  executor reads, and the announcement on `agent.*` results.

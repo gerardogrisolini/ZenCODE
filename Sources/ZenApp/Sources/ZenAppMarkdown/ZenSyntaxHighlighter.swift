@@ -2,6 +2,8 @@
 //  ZenSyntaxHighlighter.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  A small, dependency-free syntax highlighter for fenced code blocks, with
 //  the token classes of the terminal renderer's `TerminalCodeBlockRenderer`.
 //

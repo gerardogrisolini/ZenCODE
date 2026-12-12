@@ -2,6 +2,8 @@
 //  RemoteGenerationClient+Compaction.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Automatic context compaction of the HTTP (non-DS4) remote path: a preflight
 //  before every request, sized with the prompt tokens the provider reported
 //  for the previous one, and the single retry after a context-length

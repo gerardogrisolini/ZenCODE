@@ -2,6 +2,8 @@
 //  ZenFileArtifactCard.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  One file artifact as a card of the artifacts sidebar, like the file rows
 //  of Xcode's navigators: the file name and its folder, the counts, and the
 //  explanation and diff behind a disclosure, collapsed at first. A card the

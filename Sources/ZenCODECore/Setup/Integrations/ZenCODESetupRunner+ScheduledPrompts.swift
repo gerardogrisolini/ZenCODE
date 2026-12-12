@@ -2,6 +2,8 @@
 //  ZenCODESetupRunner+ScheduledPrompts.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The "Scheduled prompts (ZenCRON)" setup section. ZenCRON is the stable host
 //  that cron starts for the prompts scheduled with `/cron add`: on macOS the
 //  privacy permissions of a cron job go to the first program cron launches, so

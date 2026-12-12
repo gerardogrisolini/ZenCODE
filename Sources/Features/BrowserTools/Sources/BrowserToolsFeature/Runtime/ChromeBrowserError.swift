@@ -2,6 +2,8 @@
 //  ChromeBrowserError.swift
 //  BrowserToolsFeature
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Errors raised while discovering, launching or talking to the dedicated
 //  Chrome instance used by the Browser feature.
 //

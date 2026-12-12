@@ -2,6 +2,8 @@
 //  AgentDS4RuntimeManifest.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Persisted configuration for the optional local DS4 runtime: the canonical
 //  root, the relative model and auxiliary paths, the engine options, and
 //  their validation.

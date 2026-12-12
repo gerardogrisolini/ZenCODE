@@ -2,6 +2,8 @@
 //  ZenWindowChannel.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The window's channel objects on the chat actor: the hooks of its slot
 //  (the response-language lock) and its presenter, which renders nothing but
 //  drives the sub-agent overview and the git refresh as the terminal's

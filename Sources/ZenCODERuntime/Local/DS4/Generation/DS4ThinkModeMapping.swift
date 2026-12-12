@@ -2,6 +2,8 @@
 //  DS4ThinkModeMapping.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Maps ZenCODE's `/think` selection to a DS4 think mode
 //  (`DS4EngineABI.ThinkMode`), mirroring ds4-agent:
 //  - `off` is `NONE`;

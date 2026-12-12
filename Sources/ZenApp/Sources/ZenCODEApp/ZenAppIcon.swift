@@ -2,6 +2,8 @@
 //  ZenAppIcon.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The icon of the app. A SwiftPM executable has no bundle and no asset
 //  catalog, so the app loads the ZenCODE symbol (`Resources/icon.svg`, a copy
 //  of `Assets/icon.svg`) and draws it on a macOS-style rounded tile at launch.

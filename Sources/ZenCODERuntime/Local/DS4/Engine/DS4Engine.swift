@@ -2,6 +2,8 @@
 //  DS4Engine.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Testable abstraction of the in-process DS4 engine. `DS4NativeEngine` is the
 //  real implementation (C shim loaded with dlopen, every call on one dedicated
 //  thread); tests use `MockDS4Engine`. Engines are obtained from

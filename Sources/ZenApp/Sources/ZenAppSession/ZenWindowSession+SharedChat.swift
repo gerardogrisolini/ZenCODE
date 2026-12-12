@@ -2,6 +2,8 @@
 //  ZenWindowSession+SharedChat.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The shared chat of a window: the reader, the roster and the mentions,
 //  the busy state declared for the room, and the answers to its
 //  auto-triggers.

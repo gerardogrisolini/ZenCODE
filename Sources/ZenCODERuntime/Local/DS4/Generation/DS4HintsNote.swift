@@ -2,6 +2,8 @@
 //  DS4HintsNote.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Programming-hints notes in a DS4 context. ZenCODE no longer turns hints
 //  on (`/ds4 hints` was removed), so a note can only be in a context restored
 //  from a KV checkpoint saved while that command existed: the checkpoint

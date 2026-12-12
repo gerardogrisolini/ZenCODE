@@ -2,6 +2,8 @@
 //  ZenToolbarBadge.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The unread-count badge of the toolbar's Chat and Artifacts buttons: what it
 //  says (its text, its accessibility value, the help that mentions it), the
 //  capsule itself, and the modifier that puts it over a button's icon.

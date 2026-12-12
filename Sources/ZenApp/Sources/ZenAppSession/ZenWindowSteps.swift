@@ -2,6 +2,8 @@
 //  ZenWindowSteps.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The steps of a window that read and write the session host in one hop
 //  on the chat actor, and what they run with and return.
 //

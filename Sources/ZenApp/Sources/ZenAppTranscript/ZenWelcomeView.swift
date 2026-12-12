@@ -2,6 +2,8 @@
 //  ZenWelcomeView.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The empty state of a session, like the terminal's startup banner.
 //
 

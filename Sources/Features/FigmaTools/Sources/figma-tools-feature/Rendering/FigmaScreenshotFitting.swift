@@ -2,6 +2,8 @@
 //  FigmaScreenshotFitting.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Keeps a rendered Figma image within the per-image limits model providers
 //  enforce. OpenAI rejects an image over 30,000 patches of 32 px instead of
 //  resizing it, and Anthropic rejects a side over 8,000 px or an image over

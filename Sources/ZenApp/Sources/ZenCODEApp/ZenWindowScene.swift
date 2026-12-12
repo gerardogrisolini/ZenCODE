@@ -2,6 +2,8 @@
 //  ZenWindowScene.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The content of every window: the choice of the workspace folder (the app
 //  opened from its bundle), the launch progress, the launch failure, or the
 //  window of a workspace once the runtime is up.

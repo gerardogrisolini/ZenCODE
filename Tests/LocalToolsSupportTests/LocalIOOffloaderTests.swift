@@ -2,6 +2,8 @@
 //  LocalIOOffloaderTests.swift
 //  LocalToolsSupportTests
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Verifies that the core local file/text tools keep their exact contracts
 //  (output/range/messages) while performing blocking I/O off the cooperative
 //  thread pool, and that cooperative cancellation is honored at the offload

@@ -2,6 +2,8 @@
 //  ZenWindowSession+LocalRows.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The rows of a window that are not in its session's log: its messages,
 //  the echo of a command line, and the echo of a reply.
 //

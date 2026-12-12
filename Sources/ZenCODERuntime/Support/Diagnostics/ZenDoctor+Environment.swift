@@ -2,6 +2,8 @@
 //  ZenDoctor+Environment.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The environment section of the doctor report: platform, version and home directory.
 //
 

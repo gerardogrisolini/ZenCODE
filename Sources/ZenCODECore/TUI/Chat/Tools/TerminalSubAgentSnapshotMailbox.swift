@@ -2,6 +2,8 @@
 //  TerminalSubAgentSnapshotMailbox.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The mailbox that hands the newest sub-agent snapshots from the task that
 //  iterates their stream to the loop that applies them: the `/subagent`
 //  detail controller and the sub-agent tabs of the macOS app.

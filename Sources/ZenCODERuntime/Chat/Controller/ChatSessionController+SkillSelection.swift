@@ -2,6 +2,8 @@
 //  ChatSessionController+SkillSelection.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Prompt-skill selection: the skill menu, `/skills`, install and uninstall,
 //  and the install sources.
 //

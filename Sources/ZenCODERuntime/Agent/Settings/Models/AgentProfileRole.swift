@@ -2,6 +2,8 @@
 //  AgentProfileRole.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Role of an agent profile: the only property that determines which kind of
 //  agent a profile is. A profile's ID and name carry no meaning.
 //

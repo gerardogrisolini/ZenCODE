@@ -2,6 +2,8 @@
 //  VoiceModeSession.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The coordinator of live voice, the same in every channel: the `/voice`
 //  command, the controller's lifetime, and following the session model. One
 //  session serves one microphone: the terminal runs one for its chat, a host

@@ -2,6 +2,8 @@
 //  ZenCODEACPBridge+CommandSource.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The operator's own text block of an ACP prompt, and the context the client
 //  sent around it, so a command or an agent mention typed after Xcode's
 //  context is still routed, and the operator's text alone is what a saved

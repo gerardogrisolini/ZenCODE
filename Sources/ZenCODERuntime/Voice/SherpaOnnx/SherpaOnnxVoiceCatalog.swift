@@ -2,6 +2,8 @@
 //  SherpaOnnxVoiceCatalog.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Pinned downloads of the Linux transcription of Telegram voice messages. It
 //  runs the sherpa-onnx command-line programs as external processes: speech
 //  recognition with the Parakeet TDT 0.6B v3 model behind a Silero voice

@@ -2,6 +2,8 @@
 //  SwiftFeatureOptionalInstallation+Install.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Installation of one optional feature from source into the user feature
 //  root, built in a staging directory before it replaces the installed
 //  version, and the lookup of its source directory.

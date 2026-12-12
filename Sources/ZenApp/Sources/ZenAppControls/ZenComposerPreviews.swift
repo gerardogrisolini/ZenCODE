@@ -2,6 +2,8 @@
 //  ZenComposerPreviews.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The Xcode previews of the composer and the sample values of the controls'
 //  previews.
 //

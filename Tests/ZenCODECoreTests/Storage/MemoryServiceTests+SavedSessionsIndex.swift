@@ -2,6 +2,8 @@
 //  MemoryServiceTests+SavedSessionsIndex.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Memory service tests for the saved sessions index: latest session per
 //  project, removal, private filesystem entries, and concurrent writes, with
 //  their POSIX and write-barrier helpers.

@@ -2,6 +2,8 @@
 //  ZenMarkdownTableView.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  GFM tables drawn with `Grid`, with `markdownTableBorder` borders and the
 //  header in `markdownTableHeader`.
 //

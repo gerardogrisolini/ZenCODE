@@ -2,6 +2,8 @@
 //  TerminalSubAgentDetailController+Environment.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The environment of the sub-agent detail controller: what it reads, waits
 //  for and draws through.
 //

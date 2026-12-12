@@ -2,6 +2,8 @@
 //  ZenWindowSession+Close.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The end of a window: its close, the runtime's shutdown, and the
 //  cancellation of its work.
 //

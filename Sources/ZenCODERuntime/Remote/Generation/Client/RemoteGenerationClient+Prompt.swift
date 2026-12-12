@@ -2,6 +2,8 @@
 //  RemoteGenerationClient+Prompt.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The prompt loop of RemoteGenerationClient: generation rounds, tool
 //  execution and history updates until the model ends the turn.
 //

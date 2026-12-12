@@ -2,6 +2,8 @@
 //  ZenComposer.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The floating Liquid Glass prompt composer of the app: the terminal UI's
 //  input panel (multi-line draft, history keys, slash-command and @mention
 //  completion, the shared-chat reader keys, the key hint under the field and,

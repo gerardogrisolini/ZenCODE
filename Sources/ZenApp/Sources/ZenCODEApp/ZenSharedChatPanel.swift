@@ -2,6 +2,8 @@
 //  ZenSharedChatPanel.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The shared-chat panel of a window, above the composer in the
 //  conversation: the terminal's reader dock, open only. It shows while the
 //  reader is open, one message at a time, with its author and route, and the

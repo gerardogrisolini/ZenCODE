@@ -2,6 +2,8 @@
 //  TerminalChatRenderCoordinator+OverviewOwnership.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Ownership of the sub-agent overview rows and the fences that
 //  bottom-overlay transitions put around the live rewrite regions.
 //

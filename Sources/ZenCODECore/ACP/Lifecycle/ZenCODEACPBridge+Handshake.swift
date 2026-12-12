@@ -2,6 +2,8 @@
 //  ZenCODEACPBridge+Handshake.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The ACP connection handshake: initialize, authenticate with the methods it
 //  advertises, and the _zencode/model/preload warm-up.
 //

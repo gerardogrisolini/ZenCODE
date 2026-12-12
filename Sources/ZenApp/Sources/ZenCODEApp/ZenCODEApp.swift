@@ -2,6 +2,8 @@
 //  ZenCODEApp.swift
 //  ZenApp
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The entry point of the ZenCODE app: one window group whose value is the
 //  workspace folder of the window, the Worktree window of a `--worktree`
 //  launch, and the menu bar commands. `--write-app-icon PATH` writes the icon

@@ -2,6 +2,8 @@
 //  TaskRecord.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  A persisted task of a session task graph: its definition, status,
 //  attempts, results and evidence, plus the complexity rubric and delegation
 //  policies shown to agents.

@@ -2,6 +2,8 @@
 //  ChatSessionNotice+Channel.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  The tone a text channel writes each chat session notice in.
 //
 

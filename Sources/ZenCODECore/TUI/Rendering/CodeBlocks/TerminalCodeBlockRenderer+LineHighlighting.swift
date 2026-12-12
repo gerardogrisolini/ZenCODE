@@ -2,6 +2,8 @@
 //  TerminalCodeBlockRenderer+LineHighlighting.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  Per-language line highlighters of the code block renderer: keyword
 //  profiles, data formats, markup and CSS.
 //

@@ -2,6 +2,8 @@
 //  ChatSessionHost+SlotIncarnations.swift
 //  ZenCODE
 //
+//  Created by Gerardo Grisolini on 12/12/26.
+//
 //  What the host tells about its open slots: their ids, the incarnation and
 //  reducer each slot runs now, and the observers and streams of its
 //  incarnation changes.
