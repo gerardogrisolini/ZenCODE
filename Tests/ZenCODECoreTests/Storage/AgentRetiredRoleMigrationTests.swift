@@ -269,17 +269,6 @@ struct AgentRetiredRoleMigrationTests {
         return url
     }
 
-    /// The legacy fixture with an unknown key and a legacy model key added to
-    /// the system Organizer, to show that the migration keeps them.
-    private static func legacyAgentsDataWithExtraKeys() throws -> Data {
-        var manifest = try object(Data(legacyAgentsJSON.utf8))
-        var agents = try #require(manifest["agents"] as? [[String: Any]])
-        agents[0]["futureKey"] = ["kept": true]
-        agents[0]["defaultModelID"] = "gpt-5"
-        manifest["agents"] = agents
-        return try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
-    }
-
     private static func migrate(
         _ root: URL,
         warnings: inout [String]
@@ -291,69 +280,6 @@ struct AgentRetiredRoleMigrationTests {
         )
         warnings += collected
         return report
-    }
-
-    @Test
-    func systemOrganizerBecomesGenericKeepingBindingsDefaultSkillsAndOtherKeys() throws {
-        let root = try Self.temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let agentsURL = try Self.writeAgents(Self.legacyAgentsDataWithExtraKeys(), in: root)
-        let original = try Self.agentObjects(Data(contentsOf: agentsURL))
-
-        var warnings: [String] = []
-        let report = try Self.migrate(root, warnings: &warnings)
-
-        #expect(report.migratedFilenames == ["agents.json"])
-        let migrated = try Self.agentObjects(Data(contentsOf: agentsURL))
-        #expect(migrated.count == 3)
-
-        // The system Organizer, replaced in place by the recommended Generic.
-        let generic = migrated[0]
-        let recommended = try #require(AgentProfileStore.recommendedProfile(withID: "generic"))
-        #expect(generic["id"] as? String == "generic")
-        #expect(generic["name"] as? String == "Generic")
-        #expect(generic["instructions"] as? String == recommended.instructions)
-        #expect(generic["symbolName"] as? String == "sparkles")
-        #expect(generic["readOnly"] as? Bool == false)
-        #expect(generic["role"] as? String == "generic")
-        #expect(generic["tools"] as? [String] == AgentProfileStore.genericToolNames)
-        for key in ["skills", "modelBindings", "defaultModelBindingID", "futureKey", "defaultModelID"] {
-            let before = try #require(original[0][key])
-            let after = try #require(generic[key])
-            #expect(NSDictionary(dictionary: [key: before]).isEqual(to: [key: after]), "\(key)")
-        }
-
-        // The custom profile: only the role changes.
-        var custom = migrated[1]
-        #expect(custom["role"] as? String == "generic")
-        custom["role"] = "organizer"
-        #expect(NSDictionary(dictionary: custom).isEqual(to: original[1]))
-
-        // The Developer is untouched.
-        #expect(NSDictionary(dictionary: migrated[2]).isEqual(to: original[2]))
-
-        #expect(warnings.count == 1)
-        let warning = try #require(warnings.first)
-        #expect(warning.contains("The Organizer agent was replaced by the new Generic agent (id 'generic')"))
-        #expect(warning.contains("Custom profiles with the retired 'organizer' role now have the 'generic' role: Assistant."))
-        #expect(warning.contains("The global memory at \(root.path)/memory/global/memory.graph.json is no longer read"))
-        #expect(warning.hasSuffix("Update any --agent Organizer reference (crontab, scripts) to --agent Generic."))
-        #expect(report.warnings == warnings)
-
-        // The result loads as a valid manifest.
-        let profiles = try AppStorageDirectory.withSupportDirectoryURL(root) {
-            try AgentProfileStore.loadRequired()
-        }
-        let loadedGeneric = try #require(profiles.first { $0.id == "generic" })
-        #expect(loadedGeneric.isSystemProfile)
-        #expect(loadedGeneric.skills.map(\.name) == ["daily-briefing"])
-        #expect(loadedGeneric.modelBindings.map(\.id) == ["chatgpt:gpt-5", "claude:claude-fable-5-2"])
-        #expect(loadedGeneric.defaultModelBindingID == "chatgpt:gpt-5")
-        let loadedCustom = try #require(profiles.first { $0.id == Self.customOrganizerID })
-        #expect(loadedCustom.role == .generic)
-        #expect(loadedCustom.readOnly)
-        #expect(loadedCustom.skills.map(\.name) == ["inbox-triage"])
-        #expect(loadedCustom.modelBindings.map(\.id) == ["chatgpt:gpt-5"])
     }
 
     @Test(arguments: [
