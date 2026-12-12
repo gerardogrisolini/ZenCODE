@@ -17,6 +17,10 @@ public enum ZenAppCommands {
     /// 16 up, as ``ChatCommandContext`` asks of a channel's facts.
     public static let telegramEnabled = ChatCommandContext(rawValue: 1 << 16)
 
+    /// The session model is a live voice model: the operator sees ``voice``.
+    /// A fact of the app, from bit 16 up, as ``telegramEnabled``.
+    public static let liveVoiceModel = ChatCommandContext(rawValue: 1 << 17)
+
     /// `/exit`, which the window runs itself: it closes the window. Like the
     /// terminal's, it does not run while a prompt is generating.
     public static let exit = ChatCommandDescriptor(
@@ -70,14 +74,18 @@ public enum ZenAppCommands {
     /// the terminal runs it: `on`, `off`, `pause`, `resume`, and bare
     /// `/voice`, which pauses or resumes. Live voice is one for the whole
     /// app and follows the active window; the window that runs the command
-    /// becomes that window first. Always visible, and it runs while a prompt
+    /// becomes that window first. Visible only while the session model is a
+    /// live voice model (``liveVoiceModel``); hidden, it answers that a live
+    /// voice model is needed, whatever the subcommand. It runs while a prompt
     /// is generating.
     public static let voice = ChatCommandDescriptor(
         command: "/voice",
         summary: "live voice on/off/pause/resume",
-        help: "/voice controls live voice, which runs while the session model is a live voice model (Gemini Live, OpenAI or xAI realtime, or a custom realtime endpoint): the provider hears the microphone and speaks its answers. Live voice starts by itself on a live model; /voice off stops it and /voice on starts it again. /voice pause closes the microphone and stops the spoken answer, /voice resume listens again, and /voice alone toggles pause/resume. Esc stops the spoken answer. With any other model /voice says that a live voice model is needed. Live voice is one for the whole app and lasts until the app quits.",
+        help: "/voice controls live voice, which runs while the session model is a live voice model (Gemini Live, OpenAI or xAI realtime, or a custom realtime endpoint): the provider hears the microphone and speaks its answers. Live voice starts by itself on a live model; /voice off stops it and /voice on starts it again. /voice pause closes the microphone and stops the spoken answer, /voice resume listens again, and /voice alone toggles pause/resume. Esc stops the spoken answer. /voice is shown only while the session model is a live voice model; typed with any other model it says that a live voice model is needed. Live voice is one for the whole app and lasts until the app quits.",
         scope: .channel,
-        availableDuringGeneration: true
+        availability: liveVoiceModel,
+        availableDuringGeneration: true,
+        hiddenMessage: VoiceModeSession.liveModelRequiredMessage
     )
 
     /// The shared commands of a window, in their order, with the shared
@@ -127,12 +135,20 @@ public enum ZenAppCommands {
     }
 
     /// The context of a session whose selected agent is `agent`:
-    /// `.builderAgent` for the Builder, and ``telegramEnabled`` when
-    /// `telegramConfigured`; otherwise empty.
-    public static func context(for agent: AgentProfile?, telegramConfigured: Bool = false) -> ChatCommandContext {
+    /// `.builderAgent` for the Builder, ``telegramEnabled`` when
+    /// `telegramConfigured`, and ``liveVoiceModel`` when `liveVoiceModel`;
+    /// otherwise empty.
+    public static func context(
+        for agent: AgentProfile?,
+        telegramConfigured: Bool = false,
+        liveVoiceModel isLiveVoiceModel: Bool = false
+    ) -> ChatCommandContext {
         var context: ChatCommandContext = AgentProfileStore.isBuilderAgent(agent) ? .builderAgent : []
         if telegramConfigured {
             context.insert(telegramEnabled)
+        }
+        if isLiveVoiceModel {
+            context.insert(liveVoiceModel)
         }
         return context
     }

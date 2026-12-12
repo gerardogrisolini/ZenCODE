@@ -12,20 +12,38 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
-- `/voice` now controls only live voice. With a model that is not live, in the
-  terminal and in the app, `/voice on`, `/voice`, `/voice pause` and
-  `/voice resume` say `ZenCODE: /voice needs a live voice model. Select one
-  with /models: live voice then starts by itself.` (in the app, as an error row
-  in the window; the **Voice Mode** and **Pause Voice**/**Resume Voice** menu
-  items stay). `/voice on` still remembers the choice: when you then select a
-  live model, live voice starts by itself. `/voice off` stays `Voice: already
-  off.`, and with a live model and live voice off, `/voice`, `/voice pause` and
+- `/voice` now controls only live voice, and it is offered only while the
+  session model is a live voice model. With any other model, in the terminal and
+  in the app, it is not in the command menu, in `/help` or in the terminal's
+  startup `Commands:` line (it appears when you select a live model), and every
+  `/voice` line you type, whatever its subcommand, says `ZenCODE: /voice needs a
+  live voice model. Select one with /models: live voice then starts by itself.`
+  (in the app, as an error row in the window; the **Voice Mode** and **Pause
+  Voice**/**Resume Voice** menu items stay, and **Voice Mode** shows the same
+  row). With such a model `/voice off` no longer
+  says `Voice: already off.` and `/voice on` no longer ends an earlier `/voice
+  off`. With a live model and live voice off, `/voice`, `/voice pause` and
   `/voice resume` still say `ZenCODE: voice mode is off. Run /voice on to start
   it.` Outside the interactive terminal, `/voice on` says `ZenCODE: /voice is
   available only in the interactive terminal.` The summary and the help of
   `/voice` describe live voice, and the macOS app asks for the microphone with
   `ZenCODE listens to the microphone in live voice.` and for speech recognition
-  with `ZenCODE turns Telegram voice messages into text.`
+  with `ZenCODE turns Telegram voice messages into text.` The public
+  `VoiceModeSession.liveModelRequiredMessage` (additive) is the text a host can
+  use as the `hiddenMessage` of its own `/voice` descriptor.
+- A live model that can delegate (`agent.create` among the session's active
+  tools) is now asked, in its instructions, to hand the coordination to a
+  delegated coordinator (`agent.create` with `coordinator: true`) instead of
+  coordinating the work itself: it puts the whole request in the delegate's
+  prompt, supervises it with `agent.wait` and `agent.message`, does not close it
+  before it has finished, and sends it new requests with `agent.message` while
+  it is active. It creates an ordinary sub-agent only for a short lookup or a
+  trivial task (complexity 1-3), when no profile can be the delegated
+  coordinator, or when `agent.create` refuses `coordinator: true`. Every agent it
+  creates still needs a profile with a text-model binding, since sub-agents
+  cannot run on a live model. It is an instruction only: the runtime does not
+  force or rewrite the arguments of `agent.create`. A session whose tools do not
+  include `agent.create` gets the same instructions as before.
 - On Linux, the files that transcribe Telegram voice messages are managed in
   `zen --setup` > **Telegram remote control**, which opens with an introduction
   (the files come from the sherpa-onnx GitHub releases, are checked against

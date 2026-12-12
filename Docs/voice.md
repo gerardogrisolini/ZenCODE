@@ -75,16 +75,20 @@ interactive terminal, `/voice on` says
 `ZenCODE: /voice is available only in the interactive terminal.` `Esc` stops the
 spoken answer.
 
-With a model that is not live, `/voice on`, `/voice`, `/voice pause` and
-`/voice resume` say:
+With a model that is not live, `/voice` is not offered: it is missing from the
+command menu, from `/help` and from the `Commands:` line of the startup summary,
+and it appears when the session model becomes a live one (after `/models`, a
+change of agent or `/tools`, `/sessions new`, or loading a saved session).
+Typed by hand anyway, every `/voice` line, whatever its subcommand (`/voice on`,
+`/voice off`, `/voice pause`, `/voice resume` or a bare `/voice`), says:
 
 ```text
 ZenCODE: /voice needs a live voice model. Select one with /models: live voice then starts by itself.
 ```
 
-`/voice on` still remembers the choice: when you then select a live model, live
-voice starts by itself. `/voice off` stays `Voice: already off.` With a live
-model and live voice off, `/voice`, `/voice pause` and `/voice resume` say
+and does nothing else: it is not an unknown command, `/voice off` does not say
+`Voice: already off.`, and `/voice on` remembers nothing. With a live model and
+live voice off, `/voice`, `/voice pause` and `/voice resume` say
 `ZenCODE: voice mode is off. Run /voice on to start it.` In the app, these
 texts are an error row in the window.
 
@@ -114,8 +118,10 @@ does not start again by itself: not after `/sessions new` or
 loading a saved session, `/tools`, a change of agent or a model preload, nor, in
 the app, when a window becomes active on the same model. It starts again with
 `/voice on`, or when you select another live model; a text model selected in
-between starts nothing and does not cancel the choice. A live voice that paused
-itself is not stopped: it is still on and `/voice resume` is enough.
+between starts nothing and does not cancel the choice (nor can `/voice on` cancel
+it there, since `/voice` answers only that a live voice model is needed). A live
+voice that paused itself is not stopped: it is still on and `/voice resume` is
+enough.
 
 Live voice belongs to the current terminal session; in the app, one live voice
 serves the whole app (see [app.md](app.md#voice)). It does not depend on the
@@ -353,6 +359,19 @@ ACP, Telegram and `zen -p` use a live model for written prompts. ZenCODE plays
 no audio for them, but the provider still generates the spoken answer, which
 ZenCODE discards: a written prompt can cost as much as a spoken one.
 Sub-agents cannot use a live model: `Live models run only the main conversation. Bind a text model to the delegated profile with zen --setup.`
+When the session can delegate (`agent.create` is among its active tools), the
+live model's instructions ask it to hand the coordination to a
+[delegated coordinator](agents.md#delegated-coordinator) (`agent.create` with
+`coordinator: true`) instead of coordinating the work itself: it puts the whole
+request in the delegate's prompt, supervises it with `agent.wait` and
+`agent.message`, and does not close it before it has finished. While the
+delegate is active, the live model sends it new requests with `agent.message`
+instead of creating other agents. The exceptions are a short lookup or a trivial
+task (complexity 1-3) that one agent completes, a session where no profile can be
+the delegated coordinator, and a `coordinator: true` that `agent.create`
+refuses: there the live model creates an ordinary sub-agent. It is an
+instruction, not a rule the runtime enforces: the arguments of `agent.create`
+are neither forced nor rewritten.
 Attachments are rejected with `Live models do not accept attachments.`
 
 

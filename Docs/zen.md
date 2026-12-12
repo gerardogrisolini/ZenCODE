@@ -1132,7 +1132,7 @@ Commands start with `/`:
 - `/undo` — revert the most recent agent-tracked changes.
 
 **Voice:**
-- `/voice on` / `/voice off` — start or stop live voice in the interactive terminal, with any agent. Live voice runs while the session model is a live voice model (Gemini Live, OpenAI or xAI realtime, or a custom realtime endpoint): the provider hears the microphone and speaks its answers. It starts by itself on a live model; `/voice off` stops it and `/voice on` starts it again. With any other model `/voice` says `ZenCODE: /voice needs a live voice model. Select one with /models: live voice then starts by itself.` Live voice lasts only for this TUI session.
+- `/voice on` / `/voice off` — start or stop live voice in the interactive terminal, with any agent. Live voice runs while the session model is a live voice model (Gemini Live, OpenAI or xAI realtime, or a custom realtime endpoint): the provider hears the microphone and speaks its answers. It starts by itself on a live model; `/voice off` stops it and `/voice on` starts it again. `/voice` is shown (in the command menu, in `/help` and in the startup `Commands:` line) only while the session model is a live voice model; typed with any other model, whatever the subcommand, it says `ZenCODE: /voice needs a live voice model. Select one with /models: live voice then starts by itself.` Live voice lasts only for this TUI session.
 - `/voice pause` / `/voice resume` — close the microphone and stop the spoken answer, or listen again; a bare `/voice` toggles between them. `Esc` stops the spoken answer. Available while a prompt runs. See [voice.md](voice.md#live-voice).
 
 **Scheduling:**

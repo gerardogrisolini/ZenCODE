@@ -8,15 +8,22 @@
 import Foundation
 import ZenCODERuntime
 
-/// The fact of the terminal chat that hides one of its own commands. It
-/// occupies bit 16 of ``ChatCommandContext``, above the facts Chat defines.
+/// The facts of the terminal chat that hide some of its own commands. They
+/// occupy bits 16 and up of ``ChatCommandContext``, above the facts Chat
+/// defines.
 extension ChatCommandContext {
     /// Telegram is configured (`/telegram`).
     static let telegramEnabled = ChatCommandContext(rawValue: 1 << 16)
+    /// The session model is a live voice model (`/voice`).
+    static let liveVoiceModel = ChatCommandContext(rawValue: 1 << 17)
 }
 
 struct TerminalOptionalCommandAvailability: Sendable, Equatable {
     var telegramEnabled: Bool
+    /// The session model runs live voice. Unlike Telegram it is not read from
+    /// the settings: it follows the model (``TerminalChat/followVoiceModel(sessionChanged:)``),
+    /// so it starts `false` until the chat has read the model.
+    var liveVoiceModel = false
 
     static func load() -> Self {
         from(manifest: AgentSettingsManifestStore.load())
@@ -92,13 +99,15 @@ extension TerminalChat {
     func currentCommandContext() -> ChatCommandContext {
         Self.commandContext(
             builderAgentEnabled: AgentProfileStore.isBuilderAgent(selectedAgent),
-            telegramEnabled: optionalCommandAvailability.telegramEnabled
+            telegramEnabled: optionalCommandAvailability.telegramEnabled,
+            liveVoiceModel: optionalCommandAvailability.liveVoiceModel
         )
     }
 
     nonisolated static func commandContext(
         builderAgentEnabled: Bool,
-        telegramEnabled: Bool
+        telegramEnabled: Bool,
+        liveVoiceModel: Bool
     ) -> ChatCommandContext {
         var context: ChatCommandContext = []
         if builderAgentEnabled {
@@ -106,6 +115,9 @@ extension TerminalChat {
         }
         if telegramEnabled {
             context.insert(.telegramEnabled)
+        }
+        if liveVoiceModel {
+            context.insert(.liveVoiceModel)
         }
         return context
     }
@@ -161,9 +173,11 @@ extension TerminalChat {
                 ChatCommandDescriptor(
                     command: "/voice",
                     summary: "live voice on/off/pause/resume",
-                    help: "/voice controls live voice, which runs while the session model is a live voice model (Gemini Live, OpenAI or xAI realtime, or a custom realtime endpoint): the provider hears the microphone and speaks its answers. Live voice starts by itself on a live model; /voice off stops it and /voice on starts it again. /voice pause closes the microphone and stops the spoken answer, /voice resume listens again, and /voice alone toggles pause/resume. Esc stops the spoken answer. With any other model /voice says that a live voice model is needed. Live voice lasts only for this TUI session.",
+                    help: "/voice controls live voice, which runs while the session model is a live voice model (Gemini Live, OpenAI or xAI realtime, or a custom realtime endpoint): the provider hears the microphone and speaks its answers. Live voice starts by itself on a live model; /voice off stops it and /voice on starts it again. /voice pause closes the microphone and stops the spoken answer, /voice resume listens again, and /voice alone toggles pause/resume. Esc stops the spoken answer. /voice is shown only while the session model is a live voice model; typed with any other model it says that a live voice model is needed. Live voice lasts only for this TUI session.",
                     scope: .channel,
-                    availableDuringGeneration: true
+                    availability: .liveVoiceModel,
+                    availableDuringGeneration: true,
+                    hiddenMessage: VoiceModeSession.liveModelRequiredMessage
                 ),
                 ChatCommandDescriptor(
                     command: "/exit",

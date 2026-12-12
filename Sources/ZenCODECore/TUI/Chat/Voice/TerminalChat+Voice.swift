@@ -50,11 +50,22 @@ extension TerminalChat {
     /// voice the provider hears the microphone and speaks by itself. Called
     /// when the model changes and when the panel loop starts. Outside the loop
     /// (`-p`, ACP, and every non-interactive mode, where ``voiceEventQueue``
-    /// is `nil`) it does nothing: a model change never starts live voice on
-    /// its own there.
+    /// is `nil`) it does not follow: a model change never starts live voice on
+    /// its own there. It always reads whether the model is a live one first
+    /// (``refreshLiveVoiceModelFact()``), so `/voice` is shown or hidden with
+    /// the model also outside the loop.
     func followVoiceModel(sessionChanged: Bool = false) async {
+        await refreshLiveVoiceModelFact()
         guard voiceEventQueue != nil else { return }
         await voiceSession.followSessionModel(sessionChanged: sessionChanged)
+    }
+
+    /// Reads whether the session model is a live voice model and keeps it in
+    /// ``optionalCommandAvailability``, where ``currentCommandContext()``
+    /// reads it to show or hide `/voice`. Starts nothing: it is the fact only,
+    /// not the voice.
+    func refreshLiveVoiceModelFact() async {
+        optionalCommandAvailability.liveVoiceModel = await chatSession.usesRealtimeVoiceModel()
     }
 
     func stopVoiceMode() async {

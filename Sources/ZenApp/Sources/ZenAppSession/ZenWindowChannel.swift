@@ -313,6 +313,7 @@ struct ZenControllerFacts: Sendable {
             responseLanguageSection: hooks.responseLanguageSection()
         )
         let activeTools = await controller.activeToolsSummary()
+        let usesLiveVoiceModel = await controller.usesRealtimeVoiceModel()
         let selection = controller.selection
         let statusModel = controller.statusModel()
         return ZenControllerFacts(
@@ -321,10 +322,12 @@ struct ZenControllerFacts: Sendable {
             thinking: configuration.thinkingSelection ?? selection.thinkingOverride,
             agentName: selection.agent?.name,
             // Read at every refresh, as the terminal and ACP read it at each
-            // use: `/telegram` shows once the settings enable Telegram.
+            // use: `/telegram` shows once the settings enable Telegram, and
+            // `/voice` while the session model is a live voice model.
             commandContext: ZenAppCommands.context(
                 for: selection.agent,
-                telegramConfigured: ZenAppCommands.isTelegramConfigured()
+                telegramConfigured: ZenAppCommands.isTelegramConfigured(),
+                liveVoiceModel: usesLiveVoiceModel
             ),
             startupSummary: ZenStartupSummary(
                 agentName: selection.agent?.displayName,

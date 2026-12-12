@@ -21,7 +21,8 @@ import Synchronization
 /// never against the user: `/voice off`, or live voice that stopped on its own
 /// (an error), is remembered, and the microphone stays off until `/voice on`
 /// or until the host selects another live model. With any other model
-/// `/voice` says that a live voice model is needed.
+/// `/voice` says that a live voice model is needed (the terminal and the app
+/// hide `/voice` then, and answer a typed one with that same message).
 ///
 /// A live voice that stays quiet pauses itself after 5 minutes (see
 /// ``VoiceModeCallbacks/autoPaused``): live voice stays on, only the audio is
@@ -47,8 +48,11 @@ public final class VoiceModeSession {
 
     static let offMessage = "ZenCODE: voice mode is off. Run /voice on to start it.\n"
     /// What `/voice` shows while the selected model is not a live voice model
-    /// and live voice is off.
-    static let liveModelRequiredMessage = "ZenCODE: /voice needs a live voice model. Select one with /models: live voice then starts by itself.\n"
+    /// and live voice is off. It is also the answer of the channels that hide
+    /// `/voice` with a model that is not live
+    /// (``ChatCommandDescriptor/hiddenMessage``): the terminal's and the app's
+    /// descriptors use this very text.
+    public nonisolated static let liveModelRequiredMessage = "ZenCODE: /voice needs a live voice model. Select one with /models: live voice then starts by itself.\n"
     /// What `/voice on` shows when the live voice of the selected model cannot
     /// start, before the reason.
     static let liveVoiceFailurePrefix = "ZenCODE: live voice could not start: "

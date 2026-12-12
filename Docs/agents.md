@@ -620,6 +620,22 @@ can use `agent.create` at once, and receives the `to: "coordinator"` messages
 of every agent again. It can create a new delegate when the conditions above
 hold. The role is not saved with the session.
 
+**From a live root.** When the root coordinator runs on a live model (see
+[voice.md](voice.md#live-voice)) and the session can delegate (`agent.create` is
+among its active tools), the live model's instructions ask it to hand the
+coordination to a delegate instead of coordinating the work itself: one item,
+`coordinator: true`, no `taskID`, a profile that grants `agent.create`, and the
+whole request in its prompt. The live model supervises the delegate with
+`agent.wait` and `agent.message`, and does not close it before it has finished;
+while the delegate is active it sends it new requests with `agent.message`
+instead of creating other agents. It creates an ordinary sub-agent only for a
+short lookup or a trivial task (complexity 1-3) that one agent completes, when no
+profile can be the delegate, or when `agent.create` refuses `coordinator: true`.
+Every agent it creates needs a profile with a text-model binding, since
+sub-agents cannot run on a live model. This is an instruction, not a rule the
+runtime enforces: the arguments of `agent.create` are neither forced nor
+rewritten.
+
 ### Model Selection
 
 Which model a sub-agent runs on is decided by the profile's currently routable

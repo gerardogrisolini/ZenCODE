@@ -210,8 +210,9 @@ describes the complete handoff flow.
 Live voice starts by itself when the session model is a live voice model: the
 provider hears the microphone and speaks its answers. `/voice off` stops it,
 `/voice pause` and `/voice resume` close the microphone and listen again,
-`/voice` toggles them, and `Esc` stops the spoken answer. With any other model,
-`/voice` says that a live voice model is needed. On Linux, the files that
+`/voice` toggles them, and `Esc` stops the spoken answer. `/voice` is shown only
+while the session model is a live voice model; typed with any other model, it
+says that a live voice model is needed. On Linux, the files that
 transcribe Telegram voice messages (about 516 MB) are downloaded from
 `zen --setup` > **Telegram remote control**. The [voice guide](Docs/voice.md)
 covers live models, languages, Telegram voice messages, privacy, and

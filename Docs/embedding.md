@@ -1160,7 +1160,11 @@ Nothing of live voice is persisted.
 On a model that runs on a live voice provider (see
 [Docs/voice.md](voice.md#live-voice)), the provider hears the microphone and
 speaks by itself, and the session runs the live voice controller. With any other
-model `/voice` says that a live voice model is needed. The window tells the
+model `/voice` says that a live voice model is needed (the terminal and the app
+hide `/voice` then, and answer a typed one with
+`VoiceModeSession.liveModelRequiredMessage`, which is public for a host that does
+the same with the `availability` and `hiddenMessage` of its own
+`ChatCommandDescriptor`). The window tells the
 session about its model with three requirements of `VoiceModeSessionHost`, each
 with a default for a window without live voice, and the window's
 `ChatSessionController` answers them:

@@ -53,6 +53,23 @@ extension RealtimeGenerationClient {
     Follow the requested response language.
     """
 
+    /// Asks a live model that can delegate to hand the coordination to a
+    /// delegated coordinator (`agent.create` with `coordinator: true`) instead of
+    /// coordinating the work itself. It is an instruction, not a runtime rule:
+    /// the arguments of `agent.create` are neither forced nor rewritten.
+    static let liveDelegationInstruction = """
+    Delegation from a live model: sub-agents cannot run on a live model, so every agent you create needs a \
+    profile with a text-model binding; a profile without bindings inherits this live model and is refused. \
+    When you delegate, hand the coordination to a delegated coordinator instead of coordinating the work \
+    yourself: send agent.create with a single item, coordinator true and no taskID, whose profile grants \
+    agent.create (the sub-agents tools), and put the whole request in its prompt. It creates the task graph, \
+    or takes over the one the session already has, and delegates the work; you supervise it: wait for it \
+    with agent.wait, answer it with agent.message, and do not close it before it has finished. While it is \
+    active, send it any new request with agent.message instead of creating other agents. Create an \
+    ordinary sub-agent instead only for a short lookup or a trivial task (complexity 1-3) that one agent \
+    completes, when no profile can be the delegated coordinator, or when agent.create refuses coordinator true.
+    """
+
     private static let historyBudget = 24_000
     private static let recoveryAttempts = 3
     static let statePollInterval: Duration = .milliseconds(20)
@@ -103,9 +120,11 @@ extension RealtimeGenerationClient {
             // Discovery can suspend while the session's tool filter changes.
             guard current.allowedToolNames == session.allowedToolNames else { continue }
             let catalog = RemoteToolWireCatalog(descriptors: descriptors)
-            let instructions = [current.systemPrompt, current.dynamicContext, Self.voiceStyleInstruction]
-                .compactMap { $0?.nilIfBlank }
-                .joined(separator: "\n\n")
+            let instructions = Self.instructions(
+                systemPrompt: current.systemPrompt,
+                dynamicContext: current.dynamicContext,
+                descriptors: descriptors
+            )
             return ConnectionSetup(
                 fingerprint: ConnectionFingerprint(
                     instructions: instructions,
@@ -116,6 +135,25 @@ extension RealtimeGenerationClient {
             )
         }
         throw RealtimeGenerationClientError.missingSession
+    }
+
+    /// The connection instructions: the system prompt, the dynamic context, the
+    /// live delegation instruction only when the session's active tools include
+    /// `agent.create` (the canonical name, not the wire name), and the voice style.
+    static func instructions(
+        systemPrompt: String?,
+        dynamicContext: String?,
+        descriptors: [DirectToolDescriptor]
+    ) -> String {
+        let canDelegate = descriptors.contains { $0.name == "agent.create" }
+        return [
+            systemPrompt,
+            dynamicContext,
+            canDelegate ? Self.liveDelegationInstruction : nil,
+            Self.voiceStyleInstruction
+        ]
+        .compactMap { $0?.nilIfBlank }
+        .joined(separator: "\n\n")
     }
 
     private static func historySummary(_ history: [AgentRuntimeMessage]) -> String? {

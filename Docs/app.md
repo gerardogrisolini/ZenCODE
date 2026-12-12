@@ -514,16 +514,20 @@ Live voice (`/voice`) works in the app as in the terminal (see
 model and hear its answers. The commands and their texts are the terminal's:
 `/voice on` starts live voice, `/voice off` stops it, `/voice pause` closes the
 microphone and stops the spoken answer, `/voice resume` listens again, and
-`/voice` alone pauses or resumes. With a model that is not live, `/voice on`,
-`/voice`, `/voice pause` and `/voice resume` show an error row in the window:
+`/voice` alone pauses or resumes. The app offers `/voice` (in the command menu
+and in `/help`) only while the window's model is a live voice model, and the
+menu follows the model as you change it. With a model that is not live, every
+`/voice` line you type, whatever its subcommand, and the **Voice Mode** menu
+item show an error row in the window:
 
 ```text
 ZenCODE: /voice needs a live voice model. Select one with /models: live voice then starts by itself.
 ```
 
-`/voice on` still remembers the choice: when you then select a live model, live
-voice starts by itself. The texts of live voice, such as `Voice: listening (…)`,
-show as message rows in the window it follows.
+Nothing else happens: with a model that is not live, `/voice off` does not say
+`Voice: already off.` and `/voice on` does not end an earlier `/voice off`. The
+texts of live voice, such as `Voice: listening (…)`, show as message rows in the
+window it follows.
 
 ### One live voice for the app
 
@@ -925,7 +929,7 @@ The app runs the shared slash commands of the Chat API, with its own
 | `/tasks`, `/plan`, `/goal` | Task graph, planning, and goals |
 | `/cron` | Prompts scheduled in your crontab, as in the terminal; see [Scheduled prompts](#scheduled-prompts) |
 | `/telegram` | Status, `on`, `off` of the Telegram remote control; offered once Telegram is set up; `/telegram` and `/telegram off` run while a turn runs; see [Telegram](#telegram) |
-| `/voice` | `on`, `off`, `pause`, `resume`, and alone to pause or resume live voice, one for the whole app; runs while a turn runs; see [Voice](#voice) |
+| `/voice` | `on`, `off`, `pause`, `resume`, and alone to pause or resume live voice, one for the whole app; offered only while the window's model is a live voice model (typed with another model, any subcommand says that a live voice model is needed); runs while a turn runs; see [Voice](#voice) |
 | `/exit` | Closes the window; refused while a turn runs |
 
 ### Features
