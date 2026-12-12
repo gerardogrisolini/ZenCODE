@@ -76,7 +76,7 @@ still carries `"role": "minimal"` is invalid like any other unknown value, with
 no automatic migration.
 
 **Announced migration: Organizer replaced by Assistant.** This is a breaking
-change: the next release is 9.0.0. The `organizer` role and the recommended
+change of 9.0.0. The `organizer` role and the recommended
 `Organizer` profile (macOS only) are gone, and `generic` is now also the role of
 the recommended `Assistant` profile, available on every platform
 (`AgentProfileStore.genericAgentName`, `AgentProfileStore.genericToolNames`:

@@ -10,7 +10,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
-**This release breaks compatibility: the next release is 9.0.0.** The
+## [9.0.0] - 2026-12-12
+
+**This release breaks compatibility.** The
 `Organizer` agent and its `organizer` role are replaced by `Assistant`. ZenCODE
 migrates `agents.json` and the per-project agent selections by itself at the
 first start, but `--agent Organizer` no longer exists (there is no alias):
@@ -301,6 +303,47 @@ update crontab entries, scripts, and ACP clients that name it to `Assistant`. Se
 - Headless runs (`zen -p`, `-f`, `--jsonl`, scheduled prompts) write the recall
   maintenance of their turn in the background right after the recall, while the
   model answers, instead of rewriting the memory graph during the teardown.
+- When the in-process DS4 engine starts, the chat now shows `Starting DS4:`
+  followed by the exact `key=value` options the engine is opened with, in
+  order (for example `glm_mtp=1` when MTP is on, with `context_size`), so you
+  can check the parameters of the run. The line also appears when the open
+  fails.
+- ZenCODE no longer passes `session_count` to the DS4 engine, so DS4 sizes its
+  memory for one session, as `ds4-agent` does when you launch it by hand. The
+  engine shim moves to ABI v4, without the `session_count` engine option, so
+  rebuild the DS4 engine library once (`zen --setup` > **DS4 local runtime
+  (in-process engine)** > **Rebuild the DS4 engine**, or the command shown when
+  the model loads). The `engineSessions` key of a model's `ds4Runtime` is
+  retired: a settings file that still has it loads, the value is ignored, and
+  it is dropped on the next write, and setup no longer asks for it. ZenCODE
+  keeps at most 2 live DS4 sessions (a fixed limit, not passed to the engine).
+  The `engineSessions` member of `AgentDS4RuntimeManifest` and
+  `AgentDS4RuntimeTuning`, their `defaultEngineSessions` and
+  `engineSessionsRange` constants, and the `invalidEngineSessions` case of
+  `AgentDS4RuntimeConfigurationError` are removed with it.
+- The TUI now shows the assistant's answer while it is generated, as it already
+  showed the thinking, instead of writing it all at once when the turn ends.
+  Each text block is trimmed as the final answer was (no blank lines before the
+  `💬` bubble or after its last line), and the end of the turn no longer writes
+  the answer again: it writes `Done.` when the turn ends right after a tool.
+  The table of a plan the turn completed now appears after the answer instead
+  of before it. A turn adopted from Telegram streams from the point it moved,
+  and `/telegram on` during a turn closes the block the terminal was streaming,
+  so the catch-up of `/telegram off` repeats the block in progress as a block
+  of its own. Live voice turns still write each block when it ends.
+- The CI now runs 2 macOS jobs per run instead of 4, so that the macOS Release
+  gate fits within the 5 concurrent macOS jobs of a GitHub Free account, and
+  because GitHub cancels a macOS job that does not get a runner within 15
+  minutes (actions/runner-images#15291), so fewer jobs mean fewer chances of
+  being cancelled with "The job was not acquired by Runner of type hosted". The
+  standalone features are checked one after the other in a single macOS job
+  (`standalone-features-macos`) instead of one job each; the Linux matrix is
+  unchanged, and `Scripts/FeatureCIMatrix.swift` now takes
+  `--platform linux|macos` and `--format json|tsv`. The per-feature checks live
+  in `Scripts/ci-standalone-feature.sh`. The macOS checks of ZenCRON (tests,
+  build, and `--zencron-version` output) and the build of ZenApp are steps of
+  the `macos` job; the `zenapp-package` job no longer exists, and
+  `zencron-package` runs on Linux only.
 
 ### Deprecated
 
@@ -409,55 +452,6 @@ update crontab entries, scripts, and ACP clients that name it to `Assistant`. Se
 - Cancelling a turn while its automatic memory recall is running now returns at
   once instead of waiting for the recall (up to the 6-second semantic limit); the
   cancelled recall records no maintenance and does not count as a failure.
-
-## [8.2.0] - 2026-12-11
-
-### Changed
-
-- When the in-process DS4 engine starts, the chat now shows `Starting DS4:`
-  followed by the exact `key=value` options the engine is opened with, in
-  order (for example `glm_mtp=1` when MTP is on, with `context_size`), so you
-  can check the parameters of the run. The line also appears when the open
-  fails.
-- ZenCODE no longer passes `session_count` to the DS4 engine, so DS4 sizes its
-  memory for one session, as `ds4-agent` does when you launch it by hand. The
-  engine shim moves to ABI v4, without the `session_count` engine option, so
-  rebuild the DS4 engine library once (`zen --setup` > **DS4 local runtime
-  (in-process engine)** > **Rebuild the DS4 engine**, or the command shown when
-  the model loads). The `engineSessions` key of a model's `ds4Runtime` is
-  retired: a settings file that still has it loads, the value is ignored, and
-  it is dropped on the next write, and setup no longer asks for it. ZenCODE
-  keeps at most 2 live DS4 sessions (a fixed limit, not passed to the engine).
-  The `engineSessions` member of `AgentDS4RuntimeManifest` and
-  `AgentDS4RuntimeTuning`, their `defaultEngineSessions` and
-  `engineSessionsRange` constants, and the `invalidEngineSessions` case of
-  `AgentDS4RuntimeConfigurationError` are removed with it.
-- The TUI now shows the assistant's answer while it is generated, as it already
-  showed the thinking, instead of writing it all at once when the turn ends.
-  Each text block is trimmed as the final answer was (no blank lines before the
-  `💬` bubble or after its last line), and the end of the turn no longer writes
-  the answer again: it writes `Done.` when the turn ends right after a tool.
-  The table of a plan the turn completed now appears after the answer instead
-  of before it. A turn adopted from Telegram streams from the point it moved,
-  and `/telegram on` during a turn closes the block the terminal was streaming,
-  so the catch-up of `/telegram off` repeats the block in progress as a block
-  of its own. Live voice turns still write each block when it ends.
-- The CI now runs 2 macOS jobs per run instead of 4, so that the macOS Release
-  gate fits within the 5 concurrent macOS jobs of a GitHub Free account, and
-  because GitHub cancels a macOS job that does not get a runner within 15
-  minutes (actions/runner-images#15291), so fewer jobs mean fewer chances of
-  being cancelled with "The job was not acquired by Runner of type hosted". The
-  standalone features are checked one after the other in a single macOS job
-  (`standalone-features-macos`) instead of one job each; the Linux matrix is
-  unchanged, and `Scripts/FeatureCIMatrix.swift` now takes
-  `--platform linux|macos` and `--format json|tsv`. The per-feature checks live
-  in `Scripts/ci-standalone-feature.sh`. The macOS checks of ZenCRON (tests,
-  build, and `--zencron-version` output) and the build of ZenApp are steps of
-  the `macos` job; the `zenapp-package` job no longer exists, and
-  `zencron-package` runs on Linux only.
-
-### Fixed
-
 - With Qwen4-35B on the in-process DS4 engine, `--mtp` (`mtp: true`) now
   speeds up generation as much as it does in `ds4` and `ds4-agent`. ZenCODE
   sampled without top-k, so every draw went through the whole vocabulary on
@@ -8480,8 +8474,8 @@ First stable release.
 - Removed local inference in favor of remote providers.
 - Removed the dedicated Xcode agent profile.
 
-[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.2.0...HEAD
-[8.2.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.1.0...v8.2.0
+[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v9.0.0...HEAD
+[9.0.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.1.0...v9.0.0
 [8.1.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.3...v8.1.0
 [8.0.3]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.2...v8.0.3
 [8.0.2]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.1...v8.0.2

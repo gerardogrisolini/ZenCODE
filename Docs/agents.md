@@ -326,7 +326,7 @@ recommended profiles.
 Earlier releases recommended an `Organizer` profile (on macOS only) with its own
 `organizer` role, global memory, and known projects. The role and the profile are
 gone: `Assistant` is the recommended all-round assistant on every platform. This is
-a breaking change (the next release is 9.0.0), and ZenCODE migrates an existing
+a breaking change of 9.0.0, and ZenCODE migrates an existing
 installation by itself, once, with nothing to do and no `zen --setup` needed. The
 migration runs at the start of `zen` (every mode: terminal, Telegram, headless,
 JSONL, ACP, and `zen --ui`), of `zen --setup`, and of the macOS app, and after
