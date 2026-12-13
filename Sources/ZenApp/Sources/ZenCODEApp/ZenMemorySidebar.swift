@@ -492,7 +492,7 @@ struct ZenMemoryToolbarButton: View {
         Button {
             session.toggleMemorySidebar()
         } label: {
-            Label("Memory", systemImage: "brain")
+            Label("Memory", systemImage: "book.closed")
         }
         .help(ZenMemoryToolbarLogic.help(isPresented: session.isMemorySidebarPresented))
     }
