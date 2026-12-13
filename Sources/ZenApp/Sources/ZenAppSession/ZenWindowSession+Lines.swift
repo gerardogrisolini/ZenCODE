@@ -222,10 +222,10 @@ extension ZenWindowSession {
     }
 
     private func perform(_ line: String, stop: ZenLineStop) async {
-        // While Telegram drives the slot the host admits `/artifacts` and
-        // `/memory` as well as the lines that take it back.
+        // While Telegram drives the slot the host admits `/exit`, `/artifacts`
+        // and `/memory` as well as the lines that take it back.
         if case let .refused(text) = await sessionHost.admitLine(
-            line, in: slotID, allowingBrowsingCommands: true
+            line, in: slotID, dormantCommands: [.exit, .browsing]
         ) {
             await appendLocal(.local(text: text, isFailure: true))
             return

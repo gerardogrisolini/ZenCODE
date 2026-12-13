@@ -15,9 +15,9 @@ import Foundation
 /// `/telegram on` hands it to the linked Telegram chat (``telegram``), and
 /// back with `/telegram off` (see ``ChatSessionHost/activateTelegram(in:)``).
 /// There is no mirror: one channel drives the slot at a time, the other one
-/// is dormant and accepts only what takes the slot back, plus the browsing
-/// commands the terminal and a host app allow
-/// (``ChatSessionHost/admitLine(_:in:allowingBrowsingCommands:)``).
+/// is dormant and accepts only what takes the slot back, plus the commands
+/// of its own that the channel asks to keep
+/// (``ChatSessionHost/admitLine(_:in:dormantCommands:)``).
 public enum ChatSlotChannel: Sendable, Equatable {
     /// The channel that opened the slot: the terminal, an ACP session, a
     /// window of a host app, or the silent startup channel of
@@ -28,11 +28,11 @@ public enum ChatSlotChannel: Sendable, Equatable {
 }
 
 /// What a dormant channel may do with a line (see
-/// ``ChatSessionHost/admitLine(_:in:allowingBrowsingCommands:)``).
+/// ``ChatSessionHost/admitLine(_:in:dormantCommands:)``).
 public enum ChatSlotAdmission: Sendable, Equatable {
     /// The channel drives the slot, or the line is one a dormant channel may
-    /// run (`/telegram`, `/telegram off`, `/exit`, and `/artifacts` and
-    /// `/memory` for a channel that allows its browsing commands).
+    /// run: `/telegram` and `/telegram off` always, and the commands the
+    /// channel asked to keep (``DormantCommands``).
     case admitted
     /// Another channel drives the slot: the channel answers `text` instead of
     /// running the line, and runs nothing.
@@ -43,26 +43,57 @@ public enum ChatSlotAdmission: Sendable, Equatable {
     public static let dormantRefusalText =
         "ZenCODE: this session is driven from Telegram. Use /telegram off to take it back.\n"
 
-    /// The lines a dormant channel may run: the Telegram status, the command
-    /// that takes the slot back, and the terminal's exit. The rule is strict:
-    /// a channel that also runs its browsing commands asks for them apart
-    /// (``isBrowsingCommand(_:)``).
-    nonisolated static func isAllowedWhileDormant(_ line: String) -> Bool {
+    /// The commands of its own that a channel runs while it is dormant, which
+    /// the channel asks for in ``ChatSessionHost/admitLine(_:in:dormantCommands:)``.
+    /// `/telegram` and `/telegram off` are not among them: they take the slot
+    /// back, so every channel runs them.
+    public struct DormantCommands: OptionSet, Sendable, Hashable {
+        public let rawValue: Int
+
+        public init(rawValue: Int) {
+            self.rawValue = rawValue
+        }
+
+        /// `/exit`, for a channel that ends its own session with it (the
+        /// terminal and a host app window). A channel with no `/exit` command
+        /// of its own (ACP) leaves it out, so the line is refused instead of
+        /// reaching the model as a prompt.
+        public static let exit = DormantCommands(rawValue: 1 << 0)
+        /// `/artifacts` and `/memory`, with any argument
+        /// (``ChatSlotAdmission/isBrowsingCommand(_:)``): they only browse what
+        /// the session holds (the changed files, the project memory), so a
+        /// channel that opens them without driving the slot may keep them.
+        public static let browsing = DormantCommands(rawValue: 1 << 1)
+    }
+
+    /// Whether a dormant channel that keeps `dormantCommands` may run `line`:
+    /// the one rule of the dormant channel, which every other function of this
+    /// type reads. `/telegram` and `/telegram off` are always allowed, as the
+    /// lines that take the slot back; `/exit` only with
+    /// ``DormantCommands/exit``, and `/artifacts` and `/memory` only with
+    /// ``DormantCommands/browsing``. The rule is strict: the line is trimmed
+    /// and compared in lowercase, so `/exit now` and `/telegram on` are not
+    /// allowed (the browsing commands take any argument,
+    /// ``isBrowsingCommand(_:)``).
+    nonisolated static func isAllowedWhileDormant(
+        _ line: String,
+        dormantCommands: DormantCommands
+    ) -> Bool {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch trimmed {
-        case "/telegram", "/telegram off", "/exit":
+        case "/telegram", "/telegram off":
             return true
+        case "/exit":
+            return dormantCommands.contains(.exit)
         default:
-            return false
+            return dormantCommands.contains(.browsing) && isBrowsingCommand(line)
         }
     }
 
     /// Whether `line` names `/artifacts` or `/memory`, with any argument: the
     /// command token is the first word of the trimmed line, compared in
-    /// lowercase as ``isAllowedWhileDormant(_:)`` does, so `/memoryx` is not
-    /// one. They only browse what the session holds (the changed files, the
-    /// project memory), so a channel that opens them without driving the slot
-    /// may ask for them to be admitted while it is dormant.
+    /// lowercase as ``isAllowedWhileDormant(_:dormantCommands:)`` does, so
+    /// `/memoryx` is not one.
     nonisolated static func isBrowsingCommand(_ line: String) -> Bool {
         switch ChatCommandRegistry.commandToken(from: line)?.lowercased() {
         case "/artifacts", "/memory":
@@ -72,17 +103,17 @@ public enum ChatSlotAdmission: Sendable, Equatable {
         }
     }
 
-    /// What a dormant channel does with `line`: ``admitted`` for the lines of
-    /// ``isAllowedWhileDormant(_:)`` and, with `allowingBrowsingCommands`, the
-    /// ones of ``isBrowsingCommand(_:)``; otherwise ``refused(_:)`` with
-    /// ``dormantRefusalText``.
+    /// What a dormant channel that keeps `dormantCommands` does with `line`:
+    /// ``admitted`` for the lines of
+    /// ``isAllowedWhileDormant(_:dormantCommands:)``, otherwise
+    /// ``refused(_:)`` with ``dormantRefusalText``.
     nonisolated static func dormantAdmission(
         of line: String,
-        allowingBrowsingCommands: Bool
+        dormantCommands: DormantCommands
     ) -> ChatSlotAdmission {
-        let isAllowed = isAllowedWhileDormant(line)
-            || (allowingBrowsingCommands && isBrowsingCommand(line))
-        return isAllowed ? .admitted : .refused(dormantRefusalText)
+        isAllowedWhileDormant(line, dormantCommands: dormantCommands)
+            ? .admitted
+            : .refused(dormantRefusalText)
     }
 }
 

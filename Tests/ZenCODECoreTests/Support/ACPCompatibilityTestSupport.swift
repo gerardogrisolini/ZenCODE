@@ -283,4 +283,24 @@ extension ZenCODEACPBridge {
     func lifecycleAgentIDForTesting(sessionID: String) -> String? {
         (sessionLifecycleResult(sessionID: sessionID)["_meta"] as? [String: Any])?["agentId"] as? String
     }
+
+    /// Makes the Telegram channel the one that drives the session's slot, or
+    /// the editor again, with no Telegram link: the switch `/telegram on` and
+    /// `/telegram off` make, for the tests of what the editor may run while it
+    /// is dormant. `false` when the session has no slot.
+    @discardableResult
+    func setTelegramDrivingForTesting(_ drives: Bool, sessionID: String) async -> Bool {
+        guard let slotID = sessions[sessionID]?.slotID else { return false }
+        return await host.setActiveChannelForTesting(drives ? .telegram : .primary, in: slotID)
+    }
+}
+
+extension ChatSessionHost {
+    /// Switches the channel that drives `slotID` without a link, as the
+    /// handover does after it attached the channel.
+    func setActiveChannelForTesting(_ channel: ChatSlotChannel, in slotID: ChatSlotID) -> Bool {
+        guard let slot = slots[slotID] else { return false }
+        slot.setActiveChannel(channel)
+        return true
+    }
 }

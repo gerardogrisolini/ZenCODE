@@ -59,23 +59,24 @@ struct ChatMemoryCommandTests {
         #expect(descriptor.scope == .channel)
         #expect(descriptor.availability.isEmpty)
         #expect(!descriptor.requiresArgument)
-        // Like /artifacts it runs while a prompt is generating, but only the bare command.
+        // Like /artifacts it runs while a prompt is generating, whatever follows the command.
         #expect(descriptor.availableDuringGeneration)
-        #expect(descriptor.generationActions == [])
+        #expect(descriptor.generationActions == nil)
         #expect(descriptor.help.contains("/memory context"))
         // It sits where the shared registry puts it, after /sessions.
         let commands = registry.visibleDescriptors(in: []).map(\.command)
         let sessionsIndex = try #require(commands.firstIndex(of: "/sessions"))
         #expect(commands[sessionsIndex + 1] == "/memory")
-        // Only the bare /memory runs while a prompt is generating, as /artifacts does: it opens the panel.
-        // /memory context reads the session snapshot, which may wait for the turn, so it and every other
-        // argument stay refused.
-        for line in ["/memory", "/memory ", "  /memory", "\t/memory\n"] {
+        // Every /memory line runs while a prompt is generating, as /artifacts does: the bare command opens
+        // the panel, /memory context writes the block of the last prompt, and a wrong argument answers
+        // with the usage. Only another command token (/memoryx) is not /memory.
+        for line in [
+            "/memory", "/memory ", "  /memory", "\t/memory\n", "/memory context", "  /memory   context",
+            "/memory CONTEXT", "/memory foo", "/memory x",
+        ] {
             #expect(TerminalChat.isAvailableDuringGeneration(for: line), "\(line.debugDescription)")
         }
-        for line in ["/memory context", "  /memory   context", "/memory CONTEXT", "/memory foo", "/memory x", "/memoryx"] {
-            #expect(!TerminalChat.isAvailableDuringGeneration(for: line), "\(line.debugDescription)")
-        }
+        #expect(!TerminalChat.isAvailableDuringGeneration(for: "/memoryx"))
         #expect(TerminalChat.isAvailableDuringGeneration(for: "/artifacts"))
         #expect(TerminalChat.shouldSuspendPanelInput(for: "/memory"))
 

@@ -285,11 +285,13 @@ a modal panel (`TerminalMemoryPanelController`) on the layout and keys of
 `/subagent`, `/artifacts`, and `/tools logs`, which lists every entry of the agent,
 archived ones included; `/memory context`, any other argument, and the bare
 command without the interactive layout run the shared command. The descriptor
-sets `availableDuringGeneration` with no generation action (an empty
-`generationActions`): only the bare `/memory` runs while a prompt is
-generating, as `/artifacts` does, because it only opens the panel, and
-`/memory context` and any other argument are refused then, because
-`/memory context` reads the session snapshot and could wait for the turn. In
+sets `availableDuringGeneration` with no `generationActions`, so every
+`/memory` line runs while a prompt is generating, as `/artifacts` does: the
+bare command only opens the panel, `/memory context` answers the block of the
+last prompt, read from the session snapshot, and a wrong argument
+answers `memoryUsage`. The app's `ZenAppCommands.memory` makes the same choice.
+The shared descriptor in `ChatCommandRegistry` is not touched: ACP and Telegram do not
+read the availability during generation. In
 the terminal the panel is the only writer: from the detail of
 an entry it archives, restores, and deletes
 through `MemoryService.setArchived` and `deleteEntry`, as the selected agent and
@@ -690,12 +692,18 @@ publishes no state gets a reducer for the handover, seeded with the transcript
 (or the runtime history when the controller keeps none) and detached once the
 catch-up is read. The log and that reducer are transient: nothing of the link
 is persisted. While Telegram drives the slot the primary channel is dormant:
-`admitLine(_:in:allowingBrowsingCommands:)` admits only `/telegram`,
-`/telegram off`, and `/exit`, plus `/artifacts` and `/memory`, with any
-argument, when the channel passes `allowingBrowsingCommands: true`
+`admitLine(_:in:dormantCommands:)` admits `/telegram` and `/telegram off`
+always, as the lines that take the slot back, and what the channel passes as
+`ChatSlotAdmission.DormantCommands`: `.exit` admits `/exit`, `.browsing`
+admits `/artifacts` and `/memory`, with any argument
 (`ChatSlotAdmission.isBrowsingCommand(_:)`: the first word of the trimmed line,
-in lowercase); the terminal and the app pass it, ACP keeps the default `false`
-and refuses them, as it has neither command. The host answers
+in lowercase). The default is `.exit`, which keeps the rule hosts had before;
+the terminal and the app pass `[.exit, .browsing]`, and ACP passes `[]`: it has
+neither `/artifacts`, `/memory`, nor `/exit` command of its own, so with
+Telegram driving the session it refuses all three, `/exit` included, instead of
+sending them to the model as prompts (while the editor drives the session
+`/exit` stays a normal prompt). The rule lives in one place,
+`ChatSlotAdmission.isAllowedWhileDormant(_:dormantCommands:)`. The host answers
 `ChatSlotAdmission.dormantRefusalText` to every
 other line. The consent authorizer resolves the host that asks each session's
 consent by session id (`ChatToolConsentAuthorizer.setConsentHostResolver(_:)`,
@@ -739,7 +747,10 @@ well); `/telegram off` restarts the queue once the terminal is free.
 ACP routes `/telegram` in `Telegram/ZenCODEACPBridge+TelegramCommand.swift`: the reply
 to `/telegram on` carries the notices of the attach after the activation text
 (`activateTelegramCollectingNotices`, `ACP/Telegram`), the editor's prompts are
-refused with the dormant text while Telegram drives the slot, and the reply to
+refused with the dormant text while Telegram drives the slot (the bridge passes
+`dormantCommands: []` to `admitLine`, so only `/telegram` and `/telegram off`
+run; `/exit`, `/artifacts`, and `/memory` are refused too, since ACP has none of
+those commands and would send them to the model as prompts), and the reply to
 `/telegram off` carries the catch-up as text (`Catch-up from Telegram:` with
 `You:`, `ZenCODE:`, and `ZenCODE (in progress):` lines). On ACP the editor
 cannot take the slot back in the middle of a turn from Telegram, which holds
@@ -784,7 +795,7 @@ and `SharedChatMessageLabel`; and the Telegram channel: `TelegramChannel`
 `ChatTelegramCatchUp`, with the host's `activateTelegram(in:primaryChannelDescription:)`,
 `deactivateTelegram(in:presentingCatchUp:)`, `telegramStatusText(in:)`, `activeChannel(in:)`,
 `telegramChannel(in:)`, `telegramChannelCreatingIfNeeded(in:primaryChannelDescription:)`,
-`stopTelegramTurnIfReserved(_:in:)`, and `admitLine(_:in:allowingBrowsingCommands:)`. Of the controller, the session facts and state
+`stopTelegramTurnIfReserved(_:in:)`, and `admitLine(_:in:dormantCommands:)` (with the `ChatSlotAdmission.DormantCommands` option set). Of the controller, the session facts and state
 (`sessionID`, `environment`, `modelCatalog`, `workingDirectory`, `host`,
 `authorizer`, `transcript`, `selection`, `savedSessionState`, and
 `activePlan`) are read-only, and `commandRegistry` and `channelHooks` are

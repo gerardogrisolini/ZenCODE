@@ -150,11 +150,18 @@ struct ChatPublicAPITests {
             #expect(await sessionHost.activeChannel(in: slotID) == .primary)
             #expect(await sessionHost.telegramChannel(in: slotID) == nil)
             #expect(await sessionHost.admitLine("hello", in: slotID) == .admitted)
-            // A slot the app drives admits every line, with or without the
-            // browsing commands (the app asks for them while dormant).
+            // A slot the app drives admits every line, whatever dormant
+            // commands the app keeps for the time it is dormant (`/exit` and
+            // `/artifacts` and `/memory`, the public option set).
+            let appDormantCommands: ChatSlotAdmission.DormantCommands = [.exit, .browsing]
+            #expect(appDormantCommands.contains(.exit) && appDormantCommands.contains(.browsing))
+            #expect(Set<ChatSlotAdmission.DormantCommands>([.exit, .browsing, []]).count == 3)
+            #expect(ChatSlotAdmission.DormantCommands(rawValue: appDormantCommands.rawValue) == appDormantCommands)
             #expect(await sessionHost.admitLine("/memory", in: slotID) == .admitted)
-            #expect(await sessionHost.admitLine("/memory", in: slotID, allowingBrowsingCommands: true) == .admitted)
-            #expect(await sessionHost.admitLine("hello", in: slotID, allowingBrowsingCommands: true) == .admitted)
+            #expect(await sessionHost.admitLine("/exit", in: slotID) == .admitted)
+            #expect(await sessionHost.admitLine("/memory", in: slotID, dormantCommands: appDormantCommands) == .admitted)
+            #expect(await sessionHost.admitLine("hello", in: slotID, dormantCommands: appDormantCommands) == .admitted)
+            #expect(await sessionHost.admitLine("hello", in: slotID, dormantCommands: []) == .admitted)
             #expect(await sessionHost.deactivateTelegram(in: slotID) == nil)
 
             // The mention parser of the shared chat.

@@ -33,12 +33,12 @@ extension TerminalChat {
     /// modal, hiding the bottom layout (the draft in the input panel is kept
     /// as it was) and owning every key but end-of-input, and it replaces a
     /// panel already open, keeping the bottom layout hidden from one panel to
-    /// the other. Like `/artifacts` the bare command runs while a prompt is
-    /// generating (the registry's ``memoryCommandDescriptor``); `/memory
-    /// context` and any other argument do not. Where the session's tools allow
-    /// it, the detail of an entry archives (`A`),
-    /// restores (`R`) and deletes (`D`, after a confirmation) it
-    /// (``memoryPanelPermissions()``); otherwise it is read-only.
+    /// the other. Like `/artifacts`, every form of `/memory` runs while a
+    /// prompt is generating (the registry's ``memoryCommandDescriptor``), the
+    /// panel included. Where the session's tools allow it, the detail of an
+    /// entry archives (`A`), restores (`R`) and deletes (`D`, after a
+    /// confirmation) it (``memoryPanelPermissions()``); otherwise it is
+    /// read-only.
     ///
     /// The panel opens at once on ``TerminalMemoryPanelController/loadingRow``
     /// and reads the entries in the background
@@ -50,7 +50,9 @@ extension TerminalChat {
     /// `/memory context` and every other argument are not the panel's: they
     /// run the shared command, which writes the memory block of the last
     /// prompt or the usage line `/memory [context]`, and open nothing
-    /// (``memoryCommandOpensPanel(_:)``). Without the interactive layout
+    /// (``memoryCommandOpensPanel(_:)``); like the bare command they run while
+    /// a prompt is generating, and write their answer in the transcript.
+    /// Without the interactive layout
     /// (``detailPanelScreen()``) the bare `/memory` runs the shared command
     /// as well, which writes the text index of the same entries, the only way
     /// to see them there.

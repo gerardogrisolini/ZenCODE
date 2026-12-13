@@ -462,13 +462,20 @@ window closes, `sessionHost.shutdown()` ends every slot and the runners.
 
 A line goes through the controller in this order:
 
-1. `admitLine(_:in:allowingBrowsingCommands:)` on the host, which tells whether
-   the app may run the line now: while Telegram drives the slot the app is
-   dormant and runs only `/telegram`, `/telegram off`, and `/exit`, plus
-   `/artifacts` and `/memory` (with any argument) when the app passes
-   `allowingBrowsingCommands: true`, which an app that offers those commands
-   should, as they only browse what the session holds
-   (`ChatSlotAdmission.admitted`); every other line gets
+1. `admitLine(_:in:dormantCommands:)` on the host, which tells whether the app
+   may run the line now: while Telegram drives the slot the app is dormant and
+   runs only the lines that take the slot back, `/telegram` and `/telegram
+   off` (always admitted), plus the commands of its own that the app keeps,
+   which it names as a `ChatSlotAdmission.DormantCommands` option set: `.exit`
+   admits `/exit`, for an app that closes its window with it, and `.browsing`
+   admits `/artifacts` and `/memory` (with any argument), which only browse
+   what the session holds. The default is `.exit`, so a host that passes
+   nothing runs `/telegram`, `/telegram off`, and `/exit`, as it always did; an
+   app that offers the browsing commands should pass `[.exit, .browsing]`, as
+   the terminal and ZenApp do, and a channel with no such command passes `[]`,
+   as ACP does, so that a line it would send to the model as a prompt (`/exit`
+   is one) is refused instead. An admitted line is
+   `ChatSlotAdmission.admitted`; every other line gets
    `.refused(ChatSlotAdmission.dormantRefusalText)`, which the app shows
    instead of running it;
 2. `handleCommandLine(_:context:)` for a slash command;
@@ -491,7 +498,9 @@ extension AppSession {
         var purpose = ChatTurnPurpose.normal
         var typedByOperator = true
 
-        if case let .refused(text) = sessionHost.admitLine(line, in: slotID) {
+        if case let .refused(text) = sessionHost.admitLine(
+            line, in: slotID, dormantCommands: [.exit, .browsing]
+        ) {
             presenter.show(text)
             return
         }
@@ -1062,10 +1071,11 @@ What happens at the handover:
   latest graph to the turn that ends, and runs it again once the turn is
   closed, as the terminal does.
 - While Telegram drives the slot the app is dormant:
-  `admitLine(_:in:allowingBrowsingCommands:)` admits only `/telegram`,
-  `/telegram off`, and `/exit`, and `/artifacts` and `/memory` when the app
-  passes `allowingBrowsingCommands: true`
-  (see [Running a Line](#running-a-line)), and a `reservePrompt(in:)` of the
+  `admitLine(_:in:dormantCommands:)` admits `/telegram` and `/telegram off`,
+  which take the slot back, and the commands the app keeps (`.exit` for `/exit`,
+  `.browsing` for `/artifacts` and `/memory`; the default is `.exit`, and an
+  app that opens the browsing commands passes `[.exit, .browsing]`; see
+  [Running a Line](#running-a-line)), and a `reservePrompt(in:)` of the
   app meets `.sessionBusy` while a turn from Telegram runs.
 - `deactivateTelegram(in:presentingCatchUp:)` returns the catch-up, a `ChatTelegramCatchUp`:
   the `entries` of the session's log with a sequence greater than the last
@@ -1421,7 +1431,7 @@ it comprises:
   `activeChannel(in:)`, `telegramChannel(in:)`,
   `telegramChannelCreatingIfNeeded(in:primaryChannelDescription:)`,
   `stopTelegramTurnIfReserved(_:in:)`, and
-  `admitLine(_:in:allowingBrowsingCommands:)`; the
+  `admitLine(_:in:dormantCommands:)`, with `ChatSlotAdmission.DormantCommands`; the
   channel's `stoppedNoticeText`;
 - live voice, in `Voice/Mode`: `VoiceModeSession` with
   `VoiceModeSessionHost` and `VoiceModeSessionState`, and the controller

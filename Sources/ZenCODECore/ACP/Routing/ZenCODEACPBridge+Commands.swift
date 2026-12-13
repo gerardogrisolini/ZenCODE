@@ -107,10 +107,19 @@ extension ZenCODEACPBridge {
         defer { controller.endCommandFence(fence) }
 
         // While Telegram drives the slot the editor runs only what takes it
-        // back (see `ChatSessionHost.admitLine`); every other line is
-        // answered with the refusal and runs nothing. Context cannot take
-        // the slot back on the operator's behalf.
-        let admission = await host.admitLine(operatorLine ?? "", in: reservedSession.slotID)
+        // back, `/telegram` and `/telegram off` (see
+        // `ChatSessionHost.admitLine`); every other line is answered with the
+        // refusal and runs nothing. ACP keeps no dormant command of its own
+        // (`[]`): it has no `/exit`, `/artifacts` or `/memory` command, so
+        // `/exit` would reach the model as a prompt on a slot Telegram drives.
+        // With the editor driving the slot nothing changes, and `/exit` is a
+        // normal prompt. Context cannot take the slot back on the operator's
+        // behalf.
+        let admission = await host.admitLine(
+            operatorLine ?? "",
+            in: reservedSession.slotID,
+            dormantCommands: []
+        )
         guard var session = liveSession(id: sessionID, epoch: epoch), controller.isCurrent(fence) else {
             throw CancellationError()
         }

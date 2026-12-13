@@ -378,11 +378,93 @@ extension ACPCompatibilityTests {
             #expect((stream.plans.first?["entries"] as? [Any])?.isEmpty == true)
         }
     }
+
+    /// While Telegram drives the slot the editor runs only the lines that take
+    /// it back. ACP has no `/exit`, `/memory` or `/artifacts` command of its
+    /// own, so a line the host admitted would reach the model as a prompt on a
+    /// slot Telegram drives: the editor keeps no dormant command (`[]`), and
+    /// each of them is answered with the Telegram text instead. With the
+    /// editor driving the slot nothing changes: `/exit` is a normal prompt.
+    /// The slot switches without a Telegram link (`/telegram` and `/telegram
+    /// off` are covered by the admission rule in `ChatSlotAdmissionTests`).
+    @Test
+    func exitIsRefusedWhileTelegramDrivesTheSessionAndIsAPromptOtherwise() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("acp-wire-dormant-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        try await AppStorageDirectory.withSupportDirectoryURL(root) {
+            let transport = ACPWireRecordingTransport()
+            let backend = SingleReplyACPBackend()
+            let bridge = try makeACPWireBridge(transport: transport, backendFactory: { _, _ in backend })
+            let sessionID = "acp-wire-dormant-\(UUID().uuidString)"
+            let sessionConfiguration = AgentCoreSessionConfiguration(
+                sessionID: sessionID,
+                modelID: "test-model",
+                workingDirectory: root.appendingPathComponent("workspace", isDirectory: true),
+                systemPrompt: "ACP dormant baseline",
+                cacheKey: nil,
+                history: [],
+                allowedToolNames: nil
+            )
+            try await bridge.sessionRunner.createSession(configuration: sessionConfiguration)
+            await bridge.installTestSession(sessionConfiguration)
+
+            var nextRequestID = 0
+            /// Sends `line` as a prompt and returns the agent messages it wrote.
+            func prompt(_ line: String) async throws -> [String] {
+                nextRequestID += 1
+                let firstMessage = transport.messageCount
+                await bridge.handleMessage([
+                    "jsonrpc": "2.0",
+                    "id": nextRequestID,
+                    "method": "session/prompt",
+                    "params": [
+                        "sessionId": sessionID,
+                        "prompt": [["type": "text", "text": line]] as [[String: Any]]
+                    ] as [String: Any]
+                ])
+                #expect(transport.errorCode(id: nextRequestID) == nil, "\(line.debugDescription)")
+                let result = try #require(transport.response(id: nextRequestID)?["result"] as? [String: Any])
+                #expect(result["stopReason"] as? String == "end_turn", "\(line.debugDescription)")
+                return transport.sessionUpdates(from: firstMessage)
+                    .filter { $0["sessionUpdate"] as? String == "agent_message_chunk" }
+                    .compactMap { ($0["content"] as? [String: Any])?["text"] as? String }
+            }
+
+            // Telegram drives the slot: every line but the ones that take it
+            // back is answered with the dormant text and never reaches the
+            // model, `/exit` included.
+            #expect(await bridge.setTelegramDrivingForTesting(true, sessionID: sessionID))
+            let refusal = ZenCODEACPBridge.acpImmediateText(ChatSlotAdmission.dormantRefusalText)
+            #expect(refusal.contains("driven from Telegram"))
+            for line in ["/exit", "  /EXIT  ", "/memory", "/memory context", "/artifacts", "hello"] {
+                #expect(try await prompt(line) == [refusal], "\(line.debugDescription)")
+            }
+            #expect(await backend.prompts().isEmpty)
+
+            // The editor drives the slot again: `/exit` is a normal prompt.
+            #expect(await bridge.setTelegramDrivingForTesting(false, sessionID: sessionID))
+            #expect(try await prompt("/exit") == ["reply"])
+            let prompts = await backend.prompts()
+            #expect(prompts.count == 1)
+            #expect(prompts.first?.contains("/exit") == true)
+        }
+    }
 }
 
 /// Minimal backend whose model answers every prompt with one content event,
-/// so the reply path of a turn is on the wire.
+/// so the reply path of a turn is on the wire. It records the prompts it
+/// receives.
 private actor SingleReplyACPBackend: AgentRuntimeBackend {
+    private var receivedPrompts: [String] = []
+
+    /// The prompts the model received, in order.
+    func prompts() -> [String] {
+        receivedPrompts
+    }
+
     func createSession(
         id _: String,
         cwd _: String,
@@ -428,10 +510,11 @@ private actor SingleReplyACPBackend: AgentRuntimeBackend {
 
     func sendPrompt(
         sessionID _: String,
-        prompt _: String,
+        prompt: String,
         attachments _: [AgentRuntimeAttachment],
         onEvent: @escaping @Sendable (DirectAgentEvent) async -> Void
     ) async throws -> DirectAgentResponse {
+        receivedPrompts.append(prompt)
         await onEvent(.content("reply"))
         return DirectAgentResponse(text: "reply", stopReason: "end_turn", modelID: "test-model")
     }

@@ -47,8 +47,11 @@ public enum ZenAppCommands {
     /// window runs itself before the shared dispatch, shows or hides the
     /// memory sidebar instead of writing the text index in the transcript;
     /// `/memory context` and any other argument stay the shared command's
-    /// (`.shared`). Only the bare command runs while a prompt is generating
-    /// (no generation action), as `/artifacts` does.
+    /// (`.shared`). Every form runs while a prompt is generating (no
+    /// generation actions, so the first word after the command does not
+    /// matter), as `/artifacts` does: the bare command only toggles the
+    /// sidebar, `/memory context` shows the block of the last prompt, and a
+    /// wrong argument answers with the usage.
     public static let memory = ChatCommandDescriptor(
         command: "/memory",
         summary: "show or hide the memory sidebar",
@@ -57,8 +60,7 @@ public enum ZenAppCommands {
         /memory context              Show the memory block of the last prompt
         """,
         scope: .shared,
-        availableDuringGeneration: true,
-        generationActions: []
+        availableDuringGeneration: true
     )
 
     /// `/feature`, the terminal's, which the window runs through

@@ -816,9 +816,9 @@ selected profile (`Developer` without one), and another profile's entry is
 neither listed nor changed, not even by its ID. It never reads the deprecated
 global graph.
 
-- **Terminal panel.** The bare `/memory` opens a modal panel, which also runs
-  while a prompt is generating (`/memory context` and any other argument do
-  not). It reads the entries once, when it opens (it does not follow the
+- **Terminal panel.** The bare `/memory` opens a modal panel, and every `/memory`
+  line (`/memory context` and a wrong argument included) also runs while a
+  prompt is generating. It reads the entries once, when it opens (it does not follow the
   graph), newest first: a list, or the detail of the only entry. A
   detail shows the metadata and the whole content, never the embedding vector.
   With several entries the list opens on the newest, and `Esc` goes back to it

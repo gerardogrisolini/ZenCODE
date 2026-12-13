@@ -207,10 +207,11 @@ extension TerminalChat {
     /// instead of writing the text index in the transcript (the panel archives,
     /// restores and deletes an entry where the agent's tools allow it),
     /// `/memory context` and any other argument run the shared command. Like
-    /// `/artifacts` the bare command runs while a prompt is generating, because
-    /// it only opens the panel; `/memory context` and any other argument do not
-    /// (`generationActions` is empty), as the shared command reads the session
-    /// snapshot and could wait for the turn in progress.
+    /// `/artifacts`, every form of `/memory` runs while a prompt is generating
+    /// (`generationActions` is `nil`, so the first word after the command does
+    /// not matter): the bare command only opens the panel, `/memory context`
+    /// shows the memory block of the last prompt, and a wrong argument answers
+    /// with the usage, all of it without waiting for the turn in progress.
     nonisolated static let memoryCommandDescriptor = ChatCommandDescriptor(
         command: "/memory",
         summary: "browse project memory",
@@ -219,8 +220,7 @@ extension TerminalChat {
         /memory context              Show the memory block of the last prompt
         """,
         scope: .channel,
-        availableDuringGeneration: true,
-        generationActions: []
+        availableDuringGeneration: true
     )
 
     /// `/tools` as the terminal runs it (``handleToolsCommand(_:)``): the

@@ -1082,7 +1082,7 @@ Commands start with `/`:
 - `/sessions new` — reset to a fresh, unsaved session. The agent, model, thinking level, tools, and skills of the current session are kept.
 - `/sessions delete` — delete a saved snapshot.
 - `/sessions restore [entry-id]` — restore in-place from a checkpoint, branching from that point; without an argument an interactive picker over the checkpoint entries opens.
-- `/memory` — browse the project memory of the current agent in a panel: its entries in the graph of the working directory, active and archived, newest first. Where the agent's memory tools allow it, the panel also archives, restores, and deletes the entry shown. The panel needs the interactive terminal layout; without it, `/memory` prints a read-only index instead. The bare `/memory` also runs while a prompt is generating, as `/artifacts` does; `/memory context` and any other argument are refused then. In the macOS app it shows or hides the memory sidebar instead, also while a prompt is generating. See [Browsing Project Memory](#browsing-project-memory).
+- `/memory` — browse the project memory of the current agent in a panel: its entries in the graph of the working directory, active and archived, newest first. Where the agent's memory tools allow it, the panel also archives, restores, and deletes the entry shown. The panel needs the interactive terminal layout; without it, `/memory` prints a read-only index instead. Every `/memory` line also runs while a prompt is generating, as `/artifacts` does: the bare command, `/memory context`, and a wrong argument, which answers with the usage. In the macOS app the bare `/memory` shows or hides the memory sidebar instead, also while a prompt is generating, and `/memory context` and any other argument run there too. See [Browsing Project Memory](#browsing-project-memory).
 - `/memory context` — print the `<project-memory>` block that was sent to the model with the last prompt of the current session, as it was sent, followed by one line with its size in characters and an estimate of the tokens it takes (four characters per token: an estimate, not the model tokenizer's count); or say that the last prompt had none (also when the session has no prompt yet).
 
 **Attachments:**
@@ -1316,8 +1316,11 @@ and a call's outcome is always written in the line where it started.
 In ACP clients such as Xcode the same commands exist (`/telegram`, `/telegram
 on`, `/telegram off`), answered at once. While Telegram drives the session the
 editor's prompts are refused with `ZenCODE: this session is driven from
-Telegram. Use /telegram off to take it back.` (`/artifacts` and `/memory`
-included: only the terminal and the app still run them), and the reply to `/telegram
+Telegram. Use /telegram off to take it back.` (`/exit`, `/artifacts`, and
+`/memory` included: ACP has no command of its own with those names, so only
+the terminal and the app still run them, and an `/exit` the editor sends is
+refused instead of reaching the model as a prompt, which it is while the
+editor drives the session), and the reply to `/telegram
 off` carries the catch-up as text. Unlike the terminal, the editor cannot take
 the session back in the middle of a turn from Telegram: cancel it from the
 editor first (the chat sees `Stopped.`), or wait for it to end, then send
@@ -2262,8 +2265,9 @@ In the interactive terminal the bare `/memory` opens a modal panel, with the
 layout and keys of `/subagent`, `/artifacts`, and `/tools logs`: it hides the
 bottom of the screen, keeps the draft as you left it, redraws on a resize,
 takes every key, and closes like them. Like `/artifacts` and `/tools logs`, it
-runs while a prompt is generating, but only the bare `/memory`: `/memory
-context` and any other argument are refused then. It opens at once on
+runs while a prompt is generating, and so does every other `/memory` line:
+`/memory context` shows the block of the last prompt and a wrong argument answers
+with the usage, without waiting for the turn. It opens at once on
 `Loading… please wait.` and reads in the background; only `Esc` and `q` act
 meanwhile, closing
 the panel and stopping the read. The entries are the ones read when the panel

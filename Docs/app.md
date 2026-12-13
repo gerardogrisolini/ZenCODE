@@ -335,8 +335,8 @@ session keeps it.
   entry that is gone leaves the list.
 
 `/memory context` runs the shared command and prints the memory block of the
-last prompt in the conversation; like any other `/memory` argument, it does not
-run while a turn runs.
+last prompt in the conversation; like the bare command, it runs while a turn
+runs, and so does a wrong argument, which answers with the usage.
 
 ### Sub-agent tabs
 
@@ -416,7 +416,7 @@ The composer is at the bottom of the window.
   which you can remove, and runs when the turn ends. At most 32 prompts wait:
   a full queue refuses the prompt with the terminal's message, keeping your
   draft. A command sent during a turn is never queued: `/help`, `/artifacts`,
-  `/memory` (alone), `/stats`, `/tasks` (alone, or with `status`, `list`, or
+  `/memory` (with any argument), `/stats`, `/tasks` (alone, or with `status`, `list`, or
   `ls`), `/telegram`, `/telegram off`, and `/voice` (with any argument) run at
   once, beside the turn, and any other command, `/exit`
   included, is refused with the terminal's message, keeping your draft. So is
@@ -977,7 +977,7 @@ terminal's `/feature` and `/cron`:
 | `/tools`, `/skills` | Selection popovers; `/skills` also installs and uninstalls |
 | `/feature` | Swift feature packages, with the Builder agent only, as in the terminal; see [Features](#features) |
 | `/sessions` | List, save, new (this window only), compact, delete, restore |
-| `/memory` | Alone, shows or hides the memory sidebar and runs while a turn runs (see [Memory sidebar](#memory-sidebar)); `/memory context` prints the memory block of the last prompt and is refused while a turn runs |
+| `/memory` | Alone, shows or hides the memory sidebar (see [Memory sidebar](#memory-sidebar)); `/memory context` prints the memory block of the last prompt and a wrong argument answers with the usage; every form runs while a turn runs |
 | `/attach`, `/open` | Attachment picker and files, default application |
 | `/artifacts` | Shows or hides the artifacts sidebar; runs while a turn runs |
 | `/changes`, `/undo`, `/review` | Changes (`/changes diff`), undo, review |

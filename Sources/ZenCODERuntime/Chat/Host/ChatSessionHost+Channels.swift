@@ -199,23 +199,31 @@ extension ChatSessionHost {
 
     /// Whether the channel that reads `line` may run it on `slotID`: a
     /// dormant primary channel (Telegram drives the slot) runs only the lines
-    /// of ``ChatSlotAdmission/isAllowedWhileDormant(_:)`` and answers
-    /// ``ChatSlotAdmission/dormantRefusalText`` to every other one. Every
-    /// channel asks before it runs a line, so the rule holds for all of them.
+    /// of ``ChatSlotAdmission/isAllowedWhileDormant(_:dormantCommands:)`` and
+    /// answers ``ChatSlotAdmission/dormantRefusalText`` to every other one.
+    /// Every channel asks before it runs a line, so the rule holds for all of
+    /// them.
     ///
-    /// `allowingBrowsingCommands` also admits `/artifacts` and `/memory`, with
-    /// any argument (``ChatSlotAdmission/isBrowsingCommand(_:)``), for a
-    /// channel that runs them while it is dormant: the terminal and a host app.
-    /// A channel that has no such commands keeps the default and refuses them.
+    /// `/telegram` and `/telegram off` are always admitted: they are the lines
+    /// that take the slot back. `dormantCommands` names the commands of its own
+    /// the channel also runs while it is dormant
+    /// (``ChatSlotAdmission/DormantCommands``): `.exit` for a channel that
+    /// ends its own session with `/exit`, `.browsing` for one that opens
+    /// `/artifacts` and `/memory`, with any argument, without driving the slot.
+    /// The default is `.exit`: `/telegram`, `/telegram off` and `/exit`. The
+    /// terminal and a host app window pass `[.exit, .browsing]`; ACP passes
+    /// `[]`, as it has no `/exit`, `/artifacts` or `/memory` command of its
+    /// own and would send such a line to the model as a prompt. A slot that is
+    /// not dormant admits every line.
     public func admitLine(
         _ line: String,
         in slotID: ChatSlotID,
-        allowingBrowsingCommands: Bool = false
+        dormantCommands: ChatSlotAdmission.DormantCommands = .exit
     ) -> ChatSlotAdmission {
         guard let slot = slots[slotID], slot.activeChannel == .telegram else { return .admitted }
         return ChatSlotAdmission.dormantAdmission(
             of: line,
-            allowingBrowsingCommands: allowingBrowsingCommands
+            dormantCommands: dormantCommands
         )
     }
 

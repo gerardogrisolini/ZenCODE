@@ -40,9 +40,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - TUI and ZenApp: `/memory` browses the project memory of the current agent, the
   entries of the graph of the working directory that the selected agent wrote,
   active and archived, newest first. In the terminal it opens a modal panel, drawn
-  like the `/subagent`, `/artifacts`, and `/tools logs` ones. The bare `/memory`
-  also runs while a prompt is generating, as `/artifacts` does; `/memory context`
-  and any other argument do not. The panel shows a list of the entries (a single
+  like the `/subagent`, `/artifacts`, and `/tools logs` ones. Every `/memory`
+  line runs while a prompt is generating, as `/artifacts` does: the bare
+  command, `/memory context`, and a wrong argument, which answers with the
+  usage. The panel shows a list of the entries (a single
   entry opens its detail directly), each with a dot, orange when active and grey
   when archived, its
   summary as wide as the panel, and its creation time, category, and tags below
@@ -54,8 +55,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
   **Clean memory**, which stays in `zen --setup`. In the macOS app, the bare
   `/memory` and the new **Memory** button of the toolbar, between **Chat** and
   **Artifacts**, show and hide a memory sidebar in the place of the artifacts
-  sidebar, also while a turn runs (`/memory context` still runs only between
-  turns). It lists the same entries, 30 at a time, reading the next ones as you
+  sidebar, also while a turn runs, as `/memory context` and any other argument
+  do. It lists the same entries, 30 at a time, reading the next ones as you
   scroll, and follows the changes of the memory while it shows. Each entry is a
   card, collapsed at first, with the same dot, summary, and line below it;
   open, it shows the whole content and the metadata, and **Archive**,
@@ -101,9 +102,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `/telegram off`, and `/exit`. Any other line is still refused with `ZenCODE:
   this session is driven from Telegram. Use /telegram off to take it back.`,
   and ACP is unchanged: it still refuses `/artifacts` and `/memory` then.
-  `ChatSessionHost.admitLine(_:in:allowingBrowsingCommands:)` has a new
-  `allowingBrowsingCommands` parameter, `false` by default, which the terminal
-  and the app set.
+  `ChatSessionHost.admitLine(_:in:dormantCommands:)` has a new
+  `dormantCommands` parameter, the `ChatSlotAdmission.DormantCommands` option
+  set that names the commands of its own a channel keeps while it is dormant:
+  `.exit` (`/exit`) and `.browsing` (`/artifacts` and `/memory`, with any
+  argument). `/telegram` and `/telegram off` are always admitted, as the lines
+  that take the slot back. The default is `.exit`, which keeps the rule hosts
+  had before: `/telegram`, `/telegram off`, and `/exit`. The terminal and the
+  app pass `[.exit, .browsing]`, and ACP passes `[]`.
 
 ### Fixed
 
@@ -124,6 +130,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `connectionFailure("I/O on closed channel")` when the server answers, and
   closes the connection, before the request is written in full: the request
   now goes out in a single write.
+- ACP: while Telegram drives the session, `/exit` from the editor is refused
+  with the Telegram text instead of reaching the model as a prompt.
 
 ## [9.0.0] - 2026-12-12
 
