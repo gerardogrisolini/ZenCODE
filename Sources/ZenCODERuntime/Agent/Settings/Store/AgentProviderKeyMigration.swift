@@ -297,6 +297,7 @@ public enum AgentProviderKeyMigration {
             localExecAllowedCommands: manifest.localExecAllowedCommands,
             chatGPTSubscriptionCredentials: manifest.chatGPTSubscriptionCredentials,
             anthropicSubscriptionCredentials: manifest.anthropicSubscriptionCredentials,
+            subscriptionAccounts: manifest.subscriptionAccounts,
             responseLanguage: manifest.responseLanguage,
             memoryEmbedding: memoryEmbedding,
             usageStatisticsEnabled: manifest.usageStatisticsEnabled,

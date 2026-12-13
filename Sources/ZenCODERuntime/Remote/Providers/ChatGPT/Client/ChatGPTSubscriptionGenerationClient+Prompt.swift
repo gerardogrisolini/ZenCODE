@@ -25,7 +25,9 @@ extension ChatGPTSubscriptionGenerationClient {
             sessionID: sessionID,
             prompt: prompt,
             attachments: attachments,
-            loadCredentials: { try await ChatGPTSubscriptionAuthService.loadValidCredentials() },
+            loadCredentials: { [subscriptionAccountID] in
+                try await ChatGPTSubscriptionAuthService.loadValidCredentials(accountID: subscriptionAccountID)
+            },
             onEvent: onEvent
         )
     }
@@ -94,7 +96,8 @@ extension ChatGPTSubscriptionGenerationClient {
             history: [],
             allowedToolNames: session.allowedToolNames,
             thinkingSelection: session.thinkingSelection,
-            appMode: configuration.appMode
+            appMode: configuration.appMode,
+            subscriptionAccountID: replayAccountID
                 )
         let sessionIdentity = SessionIdentity(configuration: requestConfiguration)
         // Keep cache routing stable across transport resets. The WebSocket ID
@@ -282,7 +285,7 @@ extension ChatGPTSubscriptionGenerationClient {
                         if refreshCredentials {
                             do {
                                 let refreshed = try await ChatGPTSubscriptionAuthService
-                                    .refresh(credentials: credentials)
+                                    .refresh(credentials: credentials, accountID: subscriptionAccountID)
                                 credentials = refreshed
                                 client = ChatGPTSubscriptionResponsesClient(
                                     credentials: credentials,

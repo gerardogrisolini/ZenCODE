@@ -185,7 +185,7 @@ extension ChatSessionController {
 }
 
 /// Answers every prompt, records the turn instruction it was bound with, and fails when told to.
-private actor RecordingBackend: AgentRuntimeBackend {
+actor RecordingBackend: AgentRuntimeBackend {
     struct Failure: Error {}
 
     private var requests: [(session: String, instruction: String?)] = []

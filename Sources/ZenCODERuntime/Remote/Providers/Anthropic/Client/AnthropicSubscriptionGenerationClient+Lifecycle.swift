@@ -101,7 +101,7 @@ extension AnthropicSubscriptionGenerationClient {
         guard !RemoteSubscriptionModelID.modelID(fromLLMID: modelLLMID(), prefix: "claude").isEmpty else {
             throw AgentCoreBackendError.missingRemoteProvider
         }
-        _ = try await AnthropicSubscriptionAuthService.loadValidCredentials()
+        _ = try await AnthropicSubscriptionAuthService.loadValidCredentials(accountID: subscriptionAccountID)
         let modelLLMID = modelLLMID()
         await onEvent(.modelLoaded(AgentRemoteProvider.anthropicSubscriptionDisplayTitle + " · " + RemoteSubscriptionModelID.modelID(fromLLMID: modelLLMID, prefix: "claude")))
         return modelLLMID

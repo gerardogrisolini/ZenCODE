@@ -248,6 +248,12 @@ public final class ChatSessionStateReducer: ChatSessionObserver {
         commit()
     }
 
+    public func subscriptionAccountDidChange() async {
+        guard snapshot.turn.subscriptionUsage != nil else { return }
+        snapshot.turn.subscriptionUsage = nil
+        commit()
+    }
+
     public func presentToolCallStarted(_ toolCall: DirectAgentToolCall) async {
         guard logToolCallStarted(toolCall) else { return }
         commit()
@@ -376,7 +382,8 @@ public final class ChatSessionStateReducer: ChatSessionObserver {
         snapshot.fileChanges = ChatFileChangesState()
         snapshot.taskGraph = nil
         snapshot.subAgents = ChatSubAgentOverview(snapshots: [])
-        // Subscription usage belongs to the account, not to the session.
+        // Subscription usage belongs to the account, not to the session
+        // (``subscriptionAccountDidChange()`` clears it).
         let subscriptionUsage = snapshot.turn.subscriptionUsage
         snapshot.turn = ChatTurnState()
         snapshot.turn.subscriptionUsage = subscriptionUsage

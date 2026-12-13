@@ -51,21 +51,23 @@ extension TerminalChat {
     /// when the model changes and when the panel loop starts. Outside the loop
     /// (`-p`, ACP, and every non-interactive mode, where ``voiceEventQueue``
     /// is `nil`) it does not follow: a model change never starts live voice on
-    /// its own there. It always reads whether the model is a live one first
-    /// (``refreshLiveVoiceModelFact()``), so `/voice` is shown or hidden with
-    /// the model also outside the loop.
+    /// its own there. It always reads the facts the model decides first
+    /// (``refreshModelCommandFacts()``), so `/voice` and `/subscriptions` are
+    /// shown or hidden with the model also outside the loop.
     func followVoiceModel(sessionChanged: Bool = false) async {
-        await refreshLiveVoiceModelFact()
+        await refreshModelCommandFacts()
         guard voiceEventQueue != nil else { return }
         await voiceSession.followSessionModel(sessionChanged: sessionChanged)
     }
 
-    /// Reads whether the session model is a live voice model and keeps it in
-    /// ``optionalCommandAvailability``, where ``currentCommandContext()``
-    /// reads it to show or hide `/voice`. Starts nothing: it is the fact only,
-    /// not the voice.
-    func refreshLiveVoiceModelFact() async {
+    /// Reads what the session model decides about the commands and keeps it in
+    /// ``optionalCommandAvailability``, where ``currentCommandContext()`` reads
+    /// it: whether the model is a live voice model (`/voice`) and whether it
+    /// runs on a subscription with accounts to switch (`/subscriptions`).
+    /// Starts nothing: it is the facts only, not the voice.
+    func refreshModelCommandFacts() async {
         optionalCommandAvailability.liveVoiceModel = await chatSession.usesRealtimeVoiceModel()
+        optionalCommandAvailability.subscriptionAccounts = chatSession.hasSwitchableSubscriptionAccounts()
     }
 
     func stopVoiceMode() async {

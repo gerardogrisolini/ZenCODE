@@ -99,6 +99,10 @@ public protocol ChatSessionPresenter: Sendable {
     /// conversation is discarded: everything presented before belongs to the
     /// previous session.
     func sessionDidChange(sessionID: String) async
+    /// The session moved to another subscription account
+    /// (``ChatSessionController/applySubscriptionAccountChange()``): the
+    /// subscription usage presented before belongs to the previous account.
+    func subscriptionAccountDidChange() async
     /// A saved session was restored: `entries` is its transcript rebuilt as
     /// log entries, oldest first, the one rebuild the controller makes. A
     /// turn starts at each ``ChatTurnEntry/Kind/userPrompt(text:attachments:origin:)``.
@@ -167,6 +171,7 @@ extension ChatSessionPresenter {
     public func presentMetrics(_ metrics: DirectAgentGenerationMetrics) async {}
     public func presentContextWindow(_ status: DirectAgentContextWindowStatus) async {}
     public func presentSubscriptionUsage(_ status: DirectAgentSubscriptionUsageStatus) async {}
+    public func subscriptionAccountDidChange() async {}
     public func presentToolCallPreview(_ preview: DirectAgentToolCallPreview) async {}
     public func presentToolCallStarted(_ toolCall: DirectAgentToolCall) async {}
     public func presentToolCallCompleted(_ toolCall: DirectAgentToolCall, result: DirectAgentToolResult) async {}

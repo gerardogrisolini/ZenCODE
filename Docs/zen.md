@@ -266,13 +266,13 @@ and paired beforehand with `zen --setup` (**Telegram** section). See
 
 Creates files under `~/.zencode/`:
 
-- `settings.json` — provider/model configuration, selected model, optional Telegram, voice (the switch of Telegram voice-message transcription), memory-embedding settings (endpoint, optional model), and the optional `usageStatisticsEnabled` and `diagnosticLogLevel` keys (see [Usage Statistics](#usage-statistics) and [Diagnostics](#diagnostics)).
+- `settings.json` — provider/model configuration, the names of the subscription accounts and the tokens of the further ones (`subscriptionAccounts`, see [Subscription Accounts](#subscription-accounts)), selected model, optional Telegram, voice (the switch of Telegram voice-message transcription), memory-embedding settings (endpoint, optional model), and the optional `usageStatisticsEnabled` and `diagnosticLogLevel` keys (see [Usage Statistics](#usage-statistics) and [Diagnostics](#diagnostics)).
 - `permissions.json` — persistent runtime approvals.
 - `agents.json` — agent profiles, authorized model bindings, tools, and instructions.
 - `AGENTS.md` — global operating guidance shared across workspaces. This is
   separate from an optional project `AGENTS.md` in the working directory.
 - `memory/` — project memory graphs: one `memory.graph.json` per project with its binary vectors file `memory.graph.json.vectors`, under the project key (see below). An earlier `global/` directory, the global graph of the retired `organizer` role, is deprecated: no session reads or writes it, and it stays until you delete it from `zen --setup` > **Data management** > **Clean memory** (see [memory.md](memory.md#memory-cleanup)).
-- `projects/` — per-project files under the project key: the agent associations (`agents.json`, see `/agents`). A `project.json` that earlier versions wrote next to it, to record the folders in which sessions were opened, is no longer read or written: an existing one stays unused until you delete it, and no new one is created (see [Assistant replaces Organizer](agents.md#assistant-replaces-organizer)).
+- `projects/` — per-project files under the project key: the agent associations (`agents.json`, see `/agents`) and the subscription account of each provider (`subscriptions.json`, see `/subscriptions`). A `project.json` that earlier versions wrote next to it, to record the folders in which sessions were opened, is no longer read or written: an existing one stays unused until you delete it, and no new one is created (see [Assistant replaces Organizer](agents.md#assistant-replaces-organizer)).
 - `sessions/` — saved session snapshots grouped by project key, including the conversations the ACP sessions save by themselves (see [Session History](#session-history)).
 - `task-graphs/` — atomic project/session task checkpoints, including explicitly saved plans, grouped by project key.
 - `usage/` — the monthly files of the [usage statistics](#usage-statistics), created at the first write.
@@ -285,8 +285,8 @@ Creates files under `~/.zencode/`:
 
 ## Project Key
 
-Project memory (`memory/`), the project agents chosen with `/agents`
-(`projects/`), saved sessions (`sessions/`), and task graphs and saved plans
+Project memory (`memory/`), the project agents chosen with `/agents` and the
+subscription accounts chosen with `/subscriptions` (`projects/`), saved sessions (`sessions/`), and task graphs and saved plans
 (`task-graphs/`) are stored per project under a **project key** derived from the
 project name — the name of the working directory folder, trimmed and compared
 case-sensitively — not from its full path:
@@ -308,6 +308,48 @@ case-sensitively — not from its full path:
 
 The macOS workspace tool consent ("Trust this folder?") is not keyed by project:
 it stays tied to the resolved folder path, so it is asked again after a move.
+
+## Subscription Accounts
+
+The ChatGPT and Claude subscriptions can each have several accounts, each with
+a name. The models belong to the provider, not to the account: every account of
+a provider serves the same configured models.
+
+- **Setup.** The first configuration of the provider asks for the name of the
+  subscription (default `Default`), signs in, discovers the models, and lets you
+  select them. After the models, the first configuration and every
+  reconfiguration of the provider offer `Add another ChatGPT subscription?` (or
+  Claude): a further account needs a name that no other account of the provider
+  uses (ignoring case) and a new sign-in. On ChatGPT, sign in with the other
+  account: the browser may still be signed in to the first one. Adding an
+  account discovers no models, changes no model, and changes the account of no
+  project. Reconfiguring the models discovers them with the account of the
+  project setup runs in. Nothing is saved until setup completes.
+- **One account per project.** Each project uses, for each provider, the account
+  chosen with `/subscriptions`, saved in `projects/<project key>/subscriptions.json`
+  (provider keys and account identifiers only, never names or tokens), or else
+  the first account. A choice never changes another project, so two projects
+  can use the same model with different accounts and find their own choice when
+  reopened. A choice whose account no longer exists is ignored.
+- **`/subscriptions`** lists the accounts of the provider of the session's model,
+  with the project's one marked, and the chosen account is used from the next
+  turn. The conversation, the model, the agent, the tools, and the task graph
+  stay; the subscription usage shown so far is cleared; nothing one account
+  produced on the server (response ids, encrypted reasoning, prompt-cache keys)
+  is sent with the other. A model the new account cannot serve fails at the next
+  turn with the provider's error: no other model is used in its place. The
+  command is shown only while the session's model is a ChatGPT or Claude
+  subscription model with at least two accounts and no credentials from the
+  environment, and it does not run while a prompt is generating.
+- **Environment credentials** (`CHATGPT_ACCESS_TOKEN`; `ANTHROPIC_OAUTH_TOKEN` or
+  `ANTHROPIC_ACCESS_TOKEN`) replace every configured account of their provider.
+- A session keeps the account it started with until `/subscriptions`, a model
+  change, or a new session; its sub-agents use the same account. A choice made
+  in another process applies to the sessions that start afterwards.
+- **Existing configurations** keep working without a new sign-in: their account
+  is the first one, named `Default`, and keeps its tokens where they were.
+  Earlier versions of `zen` ignore `subscriptionAccounts`, but one that rewrites
+  `settings.json` drops it, with the further accounts and the names.
 
 ## Data Management (Backup Export/Import)
 
@@ -1068,6 +1110,7 @@ Commands start with `/`:
 **Help and navigation:**
 - `/help` — show command help.
 - `/models` — show every configured model and choose the model for the current session.
+- `/subscriptions` — choose the account of the session model's subscription for the project; shown only with two or more accounts. See [Subscription Accounts](#subscription-accounts).
 - `/think` — open a menu to select the thinking level of the current model.
 - `/agents [list|<name>|<number>]` — open the agent menu: `Enter` switches the active agent, `Space`/`X` associates profiles with the current project (the only ones the sub-agents tool can delegate to); `list`, `<name>`, and `<number>` select directly. See [Agent Profiles](#agent-profiles).
 - `/tools [all|none|tool-name|package-name|number]` — select exposed tool groups; `/tools logs` opens a viewer of the recent tool calls of the current session, kept in memory by the running process (see **Tool execution logs** below). A generated feature that a Builder sub-agent built for the session is shown ticked: see [builder.md](builder.md#autonomous-feature-development).
@@ -2200,7 +2243,7 @@ To split a conversation into a separate file, restore to the desired point and t
 
 ### Session Format
 
-Version 4 snapshots embed the checkpoint tree alongside the task graph and active plan, and may also carry the queued plans of a plan sequence as an optional ordered list and, for a session that ACP saved by itself, an optional marker that says so (sessions saved without them still load). Sessions saved before v4 are not loadable. Remote sessions save the local transcript with replay metadata. Subscription sessions persist continuation metadata for efficient resume.
+Version 4 snapshots embed the checkpoint tree alongside the task graph and active plan, and may also carry the queued plans of a plan sequence as an optional ordered list and, for a session that ACP saved by itself, an optional marker that says so (sessions saved without them still load). Sessions saved before v4 are not loadable. Remote sessions save the local transcript with replay metadata. Subscription sessions persist continuation metadata for efficient resume; a message's metadata from a further subscription account carries that account's identifier, and a session resumed on another account drops it and keeps the text.
 
 ## Memory and Project Context
 

@@ -163,12 +163,13 @@ public enum ZenAppCommands {
 
     /// The context of a session whose selected agent is `agent`:
     /// `.builderAgent` for the Builder, ``telegramEnabled`` when
-    /// `telegramConfigured`, and ``liveVoiceModel`` when `liveVoiceModel`;
-    /// otherwise empty.
+    /// `telegramConfigured`, ``liveVoiceModel`` when `liveVoiceModel`, and
+    /// `.subscriptionAccounts` when `subscriptionAccounts`; otherwise empty.
     public static func context(
         for agent: AgentProfile?,
         telegramConfigured: Bool = false,
-        liveVoiceModel isLiveVoiceModel: Bool = false
+        liveVoiceModel isLiveVoiceModel: Bool = false,
+        subscriptionAccounts hasSubscriptionAccounts: Bool = false
     ) -> ChatCommandContext {
         var context: ChatCommandContext = AgentProfileStore.isBuilderAgent(agent) ? .builderAgent : []
         if telegramConfigured {
@@ -176,6 +177,9 @@ public enum ZenAppCommands {
         }
         if isLiveVoiceModel {
             context.insert(liveVoiceModel)
+        }
+        if hasSubscriptionAccounts {
+            context.insert(.subscriptionAccounts)
         }
         return context
     }

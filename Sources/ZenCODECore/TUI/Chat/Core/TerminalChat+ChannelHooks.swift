@@ -39,7 +39,7 @@ extension TerminalChat {
         if reason == .agentSwitched {
             didPrintActiveTools = false
         }
-        await statusBar.reset()
+        await statusBar.reset(clearsSubscriptionUsage: reason == .subscriptionChanged)
     }
 
     public func sessionDidCreate(reason: ChatSessionRecreationReason) async {

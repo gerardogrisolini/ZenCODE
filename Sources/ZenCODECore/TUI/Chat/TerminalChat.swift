@@ -406,9 +406,10 @@ public final class TerminalChat {
         await refreshInitialStatusBarContextWindow()
         _ = try await preloadCurrentModel(emitStatus: configuration.hostedModels != nil)
         // Before the startup summary and the first command menu, which show
-        // `/voice` only on a live voice model; the controller's hooks, which
+        // `/voice` only on a live voice model and `/subscriptions` only on a
+        // subscription with accounts; the controller's hooks, which
         // follow the model afterwards, do not run for this first preload.
-        await refreshLiveVoiceModelFact()
+        await refreshModelCommandFacts()
 
         if stdinIsTerminal {
             AgentOutput.clearTerminalScreenIfNeeded()

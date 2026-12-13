@@ -207,12 +207,18 @@ public enum ChatGPTSubscriptionAuthService {
     }
     #endif
 
-    public static func refresh(credentials: CodexAgentCredentials) async throws -> CodexAgentCredentials {
-        try await refresh(credentials: credentials, persist: true)
+    public static func refresh(
+        credentials: CodexAgentCredentials,
+        accountID: UUID? = nil
+    ) async throws -> CodexAgentCredentials {
+        try await refresh(credentials: credentials, accountID: accountID, persist: true)
     }
 
+    /// Refreshes `credentials`, saving the result to the account `accountID`
+    /// only (`nil`: the primary account) when `persist` is true.
     static func refresh(
         credentials: CodexAgentCredentials,
+        accountID: UUID? = nil,
         persist: Bool,
         tokenRefresher: @escaping @Sendable (String) async throws -> CodexAgentCredentials = {
             try await refreshAccessToken(refreshToken: $0)
@@ -225,7 +231,7 @@ public enum ChatGPTSubscriptionAuthService {
             return refreshedCredentials
         }
         if persist {
-            try ChatGPTSubscriptionAuthService.saveCredentials(refreshedCredentials)
+            try ChatGPTSubscriptionAuthService.saveCredentials(refreshedCredentials, accountID: accountID)
         }
         return refreshedCredentials
     }

@@ -35,7 +35,8 @@ migration says otherwise:
 - optional feature IDs, executable product names, tool names, selection
   prefixes, source-relative paths,
   and the `--list-tools` / `--invoke` JSON envelopes;
-- settings, profiles, per-project agent selections, per-project known-project
+- settings, profiles, per-project agent selections, per-project subscription
+  accounts (`projects/<project key>/subscriptions.json`), per-project known-project
   records (`projects/<project key>/project.json`, additive), permissions, session snapshots
   (whose optional `autosaveChannel`, `"acp"` for a session ACP saved by
   itself, is omitted when absent and changes no version),
@@ -225,7 +226,7 @@ whether it runs while a prompt is generating (and for which actions), and what
 it answers while hidden. A channel sets its registry as the controller's
 `commandRegistry`, and `handleCommandLine(_:context:)`
 (`ChatSessionController+Commands.swift`) resolves a line there and runs it. The
-shared commands (`sharedDescriptors`) are `/help`, `/models`, `/think`,
+shared commands (`sharedDescriptors`) are `/help`, `/models`, `/subscriptions`, `/think`,
 `/agents`, `/tools`, `/skills`, `/sessions` (also `/session`), `/memory`, `/attach`,
 `/open`, `/artifacts`, `/changes`, `/stats`, `/undo`, `/tasks`, `/plan`, `/goal`,
 and `/review`, on the operations of `+PlanLifecycle.swift`, `+PlanLibrary.swift`,
@@ -1485,6 +1486,42 @@ reconfigured instead), so Custom exists at most once.
   restores through the model-component fallback of `ChatModelCatalog.modelReferences`.
   The `remoteapimodel:<uuid>` and `remoteapi:<uuid>` spellings are no longer
   documented for `--model` / `ZENCODE_AGENT_MODEL`; use `<provider>:<model>`.
+
+**Subscription accounts (settings v15, additive).** The ChatGPT and Claude
+subscriptions can have several named accounts; the models stay the provider's.
+
+- `settings.json`: the first account keeps its tokens in
+  `chatGPTSubscriptionCredentials` / `anthropicSubscriptionCredentials` and has
+  the constant id `AgentSubscriptionAccountsManifest.primaryAccountID`, so
+  existing files need no rewrite. The additive `subscriptionAccounts` key
+  (`AgentSubscriptionAccountsManifest`, keyed `chatgpt` / `claude`) holds its
+  name and the further accounts (`AgentSubscriptionAccount`: UUID, name, tokens);
+  no token is stored twice. Every manifest reconstruction (store, migration,
+  setup sections) carries the key. `AgentSettingsManifestStore.save…SubscriptionCredentials(_:accountID:)`
+  writes one account only, and an id that names no account writes nothing.
+- `ProjectSubscriptionSelectionStore` keeps the choice of each project in
+  `projects/<project key>/subscriptions.json` (`{"version":1,"subscriptions":{<provider key>: <UUID>}}`),
+  written with a read-modify-write under the manifest lock and an atomic
+  replacement. `activeSubscriptionID` resolves environment credentials (no
+  account), then the project's choice while its account exists, then the first
+  account.
+- `AgentRemoteBackendFactory` resolves the account once, when it builds a
+  subscription backend, from the configuration's working directory, and passes
+  it to `ChatGPTSubscriptionGenerationClient` / `AnthropicSubscriptionGenerationClient`
+  (`subscriptionAccountID`): preload, every round, and the forced refresh use
+  that account, and a refresh saves to it only (the refresh coordinators are
+  keyed by refresh token). Delegated backends inherit the account of each
+  subscription provider above them. Nothing is read again during a turn.
+- `ChatSessionController.applySubscriptionAccountChange()` (run by
+  `/subscriptions` after saving the choice) clears the presented subscription
+  usage (`ChatSessionPresenter.subscriptionAccountDidChange()`), stops the backend
+  keeping its external tools, and recreates the session with
+  `ChatSessionRecreationReason.subscriptionChanged` and the same history. A
+  further account enters the ChatGPT prompt-cache identity (the first account's
+  identity keeps its bytes), and `AgentRuntimeMessage.subscriptionAccountID`
+  (optional, omitted when `nil`) attributes response ids and encrypted reasoning
+  to the further account that produced them: a ChatGPT session created on
+  another account drops them and keeps the text.
 
 `Package.swift` remains the authoritative declaration of the SwiftPM graph,
 platform conditions, products, and build flags. Every local Swift target enables

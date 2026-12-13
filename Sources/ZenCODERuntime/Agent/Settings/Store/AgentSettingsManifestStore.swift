@@ -135,27 +135,60 @@ public enum AgentSettingsManifestStore {
         }
     }
 
+    /// Saves the ChatGPT credentials of the account `accountID`: the primary
+    /// account (`nil` or ``AgentSubscriptionAccountsManifest/primaryAccountID``)
+    /// in its single field, any other account in its own registration only. An
+    /// id that names no account changes nothing, so a refresh never lands on
+    /// another account.
     public static func saveChatGPTSubscriptionCredentials(
-        _ credentials: CodexAgentCredentials?
+        _ credentials: CodexAgentCredentials?,
+        accountID: UUID? = nil
     ) throws {
         try withManifestMutation {
             let current = try manifestForCredentialUpdate()
-            try saveUnlocked(
-                applying(current, chatGPTSubscriptionCredentials: .some(credentials)),
-                to: settingsURL()
-            )
+            let updated: AgentSettingsManifest
+            if let accountID, accountID != AgentSubscriptionAccountsManifest.primaryAccountID {
+                guard let credentials,
+                      let accounts = current.subscriptionAccounts?.chatGPT,
+                      case let replaced = accounts.replacingCredentials(credentials, accountID: accountID),
+                      replaced != accounts else {
+                    return
+                }
+                updated = applying(current, subscriptionAccounts: .some(AgentSubscriptionAccountsManifest(
+                    chatGPT: replaced,
+                    anthropic: current.subscriptionAccounts?.anthropic
+                )))
+            } else {
+                updated = applying(current, chatGPTSubscriptionCredentials: .some(credentials))
+            }
+            try saveUnlocked(updated, to: settingsURL())
         }
     }
 
+    /// Saves the Claude credentials of the account `accountID`, like
+    /// ``saveChatGPTSubscriptionCredentials(_:accountID:)``.
     public static func saveAnthropicSubscriptionCredentials(
-        _ credentials: AnthropicSubscriptionCredentials?
+        _ credentials: AnthropicSubscriptionCredentials?,
+        accountID: UUID? = nil
     ) throws {
         try withManifestMutation {
             let current = try manifestForCredentialUpdate()
-            try saveUnlocked(
-                applying(current, anthropicSubscriptionCredentials: .some(credentials)),
-                to: settingsURL()
-            )
+            let updated: AgentSettingsManifest
+            if let accountID, accountID != AgentSubscriptionAccountsManifest.primaryAccountID {
+                guard let credentials,
+                      let accounts = current.subscriptionAccounts?.anthropic,
+                      case let replaced = accounts.replacingCredentials(credentials, accountID: accountID),
+                      replaced != accounts else {
+                    return
+                }
+                updated = applying(current, subscriptionAccounts: .some(AgentSubscriptionAccountsManifest(
+                    chatGPT: current.subscriptionAccounts?.chatGPT,
+                    anthropic: replaced
+                )))
+            } else {
+                updated = applying(current, anthropicSubscriptionCredentials: .some(credentials))
+            }
+            try saveUnlocked(updated, to: settingsURL())
         }
     }
 
@@ -165,7 +198,8 @@ public enum AgentSettingsManifestStore {
         selectedThinkingSelection: AgentThinkingSelection?? = nil,
         telegram: AgentTelegramSettingsManifest?? = nil,
         chatGPTSubscriptionCredentials: CodexAgentCredentials?? = nil,
-        anthropicSubscriptionCredentials: AnthropicSubscriptionCredentials?? = nil
+        anthropicSubscriptionCredentials: AnthropicSubscriptionCredentials?? = nil,
+        subscriptionAccounts: AgentSubscriptionAccountsManifest?? = nil
     ) -> AgentSettingsManifest {
         AgentSettingsManifest(
             version: current.version,
@@ -179,6 +213,7 @@ public enum AgentSettingsManifestStore {
             localExecAllowedCommands: current.localExecAllowedCommands,
             chatGPTSubscriptionCredentials: chatGPTSubscriptionCredentials ?? current.chatGPTSubscriptionCredentials,
             anthropicSubscriptionCredentials: anthropicSubscriptionCredentials ?? current.anthropicSubscriptionCredentials,
+            subscriptionAccounts: subscriptionAccounts ?? current.subscriptionAccounts,
             responseLanguage: current.responseLanguage,
             memoryEmbedding: current.memoryEmbedding,
             usageStatisticsEnabled: current.usageStatisticsEnabled,

@@ -419,6 +419,7 @@ extension ZenCODESetupRunner {
             localExecAllowedCommands: existingManifest?.localExecAllowedCommands ?? [],
             chatGPTSubscriptionCredentials: existingManifest?.chatGPTSubscriptionCredentials,
             anthropicSubscriptionCredentials: existingManifest?.anthropicSubscriptionCredentials,
+            subscriptionAccounts: existingManifest?.subscriptionAccounts,
             responseLanguage: existingManifest?.responseLanguage,
             memoryEmbedding: existingManifest?.memoryEmbedding,
             usageStatisticsEnabled: existingManifest?.usageStatisticsEnabled ?? false,

@@ -68,6 +68,8 @@ extension ChatSessionNotice {
              .noCurrentModel,
              .thinkingNotSupported,
              .thinkingUnchanged,
+             .subscriptionAccountUnchanged,
+             .subscriptionAccountSelected,
              .selectedAgent,
              .availableAgents,
              .projectAgentsAssociated,

@@ -69,6 +69,15 @@ public enum ChatSessionNotice: Sendable, Equatable {
     /// (`submittedLineAction`). Failure channel.
     case thinkingTakesNoArguments
 
+    // MARK: - Subscription accounts
+
+    /// The subscription account menu was cancelled, or chose the project's
+    /// account again (`ChatSessionController.runSubscriptionsCommand(line:)`).
+    case subscriptionAccountUnchanged
+    /// The project uses the subscription account `name` from the next turn
+    /// (`ChatSessionController.runSubscriptionsCommand(line:)`).
+    case subscriptionAccountSelected(name: String)
+
     // MARK: - Agents
 
     /// `Selected agent: <name>`, or `unavailable` without one

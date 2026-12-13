@@ -31,10 +31,22 @@ private enum CodexAgentCredentialError: LocalizedError {
 }
 
 extension ChatGPTSubscriptionAuthService {
-    public static func loadCredentials() throws -> CodexAgentCredentials {
-        if let environmentToken = ProcessInfo.processInfo.environment["CHATGPT_ACCESS_TOKEN"]?
+    /// The access token the environment supplies; when set, it replaces every
+    /// configured ChatGPT account.
+    package static func environmentAccessToken(
+        _ environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> String? {
+        environment["CHATGPT_ACCESS_TOKEN"]?
             .trimmingCharacters(in: .whitespacesAndNewlines)
-            .nilIfEmpty {
+            .nilIfEmpty
+    }
+
+    /// The credentials of the ChatGPT account `accountID` (`nil`: the primary
+    /// account), unless the environment supplies credentials, which replace
+    /// every account. An account that no longer exists is missing: another
+    /// account's credentials are never used in its place.
+    public static func loadCredentials(accountID: UUID? = nil) throws -> CodexAgentCredentials {
+        if let environmentToken = environmentAccessToken() {
             let refreshToken = ProcessInfo.processInfo.environment["CHATGPT_REFRESH_TOKEN"]?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .nilIfEmpty
@@ -54,7 +66,9 @@ extension ChatGPTSubscriptionAuthService {
             )
         }
 
-        guard let credentials = AgentSettingsManifestStore.load()?.chatGPTSubscriptionCredentials else {
+        let id = accountID ?? AgentSubscriptionAccountsManifest.primaryAccountID
+        guard let credentials = AgentSettingsManifestStore.load()?.chatGPTSubscriptionAccounts
+            .first(where: { $0.id == id })?.credentials else {
             throw CodexAgentCredentialError.missingCredentials
         }
         guard !credentials.accessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -65,25 +79,29 @@ extension ChatGPTSubscriptionAuthService {
         return credentials
     }
 
-    public static func loadValidCredentials() async throws -> CodexAgentCredentials {
-        try await loadValidCredentials(persistRefresh: true)
+    public static func loadValidCredentials(accountID: UUID? = nil) async throws -> CodexAgentCredentials {
+        try await loadValidCredentials(accountID: accountID, persistRefresh: true)
     }
 
     package static func loadValidCredentials(
+        accountID: UUID? = nil,
         persistRefresh: Bool
     ) async throws -> CodexAgentCredentials {
-        let credentials = try loadCredentials()
+        let credentials = try loadCredentials(accountID: accountID)
         guard credentials.isExpiredOrNearlyExpired else {
             return credentials
         }
         return try await ChatGPTSubscriptionAuthService.refresh(
             credentials: credentials,
+            accountID: accountID,
             persist: persistRefresh
         )
     }
 
-    public static func saveCredentials(_ credentials: CodexAgentCredentials) throws {
-        try AgentSettingsManifestStore.saveChatGPTSubscriptionCredentials(credentials)
+    /// Saves the credentials of the account `accountID` (`nil`: the primary
+    /// account) and of no other account.
+    public static func saveCredentials(_ credentials: CodexAgentCredentials, accountID: UUID? = nil) throws {
+        try AgentSettingsManifestStore.saveChatGPTSubscriptionCredentials(credentials, accountID: accountID)
     }
 
     public static func chatGPTAccountID(from token: String) throws -> String {

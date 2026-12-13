@@ -183,10 +183,26 @@ extension ZenCODESetupRunner {
     }
 
     static func readChatGPTSubscriptionProvider(
-        existingModels: [AgentSettingsModelManifest] = []
+        existingModels: [AgentSettingsModelManifest] = [],
+        existingAccounts: AgentSubscriptionAccounts<CodexAgentCredentials>? = nil,
+        activeAccountID: UUID? = nil
     ) async throws -> SetupProviderInput {
         AgentOutput.standardError.writeString("\nChatGPT Subscription\n")
-        let credentials = try await ensureChatGPTSubscriptionCredentials()
+        // `existingAccounts` is nil on the first configuration, which names the
+        // primary account; a reconfiguration keeps the names and works with the
+        // account the open project uses (`activeAccountID`, nil: the primary).
+        var accounts = try existingAccounts ?? AgentSubscriptionAccounts(
+            primaryName: promptSubscriptionAccountName(
+                defaultValue: AgentSubscriptionAccountsManifest.defaultPrimaryName,
+                existingNames: []
+            )
+        )
+        let credentials = try await ensureChatGPTSubscriptionCredentials(loadCredentials: {
+            try await ChatGPTSubscriptionAuthService.loadValidCredentials(
+                accountID: activeAccountID,
+                persistRefresh: false
+            )
+        })
 
         let id = AgentRemoteProvider.chatGPTSubscriptionProviderID
         let name = AgentRemoteProvider.chatGPTSubscriptionDisplayTitle
@@ -214,6 +230,14 @@ extension ZenCODESetupRunner {
             throw ZenCODESetupError.noModelsConfigured
         }
 
+        accounts = accounts.replacingCredentials(credentials, accountID: activeAccountID)
+        accounts = try await addSubscriptionAccounts(to: accounts, providerTitle: "ChatGPT") {
+            AgentOutput.standardError.writeString(
+                "Sign in to the browser with the other ChatGPT account: the browser may still be signed in to this one.\n"
+            )
+            return try await signInChatGPTSubscription()
+        }
+
         return SetupProviderInput(
             id: id,
             name: name,
@@ -221,15 +245,30 @@ extension ZenCODESetupRunner {
             chatEndpoint: chatEndpoint,
             apiKey: nil,
             models: models,
-            chatGPTSubscriptionCredentials: credentials
+            chatGPTSubscriptionCredentials: isAdditionalSubscriptionAccount(activeAccountID) ? nil : credentials,
+            chatGPTSubscriptionAccounts: accounts
         )
     }
 
     static func readAnthropicSubscriptionProvider(
-        existingModels: [AgentSettingsModelManifest] = []
+        existingModels: [AgentSettingsModelManifest] = [],
+        existingAccounts: AgentSubscriptionAccounts<AnthropicSubscriptionCredentials>? = nil,
+        activeAccountID: UUID? = nil
     ) async throws -> SetupProviderInput {
         AgentOutput.standardError.writeString("\nClaude Subscription\n")
-        let credentials = try await ensureAnthropicSubscriptionCredentials()
+        // Same as `readChatGPTSubscriptionProvider`.
+        var accounts = try existingAccounts ?? AgentSubscriptionAccounts(
+            primaryName: promptSubscriptionAccountName(
+                defaultValue: AgentSubscriptionAccountsManifest.defaultPrimaryName,
+                existingNames: []
+            )
+        )
+        let credentials = try await ensureAnthropicSubscriptionCredentials(loadCredentials: {
+            try await AnthropicSubscriptionAuthService.loadValidCredentials(
+                accountID: activeAccountID,
+                persistRefresh: false
+            )
+        })
 
         let id = AgentRemoteProvider.anthropicSubscriptionProviderID
         let name = AgentRemoteProvider.anthropicSubscriptionDisplayTitle
@@ -258,6 +297,13 @@ extension ZenCODESetupRunner {
             throw ZenCODESetupError.noModelsConfigured
         }
 
+        accounts = accounts.replacingCredentials(credentials, accountID: activeAccountID)
+        accounts = try await addSubscriptionAccounts(
+            to: accounts,
+            providerTitle: "Claude",
+            signIn: signInAnthropicSubscription
+        )
+
         return SetupProviderInput(
             id: id,
             name: name,
@@ -265,7 +311,8 @@ extension ZenCODESetupRunner {
             chatEndpoint: chatEndpoint,
             apiKey: nil,
             models: models,
-            anthropicSubscriptionCredentials: credentials
+            anthropicSubscriptionCredentials: isAdditionalSubscriptionAccount(activeAccountID) ? nil : credentials,
+            anthropicSubscriptionAccounts: accounts
         )
     }
 

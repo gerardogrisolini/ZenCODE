@@ -39,6 +39,7 @@ public enum AgentRemoteBackendFactory {
         sharedChat: AgentSharedChat? = nil,
         sharedChatSenderID: String? = nil,
         sharedChatRootSessionID: String? = nil,
+        inheritedSubscriptionAccountIDs: [String: UUID] = [:],
         ds4Environment: DS4LocalGeneration.Environment = .production
     ) throws -> any AgentRuntimeBackend {
         let selection = resolvedModelSelection ?? AgentSettingsStore.defaultSelection(
@@ -78,11 +79,22 @@ public enum AgentRemoteBackendFactory {
             throw AgentCoreBackendError.missingRemoteProvider
         }
 
+        // A subscription backend resolves its account once, here, so every
+        // turn, round, and retry uses the same one. Delegated backends inherit
+        // the account of each subscription provider used above them; the
+        // other provider resolves the project's choice.
+        var subscriptionAccountIDs = inheritedSubscriptionAccountIDs
         if provider.isChatGPTSubscriptionProvider || provider.isAnthropicSubscriptionProvider {
             let prefix = provider.isChatGPTSubscriptionProvider ? "chatgpt" : "claude"
             guard !RemoteSubscriptionModelID.modelID(fromLLMID: resolvedConfiguration.modelID, prefix: prefix).isEmpty else {
                 throw AgentCoreBackendError.missingRemoteProvider
             }
+            subscriptionAccountIDs[prefix] = subscriptionAccountIDs[prefix]
+                ?? ProjectSubscriptionSelectionStore.activeSubscriptionID(
+                    providerID: prefix,
+                    manifest: AgentSettingsManifestStore.load(),
+                    workspaceRootURL: resolvedConfiguration.workingDirectory
+                )
         }
 
         let resolvedDS4Runtime = selection?.ds4Runtime ?? provider.ds4Runtime
@@ -126,6 +138,7 @@ public enum AgentRemoteBackendFactory {
                     fallbackProvider: effectiveProvider,
                     fallbackAPIKey: apiKey,
                     fallbackThinkingOptions: thinkingOptions,
+                    subscriptionAccountIDs: subscriptionAccountIDs,
                     swiftFeatureRuntime: swiftFeatureRuntime,
                     ds4Environment: ds4Environment
                 )
@@ -151,9 +164,11 @@ public enum AgentRemoteBackendFactory {
                         modelID: resolvedConfiguration.modelID ?? provider.modelID
                     ),
                     fallbackThinkingOptions: thinkingOptions,
+                    subscriptionAccountIDs: subscriptionAccountIDs,
                     swiftFeatureRuntime: swiftFeatureRuntime,
                     ds4Environment: ds4Environment
-                )
+                ),
+                subscriptionAccountID: subscriptionAccountIDs["chatgpt"]
             )
         }
 
@@ -172,9 +187,11 @@ public enum AgentRemoteBackendFactory {
                     mcpRuntime: mcpRuntime,
                     fallbackProvider: provider,
                     fallbackThinkingOptions: thinkingOptions,
+                    subscriptionAccountIDs: subscriptionAccountIDs,
                     swiftFeatureRuntime: swiftFeatureRuntime,
                     ds4Environment: ds4Environment
-                )
+                ),
+                subscriptionAccountID: subscriptionAccountIDs["claude"]
             )
         }
 
@@ -206,6 +223,7 @@ public enum AgentRemoteBackendFactory {
                 fallbackAPIKey: apiKey,
                 fallbackThinkingOptions: thinkingOptions,
                 fallbackDS4Runtime: resolvedDS4Runtime,
+                subscriptionAccountIDs: subscriptionAccountIDs,
                 swiftFeatureRuntime: swiftFeatureRuntime,
                 ds4Environment: ds4Environment
             )
@@ -235,6 +253,7 @@ public enum AgentRemoteBackendFactory {
         fallbackAPIKey: String? = nil,
         fallbackThinkingOptions: [AgentThinkingSelection]? = nil,
         fallbackDS4Runtime: AgentDS4RuntimeConfiguration? = nil,
+        subscriptionAccountIDs: [String: UUID],
         swiftFeatureRuntime: SwiftFeatureRuntime? = nil,
         ds4Environment: DS4LocalGeneration.Environment = .production
     ) -> DirectSubAgentContextualBackendFactory {
@@ -273,6 +292,7 @@ public enum AgentRemoteBackendFactory {
                 sharedChat: context.sharedChat,
                 sharedChatSenderID: context.sharedChatSenderID,
                 sharedChatRootSessionID: context.sharedChatRoomID,
+                inheritedSubscriptionAccountIDs: subscriptionAccountIDs,
                 ds4Environment: ds4Environment
             )
         }

@@ -20,6 +20,7 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
         case localExecAllowedCommands
         case chatGPTSubscriptionCredentials
         case anthropicSubscriptionCredentials
+        case subscriptionAccounts
         case responseLanguage
         case memoryEmbedding
         case usageStatisticsEnabled
@@ -45,6 +46,10 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
     public let localExecAllowedCommands: [String]
     public let chatGPTSubscriptionCredentials: CodexAgentCredentials?
     public let anthropicSubscriptionCredentials: AnthropicSubscriptionCredentials?
+    /// Names of the primary subscription accounts and the further accounts of
+    /// the subscription providers (additive key; `nil` when there are none).
+    /// The primary tokens stay in the two fields above.
+    public let subscriptionAccounts: AgentSubscriptionAccountsManifest?
     /// ISO language code (e.g. "it", "en") for the model's natural-language
     /// responses. When nil, the operating system language is used at runtime.
     public let responseLanguage: String?
@@ -73,6 +78,7 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
         localExecAllowedCommands: [String] = [],
         chatGPTSubscriptionCredentials: CodexAgentCredentials? = nil,
         anthropicSubscriptionCredentials: AnthropicSubscriptionCredentials? = nil,
+        subscriptionAccounts: AgentSubscriptionAccountsManifest? = nil,
         responseLanguage: String? = nil,
         memoryEmbedding: AgentMemoryEmbeddingSettingsManifest? = nil,
         usageStatisticsEnabled: Bool = false,
@@ -112,6 +118,7 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
         )
         self.chatGPTSubscriptionCredentials = chatGPTSubscriptionCredentials
         self.anthropicSubscriptionCredentials = anthropicSubscriptionCredentials
+        self.subscriptionAccounts = subscriptionAccounts?.isEmpty == false ? subscriptionAccounts : nil
         self.responseLanguage = responseLanguage?.nilIfBlank
         // Tri-state: absent (nil) preserves legacy env fallback; an explicit
         // disabled marker (nil endpoint) or a valid endpoint is kept; a non-nil
@@ -167,6 +174,10 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
                 AnthropicSubscriptionCredentials.self,
                 forKey: .anthropicSubscriptionCredentials
             ),
+            subscriptionAccounts: try container.decodeIfPresent(
+                AgentSubscriptionAccountsManifest.self,
+                forKey: .subscriptionAccounts
+            ),
             responseLanguage: try container.decodeIfPresent(
                 String.self,
                 forKey: .responseLanguage
@@ -211,6 +222,7 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
         if let anthropicSubscriptionCredentials {
             try container.encode(anthropicSubscriptionCredentials, forKey: .anthropicSubscriptionCredentials)
         }
+        try container.encodeIfPresent(subscriptionAccounts, forKey: .subscriptionAccounts)
         if let responseLanguage {
             try container.encode(responseLanguage, forKey: .responseLanguage)
         }

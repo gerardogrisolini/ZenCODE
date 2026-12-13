@@ -77,6 +77,11 @@ extension ZenCODESetupRunner {
             localExecAllowedCommands: existingManifest?.localExecAllowedCommands ?? [],
             chatGPTSubscriptionCredentials: subscriptionCredentials.chatGPT,
             anthropicSubscriptionCredentials: subscriptionCredentials.anthropic,
+            subscriptionAccounts: subscriptionAccounts(
+                from: providerInputs,
+                fallback: existingManifest?.subscriptionAccounts
+                    ?? AgentSettingsManifestStore.load()?.subscriptionAccounts
+            ),
             responseLanguage: existingManifest?.responseLanguage,
             memoryEmbedding: existingManifest?.memoryEmbedding,
             usageStatisticsEnabled: existingManifest?.usageStatisticsEnabled ?? false,
@@ -112,6 +117,33 @@ extension ZenCODESetupRunner {
                 ?? fallback.chatGPT,
             anthropic: providerInputs.compactMap(\.anthropicSubscriptionCredentials).first
                 ?? fallback.anthropic
+        )
+    }
+
+    static func subscriptionAccounts(
+        from providerInputs: [SetupProviderInput],
+        fallback: AgentSubscriptionAccountsManifest?
+    ) -> AgentSubscriptionAccountsManifest {
+        AgentSubscriptionAccountsManifest(
+            chatGPT: providerInputs.compactMap(\.chatGPTSubscriptionAccounts).first ?? fallback?.chatGPT,
+            anthropic: providerInputs.compactMap(\.anthropicSubscriptionAccounts).first ?? fallback?.anthropic
+        )
+    }
+
+    /// The account of the subscription provider `providerID` that the open
+    /// project uses (`nil`: the primary, or the credentials come from the
+    /// environment). Setup never changes it.
+    static func activeSubscriptionAccountID(
+        providerID: String,
+        manifest: AgentSettingsManifest
+    ) -> UUID? {
+        ProjectSubscriptionSelectionStore.activeSubscriptionID(
+            providerID: providerID,
+            manifest: manifest,
+            workspaceRootURL: AgentConfiguration.launchWorkingDirectoryURL(
+                arguments: ZenCODECommandLineArgumentSanitizer.sanitized(CommandLine.arguments),
+                environment: ProcessInfo.processInfo.environment
+            )
         )
     }
 
@@ -183,11 +215,21 @@ extension ZenCODESetupRunner {
                 )
             } else if isChatGPTSubscriptionProvider(provider) {
                 providerInputs[index] = try await readChatGPTSubscriptionProvider(
-                    existingModels: providerInput.models
+                    existingModels: providerInput.models,
+                    existingAccounts: manifest.subscriptionAccounts?.chatGPT ?? AgentSubscriptionAccounts(),
+                    activeAccountID: activeSubscriptionAccountID(
+                        providerID: AgentRemoteProvider.chatGPTSubscriptionProviderID,
+                        manifest: manifest
+                    )
                 )
             } else if isAnthropicSubscriptionProvider(provider) {
                 providerInputs[index] = try await readAnthropicSubscriptionProvider(
-                    existingModels: providerInput.models
+                    existingModels: providerInput.models,
+                    existingAccounts: manifest.subscriptionAccounts?.anthropic ?? AgentSubscriptionAccounts(),
+                    activeAccountID: activeSubscriptionAccountID(
+                        providerID: AgentRemoteProvider.anthropicSubscriptionProviderID,
+                        manifest: manifest
+                    )
                 )
             } else {
                 providerInputs[index] = try await readRemoteAPIProvider(

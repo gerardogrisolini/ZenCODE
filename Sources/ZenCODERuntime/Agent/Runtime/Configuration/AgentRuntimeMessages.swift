@@ -87,6 +87,11 @@ public struct AgentRuntimeMessage: Codable, Equatable, Sendable {
     /// snapshots written before this field was introduced continue to decode
     /// unchanged, and a message without it encodes no key.
     public let turnAddition: String?
+    /// The subscription account that produced `providerResponseID` and the
+    /// encrypted reasoning of `reasoningItemsJSON`, which no other account can
+    /// replay. `nil` for the primary account, the environment credentials,
+    /// and every other provider, so their messages encode as before.
+    public let subscriptionAccountID: UUID?
 
     public init(
         role: Role,
@@ -101,7 +106,8 @@ public struct AgentRuntimeMessage: Codable, Equatable, Sendable {
         toolCallID: String? = nil,
         toolName: String? = nil,
         toolResultIsError: Bool? = nil,
-        turnAddition: String? = nil
+        turnAddition: String? = nil,
+        subscriptionAccountID: UUID? = nil
     ) {
         self.role = role
         self.content = content
@@ -117,6 +123,7 @@ public struct AgentRuntimeMessage: Codable, Equatable, Sendable {
         self.toolResultIsError = toolResultIsError
         // Kept as given: it is sent again exactly as it was first sent.
         self.turnAddition = turnAddition?.nilIfEmpty
+        self.subscriptionAccountID = subscriptionAccountID
     }
 
     /// The text one turn appends to its prompt: the memory block followed by
@@ -152,7 +159,31 @@ public struct AgentRuntimeMessage: Codable, Equatable, Sendable {
             toolCallID: toolCallID,
             toolName: toolName,
             toolResultIsError: toolResultIsError,
-            turnAddition: turnAddition
+            turnAddition: turnAddition,
+            subscriptionAccountID: subscriptionAccountID
+        )
+    }
+
+    /// The same message with its replay metadata (`providerResponseID`,
+    /// `reasoningItemsJSON`) attributed to the subscription account
+    /// `accountID`, or dropped when `keepsReplay` is `false`.
+    package func replay(attributedTo accountID: UUID?, keepsReplay: Bool = true) -> AgentRuntimeMessage {
+        let hasReplay = keepsReplay && (providerResponseID != nil || reasoningItemsJSON != nil)
+        return AgentRuntimeMessage(
+            role: role,
+            content: content,
+            reasoningContent: reasoningContent,
+            reasoningItemsJSON: keepsReplay ? reasoningItemsJSON : nil,
+            thinkingBlocksJSON: thinkingBlocksJSON,
+            anthropicContentBlocksJSON: anthropicContentBlocksJSON,
+            providerResponseID: keepsReplay ? providerResponseID : nil,
+            attachments: attachments,
+            toolCalls: toolCalls,
+            toolCallID: toolCallID,
+            toolName: toolName,
+            toolResultIsError: toolResultIsError,
+            turnAddition: turnAddition,
+            subscriptionAccountID: hasReplay ? accountID : nil
         )
     }
 }

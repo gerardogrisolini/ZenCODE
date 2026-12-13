@@ -149,7 +149,8 @@ struct ChatFixture {
     func makeController(
         configuration: AgentConfiguration? = nil,
         featureRuntime: SwiftFeatureRuntime? = nil,
-        backendFactory: AgentRuntimeBackendFactory? = nil
+        backendFactory: AgentRuntimeBackendFactory? = nil,
+        host: (any ChatInteractionHost)? = nil
     ) throws -> ChatSessionController {
         let configuration = try configuration ?? AgentConfiguration(
             hostedModelID: "test-model",
@@ -158,7 +159,7 @@ struct ChatFixture {
             workingDirectory: workspace,
             appMode: true
         )
-        let host = HeadlessInteractionHost()
+        let host = host ?? HeadlessInteractionHost()
         return ChatSessionController(
             sessionID: "chat-\(UUID().uuidString.lowercased())",
             managementRuntime: ChatSessionRuntimeFactory.makeSessionRunner(toolAuthorizationHandler: nil, backendFactory: backendFactory),

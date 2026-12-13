@@ -30,6 +30,10 @@ public struct ChatCommandContext: OptionSet, Sendable, Hashable {
 
     /// The selected agent is the Builder.
     public static let builderAgent = ChatCommandContext(rawValue: 1 << 0)
+    /// The session model runs on a ChatGPT or Claude subscription with at
+    /// least two accounts, and the environment does not provide its credentials
+    /// (``ChatSessionController/hasSwitchableSubscriptionAccounts()``).
+    public static let subscriptionAccounts = ChatCommandContext(rawValue: 1 << 1)
 }
 
 /// One slash command: its name, the line it shows in the command menu and in
@@ -242,6 +246,12 @@ public struct ChatCommandRegistry: Sendable {
             command: "/models",
             summary: "switch model",
             help: "/models shows configured models and lets you switch the current session model."
+        ),
+        ChatCommandDescriptor(
+            command: "/subscriptions",
+            summary: "switch subscription account",
+            help: "/subscriptions lets you switch the ChatGPT or Claude subscription account this project uses, from the next turn. It is shown only while the session model runs on a subscription with several accounts.",
+            availability: .subscriptionAccounts
         ),
         ChatCommandDescriptor(
             command: "/think",

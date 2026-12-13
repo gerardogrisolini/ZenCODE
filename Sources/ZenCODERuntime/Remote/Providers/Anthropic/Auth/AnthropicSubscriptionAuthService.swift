@@ -306,13 +306,17 @@ public enum AnthropicSubscriptionAuthService {
     }
 
     public static func refresh(
-        credentials: AnthropicSubscriptionCredentials
+        credentials: AnthropicSubscriptionCredentials,
+        accountID: UUID? = nil
     ) async throws -> AnthropicSubscriptionCredentials {
-        try await refresh(credentials: credentials, persist: true)
+        try await refresh(credentials: credentials, accountID: accountID, persist: true)
     }
 
+    /// Refreshes `credentials`, saving the result to the account `accountID`
+    /// only (`nil`: the primary account) when `persist` is true.
     static func refresh(
         credentials: AnthropicSubscriptionCredentials,
+        accountID: UUID? = nil,
         persist: Bool,
         tokenRefresher: @escaping @Sendable (String) async throws -> AnthropicSubscriptionCredentials = {
             try await refreshAccessToken(refreshToken: $0)
@@ -331,18 +335,30 @@ public enum AnthropicSubscriptionAuthService {
             )
         }
         if persist {
-            try saveCredentials(refreshedCredentials)
+            try saveCredentials(refreshedCredentials, accountID: accountID)
         }
         return refreshedCredentials
     }
 
-    public static func loadCredentials() throws -> AnthropicSubscriptionCredentials {
-        if let environmentToken = ProcessInfo.processInfo.environment["ANTHROPIC_OAUTH_TOKEN"]?
+    /// The access token the environment supplies; when set, it replaces every
+    /// configured Claude account.
+    package static func environmentAccessToken(
+        _ environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> String? {
+        environment["ANTHROPIC_OAUTH_TOKEN"]?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .nilIfEmpty
-            ?? ProcessInfo.processInfo.environment["ANTHROPIC_ACCESS_TOKEN"]?
+            ?? environment["ANTHROPIC_ACCESS_TOKEN"]?
             .trimmingCharacters(in: .whitespacesAndNewlines)
-            .nilIfEmpty {
+            .nilIfEmpty
+    }
+
+    /// The credentials of the Claude account `accountID` (`nil`: the primary
+    /// account), unless the environment supplies credentials, which replace
+    /// every account. An account that no longer exists is missing: another
+    /// account's credentials are never used in its place.
+    public static func loadCredentials(accountID: UUID? = nil) throws -> AnthropicSubscriptionCredentials {
+        if let environmentToken = environmentAccessToken() {
             let refreshToken = ProcessInfo.processInfo.environment["ANTHROPIC_OAUTH_REFRESH_TOKEN"]?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .nilIfEmpty
@@ -360,7 +376,9 @@ public enum AnthropicSubscriptionAuthService {
             )
         }
 
-        guard let credentials = AgentSettingsManifestStore.load()?.anthropicSubscriptionCredentials else {
+        let id = accountID ?? AgentSubscriptionAccountsManifest.primaryAccountID
+        guard let credentials = AgentSettingsManifestStore.load()?.anthropicSubscriptionAccounts
+            .first(where: { $0.id == id })?.credentials else {
             throw AnthropicSubscriptionAuthError.missingCredentials
         }
         guard !credentials.accessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -370,25 +388,32 @@ public enum AnthropicSubscriptionAuthService {
         return credentials
     }
 
-    public static func loadValidCredentials() async throws -> AnthropicSubscriptionCredentials {
-        try await loadValidCredentials(persistRefresh: true)
+    public static func loadValidCredentials(accountID: UUID? = nil) async throws -> AnthropicSubscriptionCredentials {
+        try await loadValidCredentials(accountID: accountID, persistRefresh: true)
     }
 
     package static func loadValidCredentials(
+        accountID: UUID? = nil,
         persistRefresh: Bool
     ) async throws -> AnthropicSubscriptionCredentials {
-        let credentials = try loadCredentials()
+        let credentials = try loadCredentials(accountID: accountID)
         guard credentials.isExpiredOrNearlyExpired else {
             return credentials
         }
         return try await refresh(
             credentials: credentials,
+            accountID: accountID,
             persist: persistRefresh
         )
     }
 
-    public static func saveCredentials(_ credentials: AnthropicSubscriptionCredentials) throws {
-        try AgentSettingsManifestStore.saveAnthropicSubscriptionCredentials(credentials)
+    /// Saves the credentials of the account `accountID` (`nil`: the primary
+    /// account) and of no other account.
+    public static func saveCredentials(
+        _ credentials: AnthropicSubscriptionCredentials,
+        accountID: UUID? = nil
+    ) throws {
+        try AgentSettingsManifestStore.saveAnthropicSubscriptionCredentials(credentials, accountID: accountID)
     }
 
     private static func authorizationFlow() throws -> (

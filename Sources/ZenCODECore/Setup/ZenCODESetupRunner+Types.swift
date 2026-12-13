@@ -208,6 +208,11 @@ struct SetupProviderInput {
     let models: [AgentSettingsModelManifest]
     let chatGPTSubscriptionCredentials: CodexAgentCredentials?
     let anthropicSubscriptionCredentials: AnthropicSubscriptionCredentials?
+    /// The accounts the provider is left with: its primary name, the accounts
+    /// added and the credentials replaced by this setup. `nil` when it does not
+    /// touch them; the final transaction then keeps the saved ones.
+    let chatGPTSubscriptionAccounts: AgentSubscriptionAccounts<CodexAgentCredentials>?
+    let anthropicSubscriptionAccounts: AgentSubscriptionAccounts<AnthropicSubscriptionCredentials>?
 
     init(
         id: String,
@@ -221,7 +226,9 @@ struct SetupProviderInput {
         apiKey: String?,
         models: [AgentSettingsModelManifest],
         chatGPTSubscriptionCredentials: CodexAgentCredentials? = nil,
-        anthropicSubscriptionCredentials: AnthropicSubscriptionCredentials? = nil
+        anthropicSubscriptionCredentials: AnthropicSubscriptionCredentials? = nil,
+        chatGPTSubscriptionAccounts: AgentSubscriptionAccounts<CodexAgentCredentials>? = nil,
+        anthropicSubscriptionAccounts: AgentSubscriptionAccounts<AnthropicSubscriptionCredentials>? = nil
     ) {
         self.id = AgentRemoteProvider.normalizedProviderID(id) ?? id
         self.name = name
@@ -240,6 +247,8 @@ struct SetupProviderInput {
         self.models = models
         self.chatGPTSubscriptionCredentials = chatGPTSubscriptionCredentials
         self.anthropicSubscriptionCredentials = anthropicSubscriptionCredentials
+        self.chatGPTSubscriptionAccounts = chatGPTSubscriptionAccounts
+        self.anthropicSubscriptionAccounts = anthropicSubscriptionAccounts
     }
 }
 

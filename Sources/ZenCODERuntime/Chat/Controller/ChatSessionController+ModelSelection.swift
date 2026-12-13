@@ -127,6 +127,51 @@ extension ChatSessionController {
         return ChatSelectionOutcome(change: .sessionRecreated)
     }
 
+    /// Moves the session to the subscription account the project now uses
+    /// (``ProjectSubscriptionSelectionStore``), as a model change does: the
+    /// backend stops, keeping its external tools, and the session is created
+    /// anew on the new account with the same conversation, model, agent,
+    /// tools, and task graph. The usage presented before belonged to the
+    /// previous account, and the new backend replays none of its response
+    /// ids or encrypted reasoning.
+    public func applySubscriptionAccountChange() async throws {
+        await effectivePresenter(for: nil).subscriptionAccountDidChange()
+        await managementRuntime?.shutdownBackendKeepingExternalTools()
+        try await recreateSession(reason: .subscriptionChanged)
+    }
+
+    /// The subscription the session's model runs on and its accounts, when the
+    /// project can choose between them: ChatGPT or Claude, at least two
+    /// accounts, and no credentials from the environment (which replace every
+    /// account). `nil` otherwise.
+    func switchableSubscription(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> (providerID: String, title: String, accounts: [AgentSubscriptionAccountIdentity])? {
+        guard let provider = modelCatalog.model(matching: currentEffectiveModelID())?.provider else {
+            return nil
+        }
+        let providerID = provider.isChatGPTSubscriptionProvider
+            ? AgentRemoteProvider.chatGPTSubscriptionProviderID
+            : provider.isAnthropicSubscriptionProvider ? AgentRemoteProvider.anthropicSubscriptionProviderID : nil
+        guard let providerID,
+              !ProjectSubscriptionSelectionStore.environmentProvidesCredentials(
+                  providerID: providerID,
+                  environment: environment
+              ),
+              let accounts = AgentSettingsManifestStore.load()?.subscriptionAccountIdentities(providerID: providerID),
+              accounts.count > 1 else {
+            return nil
+        }
+        return (providerID, provider.displayTitle, accounts)
+    }
+
+    /// Whether `/subscriptions` has accounts to choose from: the fact of
+    /// ``ChatCommandContext/subscriptionAccounts``. A channel reads it when the
+    /// model, agent, or session changes, not at every key.
+    public func hasSwitchableSubscriptionAccounts() -> Bool {
+        switchableSubscription() != nil
+    }
+
     /// Picks a model when the session starts without one: the only
     /// configured model, or one the host asks for together with its thinking
     /// level. Returns the notice to present, or `nil` when the session

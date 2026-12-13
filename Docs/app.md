@@ -731,7 +731,7 @@ indicator after the first one, drawn with an SF Symbol for each state:
 - the token counts (`c:` cached, `p:` prompt, `g:` generated);
 - the throughput, in `tok/s`;
 - the subscription usage (`d:` daily, `w:` weekly), when the provider reports
-  it;
+  it, cleared when `/subscriptions` changes the account;
 - the git changes of the workspace (`N files +A -D`), refreshed after each
   command and after a tool that changed files.
 
@@ -974,6 +974,7 @@ terminal's `/feature` and `/cron`:
 | --- | --- |
 | `/help` | Lists the commands the window runs |
 | `/models`, `/think`, `/agents` | Selection popovers; `/models` and `/think` change the session of the window only and are not saved as defaults |
+| `/subscriptions` | Selection popover of the accounts of the model's ChatGPT or Claude subscription, shown only with two or more accounts; the choice is saved for the window's project and the window uses it from its next turn, while the project's other open sessions keep their account until their session is recreated (see [Subscription Accounts](zen.md#subscription-accounts)) |
 | `/tools`, `/skills` | Selection popovers; `/skills` also installs and uninstalls |
 | `/feature` | Swift feature packages, with the Builder agent only, as in the terminal; see [Features](#features) |
 | `/sessions` | List, save, new (this window only), compact, delete, restore |

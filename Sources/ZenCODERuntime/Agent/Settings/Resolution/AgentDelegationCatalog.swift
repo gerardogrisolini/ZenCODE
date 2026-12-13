@@ -104,44 +104,49 @@ public enum AgentDelegationCatalogSnapshot: Sendable {
         }
         if provider.isChatGPTSubscriptionProvider,
            !Self.hasUsableChatGPTCredentials(
-               manifest.chatGPTSubscriptionCredentials
+               manifest.chatGPTSubscriptionAccounts.map(\.credentials)
            ) {
             return "the ChatGPT subscription is not authenticated"
         }
         if provider.isAnthropicSubscriptionProvider,
            !Self.hasUsableAnthropicCredentials(
-               manifest.anthropicSubscriptionCredentials
+               manifest.anthropicSubscriptionAccounts.map(\.credentials)
            ) {
             return "the Anthropic subscription is not authenticated"
         }
         return nil
     }
 
+    /// Whether the environment or any configured account supplies usable
+    /// credentials. The project's active account is always a configured one;
+    /// unusable tokens of that account surface at the request.
     static func hasUsableChatGPTCredentials(
-        _ credentials: CodexAgentCredentials?,
+        _ accounts: [CodexAgentCredentials],
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> Bool {
         if let accessToken = environment["CHATGPT_ACCESS_TOKEN"]?.nilIfBlank {
             return environment["CHATGPT_ACCOUNT_ID"]?.nilIfBlank != nil
                 || (try? ChatGPTSubscriptionAuthService.chatGPTAccountID(from: accessToken)) != nil
         }
-        guard let credentials else { return false }
-        return credentials.accessToken.nilIfBlank != nil
-            && credentials.refreshToken.nilIfBlank != nil
-            && credentials.accountID.nilIfBlank != nil
+        return accounts.contains { credentials in
+            credentials.accessToken.nilIfBlank != nil
+                && credentials.refreshToken.nilIfBlank != nil
+                && credentials.accountID.nilIfBlank != nil
+        }
     }
 
     static func hasUsableAnthropicCredentials(
-        _ credentials: AnthropicSubscriptionCredentials?,
+        _ accounts: [AnthropicSubscriptionCredentials],
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> Bool {
         if environment["ANTHROPIC_OAUTH_TOKEN"]?.nilIfBlank != nil
             || environment["ANTHROPIC_ACCESS_TOKEN"]?.nilIfBlank != nil {
             return true
         }
-        guard let credentials else { return false }
-        return credentials.accessToken.nilIfBlank != nil
-            && credentials.refreshToken.nilIfBlank != nil
+        return accounts.contains { credentials in
+            credentials.accessToken.nilIfBlank != nil
+                && credentials.refreshToken.nilIfBlank != nil
+        }
     }
 }
 

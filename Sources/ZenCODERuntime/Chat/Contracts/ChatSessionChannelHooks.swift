@@ -15,6 +15,9 @@ public enum ChatSessionRecreationReason: Sendable, Equatable {
     case agentSwitched
     /// A saved session replaced the active one and its model is loaded.
     case savedSessionLoaded
+    /// The project's subscription account changed: the session keeps its
+    /// conversation on a backend of the new account.
+    case subscriptionChanged
 }
 
 /// A selection command of the shared dispatcher, as

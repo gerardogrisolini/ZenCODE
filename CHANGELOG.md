@@ -71,6 +71,25 @@ Release tags follow the strict `vX.Y.Z` contract described in
   [Docs/zen.md](Docs/zen.md#browsing-project-memory),
   [Docs/memory.md](Docs/memory.md#browsing-entries-with-memory), and
   [Docs/app.md](Docs/app.md#memory-sidebar).
+- Several named accounts for the ChatGPT and Claude subscriptions. The models
+  stay the provider's: the first configuration of a subscription asks for its
+  name, signs in, and selects the models; then setup offers
+  `Add another ChatGPT subscription?` (or Claude), which asks only for a unique
+  name and a new sign-in, with no model discovery and no model change, also when
+  the provider is reconfigured. Each project uses one account per provider, the
+  first by default: the new `/subscriptions` command, shown after `/models` in
+  the terminal and in ZenApp only when the session's model has two or more
+  accounts and no environment credentials, saves the choice in
+  `projects/<project key>/subscriptions.json` and uses it from the next turn,
+  keeping the conversation, model, agent, tools, and task graph and clearing
+  the shown subscription usage. One account's response ids, encrypted
+  reasoning, and prompt-cache keys are never sent with another, and a model
+  the new account cannot serve fails at the next turn without a replacement.
+  `settings.json` stays at version 15: the first account keeps its tokens where
+  they were (existing configurations need no new sign-in), and the additive
+  `subscriptionAccounts` key holds the names and the further accounts; an
+  earlier `zen` that rewrites `settings.json` drops it. See
+  [Docs/zen.md](Docs/zen.md#subscription-accounts).
 
 ### Changed
 

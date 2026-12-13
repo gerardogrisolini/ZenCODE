@@ -37,7 +37,12 @@ extension ChatGPTSubscriptionGenerationClient {
         let messages = RemoteGenerationClient.initialMessages(
             cwd: cwd,
             systemPrompt: systemPrompt,
-            history: history,
+            // A response id and encrypted reasoning replay only on the account
+            // that produced them: those of another account (a saved session,
+            // the conversation before an account change) are dropped.
+            history: history.map {
+                $0.subscriptionAccountID == replayAccountID ? $0 : $0.replay(attributedTo: nil, keepsReplay: false)
+            },
             allowedToolNames: allowedToolNames
         )
         installSession(AgentSession(
@@ -154,7 +159,7 @@ extension ChatGPTSubscriptionGenerationClient {
         guard !RemoteSubscriptionModelID.modelID(fromLLMID: modelLLMID(), prefix: "chatgpt").isEmpty else {
             throw AgentCoreBackendError.missingRemoteProvider
         }
-        _ = try await ChatGPTSubscriptionAuthService.loadValidCredentials()
+        _ = try await ChatGPTSubscriptionAuthService.loadValidCredentials(accountID: subscriptionAccountID)
         let modelLLMID = modelLLMID()
         await onEvent(.modelLoaded(AgentRemoteProvider.chatGPTSubscriptionDisplayTitle + " · " + RemoteSubscriptionModelID.modelID(fromLLMID: modelLLMID, prefix: "chatgpt")))
         return modelLLMID
@@ -174,7 +179,9 @@ extension ChatGPTSubscriptionGenerationClient {
             systemPrompt: splitMessages.systemPrompt ?? session.systemPrompt,
             dynamicContext: splitMessages.dynamicContext,
             cacheKey: session.cacheKey,
-            history: splitMessages.history,
+            history: replayAccountID.map { accountID in
+                splitMessages.history.map { $0.replay(attributedTo: accountID) }
+            } ?? splitMessages.history,
             allowedToolNames: session.allowedToolNames,
             thinkingSelection: session.thinkingSelection,
             preserveThinking: session.preserveThinking

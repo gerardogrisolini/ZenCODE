@@ -83,6 +83,8 @@ extension ChatSessionController {
             ])
         case "/models":
             return await runModelsCommand(line: command)
+        case "/subscriptions":
+            return await runSubscriptionsCommand(line: command)
         case "/think":
             return await runThinkCommand(line: command)
         case "/agents":
@@ -157,6 +159,51 @@ extension ChatSessionController {
         } catch {
             return Self.failedCommand(error)
         }
+    }
+
+    /// `/subscriptions`: the accounts of the subscription the session's model
+    /// runs on (``switchableSubscription()``), the project's one marked. It
+    /// takes no arguments. Another account is saved as the project's
+    /// (``ProjectSubscriptionSelectionStore``) and the session moves to it
+    /// (``applySubscriptionAccountChange()``); a model the new account cannot
+    /// serve fails at the next turn, with no other model in its place.
+    func runSubscriptionsCommand(line: String) async -> ChatCommandOutcome {
+        guard Self.commandArguments(of: line).isEmpty,
+              let subscription = switchableSubscription() else {
+            return ChatCommandOutcome(notices: [.unknownCommand(line: line)])
+        }
+        let activeID = ProjectSubscriptionSelectionStore.activeSubscriptionID(
+            providerID: subscription.providerID,
+            manifest: AgentSettingsManifestStore.load(),
+            workspaceRootURL: workingDirectory
+        )
+        guard let chosenID = await host.chooseOne(
+            title: "\(subscription.title) accounts · project: \(Self.projectDisplayName(workingDirectory))",
+            items: subscription.accounts.map {
+                ChatChoiceItem(id: $0.id.uuidString, title: $0.name, isCurrent: $0.id == activeID)
+            },
+            selectedID: activeID?.uuidString
+        ), let account = subscription.accounts.first(where: { $0.id.uuidString == chosenID }),
+           account.id != activeID else {
+            return ChatCommandOutcome(notices: [.subscriptionAccountUnchanged])
+        }
+        do {
+            try ProjectSubscriptionSelectionStore.save(
+                subscriptionID: account.id,
+                providerID: subscription.providerID,
+                workspaceRootURL: workingDirectory
+            )
+        } catch {
+            return ChatCommandOutcome(notices: [
+                .operationFailed(description: "unable to save the subscription account: \(error.localizedDescription)"),
+            ])
+        }
+        do {
+            try await applySubscriptionAccountChange()
+        } catch {
+            return Self.failedCommand(error)
+        }
+        return ChatCommandOutcome(notices: [.subscriptionAccountSelected(name: account.name)])
     }
 
     /// `/think`: the thinking menu (``chooseThinking()``). Arguments are

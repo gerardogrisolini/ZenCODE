@@ -324,12 +324,15 @@ struct ZenControllerFacts: Sendable {
             thinking: configuration.thinkingSelection ?? selection.thinkingOverride,
             agentName: selection.agent?.name,
             // Read at every refresh, as the terminal and ACP read it at each
-            // use: `/telegram` shows once the settings enable Telegram, and
-            // `/voice` while the session model is a live voice model.
+            // use: `/telegram` shows once the settings enable Telegram,
+            // `/voice` while the session model is a live voice model, and
+            // `/subscriptions` while it runs on a subscription with several
+            // accounts.
             commandContext: ZenAppCommands.context(
                 for: selection.agent,
                 telegramConfigured: ZenAppCommands.isTelegramConfigured(),
-                liveVoiceModel: usesLiveVoiceModel
+                liveVoiceModel: usesLiveVoiceModel,
+                subscriptionAccounts: controller.hasSwitchableSubscriptionAccounts()
             ),
             startupSummary: ZenStartupSummary(
                 agentName: selection.agent?.displayName,

@@ -39,6 +39,10 @@ public enum ChatSessionNoticeText {
             return "Thinking unchanged.\n"
         case .thinkingTakesNoArguments:
             return failureText("/think does not accept arguments. Use /think to choose a level.")
+        case .subscriptionAccountUnchanged:
+            return "Subscription account unchanged.\n"
+        case let .subscriptionAccountSelected(name):
+            return "Selected subscription account: \(name)\n"
         case let .selectedAgent(agent):
             return selectedAgentText(agent)
         case let .availableAgents(agents, selected, manifestPath):

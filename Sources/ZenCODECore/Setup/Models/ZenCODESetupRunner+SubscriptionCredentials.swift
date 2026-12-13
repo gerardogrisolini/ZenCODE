@@ -26,11 +26,13 @@ extension ZenCODESetupRunner {
             || provider.baseURL == AgentRemoteProvider.anthropicSubscriptionBaseURL
     }
 
-    static func ensureChatGPTSubscriptionCredentials() async throws -> CodexAgentCredentials {
+    static func ensureChatGPTSubscriptionCredentials(
+        loadCredentials: () async throws -> CodexAgentCredentials = {
+            try await ChatGPTSubscriptionAuthService.loadValidCredentials(persistRefresh: false)
+        }
+    ) async throws -> CodexAgentCredentials {
         do {
-            return try await ChatGPTSubscriptionAuthService.loadValidCredentials(
-                persistRefresh: false
-            )
+            return try await loadCredentials()
         } catch is CancellationError {
             // A cooperative cancellation must not be mistaken for "not signed
             // in"; propagate it so the surrounding setup task unwinds.
@@ -41,6 +43,11 @@ extension ZenCODESetupRunner {
             )
         }
 
+        return try await signInChatGPTSubscription()
+    }
+
+    /// A new ChatGPT sign-in in the browser: saved credentials are never reused.
+    static func signInChatGPTSubscription() async throws -> CodexAgentCredentials {
         #if os(macOS)
         let session = try await ChatGPTSubscriptionAuthService.startSignIn(
             promptAuthorizationInput: { label in
@@ -138,7 +145,8 @@ extension ZenCODESetupRunner {
         return try await signIn()
     }
 
-    private static func signInAnthropicSubscription() async throws -> AnthropicSubscriptionCredentials {
+    /// A new Claude sign-in in the browser: saved credentials are never reused.
+    static func signInAnthropicSubscription() async throws -> AnthropicSubscriptionCredentials {
         let session = try await AnthropicSubscriptionAuthService.startSignIn()
         AgentOutput.standardError.writeString(
             """
@@ -167,5 +175,63 @@ extension ZenCODESetupRunner {
         let credentials = try await session.waitForCredentials(persist: false)
         AgentOutput.standardError.writeString("Claude Subscription connected.\n")
         return credentials
+    }
+
+    // MARK: - Accounts
+
+    /// Prompts for the name of a subscription account until it is not empty and
+    /// differs, ignoring case, from `existingNames`.
+    static func promptSubscriptionAccountName(
+        defaultValue: String? = nil,
+        existingNames: [String],
+        prompt: (String?) throws -> String = {
+            try promptString("Subscription name", defaultValue: $0, allowEmpty: false)
+        }
+    ) throws -> String {
+        while true {
+            let name = try prompt(defaultValue).trimmingCharacters(in: .whitespacesAndNewlines)
+            if name.isEmpty {
+                AgentOutput.standardError.writeString("Subscription name is required.\n")
+            } else if existingNames.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
+                AgentOutput.standardError.writeString("A subscription named \"\(name)\" already exists. Choose another name.\n")
+            } else {
+                return name
+            }
+        }
+    }
+
+    /// Offers, as many times as the operator wants, another account of a
+    /// subscription provider: a unique name and always a new sign-in through
+    /// `signIn`. It never loads the model catalog and never touches the models
+    /// or the project's active account; nothing is saved here, the returned
+    /// accounts reach `settings.json` only with the final setup transaction.
+    static func addSubscriptionAccounts<Credentials: Codable & Equatable & Sendable>(
+        to accounts: AgentSubscriptionAccounts<Credentials>,
+        providerTitle: String,
+        signIn: () async throws -> Credentials,
+        confirm: (String) throws -> Bool = { try promptYesNo($0, defaultValue: false) },
+        promptName: ([String]) throws -> String = { try promptSubscriptionAccountName(existingNames: $0) }
+    ) async throws -> AgentSubscriptionAccounts<Credentials> {
+        var accounts = accounts
+        while try confirm("Add another \(providerTitle) subscription?") {
+            let name = try promptName(
+                [accounts.primaryName ?? AgentSubscriptionAccountsManifest.defaultPrimaryName]
+                    + accounts.additional.map(\.name)
+            )
+            try Task.checkCancellation()
+            let credentials = try await signIn()
+            accounts = AgentSubscriptionAccounts(
+                primaryName: accounts.primaryName,
+                additional: accounts.additional
+                    + [AgentSubscriptionAccount(id: UUID(), name: name, credentials: credentials)]
+            )
+        }
+        return accounts
+    }
+
+    /// Whether `accountID` names an additional account, whose credentials must
+    /// not take the place of the primary ones.
+    static func isAdditionalSubscriptionAccount(_ accountID: UUID?) -> Bool {
+        accountID.map { $0 != AgentSubscriptionAccountsManifest.primaryAccountID } ?? false
     }
 }

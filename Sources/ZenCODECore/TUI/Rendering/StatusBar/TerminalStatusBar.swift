@@ -489,10 +489,15 @@ public actor TerminalStatusBar {
         state.shouldReplaceMetricsOnNextUpdate = true
     }
 
-    public func reset() {
+    /// Clears the session's facts; the subscription usage, which belongs to
+    /// the account, only when `clearsSubscriptionUsage` (an account change).
+    public func reset(clearsSubscriptionUsage: Bool = false) {
         state.latestMetrics = nil
         state.shouldReplaceMetricsOnNextUpdate = false
         state.latestContextWindow = nil
+        if clearsSubscriptionUsage {
+            state.latestSubscriptionUsage = nil
+        }
         state.latestAgentName = nil
         state.latestModelID = nil
         state.latestThinkingSelection = nil

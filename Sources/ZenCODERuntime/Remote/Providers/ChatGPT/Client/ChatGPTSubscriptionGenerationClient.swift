@@ -36,6 +36,7 @@ public actor ChatGPTSubscriptionGenerationClient: LeasedSessionRuntimeBackend {
         let allowedToolNames: Set<String>?
         let thinkingSelection: AgentThinkingSelection?
         let appMode: Bool
+        let subscriptionAccountID: UUID?
     }
 
     struct SessionIdentity: Codable, Hashable, Sendable {
@@ -71,6 +72,8 @@ public actor ChatGPTSubscriptionGenerationClient: LeasedSessionRuntimeBackend {
         let toolSelection: String?
         let appMode: Bool
         let connectionScopeID: String?
+        /// `nil` for the primary account and the environment credentials.
+        let subscriptionAccountID: UUID?
 
         init(configuration: RequestConfiguration) {
             let key = configuration.sessionKey
@@ -89,6 +92,7 @@ public actor ChatGPTSubscriptionGenerationClient: LeasedSessionRuntimeBackend {
             )
             appMode = configuration.appMode
             connectionScopeID = configuration.connectionScopeID?.nilIfBlank
+            subscriptionAccountID = configuration.subscriptionAccountID
         }
 
         init?(storageKey: String) {
@@ -136,6 +140,12 @@ public actor ChatGPTSubscriptionGenerationClient: LeasedSessionRuntimeBackend {
             Self.append(representation.toolSelection, to: &data)
             data.append(representation.appMode ? 1 : 0)
             Self.append(representation.connectionScopeID, to: &data)
+            // Only an account other than the primary one adds a field: the
+            // identities of the primary account and of the environment
+            // credentials keep their bytes, and so their warm prompt caches.
+            if let subscriptionAccountID {
+                Self.append(subscriptionAccountID.uuidString, to: &data)
+            }
             return data
         }
 
@@ -182,6 +192,17 @@ public actor ChatGPTSubscriptionGenerationClient: LeasedSessionRuntimeBackend {
     static let compactionReserveTokenCount = 20_000
 
     let configuration: AgentRuntimeConfiguration
+    /// The ChatGPT account this backend uses (`nil`: the primary account),
+    /// resolved once when the backend is created: every turn, round, and retry
+    /// loads and renews the credentials of this account only.
+    public let subscriptionAccountID: UUID?
+    /// The account the remote state of this backend belongs to (prompt-cache
+    /// identity, response ids, encrypted reasoning): `nil` for the primary
+    /// account and the environment credentials, which keep the state they
+    /// had before accounts existed.
+    var replayAccountID: UUID? {
+        subscriptionAccountID == AgentSubscriptionAccountsManifest.primaryAccountID ? nil : subscriptionAccountID
+    }
     let toolExecutor: DirectToolExecutor
     let webSocketPool: ChatGPTSubscriptionWebSocketPool
     let ownsWebSocketPool: Bool
@@ -209,9 +230,11 @@ public actor ChatGPTSubscriptionGenerationClient: LeasedSessionRuntimeBackend {
         sharedChat: AgentSharedChat? = nil,
         sharedChatSenderID: String? = nil,
         sharedChatRootSessionID: String? = nil,
-        subAgentContextualBackendFactory: DirectSubAgentContextualBackendFactory? = nil
+        subAgentContextualBackendFactory: DirectSubAgentContextualBackendFactory? = nil,
+        subscriptionAccountID: UUID? = nil
     ) {
         self.configuration = configuration
+        self.subscriptionAccountID = subscriptionAccountID
         self.webSocketPool = webSocketPool ?? ChatGPTSubscriptionWebSocketPool()
         ownsWebSocketPool = webSocketPool == nil
         self.connectionScopeID = connectionScopeID?.nilIfBlank

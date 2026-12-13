@@ -5,6 +5,12 @@ in the background, switch the active runtime model, rewrite saved IDs, or use
 public/third-party catalogs or bundled lists to find new models. The API-key
 `RemoteModelCatalogClient` remains separate.
 
+With several [subscription accounts](zen.md#subscription-accounts), discovery
+uses the credentials of the account of the project in which setup runs
+(`ProjectSubscriptionSelectionStore.activeSubscriptionID`, or the environment
+credentials). Adding a further account signs in only: it runs no discovery and
+changes no configured model, because the models belong to the provider.
+
 ## Requests and evidence
 
 - ChatGPT: `GET https://chatgpt.com/backend-api/codex/models?client_version=X.Y.Z`,

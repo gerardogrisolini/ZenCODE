@@ -24,6 +24,10 @@ struct TerminalOptionalCommandAvailability: Sendable, Equatable {
     /// the settings: it follows the model (``TerminalChat/followVoiceModel(sessionChanged:)``),
     /// so it starts `false` until the chat has read the model.
     var liveVoiceModel = false
+    /// The session model runs on a subscription with accounts to switch
+    /// (``ChatSessionController/hasSwitchableSubscriptionAccounts()``). Like
+    /// ``liveVoiceModel`` it follows the model and starts `false`.
+    var subscriptionAccounts = false
 
     static func load() -> Self {
         from(manifest: AgentSettingsManifestStore.load())
@@ -100,14 +104,16 @@ extension TerminalChat {
         Self.commandContext(
             builderAgentEnabled: AgentProfileStore.isBuilderAgent(selectedAgent),
             telegramEnabled: optionalCommandAvailability.telegramEnabled,
-            liveVoiceModel: optionalCommandAvailability.liveVoiceModel
+            liveVoiceModel: optionalCommandAvailability.liveVoiceModel,
+            subscriptionAccounts: optionalCommandAvailability.subscriptionAccounts
         )
     }
 
     nonisolated static func commandContext(
         builderAgentEnabled: Bool,
         telegramEnabled: Bool,
-        liveVoiceModel: Bool
+        liveVoiceModel: Bool,
+        subscriptionAccounts: Bool
     ) -> ChatCommandContext {
         var context: ChatCommandContext = []
         if builderAgentEnabled {
@@ -118,6 +124,9 @@ extension TerminalChat {
         }
         if liveVoiceModel {
             context.insert(.liveVoiceModel)
+        }
+        if subscriptionAccounts {
+            context.insert(.subscriptionAccounts)
         }
         return context
     }

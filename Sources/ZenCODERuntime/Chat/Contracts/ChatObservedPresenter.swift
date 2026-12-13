@@ -79,6 +79,10 @@ struct ChatObservedPresenter: ChatSessionPresenter {
         await present { await $0.presentSubscriptionUsage(status) }
     }
 
+    func subscriptionAccountDidChange() async {
+        await present { await $0.subscriptionAccountDidChange() }
+    }
+
     func presentToolCallPreview(_ preview: DirectAgentToolCallPreview) async {
         await present { await $0.presentToolCallPreview(preview) }
     }

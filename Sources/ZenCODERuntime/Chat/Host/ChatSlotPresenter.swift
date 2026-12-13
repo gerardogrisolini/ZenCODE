@@ -166,6 +166,10 @@ final class ChatSlotPresenter: ChatSessionPresenter {
         await releasedActivePresenter().presentSubscriptionUsage(status)
     }
 
+    func subscriptionAccountDidChange() async {
+        await releasedActivePresenter().subscriptionAccountDidChange()
+    }
+
     func presentToolCallPreview(_ preview: DirectAgentToolCallPreview) async {
         // The preview does not close the block: the `presentToolCallStarted`
         // that follows does, so the live text is left as it is.

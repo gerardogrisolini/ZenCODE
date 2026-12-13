@@ -63,17 +63,17 @@ public actor AnthropicSubscriptionGenerationClient: LeasedSessionRuntimeBackend 
     var sessionRequestOverhead: [String: SubscriptionCompactionSupport.RequestOverhead] = [:]
     private var nextSessionGeneration: UInt64 = 0
     let messagesEndpointURLOverride: URL?
+    /// The Claude account this backend uses (`nil`: the primary account),
+    /// resolved once when the backend is created: every turn, round, and retry
+    /// loads and renews the credentials of this account only.
+    public let subscriptionAccountID: UUID?
     /// Loads credentials at the start of every tool round, renewing them when
     /// they are inside the expiry margin. Injectable so deterministic tests can
     /// exercise mid-turn recovery without the persisted manifest.
-    var credentialsLoader: @Sendable () async throws -> AnthropicSubscriptionCredentials = {
-        try await AnthropicSubscriptionAuthService.loadValidCredentials()
-    }
+    var credentialsLoader: @Sendable () async throws -> AnthropicSubscriptionCredentials
     /// Forces a token refresh after the service rejected the access token
     /// (HTTP 401/403) even though the local expiry window still looked valid.
-    var credentialsRefresher: @Sendable (AnthropicSubscriptionCredentials) async throws -> AnthropicSubscriptionCredentials = {
-        try await AnthropicSubscriptionAuthService.refresh(credentials: $0)
-    }
+    var credentialsRefresher: @Sendable (AnthropicSubscriptionCredentials) async throws -> AnthropicSubscriptionCredentials
 
     func setCredentialProviders(
         load: @escaping @Sendable () async throws -> AnthropicSubscriptionCredentials,
@@ -96,11 +96,19 @@ public actor AnthropicSubscriptionGenerationClient: LeasedSessionRuntimeBackend 
         sharedChat: AgentSharedChat? = nil,
         sharedChatSenderID: String? = nil,
         sharedChatRootSessionID: String? = nil,
-        subAgentContextualBackendFactory: DirectSubAgentContextualBackendFactory? = nil
+        subAgentContextualBackendFactory: DirectSubAgentContextualBackendFactory? = nil,
+        subscriptionAccountID: UUID? = nil
     ) {
         self.configuration = configuration
         self.provider = provider
         self.thinkingOptions = thinkingOptions
+        self.subscriptionAccountID = subscriptionAccountID
+        credentialsLoader = {
+            try await AnthropicSubscriptionAuthService.loadValidCredentials(accountID: subscriptionAccountID)
+        }
+        credentialsRefresher = {
+            try await AnthropicSubscriptionAuthService.refresh(credentials: $0, accountID: subscriptionAccountID)
+        }
         let resolvedTransport = transport ?? RemoteTransportCore()
         self.transport = resolvedTransport
         ownsTransport = transport == nil
