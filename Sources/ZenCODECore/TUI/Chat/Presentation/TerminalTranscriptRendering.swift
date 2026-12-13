@@ -128,8 +128,6 @@ enum TerminalTranscriptRendering {
 /// agent's transcript at once (``rendered(_:kind:isTerminal:surface:)``).
 /// Both therefore render a block the same way:
 ///
-/// - a bold span glued to the end of a sentence starts a new paragraph
-///   (``TerminalChatTextFormatting/normalizedBoldSectionBreak(_:state:)``);
 /// - the Markdown formatter of the block's kind, set up for the surface
 ///   (``TerminalTranscriptSurface``);
 /// - a response opens with ``TerminalTranscriptRendering/assistantMark``,
@@ -153,7 +151,6 @@ struct TerminalTranscriptTextBlock {
     /// Whether the mark of a response is still to be emitted: it is again
     /// after ``finish()``, so every response gets exactly one.
     private var isMarkPending = true
-    private var boldBreakState = TerminalChatBoldBreakState()
     private var markdownFormatter: TerminalMarkdownStreamFormatter
     private let isTerminal: Bool
     private let isPanel: Bool
@@ -190,19 +187,10 @@ struct TerminalTranscriptTextBlock {
         }
     }
 
-    /// Whether a single `*` of the last delta is held back until the next one
-    /// tells whether it opens a `**`.
-    var holdsAsterisk: Bool {
-        boldBreakState.pendingAsterisk
-    }
-
-    /// `delta` with a paragraph break before a bold span glued to the end of
-    /// a sentence. Streaming-safe: the `.` and the two `*` may arrive in
-    /// separate deltas, so a single `*` is held back (``holdsAsterisk``). On
-    /// a panel the control characters of `delta` become spaces first.
-    mutating func normalized(_ delta: String) -> String {
-        let source = isPanel ? TerminalTranscriptRendering.panelSafeText(delta, preservingTabs: true) : delta
-        return TerminalChatTextFormatting.normalizedBoldSectionBreak(source, state: &boldBreakState)
+    /// `delta` as the model wrote it. On a panel the control characters of
+    /// `delta` become spaces first.
+    func normalized(_ delta: String) -> String {
+        isPanel ? TerminalTranscriptRendering.panelSafeText(delta, preservingTabs: true) : delta
     }
 
     /// The rendering of `normalized`, text that ``normalized(_:)`` returned:
@@ -212,20 +200,14 @@ struct TerminalTranscriptTextBlock {
         decorated(markdownFormatter.consume(normalized))
     }
 
-    /// Ends the block: the `*` still held back and the Markdown still pending,
-    /// rendered and decorated; `nil` when the block had not begun. The next
-    /// response is opened by the mark again.
+    /// Ends the block: the Markdown still pending, rendered and decorated;
+    /// `nil` when the block had not begun. The next response is opened by the
+    /// mark again.
     mutating func finish() -> String? {
         guard isStreaming else {
-            boldBreakState = TerminalChatBoldBreakState()
             return nil
         }
-        let flushed = TerminalChatTextFormatting.flushBoldSectionBreak(state: &boldBreakState)
-        var rendered = ""
-        if !flushed.isEmpty {
-            rendered += markdownFormatter.consume(flushed)
-        }
-        rendered += markdownFormatter.finish()
+        let rendered = markdownFormatter.finish()
         isStreaming = false
         let output = decorated(rendered)
         isMarkPending = true

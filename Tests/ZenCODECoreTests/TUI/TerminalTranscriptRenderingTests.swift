@@ -143,6 +143,19 @@ struct TerminalTranscriptRenderingTests {
     }
 
     @Test
+    func aBoldSpanGluedToASentenceIsLeftWhereTheModelWroteIt() {
+        let rendered = TerminalTranscriptTextBlock.rendered(
+            "Done.**Next** step",
+            kind: .assistant,
+            isTerminal: false,
+            surface: .scrollback
+        )
+
+        #expect(!rendered.contains("\n**Next**"))
+        #expect(rendered.contains("Done.**Next** step"))
+    }
+
+    @Test
     func aPanelCarriesOnlyTheRenderersStyling() {
         let rows = Self.detailRows(
             [.assistantText("See [docs](https://example.com) \u{1B}[2Jnow\u{07}.")],

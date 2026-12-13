@@ -8,12 +8,6 @@
 import Foundation
 import ZenCODERuntime
 
-struct TerminalChatBoldBreakState {
-    var previousCharacter: Character?
-    var pendingAsterisk = false
-    var isBoldSpanOpen = false
-}
-
 extension TerminalChat {
     public func printActiveToolsIfNeeded() async {
         guard !didPrintActiveTools else {

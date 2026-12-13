@@ -16,12 +16,10 @@ extension TerminalChatRenderCoordinator {
 
     func writeThought(_ delta: String) {
         let normalizedDelta = thoughtStreamingState.normalized(delta)
-        let hasPendingAsterisk = thoughtStreamingState.holdsAsterisk
-        guard !normalizedDelta.isEmpty || hasPendingAsterisk else {
+        guard !normalizedDelta.isEmpty else {
             return
         }
         guard thoughtStreamingState.isStreaming
-                || hasPendingAsterisk
                 || !normalizedDelta.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return
         }

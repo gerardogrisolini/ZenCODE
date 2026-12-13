@@ -153,12 +153,16 @@ Release tags follow the strict `vX.Y.Z` contract described in
   with the Telegram text instead of reaching the model as a prompt.
 - In the TUI, the `/subagent` detail renders the sub-agent's transcript with
   the same code as the main chat, so it no longer drifts from it: a response
-  now opens with `💬`, a bold title glued to the end of a sentence starts a new
-  paragraph, a stray `**` is shown as the main chat shows it, every prompt
-  after the first is preceded by the rule between turns, and a reasoning block
-  without visible text has no row (it showed `🤔 thinking…` alone). Control
-  characters of a response become spaces there, as they already did in the
-  reasoning, so they can no longer disturb the panel.
+  now opens with `💬`, a stray `**` is shown as the main chat shows it, every
+  prompt after the first is preceded by the rule between turns, and a
+  reasoning block without visible text has no row (it showed `🤔 thinking…`
+  alone). Control characters of a response become spaces there, as they
+  already did in the reasoning, so they can no longer disturb the panel.
+- In the TUI, a bold text glued to the end of a sentence (for example
+  `…done.**Next**`) is no longer moved to a new paragraph, neither in the
+  responses and the reasoning of the main chat, nor in the `/subagent` detail,
+  nor in the live reasoning of a sub-agent: the text is shown as the model
+  writes it, as the macOS app does.
 
 ## [9.0.0] - 2026-12-12
 

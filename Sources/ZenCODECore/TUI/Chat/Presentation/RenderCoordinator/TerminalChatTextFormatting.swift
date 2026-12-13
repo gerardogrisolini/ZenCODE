@@ -98,62 +98,6 @@ enum TerminalChatTextFormatting {
         }
     }
 
-    /// Inserts a paragraph break before an inline bold span (`**`) that is glued
-    /// to the end of a sentence (e.g. `…done.**Next section**`). Streaming-safe:
-    /// the `.`/`!`/`?` and the two `*` may arrive in separate deltas, so a single
-    /// pending `*` is held back until the next delta confirms the `**` opener.
-    static func normalizedBoldSectionBreak(
-        _ delta: String,
-        state: inout TerminalChatBoldBreakState
-    ) -> String {
-        var output = ""
-
-        func appendCharacter(_ character: Character) {
-            output.append(character)
-            state.previousCharacter = character
-        }
-
-        for character in delta {
-            if state.pendingAsterisk {
-                state.pendingAsterisk = false
-                if character == "*" {
-                    // Confirmed `**`. Break only before an opener glued to a
-                    // sentence end or directly to a previous closing `**`
-                    // (back-to-back bold section titles).
-                    let isOpener = !state.isBoldSpanOpen
-                    if isOpener,
-                       let previous = state.previousCharacter,
-                       previous == "." || previous == "!" || previous == "?" || previous == "*" {
-                        output.append("\n")
-                    }
-                    state.isBoldSpanOpen.toggle()
-                    output.append("**")
-                    state.previousCharacter = "*"
-                    continue
-                }
-                // The earlier `*` was not part of a `**`; emit it as content.
-                appendCharacter("*")
-                // Fall through to process the current character below.
-            }
-
-            if character == "*" {
-                state.pendingAsterisk = true
-                continue
-            }
-
-            appendCharacter(character)
-        }
-
-        return output
-    }
-
-    /// Emits any single `*` held back across delta boundaries and resets state.
-    static func flushBoldSectionBreak(state: inout TerminalChatBoldBreakState) -> String {
-        let flushed = state.pendingAsterisk ? "*" : ""
-        state = TerminalChatBoldBreakState()
-        return flushed
-    }
-
     static func chatSpacingNormalized(
         _ text: String,
         state: inout ChatSpacingState

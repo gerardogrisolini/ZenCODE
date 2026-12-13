@@ -21,12 +21,6 @@ extension TerminalChat {
             return nil
         }
 
-        var boldBreakState = TerminalChatBoldBreakState()
-        var normalized = TerminalChatTextFormatting.normalizedBoldSectionBreak(
-            sanitized,
-            state: &boldBreakState
-        )
-        normalized += TerminalChatTextFormatting.flushBoldSectionBreak(state: &boldBreakState)
         var formatter = TerminalMarkdownStreamFormatter(
             isEnabled: standardErrorIsTerminal,
             renderWidth: TerminalSubAgentOverviewLayout.overviewWrapWidth(indentation: 3),
@@ -34,7 +28,7 @@ extension TerminalChat {
             supportsHyperlinks: false,
             removesUnbalancedStrongMarkers: true
         )
-        let rendered = formatter.consume(normalized) + formatter.finish()
+        let rendered = formatter.consume(sanitized) + formatter.finish()
         // Markdown entities can decode to controls too. Reapply the safety
         // boundary after parsing, allowing only SGR for the thinking style pass.
         return TerminalChatTextFormatting.renderThoughtMarkdown(
