@@ -134,11 +134,20 @@ public nonisolated struct MemoryEntry: Identifiable, Codable, Hashable, Sendable
     }
 
     public var title: String {
-        let firstLine = MemoryEntryMetadata.titleLine(of: content) ?? "Memory"
+        let firstLine = fullTitle
         guard firstLine.count > 80 else {
-            return firstLine.isEmpty ? "Memory" : firstLine
+            return firstLine
         }
         return String(firstLine.prefix(77)).trimmingCharacters(in: .whitespacesAndNewlines) + "..."
+    }
+
+    /// The line ``title`` is made of, not cut: the `Summary:` of the content
+    /// when present, otherwise its first line that is not a timestamp
+    /// annotation; `Memory` when the content has none. For a view that cuts
+    /// the line itself, at its own width.
+    package var fullTitle: String {
+        let firstLine = MemoryEntryMetadata.titleLine(of: content) ?? ""
+        return firstLine.isEmpty ? "Memory" : firstLine
     }
 
     /// Structured metadata derived from the entry's journal-shaped content.

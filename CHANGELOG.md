@@ -42,7 +42,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
   active and archived, newest first. In the terminal it opens a modal panel, drawn
   like the `/subagent`, `/artifacts`, and `/tools logs` ones and refused while a
   prompt is generating: a list of the entries (a single entry opens its detail
-  directly) and, for each, its metadata and whole content, never its embedding
+  directly), each with a dot, orange when active and grey when archived, its
+  summary as wide as the panel, and its creation time, category, and tags below
+  it; and, for each entry, its metadata and whole content, never its embedding
   vector. Where the agent's memory tools allow it, `A` archives, `R` restores, and
   `D` deletes the entry shown (`memory.archive`, `memory.restore`, and both
   `memory.archive` and `memory.write`), after a confirmation that only `Y`

@@ -464,7 +464,8 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
 
     /// `TerminalCheckboxMenu.fitLine` without the leading trim: newlines become
     /// spaces and trailing whitespace is dropped, but the leading indentation
-    /// of list rows and transcript lines is preserved.
+    /// of list rows and transcript lines is preserved. A cut row ends with a
+    /// single `...`, within `width`.
     private static func fitRow(_ text: String, width: Int) -> String {
         var singleLine = text.replacingOccurrences(of: "\n", with: " ")
         while singleLine.last?.isWhitespace == true {
@@ -472,6 +473,6 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
         }
         guard TerminalANSIText.visibleWidth(singleLine) > width else { return singleLine }
         guard width > 3 else { return TerminalANSIText.truncate(singleLine, to: max(0, width)) }
-        return TerminalANSIText.truncate(singleLine, to: width - 3) + "..."
+        return TerminalANSIText.truncate(singleLine, to: width, ellipsis: "...", ellipsisWidth: 3)
     }
 }

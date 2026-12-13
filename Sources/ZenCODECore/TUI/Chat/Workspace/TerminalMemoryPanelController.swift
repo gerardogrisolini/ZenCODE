@@ -60,8 +60,11 @@ import ZenCODERuntime
 /// to the adjacent entry of the list (the next one, else the previous), and
 /// the panel closes when it was the last. A failure is shown in the panel.
 ///
-/// Archived entries are listed with the indicator ``archivedLabel`` and drawn
-/// muted on a terminal, whole row, and marked in the header of their detail.
+/// The list draws each entry as a block: ``entryMarker``, orange for an active
+/// entry and grey for an archived one (whose summary is muted too), and the
+/// entry's summary as wide as the panel, then a muted row with its creation
+/// time, category and tags (``choiceEntries(_:standardErrorIsTerminal:)``).
+/// The header of an archived entry's detail carries ``archivedLabel``.
 /// An entry's detail is the entry alone: its content in full and its metadata
 /// (``Record/fields``), and never its embedding vector, which the controller
 /// does not even keep (``Record``). Every text that comes from an entry goes
@@ -172,8 +175,15 @@ final class TerminalMemoryPanelController {
 
         /// The entry's identifier.
         let id: String
-        /// The entry's title (`MemoryEntry.title`), on one line.
+        /// The entry's title (`MemoryEntry.title`), on one line: the header of
+        /// its detail and of the delete confirmation.
         let title: String
+        /// The line the title is made of, not cut (`MemoryEntry.fullTitle`), on
+        /// one line: the entry's row in the list, which the panel cuts at its
+        /// own width.
+        let summary: String
+        /// The entry's tags, each on one line, the blank ones left out.
+        let tags: [String]
         /// The entry's category (`fact`, `preference`, `entity`, `correction`).
         let category: String
         let isArchived: Bool
@@ -202,8 +212,11 @@ final class TerminalMemoryPanelController {
 
         init(_ entry: MemoryEntry, timeZone: TimeZone) {
             let safeTitle = TerminalMemoryPanelController.safeLine(entry.title)
+            let safeSummary = TerminalMemoryPanelController.safeLine(entry.fullTitle)
             id = entry.id.uuidString
             title = safeTitle.isEmpty ? "Memory" : safeTitle
+            summary = safeSummary.isEmpty ? "Memory" : safeSummary
+            tags = entry.tags.map(TerminalMemoryPanelController.safeLine).filter { !$0.isEmpty }
             category = TerminalMemoryPanelController.safeLine(entry.category.rawValue)
             isArchived = entry.isArchived
             updatedAt = entry.updatedAt
@@ -315,8 +328,14 @@ final class TerminalMemoryPanelController {
 
     /// The label of the panel's top border.
     nonisolated static let title = " 🧠 Memory "
-    /// The indicator of an archived entry, in the list and in the detail.
+    /// The indicator of an archived entry: in the header of its detail and,
+    /// without colors, in its row of the list.
     nonisolated static let archivedLabel = "Archived"
+    /// The one-column dot that opens an entry of the list: on a terminal it is
+    /// orange (`TerminalStyle.Status.active`) for an active entry and grey
+    /// (`TerminalStyle.Text.muted`, the color of an inactive status) for an
+    /// archived one.
+    nonisolated static let entryMarker = "\u{25CF}"
     /// The body of the detail of an entry whose content is blank.
     nonisolated static let noContentRow = "No content recorded for this entry."
     /// The body of the panel while ``load(_:)`` reads the entries.
@@ -1093,44 +1112,59 @@ final class TerminalMemoryPanelController {
         muted(loadingRow, standardErrorIsTerminal: standardErrorIsTerminal)
     }
 
-    /// The list's entries: one row per entry, its date, its category, the
-    /// indicator ``archivedLabel`` of an archived entry and its title, in the
-    /// columns of the widest of each, in the order of `records`. An entry's id
-    /// is the id (UUID) of its record.
+    /// The list's entries, in the order of `records`: a block of two rows per
+    /// entry, whose id is the id (UUID) of its record.
     ///
-    /// On a terminal the row opens with a reset: the panel draws the focused
-    /// entry in its accent, which so colors its `▸` alone. The date is muted,
-    /// and an archived entry is muted whole, so it stays quieter than the
-    /// others whether it is focused or not.
+    /// - The title row is ``entryMarker`` and the entry's ``Record/summary``,
+    ///   whole: the panel cuts it only at its own width, so a wide terminal
+    ///   shows more of it.
+    /// - The detail row, which the panel indents under the summary, is the
+    ///   creation time, the category and the tags, joined by ` · `
+    ///   (``choiceDetail(_:standardErrorIsTerminal:)``).
+    ///
+    /// On a terminal the title row opens with a reset: the panel draws the
+    /// focused entry in its accent, which so colors its `▸` alone. The dot is
+    /// orange for an active entry and grey for an archived one, whose summary
+    /// is muted too; the detail row is muted for every entry, so an archived
+    /// entry stays quieter than the others whether it is focused or not.
+    /// Without colors the dot cannot tell the states apart, and the detail row
+    /// of an archived entry ends with ``archivedLabel`` instead.
     nonisolated static func choiceEntries(
         _ records: [Record],
         standardErrorIsTerminal: Bool
     ) -> [TerminalSubAgentDetailPanel.ChoiceEntry] {
-        let categoryWidth = records.map(\.category.count).max() ?? 0
-        let hasArchived = records.contains(where: \.isArchived)
-        let separator = "  "
-        return records.map { record in
-            let category = record.category.padding(toLength: categoryWidth, withPad: " ", startingAt: 0)
-            var middle = category + separator
-            if hasArchived {
-                let label = record.isArchived ? archivedLabel : ""
-                middle += label.padding(toLength: archivedLabel.count, withPad: " ", startingAt: 0) + separator
-            }
-            let title: String
-            if !standardErrorIsTerminal {
-                title = record.time + separator + middle + record.title
-            } else if record.isArchived {
-                title = TerminalStyle.reset + muted(
-                    record.time + separator + middle + record.title,
-                    standardErrorIsTerminal: true
+        records.map { record in
+            let detail = choiceDetail(record, standardErrorIsTerminal: standardErrorIsTerminal)
+            guard standardErrorIsTerminal else {
+                return TerminalSubAgentDetailPanel.ChoiceEntry(
+                    id: record.id,
+                    title: entryMarker + " " + record.summary,
+                    details: [detail]
                 )
-            } else {
-                title = TerminalStyle.reset
-                    + muted(record.time, standardErrorIsTerminal: true)
-                    + separator + middle + record.title
             }
-            return TerminalSubAgentDetailPanel.ChoiceEntry(id: record.id, title: title)
+            let dotColor = record.isArchived ? TerminalStyle.Text.muted : TerminalStyle.Status.active
+            let summary = record.isArchived ? muted(record.summary, standardErrorIsTerminal: true) : record.summary
+            return TerminalSubAgentDetailPanel.ChoiceEntry(
+                id: record.id,
+                title: TerminalStyle.reset + dotColor + entryMarker + TerminalStyle.reset + " " + summary,
+                details: [muted(detail, standardErrorIsTerminal: true)]
+            )
         }
+    }
+
+    /// The detail row of an entry of the list, unstyled: its creation time,
+    /// its category and its tags (left out when it has none), joined by
+    /// ` · `; without colors (`standardErrorIsTerminal` false),
+    /// ``archivedLabel`` ends the row of an archived entry.
+    nonisolated static func choiceDetail(_ record: Record, standardErrorIsTerminal: Bool) -> String {
+        var parts = [record.time, record.category]
+        if !record.tags.isEmpty {
+            parts.append(record.tags.joined(separator: ", "))
+        }
+        if record.isArchived, !standardErrorIsTerminal {
+            parts.append(archivedLabel)
+        }
+        return parts.joined(separator: " · ")
     }
 
     /// The header of an entry's detail: its title, in full (wrapped at

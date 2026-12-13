@@ -91,7 +91,7 @@ struct TerminalMemoryPanelControllerTests {
     // MARK: - List and navigation
 
     @Test("The list keeps the order of the read and opens focused on the newest entry")
-    func listOpensOnTheNewestEntry() async {
+    func listOpensOnTheNewestEntry() async throws {
         let rig = MemoryPanelRig()
         await rig.load(Self.threeEntries)
 
@@ -105,7 +105,9 @@ struct TerminalMemoryPanelControllerTests {
         let focused = rows.first { $0.contains("▸") }
         #expect(focused?.contains("Charlie note") == true)
         #expect(rows.firstIndex { $0.contains("Charlie note") } ?? .max < rows.firstIndex { $0.contains("Bravo note") } ?? 0)
-        #expect(rows.contains { $0.contains("2026-11-15 10:00") && $0.contains("Bravo note") })
+        // Each entry is a block: its summary, then its time and category below it.
+        let bravo = try #require(rows.firstIndex { $0.contains("Bravo note") })
+        #expect(rows[bravo + 1].contains("2026-11-15 10:00 · fact"))
         #expect(rig.recorder.bottomBorder.contains("Enter open"))
     }
 
@@ -168,42 +170,62 @@ struct TerminalMemoryPanelControllerTests {
 
     // MARK: - Archived entries
 
-    @Test("An archived entry carries the Archived indicator in the list, aligned with the others")
+    @Test("The list draws a dot and the summary, then the time, category and tags of each entry")
     func archivedEntriesAreFlaggedInTheList() {
         let records = [
-            Controller.Record(Fixtures.entry("Alpha note"), timeZone: Fixtures.utc),
+            Controller.Record(Fixtures.entry("Alpha note", tags: ["tui", "memory"]), timeZone: Fixtures.utc),
             Controller.Record(Fixtures.entry("Bravo note", archived: true, category: .preference), timeZone: Fixtures.utc),
         ]
 
-        let plain = Controller.choiceEntries(records, standardErrorIsTerminal: false).map(\.title)
-        #expect(!plain[0].contains(Controller.archivedLabel))
-        #expect(plain[1].contains(Controller.archivedLabel))
-        let alpha = plain[0].range(of: "Alpha note").map { plain[0].distance(from: plain[0].startIndex, to: $0.lowerBound) }
-        let bravo = plain[1].range(of: "Bravo note").map { plain[1].distance(from: plain[1].startIndex, to: $0.lowerBound) }
-        #expect(alpha != nil && alpha == bravo)
-
-        // A list with no archived entry reserves no column for the indicator.
-        let none = Controller.choiceEntries([records[0]], standardErrorIsTerminal: false).map(\.title)
-        #expect(none == ["2026-11-14 10:00  fact  Alpha note"])
+        let plain = Controller.choiceEntries(records, standardErrorIsTerminal: false)
+        #expect(plain[0].title == "● Alpha note")
+        #expect(plain[0].details == ["2026-11-14 10:00 · fact · tui, memory"])
+        // Without colors the dot cannot tell the states apart: the label does.
+        #expect(plain[1].title == "● Bravo note")
+        #expect(plain[1].details == ["2026-11-14 10:00 · preference · \(Controller.archivedLabel)"])
     }
 
-    @Test("On a terminal an archived entry is muted whole and an active one is not")
+    @Test("The list shows the whole summary, which only the panel cuts at its width")
+    func theListKeepsTheWholeSummary() async throws {
+        let summary = "Summary: " + (1...30).map { "word\($0)" }.joined(separator: " ")
+        let record = Controller.Record(Fixtures.entry(summary + "\nState: kept out of the list"), timeZone: Fixtures.utc)
+
+        // The title of the detail stays the entry's short title.
+        #expect(record.title.count == 80)
+        #expect(record.title.hasSuffix("..."))
+        let entry = try #require(Controller.choiceEntries([record], standardErrorIsTerminal: false).first)
+        #expect(entry.title == "● " + String(summary.dropFirst("Summary: ".count)))
+        #expect(record.summary.hasSuffix("word30"))
+
+        // A wide panel draws far more of it than the 80 columns of the title.
+        let rig = MemoryPanelRig(columns: 200)
+        await rig.load([
+            Fixtures.entry(summary, day: 15),
+            Fixtures.entry("Short note"),
+        ])
+        #expect(rig.recorder.text.contains("word25 word26"))
+        // A row wider than the panel ends with one ellipsis, not two.
+        let cut = try #require(rig.recorder.text.split(separator: "\n").first { $0.contains("word25") })
+        #expect(cut.contains("... │"))
+        #expect(!cut.contains("…"))
+    }
+
+    @Test("On a terminal the dot is orange for an active entry and grey for an archived one, muted whole")
     func archivedEntriesAreMutedOnATerminal() {
         let records = [
             Controller.Record(Fixtures.entry("Alpha note"), timeZone: Fixtures.utc),
             Controller.Record(Fixtures.entry("Bravo note", archived: true), timeZone: Fixtures.utc),
         ]
         let reset = TerminalStyle.reset, muted = TerminalStyle.Text.muted
+        let marker = Controller.entryMarker
 
-        let titles = Controller.choiceEntries(records, standardErrorIsTerminal: true).map(\.title)
+        let entries = Controller.choiceEntries(records, standardErrorIsTerminal: true)
 
-        #expect(titles[0].hasPrefix(reset))
-        #expect(titles[0].hasSuffix("Alpha note"))
-        #expect(!titles[0].contains(Controller.archivedLabel))
-        #expect(titles[1].hasPrefix(reset + muted))
-        #expect(titles[1].hasSuffix(reset))
-        #expect(titles[1].contains(Controller.archivedLabel))
-        #expect(TerminalANSIText.stripANSI(titles[1]).hasSuffix("Bravo note"))
+        #expect(entries[0].title == reset + TerminalStyle.Status.active + marker + reset + " Alpha note")
+        #expect(entries[1].title == reset + muted + marker + reset + " " + muted + "Bravo note" + reset)
+        #expect(entries.allSatisfy { !$0.title.contains(Controller.archivedLabel) })
+        #expect(entries[0].details == [muted + "2026-11-14 10:00 · fact" + reset])
+        #expect(entries[1].details == [muted + "2026-11-14 10:00 · fact" + reset])
     }
 
     @Test("The detail of an archived entry says so in its header and its metadata")
@@ -320,7 +342,7 @@ struct TerminalMemoryPanelControllerTests {
         )
         let record = Controller.Record(entry, timeZone: Fixtures.utc)
 
-        let rows = Controller.choiceEntries([record], standardErrorIsTerminal: false).map(\.title)
+        let rows = Controller.choiceEntries([record], standardErrorIsTerminal: false).flatMap { [$0.title] + $0.details }
             + Controller.headerRows(record, position: 1, count: 1, width: 30, standardErrorIsTerminal: false)
             + Controller.bodyRows(record, width: 30, standardErrorIsTerminal: false)
 

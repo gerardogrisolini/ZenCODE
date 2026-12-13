@@ -2266,10 +2266,11 @@ opened: it does not follow the graph, so open it again to read it again.
   <name>.`
 - With a single entry its detail opens directly, and `Esc` closes the panel
   there.
-- With several, the list has one row per entry, newest first, and opens on the
-  newest: the creation time, the category, an `Archived` indicator on archived
-  entries (the row is drawn muted), and the title. `↑`/`↓` choose, `Enter` opens
-  the entry, and `Esc` or `q` close the list.
+- With several, the list shows them newest first and opens on the newest. Each
+  entry is a dot, orange for an active entry and grey for an archived one
+  (drawn muted), and its summary as wide as the panel, with its creation time,
+  category, and tags on the row below. `↑`/`↓` choose, `Enter` opens the
+  entry, and `Esc` or `q` close the list.
 - The detail of an entry shows its ID, status, category, author, tags, source,
   trust, confidence, access count, creation and update dates, and embedding
   model, then its whole content, never its embedding vector. `↑`/`↓`,
