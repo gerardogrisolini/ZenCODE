@@ -40,6 +40,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- TUI: in the detail of a sub-agent (`/subagent`), of a file (`/artifacts`),
+  and of a tool call (`/tools logs`) the header is back at the top of the
+  panel, just below its top border, followed by its separator, and stays fixed
+  while the transcript, the diff, or the entry scrolls under it.
 - ACP: a session no longer opens with the `Agent: … · Model: … · Thinking: …`
   message. Clients showed it as an answer of the agent, again at every restart
   of `zen --acp` (Orca, for example, at every resume). The model and the
