@@ -221,11 +221,13 @@ struct TerminalMemoryPanelWriteTests {
         return focused
     }
 
-    /// A panel over `store`, opened with the grant of `grant`.
+    /// A panel over `store`, opened with the grant of `grant`. The default
+    /// height fits the whole detail of an entry, metadata included, between
+    /// the margins of the panel.
     private static func openRig(
         _ store: MemoryPanelFakeStore,
         grant: MemoryPanelGrant = MemoryPanelGrant(),
-        rows: Int = 16
+        rows: Int = 18
     ) async -> MemoryPanelRig {
         let rig = MemoryPanelRig(
             rows: rows,

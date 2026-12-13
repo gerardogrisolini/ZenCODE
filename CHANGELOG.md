@@ -66,6 +66,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
   and of a tool call (`/tools logs`) the header is back at the top of the
   panel, just below its top border, followed by its separator, and stays fixed
   while the transcript, the diff, or the entry scrolls under it.
+- TUI: the `/subagent`, `/artifacts`, `/tools logs`, and `/memory` panels keep
+  one blank row below their top border and one above their bottom border, in
+  the list as in the detail, also while the content scrolls. The header of a
+  sub-agent no longer ends with a blank row before its separator.
 - ACP: a session no longer opens with the `Agent: … · Model: … · Thinking: …`
   message. Clients showed it as an answer of the agent, again at every restart
   of `zen --acp` (Orca, for example, at every resume). The model and the

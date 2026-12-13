@@ -61,18 +61,22 @@ public enum TerminalSubAgentDetailAction: Sendable, Equatable {
 ///
 /// - the top and bottom borders take one row each, leaving
 ///   `interior = max(0, frameRows - 2)` rows;
+/// - one blank margin row sits below the top border and one above the
+///   bottom border, in every mode, while `interior >= 3`; a shorter frame
+///   drops both, so the content keeps at least one row. The rest is
+///   `content = interior - 2` rows (`interior` without margins);
 /// - the header and its `├─┤` separator together take at most
-///   `interior / 2` rows (rounded down), so the body always keeps at least
-///   half of the interior rows, and at least one when `interior >= 1`;
-/// - the first `min(headerRows.count, interior / 2 - 1)` header rows are
+///   `content / 2` rows (rounded down), so the body always keeps at least
+///   half of the content rows, and at least one when `content >= 1`;
+/// - the first `min(headerRows.count, content / 2 - 1)` header rows are
 ///   shown; when that is zero neither the header nor the separator is drawn;
-/// - the body gets every remaining interior row.
+/// - the body gets every remaining content row.
 ///
 /// The body capacity therefore depends only on the header and the frame
 /// height, never on the body length, so a growing transcript does not move
 /// the frame. `scrollOffset` and `isFollowing` always refer to `bodyRows`.
-/// The header and its separator sit immediately below the top border, above
-/// the body window and its blank padding, and stay fixed as the body scrolls.
+/// The header and its separator sit right after the top margin, above the
+/// body window and its blank padding, and stay fixed as the body scrolls.
 ///
 /// In ``Mode/choosing(entries:focusedIndex:)`` the body is the choice list
 /// instead of `bodyRows`, and the list knows nothing of what its entries
@@ -241,8 +245,9 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
 
     /// Draws the framed panel as exactly `rows` lines, each `columns` visible
     /// columns wide (at least the minimal 5-column frame). One row draws only
-    /// the top border, two rows draw both borders. The header and its
-    /// separator follow the top border and precede the body and its padding.
+    /// the top border, two rows draw both borders. The top margin row follows
+    /// the top border, then the header and its separator, the body and its
+    /// padding, and the bottom margin row above the bottom border.
     ///
     /// When the body exceeds its window the bottom border carries a
     /// right-aligned 1-based indicator: `rows a–b/n` for the body rows in
@@ -263,7 +268,8 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
 
         let layout = Self.layout(headerCount: headerRows.count, frameRows: rows)
         let window = bodyWindow(capacity: layout.bodyCapacity)
-        var lines = [top]
+        let margin = Array(repeating: Self.interiorLine("", columns: columns), count: layout.marginRows)
+        var lines = [top] + margin
         if layout.headerCount > 0 {
             let border = TerminalStyle.Chrome.border, reset = TerminalStyle.reset
             lines += headerRows.prefix(layout.headerCount).map { Self.interiorLine($0, columns: columns) }
@@ -274,6 +280,7 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
             repeating: Self.interiorLine("", columns: columns),
             count: max(0, layout.bodyCapacity - window.rows.count)
         )
+        lines += margin
         lines.append(Self.bottomBorderLine(border, indicator: window.indicator, columns: columns))
         return lines
     }
@@ -281,6 +288,9 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
     // MARK: - Layout
 
     private struct Layout {
+        /// The blank rows below the top border, and as many above the bottom
+        /// border.
+        let marginRows: Int
         let headerCount: Int
         let bodyCapacity: Int
     }
@@ -288,10 +298,16 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
     /// The shared row budget documented on the type.
     private static func layout(headerCount: Int, frameRows: Int) -> Layout {
         let interior = max(0, frameRows - 2)
-        let headerBudget = interior / 2
+        let marginRows = interior >= 3 ? 1 : 0
+        let content = interior - 2 * marginRows
+        let headerBudget = content / 2
         let visibleHeader = headerBudget >= 2 ? min(headerCount, headerBudget - 1) : 0
         let separator = visibleHeader > 0 ? 1 : 0
-        return Layout(headerCount: visibleHeader, bodyCapacity: interior - visibleHeader - separator)
+        return Layout(
+            marginRows: marginRows,
+            headerCount: visibleHeader,
+            bodyCapacity: content - visibleHeader - separator
+        )
     }
 
     private static func maximumOffset(rowCount: Int, capacity: Int) -> Int {
