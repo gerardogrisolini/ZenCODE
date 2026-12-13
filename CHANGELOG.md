@@ -10,6 +10,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+## [9.1.0] - 2026-12-13
+
 ### Added
 
 - ACP: supports the standard `systemPrompt` (append mode) on `session/new`,
@@ -8628,7 +8630,8 @@ First stable release.
 - Removed local inference in favor of remote providers.
 - Removed the dedicated Xcode agent profile.
 
-[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v9.0.0...HEAD
+[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v9.1.0...HEAD
+[9.1.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v9.0.0...v9.1.0
 [9.0.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.1.0...v9.0.0
 [8.1.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.3...v8.1.0
 [8.0.3]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.0.2...v8.0.3
