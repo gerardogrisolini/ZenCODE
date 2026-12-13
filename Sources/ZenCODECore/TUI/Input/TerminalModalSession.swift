@@ -10,6 +10,8 @@ import ZenCODERuntime
 
 /// A blocking input owner publishes presentation snapshots; it never owns a
 /// second screen or writes cursor/erase commands over the persistent footer.
+/// A full-screen session (`fullScreen`) is drawn by the primary screen on the
+/// terminal's alternate screen (``TerminalPrimaryScreen/beginFullScreenModal()``).
 final class TerminalModalSession {
     private let screen: TerminalPrimaryScreen
     private let ownsScreen: Bool
@@ -24,7 +26,14 @@ final class TerminalModalSession {
         TerminalOutputSynchronization.withTransaction { screen.isAppendOnly ? nil : value }
     }
 
-    init(screen injectedScreen: TerminalPrimaryScreen? = nil) {
+    /// - Parameters:
+    ///   - injectedScreen: The screen to present on; the active one, or a
+    ///     standalone overlay when there is none.
+    ///   - fullScreen: The session's dialog takes the whole screen, on the
+    ///     alternate screen of an active session's primary screen. A
+    ///     standalone overlay already owns its screen: there it is a plain
+    ///     dialog.
+    init(screen injectedScreen: TerminalPrimaryScreen? = nil, fullScreen: Bool = false) {
         let resolvedScreen: TerminalPrimaryScreen
         let standalone: Bool
         if let active = injectedScreen ?? TerminalPrimaryScreen.active {
@@ -49,7 +58,7 @@ final class TerminalModalSession {
         ownsScreen = standalone
         resizeSubscription = TerminalResizeCoordinator.shared.subscribe()
         resizeGeneration = TerminalResizeCoordinator.shared.currentGeneration()
-        id = resolvedScreen.beginModal()
+        id = fullScreen && !standalone ? resolvedScreen.beginFullScreenModal() : resolvedScreen.beginModal()
     }
 
     func update(_ value: TerminalPrimaryScreen.Modal) {
@@ -64,9 +73,10 @@ final class TerminalModalSession {
     }
 
     /// Rows and columns a dialog may fill without elision, from the screen's
-    /// current geometry and footer.
+    /// current geometry and footer; the whole screen for a full-screen
+    /// session.
     func dialogViewport() -> (rows: Int, columns: Int) {
-        screen.dialogViewport()
+        screen.dialogViewport(for: id)
     }
 
     func updateDialog(_ value: TerminalDialogPresentation) {

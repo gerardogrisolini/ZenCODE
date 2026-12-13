@@ -10,6 +10,19 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Fixed
+
+- In the TUI, resizing the terminal window while the `/subagent`, `/artifacts`
+  or `/tools logs` panel is open no longer garbles the panel, leaves pieces of
+  it in the transcript, or disables the terminal layout (`Terminal layout
+  disabled (cursor report failed or stale)`), which hid the composer for the
+  rest of the session. A panel as tall as the screen was reflowed by the
+  terminal, which on Terminal.app then moved the cursor the layout is anchored
+  to. The panels are now drawn on the terminal's alternate screen, which is
+  never reflowed: a resize only draws the panel again, and closing it shows the
+  transcript and the composer as they were, anchored again after a resize. The
+  panels now fill every row of the screen.
+
 ## [9.0.0] - 2026-12-12
 
 **This release breaks compatibility.** The

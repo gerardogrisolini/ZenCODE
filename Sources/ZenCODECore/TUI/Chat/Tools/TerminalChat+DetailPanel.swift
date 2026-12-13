@@ -10,7 +10,9 @@ import ZenCODERuntime
 
 /// The panel open in the terminal, `/subagent`'s detail, `/artifacts`'s
 /// files or `/tools logs`' records, with the modal session it is drawn in. It
-/// is modal and takes the whole screen: while it is open the bottom layout
+/// is modal and takes the whole screen, drawn on the terminal's alternate
+/// screen so that a resize never reflows it into the transcript
+/// (``TerminalPrimaryScreen/beginFullScreenModal()``): while it is open the bottom layout
 /// (the shared-chat dock, the input panel and the status bar) is hidden
 /// (``TerminalStatusBar/setFooterHidden(_:)``) and every key but end-of-input
 /// belongs to it. ``TerminalChat/detailPanel`` holds it from the opening to
@@ -132,8 +134,10 @@ extension TerminalChat {
     /// main transcript's output until
     /// ``closeDetailPanel(reason:keepsFooterHidden:)``. Then the bottom layout
     /// is hidden (``TerminalStatusBar/setFooterHidden(_:)``), before the
-    /// modal session exists, so that the panel's first frame already takes
-    /// the rows the layout gave back.
+    /// modal session exists, so that the main screen the panel's alternate
+    /// screen hides has nothing below its parked cursor: a resize while the
+    /// panel is open reflows only the transcript, and the main screen is
+    /// anchored again when the panel closes.
     ///
     /// The scrolling capacity is read before both, while the layout is still
     /// drawn: it describes the region in which the external-writer phase
@@ -169,7 +173,7 @@ extension TerminalChat {
             return
         }
 
-        let session = TerminalModalSession(screen: screen)
+        let session = TerminalModalSession(screen: screen, fullScreen: true)
         switch target {
         case let .subAgent(target):
             await openSubAgentDetail(target, in: session)

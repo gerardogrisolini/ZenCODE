@@ -2908,6 +2908,21 @@ expose transcript to stale-coordinate writes. Stop and session preparation
 drain queued output once, in order, without erasure when resize invalidates
 ownership, including the debounce interval before a query exists.
 
+The one full-screen modal (the `/subagent`, `/artifacts` and `/tools logs`
+panels, `TerminalPrimaryScreen.beginFullScreenModal()`) is drawn on the
+alternate screen instead of the modal area. A chrome as tall as the screen does
+not survive reflow: the terminal pushes the parked row into the scrollback and
+moves the cursor (Terminal.app puts it at the end of the content, at any
+column), so no CPR marks the chrome start any more. The alternate screen is
+entered only from an anchored main screen whose footer is hidden, so nothing
+lies below the parked cursor it saves. While it is up no query is issued,
+transcript appends are queued, a resize does not defer input, and a geometry
+commit draws the whole frame again. Ending the modal leaves the alternate
+screen: after a resize the main screen is anchored with one CPR before the
+queued output is written; otherwise its margins and surfaces are written again
+at once. Append-only fallback, stop, and signal restoration leave the alternate
+screen first.
+
 Standalone menus retain their pre-existing alternate-screen lifecycle. The
 protocol and its remaining limits are recorded in
 [terminal-cpr-validation.md](terminal-cpr-validation.md); a synthetic VT model

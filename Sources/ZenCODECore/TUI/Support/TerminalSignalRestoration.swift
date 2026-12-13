@@ -33,6 +33,9 @@ final class TerminalSignalRestoration: Sendable {
         var enhancedKeyboardProtocol = false
         var bracketedPaste = false
         var primaryScreen = false
+        /// The full-screen modal holds the terminal on its alternate screen
+        /// (`ESC[?1049h`); the transcript is on the main one.
+        var alternateScreen = false
         /// A synchronized-output frame (DECSET 2026) is being written. Set only
         /// while a physical write is in flight, so a signal landing mid-frame
         /// cannot leave the terminal buffering the screen.
@@ -53,10 +56,14 @@ final class TerminalSignalRestoration: Sendable {
     /// without erasing transcript history.
     static let bottomFreshLine = "\u{1B}[999999;1H\r\n"
     static let showCursor = "\u{1B}[?25h"
+    /// Leaves the alternate screen, restoring the main one and its cursor.
+    static let alternateScreenReset = "\u{1B}[?1049l"
 
     /// Pure reset sequence for the given modes.
     ///
-    /// With the primary screen active the scroll region/origin reset is
+    /// The alternate screen is left first, so that the resets below apply to
+    /// the main screen, where the transcript is. With the primary screen
+    /// active the scroll region/origin reset is
     /// followed by a move to a fresh bottom line (same bytes as the
     /// `TerminalPrimaryScreen.stop()` append-only fallback), so the shell prompt
     /// does not overwrite the transcript from the home position. Without it,
@@ -65,6 +72,7 @@ final class TerminalSignalRestoration: Sendable {
         var sequence = ""
         // First: the frame in flight must be presented before anything else.
         if modes.synchronizedOutput { sequence += synchronizedOutputReset }
+        if modes.alternateScreen { sequence += alternateScreenReset }
         if modes.enhancedKeyboardProtocol { sequence += enhancedKeyboardProtocolReset }
         if modes.bracketedPaste { sequence += bracketedPasteReset }
         if modes.primaryScreen {
@@ -92,6 +100,7 @@ final class TerminalSignalRestoration: Sendable {
     private struct State {
         var raw: RawRegistration?
         var primaryScreenOwner: ObjectIdentifier?
+        var alternateScreenOwner: ObjectIdentifier?
         var uninstallHandlers: (@Sendable () -> Void)?
         var didRestore = false
         var synchronizedFrameDepth = 0
@@ -167,6 +176,18 @@ final class TerminalSignalRestoration: Sendable {
         }
     }
 
+    /// Records whether `owner`'s full-screen modal holds the terminal on the
+    /// alternate screen, which a termination must leave.
+    func setAlternateScreenActive(_ isActive: Bool, owner: ObjectIdentifier) {
+        state.withLock { state in
+            if isActive {
+                state.alternateScreenOwner = owner
+            } else if state.alternateScreenOwner == owner {
+                state.alternateScreenOwner = nil
+            }
+        }
+    }
+
     /// Marks a synchronized-output frame as in flight for the duration of
     /// `body`, so a terminating signal resets DECSET 2026 along with the other
     /// modes. The lock is not held while `body` runs: it performs the write.
@@ -185,6 +206,7 @@ final class TerminalSignalRestoration: Sendable {
                 enhancedKeyboardProtocol: raw.enhancedKeyboardProtocol,
                 bracketedPaste: raw.bracketedPaste,
                 primaryScreen: state.primaryScreenOwner != nil,
+                alternateScreen: state.alternateScreenOwner != nil,
                 synchronizedOutput: state.synchronizedFrameDepth > 0
             )
         }
@@ -208,6 +230,7 @@ final class TerminalSignalRestoration: Sendable {
                 enhancedKeyboardProtocol: raw.enhancedKeyboardProtocol,
                 bracketedPaste: raw.bracketedPaste,
                 primaryScreen: state.primaryScreenOwner != nil,
+                alternateScreen: state.alternateScreenOwner != nil,
                 synchronizedOutput: state.synchronizedFrameDepth > 0
             )
             return (raw, modes)

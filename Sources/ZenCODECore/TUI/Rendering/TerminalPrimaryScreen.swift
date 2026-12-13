@@ -7,7 +7,9 @@ import ZenCODERuntime
 
 /// Owns ONLY the reserved tail. Transcript output uses native LF/DECSTBM
 /// scrolling; resize never clears or replays transcript/history. All state and
-/// terminal writes are serialized by TerminalOutputSynchronization.
+/// terminal writes are serialized by TerminalOutputSynchronization. The one
+/// full-screen modal (``beginFullScreenModal()``) is drawn on the alternate
+/// screen, which hides the main screen and its tail until it ends.
 final class TerminalPrimaryScreen: @unchecked Sendable {
     struct Geometry: Equatable, Sendable { var rows: Int; var columns: Int }
     struct Modal: Equatable, Sendable {
@@ -77,6 +79,16 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
     private var lastAppendOnlyInput: String?
     private var draft: (text: String, cursor: Int)?
     private var subscription: TerminalResizeCoordinator.Subscription?
+    /// The full-screen modal (``beginFullScreenModal()``), drawn on the
+    /// terminal's alternate screen rather than in the reserved tail; its
+    /// dialog is `nil` until the first presentation.
+    private var fullScreen: (id: UUID, dialog: TerminalDialogPresentation?)?
+    /// `ESC[?1049h` was written for ``fullScreen`` and not undone yet: the
+    /// main screen is hidden, with its cursor saved where `park()` left it.
+    private var isAlternateScreenActive = false
+    /// A geometry was committed while the alternate screen was up: the main
+    /// screen is anchored again when the full-screen modal ends.
+    private var alternateScreenSawNewGeometry = false
     private var chromeTop: Int { max(2, min(geometry.rows, geometry.rows - reservedRows + 1)) }
     private var height: Int { chromeTop - 1 }
     var isAppendOnly: Bool { TerminalOutputSynchronization.withTransaction { disabled } }
@@ -85,7 +97,8 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
     } }
     var validReceipt: Anchor? { usableAnchor }
     private var usableAnchor: Anchor? { TerminalOutputSynchronization.withTransaction {
-        guard installed, !disabled, queryGeneration == nil, seenResize == resizeGeneration() else { return nil }
+        guard installed, !disabled, !isAlternateScreenActive, queryGeneration == nil,
+              seenResize == resizeGeneration() else { return nil }
         return anchor
     } }
 
@@ -108,6 +121,8 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
             // A restart may arrive before stop/the debounced resize callback.
             // Flush the old session before resetting any ownership state.
             if installed || queryGeneration != nil || !queuedOutput.isEmpty { stop() }
+            fullScreen = nil
+            isAlternateScreenActive = false
             disabled = false
             installed = false
             queryGeneration = nil
@@ -160,7 +175,11 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
         TerminalOutputSynchronization.withTransaction {
             guard !disabled else { return }
             reports.recordDiagnostic("screen.resize seen=\(seenResize) physical=\(resizeGeneration()) query=\(queryGeneration.map(String.init) ?? "none")")
-            if seenResize != resizeGeneration() { reports.suspendInput() }
+            // Behind the full-screen modal no anchor is resolved until it
+            // ends, and its frame is drawn whole for each geometry: the keys
+            // keep reaching it, and leaving it suspends them if the main
+            // screen still has to be anchored.
+            if seenResize != resizeGeneration(), !isAlternateScreenActive { reports.suspendInput() }
             // A query in flight is superseded, not failed: completeAnchor
             // discards its reply and then queries the committed geometry once.
             revision &+= 1
@@ -190,10 +209,22 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
                     + margins + surfaces() + park())
                 return
             }
+            if isAlternateScreenActive {
+                // The main screen is hidden: its chrome is only recorded, and
+                // after a resize it is anchored when the full-screen modal
+                // ends. The alternate screen is never reflowed, so the frame
+                // there is just drawn again for the new geometry.
+                if rebuild || changedGeometry {
+                    alternateScreenSawNewGeometry = true
+                    output(alternateFrame())
+                }
+                return
+            }
             if !standalone && (rebuild || changedGeometry || seenResize != resizeGeneration()) {
                 requestAnchor()
             } else if queryGeneration == nil {
                 relocateChrome(from: oldTop)
+                enterAlternateScreenIfReady()
             }
         }
     }
@@ -221,6 +252,15 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
         TerminalOutputSynchronization.withTransaction {
             reports.recordDiagnostic("screen.completion.locked generation=\(generation) physical=\(resizeGeneration()) query=\(queryGeneration.map(String.init) ?? "none") disabled=\(disabled) rows=\(geometry.rows) columns=\(geometry.columns) reserved=\(reservedRows)")
             guard !disabled, queryGeneration == generation else { return }
+            if isAlternateScreenActive {
+                // Not expected: no query is written while the alternate screen
+                // is up, and it is entered only from an anchored main screen.
+                // A reply could not describe the hidden main screen: it is
+                // dropped, and leaving the full-screen modal queries again.
+                queryGeneration = nil
+                reports.resumeInput()
+                return
+            }
             if generation != resizeGeneration() {
                 // Superseded by a physical resize. The reply describes an
                 // intermediate geometry: discard it and keep input and output
@@ -260,12 +300,15 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
             let pending = queuedOutput
             queuedOutput.removeAll(keepingCapacity: true)
             for text in pending { append(text) }
+            enterAlternateScreenIfReady()
         }
     }
     private var parkedGap = 1
 
     private func relocateChrome(from oldTop: Int, afterResize: Bool = false) {
-        guard !disabled else { return }
+        // The main screen is hidden behind the full-screen modal, which
+        // draws it again when it ends.
+        guard !disabled, !isAlternateScreenActive else { return }
         if oldTop == chromeTop, !afterResize {
             output(surfaces() + park())
             return
@@ -294,6 +337,11 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
             guard !text.isEmpty else { return usableAnchor }
             revision &+= 1
             if disabled { output(text); return nil }
+            if isAlternateScreenActive {
+                // Held behind the full-screen modal, written when it ends.
+                queuedOutput.append(text)
+                return nil
+            }
             if queryGeneration != nil || seenResize != resizeGeneration() {
                 reports.suspendInput()
                 queuedOutput.append(text)
@@ -376,11 +424,50 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
             let id = UUID(); modals.append((id, nil)); return id
         }
     }
+    /// Begins the full-screen modal: one dialog that takes the whole screen,
+    /// drawn on the terminal's alternate screen (`ESC[?1049h`) instead of in
+    /// the reserved tail. The `/subagent`, `/artifacts` and `/tools logs`
+    /// panels use it.
+    ///
+    /// A modal as tall as the screen does not survive a resize in the main
+    /// screen: the terminal reflows its rows below the parked cursor, pushes
+    /// the cursor's own row into the scrollback and moves the cursor (to the
+    /// end of the content on Terminal.app, to the top elsewhere), so the
+    /// cursor report no longer marks where the chrome starts. The alternate
+    /// screen is never reflowed and keeps no scrollback: a new geometry only
+    /// draws the frame again. Meanwhile the main screen keeps the transcript
+    /// and its chrome (the hidden footer reserves no row, so nothing lies
+    /// below its parked cursor) and holds the transcript output; it is drawn
+    /// again, anchored first after a resize, when the modal ends
+    /// (``endModal(_:)``).
+    ///
+    /// The alternate screen is entered with the first presentation, and only
+    /// from an anchored main screen (no cursor report in flight, no resize
+    /// left to resolve), so the cursor it saves is the parked one. One
+    /// full-screen modal at a time: a new one takes the place of the old.
+    @discardableResult func beginFullScreenModal() -> UUID {
+        TerminalOutputSynchronization.withTransaction {
+            let id = UUID(); fullScreen = (id, nil); return id
+        }
+    }
     func updateModal(_ id: UUID, value: Modal) {
         updatePresentation(id, value: .menu(value))
     }
     func updateDialog(_ id: UUID, value: TerminalDialogPresentation) {
-        updatePresentation(id, value: .dialog(value))
+        TerminalOutputSynchronization.withTransaction {
+            guard fullScreen?.id == id else {
+                updatePresentation(id, value: .dialog(value))
+                return
+            }
+            guard fullScreen?.dialog != value else { return }
+            fullScreen?.dialog = value
+            guard !disabled else { return }
+            if isAlternateScreenActive {
+                output(alternateFrame())
+            } else {
+                enterAlternateScreenIfReady()
+            }
+        }
     }
     private func updatePresentation(_ id: UUID, value: Presentation) {
         TerminalOutputSynchronization.withTransaction {
@@ -388,19 +475,81 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
             let oldTop = chromeTop
             modals[index].value = value
             reservedRows = footerRows + modalRowCount()
-            guard queryGeneration == nil, seenResize == resizeGeneration() else { return }
+            guard !isAlternateScreenActive, queryGeneration == nil, seenResize == resizeGeneration() else { return }
             relocateChrome(from: oldTop)
         }
     }
     func endModal(_ id: UUID) {
         TerminalOutputSynchronization.withTransaction {
+            if fullScreen?.id == id {
+                endFullScreenModal()
+                return
+            }
             guard let index = modals.firstIndex(where: { $0.id == id }) else { return }
             let oldTop = chromeTop
             modals.remove(at: index)
             reservedRows = footerRows + modalRowCount()
-            guard !disabled, queryGeneration == nil, seenResize == resizeGeneration() else { return }
+            guard !disabled, !isAlternateScreenActive, queryGeneration == nil,
+                  seenResize == resizeGeneration() else { return }
             relocateChrome(from: oldTop)
         }
+    }
+
+    /// Enters the alternate screen for the full-screen modal and draws its
+    /// frame, once the modal has a presentation and the main screen is
+    /// anchored: no cursor report in flight and no resize left to resolve,
+    /// so the cursor `ESC[?1049h` saves is the one `park()` left. Does
+    /// nothing otherwise: the anchor that completes calls it again.
+    private func enterAlternateScreenIfReady() {
+        guard let fullScreen, fullScreen.dialog != nil, !isAlternateScreenActive,
+              installed, !disabled, !standalone,
+              queryGeneration == nil, seenResize == resizeGeneration() else { return }
+        isAlternateScreenActive = true
+        alternateScreenSawNewGeometry = false
+        TerminalSignalRestoration.shared.setAlternateScreenActive(true, owner: ObjectIdentifier(self))
+        output("\u{1B}[?1049h" + alternateFrame())
+    }
+
+    /// Ends the full-screen modal and gives the main screen back: leaving the
+    /// alternate screen restores it with its parked cursor. Without a resize
+    /// meanwhile it is as it was left: its margins (which the alternate
+    /// screen shares) are set again, its chrome drawn, and the held output
+    /// written. After a resize the terminal reflowed it, so it is anchored
+    /// first, as after any resize, with the held output and the keys waiting
+    /// for that anchor; nothing lies below its parked cursor, so the cursor
+    /// report still marks where its chrome starts.
+    private func endFullScreenModal() {
+        fullScreen = nil
+        guard isAlternateScreenActive else { return }
+        isAlternateScreenActive = false
+        TerminalSignalRestoration.shared.setAlternateScreenActive(false, owner: ObjectIdentifier(self))
+        guard !disabled else { return }
+        output("\u{1B}[?1049l")
+        guard seenResize == resizeGeneration(), !alternateScreenSawNewGeometry else {
+            reports.suspendInput()
+            // Until the geometry of the last resize is committed, the next
+            // commitFooter queries instead.
+            if committedGeneration == resizeGeneration() { requestAnchor() }
+            return
+        }
+        output(margins + surfaces() + park())
+        let pending = queuedOutput
+        queuedOutput.removeAll(keepingCapacity: true)
+        for text in pending { append(text) }
+    }
+
+    /// The whole alternate screen of the full-screen modal: every row drawn,
+    /// those below its dialog cleared, with full-screen margins and without
+    /// autowrap. The cursor stays hidden.
+    private func alternateFrame() -> String {
+        guard let dialog = fullScreen?.dialog else { return "" }
+        let rows = max(1, geometry.rows)
+        let lines = dialog.visibleLines(columns: geometry.columns, capacity: rows)
+        var sequence = "\u{1B}[?25l\u{1B}[r\u{1B}[?7l"
+        for row in 1...rows {
+            sequence += cup(row) + "\u{1B}[0m\u{1B}[2K" + (row <= lines.count ? lines[row - 1] : "")
+        }
+        return sequence + "\u{1B}[0m\u{1B}[?7h" + cup(1)
     }
     func resizeStandalone(_ size: Geometry) {
         TerminalOutputSynchronization.withTransaction {
@@ -423,7 +572,13 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
             queryGeneration = nil
             revision &+= 1
             reports.cancel()
-            output(appendOnlyStart
+            // The notice and the append-only input belong to the main screen.
+            let leavesAlternateScreen = isAlternateScreenActive ? "\u{1B}[?1049l" : ""
+            if isAlternateScreenActive {
+                isAlternateScreenActive = false
+                TerminalSignalRestoration.shared.setAlternateScreenActive(false, owner: ObjectIdentifier(self))
+            }
+            output(leavesAlternateScreen + appendOnlyStart
                 + "[ZenCODE] Terminal layout disabled (\(reason)); menu cancelled. Draft preserved.\r\n\u{1B}[?25h")
             drainQueuedOutput()
             if let draft { showAppendOnlyInput(text: draft.text, cursorIndex: draft.cursor) }
@@ -457,6 +612,13 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
 
     func stop() {
         TerminalOutputSynchronization.withTransaction {
+            // The session ends on the main screen, where the transcript is.
+            if isAlternateScreenActive {
+                isAlternateScreenActive = false
+                TerminalSignalRestoration.shared.setAlternateScreenActive(false, owner: ObjectIdentifier(self))
+                output("\u{1B}[?1049l")
+            }
+            fullScreen = nil
             let hadQuery = queryGeneration != nil
             let stale = seenResize != resizeGeneration()
             // Disarm first so a synchronous cancel callback cannot render or
@@ -585,10 +747,12 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
     /// Rows and columns a dialog may fill with the current geometry and
     /// footer: a ``TerminalDialogPresentation`` with at most `rows` lines, each
     /// at most `columns` wide, is shown whole, without the `…` elision. Same
-    /// budget `dialogLines` applies.
-    func dialogViewport() -> (rows: Int, columns: Int) {
+    /// budget `dialogLines` applies. The full-screen modal `id`
+    /// (``beginFullScreenModal()``) has the whole screen.
+    func dialogViewport(for id: UUID? = nil) -> (rows: Int, columns: Int) {
         TerminalOutputSynchronization.withTransaction {
-            (max(0, geometry.rows - footerRows - 2), geometry.columns)
+            if let id, fullScreen?.id == id { return (geometry.rows, geometry.columns) }
+            return (max(0, geometry.rows - footerRows - 2), geometry.columns)
         }
     }
     private func modalLines() -> [String] {
