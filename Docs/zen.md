@@ -1458,11 +1458,14 @@ persisted. Use **Run once** when the broader executable-level approval is not
 intended.
 
 `local.delete` asks for consent only when the target escapes the session's
-working directory, the folder the session is already authorized to modify:
-an absolute path outside it, a relative path that climbs out with `..`, a
-path that reaches outside through a symlinked parent, or the working directory
-root itself. Deleting a file, a directory, or a symlink inside the working
-directory runs without a prompt.
+workspace, the folders the session is already authorized to modify: its working
+directory and, in an ACP session, the additional directories its client added
+(see [Additional Workspace Roots](#additional-workspace-roots)). It asks for an
+absolute path outside all of them, a relative path that climbs out with `..`, a
+path that reaches outside through a symlinked parent, or one of those folders
+itself. Deleting a file, a directory, or a symlink inside the working directory
+or an additional root runs without a prompt. A relative path is always taken
+from the working directory.
 
 `desktop.run` uses the same destructive-tool consent, but only for actions
 that can run code or end processes: `open` of anything other than a plain
@@ -2260,8 +2263,7 @@ only when `session/load` replays the history. Every `agent_message_chunk`,
 a new message started. The model's text is one message while it streams without
 interruption; the text that resumes after a tool call, a thought, a plan, or a
 new model round or turn is a new message, and a block of thought is a message of
-its own. The configuration summary a session opens with (`Agent: … · Model: … ·
-Thinking: …`), the answer of a command, the notices of the task-graph offer, and
+its own. The answer of a command, the notices of the task-graph offer, and
 the file-change summary are each a message with an id of their own, never joined
 with the model's answer; their text is unchanged, trailing line breaks included,
 so a client that ignores `messageId` reads them as before.
@@ -2287,6 +2289,102 @@ loaded or resumed. Retry after that request completes.`, and opens nothing: a
 client that sends its requests one after the other never sees it. A
 `session/close` or a `session/delete` of an id invalidates the restore that is
 opening it, which answers `-32602` and releases its slot and MCP servers.
+
+A client can add its own standing instructions to the system prompt of a session
+with the standard ACP `systemPrompt` (append mode). `initialize` advertises it as
+`agentCapabilities.sessionCapabilities.systemPrompt`, an empty object: append
+only, with no `override` mode. `session/new`, `session/load`, and
+`session/resume` accept it in `params` (not in `_meta`):
+
+```json
+{ "systemPrompt": { "mode": "append", "content": [{ "type": "text", "text": "…" }] } }
+```
+
+The texts of the blocks, joined with a blank line, are appended to the system
+prompt ZenCODE composes for the session — its own sections, a blank line, then
+the text — and the dynamic context is unchanged. A missing or `null`
+`systemPrompt` appends nothing. The text belongs to the live session, which is
+one incarnation of the session id in this process: it is **never saved**, so
+`/sessions` in the TUI loads a session that ACP saved without it, and a
+`session/load` or `session/resume` of a session the process does not hold never
+restores it, so the client sends it again at every open (a request without it
+opens the session without the text). Every time ZenCODE composes the prompt of
+the live session again — a reconfiguration of its MCP servers, an `@Agent`
+mention, a change of model or thinking level — the text stays. A restore of a
+session the process still holds applies the `systemPrompt` it carries to that
+session, as a reconfiguration of it: a different text replaces the session's
+(an empty one removes it) and the prompt is composed again at once, and the same
+text, or none, changes nothing. While a prompt is running a different text
+answers `-32602` and `Cannot change the system prompt of the session while a
+prompt is running.` A `systemPrompt` that is not an object with `mode` `append`
+(`override` and any other mode included) and a non-empty `content` array of
+`{ "type": "text", "text": … }` blocks answers `-32602` and `systemPrompt must be
+an object with mode "append" and a non-empty content array of text blocks.`
+before the request creates, loads, or resumes anything.
+
+### Additional Workspace Roots
+
+A client can add folders to the workspace of a session with the standard ACP
+`additionalDirectories`. `initialize` advertises it as
+`agentCapabilities.sessionCapabilities.additionalDirectories`, an empty object,
+and `session/new`, `session/load`, and `session/resume` accept it in `params`
+(not in `_meta`):
+
+```json
+{ "cwd": "/work/app", "additionalDirectories": ["/work/shared", "/work/docs"] }
+```
+
+The workspace of the session is `[cwd] + additionalDirectories`. `cwd` stays the
+main directory and the base of every relative path; a missing field, `null`, and
+an empty array add nothing. Each path must be absolute: it is standardized and
+its symlinks are resolved, as `cwd` is, and a path equal to `cwd` or repeated
+is dropped. ZenCODE does not require the folders to exist, as ACP does not ask
+for it, and a folder that is missing grants nothing until it is created. A value
+that is not an array of strings, or a path that is empty, relative (`~` and
+`file:` URLs included), or holds a NUL character, answers `-32602` and
+`additionalDirectories must be an array of absolute path strings.` before the
+request creates, loads, or resumes anything.
+
+The roots are the workspace the tools work in, for the turns of that session:
+the editor's prompts and the turns of its linked Telegram chat.
+
+- **`local.delete`** asks no consent for a target inside the working directory
+  or an additional root, and still asks it for anything outside all of them. The
+  rules are the ones the working directory always had: the path is resolved
+  (`~`, `..`, and the parent directory through its symlinks), it is compared with
+  each root by path components (`/work/shared-old` is not inside `/work/shared`),
+  a root itself is gated, and what cannot be shown to be inside is asked about.
+  The roots are the client's choice: a client that adds `/` makes the whole file
+  system part of the workspace.
+  It is the only consent check ZenCODE has that takes the working directory as
+  its perimeter: the file tools (`local.read`, `local.write`, `local.edit`, …),
+  `local.exec`, and the other tools were never bound to it and stay as they are,
+  and `agent.create` still starts a delegated agent only inside the
+  coordinator's working directory. The roots belong to the session, not to the
+  agents it delegates to: a delegated agent works in a session of its own, and
+  for it only its own working directory is the workspace.
+- **The model** is told. The dynamic context of the session, the session-specific
+  part that follows the stable system prompt, ends with a section that names the
+  roots, one per line, after `Additional workspace roots`; a session without
+  roots composes exactly what it always did.
+- **Not saved.** The roots belong to the live session, which is one incarnation
+  of the session id in this process. They are never saved: the saved session
+  holds the dynamic context ZenCODE composes, without the section, so `/sessions`
+  in the TUI never sees them, and a `session/load` or `session/resume` of a
+  session the process does not hold never restores them. As ACP specifies, the
+  client sends the complete list again at every open, and omitting it does not
+  bring back what the session had.
+- **Load and resume of a live session** apply the list the request carries as the
+  complete list of that session: a different list replaces the session's, and a
+  request without one (or with `null` or `[]`) removes them. The prompt sections
+  are composed again at once, as a reconfiguration of the session (a new revision
+  of the same session, with its history); the same list changes nothing. While a
+  prompt is running, a different list answers `-32602` and `Cannot change the
+  additional directories of the session while a prompt is running.`
+
+Every time ZenCODE composes the prompt of the live session again — a
+reconfiguration of its MCP servers, an `@Agent` mention, a change of model or
+thinking level — the roots stay.
 
 ### Session History
 
@@ -2355,9 +2453,10 @@ agent.
   `resource_not_found` (`-32002`) with the id in `data.sessionId`: no session,
   slot, or MCP server is created, and no file is written. A session that the
   process still holds is replayed from memory.
-- **Listing.** `initialize` declares `close`, `delete`, `list`, and `resume` in
-  `sessionCapabilities`. `session/list` lists the sessions that ACP saved by
-  itself, the ones `session/delete` deletes: one entry per session id, from
+- **Listing.** `initialize` declares `additionalDirectories`, `close`, `delete`,
+  `list`, `resume`, and `systemPrompt` in `sessionCapabilities`. `session/list`
+  lists the sessions that ACP saved by itself, the ones `session/delete` deletes:
+  one entry per session id, from
   the most recent of its saved sessions, with its `sessionId`, its `cwd` (the
   working directory it was saved in), its name as `title`, and the time it was
   last saved as `updatedAt` (ISO 8601). The most recently saved session comes

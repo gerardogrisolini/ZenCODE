@@ -10,8 +10,48 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Added
+
+- ACP: supports the standard `systemPrompt` (append mode) on `session/new`,
+  `session/load`, and `session/resume`, advertised as
+  `agentCapabilities.sessionCapabilities.systemPrompt`: `{ "mode": "append",
+  "content": [{ "type": "text", "text": "…" }] }`. The text is appended to
+  ZenCODE's own instructions for the live session, after a blank line, and
+  stays through every recomposition of them (MCP servers, `@Agent` mention,
+  model, thinking). It is never saved, so `/sessions` in the terminal loads the
+  session without it, and a restore of a session the process does not hold does
+  not bring it back: the client sends it again at every open. A restore of a
+  session the process still holds replaces it with the one the request
+  carries. Any other `mode` (`override` included) or content that is not text
+  answers `-32602`, before anything is created.
+- ACP: supports the standard `additionalDirectories` on `session/new`,
+  `session/load`, and `session/resume`, advertised as
+  `agentCapabilities.sessionCapabilities.additionalDirectories`. The session's
+  workspace becomes `[cwd] + additionalDirectories`, with `cwd` still the base of
+  relative paths: the model is told about the extra roots, and `local.delete`,
+  which asks for consent only outside the session's working directory, no longer
+  asks for a target inside one of them (the path is resolved, symlinks and `..`
+  included, and compared by path components, so anything else still asks).
+  The roots are never saved and a restore never brings them back: the client
+  sends the complete list at every open, and a restore of a session the process
+  still holds replaces them, an omitted list meaning none. A path that is not
+  absolute, or a list that is not an array of strings, answers `-32602`, before
+  anything is created.
+
+### Changed
+
+- ACP: a session no longer opens with the `Agent: … · Model: … · Thinking: …`
+  message. Clients showed it as an answer of the agent, again at every restart
+  of `zen --acp` (Orca, for example, at every resume). The model and the
+  thinking level remain the `model` and `thinking` config options of the
+  session, which clients show in their own menus. The line never reached the
+  model.
+
 ### Fixed
 
+- ACP: `session/set_mode` answers `{}`, the `SetSessionModeResponse` of the
+  schema, instead of repeating `sessionId` and `modeId` at the root of the
+  result, which ACP reserves for the protocol.
 - In the TUI, resizing the terminal window while the `/subagent`, `/artifacts`
   or `/tools logs` panel is open no longer garbles the panel, leaves pieces of
   it in the transcript, or disables the terminal layout (`Terminal layout

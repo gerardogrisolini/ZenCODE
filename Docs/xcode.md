@@ -228,10 +228,9 @@ is titled by your first prompt, once: not by the folder's name, and not renamed
 by the prompts after it. Every message of the agent, text or thought, carries the
 standard `messageId`: the answer of the model is one message while it streams, the
 text that resumes after a tool call, a thought, or a plan is a new one, and the
-`Agent: … · Model: … · Thinking: …` line at the start of the session, the answer
-of a command, the summary of the changed files, a message of the shared chat, a
-delegated agent's comment, and a workflow notice are messages of their own,
-never joined with the model's answer. Reopening a conversation replays its
+answer of a command, the summary of the changed files, a message of the shared
+chat, a delegated agent's comment, and a workflow notice are messages of their
+own, never joined with the model's answer. Reopening a conversation replays its
 messages with ids that are the same every time.
 
 The tool calls of a delegated agent are presented in the session that owns the

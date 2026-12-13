@@ -212,8 +212,20 @@ extension ZenCODEACPBridge {
             ).map(\.canonicalName).sorted(),
             thinkingSelection: configuration.thinkingSelection?.rawValue,
             contextWindow: nil,
-            systemPrompt: snapshot.systemPrompt,
-            dynamicContext: snapshot.dynamicContext,
+            // The text the client appended to the system prompt is never saved:
+            // the saved session holds the prompt ZenCODE composes, so
+            // `/sessions` loads it without the text.
+            systemPrompt: Self.persistedSystemPrompt(
+                snapshot.systemPrompt,
+                removing: live.clientSystemPrompt
+            ),
+            // Nor are the workspace roots the client added, which the dynamic
+            // context names: the saved session holds the context ZenCODE
+            // composes, and a restore of ACP composes it anew.
+            dynamicContext: Self.persistedDynamicContext(
+                snapshot.dynamicContext,
+                removing: live.additionalDirectories
+            ),
             history: conversation,
             transcriptHistory: transcript == conversation ? nil : transcript,
             activePlan: nil,

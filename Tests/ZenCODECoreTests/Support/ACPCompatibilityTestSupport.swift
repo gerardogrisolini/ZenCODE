@@ -18,7 +18,8 @@ extension ACPCompatibilityTests {
         availableAgents: [AgentProfile] = AgentProfileStore.defaultProfiles(),
         agentName: String? = nil,
         backendFactory: AgentRuntimeBackendFactory? = nil,
-        mcpRuntime: DirectMCPToolRuntime = DirectMCPToolRuntime()
+        mcpRuntime: DirectMCPToolRuntime = DirectMCPToolRuntime(),
+        writer: ACPWriter = ACPWriter()
     ) throws -> ZenCODEACPBridge {
         let configuration = try AgentConfiguration(
             hostedModelID: models.first?.id ?? "model",
@@ -30,7 +31,7 @@ extension ACPCompatibilityTests {
         )
         return ZenCODEACPBridge(
             configuration: configuration,
-            writer: ACPWriter(),
+            writer: writer,
             backendFactory: backendFactory,
             mcpRuntime: mcpRuntime
         )

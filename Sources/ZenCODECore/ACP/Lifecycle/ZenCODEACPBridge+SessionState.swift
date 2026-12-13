@@ -162,7 +162,6 @@ extension ZenCODEACPBridge {
             epoch: live.epoch,
             slotID: live.slotID,
             selectedAgent: selectedAgent,
-            hasPresentedInitialConfiguration: live.hasPresentedInitialConfiguration,
             presentedCommands: live.presentedCommands,
             promptUpdatePipeline: live.promptUpdatePipeline,
             promptPresentedToolCalls: live.promptPresentedToolCalls,
@@ -185,37 +184,12 @@ extension ZenCODEACPBridge {
         // The `/skills` selection is the incarnation's, not the agent's: a
         // refresh or a model change keeps it.
         session.skillOverride = live.skillOverride
+        // So is the text the client appended to the system prompt: every
+        // recomposition of the prompt appends it again.
+        session.clientSystemPrompt = live.clientSystemPrompt
+        // And the workspace roots the client added: the incarnation's too.
+        session.additionalDirectories = live.additionalDirectories
         return session
-    }
-
-    /// Describes the selected runtime configuration without resolving a new
-    /// thinking value or injecting presentation metadata into the model turn.
-    func initialConfigurationSummary(for session: SessionState) -> String {
-        initialConfigurationSummary(
-            configuration: session.configuration,
-            selectedAgent: session.selectedAgent
-        )
-    }
-
-    func initialConfigurationSummary(
-        configuration: AgentCoreSessionConfiguration,
-        selectedAgent: AgentProfile?
-    ) -> String {
-        let agent = selectedAgent?.name.nilIfBlank
-            ?? configuration.agentName?.nilIfBlank
-            ?? configuration.agentID?.nilIfBlank
-            ?? "Default"
-        let model = configuration.modelID?.nilIfBlank ?? "Default"
-        let thinking: String
-        if let selection = configuration.thinkingSelection {
-            thinking = selection.displayTitle
-        } else if modelManifest(for: configuration.modelID)?.supportsThinking == false {
-            thinking = "Not supported"
-        } else {
-            // Missing/unknown capability is not evidence that thinking is off.
-            thinking = "Default"
-        }
-        return "Agent: \(agent) · Model: \(model) · Thinking: \(thinking)\n\n"
     }
 
     public static func allowedToolNames(

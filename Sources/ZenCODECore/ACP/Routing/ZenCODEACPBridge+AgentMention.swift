@@ -132,11 +132,12 @@ extension ZenCODEACPBridge {
             selectedAgent: agent
         )
         let modelID = agent.modelID ?? baseConfiguration.modelID
-        let promptSections = AgentCoreAppSessionFactory.resolvedPromptSections(
-            providedSystemPrompt: nil,
+        let promptSections = composedPromptSections(
             cwd: baseConfiguration.workingDirectory.path,
+            allowedToolNames: allowedToolNames,
             selectedAgent: agent,
-            allowedToolNames: allowedToolNames
+            clientSystemPrompt: session.clientSystemPrompt,
+            additionalDirectories: session.additionalDirectories
         )
 
         return AgentCoreSessionConfiguration(

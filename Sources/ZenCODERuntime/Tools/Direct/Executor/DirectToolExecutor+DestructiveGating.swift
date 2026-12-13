@@ -22,8 +22,9 @@ extension DirectToolExecutor {
     /// Return, which is gated as a `local.exec` command). `local.exec` keeps its
     /// own dedicated command-level gate. `local.delete` is listed here so the
     /// gate is consulted, but it only asks for consent when the target escapes
-    /// the session's working directory (see
-    /// ``deleteTargetIsInsideWorkingDirectory(_:workingDirectory:)``).
+    /// the session's workspace: its working directory and the additional
+    /// directories a client added (see
+    /// ``deleteTargetIsInsideWorkingDirectory(_:workingDirectory:additionalRoots:)``).
     public static let destructiveGatedToolNames: Set<String> = [
         "local.delete",
         "git.push",
@@ -33,11 +34,15 @@ extension DirectToolExecutor {
 
     /// Builds the authorization request for a destructive tool call, or nil
     /// when the call is not destructive (e.g. `git.push` dry runs, `git.restore`
-    /// that only unstages) or not gated at all.
+    /// that only unstages) or not gated at all. `additionalWorkspaceRoots` are
+    /// the directories, besides `workingDirectory`, that the session's client
+    /// added to its workspace (``SessionWorkspaceRoots``); only `local.delete`
+    /// reads them.
     static func destructiveAuthorizationRequest(
         sessionID: String?,
         toolCall: DirectAgentToolCall,
         workingDirectory: URL,
+        additionalWorkspaceRoots: [URL] = [],
         delegatedIdentity: AgentToolAuthorizationRequest.DelegatedIdentity? = nil
     ) -> AgentToolAuthorizationRequest? {
         let arguments = toolCall.argumentsObject
@@ -47,11 +52,16 @@ extension DirectToolExecutor {
                 // Let the tool itself raise the missing-argument error.
                 return nil
             }
-            // Deleting inside the working directory the session already owns is
-            // the ordinary edit surface, so it needs no consent. Only a target
-            // that escapes that directory (an absolute path, `..` traversal, or
-            // a parent reached through a symlink) is gated.
-            guard !deleteTargetIsInsideWorkingDirectory(path, workingDirectory: workingDirectory) else {
+            // Deleting inside the workspace the session already owns, its
+            // working directory and the directories its client added, is the
+            // ordinary edit surface, so it needs no consent. Only a target
+            // that escapes every one of them (an absolute path, `..` traversal,
+            // or a parent reached through a symlink) is gated.
+            guard !deleteTargetIsInsideWorkingDirectory(
+                path,
+                workingDirectory: workingDirectory,
+                additionalRoots: additionalWorkspaceRoots
+            ) else {
                 return nil
             }
             let recursive = arguments.bool("recursive") == true
@@ -122,31 +132,39 @@ extension DirectToolExecutor {
         }
     }
 
-    /// Whether deleting `path` stays inside the session's working directory.
+    /// Whether deleting `path` stays inside the session's workspace: its
+    /// working directory or one of `additionalRoots`, the directories its
+    /// client added.
     ///
     /// The path is resolved the way the file tools resolve it (tilde expansion,
-    /// absolute paths kept, relative paths appended to the working directory)
-    /// and standardized, so `..` traversal cannot masquerade as a child. The
+    /// absolute paths kept, relative paths appended to the working directory,
+    /// which stays the base of every relative path whatever the roots) and
+    /// standardized, so `..` traversal cannot masquerade as a child. The
     /// parent directory is also resolved through symlinks: deleting an entry
-    /// only affects that entry, so a symlink inside the working directory is
-    /// safe to remove, while a path that reaches outside through a symlinked
-    /// parent is not. The working directory itself is not considered inside:
-    /// deleting the authorized root is still gated.
+    /// only affects that entry, so a symlink inside a root is safe to remove,
+    /// while a path that reaches outside through a symlinked parent is not.
+    /// Every root follows the same rule, compared by path components, and a
+    /// root itself is not considered inside: deleting an authorized root is
+    /// still gated. The target must be inside one root as a whole, never
+    /// partly in one and partly in another.
     static func deleteTargetIsInsideWorkingDirectory(
         _ path: String,
-        workingDirectory: URL
+        workingDirectory: URL,
+        additionalRoots: [URL] = []
     ) -> Bool {
         let expanded = NSString(string: path).expandingTildeInPath
         let candidate = expanded.hasPrefix("/")
             ? URL(fileURLWithPath: expanded).standardizedFileURL
             : workingDirectory.appendingPathComponent(expanded).standardizedFileURL
-        let root = workingDirectory.standardizedFileURL
-        let resolvedRoot = root.resolvingSymlinksInPath().standardizedFileURL
         let resolvedParent = candidate.deletingLastPathComponent()
             .resolvingSymlinksInPath()
             .standardizedFileURL
-        return isPath(resolvedParent, inside: resolvedRoot)
-            && isPath(candidate, inside: root)
+        return ([workingDirectory] + additionalRoots).contains { workspaceRoot in
+            let root = workspaceRoot.standardizedFileURL
+            let resolvedRoot = root.resolvingSymlinksInPath().standardizedFileURL
+            return isPath(resolvedParent, inside: resolvedRoot)
+                && isPath(candidate, inside: root)
+        }
     }
 
     /// Whether `candidate` is `root` or one of its descendants, comparing path
@@ -186,6 +204,9 @@ extension DirectToolExecutor {
                   sessionID: sessionID,
                   toolCall: toolCall,
                   workingDirectory: workingDirectory,
+                  additionalWorkspaceRoots: SessionWorkspaceRoots.additionalDirectories(
+                      forSessionID: sessionID
+                  ),
                   delegatedIdentity: delegatedAuthorizationIdentity
               ) else {
             return nil

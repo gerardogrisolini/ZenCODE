@@ -152,6 +152,17 @@ extension ACPCompatibilityTests {
             "zencode-client-compatibility",
             "zencode-setup"
         ])
+        // The standard `systemPrompt` (append only) of `session/new`,
+        // `session/load`, and `session/resume` is a session capability next to
+        // `close`, `delete`, `list`, and `resume`, and no extension of `_meta`.
+        let agentCapabilities = try #require(result["agentCapabilities"] as? [String: Any])
+        let sessionCapabilities = try #require(agentCapabilities["sessionCapabilities"] as? [String: Any])
+        let systemPromptCapability = try #require(sessionCapabilities["systemPrompt"] as? [String: Any])
+        #expect(systemPromptCapability.isEmpty)
+        for existing in ["close", "delete", "list", "resume"] {
+            #expect(sessionCapabilities[existing] != nil)
+        }
+        #expect(agentCapabilities["_meta"] == nil)
     }
 
     @Test
@@ -348,22 +359,20 @@ extension ACPCompatibilityTests {
             let updates = transport.sessionUpdates()
             let stream = ACPSessionUpdateStream(updates: updates)
             // The prompt is not echoed (the client shows its own message). The
-            // session is titled by it, then the first agent message is the
-            // initial configuration summary, the second one the model reply.
+            // session is titled by it, and the only agent message is the model
+            // reply: the session announces no configuration summary of its own.
             #expect(stream.orderedKinds == [
                 "session_info_update",
                 "available_commands_update",
                 "agent_message_chunk",
-                "agent_message_chunk",
             ])
             #expect((updates.first { $0["sessionUpdate"] as? String == "session_info_update" })?["title"] as? String == "Hello")
-            // Each message has a `messageId`, and the two are different messages.
+            // The reply is one message with a non-empty `messageId`.
             let messageIDs = updates
                 .filter { $0["sessionUpdate"] as? String == "agent_message_chunk" }
                 .map { $0["messageId"] as? String }
-            #expect(messageIDs.count == 2)
+            #expect(messageIDs.count == 1)
             #expect(messageIDs.allSatisfy { $0?.isEmpty == false })
-            #expect(Set(messageIDs.compactMap { $0 }).count == 2)
             // No task graph: exactly one empty plan.
             #expect(stream.plans.count == 1)
             #expect((stream.plans.first?["entries"] as? [Any])?.isEmpty == true)

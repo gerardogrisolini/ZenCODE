@@ -63,9 +63,26 @@ public actor ZenCODEACPBridge {
         /// the cache key: only the runner's session-scoped skill provider
         /// reads it.
         var skillOverride: [PromptSkill]?
-        /// ACP presentation only: never persisted or added to model history.
-        /// A loaded/resumed session is a new incarnation and announces again.
-        var hasPresentedInitialConfiguration = false
+        /// The text the client appended to the system prompt with the standard
+        /// `systemPrompt` of `session/new`, `session/load`, or `session/resume`
+        /// (see `ZenCODEACPBridge+ClientSystemPrompt.swift`). ACP presentation
+        /// of the client: never persisted, and never restored from a saved
+        /// session. It belongs to this incarnation: every recomposition of the
+        /// session's prompt appends it again, and a same-epoch reconstruction
+        /// keeps it.
+        var clientSystemPrompt: String?
+        /// The directories the client added to the workspace of the session
+        /// with the standard `additionalDirectories` of `session/new`,
+        /// `session/load`, or `session/resume` (see
+        /// `ZenCODEACPBridge+AdditionalDirectories.swift`): standardized,
+        /// absolute, without duplicates and without `cwd`, which stays the
+        /// main directory. ACP presentation of the client, like
+        /// ``clientSystemPrompt``: never persisted, and never restored from a
+        /// saved session. It belongs to this incarnation: every recomposition
+        /// of the session's prompt names the roots again, every turn binds
+        /// them to the tool layer (`SessionWorkspaceRoots`), and a same-epoch
+        /// reconstruction keeps them.
+        var additionalDirectories: [URL] = []
         var presentedCommands: JSONValue?
         var promptUpdatePipeline: ACPPromptUpdatePipeline?
         /// The tool calls of the session's own agent the prompt now running

@@ -28,13 +28,9 @@ extension ZenCODEACPBridge {
         guard normalizedModeID == "default" || normalizedModeID == "chat" else {
             throw ACPError(code: -32602, message: "Unsupported mode: \(normalizedModeID)")
         }
-        await writer.sendResultIfRequest(
-            id: id,
-            result: JSONValue.acpValue(from: [
-                "sessionId": sessionID,
-                "modeId": normalizedModeID
-            ])
-        )
+        // `SetSessionModeResponse` has no field of its own (only the optional
+        // `_meta`), so the result is an empty object.
+        await writer.sendResultIfRequest(id: id, result: .object([:]))
     }
 
     public func setConfigOption(id: JSONValue?, params: [String: Any]) async throws {

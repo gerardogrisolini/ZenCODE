@@ -39,10 +39,12 @@ extension ZenCODEACPBridge {
                     "sse": false
                 ],
                 "sessionCapabilities": [
+                    "additionalDirectories": [:],
                     "close": [:],
                     "delete": [:],
                     "list": [:],
-                    "resume": [:]
+                    "resume": [:],
+                    "systemPrompt": [:]
                 ]
             ],
             "agentInfo": [

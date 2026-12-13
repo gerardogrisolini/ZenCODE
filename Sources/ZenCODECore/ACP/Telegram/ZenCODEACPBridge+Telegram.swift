@@ -18,8 +18,9 @@ import ZenCODERuntime
 /// chat runs with the session's configuration (its system prompt, the history
 /// the client gave it, its grant) plus the tools of the turn's purpose, with
 /// the agent's skills selected and with the text file system the client
-/// serves, as a prompt typed in the editor does: a file the turn writes goes
-/// to the editor's buffer, not past it to the disk. Once the turn ran, however
+/// serves and the workspace roots it added (``SessionWorkspaceRoots``), as a
+/// prompt typed in the editor does: a file the turn writes goes to the
+/// editor's buffer, not past it to the disk. Once the turn ran, however
 /// it ended, the session's conversation is saved, as the editor's turns save
 /// theirs (``ZenCODEACPBridge/saveSessionHistoryAfterTurn(of:)``).
 ///
@@ -87,7 +88,10 @@ final class ACPSessionChannelHooks: ChatSessionChannelHooks {
         // skills are selected, then the turn starts.
         let result: ChatTurnResult
         do {
-            result = try await ClientTextFileSystem.$current.withValue(environment.clientFiles) {
+            result = try await ZenCODEACPBridge.withTurnScope(
+                clientFiles: environment.clientFiles,
+                workspaceRoots: environment.workspaceRoots
+            ) {
                 await bridge.applySelectedAgentSkills(
                     sessionID: environment.sessionID,
                     selectedAgent: environment.selectedAgent
@@ -124,6 +128,9 @@ struct ACPTelegramTurnEnvironment: Sendable {
     /// The text file system the client serves to the session, if it
     /// advertised one.
     let clientFiles: ClientTextFileSystem?
+    /// The workspace roots the client added to the session, for the tool
+    /// layer while the turn runs (``SessionWorkspaceRoots``); `nil` without any.
+    let workspaceRoots: SessionWorkspaceRoots?
 }
 
 extension ZenCODEACPBridge {
@@ -153,7 +160,8 @@ extension ZenCODEACPBridge {
         return ACPTelegramTurnEnvironment(
             sessionID: session.id,
             selectedAgent: session.selectedAgent,
-            clientFiles: clientTextFileSystem(sessionID: session.id, epoch: session.epoch)
+            clientFiles: clientTextFileSystem(sessionID: session.id, epoch: session.epoch),
+            workspaceRoots: Self.workspaceRoots(of: session)
         )
     }
 

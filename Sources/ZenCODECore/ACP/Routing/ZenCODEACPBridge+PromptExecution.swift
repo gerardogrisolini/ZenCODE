@@ -61,6 +61,9 @@ extension ZenCODEACPBridge {
             presentedToolCalls: presentedToolCalls
         )
         let clientFiles = clientTextFileSystem(sessionID: turn.sessionID, epoch: turn.epoch)
+        // The workspace roots the client added, for the tool layer while the
+        // turn runs (`SessionWorkspaceRoots`).
+        let workspaceRoots = Self.workspaceRoots(of: session)
         let presenter = ACPPromptPresenter(
             sessionID: turn.sessionID,
             workspaceURL: workspaceURL,
@@ -78,7 +81,7 @@ extension ZenCODEACPBridge {
             presentedToolCalls: presentedToolCalls
         )
         let activePromptTask = Task(name: "ZenCODEACPBridge.prompt") {
-            try await ClientTextFileSystem.$current.withValue(clientFiles) {
+            try await Self.withTurnScope(clientFiles: clientFiles, workspaceRoots: workspaceRoots) {
                 await applySelectedAgentSkills(
                     sessionID: promptConfiguration.sessionID,
                     selectedAgent: session.selectedAgent
@@ -95,24 +98,6 @@ extension ZenCODEACPBridge {
                 if currentSession.presentedCommands != commands {
                     sessions[turn.sessionID]?.presentedCommands = commands
                     await Self.sendPromptUpdate(commands, through: updatePipeline)
-                }
-                if !currentSession.hasPresentedInitialConfiguration {
-                    // Claim before suspending. This flag belongs to this live ACP
-                    // incarnation, not to the backend conversation or its snapshot.
-                    sessions[turn.sessionID]?.hasPresentedInitialConfiguration = true
-                    // The session's own message: never merged with the model's
-                    // answer, which opens a message of its own after it.
-                    await Self.sendPromptUpdate(
-                        Self.textChunkJSONUpdate(
-                            kind: "agent_message_chunk",
-                            text: initialConfigurationSummary(for: currentSession),
-                            messageID: Self.newMessageID()
-                        ),
-                        through: updatePipeline
-                    )
-                    // In app mode, do not leave the summary buffered until the
-                    // first model event: it must already be visible before generation.
-                    await Self.flushPromptUpdates(through: updatePipeline)
                 }
                 try Task.checkCancellation()
                 guard await reservedPromptSession(sessionID: turn.sessionID, epoch: turn.epoch, promptID: turn.promptID) != nil else {

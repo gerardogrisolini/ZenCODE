@@ -12,6 +12,15 @@ import ZenCODERuntime
 extension ZenCODEACPBridge {
     public func newSession(id: JSONValue?, params: [String: Any]) async throws {
         try ensureConfigured()
+        // The text the client appends to the system prompt is read before
+        // anything is claimed or created: a malformed `systemPrompt` is refused
+        // with nothing behind it.
+        let clientSystemPrompt = Self.normalizedClientSystemPrompt(
+            try Self.clientSystemPrompt(from: params)
+        )
+        // The workspace roots the client adds are read just as early: a
+        // malformed `additionalDirectories` is refused with nothing behind it.
+        let requestedAdditionalDirectories = try Self.additionalDirectories(from: params)
         // Claim the operation synchronously, before the first `await`: from now
         // on a concurrent `shutdown()` invalidates this token and every
         // re-check below aborts instead of creating a session or a backend.
@@ -25,6 +34,11 @@ extension ZenCODEACPBridge {
         ).path
         try ensureLifecycleOperationLive(operation)
         let workingDirectoryURL = URL(fileURLWithPath: cwd)
+        // `cwd` stays the main directory: the session's roots are the others.
+        let additionalDirectories = Self.additionalDirectories(
+            requestedAdditionalDirectories,
+            excluding: workingDirectoryURL
+        )
         let selectedAgent = try resolvedACPAgentProfile(
             from: params,
             workingDirectory: workingDirectoryURL
@@ -61,11 +75,12 @@ extension ZenCODEACPBridge {
                 selectedAgent: selectedAgent
             )
             try ensureLifecycleOperationLive(operation)
-            let promptSections = resolvedPromptSections(
-                providedSystemPrompt: nil,
+            let promptSections = composedPromptSections(
                 cwd: cwd,
                 allowedToolNames: allowedToolNames,
-                selectedAgent: selectedAgent
+                selectedAgent: selectedAgent,
+                clientSystemPrompt: clientSystemPrompt,
+                additionalDirectories: additionalDirectories
             )
             let requestedThinkingSelection = Self.thinkingSelection(from: params["thinkingSelection"])
             let thinkingSelection = modelCatalog.resolvedThinkingSelection(
@@ -104,6 +119,8 @@ extension ZenCODEACPBridge {
                 baseAllowedToolNames: baseAllowedToolNames,
                 requestedAllowedToolNames: resolvedRequestedAllowedToolNames,
                 params: params,
+                clientSystemPrompt: clientSystemPrompt,
+                additionalDirectories: additionalDirectories,
                 operation: operation
             )
             // A runner session that cannot be created leaves no session
@@ -223,6 +240,8 @@ extension ZenCODEACPBridge {
         baseAllowedToolNames: Set<String>? = nil,
         requestedAllowedToolNames: Set<String>?,
         params: [String: Any],
+        clientSystemPrompt: String? = nil,
+        additionalDirectories: [URL] = [],
         savedSessionLink: ACPSavedSessionLink? = nil,
         promptDisplayTexts: [String: String] = [:],
         sessionTitle: String? = nil,
@@ -238,6 +257,8 @@ extension ZenCODEACPBridge {
         sessionEntry.savedSessionLink = savedSessionLink
         sessionEntry.promptDisplayTexts = promptDisplayTexts
         sessionEntry.sessionTitle = sessionTitle
+        sessionEntry.clientSystemPrompt = clientSystemPrompt
+        sessionEntry.additionalDirectories = additionalDirectories
         sessions[sessionID] = sessionEntry
         recordMCPComposition(
             sessionID: sessionID,
@@ -326,6 +347,16 @@ extension ZenCODEACPBridge {
                 "\(replayHistory ? "session/load" : "session/resume") requires params.sessionId."
             )
         }
+        // The text the client appends to the system prompt is read first, as
+        // `session/new` reads it: a malformed `systemPrompt` is refused before
+        // anything is claimed, loaded, or created. A request without one is
+        // `nil`: a live session keeps its text, a session that is not live has
+        // none.
+        let requestedClientSystemPrompt = try Self.clientSystemPrompt(from: params)
+        // The workspace roots are read first as well, and are the complete list:
+        // a request without `additionalDirectories` asks for none, and ACP never
+        // restores the roots a session had.
+        let requestedAdditionalDirectories = try Self.additionalDirectories(from: params)
         // Same claim-before-first-await rule as `newSession`: `session/load`
         // and `session/resume` also create sessions and backends.
         let operation = try registerLifecycleOperation()
@@ -342,6 +373,26 @@ extension ZenCODEACPBridge {
             // running) changes nothing. An unchanged list reserves nothing.
             try await reconcileLiveSessionMCPServers(
                 from: params,
+                sessionID: sessionID,
+                epoch: session.epoch,
+                operation: operation
+            )
+            try ensureLifecycleOperationLive(operation)
+            // The text the request appends to the system prompt replaces the
+            // incarnation's, again as a reconfiguration of it; a request
+            // without one keeps it.
+            try await reconcileLiveSessionClientSystemPrompt(
+                requestedClientSystemPrompt,
+                sessionID: sessionID,
+                epoch: session.epoch,
+                operation: operation
+            )
+            try ensureLifecycleOperationLive(operation)
+            // The workspace roots the request carries are the complete list: they
+            // replace the incarnation's, and an omission removes them, as a
+            // reconfiguration of this incarnation too.
+            try await reconcileLiveSessionAdditionalDirectories(
+                requestedAdditionalDirectories,
                 sessionID: sessionID,
                 epoch: session.epoch,
                 operation: operation
@@ -408,6 +459,12 @@ extension ZenCODEACPBridge {
             applyLaunchDirectoryFallback: false
         )
         try ensureLifecycleOperationLive(operation)
+        // The session's roots: the ones the request sent, never the saved ones;
+        // `cwd` stays the main directory.
+        let additionalDirectories = Self.additionalDirectories(
+            requestedAdditionalDirectories,
+            excluding: workingDirectory
+        )
         // The saved session of this id, unless the client sends its own
         // history, which wins. Read before the agent is resolved: the agent
         // decides the session's tool grant. The read does not suspend.
@@ -444,7 +501,9 @@ extension ZenCODEACPBridge {
                 workingDirectory: workingDirectory,
                 acpMCPServers: acpMCPServers,
                 selectedAgent: selectedAgent,
-                savedSession: savedSession
+                savedSession: savedSession,
+                clientSystemPrompt: requestedClientSystemPrompt,
+                additionalDirectories: additionalDirectories
             )
             let configuration = restored.configuration
             try ensureLifecycleOperationLive(operation)
@@ -469,6 +528,8 @@ extension ZenCODEACPBridge {
                 baseAllowedToolNames: restored.baseAllowedToolNames,
                 requestedAllowedToolNames: restored.requestedAllowedToolNames,
                 params: params,
+                clientSystemPrompt: Self.normalizedClientSystemPrompt(requestedClientSystemPrompt),
+                additionalDirectories: additionalDirectories,
                 savedSessionLink: savedSession.map {
                     ACPSavedSessionLink(
                         name: $0.name,
@@ -581,16 +642,22 @@ extension ZenCODEACPBridge {
     /// the saved one when the chosen model offers it, else the resolved
     /// default; `preserveThinking` is the client's, else `false`. The system
     /// prompt, the dynamic context, the tool grant, and the cache key are
-    /// composed as for any restore, never read from the file. The session's
-    /// own grant before the MCP servers (`requestedAllowedToolNames`) is
-    /// returned with it, for the restores of the live session that follow.
+    /// composed as for any restore, never read from the file; the system prompt
+    /// carries the text the client appended to it, `clientSystemPrompt`, which a
+    /// saved session never records. The session's own grant before the MCP
+    /// servers (`requestedAllowedToolNames`) is returned with it, for the
+    /// restores of the live session that follow. The dynamic context names the
+    /// workspace roots the client sent, `additionalDirectories`, which a saved
+    /// session never records either.
     func restoredACPClientSessionConfiguration(
         sessionID: String,
         params: [String: Any],
         workingDirectory: URL,
         acpMCPServers: ACPProvidedMCPServers,
         selectedAgent: AgentProfile?,
-        savedSession: TerminalSavedSession?
+        savedSession: TerminalSavedSession?,
+        clientSystemPrompt: String? = nil,
+        additionalDirectories: [URL] = []
     ) async -> (
         configuration: AgentCoreSessionConfiguration,
         baseAllowedToolNames: Set<String>?,
@@ -617,11 +684,12 @@ extension ZenCODEACPBridge {
             baseAllowedToolNames,
             selectedAgent: selectedAgent
         )
-        let promptSections = resolvedPromptSections(
-            providedSystemPrompt: nil,
+        let promptSections = composedPromptSections(
             cwd: workingDirectory.path,
             allowedToolNames: allowedToolNames,
-            selectedAgent: selectedAgent
+            selectedAgent: selectedAgent,
+            clientSystemPrompt: clientSystemPrompt,
+            additionalDirectories: additionalDirectories
         )
         let requestedThinkingSelection = Self.thinkingSelection(from: params["thinkingSelection"])
         let savedThinkingSelection = requestedThinkingSelection == nil

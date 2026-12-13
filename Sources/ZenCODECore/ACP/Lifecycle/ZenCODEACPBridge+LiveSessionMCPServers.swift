@@ -229,19 +229,24 @@ extension ZenCODEACPBridge {
 
     /// The configuration of the live `session` with `allowedToolNames`: its
     /// prompt sections composed again for that grant and its agent, as
-    /// `session/new` composes them, a new revision, and `history`; the model,
-    /// the agent, the thinking level, and the cache key stay the session's.
-    private func reconfiguredLiveSessionConfiguration(
+    /// `session/new` composes them, with the text the client appended to the
+    /// system prompt (``SessionState/clientSystemPrompt``) and the section that
+    /// names its workspace roots (``SessionState/additionalDirectories``), a
+    /// new revision, and
+    /// `history`; the model, the agent, the thinking level, and the cache key
+    /// stay the session's.
+    func reconfiguredLiveSessionConfiguration(
         of session: SessionState,
         allowedToolNames: Set<String>?,
         history: [AgentRuntimeMessage]
     ) -> AgentCoreSessionConfiguration {
         let base = session.configuration
-        let promptSections = resolvedPromptSections(
-            providedSystemPrompt: nil,
+        let promptSections = composedPromptSections(
             cwd: base.workingDirectory.path,
             allowedToolNames: allowedToolNames,
-            selectedAgent: session.selectedAgent
+            selectedAgent: session.selectedAgent,
+            clientSystemPrompt: session.clientSystemPrompt,
+            additionalDirectories: session.additionalDirectories
         )
         return AgentCoreSessionConfiguration(
             sessionID: base.sessionID,

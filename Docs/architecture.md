@@ -816,13 +816,13 @@ notification is unchanged, and so are the headless output and the JSONL wire
   `tool_call_update`, `plan` (or any other update the client shows), at the end
   of a model round or of the turn (`.finishThought`), and at a flush; a
   `usage_update` or other metadata does not end one. A chunk written with an id
-  of its own (the configuration summary `Agent: … · Model: … · Thinking: …`,
-  the answer of a command, the prelude of a command, the planning answer, the
-  file-change summary) keeps it and ends the open messages, and the notices of
-  one task-graph offer share one id. `ACPPromptUpdateBuffer` merges only chunks
-  of the same message, so the merged chunk keeps the id, and a chunk of another
-  message first emits the pending text of the previous one. In the replay of
-  `session/load` every entry of the rebuilt log is its own message, with the id
+  of its own (the answer of a command, the prelude of a command, the planning
+  answer, the file-change summary) keeps it and ends the open messages, and the
+  notices of one task-graph offer share one id. `ACPPromptUpdateBuffer` merges
+  only chunks of the same message, so the merged chunk keeps the id, and a chunk
+  of another message first emits the pending text of the previous one. In the
+  replay of `session/load` every entry of the rebuilt log is its own message,
+  with the id
   `<session id>#replay-<position of the entry in the rebuilt log>`
   (`ZenCODEACPBridge.replayMessageID(sessionID:index:)`), the same at every
   replay of the same history. The text of every message is as before, so a
@@ -1043,7 +1043,8 @@ notification is unchanged, and so are the headless output and the JSONL wire
   (`refreshSessionStateIfAvailable`, under its epoch and prompt-reservation
   fences, also after `/plan load`), and after every turn from Telegram, the
   session is saved: the runner's history without the leading dynamic
-  context, its system prompt, dynamic context, and cache key, the task graph
+  context, its system prompt (without the text the client appended, see the
+  `systemPrompt` bullet below), dynamic context, and cache key, the task graph
   as the terminal's save reads it, the session's configured model (not the id
   a backend reports), agent, and thinking level, and its agent's profile tools
   and skills, the values the terminal records for that agent, with no
@@ -1134,6 +1135,96 @@ notification is unchanged, and so are the headless output and the JSONL wire
   session's name and `updatedAt` its `savedAt` formatted by
   `ISO8601DateFormatter()`, as in `session_info_update`. A `cwd` or `cursor`
   that is not valid is `invalidParams`.
+- ACP: the standard `systemPrompt` (append mode) of `session/new`,
+  `session/load`, and `session/resume` lets a client add its own instructions
+  to the system prompt of a session
+  (`Lifecycle/ZenCODEACPBridge+ClientSystemPrompt.swift`). `initialize`
+  declares `sessionCapabilities.systemPrompt` as `{}` (append only, no
+  `override`), next to the other session capabilities, and `_meta` carries
+  nothing of it. `ZenCODEACPBridge.clientSystemPrompt(from:)` reads
+  `params.systemPrompt` before a handler claims or creates anything: `null` or
+  absent is no text, `{ mode: "append", content: [{ type: "text", text }, …] }`
+  is the texts of the blocks joined with a blank line, and any other shape (a
+  `mode` other than `append`, a `content` that is not an array or is empty, a
+  block that is not a text block with a string `text`) is `invalidParams`.
+  `composedPromptSections(cwd:allowedToolNames:selectedAgent:clientSystemPrompt:)`
+  appends the text, after a blank line, to the system prompt
+  `resolvedPromptSections` composes, whose public API and dynamic context are
+  unchanged, and it is the one composition of every session of the bridge:
+  `session/new`, the restore of a session that is not live, the
+  reconfiguration of the MCP servers of a live session, and the mention of an
+  agent. The text is `SessionState.clientSystemPrompt`, a field of the
+  incarnation that every same-epoch reconstruction (refresh, mention, model,
+  thinking, and MCP reconfiguration) inherits, and that a new epoch starts
+  without. It is ACP presentation of the client and is never persisted: the
+  saved session is written without it (`persistedSystemPrompt(_:removing:)`
+  drops the suffix, a blank line and the text, from the snapshot's system
+  prompt only when the prompt ends with it), since `/sessions` in the terminal
+  loads a saved session's system prompt as written, and the restore of a
+  session that is not live composes the prompt anew and never reads the saved
+  one, so the persisted format is unchanged. A restore of a session the
+  process still holds replaces the text of the incarnation with the request's,
+  when it carries one that differs, as a reconfiguration reserved in the host
+  (`reconcileLiveSessionClientSystemPrompt`): the prompt sections are composed
+  again, a new revision is written with the runner's history, and the runner
+  session is created again, while a running prompt answers `invalidParams`
+  (`Cannot change the system prompt of the session while a prompt is
+  running.`); a request without one keeps the text.
+- ACP: the standard `additionalDirectories` of `session/new`, `session/load`,
+  and `session/resume` adds workspace roots to a session
+  (`Lifecycle/ZenCODEACPBridge+AdditionalDirectories.swift`). `initialize`
+  declares `sessionCapabilities.additionalDirectories` as `{}`, next to the
+  other session capabilities, and `_meta` carries nothing of it.
+  `ZenCODEACPBridge.additionalDirectories(from:)` reads `params` before a
+  handler claims or creates anything: absent, `null`, or `[]` is no root, an
+  array of absolute path strings is the roots (normalized as `cwd` is,
+  `AgentConfiguration.resolvedWorkingDirectory(rawValue:applyLaunchDirectoryFallback:)`
+  without the launch fallback, without duplicates; they need not exist, as ACP
+  does not ask for it), and any other shape (a value that is not an array, an
+  element that is not a string, an empty, relative, or NUL-holding path) is
+  `invalidParams`. The session's workspace is `[cwd] + additionalDirectories`:
+  `cwd` stays the main directory and the base of relative paths, and is dropped
+  from the list when the client repeats it. The roots are
+  `SessionState.additionalDirectories`, a field of the incarnation that every
+  same-epoch reconstruction inherits and that a new epoch starts without: ACP
+  presentation of the client, never persisted and never restored (the request
+  carries the complete list at every `session/load` and `session/resume`, and
+  an omission is `[]`). Two things read it. The model: `composedPromptSections`
+  (`additionalDirectories:`, the one composition of every session of the bridge)
+  appends a section that names the roots to the dynamic context, not to the
+  stable system prefix, and the saved session is written without it
+  (`persistedDynamicContext(_:removing:)` drops the suffix, a blank line and the
+  section, as `persistedSystemPrompt(_:removing:)` does for the text of
+  `systemPrompt`; the restore of ACP composes the context anew and never reads the
+  saved one, so the persisted format is unchanged). And the tool layer: the roots
+  reach `ZenCODERuntime` through `SessionWorkspaceRoots`
+  (`Tools/Direct/Executor/SessionWorkspaceRoots.swift`), a task-local with
+  `package` access that carries the session id and the roots and that
+  `ZenCODEACPBridge.withTurnScope(clientFiles:workspaceRoots:_:)` binds, with the
+  client's text file system (`ClientTextFileSystem.current`), around the turns of
+  the editor's prompts and of the slot's Telegram channel, in the one direction
+  the modules depend on each other (`ZenCODECore` → `ZenCODERuntime`), with no
+  public API of either module changed and nothing added to
+  `AgentCoreSessionConfiguration`, the backends, or the generation clients.
+  `DirectToolExecutor` honors it only for a call whose `sessionID` is the one it
+  names (`SessionWorkspaceRoots.additionalDirectories(forSessionID:)`): a
+  delegated agent runs in a session of its own, inside a task that inherits the
+  value, and never reads it. The perimeter it widens is `local.delete`'s consent
+  (`deleteTargetIsInsideWorkingDirectory(_:workingDirectory:additionalRoots:)`):
+  the target is inside when, for the working directory or one of the roots, its
+  standardized path is inside the root by path components and its parent
+  directory, resolved through symlinks, is inside the resolved root, so a root
+  itself, `..`, a symlinked parent, and a lookalike sibling still ask. It is the
+  only consent check bound to the working directory; the file tools and
+  `local.exec` never were, and `agent.create`'s `workingDirectory` stays limited
+  to the coordinator's own directory. A restore of a session the process still
+  holds replaces the roots of the incarnation with the request's, when they
+  differ, as a reconfiguration reserved in the host
+  (`reconcileLiveSessionAdditionalDirectories`): the prompt sections are
+  composed again, a new revision is written with the runner's history, and the
+  runner session is created again, while a running prompt answers
+  `invalidParams` (`Cannot change the additional directories of the session
+  while a prompt is running.`).
 - Terminal: "always" approvals of destructive tools other than `local.exec`
   now last for the current session instead of the process, while
   `local.exec` approvals remain persisted and valid across sessions.
