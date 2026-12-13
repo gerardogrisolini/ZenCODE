@@ -82,5 +82,15 @@ swift build -c release --package-path "$package_path" --product "$product"
 
 # Validate --list-tools schema
 output="$(swift run -c release --package-path "$package_path" "$product" --list-tools)"
-printf '%s\n' "$output"
+# Tool descriptions can contain workflow command markers (for example the
+# `##[error]` text in github-tools), which the GitHub runner would turn into
+# annotations. In CI, stop command processing while the output is printed.
+if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    stop_token="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+    printf '::stop-commands::%s\n' "$stop_token"
+    printf '%s\n' "$output"
+    printf '::%s::\n' "$stop_token"
+else
+    printf '%s\n' "$output"
+fi
 validate_list_tools "$output"
