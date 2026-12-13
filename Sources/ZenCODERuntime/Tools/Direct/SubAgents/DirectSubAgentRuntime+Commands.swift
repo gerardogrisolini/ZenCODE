@@ -786,6 +786,7 @@ extension DirectSubAgentRuntime {
             latestOutput: nil,
             latestError: nil,
             configuredModelID: backendContext.modelID,
+            thinkingSelection: backendContext.thinkingSelection,
             modelID: backendContext.modelID,
             runTask: nil
         )

@@ -268,6 +268,7 @@ extension DirectSubAgentRuntime {
             status: agent.status,
             pending: agent.hasWorkInFlight,
             configuredModelID: agent.configuredModelID,
+            thinkingSelection: agent.thinkingSelection,
             modelID: agent.modelID,
             currentActivity: agent.currentActivity,
             currentActivityKind: agent.currentActivityKind,

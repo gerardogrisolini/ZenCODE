@@ -148,6 +148,10 @@ extension DirectSubAgentRuntime {
         /// may later report a less-specific runtime model identifier, so the TUI
         /// uses this value to retain the binding's human-readable title.
         public let configuredModelID: String?
+        /// Thinking level of the binding the agent's session was created with
+        /// (``BackendContext/thinkingSelection``); `nil` when the binding sets
+        /// none. Kept in memory only.
+        public let thinkingSelection: AgentThinkingSelection?
         public var modelID: String? = nil
         public var currentActivity: String? = nil
         /// Typed provenance of `currentActivity`; nil when there is no activity.

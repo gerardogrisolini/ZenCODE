@@ -14,10 +14,11 @@ import ZenCODECore
 
 /// The session's sub-agents in progress (queued or running) on a content card:
 /// the header with their count, then one row per agent with its status color,
-/// name and badge, live elapsed time, profile, task and attempt, model
-/// and token counters, current activity (reasoning, message, or tool), and
-/// latest error. The card draws nothing while no sub-agent is in progress, and
-/// never shows the final response of an agent: a finished agent leaves it.
+/// name and badge, live elapsed time, profile, task and attempt, model,
+/// thinking level and token counters, current activity (reasoning, message,
+/// or tool), and latest error. The card draws nothing while no sub-agent is in
+/// progress, and never shows the final response of an agent: a finished agent
+/// leaves it.
 ///
 /// With an `onSelect` callback every row is a button that reports the agent's
 /// id, so the host can open the agent's transcript; without it the rows are
@@ -268,6 +269,9 @@ struct ZenSubAgentRow: View {
         if let modelID = inline(ZenTranscriptText.nonBlank(snapshot.configuredModelID)
             ?? ZenTranscriptText.nonBlank(snapshot.modelID)) {
             model.append(labeled("model:", modelID))
+        }
+        if let thinking = snapshot.thinkingSelection {
+            model.append([ZenTextRun(text: thinking.displayTitle, color: palette.inlineCodeForeground)])
         }
         if let counters = tokenRuns(snapshot.latestMetrics, palette: palette) {
             model.append(counters)

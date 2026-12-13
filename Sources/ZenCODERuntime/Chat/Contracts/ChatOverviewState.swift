@@ -176,6 +176,7 @@ public struct ChatSubAgentOverview: Sendable {
                 snapshot.status.rawValue,
                 snapshot.pending ? "pending" : "idle",
                 snapshot.configuredModelID?.nilIfBlank ?? "",
+                snapshot.thinkingSelection?.rawValue ?? "",
                 snapshot.modelID?.nilIfBlank ?? "",
                 // The kind participates in the signature: the same text can be
                 // rendered as reasoning or as a message, and a phase change

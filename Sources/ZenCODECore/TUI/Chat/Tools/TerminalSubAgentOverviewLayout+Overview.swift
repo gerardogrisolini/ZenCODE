@@ -232,9 +232,10 @@ extension TerminalSubAgentOverviewLayout {
         return header + kept + [notice]
     }
 
-    /// The model row, extended with the agent's cache/prefill/generated counters.
-    /// The counters share the row because the overview has a strict row budget;
-    /// without a model the row is absent and they wait for a later snapshot.
+    /// The model row, extended with the agent's thinking level and its
+    /// cache/prefill/generated counters, each after a `·`. They share the row
+    /// because the overview has a strict row budget; without a model the row
+    /// is absent and they wait for a later snapshot.
     private static func modelLine(
         _ snapshot: DirectSubAgentRuntime.AgentSnapshot,
         modelTitleResolver: (String) -> String
@@ -242,7 +243,24 @@ extension TerminalSubAgentOverviewLayout {
         guard let model = modelText(snapshot, modelTitleResolver: modelTitleResolver) else {
             return nil
         }
-        return metricsFragment(snapshot).map { "\(model) \(dimText("·")) \($0)" } ?? model
+        return ([model] + [thinkingFragment(snapshot), metricsFragment(snapshot)].compactMap(\.self))
+            .joined(separator: " \(dimText("·")) ")
+    }
+
+    /// The agent's thinking level, without a label, titled as the status bar
+    /// titles it and on the metadata value color; `nil` when its binding sets
+    /// none.
+    private static func thinkingFragment(
+        _ snapshot: DirectSubAgentRuntime.AgentSnapshot,
+        ansiEnabled: Bool = AgentOutput.standardErrorIsTerminal
+    ) -> String? {
+        snapshot.thinkingSelection.map { thinking in
+            guard ansiEnabled else {
+                return thinking.displayTitle
+            }
+            return "\(TerminalMarkdownPalette.detected.inlineCodeForeground)"
+                + "\(thinking.displayTitle)\(TerminalStyle.reset)"
+        }
     }
 
     /// Renders the `c:` cached / `p:` prefill / `g:` generated counters with the
@@ -274,8 +292,8 @@ extension TerminalSubAgentOverviewLayout {
 
     /// The `model:` metadata text of the agent's configured model (the model
     /// the backend reported when none is configured), titled by
-    /// `modelTitleResolver`, without the token counters of `modelLine`;
-    /// `nil` without a model.
+    /// `modelTitleResolver`, without the thinking level and the token counters
+    /// of `modelLine`; `nil` without a model.
     static func modelText(
         _ snapshot: DirectSubAgentRuntime.AgentSnapshot,
         modelTitleResolver: (String) -> String

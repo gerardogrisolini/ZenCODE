@@ -333,6 +333,7 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
         let status: DirectSubAgentRuntime.Status
         let pending: Bool
         let configuredModelID: String?
+        let thinkingSelection: AgentThinkingSelection?
         let modelID: String?
         let activityKind: DirectSubAgentRuntime.ActivityKind?
         let activity: String?
@@ -362,6 +363,7 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
             status = snapshot.status
             pending = snapshot.pending
             configuredModelID = snapshot.configuredModelID
+            thinkingSelection = snapshot.thinkingSelection
             modelID = snapshot.modelID
             activityKind = snapshot.currentActivityKind
             activity = snapshot.currentActivity

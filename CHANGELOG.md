@@ -40,6 +40,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- TUI and ZenApp: the sub-agent sections show the agent's thinking level after
+  its model, separated by `·`: `model: … · High · c:… p:… g:…`. It is the level
+  of the binding the agent was created with, and is left out when the binding
+  sets none.
 - TUI: in the detail of a sub-agent (`/subagent`), of a file (`/artifacts`),
   and of a tool call (`/tools logs`) the header is back at the top of the
   panel, just below its top border, followed by its separator, and stays fixed

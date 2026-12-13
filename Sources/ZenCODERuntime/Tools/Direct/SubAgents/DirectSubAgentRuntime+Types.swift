@@ -37,6 +37,10 @@ extension DirectSubAgentRuntime {
         /// Stable configured model reference used for presentation. `modelID`
         /// remains the actual identifier most recently reported by the backend.
         public let configuredModelID: String?
+        /// Thinking level the agent's session was created with, from its
+        /// model binding; `nil` when the binding sets none. Presentation shows
+        /// it after the model.
+        public let thinkingSelection: AgentThinkingSelection?
         public let modelID: String?
         public let currentActivity: String?
         /// Typed provenance of `currentActivity`. Presentation must branch on
@@ -96,6 +100,7 @@ extension DirectSubAgentRuntime {
             status: Status,
             pending: Bool,
             configuredModelID: String? = nil,
+            thinkingSelection: AgentThinkingSelection? = nil,
             modelID: String? = nil,
             currentActivity: String? = nil,
             currentActivityKind: ActivityKind? = nil,
@@ -131,6 +136,7 @@ extension DirectSubAgentRuntime {
             self.status = status
             self.pending = pending
             self.configuredModelID = configuredModelID?.nilIfBlank
+            self.thinkingSelection = thinkingSelection
             self.modelID = modelID
             self.currentActivity = currentActivity
             self.currentActivityKind = currentActivityKind
