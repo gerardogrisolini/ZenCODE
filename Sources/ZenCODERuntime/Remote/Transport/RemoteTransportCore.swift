@@ -613,8 +613,11 @@ public final class RemoteTransportCore: Sendable {
         }.get()
     }
 
-    /// Writes one request. Returns whether the connection may be reused after
-    /// its response, which a caller-supplied `Connection: close` forbids.
+    /// Writes one request in a single write: a server may answer and close the
+    /// connection before a `.end` written on its own leaves the client, which
+    /// would fail the request despite a complete response. Returns whether the
+    /// connection may be reused after its response, which a caller-supplied
+    /// `Connection: close` forbids.
     private static func writeHTTP(
         _ request: RemoteHTTPStreamingRequest,
         endpoint: RemoteTransportEndpoint,
@@ -646,13 +649,14 @@ public final class RemoteTransportCore: Sendable {
             uri: endpoint.requestTarget,
             headers: headers
         )
-        try await outbound.write(.head(head))
+        var parts: [HTTPClientRequestPart] = [.head(head)]
         if let body = request.body {
             var buffer = allocator.buffer(capacity: body.count)
             buffer.writeBytes(body)
-            try await outbound.write(.body(.byteBuffer(buffer)))
+            parts.append(.body(.byteBuffer(buffer)))
         }
-        try await outbound.write(.end(nil))
+        parts.append(.end(nil))
+        try await outbound.write(contentsOf: parts)
         return allowsReuse
     }
 

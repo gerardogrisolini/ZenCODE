@@ -92,6 +92,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
   never reflowed: a resize only draws the panel again, and closing it shows the
   transcript and the composer as they were, anchored again after a resize. The
   panels now fill every row of the screen.
+- An HTTP request no longer fails with
+  `connectionFailure("I/O on closed channel")` when the server answers, and
+  closes the connection, before the request is written in full: the request
+  now goes out in a single write.
 
 ## [9.0.0] - 2026-12-12
 
