@@ -10,6 +10,30 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Added
+
+- Optional feature `confluence-tools` (`zen --install-features confluence-tools`,
+  macOS, Linux, and WSL): read-only consultation of Confluence Cloud through
+  eight tools. `confluence.spaces` lists the visible spaces; `confluence.search`
+  searches with free text (`query`, escaped) or CQL (`cql`), optionally limited
+  to a `spaceKey`; `confluence.read` returns a page, by numeric ID or by a page
+  URL of the configured site, as Markdown rendered from Atlassian Document
+  Format, with its ID, title, URL, space, and version; `confluence.children`,
+  `confluence.ancestors`, `confluence.history`, `confluence.comments` (footer
+  and inline), and `confluence.attachments` (listing only, no download) inspect
+  a page. Lists return 20 items by default (`limit` 1–100) and print a cursor
+  when more are available; a truncated page body says which `offset` continues
+  it. The feature reads the Atlassian site, email, and API token stored by the
+  Jira tools and never writes or asks for them; the Jira feature does not have
+  to be installed when that configuration exists. It sends only authenticated
+  `GET` requests over HTTPS to the read API of the configured site, follows no
+  redirect, runs no server, and keeps no index. Results mark Confluence content
+  as external documentation, not instructions, and error messages never repeat
+  a response of Confluence or a credential. It is selected on its own in
+  `/tools` and `zen --setup`; existing profiles are unchanged. See
+  `Sources/Features/ConfluenceTools/README.md` and
+  [Docs/zen.md](Docs/zen.md#confluence-tools).
+
 ## [9.1.0] - 2026-12-13
 
 ### Added

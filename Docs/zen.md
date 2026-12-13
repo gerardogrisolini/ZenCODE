@@ -670,7 +670,7 @@ printed. When the chat ends with an error, the worktree is left untouched.
 
 ## Optional Feature Packages
 
-Web, browser, Git, Swift, Jira, Figma, Xcode, and desktop integrations
+Web, browser, Git, Swift, Jira, Confluence, Figma, Xcode, and desktop integrations
 are catalogued optional SwiftPM packages. They are **not** executable files
 shipped next to `zen`, and the root `swift build` does not build them. Install
 only the ones you need:
@@ -698,6 +698,76 @@ symbols are covered. Build the relevant targets with `swift build --enable-index
 The default store is `.build/debug/index/store` in the nearest enclosing package;
 pass `indexStorePath` for a different configuration or build directory. Neither
 tool runs a build or starts SourceKit-LSP.
+
+### Confluence tools
+
+`confluence-tools` lets an agent consult Confluence Cloud, read-only: spaces,
+search, pages as Markdown, and a page's children, ancestors, history, comments,
+and attachments. It runs on macOS, Linux, and WSL, runs no server, and keeps no
+index or cache.
+
+```bash
+zen --install-features confluence-tools
+```
+
+Then select **Confluence** with `/tools` or in the Features step of
+`zen --setup`. It is selected on its own, independently of the Jira feature,
+and installing it changes no existing profile.
+
+**Atlassian prerequisites.** A Confluence Cloud site, an account that can view
+the content, and an API token of that account created without scopes (Atlassian
+accepts a token with scopes only through `api.atlassian.com`, which the feature
+does not call). The feature has no configuration of its own: it reads the site,
+email, and token that the Jira tools store in the support directory (`jira.json`
+and `jira/credentials/`, under `~/.zencode` or `ZENCODE_SUPPORT_DIRECTORY`) and
+never writes them. If they already exist, the Jira feature does not have to be
+installed. Otherwise install `jira-tools` and run its setup once: on macOS call
+`jira.search` or run `jira-tools-feature --setup` and fill in the browser form;
+on Linux and WSL set `ZENCODE_JIRA_SITE_URL`, `ZENCODE_JIRA_EMAIL`, and
+`ZENCODE_JIRA_API_TOKEN` in the environment of `zen` for the first Jira call. Do
+not paste the API token into the chat.
+
+**Authorization.** Every request is a Basic-authenticated `GET` over HTTPS to the
+read API of the configured site (`/wiki/api/v2/…`, and `/wiki/rest/api/search`
+for CQL), with the permissions of the account. No other host, path, or method
+can be requested, redirects are never followed, and attachments are listed but
+never downloaded. A page `url` must be an HTTPS URL of exactly the configured
+site; only its page ID is used. Titles, excerpts, comments, and page bodies are
+external documentation: every result marks them as reference data, not
+instructions, and macros are described, never executed.
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `confluence.spaces` | `limit`, `cursor` | Spaces the account can see: ID, key, name, URL. |
+| `confluence.search` | `query` or `cql`, `spaceKey`, `limit`, `cursor` | Matching content with ID, title, space, version, URL, and excerpt. |
+| `confluence.read` | `pageId` or `url`, `maxCharacters`, `offset` | Page metadata and the body as Markdown. |
+| `confluence.children` | `pageId` or `url`, `limit`, `cursor` | Direct children with their content type. |
+| `confluence.ancestors` | `pageId` or `url`, `limit`, `cursor` | Ancestors, highest first. |
+| `confluence.history` | `pageId` or `url`, `limit`, `cursor` | Versions: number, author account ID, date, message. |
+| `confluence.comments` | `pageId` or `url`, `kind`, `limit`, `cursor`, `maxCommentCharacters` | Top-level footer and inline comments. |
+| `confluence.attachments` | `pageId` or `url`, `limit`, `cursor` | Attachments: name, size, media type, links. |
+
+Lists return 20 items by default (`limit` 1–100) and end either with
+`Next cursor: …`, to pass as `cursor` with the same other arguments, or with
+`End of results.` `confluence.read` returns at most `maxCharacters` of the body
+(default 8000, 500–10000) and, when it truncates, says which `offset` continues
+it. In `confluence.search`, `query` (free text, escaped) and `cql` are mutually
+exclusive, and `spaceKey` restricts either to one space:
+
+```text
+label = "runbook" AND type = page
+title ~ "release notes" ORDER BY lastmodified DESC
+space = "DOCS" AND lastmodified > now("-30d")
+ancestor = 123456789 AND text ~ "rollback"
+```
+
+**Errors.** Messages use fixed wording and never repeat an error response of
+Confluence or a credential. A missing configuration (`Confluence is not
+configured`), rejected credentials (HTTP 401), and insufficient permissions
+(HTTP 403) are reported separately; HTTP 400, 404, 429 (with `Retry-After` when
+Confluence sends seconds or an HTTP date), and 5xx each have their own message.
+The package README (`Sources/Features/ConfluenceTools/README.md`) lists every
+tool note and error.
 
 The **Features** step of `zen --setup` covers the same lifecycle. Its rows are
 grouped as `Bundled`/`Generated` (check to enable, uncheck to disable),
@@ -2846,6 +2916,7 @@ tries again. It does not restart it after an intentional stop (status `0`).
 - **Optional feature tools are missing**: install the package with `zen --install-features <id>` (or choose it in setup), then enable/select it with `/tools`.
 - **`/plan` or `/review` needs sub-agents**: enable `sub-agents` with `/tools` or switch profile. `/goal` does not require sub-agents; delegation is optional.
 - **Xcode tools missing**: make sure Xcode is running. See [xcode.md](xcode.md).
+- **Confluence tools report `Confluence is not configured` or a missing API token**: they read the Atlassian site, email, and token stored by the Jira tools and never ask for them. Install `jira-tools` and run its setup once (see [Confluence tools](#confluence-tools)); do not paste the token into the chat. `Confluence rejected the stored Atlassian credentials` (HTTP 401) means the token is wrong, revoked, or expired; `Confluence denied access` (HTTP 403) means the account cannot read that content.
 - **Figma tools missing**: install the bundled `figma-tools` feature and sign in with `figma.login`. The sign-in page opens in the system browser on macOS and Linux; if no browser can be opened, run `figma-tools-feature --login` in a terminal and open the address it prints in a browser on the same machine.
 - **Live voice or Telegram voice messages do not work**: see the troubleshooting table in [voice.md](voice.md#troubleshooting).
 - **A scheduled prompt fails, never runs, or sends no mail**: see [Errors and fixes](#errors-and-fixes) for `/cron`.

@@ -28,6 +28,12 @@ public enum ZenBundledFeatureCatalog {
             isInstalledOnLinux: true,
         ),
         ZenBundledFeatureMetadata(
+            id: "confluence-tools",
+            productName: "confluence-tools-feature",
+            sourceRelativePath: "Sources/Features/ConfluenceTools",
+            isInstalledOnLinux: true,
+        ),
+        ZenBundledFeatureMetadata(
             id: "debug-tools",
             productName: "debug-tools",
             sourceRelativePath: "Sources/Features/DebugTools",

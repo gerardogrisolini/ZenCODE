@@ -13,6 +13,18 @@
       ]
     },
     {
+      "description" : "Read Confluence Cloud documentation: spaces, search, pages, hierarchy, history, comments, and attachments.",
+      "discoversToolsAtRuntime" : true,
+      "id" : "confluence-tools",
+      "invocationTimeoutSeconds" : 180,
+      "isInstalledOnLinux" : true,
+      "productName" : "confluence-tools-feature",
+      "sourceRelativePath" : "Sources/Features/ConfluenceTools",
+      "toolNamePrefixes" : [
+        "confluence."
+      ]
+    },
+    {
       "description" : "Interactive debugging without Xcode on macOS and Linux through the Debug Adapter Protocol: lldb-dap, gdb, debugpy, dlv, js-debug, netcoredbg, or any custom DAP adapter.",
       "discoversToolsAtRuntime" : true,
       "id" : "debug-tools",

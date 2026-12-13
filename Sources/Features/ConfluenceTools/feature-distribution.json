@@ -1,0 +1,17 @@
+{
+  "description": "Read Confluence Cloud documentation: spaces, search, pages, hierarchy, history, comments, and attachments.",
+  "discoversToolsAtRuntime": true,
+  "distributionSchemaVersion": 1,
+  "id": "confluence-tools",
+  "invocationTimeoutSeconds": 180,
+  "isInstalledOnLinux": true,
+  "platforms": [
+    "macOS",
+    "linux"
+  ],
+  "productName": "confluence-tools-feature",
+  "sourceRelativePath": "Sources/Features/ConfluenceTools",
+  "toolNamePrefixes": [
+    "confluence."
+  ]
+}

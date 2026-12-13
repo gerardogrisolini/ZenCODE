@@ -56,6 +56,7 @@ enum SwiftBundledFeatureCatalog {
         let git = metadata(for: "git-tools")
         let swift = metadata(for: "swift-tools")
         let jira = metadata(for: "jira-tools")
+        let confluence = metadata(for: "confluence-tools")
         let xcode = metadata(for: "xcode-tools")
         let figma = metadata(for: "figma-tools")
         let macOS = metadata(for: "macos-tools")
@@ -109,6 +110,16 @@ enum SwiftBundledFeatureCatalog {
                 toolNamePrefixes: ["jira."],
                 discoversToolsAtRuntime: true,
                 invocationTimeoutSeconds: 660
+            ),
+            SwiftFeatureRuntime.BundledFeatureDefinition(
+                id: confluence.id,
+                executableName: confluence.productName,
+                description: "Read Confluence Cloud documentation: spaces, search, pages, hierarchy, history, comments, and attachments.",
+                sourceRelativePath: confluence.sourceRelativePath,
+                tools: [],
+                toolNamePrefixes: ["confluence."],
+                discoversToolsAtRuntime: true,
+                invocationTimeoutSeconds: 180
             ),
             SwiftFeatureRuntime.BundledFeatureDefinition(
                 id: xcode.id,
