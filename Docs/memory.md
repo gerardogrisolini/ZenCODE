@@ -801,13 +801,58 @@ co-relevance links) touches only the selected, hence visible, entries.
 - Setup maintenance (**Clean memory**, **Rebuild memory embeddings**) covers the
   whole graph, every author included; none of its rules merges or deduplicates
   entries, so an entry never takes over another author's content.
+- `/memory` lists and changes only the selected profile's entries, by the same
+  predicate (see [Browsing entries with `/memory`](#browsing-entries-with-memory)).
 - `memory.get` and the full `memory.read`/`memory.search` show `Author:` for an
   entry that records one; the entries of every `rawResult` gain `author`.
+
+## Browsing entries with `/memory`
+
+`/memory` is the operator's view of the entries of the selected profile in the
+workspace graph of the working directory, archived ones included and marked. It
+reads and writes through `MemoryService`, the service behind the `memory.*`
+tools, so it follows [Ownership](#ownership): the author is the `name` of the
+selected profile (`Developer` without one), and another profile's entry is
+neither listed nor changed, not even by its ID. It never reads the deprecated
+global graph.
+
+- **Terminal panel.** The bare `/memory` opens a modal panel, refused while a
+  prompt is generating, that reads the entries once, when it opens (it does not
+  follow the graph), newest first: a list, or the detail of the only entry. A
+  detail shows the metadata and the whole content, never the embedding vector.
+  With several entries the list opens on the newest, and `Esc` goes back to it
+  from a detail.
+- **Writes.** Only from the detail of an entry, one at a time, by its ID, and
+  only where the effective tool grant of the session allows the key: `A`
+  archives an active entry (`memory.archive`), `R` restores an archived one
+  (`memory.restore`), and `D` deletes either (`memory.archive` and
+  `memory.write`, since the delete has no tool of its own). They are the
+  operations of the tools, so a restore embeds the entry when a provider is
+  configured and the entry has no compatible vector, as `memory.restore` does.
+  The grant is read again before each write: a profile that is read-only or has
+  no memory tools sees no key and changes nothing. `D` asks for a confirmation
+  with the entry's title and only `Y` deletes it, removing the entry from the
+  graph with no way back; `N` and `Esc` cancel, and any other key is ignored. A
+  delete refuses an entry that changed since the detail showed it. Afterwards
+  the focus goes to the adjacent entry (the next, else the previous), and the
+  panel closes when the entry was the last.
+- **Read-only index.** Without the interactive layout, and in the macOS app,
+  `/memory` prints the newest 50 entries of the profile, archived ones included
+  and marked, as titles and metadata, never the content or the vector, and says
+  when more exist. It writes nothing.
+- **`/memory context`** prints the memory block that was sent with the last
+  prompt, as it was stored with it; nothing is recalled again and nothing is
+  written.
+
+`/memory` is not setup maintenance. It applies none of the rules below (age
+thresholds, graph hygiene, deduplication, re-embedding of a graph), it covers one
+entry at a time on an explicit key, and it never reaches another project's graph
+or another profile's entries.
 
 ## Memory cleanup
 
 Bulk cleanup of a graph runs only from `zen --setup` › Data management ›
-**Clean memory**: there is no slash command, command-line flag, `memory.*` tool
+**Clean memory**: there is no bulk slash command, command-line flag, `memory.*` tool
 or automatic run, and nothing is saved in `settings.json` or read from the
 environment (the thresholds are asked for each time). The flow lists the graphs
 found under `<supportDirectory>/memory/` (the current project, the deprecated

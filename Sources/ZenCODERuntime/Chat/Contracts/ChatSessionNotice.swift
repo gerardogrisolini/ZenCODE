@@ -162,16 +162,28 @@ public enum ChatSessionNotice: Sendable, Equatable {
     /// The context was compacted; token counts are estimates
     /// (`ChatSessionController.compactSessionCommand()`).
     case sessionCompacted(originalTokenCount: Int, tokenCount: Int, keptRecentMessageCount: Int)
-    /// `/sessions memory`: the project-memory block the last prompt of the
-    /// session was sent with, as it was sent (`sessionMemoryCommand`). The
-    /// text reports, after the block, its size in characters and the
-    /// estimated tokens it takes (four characters per token,
-    /// `MemoryAutomationSettings.approximateTokens`).
+    /// `/memory context` (and its unadvertised alias `/sessions memory`): the
+    /// project-memory block the last prompt of the session was sent with, as
+    /// it was sent (`sessionMemoryCommand`). The text reports, after the
+    /// block, its size in characters and the estimated tokens it takes (four
+    /// characters per token, `MemoryAutomationSettings.approximateTokens`).
     case turnMemoryBlock(String)
-    /// `/sessions memory` found no memory block with the last prompt: the
+    /// `/memory context` found no memory block with the last prompt: the
     /// session has no prompt yet, the prompt was sent without one, or the
     /// runtime holds no snapshot of the session (`sessionMemoryCommand`).
     case noTurnMemoryBlock
+    /// `/memory` without an interactive host: the read-only index of the
+    /// project memory of the selected agent, the newest entries, archived ones
+    /// included and marked (``ChatMemoryIndex/Entry/isArchived``), with their
+    /// title, category, tags, dates, and ID, never their full content or
+    /// vectors (`ChatSessionController.runMemoryCommand(line:)`). An empty index
+    /// says the agent has no entry.
+    case memoryIndex(ChatMemoryIndex)
+    /// `/memory` with an argument other than `context`: the usage line
+    /// `/memory [context]`. Nothing is read or opened, so an interactive
+    /// channel shows no browser for it (`ChatSessionController.runMemoryCommand(line:)`).
+    /// Failure channel.
+    case memoryUsage
     /// A saved session was loaded (`loadSavedSession`).
     case sessionLoaded(name: String, messageCount: Int)
 

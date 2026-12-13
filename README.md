@@ -24,7 +24,7 @@ or sign in with your existing ChatGPT or Claude subscription.
 - **Tools built on request** — the Builder generates a real Swift package (a Dynamic Swift Feature) as a durable tool; it runs out of process and uses the same contracts as bundled tools. Skills are selectable per session and installable from GitHub or a local folder. See [builder.md](Docs/builder.md).
 - **Full control over what the model can do** — granular `/tools` selection (filesystem, shell, Git, search, memory, sub-agents, Xcode, Figma, features), with change tracking and `/undo` as a safety net.
 - **Agentic workflows** — dependency-aware task graph with `/plan`, `/goal`, and `/review`; `/plan save` and `/plan load` hand plans between sessions of the same project. Incomplete task graphs are detected per project at startup and shown in a scrollable picker, so you can resume the selected graph or remove obsolete work.
-- **Durable project memory** — workspace-scoped facts are recalled automatically without bloating conversation history; default retrieval stays local with BM25, and optional embeddings add semantic ranking.
+- **Durable project memory** — workspace-scoped facts are recalled automatically without bloating conversation history; default retrieval stays local with BM25, and optional embeddings add semantic ranking. `/memory` browses the entries of the current agent.
 - **ACP native** — connects over stdio to compatible clients, including **Xcode 27**, as a native coding agent.
 - **Provider-agnostic** — any OpenAI-compatible endpoint (OpenRouter, local servers, any `/v1` API), or a browser sign-in with your ChatGPT or Claude subscription.
 - **One native binary** — a single compiled binary with no interpreter or Node event loop, suitable for constrained ARM boards. It runs on macOS, Linux, and Windows (via WSL); inference always stays on the configured provider, whether cloud, subscription, or local.
@@ -178,6 +178,7 @@ swift build -c release --product zen
 /tools       Select tool groups (`/tools logs` browses this session's recent tool calls, kept in memory)
 /skills      Select, install, or uninstall prompt skills (`/skills uninstall`)
 /sessions    Manage sessions and checkpoint trees
+/memory      Browse the project memory of the current agent (`/memory context` shows the memory block of the last prompt)
 /attach      Attach image or video files to the next prompt
 /open        Open a referenced file, URL, or attachment
 /artifacts   Browse the files changed in the session and their diffs

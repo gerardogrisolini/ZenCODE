@@ -10,8 +10,8 @@ import ZenCODERuntime
 
 /// Keys accepted by the sub-agent detail panel while it owns the input
 /// panel. Public because `TerminalPromptInputEvent` carries it; the panel
-/// model interprets only the navigation cases and leaves `confirm`, `close`
-/// and `closeList` to the controller.
+/// model interprets only the navigation cases and leaves `confirm`, `close`,
+/// `closeList` and `memoryEntry` to the controller.
 public enum TerminalSubAgentDetailAction: Sendable, Equatable {
     case scrollUp, scrollDown, pageUp, pageDown, top, bottom
     case focusPrevious, focusNext
@@ -28,6 +28,24 @@ public enum TerminalSubAgentDetailAction: Sendable, Equatable {
     /// after `Enter` still arrives as the list's key and must not close that
     /// detail.
     case closeList
+    /// A key reserved to the detail of a `/memory` entry (`A`, `R`, `D`, and
+    /// `Y`, `N` and `Esc` of the delete confirmation). No other panel routes
+    /// it, and the controllers of the other panels ignore it.
+    case memoryEntry(MemoryEntryAction)
+
+    /// What the detail of a `/memory` entry asks of the entry it shows.
+    public enum MemoryEntryAction: Sendable, Equatable {
+        /// `A`: archive the entry.
+        case archive
+        /// `R`: restore the archived entry.
+        case restore
+        /// `D`: ask to delete the entry.
+        case delete
+        /// `Y` in the delete confirmation: delete the entry.
+        case confirmDelete
+        /// `N` or `Esc` in the delete confirmation: keep the entry.
+        case cancelDelete
+    }
 }
 
 /// Pure layout/state model for the `/subagent` detail panel, and for the
@@ -185,7 +203,8 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
                 mode = .choosing(entries: entries, focusedIndex: max(0, current - 1))
             case .focusNext:
                 mode = .choosing(entries: entries, focusedIndex: min(entries.count - 1, current + 1))
-            case .scrollUp, .scrollDown, .pageUp, .pageDown, .top, .bottom, .confirm, .close, .closeList:
+            case .scrollUp, .scrollDown, .pageUp, .pageDown, .top, .bottom, .confirm, .close, .closeList,
+                 .memoryEntry:
                 return
             }
         case .showing:
@@ -202,7 +221,7 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
             case .pageDown: target = current + max(1, capacity)
             case .top: target = 0
             case .bottom: target = maximum
-            case .focusPrevious, .focusNext, .confirm, .close, .closeList:
+            case .focusPrevious, .focusNext, .confirm, .close, .closeList, .memoryEntry:
                 return
             }
             scrollOffset = min(max(0, target), maximum)

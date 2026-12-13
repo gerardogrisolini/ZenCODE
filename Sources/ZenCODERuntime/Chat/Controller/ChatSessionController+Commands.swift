@@ -21,7 +21,7 @@ enum ChatSavedSessionCommandAction: Equatable, Sendable {
     case saveActive
     /// `/sessions compact`.
     case compact
-    /// `/sessions memory`.
+    /// `/sessions memory`, the unadvertised alias of `/memory context`.
     case memory
     /// `/sessions restore [entry-id]`; an empty ID asks with a picker.
     case restore(entryID: String)
@@ -93,6 +93,8 @@ extension ChatSessionController {
             return await runSkillsCommand(line: command)
         case "/sessions":
             return await runSessionsCommand(line: command)
+        case "/memory":
+            return await runMemoryCommand(line: command)
         case "/attach":
             return await runAttachCommand(line: command)
         case "/open":
@@ -366,7 +368,10 @@ extension ChatSessionController {
 
     /// What `/sessions` does with `rawArguments`: a keyword (`delete`, `new`,
     /// `save`, `compact`, `memory`, `restore [entry-id]`) in any case, nothing
-    /// for the list, otherwise a name to save the session as.
+    /// for the list, otherwise a name to save the session as (`context`
+    /// included: it is not a keyword). `/sessions memory` runs the same step as
+    /// `/memory context`; it is an alias for the operators who already type it,
+    /// and no help line or completion offers it.
     nonisolated static func savedSessionCommandAction(
         rawArguments: String
     ) -> ChatSavedSessionCommandAction {
@@ -537,22 +542,6 @@ extension ChatSessionController {
         } catch {
             return Self.failedCommand(error)
         }
-    }
-
-    /// `/sessions memory`: the project-memory block the last prompt of the
-    /// session was sent with, taken as it was stored with the prompt
-    /// (``AgentRuntimeMessage/turnAddition``); nothing is recalled again. A
-    /// session with no prompt yet, a last prompt sent without a block, or no
-    /// snapshot of the session is ``ChatSessionNotice/noTurnMemoryBlock``.
-    func sessionMemoryCommand() async -> ChatCommandOutcome {
-        let snapshot = await runtime.snapshotSession(id: sessionID)
-        let lastPrompt = snapshot?.history.last { $0.role == .user }
-        guard let block = MemoryTurnCoordinator.memoryBlock(
-            inTurnAddition: lastPrompt?.turnAddition
-        ) else {
-            return ChatCommandOutcome(notices: [.noTurnMemoryBlock])
-        }
-        return ChatCommandOutcome(notices: [.turnMemoryBlock(block)])
     }
 
     /// `/sessions restore [entry-id]`: restores the active session in place

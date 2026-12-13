@@ -9,7 +9,8 @@ import Foundation
 import ZenCODERuntime
 
 /// The panel open in the terminal, `/subagent`'s detail, `/artifacts`'s
-/// files or `/tools logs`' records, with the modal session it is drawn in. It
+/// files, `/tools logs`' records or `/memory`'s entries, with the modal session
+/// it is drawn in. It
 /// is modal and takes the whole screen, drawn on the terminal's alternate
 /// screen so that a resize never reflows it into the transcript
 /// (``TerminalPrimaryScreen/beginFullScreenModal()``): while it is open the bottom layout
@@ -24,6 +25,7 @@ struct TerminalDetailPanel {
         case subAgent(TerminalSubAgentDetailController)
         case artifacts(TerminalArtifactsPanelController)
         case toolLogs(TerminalToolLogPanelController)
+        case memory(TerminalMemoryPanelController)
     }
 
     /// Which panel is open.
@@ -31,6 +33,7 @@ struct TerminalDetailPanel {
         case subAgent
         case artifacts
         case toolLogs
+        case memory
 
         /// The panel mode that goes with each routing of the panel keys to
         /// the panel; none once it is closed. Its help is the one table of
@@ -39,7 +42,8 @@ struct TerminalDetailPanel {
         /// panel, hidden behind the panel, keeps it as its mode.
         /// `detailReturnsToList` tells that `Esc` in the detail goes back to
         /// the list, because the detail was opened from it (an agent of
-        /// `/subagent`, a file of `/artifacts`, a record of `/tools logs`).
+        /// `/subagent`, a file of `/artifacts`, a record of `/tools logs`, an
+        /// entry of `/memory`).
         func panelModeOverride(
             for mode: TerminalInteractiveLineReader.SubAgentDetailMode,
             detailReturnsToList: Bool = false
@@ -51,6 +55,8 @@ struct TerminalDetailPanel {
                 TerminalChat.artifactsPanelModeOverride(for: mode, detailReturnsToList: detailReturnsToList)
             case .toolLogs:
                 TerminalChat.toolLogsPanelModeOverride(for: mode, detailReturnsToList: detailReturnsToList)
+            case .memory:
+                TerminalMemoryPanelController.panelModeOverride(for: mode, detailReturnsToList: detailReturnsToList)
             }
         }
 
@@ -60,6 +66,7 @@ struct TerminalDetailPanel {
             case .subAgent: "Sub-agent detail closed: a tool asks for consent.\n"
             case .artifacts: "Artifacts panel closed: a tool asks for consent.\n"
             case .toolLogs: "Tool logs closed: a tool asks for consent.\n"
+            case .memory: "Memory panel closed: a tool asks for consent.\n"
             }
         }
     }
@@ -72,6 +79,7 @@ struct TerminalDetailPanel {
         case .subAgent: .subAgent
         case .artifacts: .artifacts
         case .toolLogs: .toolLogs
+        case .memory: .memory
         }
     }
 
@@ -83,6 +91,7 @@ struct TerminalDetailPanel {
         case let .subAgent(controller): controller.returnsToList
         case let .artifacts(controller): controller.returnsToList
         case let .toolLogs(controller): controller.returnsToList
+        case let .memory(controller): controller.returnsToList
         }
     }
 
@@ -94,6 +103,7 @@ struct TerminalDetailPanel {
         case let .subAgent(controller): controller.redraw()
         case let .artifacts(controller): controller.redraw()
         case let .toolLogs(controller): controller.redraw()
+        case let .memory(controller): controller.redraw()
         }
     }
 }
@@ -109,9 +119,13 @@ extension TerminalChat {
         /// The `/tools logs` records, which the panel reads once it is open,
         /// showing that it is loading meanwhile.
         case toolLogs
+        /// The `/memory` entries of the current agent, which the panel reads
+        /// once it is open, showing that it is loading meanwhile.
+        case memory
     }
 
-    /// Whether a panel (`/subagent`'s, `/artifacts`' or `/tools logs`') is open.
+    /// Whether a panel (`/subagent`'s, `/artifacts`', `/tools logs`' or
+    /// `/memory`'s) is open.
     var isDetailPanelOpen: Bool {
         detailPanel != nil
     }
@@ -181,6 +195,8 @@ extension TerminalChat {
             await openArtifactsPanel(in: session)
         case .toolLogs:
             await openToolLogsPanel(in: session)
+        case .memory:
+            await openMemoryPanel(in: session)
         }
     }
 
@@ -226,10 +242,11 @@ extension TerminalChat {
     /// the output held meanwhile), and redraws the input panel.
     ///
     /// `keepsFooterHidden` leaves the bottom layout hidden, for the one
-    /// caller that opens another panel at once (`/subagent`, `/artifacts` and
-    /// `/tools logs` replacing the open panel): the layout does not flash
-    /// between the two frames, and ``openDetailPanel(_:on:)`` shows it again
-    /// itself if that opening is cancelled. Every other close shows it.
+    /// caller that opens another panel at once (`/subagent`, `/artifacts`,
+    /// `/tools logs` and `/memory` replacing the open panel): the layout does
+    /// not flash between the two frames, and ``openDetailPanel(_:on:)`` shows
+    /// it again itself if that opening is cancelled. Every other close shows
+    /// it.
     ///
     /// The only teardown of every panel, and safe to enter again: the panel
     /// is taken before the first suspension, so a second call (the
@@ -253,6 +270,8 @@ extension TerminalChat {
         case let .artifacts(controller):
             controller.stop()
         case let .toolLogs(controller):
+            controller.stop()
+        case let .memory(controller):
             controller.stop()
         }
         panel.session.close()
@@ -290,7 +309,7 @@ extension TerminalChat {
     /// terminal's own menus and line prompts (`/feature`, the attachment
     /// picker). Consent closes the panel on its own
     /// (``TerminalSubAgentDetailController/CloseReason/consent``), and
-    /// `/subagent`, `/artifacts` and `/tools logs` replace it.
+    /// `/subagent`, `/artifacts`, `/tools logs` and `/memory` replace it.
     ///
     /// ``TerminalInteractionHost/requestWorkspaceAccess(_:)`` calls it only
     /// when `TerminalWorkspaceToolAccessStore` will ask, the folder not being
@@ -336,6 +355,8 @@ extension TerminalChat {
         case let .artifacts(controller)?:
             await controller.handle(action)
         case let .toolLogs(controller)?:
+            await controller.handle(action)
+        case let .memory(controller)?:
             await controller.handle(action)
         case nil:
             return

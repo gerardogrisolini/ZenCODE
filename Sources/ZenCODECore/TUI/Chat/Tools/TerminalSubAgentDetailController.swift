@@ -193,7 +193,7 @@ final class TerminalSubAgentDetailController {
                 await environment.modeDidChange(false)
             case .close, .closeList:
                 await close(reason: .dismissed)
-            case .pageUp, .pageDown, .top, .bottom:
+            case .pageUp, .pageDown, .top, .bottom, .memoryEntry:
                 return
             }
         case .showing:
@@ -208,7 +208,7 @@ final class TerminalSubAgentDetailController {
                 }
                 showList(focusing: agentID)
                 await environment.modeDidChange(true)
-            case .focusPrevious, .focusNext, .confirm, .closeList:
+            case .focusPrevious, .focusNext, .confirm, .closeList, .memoryEntry:
                 return
             }
         }

@@ -101,6 +101,10 @@ public enum ChatSessionNoticeText {
             return turnMemoryBlockText(block)
         case .noTurnMemoryBlock:
             return "No memory block was provided with the last prompt.\n"
+        case let .memoryIndex(index):
+            return memoryIndexText(index)
+        case .memoryUsage:
+            return failureText("usage: /memory [context]. /memory browses the project memory; /memory context shows the memory block of the last prompt.")
         case let .sessionLoaded(name, messageCount):
             return "Loaded session: \(name) (\(messageCount) messages).\n"
         case .noActiveSavedSession:
@@ -456,13 +460,50 @@ public enum ChatSessionNoticeText {
             + "Memory block: \(characters) characters, ~\(tokens) tokens (estimated).\n"
     }
 
+    /// The memory index of `/memory`: a heading with the agent and the number
+    /// of entries, then one numbered block per entry with its category, the
+    /// ``ChatMemoryIndex/archivedLabel`` indicator of an archived entry, its
+    /// title, ID, tags, and dates, and the line that points to
+    /// `/memory context`. The full content of an entry and its vector are not
+    /// in the notice, so they are not in the text.
+    private static func memoryIndexText(_ index: ChatMemoryIndex) -> String {
+        guard !index.entries.isEmpty else {
+            return "No project memory entries for agent \(index.author).\n"
+        }
+        let count = index.entries.count
+        let countText = index.hasMore
+            ? "the newest \(count) entries"
+            : "\(count) \(count == 1 ? "entry" : "entries")"
+        var lines = ["Project memory index for agent \(index.author): \(countText)."]
+        for (offset, entry) in index.entries.enumerated() {
+            lines.append("")
+            let archived = entry.isArchived ? " [\(ChatMemoryIndex.archivedLabel)]" : ""
+            lines.append("\(offset + 1). [\(entry.category.rawValue)]\(archived) \(entry.title)")
+            lines.append("   ID: \(entry.id.uuidString)")
+            if !entry.tags.isEmpty {
+                lines.append("   Tags: \(entry.tags.joined(separator: ", "))")
+            }
+            if let timestamp = entry.timestamp {
+                lines.append("   Timestamp: \(timestamp)")
+            }
+            if let updated = entry.updated {
+                lines.append("   Updated: \(updated)")
+            }
+        }
+        lines.append("")
+        if index.hasMore {
+            lines.append("More entries exist than the \(count) shown.")
+        }
+        lines.append("Titles only. /memory context shows the memory block sent with the last prompt.")
+        return lines.joined(separator: "\n") + "\n"
+    }
+
     private static let sessionSelectionUsage = """
         Usage: /sessions                    List and select saved sessions
                /sessions <name>             Save or overwrite a named snapshot
                /sessions save               Save the current session
                /sessions new                Start a new session
                /sessions compact            Compact context
-               /sessions memory             Show the memory block of the last prompt
                /sessions delete             Delete a session
                /sessions restore [entry-id] Restore in-place from a checkpoint
                                             (interactive picker when omitted)

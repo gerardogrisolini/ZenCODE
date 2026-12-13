@@ -226,7 +226,7 @@ it answers while hidden. A channel sets its registry as the controller's
 `commandRegistry`, and `handleCommandLine(_:context:)`
 (`ChatSessionController+Commands.swift`) resolves a line there and runs it. The
 shared commands (`sharedDescriptors`) are `/help`, `/models`, `/think`,
-`/agents`, `/tools`, `/skills`, `/sessions` (also `/session`), `/attach`,
+`/agents`, `/tools`, `/skills`, `/sessions` (also `/session`), `/memory`, `/attach`,
 `/open`, `/artifacts`, `/changes`, `/stats`, `/undo`, `/tasks`, `/plan`, `/goal`,
 and `/review`, on the operations of `+PlanLifecycle.swift`, `+PlanLibrary.swift`,
 `+GoalCommands.swift`, `+ReviewCommand.swift`, `+TasksCommand.swift`,
@@ -269,6 +269,33 @@ prompt's command fence (`ACP/Routing/ZenCODEACPBridge+WorkspaceCommands.swift`).
 ACP adds the patches of `/changes diff` as Markdown `diff` blocks; the neutral
 `FileChanges/FileChangeArtifactDiff.swift` produces their unified diff and
 Markdown fence, and the terminal uses it for its numbered artifact blocks too.
+
+`/memory` is shared and split the same way. The shared command
+(`ChatSessionController+MemoryCommand.swift`, `runMemoryCommand(line:)`) never
+writes: the bare line answers `ChatSessionNotice.memoryIndex`, a
+`ChatMemoryIndex` of the entries of the selected agent in the workspace graph of
+the working directory, read through `MemoryService` as `memory.read` does (the
+author scope of [memory.md](memory.md#ownership)): the newest 50, archived
+entries included and marked, with the title and the metadata of each, never the
+content or the vector. `/memory context` answers the memory block of the last
+prompt (`turnMemoryBlock`, or `noTurnMemoryBlock`), and any other argument
+`memoryUsage`. The terminal declares its own `.channel`-scoped
+`memoryCommandDescriptor` in place of the shared one: the exact bare token opens
+a modal panel (`TerminalMemoryPanelController`) on the layout and keys of
+`/subagent`, `/artifacts`, and `/tools logs`, which lists every entry of the agent,
+archived ones included; `/memory context`, any other argument, and the bare
+command without the interactive layout run the shared command. Unlike
+`/artifacts` and `/tools logs`, no `/memory` line runs while a prompt is
+generating. The panel is
+the only writer: from the detail of an entry it archives, restores, and deletes
+through `MemoryService.setArchived` and `deleteEntry`, as the selected agent and
+by the entry's UUID, and only where the session's effective tool grant allows
+it (`memory.archive`, `memory.restore`, and `memory.archive` with
+`memory.write` for the delete, asked again before every write). It is not setup
+maintenance: **Clean memory** and **Rebuild memory embeddings** stay in
+`zen --setup`, on whole graphs. `/sessions memory` stays an alias of
+`/memory context` for the operators who type it, and no help line or completion
+lists it; ZenApp's suggestions offer `/memory context`.
 
 The plan is not only the answer of a command: every incarnation keeps an
 observer of its graph events (`ACP/Updates/ACPTaskGraphObserver.swift`), so the
@@ -1538,8 +1565,8 @@ cancelled at a zero net balance leaves no trace; until then it is an
 approximation: a file whose net balance went back to zero is still counted, and
 a change attributed only by the final reconciliation is counted once the turn
 ends. The badge sits beside `Chat N` at the right end of the input panel's top
-border, and neither is drawn while a `/subagent`, `/artifacts`, or `/tools logs`
-panel hides the bottom layout.
+border, and neither is drawn while a `/subagent`, `/artifacts`, `/tools logs`, or
+`/memory` panel hides the bottom layout.
 Neither `FileChangeArtifact` in
 `ToolCore`, `SessionFileArtifactHistory`, saved sessions, snapshots, nor ACP
 carries the reading state, and the non-interactive `/artifacts` output is

@@ -46,6 +46,7 @@ extension ChatSessionNotice {
              .unknownTasksAction,
              .fileChangesUndoFailed,
              .artifactsTakeNoArguments,
+             .memoryUsage,
              .openTargetNotFound,
              .invalidAttachmentSelection,
              .unterminatedAttachmentQuote:
@@ -90,6 +91,7 @@ extension ChatSessionNotice {
              .nothingToCompact,
              .turnMemoryBlock,
              .noTurnMemoryBlock,
+             .memoryIndex,
              .sessionCompacted,
              .sessionLoaded,
              .checkpointRestored,

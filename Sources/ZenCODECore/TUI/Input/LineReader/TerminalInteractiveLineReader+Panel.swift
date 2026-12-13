@@ -381,7 +381,8 @@ extension TerminalInteractiveLineReader {
     /// ``list``, a file's diff a ``detail``. Both open modes are modal: the
     /// panel hides the input panel and owns every key but end-of-input,
     /// swallowing those it does not bind, so the draft never changes behind
-    /// it.
+    /// it. The `/memory` panel adds the two modes of an entry that may be
+    /// changed (``memoryDetail(_:)``, ``memoryDeleteConfirmation``).
     enum SubAgentDetailMode: Sendable, Equatable {
         /// No detail is open: every key belongs to the draft.
         case closed
@@ -391,6 +392,36 @@ extension TerminalInteractiveLineReader {
         /// The detail shows an agent, and binds only the keys that scroll it
         /// and `Esc`.
         case detail
+        /// The detail of a `/memory` entry the operator may act on: the keys
+        /// of ``detail``, and the letters of `actions`, in either case.
+        case memoryDetail(MemoryEntryActions)
+        /// The confirmation of deleting a `/memory` entry: only `Y` confirms,
+        /// `N` and `Esc` cancel, and every other key, `Enter` included, is
+        /// swallowed.
+        case memoryDeleteConfirmation
+    }
+
+    /// The actions of the detail of a `/memory` entry: the ones its grant
+    /// allows, the ones that apply to the entry shown.
+    struct MemoryEntryActions: OptionSet, Sendable {
+        let rawValue: Int
+
+        /// `A`: archive an active entry.
+        static let archive = MemoryEntryActions(rawValue: 1 << 0)
+        /// `R`: restore an archived entry.
+        static let restore = MemoryEntryActions(rawValue: 1 << 1)
+        /// `D`: delete the entry, after a confirmation.
+        static let delete = MemoryEntryActions(rawValue: 1 << 2)
+
+        /// The action a letter asks for, in either case, if `self` has it.
+        func action(forLetter letter: String) -> TerminalSubAgentDetailAction.MemoryEntryAction? {
+            switch letter.lowercased() {
+            case "a" where contains(.archive): .archive
+            case "r" where contains(.restore): .restore
+            case "d" where contains(.delete): .delete
+            default: nil
+            }
+        }
     }
 
     /// Sets what the `/subagent` detail does with the panel keys and the
@@ -423,12 +454,23 @@ extension TerminalInteractiveLineReader {
     /// focus) and `Esc` closes. Only the list binds `Enter` (open the focused
     /// agent) and `q`/`Q` (``TerminalSubAgentDetailAction/closeList``, which
     /// closes only the list): in an agent's detail they are swallowed too.
+    /// Only ``SubAgentDetailMode/memoryDetail(_:)`` binds `A`, `R` and `D` (and
+    /// only those its actions allow), and only
+    /// ``SubAgentDetailMode/memoryDeleteConfirmation`` binds `Y` (confirm), `N`
+    /// and `Esc` (cancel): there every other key, scrolling included, is
+    /// swallowed.
     static func subAgentDetailAction(
         for key: Key,
         mode: SubAgentDetailMode
     ) -> TerminalSubAgentDetailAction? {
         switch (mode, key) {
         case (.closed, _): nil
+        case (.memoryDeleteConfirmation, .character("y")), (.memoryDeleteConfirmation, .character("Y")):
+            .memoryEntry(.confirmDelete)
+        case (.memoryDeleteConfirmation, .character("n")), (.memoryDeleteConfirmation, .character("N")),
+             (.memoryDeleteConfirmation, .cancel):
+            .memoryEntry(.cancelDelete)
+        case (.memoryDeleteConfirmation, _): nil
         case (_, .up): .scrollUp
         case (_, .down): .scrollDown
         case (_, .pageUp): .pageUp
@@ -438,6 +480,8 @@ extension TerminalInteractiveLineReader {
         case (_, .cancel): .close
         case (.list, .enter), (.list, .newline): .confirm
         case (.list, .character("q")), (.list, .character("Q")): .closeList
+        case let (.memoryDetail(actions), .character(letter)):
+            actions.action(forLetter: letter).map(TerminalSubAgentDetailAction.memoryEntry)
         default: nil
         }
     }

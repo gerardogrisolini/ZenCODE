@@ -37,9 +37,27 @@ Release tags follow the strict `vX.Y.Z` contract described in
   still holds replaces them, an omitted list meaning none. A path that is not
   absolute, or a list that is not an array of strings, answers `-32602`, before
   anything is created.
+- TUI and ZenApp: `/memory` browses the project memory of the current agent, the
+  entries of the graph of the working directory that the selected agent wrote,
+  active and archived, newest first. In the terminal it opens a modal panel, drawn
+  like the `/subagent`, `/artifacts`, and `/tools logs` ones and refused while a
+  prompt is generating: a list of the entries (a single entry opens its detail
+  directly) and, for each, its metadata and whole content, never its embedding
+  vector. Where the agent's memory tools allow it, `A` archives, `R` restores, and
+  `D` deletes the entry shown (`memory.archive`, `memory.restore`, and both
+  `memory.archive` and `memory.write`), after a confirmation that only `Y`
+  accepts; one entry at a time, never another agent's. It is not the setup
+  **Clean memory**, which stays in `zen --setup`. Without the interactive layout
+  and in the app, `/memory` prints a read-only index of the newest 50 entries,
+  archived ones included and marked. See
+  [Docs/zen.md](Docs/zen.md#browsing-project-memory) and
+  [Docs/memory.md](Docs/memory.md#browsing-entries-with-memory).
 
 ### Changed
 
+- `/sessions memory` is now `/memory context`: it prints the same block, the one
+  the last prompt was sent with. `/help`, the terminal's completion, and ZenApp's
+  suggestions of `/sessions` no longer list `memory`; the old line still runs.
 - TUI and ZenApp: the sub-agent sections show the agent's thinking level after
   its model, separated by `·`: `model: … · High · c:… p:… g:…`. It is the level
   of the binding the agent was created with, and is left out when the binding

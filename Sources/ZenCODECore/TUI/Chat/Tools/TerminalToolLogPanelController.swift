@@ -244,7 +244,7 @@ final class TerminalToolLogPanelController {
             case .close, .closeList:
                 await close(reason: .dismissed)
             case .scrollUp, .scrollDown, .pageUp, .pageDown, .top, .bottom,
-                 .focusPrevious, .focusNext, .confirm:
+                 .focusPrevious, .focusNext, .confirm, .memoryEntry:
                 return
             }
             return
@@ -270,7 +270,7 @@ final class TerminalToolLogPanelController {
                 await environment.modeDidChange(false)
             case .close, .closeList:
                 await close(reason: .dismissed)
-            case .pageUp, .pageDown, .top, .bottom:
+            case .pageUp, .pageDown, .top, .bottom, .memoryEntry:
                 return
             }
         case .showing:
@@ -287,7 +287,7 @@ final class TerminalToolLogPanelController {
                 }
                 showList(focusing: shownIndex)
                 await environment.modeDidChange(true)
-            case .focusPrevious, .focusNext, .confirm, .closeList:
+            case .focusPrevious, .focusNext, .confirm, .closeList, .memoryEntry:
                 return
             }
         }

@@ -1079,10 +1079,11 @@ Commands start with `/`:
 - `/sessions <name>` — save or overwrite a named snapshot. With a DS4 model it also writes the DS4 KV checkpoint (`<name>.ds4kv`) next to the snapshot.
 - `/sessions save` — save the current session (derives a name from the first prompt if none is active); with a DS4 model it also writes the DS4 KV checkpoint.
 - `/sessions compact` — force context compaction without saving.
-- `/sessions memory` — print the `<project-memory>` block that was sent to the model with the last prompt of the current session, as it was sent, followed by one line with its size in characters and an estimate of the tokens it takes (four characters per token: an estimate, not the model tokenizer's count); or say that the last prompt had none (also when the session has no prompt yet).
 - `/sessions new` — reset to a fresh, unsaved session. The agent, model, thinking level, tools, and skills of the current session are kept.
 - `/sessions delete` — delete a saved snapshot.
 - `/sessions restore [entry-id]` — restore in-place from a checkpoint, branching from that point; without an argument an interactive picker over the checkpoint entries opens.
+- `/memory` — browse the project memory of the current agent in a panel: its entries in the graph of the working directory, active and archived, newest first. Where the agent's memory tools allow it, the panel also archives, restores, and deletes the entry shown. The panel needs the interactive terminal layout; without it, and in the macOS app, `/memory` prints a read-only index instead. It is refused while a prompt is generating. See [Browsing Project Memory](#browsing-project-memory).
+- `/memory context` — print the `<project-memory>` block that was sent to the model with the last prompt of the current session, as it was sent, followed by one line with its size in characters and an estimate of the tokens it takes (four characters per token: an estimate, not the model tokenizer's count); or say that the last prompt had none (also when the session has no prompt yet).
 
 **Attachments:**
 - `/attach` — open the terminal picker at the user's home directory to navigate and attach one or more image/video files to the next prompt. Press Space (or X) to tick or untick a file, `A` to tick every file of the folder and `N` to untick them; ticks are kept while you move between folders. Enter opens the folder (or `..`) under the cursor, or, on a file, attaches the ticked files; with nothing ticked, Enter on a file attaches that file. Press Esc or Q to cancel without changing pending attachments.
@@ -2158,7 +2159,6 @@ zen --skills "review,swift"
 /sessions my-feature             # save named snapshot
 /sessions save                   # refresh active snapshot
 /sessions compact                # force context compaction
-/sessions memory                 # print the memory block of the last prompt
 /sessions                        # list and load
 /sessions delete
 /sessions new                    # fresh, unsaved session
@@ -2240,6 +2240,64 @@ loaded, and again only when you change the project's profiles, not at every
 turn; the same holds for the default model and thinking and the feature
 catalog. A feature enabled or disabled in the same process applies from the
 next turn.
+
+### Browsing Project Memory
+
+`/memory` shows the project memory of the current agent: the entries of the graph
+of the working directory (see [Project key](#project-key)) that the selected
+agent wrote, active and archived, newest first. It is the same view as the
+agent's `memory.read` plus its archived entries: another agent's entries are
+neither listed nor changed (see [Ownership](memory.md#ownership)), and a session
+without a selected agent reads as `Developer`. It is separate from **Clean
+memory** in `zen --setup`, which applies age rules to whole graphs (see
+[Memory cleanup](memory.md#memory-cleanup)): `/memory` changes one entry at a
+time, on your key press, and applies no rule.
+
+In the interactive terminal the bare `/memory` opens a modal panel, with the
+layout and keys of `/subagent`, `/artifacts`, and `/tools logs`: it hides the
+bottom of the screen, keeps the draft as you left it, redraws on a resize,
+takes every key, and closes like them. Unlike `/artifacts` and `/tools logs`, it
+is refused while a prompt is generating. It opens at once on `Loading… please
+wait.` and reads in the background; only `Esc` and `q` act meanwhile, closing
+the panel and stopping the read. The entries are the ones read when the panel
+opened: it does not follow the graph, so open it again to read it again.
+
+- With no entry the panel closes and says `No project memory entries for agent
+  <name>.`
+- With a single entry its detail opens directly, and `Esc` closes the panel
+  there.
+- With several, the list has one row per entry, newest first, and opens on the
+  newest: the creation time, the category, an `Archived` indicator on archived
+  entries (the row is drawn muted), and the title. `↑`/`↓` choose, `Enter` opens
+  the entry, and `Esc` or `q` close the list.
+- The detail of an entry shows its ID, status, category, author, tags, source,
+  trust, confidence, access count, creation and update dates, and embedding
+  model, then its whole content, never its embedding vector. `↑`/`↓`,
+  `PgUp`/`PgDn`, and `Home`/`End` scroll, and `Esc` goes back to the list, on that
+  entry.
+
+In the detail, `A` archives an active entry, `R` restores an archived one, and
+`D` deletes either. The bottom border lists only the keys that apply to the
+entry and to the session's tools: `A` needs `memory.archive`, `R` needs
+`memory.restore`, and `D` needs both `memory.archive` and `memory.write`. A
+read-only profile, or one without the memory tools, sees none of them and the
+panel changes nothing; the grant is read again right before each write. `D`
+asks `Y delete · N/Esc cancel` for the entry's title, and only `Y` deletes it
+from the graph, with no way back: `N` and `Esc` go back to the detail, and any
+other key, `Enter` included, is ignored. A write runs in the background, one at a
+time, on the entry's ID. After `A` or `R` the detail stays open with the new
+status. After a delete the focus moves to the next entry of the list, or the
+previous one at its end, and the panel closes when the entry was the last. A
+delete refuses an entry that changed since the detail showed it, and a failed
+write is shown in the panel.
+
+Without the interactive layout, and in the macOS app, which runs the shared
+commands, `/memory` prints the same entries as a
+read-only text index and opens nothing: the newest 50, archived ones included and
+marked `[Archived]`, each with its category, title, ID, tags, and dates, and
+`More entries exist than the 50 shown.` when there are more; never an entry's
+content or vector. `/memory context` opens no panel in any channel, and any other
+argument answers `usage: /memory [context]`.
 
 ## ACP Mode
 

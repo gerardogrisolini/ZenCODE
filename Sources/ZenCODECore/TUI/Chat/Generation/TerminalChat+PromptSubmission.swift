@@ -87,7 +87,7 @@ extension TerminalChat {
     }
 
     /// The commands only the terminal runs (`/exit`, `/feature`,
-    /// `/tools logs`, `/artifacts`, `/subagent`, `/telegram`, `/cron`,
+    /// `/tools logs`, `/artifacts`, `/memory`, `/subagent`, `/telegram`, `/cron`,
     /// `/voice`), once the shared dispatcher resolved them as visible channel
     /// commands.
     private func channelCommandAction(_ command: String) async -> TerminalSubmittedLineAction {
@@ -108,6 +108,11 @@ extension TerminalChat {
             }
         case let command where command == "/artifacts" || command.hasPrefix("/artifacts "):
             await handleArtifactsCommand(command)
+            return .continueChat
+        case let command where Self.commandToken(from: command) == "/memory":
+            // The exact token, whatever whitespace separates it from its
+            // arguments: `/memory\tcontext` is `/memory context`.
+            await handleMemoryCommand(command)
             return .continueChat
         case let command where command == "/subagent" || command.hasPrefix("/subagent "):
             await handleSubAgentCommand(command)
