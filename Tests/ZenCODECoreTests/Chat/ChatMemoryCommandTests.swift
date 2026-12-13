@@ -59,15 +59,22 @@ struct ChatMemoryCommandTests {
         #expect(descriptor.scope == .channel)
         #expect(descriptor.availability.isEmpty)
         #expect(!descriptor.requiresArgument)
-        #expect(!descriptor.availableDuringGeneration)
+        // Like /artifacts it runs while a prompt is generating, but only the bare command.
+        #expect(descriptor.availableDuringGeneration)
+        #expect(descriptor.generationActions == [])
         #expect(descriptor.help.contains("/memory context"))
         // It sits where the shared registry puts it, after /sessions.
         let commands = registry.visibleDescriptors(in: []).map(\.command)
         let sessionsIndex = try #require(commands.firstIndex(of: "/sessions"))
         #expect(commands[sessionsIndex + 1] == "/memory")
-        // No variant of it runs while a prompt is generating: the panel is not /artifacts.
-        for line in ["/memory", "/memory context", "  /memory   context", "/memory x"] {
-            #expect(!TerminalChat.isAvailableDuringGeneration(for: line), "\(line)")
+        // Only the bare /memory runs while a prompt is generating, as /artifacts does: it opens the panel.
+        // /memory context reads the session snapshot, which may wait for the turn, so it and every other
+        // argument stay refused.
+        for line in ["/memory", "/memory ", "  /memory", "\t/memory\n"] {
+            #expect(TerminalChat.isAvailableDuringGeneration(for: line), "\(line.debugDescription)")
+        }
+        for line in ["/memory context", "  /memory   context", "/memory CONTEXT", "/memory foo", "/memory x", "/memoryx"] {
+            #expect(!TerminalChat.isAvailableDuringGeneration(for: line), "\(line.debugDescription)")
         }
         #expect(TerminalChat.isAvailableDuringGeneration(for: "/artifacts"))
         #expect(TerminalChat.shouldSuspendPanelInput(for: "/memory"))

@@ -816,9 +816,10 @@ selected profile (`Developer` without one), and another profile's entry is
 neither listed nor changed, not even by its ID. It never reads the deprecated
 global graph.
 
-- **Terminal panel.** The bare `/memory` opens a modal panel, refused while a
-  prompt is generating, that reads the entries once, when it opens (it does not
-  follow the graph), newest first: a list, or the detail of the only entry. A
+- **Terminal panel.** The bare `/memory` opens a modal panel, which also runs
+  while a prompt is generating (`/memory context` and any other argument do
+  not). It reads the entries once, when it opens (it does not follow the
+  graph), newest first: a list, or the detail of the only entry. A
   detail shows the metadata and the whole content, never the embedding vector.
   With several entries the list opens on the newest, and `Esc` goes back to it
   from a detail.
@@ -836,18 +837,29 @@ global graph.
   delete refuses an entry that changed since the detail showed it. Afterwards
   the focus goes to the adjacent entry (the next, else the previous), and the
   panel closes when the entry was the last.
-- **Read-only index.** Without the interactive layout, and in the macOS app,
-  `/memory` prints the newest 50 entries of the profile, archived ones included
-  and marked, as titles and metadata, never the content or the vector, and says
-  when more exist. It writes nothing.
+- **Read-only index.** Without the interactive layout, `/memory` prints the
+  newest 50 entries of the profile, archived ones included and marked, as
+  titles and metadata, never the content or the vector, and says when more
+  exist. It writes nothing.
+- **macOS app sidebar.** In the app the bare `/memory` and the toolbar's
+  **Memory** button show and hide a sidebar instead, also while a prompt is
+  generating. It reads the same entries through the same service
+  (`ChatMemoryBrowser`, from `ChatSessionController.memoryBrowser()`), 30 at a
+  time as the list scrolls, and reads the loaded ones again when the memory
+  changes (`MemoryService.entriesDidChangeNotification`) while it shows. An
+  entry's card shows its metadata and whole content, never the vector, and
+  writes as the panel does: one write at a time, by the entry's ID, only where
+  the grant allows it (the same rule, `ChatMemoryEntryActions`), with the grant,
+  the workspace, and the profile read again before each write, and a delete
+  that reads the entry again and refuses one that changed.
 - **`/memory context`** prints the memory block that was sent with the last
   prompt, as it was stored with it; nothing is recalled again and nothing is
   written.
 
 `/memory` is not setup maintenance. It applies none of the rules below (age
 thresholds, graph hygiene, deduplication, re-embedding of a graph), it covers one
-entry at a time on an explicit key, and it never reaches another project's graph
-or another profile's entries.
+entry at a time on an explicit key or button, and it never reaches another
+project's graph or another profile's entries.
 
 ## Memory cleanup
 

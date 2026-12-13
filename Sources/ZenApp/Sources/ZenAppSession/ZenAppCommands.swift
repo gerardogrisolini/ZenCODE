@@ -5,8 +5,8 @@
 //  Created by Gerardo Grisolini on 12/12/26.
 //
 //  The slash commands of an app window: the shared ones, with `/artifacts`
-//  run by the window, `/feature` after `/tools`, and `/cron` after
-//  `/review`, then `/telegram`, `/voice`, and `/exit`.
+//  and the bare `/memory` run by the window, `/feature` after `/tools`, and
+//  `/cron` after `/review`, then `/telegram`, `/voice`, and `/exit`.
 //
 
 import Foundation
@@ -41,6 +41,24 @@ public enum ZenAppCommands {
         help: "/artifacts shows or hides the sidebar with the file artifacts of the session. It accepts no arguments.",
         scope: .channel,
         availableDuringGeneration: true
+    )
+
+    /// `/memory`, in place of the shared one: the bare command, which the
+    /// window runs itself before the shared dispatch, shows or hides the
+    /// memory sidebar instead of writing the text index in the transcript;
+    /// `/memory context` and any other argument stay the shared command's
+    /// (`.shared`). Only the bare command runs while a prompt is generating
+    /// (no generation action), as `/artifacts` does.
+    public static let memory = ChatCommandDescriptor(
+        command: "/memory",
+        summary: "show or hide the memory sidebar",
+        help: """
+        /memory                      Show or hide the memory sidebar: the project memory of the current agent in this folder, newest first, archived entries included, loaded as you scroll; an entry opens to its content and metadata, and archives, restores, or deletes where the agent's memory tools allow it
+        /memory context              Show the memory block of the last prompt
+        """,
+        scope: .shared,
+        availableDuringGeneration: true,
+        generationActions: []
     )
 
     /// `/feature`, the terminal's, which the window runs through
@@ -91,9 +109,14 @@ public enum ZenAppCommands {
     )
 
     /// The shared commands of a window, in their order, with the shared
-    /// `/artifacts` replaced in place by ``artifacts``.
+    /// `/artifacts` and `/memory` replaced in place by ``artifacts`` and
+    /// ``memory``.
     static let sharedDescriptors: [ChatCommandDescriptor] = ChatCommandRegistry.sharedDescriptors.map { descriptor in
-        descriptor.command == artifacts.command ? artifacts : descriptor
+        switch descriptor.command {
+        case artifacts.command: artifacts
+        case memory.command: memory
+        default: descriptor
+        }
     }
 
     /// The window's own commands and where they go among the shared ones,
@@ -106,9 +129,9 @@ public enum ZenAppCommands {
         (after: "", descriptors: [telegram, voice, exit]),
     ]
 
-    /// The registry of every window: the shared commands (``artifacts`` in
-    /// place of the shared `/artifacts`) with ``channelGroups`` placed among
-    /// them.
+    /// The registry of every window: the shared commands (``artifacts`` and
+    /// ``memory`` in place of the shared `/artifacts` and `/memory`) with
+    /// ``channelGroups`` placed among them.
     public static let registry = ChatCommandRegistry(
         shared: sharedDescriptors,
         channel: channelGroups

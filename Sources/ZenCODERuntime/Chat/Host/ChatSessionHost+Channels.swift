@@ -202,11 +202,21 @@ extension ChatSessionHost {
     /// of ``ChatSlotAdmission/isAllowedWhileDormant(_:)`` and answers
     /// ``ChatSlotAdmission/dormantRefusalText`` to every other one. Every
     /// channel asks before it runs a line, so the rule holds for all of them.
-    public func admitLine(_ line: String, in slotID: ChatSlotID) -> ChatSlotAdmission {
+    ///
+    /// `allowingBrowsingCommands` also admits `/artifacts` and `/memory`, with
+    /// any argument (``ChatSlotAdmission/isBrowsingCommand(_:)``), for a
+    /// channel that runs them while it is dormant: the terminal and a host app.
+    /// A channel that has no such commands keeps the default and refuses them.
+    public func admitLine(
+        _ line: String,
+        in slotID: ChatSlotID,
+        allowingBrowsingCommands: Bool = false
+    ) -> ChatSlotAdmission {
         guard let slot = slots[slotID], slot.activeChannel == .telegram else { return .admitted }
-        return ChatSlotAdmission.isAllowedWhileDormant(line)
-            ? .admitted
-            : .refused(ChatSlotAdmission.dormantRefusalText)
+        return ChatSlotAdmission.dormantAdmission(
+            of: line,
+            allowingBrowsingCommands: allowingBrowsingCommands
+        )
     }
 
     // MARK: - Turn endings

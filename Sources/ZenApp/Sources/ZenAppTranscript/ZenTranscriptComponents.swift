@@ -113,13 +113,18 @@ struct ZenToolStatusGlyph: View {
     }
 }
 
-/// A disclosure chevron that turns down when expanded.
-struct ZenDisclosureChevron: View {
+/// A disclosure chevron that turns down when expanded. Public for the cards
+/// of the app shell (the memory sidebar's).
+public struct ZenDisclosureChevron: View {
     let isExpanded: Bool
 
     @Environment(\.zenPalette) private var palette
 
-    var body: some View {
+    public init(isExpanded: Bool) {
+        self.isExpanded = isExpanded
+    }
+
+    public var body: some View {
         Image(systemName: "chevron.right")
             .font(.caption2.weight(.bold))
             .foregroundStyle(palette.textMuted)
@@ -204,7 +209,8 @@ struct ZenContentCard: ViewModifier {
 
 extension View {
     /// Draws the view on a transcript content card (``ZenContentCard``).
-    func zenContentCard(cornerRadius: CGFloat = 14, padding: CGFloat = 12) -> some View {
+    /// Public for the cards of the app shell (the memory sidebar's).
+    public func zenContentCard(cornerRadius: CGFloat = 14, padding: CGFloat = 12) -> some View {
         modifier(ZenContentCard(cornerRadius: cornerRadius, padding: padding))
     }
 }

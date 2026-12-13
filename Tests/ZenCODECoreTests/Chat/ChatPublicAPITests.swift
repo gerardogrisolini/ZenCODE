@@ -92,6 +92,24 @@ struct ChatPublicAPITests {
             // A plain line nobody is waiting for is an ordinary prompt.
             #expect(await controller.pendingReplyAction(for: "Hello") == nil)
 
+            // The project memory of the session's agent, as a memory sidebar
+            // browses it: a page at a time, with the actions of the grant.
+            let memory = await controller.memoryBrowser()
+            #expect(memory.workspace == workspace.standardizedFileURL)
+            #expect(try await memory.page(offset: 0, limit: 30) == ChatMemoryPage(entries: [], hasMore: false))
+            let written = try await MemoryService().writeEntry(
+                content: "Summary: Public API memory note\nState: Written by the host test",
+                target: .workspace(memory.workspace),
+                author: memory.author
+            )
+            let memoryPage = try await memory.page(offset: 0, limit: 30)
+            #expect(memoryPage.entries.map(\.id) == [written.id])
+            #expect(memoryPage.entries.first?.fullTitle == "Public API memory note")
+            #expect(try await memory.entry(id: written.id)?.id == written.id)
+            #expect(!memory.authorDisplayName.isEmpty)
+            #expect(memory.actions.isSubset(of: [.archive, .restore, .delete]))
+            #expect(ChatMemoryEntryActions(allowedToolNames: ["memory.archive", "memory.write"]) == [.archive, .delete])
+
             // A turn, under the host's reservation, presented on the app's
             // main-actor presenter.
             await controller.applyInitialAgentSelectionIfNeeded()
@@ -132,6 +150,11 @@ struct ChatPublicAPITests {
             #expect(await sessionHost.activeChannel(in: slotID) == .primary)
             #expect(await sessionHost.telegramChannel(in: slotID) == nil)
             #expect(await sessionHost.admitLine("hello", in: slotID) == .admitted)
+            // A slot the app drives admits every line, with or without the
+            // browsing commands (the app asks for them while dormant).
+            #expect(await sessionHost.admitLine("/memory", in: slotID) == .admitted)
+            #expect(await sessionHost.admitLine("/memory", in: slotID, allowingBrowsingCommands: true) == .admitted)
+            #expect(await sessionHost.admitLine("hello", in: slotID, allowingBrowsingCommands: true) == .admitted)
             #expect(await sessionHost.deactivateTelegram(in: slotID) == nil)
 
             // The mention parser of the shared chat.

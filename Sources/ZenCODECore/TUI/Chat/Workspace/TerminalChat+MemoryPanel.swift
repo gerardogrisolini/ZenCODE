@@ -33,9 +33,10 @@ extension TerminalChat {
     /// modal, hiding the bottom layout (the draft in the input panel is kept
     /// as it was) and owning every key but end-of-input, and it replaces a
     /// panel already open, keeping the bottom layout hidden from one panel to
-    /// the other. Unlike `/artifacts` it does not run while a prompt is
-    /// generating (the registry's ``memoryCommandDescriptor``). Where the
-    /// session's tools allow it, the detail of an entry archives (`A`),
+    /// the other. Like `/artifacts` the bare command runs while a prompt is
+    /// generating (the registry's ``memoryCommandDescriptor``); `/memory
+    /// context` and any other argument do not. Where the session's tools allow
+    /// it, the detail of an entry archives (`A`),
     /// restores (`R`) and deletes (`D`, after a confirmation) it
     /// (``memoryPanelPermissions()``); otherwise it is read-only.
     ///
@@ -147,21 +148,20 @@ extension TerminalChat {
         return Self.memoryEntryActions(allowedToolNames: allowedToolNames)
     }
 
-    /// The actions on a memory entry that `allowedToolNames` allows
-    /// (`DirectToolExecutor.isAllowed`): archive with `memory.archive`, restore
-    /// with `memory.restore`, and delete, which has no tool of its own, only
-    /// with both `memory.archive` and `memory.write` (the prudent reading of the
-    /// grant: whoever may archive and write may remove).
+    /// The actions on a memory entry that `allowedToolNames` allows: the shared
+    /// rule of every host that browses the memory
+    /// (`ChatMemoryEntryActions.init(allowedToolNames:)`), as the panel's keys:
+    /// archive with `memory.archive`, restore with `memory.restore`, and
+    /// delete, which has no tool of its own, only with both `memory.archive`
+    /// and `memory.write`.
     nonisolated static func memoryEntryActions(
         allowedToolNames: Set<String>
     ) -> TerminalInteractiveLineReader.MemoryEntryActions {
-        func allows(_ tool: String) -> Bool {
-            DirectToolExecutor.isAllowed(tool, allowedToolNames: allowedToolNames)
-        }
+        let allowed = ChatMemoryEntryActions(allowedToolNames: allowedToolNames)
         var actions: TerminalInteractiveLineReader.MemoryEntryActions = []
-        if allows("memory.archive") { actions.insert(.archive) }
-        if allows("memory.restore") { actions.insert(.restore) }
-        if allows("memory.archive"), allows("memory.write") { actions.insert(.delete) }
+        if allowed.contains(.archive) { actions.insert(.archive) }
+        if allowed.contains(.restore) { actions.insert(.restore) }
+        if allowed.contains(.delete) { actions.insert(.delete) }
         return actions
     }
 

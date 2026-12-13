@@ -100,7 +100,7 @@ extension ZenWindowSession {
             // While Telegram drives the slot the queue waits, whole, for
             // `/telegram off`, which must run now rather than wait behind it:
             // every line runs, and `perform` refuses all but the lines that
-            // take the slot back.
+            // take the slot back, `/artifacts`, and `/memory`.
             hasQueuedLines: !isDrivenFromTelegram && !queuedLines.isEmpty,
             registry: ZenAppCommands.registry,
             context: commandContext
@@ -222,8 +222,20 @@ extension ZenWindowSession {
     }
 
     private func perform(_ line: String, stop: ZenLineStop) async {
-        if case let .refused(text) = await sessionHost.admitLine(line, in: slotID) {
+        // While Telegram drives the slot the host admits `/artifacts` and
+        // `/memory` as well as the lines that take it back.
+        if case let .refused(text) = await sessionHost.admitLine(
+            line, in: slotID, allowingBrowsingCommands: true
+        ) {
             await appendLocal(.local(text: text, isFailure: true))
+            return
+        }
+        // The bare `/memory` is the window's: it shows or hides the memory
+        // sidebar, echoed as `/artifacts` is; `/memory context` and any other
+        // argument go on to the shared command.
+        if Self.memoryCommandTogglesSidebar(line) {
+            await appendLocal(.commandLine(line))
+            toggleMemorySidebar()
             return
         }
         guard let incarnation = await sessionHost.incarnation(in: slotID) else {
@@ -305,9 +317,9 @@ extension ZenWindowSession {
     /// command of the shared layer is not offered by the app, `/tools logs`
     /// (the terminal's panel of the recent tool calls) among them. While Telegram
     /// drives the slot, `/voice` never gets here: the host refuses it, as
-    /// every line but `/telegram`, `/telegram off`, and `/exit`, before it
-    /// runs (``perform(_:stop:)``). The result is what the line does next:
-    /// only `/feature` builds a prompt.
+    /// every line but `/telegram`, `/telegram off`, `/exit`, `/artifacts`, and
+    /// `/memory`, before it runs (``perform(_:stop:)``). The result is what the
+    /// line does next: only `/feature` builds a prompt.
     private func runChannelCommand(
         _ line: String,
         controller: ChatSessionController
@@ -336,9 +348,49 @@ extension ZenWindowSession {
         return .none
     }
 
-    /// Shows the artifacts sidebar when it is hidden, hides it otherwise.
+    /// Shows the artifacts sidebar when it is hidden or shows the memory,
+    /// hides it otherwise.
     public func toggleArtifactsSidebar() {
-        isArtifactsSidebarPresented.toggle()
+        toggleSidebar(.artifacts)
+    }
+
+    /// Shows the memory sidebar when it is hidden or shows the artifacts,
+    /// hides it otherwise.
+    public func toggleMemorySidebar() {
+        toggleSidebar(.memory)
+    }
+
+    /// Hides the sidebar when it shows `content`; otherwise shows it with
+    /// `content`, in place of what it showed.
+    private func toggleSidebar(_ content: ZenWindowSidebar) {
+        setSidebar(content, presented: !(isSidebarPresented && sidebarContent == content))
+    }
+
+    /// Shows the sidebar with `content` (`presented`), or hides it when it
+    /// shows `content`; hiding another content changes nothing. The content
+    /// stays the last one shown while the sidebar is hidden.
+    func setSidebar(_ content: ZenWindowSidebar, presented: Bool) {
+        if presented {
+            if sidebarContent != content {
+                sidebarContent = content
+            }
+            if !isSidebarPresented {
+                isSidebarPresented = true
+            }
+        } else if isSidebarPresented, sidebarContent == content {
+            isSidebarPresented = false
+        }
+    }
+
+    /// Whether `line` is the bare `/memory`, which shows or hides the memory
+    /// sidebar: the exact token `/memory`, the first word of the trimmed
+    /// line, and nothing after it, as the terminal opens its panel. `/memory
+    /// context` and every other argument run the shared command.
+    nonisolated static func memoryCommandTogglesSidebar(_ line: String) -> Bool {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        let command = ZenAppCommands.memory.command
+        guard ZenLineRoute.commandToken(of: trimmed) == command else { return false }
+        return ChatCommandRegistry.arguments(from: trimmed, commandPrefix: command).isEmpty
     }
 
     /// The artifact entries of ``fileArtifacts`` the operator did not open

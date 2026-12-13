@@ -8,8 +8,9 @@
 //  thinking level as icons, then the session's capabilities and work (tools,
 //  skills, tasks, changes), and, after a spacer, a group of its own with the
 //  Chat button (the shared-chat reader, badged with the number of messages not
-//  read yet) and, always last, the artifacts sidebar toggle, badged with the
-//  number of artifact entries not opened yet.
+//  read yet), the Memory button (the memory sidebar, without a badge), and,
+//  always last, the artifacts sidebar toggle, badged with the number of
+//  artifact entries not opened yet.
 //  The status bar shows the agent's name, the model, and the level. Every
 //  other item runs a slash command; the menus a command needs arrive as
 //  pending requests and open in a popover under the button that launched
@@ -17,8 +18,8 @@
 //  Changes menu, the overflow menu of the toolbar). While a line runs, the
 //  buttons whose command the window would refuse then, and the Changes menu
 //  when it would refuse all its items, show disabled
-//  (`ZenWindowSession.refusesNow(_:)`); Tasks, Chat, and Artifacts, which act
-//  during a line, stay enabled.
+//  (`ZenWindowSession.refusesNow(_:)`); Tasks, Chat, Memory, and Artifacts,
+//  which act during a line, stay enabled.
 //
 
 import AppKit
@@ -51,10 +52,11 @@ enum ZenSessionCommand {
 /// their own bodies. One group holds the agent, model, and thinking buttons as
 /// icons only, followed by the tools, skills, tasks, and changes. After its
 /// own spacer, a second group holds the Chat button, which shows and hides the
-/// shared-chat reader, and the artifacts sidebar toggle, which is always the
-/// trailing item; both are badged with their unread count and share one glass
-/// capsule. The buttons that run a command present its menus under
-/// themselves (``ZenToolbarCommandButton``), and show disabled while the
+/// shared-chat reader, the Memory button, which shows and hides the memory
+/// sidebar, and the artifacts sidebar toggle, which is always the trailing
+/// item; Chat and Artifacts are badged with their unread count, and the three
+/// share one glass capsule. The buttons that run a command present its menus
+/// under themselves (``ZenToolbarCommandButton``), and show disabled while the
 /// window would refuse their command; the Changes menu does while it would
 /// refuse all its items (``ZenToolbarChangesAvailability``). Modifiers of
 /// their own read that state, not the toolbar's body.
@@ -105,6 +107,8 @@ struct ZenWindowToolbar: ToolbarContent {
 
         ToolbarItemGroup(placement: .primaryAction) {
             ZenChatToolbarButton(session: session)
+
+            ZenMemoryToolbarButton(session: session)
 
             ZenArtifactsToolbarButton(session: session)
         }

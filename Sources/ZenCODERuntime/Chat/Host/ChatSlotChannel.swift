@@ -15,8 +15,9 @@ import Foundation
 /// `/telegram on` hands it to the linked Telegram chat (``telegram``), and
 /// back with `/telegram off` (see ``ChatSessionHost/activateTelegram(in:)``).
 /// There is no mirror: one channel drives the slot at a time, the other one
-/// is dormant and accepts only what takes the slot back
-/// (``ChatSessionHost/admitLine(_:in:)``).
+/// is dormant and accepts only what takes the slot back, plus the browsing
+/// commands the terminal and a host app allow
+/// (``ChatSessionHost/admitLine(_:in:allowingBrowsingCommands:)``).
 public enum ChatSlotChannel: Sendable, Equatable {
     /// The channel that opened the slot: the terminal, an ACP session, a
     /// window of a host app, or the silent startup channel of
@@ -27,10 +28,11 @@ public enum ChatSlotChannel: Sendable, Equatable {
 }
 
 /// What a dormant channel may do with a line (see
-/// ``ChatSessionHost/admitLine(_:in:)``).
+/// ``ChatSessionHost/admitLine(_:in:allowingBrowsingCommands:)``).
 public enum ChatSlotAdmission: Sendable, Equatable {
     /// The channel drives the slot, or the line is one a dormant channel may
-    /// run (`/telegram`, `/telegram off`, `/exit`).
+    /// run (`/telegram`, `/telegram off`, `/exit`, and `/artifacts` and
+    /// `/memory` for a channel that allows its browsing commands).
     case admitted
     /// Another channel drives the slot: the channel answers `text` instead of
     /// running the line, and runs nothing.
@@ -42,7 +44,9 @@ public enum ChatSlotAdmission: Sendable, Equatable {
         "ZenCODE: this session is driven from Telegram. Use /telegram off to take it back.\n"
 
     /// The lines a dormant channel may run: the Telegram status, the command
-    /// that takes the slot back, and the terminal's exit.
+    /// that takes the slot back, and the terminal's exit. The rule is strict:
+    /// a channel that also runs its browsing commands asks for them apart
+    /// (``isBrowsingCommand(_:)``).
     nonisolated static func isAllowedWhileDormant(_ line: String) -> Bool {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch trimmed {
@@ -51,6 +55,34 @@ public enum ChatSlotAdmission: Sendable, Equatable {
         default:
             return false
         }
+    }
+
+    /// Whether `line` names `/artifacts` or `/memory`, with any argument: the
+    /// command token is the first word of the trimmed line, compared in
+    /// lowercase as ``isAllowedWhileDormant(_:)`` does, so `/memoryx` is not
+    /// one. They only browse what the session holds (the changed files, the
+    /// project memory), so a channel that opens them without driving the slot
+    /// may ask for them to be admitted while it is dormant.
+    nonisolated static func isBrowsingCommand(_ line: String) -> Bool {
+        switch ChatCommandRegistry.commandToken(from: line)?.lowercased() {
+        case "/artifacts", "/memory":
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// What a dormant channel does with `line`: ``admitted`` for the lines of
+    /// ``isAllowedWhileDormant(_:)`` and, with `allowingBrowsingCommands`, the
+    /// ones of ``isBrowsingCommand(_:)``; otherwise ``refused(_:)`` with
+    /// ``dormantRefusalText``.
+    nonisolated static func dormantAdmission(
+        of line: String,
+        allowingBrowsingCommands: Bool
+    ) -> ChatSlotAdmission {
+        let isAllowed = isAllowedWhileDormant(line)
+            || (allowingBrowsingCommands && isBrowsingCommand(line))
+        return isAllowed ? .admitted : .refused(dormantRefusalText)
     }
 }
 

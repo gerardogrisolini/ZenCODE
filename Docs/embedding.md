@@ -462,9 +462,12 @@ window closes, `sessionHost.shutdown()` ends every slot and the runners.
 
 A line goes through the controller in this order:
 
-1. `admitLine(_:in:)` on the host, which tells whether the app may run the
-   line now: while Telegram drives the slot the app is dormant and runs only
-   `/telegram`, `/telegram off`, and `/exit`
+1. `admitLine(_:in:allowingBrowsingCommands:)` on the host, which tells whether
+   the app may run the line now: while Telegram drives the slot the app is
+   dormant and runs only `/telegram`, `/telegram off`, and `/exit`, plus
+   `/artifacts` and `/memory` (with any argument) when the app passes
+   `allowingBrowsingCommands: true`, which an app that offers those commands
+   should, as they only browse what the session holds
    (`ChatSlotAdmission.admitted`); every other line gets
    `.refused(ChatSlotAdmission.dormantRefusalText)`, which the app shows
    instead of running it;
@@ -1058,8 +1061,10 @@ What happens at the handover:
   slot the channel stops it at the end of every turn it presents, publishes the
   latest graph to the turn that ends, and runs it again once the turn is
   closed, as the terminal does.
-- While Telegram drives the slot the app is dormant: `admitLine(_:in:)`
-  admits only `/telegram`, `/telegram off`, and `/exit`
+- While Telegram drives the slot the app is dormant:
+  `admitLine(_:in:allowingBrowsingCommands:)` admits only `/telegram`,
+  `/telegram off`, and `/exit`, and `/artifacts` and `/memory` when the app
+  passes `allowingBrowsingCommands: true`
   (see [Running a Line](#running-a-line)), and a `reservePrompt(in:)` of the
   app meets `.sessionBusy` while a turn from Telegram runs.
 - `deactivateTelegram(in:presentingCatchUp:)` returns the catch-up, a `ChatTelegramCatchUp`:
@@ -1415,7 +1420,8 @@ it comprises:
   `deactivateTelegram(in:presentingCatchUp:)`, `telegramStatusText(in:)`,
   `activeChannel(in:)`, `telegramChannel(in:)`,
   `telegramChannelCreatingIfNeeded(in:primaryChannelDescription:)`,
-  `stopTelegramTurnIfReserved(_:in:)`, and `admitLine(_:in:)`; the
+  `stopTelegramTurnIfReserved(_:in:)`, and
+  `admitLine(_:in:allowingBrowsingCommands:)`; the
   channel's `stoppedNoticeText`;
 - live voice, in `Voice/Mode`: `VoiceModeSession` with
   `VoiceModeSessionHost` and `VoiceModeSessionState`, and the controller

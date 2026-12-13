@@ -44,6 +44,11 @@ import ZenCODECore
 /// sidebar closes and when a row updates, and emptied with a new or loaded
 /// session.
 ///
+/// The same sidebar shows the project memory of the session's agent instead
+/// (``memorySidebar``), which only the operator shows and hides
+/// (``toggleMemorySidebar()``, the bare `/memory`): one content at a time
+/// (``sidebarContent``), and showing one replaces the other.
+///
 /// The window observes its session's shared-chat room (``sharedChat``): the
 /// messages for the operator show in the reader, one at a time
 /// (``toggleSharedChatReader()``, ``navigateSharedChat(_:)``); a message for
@@ -82,12 +87,13 @@ import ZenCODECore
 /// `/telegram on` hands the window's slot to the Telegram chat that setup
 /// linked, as in the terminal: the chat drives the session, and the window is
 /// dormant (``isDrivenFromTelegram``). It still shows the session live
-/// through the reducer, but runs only `/telegram`, `/telegram off`, and
-/// `/exit` (the host refuses every other line), refuses a live mention, the
-/// access-mode switch, attachments, and the sidebar's loads and deletes with
-/// `ChatSlotAdmission.dormantRefusalText`, keeps its queue whole, stops
-/// nothing, and leaves the room's coordinator turns to the chat. The texts
-/// the channel has for the window arrive as message rows. `/telegram off`
+/// through the reducer, but runs only `/telegram`, `/telegram off`, `/exit`,
+/// `/artifacts`, and `/memory` (the host refuses every other line), refuses a
+/// live mention, the access-mode switch, attachments, and the sidebar's loads
+/// and deletes with `ChatSlotAdmission.dormantRefusalText`, keeps its queue
+/// whole, stops nothing, and leaves the room's coordinator turns to the chat.
+/// The texts the channel has for the window arrive as message rows.
+/// `/telegram off`
 /// takes the slot back, with no catch-up (the window showed it all live); a
 /// turn from Telegram still running then is adopted: it counts as the
 /// window's line until its reservation is released
@@ -234,10 +240,32 @@ public final class ZenWindowSession: Identifiable {
     /// they are rebuilt (``ZenArtifactEntry/readed``). Transient state of the
     /// window: never saved, and emptied with a new or loaded session.
     @ObservationIgnored var readArtifactIDs: Set<String> = []
-    /// The artifacts sidebar shows. Transient state of the window: never
-    /// saved, kept across new and loaded sessions, and changed only by the
-    /// operator (``toggleArtifactsSidebar()``, `/artifacts`, the sidebar).
-    public var isArtifactsSidebarPresented = false
+    /// The sidebar on the right of the window shows. Transient state of the
+    /// window: never saved, kept across new and loaded sessions, and changed
+    /// only by the operator (``toggleArtifactsSidebar()``,
+    /// ``toggleMemorySidebar()``, `/artifacts`, `/memory`, the sidebar).
+    public var isSidebarPresented = false
+    /// What the sidebar shows, or showed last while it is hidden (so its
+    /// closing shows the content that was there). Transient state of the
+    /// window, as ``isSidebarPresented``.
+    public internal(set) var sidebarContent: ZenWindowSidebar = .artifacts
+    /// The artifacts sidebar shows: the sidebar shows, with the artifacts.
+    /// Setting it shows the artifacts, or hides the sidebar when it shows
+    /// them.
+    public var isArtifactsSidebarPresented: Bool {
+        get { isSidebarPresented && sidebarContent == .artifacts }
+        set { setSidebar(.artifacts, presented: newValue) }
+    }
+    /// The memory sidebar shows: the sidebar shows, with the project memory
+    /// of the session's agent (``memorySidebar``). Setting it shows the
+    /// memory, or hides the sidebar when it shows the memory.
+    public var isMemorySidebarPresented: Bool {
+        get { isSidebarPresented && sidebarContent == .memory }
+        set { setSidebar(.memory, presented: newValue) }
+    }
+    /// The memory sidebar's entries and writes: one for the window's slot,
+    /// whose current incarnation gives it the session's browser.
+    public let memorySidebar: ZenMemorySidebarModel
     /// The tab the window shows. Transient state of the window: never saved,
     /// back to ``ZenWindowTab/chat`` with a new or loaded session and with a
     /// command the operator launches, and otherwise changed only by the
@@ -494,6 +522,11 @@ public final class ZenWindowSession: Identifiable {
         )
         self.sharedChatObservation = ZenSharedChatObservation(environment: .runner(runner))
         self.voiceHost = ZenWindowVoiceHost(windowID: id, voice: runtime.voice)
+        let sessionHost = runtime.sessionHost
+        let slotID = incarnation.slotID
+        self.memorySidebar = ZenMemorySidebarModel(browser: {
+            await sessionHost.incarnation(in: slotID)?.controller.memoryBrowser()
+        })
         voiceHost.window.set(self)
     }
 

@@ -290,6 +290,54 @@ itself. Whether it shows is a state of the window: it is not saved, and a new
 or loaded session keeps it. Artifacts are runtime-only, so a loaded session
 shows none.
 
+### Memory sidebar
+
+The memory sidebar shows the project memory of the window's agent in the
+place of the artifacts sidebar: the entries of the memory graph of the
+window's folder that the selected agent wrote, newest first, archived ones
+included, as the terminal's `/memory` panel lists them (see
+[zen.md](zen.md#browsing-project-memory)). The **Memory** button of the
+toolbar and the bare `/memory` show and hide it, also while a turn runs; it
+never opens by itself. The sidebar shows one content at a time: **Memory**
+replaces the artifacts and **Artifacts** replaces the memory, and the button of
+the content that shows hides the sidebar. Which content shows, and whether the
+sidebar shows, is a state of the window: it is not saved, and a new or loaded
+session keeps it.
+
+- The header names the agent, `Memory · <agent>`. Without entries the sidebar
+  says `No memory entries for <agent> in this workspace.`
+- Each entry is a card, collapsed at first: a dot, orange for an active entry
+  and grey for an archived one, its summary on at most two lines (muted when
+  archived), and its creation time, category, and tags below it.
+- An open card shows the whole content, which you can select, then the ID,
+  status, category, author, tags, source, trust, confidence, access count,
+  creation and update dates, and embedding model, never the embedding vector.
+- The sidebar reads 30 entries at a time. While more exist, the last row is a
+  spinner, and the next 30 load when it scrolls into view; if they cannot be
+  read, the row shows the error and **Retry**.
+- While it shows, the sidebar follows the memory: when an entry changes (a
+  tool of an agent, another window, the sidebar itself), it reads the loaded
+  entries again a moment later, keeping your scroll position. It reads
+  everything again when it appears and when the window's session changes (a
+  new or loaded session, another agent). A hidden sidebar reads nothing.
+- Where the agent's memory tools allow it, an open card has **Archive** (an
+  active entry, `memory.archive`), **Restore** (an archived entry,
+  `memory.restore`), and **Delete** (both `memory.archive` and
+  `memory.write`), the rule of the terminal's keys; a read-only agent, or one
+  without the memory tools, sees none. **Delete** asks for a confirmation that
+  names the entry, and removes it from the graph with no way back.
+- One write runs at a time: while it runs the buttons are disabled, and its
+  outcome or its error shows under them. Right before each write the sidebar
+  reads the session's grant again and refuses an action it no longer allows;
+  if the session's agent or folder changed, it writes nothing and reads the
+  memory again. A delete reads the entry first: it refuses an entry that
+  changed since the card showed it, and shows its new revision instead, and an
+  entry that is gone leaves the list.
+
+`/memory context` runs the shared command and prints the memory block of the
+last prompt in the conversation; like any other `/memory` argument, it does not
+run while a turn runs.
+
 ### Sub-agent tabs
 
 Click a sub-agent in the `👥 Sub-Agents` card to open a tab with its
@@ -346,10 +394,10 @@ session) select the Chat tab before they start, so you see their result.
 and the **Chat** button of the toolbar select the Chat tab and open the reader. Esc works
 in the Chat tab only: in a sub-agent tab it does nothing. ⌘. (**Stop** in the
 **Session** menu) stops the turn from any tab, without changing tab. The
-toolbar and the artifacts sidebar belong to the window. The tabs are a state
-of the window: they are not saved, a `/sessions new` typed in the window or a
-loaded session closes the sub-agent tabs and shows the Chat tab, and closing
-the window stops them.
+toolbar and the sidebar (the artifacts or the memory) belong to the window.
+The tabs are a state of the window: they are not saved, a `/sessions new`
+typed in the window or a loaded session closes the sub-agent tabs and shows
+the Chat tab, and closing the window stops them.
 
 ## Composer
 
@@ -368,9 +416,9 @@ The composer is at the bottom of the window.
   which you can remove, and runs when the turn ends. At most 32 prompts wait:
   a full queue refuses the prompt with the terminal's message, keeping your
   draft. A command sent during a turn is never queued: `/help`, `/artifacts`,
-  `/stats`, `/tasks` (alone, or with `status`, `list`, or `ls`), `/telegram`,
-  `/telegram off`, and `/voice` (with any argument) run at once, beside the
-  turn, and any other command, `/exit`
+  `/memory` (alone), `/stats`, `/tasks` (alone, or with `status`, `list`, or
+  `ls`), `/telegram`, `/telegram off`, and `/voice` (with any argument) run at
+  once, beside the turn, and any other command, `/exit`
   included, is refused with the terminal's message, keeping your draft. So is
   `/telegram on` (see [Telegram](#telegram)). A message to the chat is never
   queued either: it is sent at once.
@@ -801,8 +849,11 @@ The chat runs prompts, voice notes, `/plan`, `/goal`, `/review`, the replies to
 pending questions, and `/allow`, `/always`, and `/deny`, as described for the
 terminal in [zen.md](zen.md). The window keeps showing the conversation live
 (the prompts from Telegram, the responses, the tool calls), but it is dormant:
-it accepts only `/telegram`, `/telegram off`, and `/exit`. It refuses these
-with `ZenCODE: this session is driven from Telegram. Use /telegram off to take
+it accepts only `/telegram`, `/telegram off`, `/exit`, `/artifacts`, and
+`/memory`. `/artifacts` and `/memory` still show and hide their sidebars, so the
+artifacts and the project memory can be read meanwhile; `/memory context` and
+`/artifacts` with an argument answer as usual. The window refuses these with
+`ZenCODE: this session is driven from Telegram. Use /telegram off to take
 it back.`:
 
 - any other line, `/voice` included, and a live `@mention` to the shared chat;
@@ -842,10 +893,12 @@ the level), the buttons for the tools, the skills, and the task graph, and a
 **Changes** menu (show changes, show changes with the diff, undo changes,
 review changes). After a gap, the last group holds the **Chat** button, which
 shows and hides the chat reader (as ⌃Y does), with a badge that counts the chat
-messages you have not read, and, always last, the **Artifacts** button, which
-shows and hides the artifacts sidebar, with a badge that counts the artifacts
-you have not opened yet. Each badge disappears at zero, shows `99+` past 99, and
-is read by VoiceOver as the exact number. The menus of the command a button runs (the
+messages you have not read, then the **Memory** button, which shows and hides
+the memory sidebar (as `/memory` does), without a badge, and, always last, the
+**Artifacts** button, which shows and hides the artifacts sidebar, with a badge
+that counts the artifacts you have not opened yet. Each badge disappears at
+zero, shows `99+` past 99, and is read by VoiceOver as the exact number. The
+menus of the command a button runs (the
 agent, the model, the thinking level, the tools, the skills, the task
 graph) open in a popover under that button, with the arrow pointing at it;
 when the window is too narrow and you choose the button from the toolbar's
@@ -854,9 +907,10 @@ menu and of the **Session** menu open their menus above the composer.
 While a prompt is running in the window, the buttons whose command does not run
 during a prompt (the agent, the model, the thinking level, the tools, and the
 skills) and the **Changes** menu are disabled in that window until the line
-ends, and the other sessions are not affected; **Tasks**, **Chat**, and
-**Artifacts** stay available. The same commands from the **Session** menu or
-typed in the composer are still refused, with the same message.
+ends, and the other sessions are not affected; **Tasks**, **Chat**,
+**Memory**, and **Artifacts** stay available. The same commands from the
+**Session** menu or typed in the composer are still refused, with the same
+message.
 The **Session** menu has Stop (⌘.), then **Show Chat Reader** (**Hide Chat
 Reader**, ⌃Y) in a section of its own, then **Full Access** (⌃G) in a section
 of its own, then **Voice Mode** and **Pause Voice** (**Resume Voice**) in a
@@ -865,7 +919,8 @@ tools, skills, tasks, changes, undo, and help items, in the order of the
 toolbar. Each of those items runs
 the slash command it names, so everything is also available from the
 composer. An item that runs a command selects the Chat tab first, so its
-result shows; Stop and the **Artifacts** button leave the tab as it is, and
+result shows; Stop and the **Memory** and **Artifacts** buttons leave the tab
+as it is, and
 the chat reader item and the **Chat** button select it only to open the reader (see
 [Shared chat](#shared-chat)). **Voice Mode**, checked while live voice is on,
 runs `/voice on` or `/voice off`, and **Pause Voice** (**Resume Voice** while
@@ -912,8 +967,8 @@ starts in the default mode.
 ## Commands
 
 The app runs the shared slash commands of the Chat API, with its own
-`/artifacts`, `/telegram`, `/voice`, and `/exit`, and the terminal's
-`/feature` and `/cron`:
+`/artifacts`, `/memory` (alone), `/telegram`, `/voice`, and `/exit`, and the
+terminal's `/feature` and `/cron`:
 
 | Commands | Notes |
 | --- | --- |
@@ -922,6 +977,7 @@ The app runs the shared slash commands of the Chat API, with its own
 | `/tools`, `/skills` | Selection popovers; `/skills` also installs and uninstalls |
 | `/feature` | Swift feature packages, with the Builder agent only, as in the terminal; see [Features](#features) |
 | `/sessions` | List, save, new (this window only), compact, delete, restore |
+| `/memory` | Alone, shows or hides the memory sidebar and runs while a turn runs (see [Memory sidebar](#memory-sidebar)); `/memory context` prints the memory block of the last prompt and is refused while a turn runs |
 | `/attach`, `/open` | Attachment picker and files, default application |
 | `/artifacts` | Shows or hides the artifacts sidebar; runs while a turn runs |
 | `/changes`, `/undo`, `/review` | Changes (`/changes diff`), undo, review |
@@ -997,10 +1053,10 @@ the root graph already resolves. The root graph never depends on it.
 | --- | --- |
 | `ZenAppTheme` | The palette of the terminal UI as SwiftUI colors, in dark and light, and the glass helpers |
 | `ZenAppMarkdown` | The Markdown renderer on swift-markdown: blocks, tables, diffs, and the syntax highlighter |
-| `ZenAppSession` | The composition and the window model, without SwiftUI: one `ChatSessionHost` over the production runner, `ZenWorkspaceWindow` holding the sessions of one system window, one slot per session on a runner of its own (`ZenWindowSession.runner`), the transcript projection, the line routing, the prompt history, the session's tabs with the model of each sub-agent tab, and the session's shared chat (its observation of the room and the reader) |
+| `ZenAppSession` | The composition and the window model, without SwiftUI: one `ChatSessionHost` over the production runner, `ZenWorkspaceWindow` holding the sessions of one system window, one slot per session on a runner of its own (`ZenWindowSession.runner`), the transcript projection, the line routing, the prompt history, the session's tabs with the model of each sub-agent tab, the session's shared chat (its observation of the room and the reader), and the model of the memory sidebar (`ZenMemorySidebarModel`) |
 | `ZenAppTranscript` | The conversation views: prompts, tool calls, thinking, artifacts, summaries, notices, the task-graph and sub-agent cards, and the detail card of a sub-agent tab |
 | `ZenAppControls` | The composer (with the completion of slash commands and mentions), the status bar, the consent sheet, the menu popover, and the request sheet |
-| `ZenCODEApp` | The app shell: the window group, the menu bar, the sessions sidebar, the artifacts sidebar, the toolbar, the tab bar and the sub-agent tabs, the shared-chat panel, and the launch |
+| `ZenCODEApp` | The app shell: the window group, the menu bar, the sessions sidebar, the artifacts and memory sidebars, the toolbar, the tab bar and the sub-agent tabs, the shared-chat panel, and the launch |
 
 The package has no test target. Build it on its own:
 

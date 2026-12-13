@@ -14,10 +14,12 @@ import ZenCODERuntime
 /// `/telegram on` hands the terminal's slot to the linked chat
 /// (``ChatSessionHost/activateTelegram(in:primaryChannelDescription:)``):
 /// from then on the chat drives the session, the terminal shows a status
-/// line and accepts only `/telegram`, `/telegram off` and `/exit` (see
-/// ``ChatSessionHost/admitLine(_:in:)``), and the texts the channel has for
-/// the terminal (the activation text, a poll-health notice, a failure)
-/// arrive through ``TelegramChannel/noticeSink``. `/telegram off` takes the
+/// line and runs only `/telegram`, `/telegram off`, `/exit`, and the browsing
+/// commands `/artifacts` and `/memory` (see
+/// ``ChatSessionHost/admitLine(_:in:allowingBrowsingCommands:)``), and the
+/// texts the channel has for the terminal (the activation text, a poll-health
+/// notice, a failure) arrive through ``TelegramChannel/noticeSink``.
+/// `/telegram off` takes the
 /// slot back: the terminal renders what it did not see, as it renders a
 /// restored transcript, and a turn still running from Telegram goes on in
 /// the terminal, which adopts it.
@@ -135,10 +137,12 @@ extension TerminalChat {
     }
 
     /// Whether the terminal may run `line` now: not while Telegram drives
-    /// the slot, except for the lines that take it back. A refused line is
-    /// answered with the refusal text and runs nothing.
+    /// the slot, except for the lines that take it back and the browsing
+    /// commands `/artifacts` and `/memory`, which open their panels (or answer
+    /// as they do) over the status line. A refused line is answered with the
+    /// refusal text and runs nothing.
     func admitTerminalLine(_ line: String) async -> Bool {
-        switch sessionHost.admitLine(line, in: terminalSlotID) {
+        switch sessionHost.admitLine(line, in: terminalSlotID, allowingBrowsingCommands: true) {
         case .admitted:
             return true
         case let .refused(text):

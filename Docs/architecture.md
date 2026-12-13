@@ -284,14 +284,41 @@ prompt (`turnMemoryBlock`, or `noTurnMemoryBlock`), and any other argument
 a modal panel (`TerminalMemoryPanelController`) on the layout and keys of
 `/subagent`, `/artifacts`, and `/tools logs`, which lists every entry of the agent,
 archived ones included; `/memory context`, any other argument, and the bare
-command without the interactive layout run the shared command. Unlike
-`/artifacts` and `/tools logs`, no `/memory` line runs while a prompt is
-generating. The panel is
-the only writer: from the detail of an entry it archives, restores, and deletes
+command without the interactive layout run the shared command. The descriptor
+sets `availableDuringGeneration` with no generation action (an empty
+`generationActions`): only the bare `/memory` runs while a prompt is
+generating, as `/artifacts` does, because it only opens the panel, and
+`/memory context` and any other argument are refused then, because
+`/memory context` reads the session snapshot and could wait for the turn. In
+the terminal the panel is the only writer: from the detail of
+an entry it archives, restores, and deletes
 through `MemoryService.setArchived` and `deleteEntry`, as the selected agent and
 by the entry's UUID, and only where the session's effective tool grant allows
 it (`memory.archive`, `memory.restore`, and `memory.archive` with
-`memory.write` for the delete, asked again before every write). It is not setup
+`memory.write` for the delete, asked again before every write). The rule of the
+actions is one, public: `ChatMemoryEntryActions(allowedToolNames:)`
+(`Chat/Contracts/ChatMemoryBrowser.swift`), which the terminal's
+`TerminalChat.memoryEntryActions(allowedToolNames:)` maps to its keys. A host
+browses and writes the same entries through the public facade of the same
+file: `ChatSessionController.memoryBrowser()`
+(`ChatSessionController+MemoryBrowser.swift`) answers a `ChatMemoryBrowser`
+fixed when it is created, with the standardized working directory, the
+selected agent's name as the author, the author as the memory records it, and
+the actions of the grant (`selectedAllowedToolNames(discoverExternalTools:
+false)`); its `page(offset:limit:)` reads one entry more than the page to tell
+`hasMore` (`ChatMemoryPage`), newest first with the archived entries, and its
+`entry(id:)`, `setArchived(_:id:)`, and `delete(id:)` call `MemoryService` on
+the workspace target as that author, without the embedding vector in what
+they answer. ZenApp's `ZenAppCommands.memory` replaces the shared descriptor in
+place and keeps it `.shared`, with `availableDuringGeneration` and no
+generation action: the window runs the exact bare token itself, before the
+controller's dispatch, to show or hide its memory sidebar (also beside a
+running turn), and `/memory context` and any other argument reach the shared
+command, refused while a turn runs. Its `ZenMemorySidebarModel`
+(`ZenAppSession`) asks the slot's current controller for a new browser before
+each write and refuses one whose workspace or author is not the list's, or
+whose actions no longer include the write; a delete reads the entry again and
+refuses a changed revision, as the panel does. It is not setup
 maintenance: **Clean memory** and **Rebuild memory embeddings** stay in
 `zen --setup`, on whole graphs. `/sessions memory` stays an alias of
 `/memory context` for the operators who type it, and no help line or completion
@@ -663,8 +690,13 @@ publishes no state gets a reducer for the handover, seeded with the transcript
 (or the runtime history when the controller keeps none) and detached once the
 catch-up is read. The log and that reducer are transient: nothing of the link
 is persisted. While Telegram drives the slot the primary channel is dormant:
-`admitLine(_:in:)` admits only `/telegram`, `/telegram off`, and `/exit`, and
-answers `ChatSlotAdmission.dormantRefusalText` to every
+`admitLine(_:in:allowingBrowsingCommands:)` admits only `/telegram`,
+`/telegram off`, and `/exit`, plus `/artifacts` and `/memory`, with any
+argument, when the channel passes `allowingBrowsingCommands: true`
+(`ChatSlotAdmission.isBrowsingCommand(_:)`: the first word of the trimmed line,
+in lowercase); the terminal and the app pass it, ACP keeps the default `false`
+and refuses them, as it has neither command. The host answers
+`ChatSlotAdmission.dormantRefusalText` to every
 other line. The consent authorizer resolves the host that asks each session's
 consent by session id (`ChatToolConsentAuthorizer.setConsentHostResolver(_:)`,
 installed by the host), so an *Always* given in the chat is recorded in the
@@ -752,7 +784,7 @@ and `SharedChatMessageLabel`; and the Telegram channel: `TelegramChannel`
 `ChatTelegramCatchUp`, with the host's `activateTelegram(in:primaryChannelDescription:)`,
 `deactivateTelegram(in:presentingCatchUp:)`, `telegramStatusText(in:)`, `activeChannel(in:)`,
 `telegramChannel(in:)`, `telegramChannelCreatingIfNeeded(in:primaryChannelDescription:)`,
-`stopTelegramTurnIfReserved(_:in:)`, and `admitLine(_:in:)`. Of the controller, the session facts and state
+`stopTelegramTurnIfReserved(_:in:)`, and `admitLine(_:in:allowingBrowsingCommands:)`. Of the controller, the session facts and state
 (`sessionID`, `environment`, `modelCatalog`, `workingDirectory`, `host`,
 `authorizer`, `transcript`, `selection`, `savedSessionState`, and
 `activePlan`) are read-only, and `commandRegistry` and `channelHooks` are

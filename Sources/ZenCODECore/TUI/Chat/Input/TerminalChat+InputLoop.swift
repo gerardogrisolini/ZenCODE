@@ -430,10 +430,10 @@ extension TerminalChat {
         /// A typed line, and what the loop did with it.
         func handleSubmittedInputLine(_ line: String) async -> TerminalSubmittedInputOutcome {
             // While Telegram drives the slot the terminal runs only what takes
-            // it back; everything else is refused before it is routed. The
-            // one admission of a line: a queued line starts only while the
-            // terminal drives its slot, and the line-by-line fallback never
-            // hands its slot over.
+            // it back, plus `/artifacts` and `/memory`; everything else is
+            // refused before it is routed. The one admission of a line: a
+            // queued line starts only while the terminal drives its slot, and
+            // the line-by-line fallback never hands its slot over.
             guard await admitTerminalLine(line) else {
                 return .refused
             }

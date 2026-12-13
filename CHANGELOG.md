@@ -40,20 +40,36 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - TUI and ZenApp: `/memory` browses the project memory of the current agent, the
   entries of the graph of the working directory that the selected agent wrote,
   active and archived, newest first. In the terminal it opens a modal panel, drawn
-  like the `/subagent`, `/artifacts`, and `/tools logs` ones and refused while a
-  prompt is generating: a list of the entries (a single entry opens its detail
-  directly), each with a dot, orange when active and grey when archived, its
+  like the `/subagent`, `/artifacts`, and `/tools logs` ones. The bare `/memory`
+  also runs while a prompt is generating, as `/artifacts` does; `/memory context`
+  and any other argument do not. The panel shows a list of the entries (a single
+  entry opens its detail directly), each with a dot, orange when active and grey
+  when archived, its
   summary as wide as the panel, and its creation time, category, and tags below
   it; and, for each entry, its metadata and whole content, never its embedding
   vector. Where the agent's memory tools allow it, `A` archives, `R` restores, and
   `D` deletes the entry shown (`memory.archive`, `memory.restore`, and both
   `memory.archive` and `memory.write`), after a confirmation that only `Y`
   accepts; one entry at a time, never another agent's. It is not the setup
-  **Clean memory**, which stays in `zen --setup`. Without the interactive layout
-  and in the app, `/memory` prints a read-only index of the newest 50 entries,
-  archived ones included and marked. See
-  [Docs/zen.md](Docs/zen.md#browsing-project-memory) and
-  [Docs/memory.md](Docs/memory.md#browsing-entries-with-memory).
+  **Clean memory**, which stays in `zen --setup`. In the macOS app, the bare
+  `/memory` and the new **Memory** button of the toolbar, between **Chat** and
+  **Artifacts**, show and hide a memory sidebar in the place of the artifacts
+  sidebar, also while a turn runs (`/memory context` still runs only between
+  turns). It lists the same entries, 30 at a time, reading the next ones as you
+  scroll, and follows the changes of the memory while it shows. Each entry is a
+  card, collapsed at first, with the same dot, summary, and line below it;
+  open, it shows the whole content and the metadata, and **Archive**,
+  **Restore**, and **Delete** where the agent's memory tools allow them, by the
+  same rule as the terminal's keys and asked again before each write. **Delete**
+  asks for a confirmation that names the entry, and refuses an entry that
+  changed since it was shown. Without the interactive layout, `/memory` prints
+  a read-only index of the newest 50 entries, archived ones included and
+  marked. The new public API is `ChatSessionController.memoryBrowser()`,
+  `ChatMemoryBrowser`, `ChatMemoryPage`, and `ChatMemoryEntryActions`, and
+  `MemoryEntry.fullTitle` is now public. See
+  [Docs/zen.md](Docs/zen.md#browsing-project-memory),
+  [Docs/memory.md](Docs/memory.md#browsing-entries-with-memory), and
+  [Docs/app.md](Docs/app.md#memory-sidebar).
 
 ### Changed
 
@@ -78,6 +94,16 @@ Release tags follow the strict `vX.Y.Z` contract described in
   thinking level remain the `model` and `thinking` config options of the
   session, which clients show in their own menus. The line never reached the
   model.
+- TUI and ZenApp: while Telegram drives the session, `/artifacts` and
+  `/memory` still run, with any argument: the terminal opens the panel and the
+  window shows the sidebar, and a line with arguments answers its usual notice
+  or memory block. Before, both refused every line but `/telegram`,
+  `/telegram off`, and `/exit`. Any other line is still refused with `ZenCODE:
+  this session is driven from Telegram. Use /telegram off to take it back.`,
+  and ACP is unchanged: it still refuses `/artifacts` and `/memory` then.
+  `ChatSessionHost.admitLine(_:in:allowingBrowsingCommands:)` has a new
+  `allowingBrowsingCommands` parameter, `false` by default, which the terminal
+  and the app set.
 
 ### Fixed
 

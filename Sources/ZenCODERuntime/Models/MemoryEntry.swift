@@ -144,8 +144,10 @@ public nonisolated struct MemoryEntry: Identifiable, Codable, Hashable, Sendable
     /// The line ``title`` is made of, not cut: the `Summary:` of the content
     /// when present, otherwise its first line that is not a timestamp
     /// annotation; `Memory` when the content has none. For a view that cuts
-    /// the line itself, at its own width.
-    package var fullTitle: String {
+    /// the line itself, at its own width (the terminal's `/memory` panel, the
+    /// memory sidebar of a host app). It is the entry's own text: a view
+    /// makes it safe to show.
+    public var fullTitle: String {
         let firstLine = MemoryEntryMetadata.titleLine(of: content) ?? ""
         return firstLine.isEmpty ? "Memory" : firstLine
     }
