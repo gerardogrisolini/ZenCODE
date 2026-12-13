@@ -184,15 +184,4 @@ extension TerminalChatRenderCoordinator {
         var cursor = CursorState()
         var hasContent = false
     }
-
-    /// Mutable formatting state for one independently streamed content flow.
-    struct StreamingContentState {
-        var boldBreakState = TerminalChatBoldBreakState()
-        var markdownFormatter: TerminalMarkdownStreamFormatter
-        var isStreaming = false
-
-        init(markdownFormatter: TerminalMarkdownStreamFormatter) {
-            self.markdownFormatter = markdownFormatter
-        }
-    }
 }

@@ -27,7 +27,6 @@ extension TerminalChatRenderCoordinator {
         // behind the next turn's prompt or separator.
         finishThoughtOutputIfNeeded()
         finishAssistantContentFormatting()
-        let background = TerminalStyle.Prompt.background
         // The screen forwards `ESC[K` under an active rendition, which would
         // stretch the prompt band to the right edge. There the band keeps
         // covering only the text, as it always has; the erase is emitted only
@@ -35,14 +34,8 @@ extension TerminalChatRenderCoordinator {
         // channel, or one that is append-only).
         let fillsRow = primaryScreen(for: .standardError)?.isAppendOnly ?? true
         let clearToEnd = fillsRow ? "\u{1B}[K" : ""
-        let reset = TerminalStyle.reset
-        let renderedLines = prompt
-            .split(separator: "\n", omittingEmptySubsequences: false)
-            .enumerated()
-            .map { index, line in
-                let prefix = index == 0 ? "> " : "  "
-                return "\(background)\(prefix)\(line)\(clearToEnd)\(reset)"
-            }
+        let renderedLines = TerminalTranscriptRendering.promptLines(prompt)
+            .map { TerminalTranscriptRendering.promptBandRow($0, fill: clearToEnd) }
             .joined(separator: "\n")
         let separator = hasWrittenSubmittedPrompt
             ? "\(thematicTurnRule())\n"
@@ -57,12 +50,10 @@ extension TerminalChatRenderCoordinator {
     /// to avoid right-margin autowrap.
     private func thematicTurnRule() -> String {
         let contentInsetWidth = TerminalTextMetrics.displayWidth(lineInset)
-        let ruleWidth = max(1, columnWidthProvider() - contentInsetWidth - 1)
-        let rule = String(repeating: "─", count: ruleWidth)
-        guard standardErrorIsTerminal else {
-            return rule
-        }
-        return "\(TerminalStyle.Prompt.turnSeparator)\(rule)\(TerminalStyle.reset)"
+        return TerminalTranscriptRendering.turnRule(
+            width: columnWidthProvider() - contentInsetWidth - 1,
+            isStyled: standardErrorIsTerminal
+        )
     }
 
     func writeOutput(_ text: String, preservesSpacing: Bool = false) {

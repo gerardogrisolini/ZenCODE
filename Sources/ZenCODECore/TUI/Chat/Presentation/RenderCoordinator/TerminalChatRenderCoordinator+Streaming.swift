@@ -11,16 +11,12 @@ import ZenCODERuntime
 /// Assistant and thought stream rendering plus the streaming write-coalescing machinery (leading-edge flush, trailing-edge timer, byte budget).
 extension TerminalChatRenderCoordinator {
     private static let streamingFlushByteThreshold = 1_024
-    private static let assistantBubblePrefix = "💬 "
 
     // MARK: - Streaming content
 
     func writeThought(_ delta: String) {
-        let normalizedDelta = TerminalChatTextFormatting.normalizedBoldSectionBreak(
-            delta,
-            state: &thoughtStreamingState.boldBreakState
-        )
-        let hasPendingAsterisk = thoughtStreamingState.boldBreakState.pendingAsterisk
+        let normalizedDelta = thoughtStreamingState.normalized(delta)
+        let hasPendingAsterisk = thoughtStreamingState.holdsAsterisk
         guard !normalizedDelta.isEmpty || hasPendingAsterisk else {
             return
         }
@@ -35,13 +31,9 @@ extension TerminalChatRenderCoordinator {
         finishAssistantContentFormatting()
         if !thoughtStreamingState.isStreaming {
             thoughtStreamingState.isStreaming = true
-            // Render the title one shade lighter than the dimmed thinking body
-            // so the label stands apart from the reasoning text.
-            let title = "\(TerminalStyle.Thinking.title)🤔 thinking…\(TerminalStyle.reset)"
-            writeStreamingChat("\(title)\n", to: .standardError)
+            writeStreamingChat("\(TerminalTranscriptRendering.styledThinkingTitle)\n", to: .standardError)
         }
-        let renderedThought = thoughtStreamingState.markdownFormatter.consume(normalizedDelta)
-        writeRenderedThought(renderedThought)
+        writeRenderedThought(thoughtStreamingState.render(normalizedDelta))
     }
 
     func writeAssistantContent(_ delta: String) {
@@ -51,18 +43,12 @@ extension TerminalChatRenderCoordinator {
         interruptActiveToolForInterleavedOutputIfNeeded()
         finishThoughtOutputIfNeeded()
         assistantStreamingState.isStreaming = true
-        let normalizedDelta = TerminalChatTextFormatting.normalizedBoldSectionBreak(
-            delta,
-            state: &assistantStreamingState.boldBreakState
-        )
+        let normalizedDelta = assistantStreamingState.normalized(delta)
         guard !normalizedDelta.isEmpty else {
             return
         }
-        var renderedContent = assistantStreamingState.markdownFormatter.consume(normalizedDelta)
-        if assistantBubblePrefixPending, !renderedContent.isEmpty {
-            renderedContent = Self.assistantBubblePrefix + renderedContent
-            assistantBubblePrefixPending = false
-        }
+        // The block opens the response with its mark (💬) at its first output.
+        let renderedContent = assistantStreamingState.render(normalizedDelta)
         if !renderedContent.isEmpty {
             writeStreamingChat(
                 renderedContent,
@@ -94,15 +80,9 @@ extension TerminalChatRenderCoordinator {
     }
 
     func finishAssistantContentFormatting() {
-        guard let renderedContent = Self.finishStreamingContent(
-            in: &assistantStreamingState
-        ) else {
+        // Finishing the block also makes the next response open with its mark.
+        guard let completedContent = assistantStreamingState.finish() else {
             return
-        }
-        var completedContent = renderedContent
-        if assistantBubblePrefixPending, !completedContent.isEmpty {
-            completedContent = Self.assistantBubblePrefix + completedContent
-            assistantBubblePrefixPending = false
         }
         if !completedContent.isEmpty {
             writeStreamingChat(
@@ -117,7 +97,6 @@ extension TerminalChatRenderCoordinator {
         if standardOutputIsTerminal, currentOutputTrailingNewlineCount == 0 {
             writeStreamingChat("\n", to: .standardOutput)
         }
-        assistantBubblePrefixPending = true
         flushPendingStreamingWrites()
         synchronizeStandardOutput()
     }
@@ -126,9 +105,7 @@ extension TerminalChatRenderCoordinator {
         // The tool-call preview is the other live stream of standard error:
         // every write that first closes the thought interrupts it too.
         interruptToolCallPreviewIfNeeded()
-        guard let renderedThought = Self.finishStreamingContent(
-            in: &thoughtStreamingState
-        ) else {
+        guard let renderedThought = thoughtStreamingState.finish() else {
             return
         }
         writeRenderedThought(renderedThought)
@@ -136,38 +113,19 @@ extension TerminalChatRenderCoordinator {
         flushPendingStreamingWrites()
     }
 
-    /// Renders thinking after Markdown so prose and structured blocks rely on
-    /// the terminal's own auto-wrap rather than a hard column-based wrap. All
-    /// thinking content is emitted verbatim — nothing is folded or omitted.
+    /// Writes thinking already rendered in the thinking style by its block.
+    /// Its structured content has no width, so prose and structured blocks
+    /// rely on the terminal's own auto-wrap rather than a hard column-based
+    /// wrap. All thinking content is emitted verbatim — nothing is folded or
+    /// omitted.
     private func writeRenderedThought(_ renderedThought: String) {
-        let markdown = TerminalChatTextFormatting.renderThoughtMarkdown(
-            renderedThought,
-            standardErrorIsTerminal: standardErrorIsTerminal
-        )
-        if !markdown.isEmpty {
+        if !renderedThought.isEmpty {
             writeStreamingChat(
-                markdown,
+                renderedThought,
                 to: .standardError,
                 preservesSpacing: true
             )
         }
-    }
-
-    private static func finishStreamingContent(
-        in state: inout StreamingContentState
-    ) -> String? {
-        guard state.isStreaming else {
-            state.boldBreakState = TerminalChatBoldBreakState()
-            return nil
-        }
-        let flushed = TerminalChatTextFormatting.flushBoldSectionBreak(state: &state.boldBreakState)
-        var renderedContent = ""
-        if !flushed.isEmpty {
-            renderedContent += state.markdownFormatter.consume(flushed)
-        }
-        renderedContent += state.markdownFormatter.finish()
-        state.isStreaming = false
-        return renderedContent
     }
 
     // MARK: - Streaming write coalescing

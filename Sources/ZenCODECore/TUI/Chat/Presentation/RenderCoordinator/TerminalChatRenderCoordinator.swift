@@ -113,12 +113,11 @@ actor TerminalChatRenderCoordinator {
     /// while a burst is still active (trailing-edge coalescing window).
     var lastStreamingFlushInstant: ContinuousClock.Instant?
 
-    var assistantStreamingState: StreamingContentState
-    /// Whether the 💬 prefix still needs to be emitted at the leading edge
-    /// of the next assistant response. Reset to `true` after each response
-    /// finishes so every turn gets exactly one prefix.
-    var assistantBubblePrefixPending = true
-    var thoughtStreamingState: StreamingContentState
+    /// The response of the assistant being streamed, which also opens every
+    /// response with its 💬 mark, and the reasoning being streamed: the blocks
+    /// the `/subagent` detail renders too (``TerminalTranscriptTextBlock``).
+    var assistantStreamingState: TerminalTranscriptTextBlock
+    var thoughtStreamingState: TerminalTranscriptTextBlock
     /// The file write or edit the model is still writing, drawn on standard
     /// error while its tool call streams. Only the in-process DS4 engine emits
     /// the fragments it draws.
@@ -222,18 +221,15 @@ actor TerminalChatRenderCoordinator {
                 TerminalTextMetrics.terminalColumnCount(forceRefresh: true)
             }
         }
-        self.assistantStreamingState = StreamingContentState(
-            markdownFormatter: TerminalMarkdownStreamFormatter(
-                isEnabled: standardOutputIsTerminal,
-                codeBlocksUseEraseToEndOfLine: true
-            )
+        self.assistantStreamingState = TerminalTranscriptTextBlock(
+            .assistant,
+            isTerminal: standardOutputIsTerminal,
+            surface: .scrollback
         )
-        self.thoughtStreamingState = StreamingContentState(
-            markdownFormatter: TerminalMarkdownStreamFormatter(
-                isEnabled: standardErrorIsTerminal,
-                removesUnbalancedStrongMarkers: true,
-                usesTerminalWidthForStructuredContent: false
-            )
+        self.thoughtStreamingState = TerminalTranscriptTextBlock(
+            .thought,
+            isTerminal: standardErrorIsTerminal,
+            surface: .scrollback
         )
         self.toolCallPreviewFormatter = TerminalToolCallPreviewFormatter(
             isInteractive: standardErrorIsTerminal,
