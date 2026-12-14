@@ -8,6 +8,7 @@
 //  New and Save in the sidebar's part of the toolbar.
 //
 
+import AppKit
 import Foundation
 import SwiftUI
 import ZenAppControls
@@ -23,12 +24,16 @@ struct ZenSessionSidebar: View {
     @Environment(\.zenPalette) private var palette
     /// The text that filters the saved sessions by name or model.
     @State private var query = ""
-    /// The saved session the delete confirmation asks about.
-    @State private var pendingDeletion: String?
+    /// Non-nil while clicks mark saved sessions instead of loading them.
+    @State private var selectedNames: Set<String>?
+    /// A snapshot of the names the deletion confirmation asks about.
+    @State private var pendingDeletion: Set<String>?
 
     var body: some View {
         let sessions = window.sessions
         let sessionsByTitle = Dictionary(grouping: sessions) { $0.sessionTitle ?? "New session" }
+        let saved = Self.filteredSavedSessions(session.savedSessions, query: query)
+        let visibleNames = Set(saved.map(\.name))
         List {
             Section("Open sessions") {
                 ForEach(sessions) { openSession in
@@ -45,8 +50,7 @@ struct ZenSessionSidebar: View {
                     )
                 }
             }
-            Section("Saved sessions") {
-                let saved = Self.filteredSavedSessions(session.savedSessions, query: query)
+            Section {
                 if saved.isEmpty {
                     Text(query.isEmpty ? "No saved sessions" : "No matching saved sessions")
                         .foregroundStyle(palette.textMuted)
@@ -55,9 +59,34 @@ struct ZenSessionSidebar: View {
                         savedRow(summary)
                     }
                 }
+            } header: {
+                savedHeader(visibleNames: visibleNames)
             }
         }
         .listStyle(.sidebar)
+        .onChange(of: visibleNames) { _, names in
+            selectedNames?.formIntersection(names)
+            if let pendingDeletion, !pendingDeletion.isSubset(of: names) {
+                self.pendingDeletion = nil
+            }
+        }
+        .onChange(of: session.id) {
+            selectedNames = nil
+            pendingDeletion = nil
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let selectedNames {
+                HStack {
+                    Button("Cancel") { self.selectedNames = nil }
+                    Spacer()
+                    deleteButton(for: selectedNames)
+                }
+                .controlSize(.small)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .background(palette.surface)
+            }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
@@ -78,71 +107,117 @@ struct ZenSessionSidebar: View {
             isPresented: isConfirmingDeletion,
             titleVisibility: .visible,
             presenting: pendingDeletion
-        ) { name in
+        ) { names in
             Button("Delete", role: .destructive) {
-                session.deleteSavedSession(named: name)
+                session.deleteSavedSessions(names: names)
+                selectedNames = nil
             }
+            .disabled(!session.canManageSessions)
             Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("The saved session is removed from this workspace. The current conversation is not affected.")
+        } message: { names in
+            Text(names.count == 1
+                ? "The saved session is removed from this workspace. The current conversation is not affected."
+                : "The selected saved sessions are removed from this workspace. The current conversation is not affected.")
         }
     }
 
     // MARK: - Rows
 
-    private func savedRow(_ summary: ChatSavedSessionSummary) -> some View {
-        let isLoaded = summary.name == session.currentSavedSessionName
-        return Button {
-            window.showSavedSession(named: summary.name)
-        } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(summary.name)
-                        .foregroundStyle(palette.textPrimary)
-                        .fontWeight(isLoaded ? .semibold : .regular)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    if isLoaded {
-                        Image(systemName: "checkmark")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(palette.accent)
-                            .accessibilityLabel("Loaded")
+    private func savedHeader(visibleNames: Set<String>) -> some View {
+        HStack {
+            Text("Saved sessions")
+            Spacer()
+            if !visibleNames.isEmpty {
+                if let selectedNames {
+                    let allSelected = selectedNames == visibleNames
+                    Button(allSelected ? "Deselect All" : "Select All") {
+                        self.selectedNames = allSelected ? [] : visibleNames
                     }
+                } else {
+                    Button("Select") { selectedNames = [] }
                 }
-                HStack(spacing: 0) {
-                    Text(summary.savedAt, format: .relative(presentation: .named))
-                    Text(" · ")
-                    Text(Self.messageCountText(summary.messageCount))
-                        .foregroundStyle(palette.toolValue)
-                    if let modelID = summary.modelID, !modelID.isEmpty {
-                        Text(" · ")
-                        Text(ZenStatusFormatting.modelDisplayName(modelID))
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(palette.textMuted)
-                .lineLimit(1)
-                .truncationMode(.tail)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.borderless)
+        .disabled(!session.canManageSessions)
+    }
+
+    private func savedRow(_ summary: ChatSavedSessionSummary) -> some View {
+        let name = summary.name
+        let isSelected = selectedNames?.contains(name) == true
+        return Button {
+            if selectedNames != nil {
+                selectedNames?.formSymmetricDifference([name])
+            } else if NSEvent.modifierFlags.contains(.command) {
+                selectedNames = [name]
+            } else {
+                window.showSavedSession(named: name)
+            }
+        } label: {
+            HStack(spacing: 8) {
+                if selectedNames != nil {
+                    Image(systemName: isSelected ? "checkmark.square.fill" : "square")
+                        .foregroundStyle(isSelected ? palette.accent : palette.textMuted)
+                        .accessibilityHidden(true)
+                }
+                savedLabel(summary)
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(!session.canManageSessions)
-        .help(session.canManageSessions
-            ? "Load \(summary.name)"
-            : "Wait for the current line to finish before loading a session")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .help(savedRowHelp(name, isSelected: isSelected))
         .contextMenu {
-            Button("Load") {
-                window.showSavedSession(named: summary.name)
+            if selectedNames == nil {
+                Button("Load") { window.showSavedSession(named: name) }
+                Button("Select for Deletion") { selectedNames = [name] }
+                Divider()
+                Button("Delete…", role: .destructive) { pendingDeletion = [name] }
+            } else if let selectedNames, isSelected {
+                deleteButton(for: selectedNames)
             }
-            .disabled(!session.canManageSessions)
-            Divider()
-            Button("Delete…", role: .destructive) {
-                pendingDeletion = summary.name
-            }
-            .disabled(!session.canManageSessions)
         }
+        .disabled(!session.canManageSessions)
+    }
+
+    private func savedRowHelp(_ name: String, isSelected: Bool) -> String {
+        guard session.canManageSessions else { return "Wait for the current line to finish before managing sessions" }
+        if selectedNames != nil { return isSelected ? "Deselect \(name)" : "Select \(name)" }
+        return "Load \(name) · ⌘-click to select for deletion"
+    }
+
+    private func savedLabel(_ summary: ChatSavedSessionSummary) -> some View {
+        let isLoaded = summary.name == session.currentSavedSessionName
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(summary.name)
+                    .foregroundStyle(palette.textPrimary)
+                    .fontWeight(isLoaded ? .semibold : .regular)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if isLoaded {
+                    Image(systemName: "checkmark")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(palette.accent)
+                        .accessibilityLabel("Loaded")
+                }
+            }
+            HStack(spacing: 0) {
+                Text(summary.savedAt, format: .relative(presentation: .named))
+                Text(" · ")
+                Text(Self.messageCountText(summary.messageCount))
+                    .foregroundStyle(palette.toolValue)
+                if let modelID = summary.modelID, !modelID.isEmpty {
+                    Text(" · ")
+                    Text(ZenStatusFormatting.modelDisplayName(modelID))
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(palette.textMuted)
+            .lineLimit(1)
+            .truncationMode(.tail)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Toolbar
@@ -171,8 +246,17 @@ struct ZenSessionSidebar: View {
 
     // MARK: - Deletion
 
+    private func deleteButton(for names: Set<String>) -> some View {
+        Button("Delete (\(names.count))…", role: .destructive) {
+            pendingDeletion = names
+        }
+        .disabled(names.isEmpty || !session.canManageSessions)
+    }
+
     private var deletionTitle: String {
-        pendingDeletion.map { "Delete the saved session “\($0)”?" } ?? "Delete the saved session?"
+        guard let names = pendingDeletion else { return "Delete the saved session?" }
+        if names.count == 1, let name = names.first { return "Delete the saved session “\(name)”?" }
+        return "Delete \(names.count) saved sessions?"
     }
 
     private var isConfirmingDeletion: Binding<Bool> {

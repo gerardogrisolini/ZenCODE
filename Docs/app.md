@@ -741,8 +741,13 @@ The sidebar lists the open sessions of its window first (see
 [Parallel sessions](#parallel-sessions)), then the saved sessions of the
 workspace, the newest first, with the age, the number of messages, and the
 model. Its search field filters the saved sessions by name or model. Click a
-saved session to load it, or use its context menu to load or delete it (a
-confirmation asks first). While a saved session loads from the
+saved session to load it, or use its context menu to load or delete it. To
+remove several, click **Select** next to **Saved sessions**, ⌘-click a row,
+or choose **Select for Deletion** from its context menu. Click rows to mark
+or unmark them without loading them. **Select All** marks only the filtered
+list; filtering a session out unmarks it. Click **Delete** and confirm once
+for the selection, or **Cancel** to leave selection mode without deleting.
+While a saved session loads from the
 sidebar, a large spinner takes the place of the conversation, centered in
 the chat, with the session's name and the step the load is at (reading the
 saved session, closing the current session, loading the model and tools,

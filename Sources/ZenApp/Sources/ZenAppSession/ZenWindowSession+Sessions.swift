@@ -46,11 +46,16 @@ extension ZenWindowSession {
         }
     }
 
-    /// Deletes the saved session `name` of the workspace. Refused while a
+    /// Deletes one saved session of the workspace.
+    public func deleteSavedSession(named name: String) {
+        deleteSavedSessions(names: [name])
+    }
+
+    /// Deletes the selected saved sessions in one operation. Refused while a
     /// line runs, and while Telegram drives the slot (the delete does not
     /// pass through the host's admission of a line).
-    public func deleteSavedSession(named name: String) {
-        guard !isClosed else { return }
+    public func deleteSavedSessions(names: Set<String>) {
+        guard !names.isEmpty, !isClosed else { return }
         selectTab(.chat)
         guard !refusedWhileDormant() else { return }
         guard !isBusy else {
@@ -58,7 +63,7 @@ extension ZenWindowSession {
             return
         }
         startExclusive { [weak self] _ in
-            await self?.performDelete(named: name)
+            await self?.performDelete(names: names)
         }
     }
 
@@ -98,13 +103,13 @@ extension ZenWindowSession {
         refreshGitStatus()
     }
 
-    private func performDelete(named name: String) async {
+    private func performDelete(names: Set<String>) async {
         guard let controller = await sessionHost.incarnation(in: slotID)?.controller else {
             await appendLocal(.local(text: Self.text(for: ChatSessionHostError.noSession), isFailure: true))
             return
         }
         do {
-            let outcome = try await controller.deleteSavedSessions(names: [name])
+            let outcome = try await controller.deleteSavedSessions(names: names)
             await ZenWindowSteps.present(outcome.notices, in: sessionHost, slotID: slotID)
         } catch {
             await appendLocal(.local(text: error.localizedDescription, isFailure: true))

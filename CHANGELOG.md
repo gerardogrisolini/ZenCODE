@@ -12,6 +12,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Added
 
+- ZenApp: select multiple saved sessions in the sidebar and delete them
+  with one confirmation. Select All applies only to the filtered list.
 - Optional feature `confluence-tools` (`zen --install-features confluence-tools`,
   macOS, Linux, and WSL): read-only consultation of Confluence Cloud through
   eight tools. `confluence.spaces` lists the visible spaces; `confluence.search`
