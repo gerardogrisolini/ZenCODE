@@ -10,10 +10,16 @@
 import Foundation
 import SwiftUI
 import ZenAppTheme
+import ZenCODECore
 
 /// A block of model reasoning in the terminal's thinking color, muted and
 /// italic, titled "Thinking". An open block shows its reasoning; a closed one
 /// shows a one-line preview.
+///
+/// The reasoning is Markdown, as the terminal renders it: its source goes
+/// through the shared ``ThinkingMarkdownSource`` (``ThinkingMarkdownSource/normalized(_:)``)
+/// and the installed ``ZenMarkdownRenderer`` draws it in the thinking tone
+/// with the same Markdown emphasis as a response.
 ///
 /// Which block is open is up to the caller: ``ZenThoughtExpansion`` keeps at
 /// most one open per transcript, so a block stays open when its reasoning
@@ -26,9 +32,10 @@ public struct ZenThoughtView: View {
     private let onToggleExpansion: (() -> Void)?
 
     @Environment(\.zenPalette) private var palette
+    @Environment(\.zenMarkdownRenderer) private var renderer
 
     /// - Parameters:
-    ///   - text: The reasoning text.
+    ///   - text: The Markdown source of the reasoning.
     ///   - isStreaming: `true` while the model is still reasoning.
     ///   - isExpanded: `true` while the block shows its reasoning instead of
     ///     the one-line preview.
@@ -42,11 +49,13 @@ public struct ZenThoughtView: View {
     }
 
     public var body: some View {
+        let source = ThinkingMarkdownSource.normalized(
+            ZenTranscriptText.bounded(text, limit: ZenTranscriptText.longTextLimit)
+        )
+        let title = self.title(preview: isExpanded ? nil : renderer.preview(source, isStreaming: isStreaming))
         VStack(alignment: .leading, spacing: 4) {
             if let onToggleExpansion {
-                Button {
-                    onToggleExpansion()
-                } label: {
+                Button(action: onToggleExpansion) {
                     title
                 }
                 .buttonStyle(.plain)
@@ -55,11 +64,10 @@ public struct ZenThoughtView: View {
                 title
             }
 
-            if isExpanded, !text.isEmpty {
-                Text(ZenTranscriptText.bounded(text, limit: ZenTranscriptText.longTextLimit))
-                    .italic()
-                    .foregroundStyle(palette.thinking)
-                    .textSelection(.enabled)
+            if isExpanded, !source.isEmpty {
+                renderer.render(source, isStreaming: isStreaming)
+                    .environment(\.zenMarkdownTone, .thinking)
+                    .environment(\.zenPalette, palette.thinkingTone)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, 18)
             }
@@ -68,7 +76,7 @@ public struct ZenThoughtView: View {
 
     /// The title of the block: the disclosure chevron, "Thinking", the
     /// streaming indicator, and the preview of a closed block.
-    private var title: some View {
+    private func title(preview: String?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             ZenDisclosureChevron(isExpanded: isExpanded)
             Text("Thinking")
@@ -77,7 +85,7 @@ public struct ZenThoughtView: View {
             if isStreaming {
                 ZenStreamingIndicator(color: palette.thinking)
             }
-            if !isExpanded, let preview = ZenTranscriptText.firstLinePreview(text) {
+            if let preview {
                 Text(preview)
                     .lineLimit(1)
                     .truncationMode(.tail)

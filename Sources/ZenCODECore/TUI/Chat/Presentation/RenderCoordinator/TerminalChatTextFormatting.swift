@@ -509,9 +509,9 @@ enum TerminalChatTextFormatting {
                 index += 1
                 continue
             }
-            // Strong markers still delimit Markdown spans, but thinking never
-            // enables bold. Keep the other attributes and muted accents intact.
-            if [2, 3, 4, 9].contains(code) {
+            // Mute the foreground independently of the Markdown attributes,
+            // including bold on strong spans.
+            if [1, 2, 3, 4, 9].contains(code) {
                 preservedCodes.append(code)
             }
             index += 1

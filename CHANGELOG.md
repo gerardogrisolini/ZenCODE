@@ -160,6 +160,13 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- In the TUI and ZenApp, adjacent bold titles in ChatGPT reasoning
+  (`**Preparing in-memory smoke test****Checking context-menu disabling**`) are
+  separated as the stream grows instead of leaving a literal `****` between
+  them. Markdown emphasis, including bold, remains styled in the muted thinking
+  tone. Both renderers use the shared `ThinkingMarkdownSource` preparation: in
+  the TUI main chat, `/subagent` detail, and overview, and in ZenApp's
+  conversation and sub-agent tabs.
 - ACP: `session/set_mode` answers `{}`, the `SetSessionModeResponse` of the
   schema, instead of repeating `sessionId` and `modeId` at the root of the
   result, which ACP reserves for the protocol.

@@ -61,6 +61,46 @@ public struct ZenMarkdownView: View {
     nonisolated static func isOpenBlock(at index: Int, count: Int, isStreaming: Bool) -> Bool {
         isStreaming && index == count - 1
     }
+
+    /// The first visible line of Markdown content, without structural markers.
+    /// Use the same parse as the expanded view so literal characters survive.
+    public nonisolated static func preview(_ markdown: String, isStreaming: Bool) -> String? {
+        firstVisibleLine(in: ZenMarkdownParser.cachedBlocks(from: markdown, isStreaming: isStreaming))
+    }
+
+    private nonisolated static func firstVisibleLine(in blocks: [ZenMarkdownBlock]) -> String? {
+        for block in blocks {
+            let line: String?
+            switch block {
+            case let .heading(_, content), let .paragraph(content):
+                line = firstVisibleLine(in: String(content.characters))
+            case let .code(_, code), let .html(code):
+                line = firstVisibleLine(in: code)
+            case let .quote(children):
+                line = firstVisibleLine(in: children)
+            case let .list(_, _, items):
+                line = items.lazy.compactMap { firstVisibleLine(in: $0.blocks) }.first
+            case let .table(header, _, rows):
+                line = tablePreview(header) ?? rows.lazy.compactMap(tablePreview).first
+            case .thematicBreak:
+                continue
+            }
+            if let line {
+                return line
+            }
+        }
+        return nil
+    }
+
+    private nonisolated static func tablePreview(_ cells: [ZenMarkdownInline]) -> String? {
+        firstVisibleLine(in: cells.map { String($0.characters) }.joined(separator: " "))
+    }
+
+    private nonisolated static func firstVisibleLine(in text: String) -> String? {
+        text.split(whereSeparator: \.isNewline)
+            .first { !$0.allSatisfy(\.isWhitespace) }
+            .map { String($0) }
+    }
 }
 
 // MARK: - Environment
@@ -174,6 +214,7 @@ struct ZenMarkdownText: View {
     let color: Color?
     @Environment(\.zenPalette) private var palette
     @Environment(\.zenMarkdownDimmed) private var dimmed
+    @Environment(\.zenMarkdownTone) private var tone
 
     init(_ content: ZenMarkdownInline, font: Font, color: Color? = nil) {
         self.content = content
@@ -182,8 +223,9 @@ struct ZenMarkdownText: View {
     }
 
     var body: some View {
-        Text(ZenMarkdownInlineStyle.styled(content, font: font, palette: palette))
-            .font(font)
+        let appliedFont = tone == .thinking ? font.italic() : font
+        Text(ZenMarkdownInlineStyle.styled(content, font: appliedFont, palette: palette))
+            .font(appliedFont)
             .foregroundStyle(color ?? (dimmed ? palette.markdownDim : palette.textPrimary))
             .tint(palette.markdownLink)
             .fixedSize(horizontal: false, vertical: true)

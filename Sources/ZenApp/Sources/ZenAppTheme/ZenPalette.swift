@@ -239,9 +239,16 @@ public struct ZenPalette: Sendable, Equatable {
 }
 
 extension EnvironmentValues {
+    private struct ZenPaletteOverrideKey: EnvironmentKey {
+        static let defaultValue: ZenPalette? = nil
+    }
+
     /// The palette for the current color scheme, read with
-    /// `@Environment(\.zenPalette)`.
+    /// `@Environment(\.zenPalette)`. Setting it (`.environment(\.zenPalette,
+    /// palette)`) replaces the palette of the views below, as a reasoning
+    /// block does with ``ZenPalette/thinkingTone``.
     public var zenPalette: ZenPalette {
-        ZenPalette.forColorScheme(colorScheme)
+        get { self[ZenPaletteOverrideKey.self] ?? ZenPalette.forColorScheme(colorScheme) }
+        set { self[ZenPaletteOverrideKey.self] = newValue }
     }
 }

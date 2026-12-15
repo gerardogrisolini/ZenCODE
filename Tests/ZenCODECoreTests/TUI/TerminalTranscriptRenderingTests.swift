@@ -17,6 +17,7 @@ import ZenCODERuntime
 @Suite
 struct TerminalTranscriptRenderingTests {
     private static let width = 60
+    private static let thinkingBold = TerminalStyle.sequence(codes: [1, TerminalStyle.Thinking.bodyCode])
 
     private static func detailRows(
         _ kinds: [ChatTurnEntry.Kind],
@@ -27,6 +28,23 @@ struct TerminalTranscriptRenderingTests {
             kinds,
             width: width,
             standardErrorIsTerminal: isTerminal
+        )
+    }
+
+    private static func thinkingSnapshot(_ reasoning: String) -> DirectSubAgentRuntime.AgentSnapshot {
+        let timestamp = Date(timeIntervalSince1970: 0)
+        return DirectSubAgentRuntime.AgentSnapshot(
+            id: "agent_1",
+            name: "dev",
+            status: .running,
+            pending: true,
+            currentActivity: reasoning,
+            currentActivityKind: .thinking,
+            currentThought: reasoning,
+            latestOutput: nil,
+            latestError: nil,
+            createdAt: timestamp,
+            updatedAt: timestamp
         )
     }
 
@@ -75,6 +93,7 @@ struct TerminalTranscriptRenderingTests {
         let detail = Self.detailRows([.assistantText(markdown)], isTerminal: true)
 
         #expect(detail.joined(separator: "\n") == mainChat)
+        #expect(mainChat.contains("\(TerminalStyle.Attribute.bold)build\(TerminalStyle.reset)"))
         #expect(TerminalANSIText.stripANSI(mainChat).hasPrefix("💬 The build passes"))
     }
 
@@ -88,8 +107,83 @@ struct TerminalTranscriptRenderingTests {
 
         let detail = Self.detailRows([.thought(reasoning)], isTerminal: true)
 
+        let resetToBody = TerminalStyle.reset + TerminalStyle.Thinking.body
         #expect(detail.first == TerminalTranscriptRendering.styledThinkingTitle)
         #expect(detail.joined(separator: "\n") == mainChat)
+        #expect(mainChat.contains("\(Self.thinkingBold)tests\(resetToBody)"))
+        #expect(TerminalANSIText.stripANSI(mainChat).hasSuffix("Checking the tests first."))
+    }
+
+    @Test
+    func subAgentLiveReasoningKeepsMutedBoldAcrossWrappedRows() {
+        let rows = TerminalChat.subAgentLiveActivityRows(
+            Self.thinkingSnapshot("**Checking the tests**"),
+            width: 13,
+            standardErrorIsTerminal: true
+        )
+
+        #expect(rows.count == 3)
+        #expect(rows.first == TerminalTranscriptRendering.styledThinkingTitle)
+        #expect(rows.dropFirst().first?.contains("\(Self.thinkingBold)Checking the \(TerminalStyle.reset)") == true)
+        #expect(rows.last?.contains("\(Self.thinkingBold)tests\(TerminalStyle.reset)") == true)
+    }
+
+    @Test
+    func subAgentOverviewKeepsMutedBoldBelowTheStableTitle() throws {
+        let snapshot = Self.thinkingSnapshot("**Tests** and *care*.")
+        let resetToBody = TerminalStyle.reset + TerminalStyle.Thinking.body
+        let italic = TerminalStyle.sequence(codes: [3, TerminalStyle.Thinking.bodyCode])
+
+        for density in [TerminalSubAgentOverviewLayout.Density.full, .compact] {
+            let lines = TerminalSubAgentOverviewLayout.activityLines(
+                snapshot,
+                density: density,
+                standardErrorIsTerminal: true
+            )
+            let rows = TerminalSubAgentOverviewLayout.overviewRows(
+                lines,
+                columns: Self.width,
+                includesTitle: false
+            )
+
+            try #require(rows.count == 2)
+            #expect(rows.first == "   " + TerminalSubAgentOverviewLayout.thinkingPlaceholderLine.text)
+            #expect(rows.last?.contains("\(Self.thinkingBold)Tests\(resetToBody) and \(italic)care\(resetToBody)") == true)
+        }
+    }
+
+    @Test
+    func thinkingRetainsExistingAttributesAndMutedAccentsWhenBold() {
+        let styles = TerminalStyle.sequence(codes: [1, 2, 3, 4, 9, 38, 5, 75])
+        let reset = TerminalStyle.reset
+        let gray = TerminalStyle.Thinking.body
+        let rendered = TerminalChatTextFormatting.renderThoughtMarkdown(
+            "\(styles)text\(reset) plain",
+            standardErrorIsTerminal: true
+        )
+
+        let mutedStyles = TerminalStyle.sequence(codes: [1, 2, 3, 4, 9, 38, 5, 109])
+        #expect(rendered == "\(gray)\(mutedStyles)text\(reset)\(gray) plain\(reset)")
+    }
+
+    @Test
+    func reasoningWithAdjacentBoldSummariesSeparatesThemWithoutMarkers() async {
+        let reasoning = "**Preparing in-memory smoke test****Checking context-menu disabling**"
+        let coordinator = Self.mainChat()
+        await coordinator.writeThought(reasoning)
+        await coordinator.finishThoughtOutput()
+        let mainChat = TerminalANSIText.stripANSI(
+            await Self.written(by: coordinator, to: .standardError)
+        )
+
+        #expect(mainChat.contains("Preparing in-memory smoke test\nChecking context-menu disabling"))
+        #expect(!mainChat.contains("*"))
+
+        let detail = Self.detailRows([.thought(reasoning)], isTerminal: true)
+            .map(TerminalANSIText.stripANSI)
+            .joined(separator: "\n")
+        #expect(detail.contains("Preparing in-memory smoke test\nChecking context-menu disabling"))
+        #expect(!detail.contains("*"))
     }
 
     @Test

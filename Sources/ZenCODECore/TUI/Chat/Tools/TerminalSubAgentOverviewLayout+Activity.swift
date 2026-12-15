@@ -21,7 +21,8 @@ extension TerminalSubAgentOverviewLayout {
         _ snapshot: DirectSubAgentRuntime.AgentSnapshot,
         toolPresentation:
             TerminalChatRenderCoordinator.SubAgentToolPresentation? = nil,
-        density: Density = .full
+        density: Density = .full,
+        standardErrorIsTerminal: Bool = AgentOutput.standardErrorIsTerminal
     ) -> [Line] {
         let currentToolName = snapshot.currentToolName?.nilIfBlank
         let currentActivity = snapshot.currentActivity?.nilIfBlank
@@ -35,7 +36,11 @@ extension TerminalSubAgentOverviewLayout {
             // paragraph can replace only the value without ever turning the
             // title into a growing transcript.
             lines.append(thinkingPlaceholderLine)
-            if let paragraph = currentActivity.flatMap({ TerminalChat.renderSubAgentThinkingMarkdown($0) }) {
+            if let currentActivity,
+               let paragraph = TerminalChat.renderSubAgentThinkingMarkdown(
+                   currentActivity,
+                   standardErrorIsTerminal: standardErrorIsTerminal
+               ) {
                 lines.append(
                     entryLine(paragraph, density: density)
                 )
@@ -54,7 +59,11 @@ extension TerminalSubAgentOverviewLayout {
         if let currentToolName,
            !ToolRenderingPolicy.shouldSuppressToolRendering(for: currentToolName) {
             if let toolPresentation {
-                lines.append(contentsOf: toolLines(toolPresentation, density: density))
+                lines.append(contentsOf: toolLines(
+                    toolPresentation,
+                    density: density,
+                    standardErrorIsTerminal: standardErrorIsTerminal
+                ))
             } else {
                 lines.append(
                     toolFallbackLine(
@@ -87,7 +96,7 @@ extension TerminalSubAgentOverviewLayout {
     private static func toolLines(
         _ presentation: TerminalChatRenderCoordinator.SubAgentToolPresentation,
         density: Density,
-        standardErrorIsTerminal: Bool = AgentOutput.standardErrorIsTerminal
+        standardErrorIsTerminal: Bool
     ) -> [Line] {
         guard !ToolRenderingPolicy.shouldSuppressToolRendering(for: presentation.toolCall.name) else {
             return []

@@ -101,6 +101,7 @@ public struct TerminalMarkdownStreamFormatter {
     /// Incremental pre-scan proposing the boundary of the latest closed inline
     /// prefix of the pending tail; see `InlineSpanBoundaryScanner`.
     private var inlineSpanScanner = InlineSpanBoundaryScanner()
+    private var thinkingTitle = ThinkingTitleStream.start
 
     public init(
         isEnabled: Bool,
@@ -149,23 +150,25 @@ public struct TerminalMarkdownStreamFormatter {
         // makes a long no-newline prose response quadratic.
         var segmentStart = text.startIndex
         while let newlineIndex = text[segmentStart...].firstIndex(of: "\n") {
-            appendToPendingLine(text[segmentStart..<newlineIndex])
+            rendered += appendToPendingLine(text[segmentStart..<newlineIndex], endsLine: true)
             rendered += completePendingLine()
             segmentStart = text.index(after: newlineIndex)
         }
-        appendToPendingLine(text[segmentStart...])
+        rendered += appendToPendingLine(text[segmentStart...], endsLine: false)
 
         // Incremental streaming: emit the safe prefix of the pending prose
         // line as soon as it arrives, without waiting for the newline. Only
         // active outside code fences and buffered blocks (lists, blockquotes,
         // tables), which have their own streaming/buffering strategies.
-        rendered += streamPendingLineIfSafe()
-        // A tail halted by a marker can still stream once the markers before a
-        // later space or tab form closed constructs (`code`, **bold**, links).
-        rendered += streamClosedInlinePrefixIfSafe()
+        if !thinkingTitle.isActive {
+            rendered += streamPendingLineIfSafe()
+            // A tail halted by a marker can still stream once the markers before a
+            // later space or tab form closed constructs (`code`, **bold**, links).
+            rendered += streamClosedInlinePrefixIfSafe()
+        }
 
         if pendingLineScalarCount > Self.maxBufferedLineLength {
-            if shouldFlushPendingLineForStreaming(pendingLine) {
+            if !thinkingTitle.isActive, shouldFlushPendingLineForStreaming(pendingLine) {
                 rendered += flushBlock()
                 // The normal prose tail has not been parsed as a block and can
                 // be emitted directly. Preserve the fact that this logical line
@@ -176,7 +179,7 @@ public struct TerminalMarkdownStreamFormatter {
             } else if pendingLineScalarCount > Self.maxMarkdownBufferedLineLength {
                 rendered += flushBlock()
                 rendered += hasEmittedPendingPrefix
-                    ? renderInlineFragment(pendingLine, forcesMarkdownParsing: isInlineCommitted)
+                    ? completePartiallyEmittedLine(pendingLine, appendsNewline: false, forcesMarkdownParsing: isInlineCommitted)
                     : renderCompleteLine(pendingLine, appendsNewline: false)
                 clearPendingTailPreservingLineContext()
             }
@@ -208,13 +211,31 @@ public struct TerminalMarkdownStreamFormatter {
 
     /// Appends a no-newline input segment and updates all state whose cost must
     /// be proportional to that segment, never to the complete pending line.
-    private mutating func appendToPendingLine(_ segment: Substring) {
-        guard !segment.isEmpty else {
-            return
-        }
+    /// Returns any plain thinking title text that can be emitted immediately.
+    private mutating func appendToPendingLine(_ segment: Substring, endsLine: Bool) -> String {
+        guard !segment.isEmpty else { return "" }
         pendingLine.append(contentsOf: segment)
         pendingLineScalarCount += segment.unicodeScalars.count
         updatePendingLineStartState(with: segment)
+
+        // Leave complete lines and potential table headers to block parsing.
+        guard removesUnbalancedStrongMarkers, activeCodeFence == nil, blockKind == nil,
+              thinkingTitle.isActive || (!hasEmittedPendingPrefix && !endsLine
+                  && pendingLine.hasPrefix("**") && !segment.contains("|")) else { return "" }
+        var progress = thinkingTitle.consume(pendingLine)
+        if thinkingTitle == .open, pendingLine.hasSuffix("**"),
+           let tail = closedThinkingTitleTail(pendingLine[progress.end...]) {
+            progress.output += tail
+            progress.end = pendingLine.endIndex
+            thinkingTitle = .closed
+        }
+        guard progress.end > pendingLine.startIndex else { return "" }
+        pendingLineScalarCount -= pendingLine.unicodeScalars[..<progress.end].count
+        pendingLine.removeSubrange(..<progress.end)
+        hasEmittedPendingPrefix = true
+        isInlineCommitted = true
+        inlineSpanScanner = InlineSpanBoundaryScanner()
+        return progress.output
     }
 
     /// Renders the pending line at a known newline boundary, then clears every
@@ -317,6 +338,7 @@ public struct TerminalMarkdownStreamFormatter {
         pendingLineScalarCount = 0
         hasEmittedPendingPrefix = false
         pendingLineStartState = .leadingWhitespace
+        thinkingTitle = .start
         isInlineCommitted = false
         inlineSpanScanner = InlineSpanBoundaryScanner()
     }
@@ -331,6 +353,7 @@ public struct TerminalMarkdownStreamFormatter {
         pendingLineScalarCount = 0
         hasEmittedPendingPrefix = true
         pendingLineStartState = .resolved
+        thinkingTitle = .start
         isInlineCommitted = false
         inlineSpanScanner = InlineSpanBoundaryScanner()
     }
@@ -629,6 +652,12 @@ public struct TerminalMarkdownStreamFormatter {
         forcesMarkdownParsing: Bool = false
     ) -> String {
         let newline = appendsNewline ? "\n" : ""
+        if thinkingTitle == .closed, tail == "*" { return newline }
+        if thinkingTitle == .open, !tail.isEmpty {
+            // Recreate just the opening context for a title whose plain prefix
+            // has streamed. The regular parser owns nested Markdown in the tail.
+            return renderParsedInlineFragment(thinkingTitleDocument(tail)) + newline
+        }
         return (tail.isEmpty
             ? ""
             : renderInlineFragment(tail, forcesMarkdownParsing: forcesMarkdownParsing)) + newline

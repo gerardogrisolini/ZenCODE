@@ -16,8 +16,11 @@ import ZenAppTranscript
 
 extension ZenMarkdownRenderer {
     /// Renders every Markdown text of the transcript (assistant text,
-    /// Markdown notices) with ``ZenMarkdownView``.
-    static let zenMarkdownView = ZenMarkdownRenderer { text, isStreaming in
+    /// Markdown notices, the reasoning) with ``ZenMarkdownView`` and uses
+    /// its parser for the collapsed previews too.
+    static let zenMarkdownView = ZenMarkdownRenderer(preview: { text, isStreaming in
+        ZenMarkdownView.preview(text, isStreaming: isStreaming)
+    }) { text, isStreaming in
         AnyView(ZenMarkdownView(text, isStreaming: isStreaming))
     }
 }

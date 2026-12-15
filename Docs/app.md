@@ -215,9 +215,14 @@ The transcript shows what the terminal shows:
   color.
 - The model's reasoning, as a `Thinking` block that is open while it streams
   and stays open when the reasoning ends, until a later block opens: the next
-  one the model streams, or one you click. When switching blocks, the transcript
-  lays out the collapsed rows and returns to the bottom before opening the next
-  block. Clicking the title closes the open block; a block you close while its reasoning
+  one the model streams, or one you click. Its Markdown emphasis, including
+  bold, remains styled in the terminal's muted thinking tone. The shared
+  `ThinkingMarkdownSource` prepares it for both renderers; as text streams,
+  adjacent bold ChatGPT titles (`**First****Second**`) are separated without
+  showing their joined `****` markers. The same presentation applies to
+  reasoning in sub-agent tabs. When switching blocks, the transcript lays out
+  the collapsed rows and returns to the bottom before opening the next block.
+  Clicking the title closes the open block; a block you close while its reasoning
   still streams stays closed for the rest of it. A session you load starts with
   every block closed.
 - Tool calls, one line each with the tool, its target, and, for the calls

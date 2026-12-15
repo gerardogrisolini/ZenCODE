@@ -99,17 +99,20 @@ extension TerminalMarkdownStreamFormatter {
         return inlineChildrenAreClosed(paragraph)
     }
 
-    private static func inlineChildrenAreClosed(_ markup: Markup) -> Bool {
+    static func inlineChildrenAreClosed(
+        _ markup: Markup,
+        rejecting delimiters: Set<Unicode.Scalar> = closedPrefixDelimiterScalars
+    ) -> Bool {
         for child in markup.children {
             switch child {
             case let text as Text:
-                if text.string.unicodeScalars.contains(where: closedPrefixDelimiterScalars.contains) {
+                if text.string.unicodeScalars.contains(where: delimiters.contains) {
                     return false
                 }
             case is InlineHTML, is SoftBreak, is LineBreak:
                 return false
             default:
-                if !inlineChildrenAreClosed(child) {
+                if !inlineChildrenAreClosed(child, rejecting: delimiters) {
                     return false
                 }
             }

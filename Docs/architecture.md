@@ -2534,7 +2534,15 @@ them without a terminal type. Two public helpers under `Presentation` serve the
 terminal and the macOS app alike: `StatusMetricsFormatting`, the text of the
 status metrics (token counts, the context window, speeds, subscription usage,
 durations), and `CodeSyntaxVocabulary`, the keywords, types, and constants each
-code-block highlighter colors per language family. The app also reuses the
+code-block highlighter colors per language family. `ThinkingMarkdownSource`,
+also public under `Presentation`, prepares the reasoning Markdown shared by
+the terminal and macOS app. It keeps balanced Markdown delimiters intact and
+separates adjacent bold ChatGPT titles (`**First****Second**`) as the stream
+grows, so both renderers preserve the emphasis without showing the joined
+`****` marker run. `TerminalMarkdownStreamFormatter` uses it for thinking
+formatting when `removesUnbalancedStrongMarkers` is set; ZenApp normalizes the
+source before drawing `ZenThoughtView` in the conversation and sub-agent views.
+The app also reuses the
 terminal's public `TerminalSubAgentSnapshotMailbox` (with
 `TerminalSubAgentLifecycle` and `TerminalSubAgentReloadKey`) to follow a
 sub-agent, `TerminalGitStatusSummary.read(in:timeout:)` for the git summary of

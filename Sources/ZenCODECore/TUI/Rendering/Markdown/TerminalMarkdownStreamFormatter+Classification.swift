@@ -241,11 +241,7 @@ extension TerminalMarkdownStreamFormatter {
     /// Whether every `**` marker in `source` (outside inline code) is paired
     /// with an opener/closer, using the same pairing rules as the sanitizer.
     func hasBalancedStrongMarkers(in source: String) -> Bool {
-        let markers = strongMarkersOutsideInlineCode(in: source)
-        guard !markers.isEmpty else {
-            return true
-        }
-        return pairedStrongMarkerIndexes(markers).count == markers.count
+        ThinkingMarkdownSource.hasBalancedStrongMarkers(in: source)
     }
 
     func compactListBlockLines(_ lines: [String]) -> [String] {
@@ -334,105 +330,13 @@ extension TerminalMarkdownStreamFormatter {
         )
     }
 
-    private struct StrongMarker {
-        let range: Range<String.Index>
-        let canOpen: Bool
-        let canClose: Bool
-    }
-
-    private func pairedStrongMarkerIndexes(_ markers: [StrongMarker]) -> Set<Int> {
-        var openStack: [Int] = []
-        var kept = Set<Int>()
-        for (index, marker) in markers.enumerated() {
-            if marker.canClose, let opener = openStack.popLast() {
-                kept.insert(opener)
-                kept.insert(index)
-            } else if marker.canOpen {
-                openStack.append(index)
-            }
-        }
-        return kept
-    }
-
+    /// `source` with the strong markers of a reasoning block prepared as the
+    /// terminal's thinking renders them (``ThinkingMarkdownSource``).
     func sanitizedMarkdownSource(_ source: String) -> String {
-        guard removesUnbalancedStrongMarkers,
-              source.contains("**") else {
+        guard removesUnbalancedStrongMarkers else {
             return source
         }
-
-        let markers = strongMarkersOutsideInlineCode(in: source)
-        guard !markers.isEmpty else {
-            return source
-        }
-
-        let keptMarkerIndexes = pairedStrongMarkerIndexes(markers)
-        guard keptMarkerIndexes.count != markers.count else {
-            return source
-        }
-
-        var sanitized = ""
-        var markerIndex = 0
-        var index = source.startIndex
-        while index < source.endIndex {
-            if markerIndex < markers.count,
-               index == markers[markerIndex].range.lowerBound {
-                if keptMarkerIndexes.contains(markerIndex) {
-                    sanitized += "**"
-                }
-                index = markers[markerIndex].range.upperBound
-                markerIndex += 1
-                continue
-            }
-            sanitized.append(source[index])
-            index = source.index(after: index)
-        }
-        return sanitized
-    }
-
-    private func strongMarkersOutsideInlineCode(in source: String) -> [StrongMarker] {
-        var markers: [StrongMarker] = []
-        var index = source.startIndex
-        // Markdown code spans are delimited by matching runs, not individual
-        // backticks. Toggling for each ` incorrectly exposes strong markers
-        // inside ``...`` spans to the thought sanitizer.
-        var activeBacktickRunLength: Int?
-        while index < source.endIndex {
-            let character = source[index]
-            if character == "`" {
-                let runLength = backtickRunLength(in: source, from: index)
-                if activeBacktickRunLength == runLength {
-                    activeBacktickRunLength = nil
-                } else if activeBacktickRunLength == nil {
-                    activeBacktickRunLength = runLength
-                }
-                index = source.index(index, offsetBy: runLength)
-                continue
-            }
-            if activeBacktickRunLength == nil,
-               source[index...].hasPrefix("**") {
-                let upperBound = source.index(index, offsetBy: 2)
-                markers.append(
-                    StrongMarker(
-                        range: index..<upperBound,
-                        canOpen: strongMarkerCanOpen(in: source, at: index),
-                        canClose: strongMarkerCanClose(in: source, at: index)
-                    )
-                )
-                index = upperBound
-                continue
-            }
-            index = source.index(after: index)
-        }
-        return markers
-    }
-
-    private func strongMarkerCanOpen(in source: String, at index: String.Index) -> Bool {
-        let afterMarker = source.index(index, offsetBy: 2)
-        return afterMarker < source.endIndex && !source[afterMarker].isWhitespace
-    }
-
-    private func strongMarkerCanClose(in source: String, at index: String.Index) -> Bool {
-        index > source.startIndex && !source[source.index(before: index)].isWhitespace
+        return ThinkingMarkdownSource.normalized(source)
     }
 
     func openingCodeFence(in line: String) -> CodeFence? {
