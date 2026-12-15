@@ -1574,10 +1574,12 @@ Full access bypasses the `local.exec` and destructive-tool approval checks, incl
 `local.exec` authorization filters shell noise so that only significant commands trigger approval. Comments, decorative `echo`/`printf` (without output redirections), harmless built-ins (`true`, `false`, `cd`, `pwd`, …), environment assignments, wrappers (`env`, `command`, …), and control-flow keywords are stripped or skipped. Nested commands inside shell `-c` payloads, `$(...)`/backtick command substitutions, process substitutions `<(...)`/`>(...)`, and unquoted heredoc bodies are recursively inventoried, while `$((...))` arithmetic expansion and quoted heredoc bodies are treated as literal. Extended `[[ ... ]]` expressions, arithmetic `(( ... ))` commands, and `case` pattern alternatives remain opaque during pipeline segmentation, so regex, bitwise, and pattern `|` characters are not mistaken for shell pipes. Wrapper options that consume an operand (`env -u NAME`, `env -C DIR`, `time -o FILE`) are handled so the real executable surfaces, and introspection-only forms (`command -v`) are not authorized as executions. When parsing hits its recursion or candidate limits it fails closed by emitting a conservative fallback candidate. Each `local.exec` tool call presents one authorization request containing the full command; all parsed executable identities still participate in cache and persistence checks.
 
 The terminal consent prompt makes the scope of **Always** explicit: for
-`local.exec`, it remembers every parsed executable identity in the request across sessions; for
-destructive direct tools it grants only the current process/session and is not
-persisted. Use **Run once** when the broader executable-level approval is not
-intended.
+`local.exec`, it remembers each parsed executable identity independently, in
+the session cache and across sessions via the permissions manifest. Arguments,
+order, and combinations can change, but every executable in the new request
+must be approved. For destructive direct tools, **Always** grants only the
+current session and is not persisted. Use **Run once** when the broader
+executable-level approval is not intended.
 
 `local.delete` asks for consent only when the target escapes the session's
 workspace, the folders the session is already authorized to modify: its working

@@ -36,6 +36,12 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `Sources/Features/ConfluenceTools/README.md` and
   [Docs/zen.md](Docs/zen.md#confluence-tools).
 
+### Fixed
+
+- `local.exec`: **Always** reuses approvals from the session cache for each
+  executable in a pipeline, even when arguments, order, or combinations
+  change. Every executable in a new request must still be approved.
+
 ## [9.1.0] - 2026-12-13
 
 ### Added

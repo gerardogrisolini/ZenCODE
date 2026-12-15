@@ -33,7 +33,16 @@ package enum LocalExecPermissionPolicy {
         _ command: String,
         permissions: AgentPermissionsManifest? = persistedPermissions()
     ) -> Bool {
-        let commandIdentities = persistedCommandPermissionIdentities(for: command)
+        areCommandIdentitiesPersistentlyAllowed(
+            persistedCommandPermissionIdentities(for: command),
+            permissions: permissions
+        )
+    }
+
+    static func areCommandIdentitiesPersistentlyAllowed(
+        _ commandIdentities: [String],
+        permissions: AgentPermissionsManifest? = persistedPermissions()
+    ) -> Bool {
         guard !commandIdentities.isEmpty,
               !commandIdentities.contains(where: LocalExecCommandParser.isNonPersistableIdentity),
               let permissions else {
@@ -51,7 +60,14 @@ package enum LocalExecPermissionPolicy {
     }
 
     package static func localExecPermissionCacheIdentities(for command: String) -> [String] {
-        persistedCommandPermissionIdentities(for: command).map { identity in
+        localExecPermissionCacheIdentities(
+            for: command,
+            identities: persistedCommandPermissionIdentities(for: command)
+        )
+    }
+
+    static func localExecPermissionCacheIdentities(for command: String, identities: [String]) -> [String] {
+        identities.map { identity in
             guard LocalExecCommandParser.isNonPersistableIdentity(identity) else {
                 return identity
             }
