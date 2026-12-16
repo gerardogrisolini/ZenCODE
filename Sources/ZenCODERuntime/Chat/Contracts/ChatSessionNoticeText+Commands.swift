@@ -235,8 +235,7 @@ extension ChatSessionNoticeText {
     /// The Markdown line that names an artifact: status, path, counts, and
     /// whether it is binary.
     package static func fileArtifactMetadata(_ artifact: FileChangeArtifact) -> String {
-        let path = artifact.displayPath.nilIfBlank ?? artifact.absolutePath
-        let displayedPath = path.nilIfBlank ?? "(unknown path)"
+        let displayedPath = FileChangePresentationText.displayPath(of: artifact)
         let counts = artifact.hasLineCounts ? "  +\(artifact.additions) -\(artifact.deletions)" : ""
         let binary = artifact.isBinary ? " (binary)" : ""
         return "**\(artifact.status.rawValue) `\(markdownInlineCode(displayedPath))`**\(counts)\(binary)"

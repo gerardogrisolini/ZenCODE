@@ -117,7 +117,7 @@ struct ZenConsentContent: Equatable {
     }
 
     init(request: AgentToolAuthorizationRequest, homeDirectory: String = NSHomeDirectory()) {
-        title = "Tool consent: \(Self.singleLined(Self.sanitized(request.toolName)))"
+        title = "Tool consent: \(ChatConsentText.oneLine(request.toolName))"
 
         let command = ChatConsentCommandLine(request: request)
         self.command = command.runs.isEmpty ? nil : command
@@ -127,47 +127,17 @@ struct ZenConsentContent: Equatable {
 
         var metadata: [String] = []
         if self.command == nil {
-            let requestTitle = Self.singleLined(Self.sanitized(request.title))
+            let requestTitle = ChatConsentText.oneLine(request.title)
             if !requestTitle.isEmpty {
                 metadata.append(requestTitle)
             }
         }
-        let directory = Self.singleLined(Self.sanitized(request.workingDirectory))
+        let directory = ChatConsentText.oneLine(request.workingDirectory)
         if !directory.isEmpty {
-            metadata.append("⊙ " + ZenStatusFormatting.abbreviatedPath(directory, homeDirectory: homeDirectory))
+            metadata.append("⊙ " + PathPresentation.abbreviatedHome(directory, homeDirectory: homeDirectory))
         }
-        metadata.append(Self.alwaysHint(forToolName: request.toolName))
+        metadata.append(ChatConsentText.alwaysScopeText(forToolName: request.toolName))
         self.metadata = metadata
-    }
-
-    /// The one-line scope of "Always" of the terminal card.
-    static func alwaysHint(forToolName toolName: String) -> String {
-        toolName == "local.exec"
-            ? "always · remembered across sessions"
-            : "always · this session only"
-    }
-
-    /// Collapses newlines, tabs and repeated whitespace into single spaces.
-    static func singleLined(_ text: String) -> String {
-        text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-    }
-
-    /// Replaces control characters (except newlines and tabs) with spaces, so
-    /// a crafted command cannot spoof the sheet.
-    static func sanitized(_ text: String) -> String {
-        String(text.map { character -> Character in
-            guard let scalar = character.unicodeScalars.first else {
-                return " "
-            }
-            if character == "\n" || character == "\t" {
-                return character
-            }
-            let value = scalar.value
-            if value < 0x20 || (value > 0x7E && value < 0xA0) {
-                return " "
-            }
-            return character
-        })
     }
 }
 

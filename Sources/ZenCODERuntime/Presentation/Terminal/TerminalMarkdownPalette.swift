@@ -90,29 +90,25 @@ package struct TerminalMarkdownPalette: Equatable, Sendable {
         return perceivedBrightness > 128_000 ? .light : .dark
     }
 
+    /// The sixteen system colors as the common VGA defaults. They only classify
+    /// a `COLORFGBG` background by brightness, so they differ on purpose from
+    /// the xterm values of ``XTermColor``, which the app draws: standard yellow
+    /// and cyan stay dark backgrounds.
+    private static let systemColors: [(Int, Int, Int)] = [
+        (0, 0, 0), (128, 0, 0), (0, 128, 0), (128, 128, 0),
+        (0, 0, 128), (128, 0, 128), (0, 128, 128), (192, 192, 192),
+        (128, 128, 128), (255, 0, 0), (0, 255, 0), (255, 255, 0),
+        (0, 0, 255), (255, 0, 255), (0, 255, 255), (255, 255, 255)
+    ]
+
     private static func xtermRGB(for index: Int) -> (Int, Int, Int)? {
-        let standard: [(Int, Int, Int)] = [
-            (0, 0, 0), (128, 0, 0), (0, 128, 0), (128, 128, 0),
-            (0, 0, 128), (128, 0, 128), (0, 128, 128), (192, 192, 192),
-            (128, 128, 128), (255, 0, 0), (0, 255, 0), (255, 255, 0),
-            (0, 0, 255), (255, 0, 255), (0, 255, 255), (255, 255, 255)
-        ]
-        if standard.indices.contains(index) {
-            return standard[index]
+        guard (0...255).contains(index) else {
+            return nil
         }
-        if (16...231).contains(index) {
-            let componentValues = [0, 95, 135, 175, 215, 255]
-            let offset = index - 16
-            return (
-                componentValues[offset / 36],
-                componentValues[(offset / 6) % 6],
-                componentValues[offset % 6]
-            )
+        if index < systemColors.count {
+            return systemColors[index]
         }
-        if (232...255).contains(index) {
-            let level = 8 + (index - 232) * 10
-            return (level, level, level)
-        }
-        return nil
+        let components = XTermColor.components(ofIndex: index)
+        return (components.red, components.green, components.blue)
     }
 }

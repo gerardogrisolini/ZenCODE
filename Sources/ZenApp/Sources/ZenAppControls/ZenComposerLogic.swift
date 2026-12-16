@@ -11,6 +11,7 @@
 import AppKit
 import Foundation
 import SwiftUI
+import ZenCODECore
 
 /// The pure rules behind ``ZenComposer``.
 public enum ZenComposerLogic {
@@ -28,11 +29,11 @@ public enum ZenComposerLogic {
         return ButtonVisibility(showsSend: canSend(draft: draft), showsStop: true)
     }
 
-    /// The key hint under the field, in the terminal's words: its input-panel
-    /// mode line (`TerminalInteractiveLineReader.panelModeTextLocked` and the
-    /// help `panelHelpTextLocked`) for the keys of the composer and its
-    /// window, listing, like the terminal, only the keys that do something
-    /// now, after the mode (`Prompt · `, or `Next prompt · ` while busy).
+    /// The key hint under the field, in the terminal's words (``PromptKeyHint``,
+    /// which the terminal's input panel shows too) for the keys of the composer
+    /// and its window, listing, like the terminal, only the keys that do
+    /// something now, after the mode (`Prompt · `, or `Next prompt · ` while
+    /// busy).
     /// Ctrl+G is Session > Full Access and Ctrl+Y the chat reader, both menu
     /// key equivalents that also work from the field.
     struct KeyHint: Equatable {
@@ -49,7 +50,7 @@ public enum ZenComposerLogic {
     /// when the composer takes a prompt now (reading aloud included),
     /// `Next prompt` while a turn runs and the prompt is queued.
     static func keyHintMode(isBusy: Bool) -> String {
-        isBusy ? "Next prompt · " : "Prompt · "
+        PromptKeyHint.mode(isProcessing: isBusy) + " · "
     }
 
     /// The hint for the composer's state, each form after its mode
@@ -64,25 +65,14 @@ public enum ZenComposerLogic {
     ///   not clear the draft, is not listed.
     static func keyHint(isBusy: Bool, isSpeaking: Bool, hasSuggestions: Bool) -> KeyHint {
         let mode = keyHintMode(isBusy: isBusy)
-        if hasSuggestions {
-            return KeyHint(
-                full: mode + "↑/↓ select · Tab complete · Enter choose · Esc dismiss",
-                compact: nil
-            )
-        }
-        if isBusy {
-            return KeyHint(
-                full: mode + "Enter queue · Ctrl+G access · Ctrl+Y chat · Esc stop",
-                compact: mode + "Enter queue · Esc stop · Ctrl+G access · Ctrl+Y chat"
-            )
-        }
-        if isSpeaking {
-            return KeyHint(
-                full: mode + "Enter send · Ctrl+G access · Ctrl+Y chat · Esc stop reading",
-                compact: mode + "Enter send · Esc stop reading · Ctrl+G access · Ctrl+Y chat"
-            )
-        }
-        return KeyHint(full: mode + "Enter send · Ctrl+G access · Ctrl+Y chat", compact: nil)
+        let hint = PromptKeyHint(
+            isProcessing: isBusy,
+            isSpeaking: isSpeaking,
+            hasSuggestions: hasSuggestions,
+            stopsBeforeDismissing: false,
+            clearsDraft: false
+        )
+        return KeyHint(full: mode + hint.full, compact: hint.compact.map { mode + $0 })
     }
 
     /// A draft with something other than whitespace.

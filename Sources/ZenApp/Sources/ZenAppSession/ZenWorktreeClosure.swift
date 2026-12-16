@@ -123,7 +123,7 @@ public final class ZenWorktreeClosure {
             loadFailure = nil
         } catch {
             inspection = nil
-            loadFailure = "Could not inspect the worktree \(worktree.name): \(error.localizedDescription)"
+            loadFailure = AgentWorktreeManager.inspectionFailureMessage(for: worktree, error: error)
         }
     }
 
@@ -137,7 +137,7 @@ public final class ZenWorktreeClosure {
         if let loaded = self.inspection {
             inspection = loaded
         } else if action == .keep {
-            inspection = Self.keepingInspection(of: worktree)
+            inspection = AgentWorktreeManager.keepingInspection(of: worktree)
         } else {
             return
         }
@@ -145,16 +145,5 @@ public final class ZenWorktreeClosure {
         await shutdown()
         let outcome = await perform(action, worktree, inspection)
         phase = .finished(outcome)
-    }
-
-    /// What keeping the worktree passes when the repository was not
-    /// inspected: `.keep` reads neither Git nor the inspection, so a
-    /// placeholder stands in, as in the terminal.
-    nonisolated static func keepingInspection(of worktree: AgentWorktree) -> AgentWorktreeManager.Inspection {
-        AgentWorktreeManager.Inspection(
-            mainRoot: worktree.directory,
-            mainBranch: worktree.name,
-            hasUncommittedChanges: false
-        )
     }
 }

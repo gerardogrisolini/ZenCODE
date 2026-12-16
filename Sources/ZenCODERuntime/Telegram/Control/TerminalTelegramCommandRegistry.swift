@@ -13,13 +13,20 @@
 import Foundation
 import ToolCore
 
-package enum TerminalTelegramCommandAction: Equatable {
+/// What a `/telegram` argument asks for, shared by every front end that runs
+/// the command.
+public enum TerminalTelegramCommandAction: Equatable, Sendable {
+    /// No argument: the status of the link.
     case status
+    /// `on`: hand the session to Telegram.
     case turnOn
+    /// `off`: take the session back.
     case turnOff
+    /// Any other argument: the usage (``ChatSessionNoticeText/telegramUsageText``).
     case usage
 
-    package init(argument: String) {
+    /// Reads `argument`, trimmed and case-insensitive.
+    public init(argument: String) {
         switch argument.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "":
             self = .status

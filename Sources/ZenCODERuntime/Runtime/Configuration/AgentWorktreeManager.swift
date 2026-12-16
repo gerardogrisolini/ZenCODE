@@ -224,6 +224,22 @@ public enum AgentWorktreeManager {
         )
     }
 
+    /// What to pass to ``perform(_:worktree:inspection:)`` for `.keep` when
+    /// the repository was not inspected: `.keep` reads neither Git nor the
+    /// inspection, so a placeholder stands in.
+    public static func keepingInspection(of worktree: AgentWorktree) -> Inspection {
+        Inspection(
+            mainRoot: worktree.directory,
+            mainBranch: worktree.name,
+            hasUncommittedChanges: false
+        )
+    }
+
+    /// The line that reports `error` from ``inspect(_:)`` of `worktree`.
+    public static func inspectionFailureMessage(for worktree: AgentWorktree, error: any Error) -> String {
+        "Could not inspect the worktree \(worktree.name): \(error.localizedDescription)"
+    }
+
     /// Closes the worktree session with `action`. Never throws: a failure is
     /// reported as `succeeded == false` with Git's message in `lines`, and the
     /// worktree is left in place.

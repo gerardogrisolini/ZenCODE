@@ -249,29 +249,6 @@ extension TerminalChat {
         return max(0, columns - 1)
     }
 
-    /// Compact completion metadata is intentionally assembled independently
-    /// from layout. `elapsed` is the time the tool executor measured for the
-    /// call (``DirectAgentToolResult/elapsed``), `nil` for a result it did not
-    /// produce; this helper merely makes the stable, human-readable status
-    /// fragment.
-    nonisolated static func compactToolCompletionDetail(
-        for toolCall: DirectAgentToolCall,
-        result: DirectAgentToolResult,
-        elapsed: Duration?
-    ) -> String? {
-        var components: [String] = []
-        if let elapsed {
-            components.append(ToolCallPresentation.elapsedTimeText(elapsed))
-        }
-        if let exitCode = ToolRenderingPolicy.compactLocalExecExitCode(
-            for: toolCall,
-            result: result
-        ), exitCode != 0 {
-            components.append("exit \(exitCode)")
-        }
-        return components.isEmpty ? nil : components.joined(separator: " ")
-    }
-
     nonisolated static func compactToolStatusLine(
         target: String,
         statusIcon: String,

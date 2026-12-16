@@ -153,11 +153,11 @@ extension LocalExecPermissionAuthorizer {
             forceRefresh: true
         )
 
-        let directory = Self.abbreviatedHomePath(
-            Self.singleLined(Self.sanitizedForTerminal(request.workingDirectory))
+        let directory = PathPresentation.abbreviatedHome(
+            ChatConsentText.oneLine(request.workingDirectory)
         )
         let command = ChatConsentCommandLine(request: request)
-        let hint = Self.compactAlwaysHint(forToolName: request.toolName)
+        let hint = ChatConsentText.alwaysScopeText(forToolName: request.toolName)
 
         let commandLine = Self.commandLine(command, colored: useColor)
         let directoryPlain = "⊙ \(directory)"
@@ -204,27 +204,6 @@ extension LocalExecPermissionAuthorizer {
 
     private static func wrap(_ text: String, code: String, colored: Bool) -> String {
         colored ? "\(code)\(text)\(Self.ansiReset)" : text
-    }
-
-    /// Compact one-line summary of the "Always" scope so the card stays tight.
-    /// The longer explanation still lives in `LocalExecPermissionPolicy.alwaysChoiceHint` for the headless
-    /// (non-interactive) message; the substrings here keep the prompt tests green.
-    private static func compactAlwaysHint(forToolName toolName: String) -> String {
-        toolName == "local.exec"
-            ? "always · remembered across sessions"
-            : "always · this session only"
-    }
-
-    /// Collapses newlines, tabs, and repeated whitespace so untrusted fields
-    /// become one logical line before the width-aware card renderer reflows them.
-    private static func singleLined(_ text: String) -> String {
-        text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-    }
-
-    /// Replaces the user's home-directory prefix with `~` so paths stay short.
-    /// `zen --ui` prints its workspace with it too, over an injected home.
-    static func abbreviatedHomePath(_ path: String, homeDirectory: String = NSHomeDirectory()) -> String {
-        LocalExecPermissionPolicy.abbreviatedHomePath(path, homeDirectory: homeDirectory)
     }
 
     /// The `❯ ` marker followed by the command, with every executable the
@@ -344,11 +323,5 @@ extension LocalExecPermissionAuthorizer {
         default:
             return nil
         }
-    }
-
-    /// Strips terminal control characters from untrusted request fields
-    /// (``LocalExecPermissionPolicy/sanitizedForTerminal(_:)``).
-    static func sanitizedForTerminal(_ text: String) -> String {
-        LocalExecPermissionPolicy.sanitizedForTerminal(text)
     }
 }

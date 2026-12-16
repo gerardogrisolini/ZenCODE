@@ -56,9 +56,7 @@ extension TerminalChat {
             await sendSharedChatMention(sharedChatRoute)
             return .continueChat
         case .missingText:
-            await writeFailureMessage(
-                "ZenCODE message: add a message after the live mention.\n"
-            )
+            await writeFailureMessage(SharedChatMentionParser.missingTextMessage + "\n")
             return .continueChat
         case .none:
             break

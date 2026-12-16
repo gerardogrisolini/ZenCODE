@@ -67,7 +67,7 @@ extension TerminalChatRenderCoordinator {
         ) -> ToolBlockLifecycle {
             .completed(
                 result: result,
-                compactStatusDetail: TerminalChat.compactToolCompletionDetail(
+                compactStatusDetail: ToolRenderingPolicy.completionDetail(
                     for: toolCall,
                     result: result,
                     elapsed: result.elapsed

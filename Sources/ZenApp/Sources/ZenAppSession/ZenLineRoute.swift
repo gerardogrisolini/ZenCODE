@@ -53,21 +53,16 @@ public enum ZenLineRoute: Equatable, Sendable {
     }
 
     /// The answer to a command that cannot run while a prompt is running, as
-    /// the terminal gives it.
+    /// the terminal gives it (``ChatCommandRegistry/refusalMessageDuringGeneration(forLine:context:)``),
+    /// without its trailing newline.
     static func generatingCommandMessage(
         for line: String,
         registry: ChatCommandRegistry,
         context: ChatCommandContext
     ) -> String {
-        let message: String
-        if let hidden = registry.message(forHiddenLine: line, context: context, isGenerating: true) {
-            message = hidden
-        } else if registry.descriptor(forLine: line) == nil {
-            message = ChatCommandRegistry.unknownCommandMessage(for: line)
-        } else {
-            message = "ZenCODE: command '\(commandToken(of: line))' is unavailable while a prompt is running."
-        }
-        return message.trimmingCharacters(in: .whitespacesAndNewlines)
+        registry
+            .refusalMessageDuringGeneration(forLine: line, context: context)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// The first word of a command line.

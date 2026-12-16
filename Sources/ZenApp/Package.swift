@@ -40,6 +40,7 @@ let package = Package(
     targets: [
         .target(
             name: "ZenAppTheme",
+            dependencies: [zenCODECore],
             swiftSettings: memberImportVisibilitySettings
         ),
         .target(

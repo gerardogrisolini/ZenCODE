@@ -64,7 +64,7 @@ import ZenCODERuntime
 /// entry and grey for an archived one (whose summary is muted too), and the
 /// entry's summary as wide as the panel, then a muted row with its creation
 /// time, category and tags (``choiceEntries(_:standardErrorIsTerminal:)``).
-/// The header of an archived entry's detail carries ``archivedLabel``.
+/// The header of an archived entry's detail carries ``MemoryEntry/archivedLabel``.
 /// An entry's detail is the entry alone: its content in full and its metadata
 /// (``Record/fields``), and never its embedding vector, which the controller
 /// does not even keep (``Record``). Every text that comes from an entry goes
@@ -163,9 +163,10 @@ final class TerminalMemoryPanelController {
         case unreadable(String)
     }
 
-    /// One memory entry as the panel keeps and draws it: every text is already
-    /// free of terminal control characters (``safeText(_:)``), and the
-    /// embedding vector of the entry is not part of it.
+    /// One memory entry as the panel keeps and draws it: every text it draws is
+    /// already free of terminal control characters (``safeText(_:)``), and the
+    /// embedding vector of the entry is not part of it. Only ``revision`` keeps
+    /// the entry's own content, which it is never drawn from.
     struct Record: Sendable, Equatable {
         /// One `Label: value` line of the metadata of a detail.
         struct Field: Sendable, Equatable {
@@ -187,10 +188,10 @@ final class TerminalMemoryPanelController {
         /// The entry's category (`fact`, `preference`, `entity`, `correction`).
         let category: String
         let isArchived: Bool
-        /// When the entry last changed (`MemoryEntry.updatedAt`): what a delete
-        /// compares (``isSameRevision(as:)``) to know that the entry is still
-        /// the one shown.
-        let updatedAt: Date
+        /// The entry's revision, as the service answered it, not sanitized: what
+        /// a delete compares (`MemoryEntryRevision/isSame(as:)`) to know that the
+        /// entry is still the one shown.
+        let revision: MemoryEntryRevision
         /// When the entry was created, as the journal writes it
         /// (`yyyy-MM-dd HH:mm`) in the environment's zone: the date of the list.
         let time: String
@@ -198,17 +199,6 @@ final class TerminalMemoryPanelController {
         let fields: [Field]
         /// The whole content of the entry, multi-line, sanitized.
         let content: String
-
-        /// Whether `other` is the same entry in the same revision: the same
-        /// last change, state and content. What a delete checks before it
-        /// deletes the entry the detail showed. The last change is compared to
-        /// the millisecond: the graph rounds the dates it adopts after a save,
-        /// so the entry a write answered and the one read back later may differ
-        /// in the last digits without any change having happened.
-        func isSameRevision(as other: Record) -> Bool {
-            id == other.id && abs(updatedAt.timeIntervalSince(other.updatedAt)) < 0.001
-                && isArchived == other.isArchived && content == other.content
-        }
 
         init(_ entry: MemoryEntry, timeZone: TimeZone) {
             let safeTitle = TerminalMemoryPanelController.safeLine(entry.title)
@@ -219,32 +209,13 @@ final class TerminalMemoryPanelController {
             tags = entry.tags.map(TerminalMemoryPanelController.safeLine).filter { !$0.isEmpty }
             category = TerminalMemoryPanelController.safeLine(entry.category.rawValue)
             isArchived = entry.isArchived
-            updatedAt = entry.updatedAt
-            time = TerminalMemoryPanelController.listTime(entry.createdAt, timeZone: timeZone)
+            revision = MemoryEntryRevision(entry)
+            time = entry.listCreationTime(timeZone: timeZone)
             content = TerminalMemoryPanelController.safeText(entry.content)
-
-            var fields = [
-                Field(label: "ID", value: entry.id.uuidString),
-                Field(
-                    label: "Status",
-                    value: entry.isArchived ? TerminalMemoryPanelController.archivedLabel : "Active"
-                ),
-                Field(label: "Category", value: category),
-            ]
-            func add(_ label: String, _ value: String?) {
-                guard let value = value.map(TerminalMemoryPanelController.safeLine), !value.isEmpty else { return }
-                fields.append(Field(label: label, value: value))
+            fields = entry.metadataFields(timeZone: timeZone).compactMap { field in
+                let value = TerminalMemoryPanelController.safeLine(field.value)
+                return value.isEmpty ? nil : Field(label: field.label, value: value)
             }
-            add("Author", entry.author)
-            add("Tags", entry.tags.isEmpty ? nil : entry.tags.joined(separator: ", "))
-            add("Source", entry.source)
-            add("Trust", entry.trust)
-            add("Confidence", String(format: "%.2f", Double(entry.confidence)))
-            add("Access count", String(entry.accessCount))
-            add("Created", MemoryService.timestampString(entry.createdAt, timeZone: timeZone))
-            add("Updated", MemoryService.timestampString(entry.updatedAt, timeZone: timeZone))
-            add("Embedding model", entry.embeddingModel)
-            self.fields = fields
         }
     }
 
@@ -328,9 +299,6 @@ final class TerminalMemoryPanelController {
 
     /// The label of the panel's top border.
     nonisolated static let title = " 🧠 Memory "
-    /// The indicator of an archived entry: in the header of its detail and,
-    /// without colors, in its row of the list.
-    nonisolated static let archivedLabel = "Archived"
     /// The one-column dot that opens an entry of the list: on a terminal it is
     /// orange (`TerminalStyle.Status.active`) for an active entry and grey
     /// (`TerminalStyle.Text.muted`, the color of an inactive status) for an
@@ -918,13 +886,18 @@ final class TerminalMemoryPanelController {
                 let entry = try await operations.setArchived(write == .archive, uuid)
                 return .updated(Record(entry, timeZone: timeZone))
             case .delete:
-                guard let entry = try await operations.entry(uuid) else { return await vanished() }
-                // The panel may have closed while the entry was read: nothing is deleted then.
-                guard !Task.isCancelled else { return .cancelled }
-                let current = Record(entry, timeZone: timeZone)
-                guard current.isSameRevision(as: expected) else { return .changed(current) }
-                try await operations.delete(uuid)
-                return .deleted
+                let outcome = try await expected.revision.deleteIfCurrent(
+                    read: { try await operations.entry(uuid) },
+                    delete: { try await operations.delete(uuid) },
+                    // The panel may have closed while the entry was read: nothing is deleted then.
+                    proceed: { !Task.isCancelled }
+                )
+                switch outcome {
+                case .deleted: return .deleted
+                case let .changed(entry): return .changed(Record(entry, timeZone: timeZone))
+                case .gone: return await vanished()
+                case .interrupted: return .cancelled
+                }
             }
         } catch MemoryServiceError.entryNotFound(_) {
             return await vanished()
@@ -1128,7 +1101,7 @@ final class TerminalMemoryPanelController {
     /// is muted too; the detail row is muted for every entry, so an archived
     /// entry stays quieter than the others whether it is focused or not.
     /// Without colors the dot cannot tell the states apart, and the detail row
-    /// of an archived entry ends with ``archivedLabel`` instead.
+    /// of an archived entry ends with ``MemoryEntry/archivedLabel`` instead.
     nonisolated static func choiceEntries(
         _ records: [Record],
         standardErrorIsTerminal: Bool
@@ -1155,22 +1128,20 @@ final class TerminalMemoryPanelController {
     /// The detail row of an entry of the list, unstyled: its creation time,
     /// its category and its tags (left out when it has none), joined by
     /// ` · `; without colors (`standardErrorIsTerminal` false),
-    /// ``archivedLabel`` ends the row of an archived entry.
+    /// ``MemoryEntry/archivedLabel`` ends the row of an archived entry.
     nonisolated static func choiceDetail(_ record: Record, standardErrorIsTerminal: Bool) -> String {
-        var parts = [record.time, record.category]
-        if !record.tags.isEmpty {
-            parts.append(record.tags.joined(separator: ", "))
-        }
-        if record.isArchived, !standardErrorIsTerminal {
-            parts.append(archivedLabel)
-        }
-        return parts.joined(separator: " · ")
+        MemoryEntry.metadataLine(
+            time: record.time,
+            category: record.category,
+            tags: record.tags,
+            trailing: record.isArchived && !standardErrorIsTerminal ? [MemoryEntry.archivedLabel] : []
+        )
     }
 
     /// The header of an entry's detail: its title, in full (wrapped at
     /// `width`), then its place among the entries, muted, with the indicator
-    /// ``archivedLabel`` after it for an archived entry (whose title is muted
-    /// too on a terminal).
+    /// ``MemoryEntry/archivedLabel`` after it for an archived entry (whose
+    /// title is muted too on a terminal).
     nonisolated static func headerRows(
         _ record: Record,
         position: Int,
@@ -1180,7 +1151,7 @@ final class TerminalMemoryPanelController {
     ) -> [String] {
         var place = "Entry \(position) of \(count)"
         if record.isArchived {
-            place += " · \(archivedLabel)"
+            place += " · \(MemoryEntry.archivedLabel)"
         }
         let title = record.isArchived
             ? muted(record.title, standardErrorIsTerminal: standardErrorIsTerminal)
@@ -1289,14 +1260,6 @@ final class TerminalMemoryPanelController {
         safeText(text)
             .split(whereSeparator: \.isWhitespace)
             .joined(separator: " ")
-    }
-
-    /// The date of the list: the journal timestamp of `date` in `timeZone`,
-    /// without the zone's name that follows it.
-    private nonisolated static func listTime(_ date: Date, timeZone: TimeZone) -> String {
-        let stamp = MemoryService.timestampString(date, timeZone: timeZone)
-        let suffix = " " + timeZone.identifier
-        return stamp.hasSuffix(suffix) ? String(stamp.dropLast(suffix.count)) : stamp
     }
 
     private struct DetailRows {

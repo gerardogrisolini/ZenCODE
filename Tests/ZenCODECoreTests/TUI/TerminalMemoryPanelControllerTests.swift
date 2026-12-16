@@ -182,7 +182,7 @@ struct TerminalMemoryPanelControllerTests {
         #expect(plain[0].details == ["2026-11-14 10:00 · fact · tui, memory"])
         // Without colors the dot cannot tell the states apart: the label does.
         #expect(plain[1].title == "● Bravo note")
-        #expect(plain[1].details == ["2026-11-14 10:00 · preference · \(Controller.archivedLabel)"])
+        #expect(plain[1].details == ["2026-11-14 10:00 · preference · \(MemoryEntry.archivedLabel)"])
     }
 
     @Test("The list shows the whole summary, which only the panel cuts at its width")
@@ -223,7 +223,7 @@ struct TerminalMemoryPanelControllerTests {
 
         #expect(entries[0].title == reset + TerminalStyle.Status.active + marker + reset + " Alpha note")
         #expect(entries[1].title == reset + muted + marker + reset + " " + muted + "Bravo note" + reset)
-        #expect(entries.allSatisfy { !$0.title.contains(Controller.archivedLabel) })
+        #expect(entries.allSatisfy { !$0.title.contains(MemoryEntry.archivedLabel) })
         #expect(entries[0].details == [muted + "2026-11-14 10:00 · fact" + reset])
         #expect(entries[1].details == [muted + "2026-11-14 10:00 · fact" + reset])
     }
@@ -618,7 +618,7 @@ struct TerminalMemoryPanelControllerTests {
             rig.controller.records.count,
             rig.controller.records.filter(\.isArchived).count,
             rig.recorder.modes,
-            rig.recorder.text.contains(Controller.archivedLabel)
+            rig.recorder.text.contains(MemoryEntry.archivedLabel)
         )
     }
 }

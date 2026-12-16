@@ -109,11 +109,7 @@ enum TerminalTranscriptRendering {
             }
             let character = source[cursor]
             let isStructuralWhitespace = character == "\n" || (preservingTabs && character == "\t")
-            let isControl = !isStructuralWhitespace && character.unicodeScalars.contains { scalar in
-                CharacterSet.controlCharacters.contains(scalar)
-                    || scalar.properties.isBidiControl
-                    || scalar.properties.isJoinControl
-            }
+            let isControl = !isStructuralWhitespace && TextSafety.hasUnsafeScalar(character)
             sanitized.append(isControl ? " " : character)
             cursor = source.index(after: cursor)
         }

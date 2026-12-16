@@ -29,34 +29,6 @@ extension TerminalStatusBar {
         TerminalANSIText.truncate(agentName, to: maximumAgentNameColumns)
     }
 
-    static func modelStatusFragment(
-        modelID: String,
-        thinkingSelection: AgentThinkingSelection?
-    ) -> String {
-        let modelName = modelDisplayName(modelID)
-        guard let thinkingSelection else {
-            return modelName
-        }
-        return "\(modelName) · \(thinkingSelection.displayTitle)"
-    }
-
-    static func gitStatusFragment(summary: TerminalGitStatusSummary) -> String {
-        let reset = TerminalStyle.reset
-        let count = TerminalStyle.FileChange.count
-        let addition = TerminalStyle.FileChange.addition
-        let deletion = TerminalStyle.FileChange.deletion
-        return "\(count)\(summary.changedFileCount)\(reset) files "
-        + "\(addition)+\(summary.additions)\(reset) "
-        + "\(deletion)-\(summary.deletions)\(reset)"
-    }
-
-    static func modelDisplayName(_ modelID: String) -> String {
-        modelID
-            .split(separator: "/")
-            .last
-            .map(String.init) ?? modelID
-    }
-
     /// Merges a metrics event into the status bar's running metrics.
     ///
     /// The semantics live on `DirectAgentGenerationMetrics` so the sub-agent
@@ -68,89 +40,45 @@ extension TerminalStatusBar {
         DirectAgentGenerationMetrics.merging(current: current, update: update)
     }
 
-    /// Status-bar presentation of the token counters (`c:<cached> p:<prompt>
-    /// g:<generated>`, only the known ones): the `c:` / `p:` / `g:` labels are
-    /// muted so only their values keep the default foreground.
-    static func styledGenerationTokenCountsFragment(
-        _ metrics: DirectAgentGenerationMetrics
-    ) -> String? {
-        let fragments = [
-            metrics.cachedPromptTokenCount.map { mutedLabel("c:") + StatusMetricsFormatting.tokenCountText($0) },
-            metrics.promptTokenCount.map { mutedLabel("p:") + StatusMetricsFormatting.tokenCountText($0) },
-            metrics.completionTokenCount.map { mutedLabel("g:") + StatusMetricsFormatting.tokenCountText($0) }
-        ].compactMap(\.self)
-
-        guard !fragments.isEmpty else {
-            return nil
+    /// The terminal text of a fragment of the shared status line: its runs in
+    /// ANSI, except for what only the terminal draws: the spinner frame, the
+    /// voice glyph, and the agent name cut to ``maximumAgentNameColumns``.
+    static func statusFragmentText(_ fragment: StatusLineFragment, spinnerIndex: Int) -> String {
+        switch fragment.kind {
+        case .voice:
+            return fragment.voiceIndicator.map(voiceStatusFragment) ?? ""
+        case .activity:
+            return spinnerFrames[spinnerIndex % spinnerFrames.count]
+        case .agent:
+            return agentNameStatusFragment(fragment.runs.map(\.text).joined())
+        case .accessMode, .model, .contextWindow, .duration, .tokenCounts,
+             .throughput, .subscriptionUsage, .gitStatus:
+            return styledStatusText(fragment.runs)
         }
-        return fragments.joined(separator: " ")
     }
 
-    /// Status-bar throughput label, a single one with the `tok/s` unit at the
-    /// end. While the prompt is evaluated it shows the progress relative to the
-    /// sync and the prefill rate once measurable (`p:1.2k/8.0k 512.0 tok/s`,
-    /// `p:0/8.0k` before the first measure). Otherwise it shows the speeds that
-    /// are known: `p:512.0 g:42.1 tok/s`, `p:512.0 tok/s` or `g:42.1 tok/s`.
-    /// `nil` without a throughput or with nothing usable to show. `p:` / `g:`
-    /// are muted so only the values and the unit keep the default foreground.
-    static func styledGenerationThroughputFragment(
-        _ metrics: DirectAgentGenerationMetrics
-    ) -> String? {
-        generationThroughputText(metrics, styleLabel: mutedLabel)
-    }
-
-    /// The implementation behind the styled label: `styleLabel` decorates the
-    /// `p:` / `g:` prefixes only.
-    private static func generationThroughputText(
-        _ metrics: DirectAgentGenerationMetrics,
-        styleLabel: (String) -> String
-    ) -> String? {
-        guard let throughput = metrics.throughput else {
-            return nil
-        }
-        let prefillRate = throughput.prefillTokensPerSecond.flatMap(StatusMetricsFormatting.throughputRateText)
-        let unit = "tok/s"
-
-        if let processed = throughput.processedTokens,
-           let target = throughput.targetTokens {
-            let progress = styleLabel("p:") + "\(StatusMetricsFormatting.tokenCountText(processed))/\(StatusMetricsFormatting.tokenCountText(target))"
-            guard let prefillRate else {
-                return progress
+    /// `runs` as one string, each styled run between its ANSI color and a
+    /// reset; the plain ones keep the status bar's neutral foreground.
+    static func styledStatusText(_ runs: [StatusLineRun]) -> String {
+        runs.map { run in
+            guard let color = statusColor(for: run.style) else {
+                return run.text
             }
-            return "\(progress) \(prefillRate) \(unit)"
+            return "\(color)\(run.text)\(TerminalStyle.reset)"
         }
-
-        let segments = [
-            prefillRate.map { styleLabel("p:") + $0 },
-            throughput.generationTokensPerSecond
-                .flatMap(StatusMetricsFormatting.throughputRateText)
-                .map { styleLabel("g:") + $0 }
-        ].compactMap(\.self)
-        guard !segments.isEmpty else {
-            return nil
-        }
-        return "\(segments.joined(separator: " ")) \(unit)"
+        .joined()
     }
 
-    /// Status-bar presentation of the subscription usage counters
-    /// (`d:<daily> w:<weekly>`, only the known windows; `nil` without values):
-    /// the `d:` / `w:` labels are muted so their values keep the default
-    /// foreground.
-    static func styledSubscriptionUsageFragment(
-        _ status: DirectAgentSubscriptionUsageStatus
-    ) -> String? {
-        guard status.hasValues else {
-            return nil
+    private static func statusColor(for style: StatusLineRun.Style) -> String? {
+        switch style {
+        case .plain: nil
+        case .label, .voicePaused: TerminalStyle.Text.muted
+        case .fileCount: TerminalStyle.FileChange.count
+        case .fileAddition: TerminalStyle.FileChange.addition
+        case .fileDeletion: TerminalStyle.FileChange.deletion
+        case .fullAccess: TerminalStyle.Status.failure
+        case .voiceActive: TerminalStyle.Status.active
         }
-        let fragments = [
-            status.dailyUsedPercent.map { mutedLabel("d:") + StatusMetricsFormatting.usagePercentText($0) },
-            status.weeklyUsedPercent.map { mutedLabel("w:") + StatusMetricsFormatting.usagePercentText($0) }
-        ].compactMap(\.self)
-        return fragments.joined(separator: " ")
-    }
-
-    private static func mutedLabel(_ label: String) -> String {
-        "\(TerminalStyle.Text.muted)\(label)\(TerminalStyle.reset)"
     }
 
     static func visibleCharacterCount(_ text: String) -> Int {

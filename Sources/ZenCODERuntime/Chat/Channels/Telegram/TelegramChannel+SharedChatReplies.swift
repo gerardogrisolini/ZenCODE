@@ -79,11 +79,10 @@ extension TelegramChannel {
                 rootSessionID: target.roomID
             )
         } catch {
-            let safeError = SharedChatMentionParser.inlineTerminalSafeText(
-                TerminalTelegramControlError.operatorDescription(error)
-            )
             await sendSystemMessage(
-                "ZenCODE message: \(safeError)",
+                SharedChatMentionParser.failureMessage(
+                    description: TerminalTelegramControlError.operatorDescription(error)
+                ),
                 to: message.chatID,
                 lease: lease
             )
@@ -95,20 +94,12 @@ extension TelegramChannel {
     /// identifiers. The channel must not use that ambiguous fallback: confirm
     /// that a direct destination names one current active agent by ID, in
     /// the session's mention roster, before delivery. Any other destination
-    /// is current.
+    /// is current (see ``AgentSharedChat/Destination/isCurrent(participants:)``).
     func isCurrentSharedChatDirectDestination(
         _ destination: AgentSharedChat.Destination
     ) async -> Bool {
-        guard case let .direct(identifiers) = destination,
-              identifiers.count == 1,
-              let identifier = identifiers.first else {
-            return true
-        }
-        let roster = await sessionRunner.sharedChatMentionRoster(
-            rootSessionID: sessionID
-        )
-        return roster.participants.contains {
-            $0.kind == .agent && $0.isActive && $0.id == identifier
+        await destination.isCurrent {
+            await sessionRunner.sharedChatMentionRoster(rootSessionID: sessionID).participants
         }
     }
 
@@ -140,7 +131,7 @@ extension TelegramChannel {
             return true
         case .missingText:
             await sendSystemMessageIfLinked(
-                "ZenCODE message: add a message after the live mention.", lease: lease
+                SharedChatMentionParser.missingTextMessage, lease: lease
             )
             return true
         case .none:
@@ -165,11 +156,11 @@ extension TelegramChannel {
     ) async -> Bool {
         guard await isCurrentSharedChatDirectDestination(route.destination) else {
             await presentNotice(
-                "ZenCODE message: selected agent is no longer active.\n",
+                SharedChatMentionParser.inactiveAgentMessage + "\n",
                 channel: .failure
             )
             await sendSystemMessageIfLinked(
-                "ZenCODE message: selected agent is no longer active.", lease: lease
+                SharedChatMentionParser.inactiveAgentMessage, lease: lease
             )
             return false
         }
@@ -190,8 +181,9 @@ extension TelegramChannel {
             return true
         } catch {
             discardSharedChatMessageLease(messageID)
-            let safeError = SharedChatMentionParser.inlineTerminalSafeText(error.localizedDescription)
-            let failureMessage = "ZenCODE message: \(safeError)"
+            let failureMessage = SharedChatMentionParser.failureMessage(
+                description: error.localizedDescription
+            )
             await presentNotice(failureMessage + "\n", channel: .failure)
             // The same generation-fenced route that admitted the mention: a
             // revoked or stale lease sends nothing, and transport details are

@@ -14,17 +14,9 @@ import Dispatch
 import Foundation
 import ZenCODERuntime
 
-public struct TerminalGitStatusSummary: Equatable, Sendable {
-    public let changedFileCount: Int
-    public let additions: Int
-    public let deletions: Int
-
-    public init(changedFileCount: Int, additions: Int, deletions: Int) {
-        self.changedFileCount = changedFileCount
-        self.additions = additions
-        self.deletions = deletions
-    }
-}
+/// The working-tree summary of the status bar: the changed files and their
+/// added and deleted lines.
+public typealias TerminalGitStatusSummary = StatusLineGitSummary
 
 /// Owns the terminal overlay state and serializes every redraw through actor isolation.
 public actor TerminalStatusBar {
@@ -543,7 +535,7 @@ public actor TerminalStatusBar {
 
     /// Updates the voice-mode indicator, the first fragment after the
     /// full-access dot (see
-    /// ``TerminalStatusBar/voiceStatusFragment(voiceMode:)``);
+    /// ``TerminalStatusBar/voiceStatusFragment(_:)``);
     /// ``VoiceModeSessionState/off`` hides it.
     public func update(voiceMode voiceModeState: VoiceModeSessionState) {
         guard state.voiceModeState != voiceModeState else {

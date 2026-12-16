@@ -10,6 +10,7 @@
 import Foundation
 import SwiftUI
 import ZenAppTheme
+import ZenCODECore
 
 /// Renders Markdown with native SwiftUI views in the `ZenPalette` colors of
 /// the current color scheme: headings, paragraphs, emphasis, strong,
@@ -236,9 +237,6 @@ struct ZenMarkdownText: View {
 
 /// A bulleted or numbered list; nested lists indent under their item text.
 struct ZenMarkdownListView: View {
-    /// Bullet glyphs by nesting depth, as in the terminal UI.
-    static let bulletGlyphs = ["•", "◦", "▪", "‣"]
-
     let ordered: Bool
     let start: Int
     let items: [ZenMarkdownListItem]
@@ -262,7 +260,8 @@ struct ZenMarkdownListView: View {
 
     /// The bullet or number, right-aligned to the widest number of the list.
     private func marker(at index: Int) -> some View {
-        let text = ordered ? "\(start + index)." : Self.bulletGlyphs[depth % Self.bulletGlyphs.count]
+        let glyphs = MarkdownPresentation.bulletGlyphs
+        let text = ordered ? "\(start + index)." : glyphs[depth % glyphs.count]
         let widest = ordered ? "\(start + max(items.count - 1, 0))." : text
         return ZStack(alignment: .trailing) {
             Text(widest).hidden()

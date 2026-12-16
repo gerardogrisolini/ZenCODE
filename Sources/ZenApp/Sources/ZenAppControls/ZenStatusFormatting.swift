@@ -5,9 +5,8 @@
 //  Created by Gerardo Grisolini on 12/12/26.
 //
 //  The status-bar text of the app, formatted exactly like the terminal UI's
-//  status bar: the text of each metric is the shared
-//  `StatusMetricsFormatting`, and the fragments and their order mirror
-//  `TerminalStatusBar+Metrics.swift` and `statusTextLocked`.
+//  status bar: both compose their fragments with the shared `StatusLine`, and
+//  the app only maps its state in, and its color roles to `ZenPalette` colors.
 //
 
 import Foundation
@@ -17,70 +16,20 @@ import ZenCODECore
 ///
 /// The terminal status bar mutes the `c:` / `p:` / `g:` / `d:` / `w:` labels,
 /// colors the git counters, and draws the full-access dot red; every other
-/// run keeps the bar's neutral foreground. The view maps each ``Style`` to a
+/// run keeps the bar's neutral foreground. The view maps each `Style` to a
 /// `ZenPalette` color, and draws the voice indicator, an SF Symbol, in the
 /// color of its style.
-public struct ZenStatusRun: Equatable, Sendable {
-    /// The color role of a run.
-    public enum Style: Equatable, Sendable {
-        /// The bar's neutral foreground (`TerminalStyle.Text.secondary`).
-        case plain
-        /// A muted label (`TerminalStyle.Text.muted`).
-        case label
-        /// The changed-file count (`TerminalStyle.FileChange.count`).
-        case fileCount
-        /// The added-line count (`TerminalStyle.FileChange.addition`).
-        case fileAddition
-        /// The deleted-line count (`TerminalStyle.FileChange.deletion`).
-        case fileDeletion
-        /// The full-access dot (`TerminalStyle.Status.failure`).
-        case fullAccess
-        /// The voice indicator while voice mode listens or reads aloud
-        /// (`TerminalStyle.Status.active`).
-        case voiceActive
-        /// The voice indicator while voice mode is paused or starting
-        /// (`TerminalStyle.Status.inactive`).
-        case voicePaused
-    }
-
-    public let text: String
-    public let style: Style
-
-    public init(_ text: String, style: Style = .plain) {
-        self.text = text
-        self.style = style
-    }
-}
+public typealias ZenStatusRun = StatusLineRun
 
 /// What the voice fragment shows: the state of the app's voice mode, one for
 /// every window, as an SF Symbol with its tooltip and VoiceOver label. The
 /// terminal names the same states at the end of its panel's mode text.
-public enum ZenVoiceIndicator: Equatable, Sendable {
-    /// Voice mode is on and listens.
-    case listening
-    /// Voice mode is on but neither listens nor plays an answer.
-    case paused
-    /// Voice mode plays the live model's spoken answer.
-    case readingAloud
-    /// Voice mode is on but does not hear the microphone yet: its live
-    /// controller is still starting.
-    case starting
+public typealias ZenVoiceIndicator = StatusLineVoiceIndicator
 
-    /// The indicator of `state`; `nil` while voice mode is off. Reading
-    /// aloud wins over the other states, the pause over the start.
-    public init?(_ state: VoiceModeSessionState) {
-        guard state.isOn else { return nil }
-        if state.isSpeaking {
-            self = .readingAloud
-        } else if state.isPaused {
-            self = .paused
-        } else if state.isStarting {
-            self = .starting
-        } else {
-            self = .listening
-        }
-    }
+/// One fragment of the status line, in the terminal UI's order.
+public typealias ZenStatusFragment = StatusLineFragment
 
+extension StatusLineVoiceIndicator {
     /// The SF Symbol.
     public var symbolName: String {
         switch self {
@@ -100,73 +49,6 @@ public enum ZenVoiceIndicator: Equatable, Sendable {
         case .starting: "Voice mode: starting"
         }
     }
-
-    /// The color role of the symbol: the terminal's active status while voice
-    /// mode works, its inactive one while it is paused or starting.
-    public var style: ZenStatusRun.Style {
-        switch self {
-        case .listening, .readingAloud: .voiceActive
-        case .paused, .starting: .voicePaused
-        }
-    }
-}
-
-/// One fragment of the status line, in the terminal UI's order.
-public struct ZenStatusFragment: Equatable, Sendable, Identifiable {
-    /// What the fragment shows; also its identity, since each kind appears at
-    /// most once.
-    public enum Kind: Hashable, Sendable {
-        /// The red dot shown in full access
-        /// (`TerminalStatusBar.accessModeStatusFragment`).
-        case accessMode
-        /// The state of the app's voice mode, an SF Symbol
-        /// (``ZenVoiceIndicator``); the terminal names it in its panel's
-        /// mode text instead.
-        case voice
-        /// The activity spinner shown while a prompt is generating.
-        case activity
-        /// The selected agent's name, right before the model.
-        case agent
-        /// Model display name and thinking selection.
-        case model
-        /// Context window `used/max`.
-        case contextWindow
-        /// Live elapsed time, or the duration of the last response.
-        case duration
-        /// Cached / prompt / generated token counts.
-        case tokenCounts
-        /// Prefill and generation throughput.
-        case throughput
-        /// Subscription usage percentages.
-        case subscriptionUsage
-        /// Git working-tree summary.
-        case gitStatus
-    }
-
-    public let kind: Kind
-    /// The styled text; empty for ``Kind/activity``, which the view draws as a
-    /// spinner, and for ``Kind/voice``, which it draws as
-    /// ``voiceIndicator``'s symbol.
-    public let runs: [ZenStatusRun]
-    /// Fill fraction (0...1) of the context-window gauge; `nil` when the
-    /// window size is unknown or for other kinds.
-    public let gaugeFraction: Double?
-    /// What the voice fragment shows; `nil` for other kinds.
-    public let voiceIndicator: ZenVoiceIndicator?
-
-    public var id: Kind { kind }
-
-    public init(
-        kind: Kind,
-        runs: [ZenStatusRun],
-        gaugeFraction: Double? = nil,
-        voiceIndicator: ZenVoiceIndicator? = nil
-    ) {
-        self.kind = kind
-        self.runs = runs
-        self.gaugeFraction = gaugeFraction
-        self.voiceIndicator = voiceIndicator
-    }
 }
 
 /// The formatting rules of the terminal UI's status bar, shared by
@@ -174,147 +56,18 @@ public struct ZenStatusFragment: Equatable, Sendable, Identifiable {
 /// `TerminalStatusBar` counterpart for the same input.
 public enum ZenStatusFormatting {
     /// The separator between fragments.
-    public static let separator = " · "
+    public static let separator = StatusLine.separator
 
     // MARK: - Access mode
 
-    /// The dot of the full-access fragment.
-    public static let fullAccessDot = "●"
     /// What VoiceOver reads for the full-access dot.
     public static let fullAccessAccessibilityLabel = "Full access"
 
-    /// The red dot in full access, `nil` in the default mode
-    /// (`TerminalStatusBar.accessModeStatusFragment`).
-    static func accessModeRuns(_ mode: AgentLocalExecAccessMode) -> [ZenStatusRun]? {
-        switch mode {
-        case .standard:
-            nil
-        case .fullAccess:
-            [ZenStatusRun(fullAccessDot, style: .fullAccess)]
-        }
-    }
-
-    // MARK: - Agent
-
-    /// The selected agent's name without surrounding whitespace and newlines;
-    /// `nil` for no agent or a blank name, like
-    /// `TerminalStatusBar.update(agentName:)`.
-    public static func agentText(_ agentName: String?) -> String? {
-        guard let name = agentName?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !name.isEmpty else {
-            return nil
-        }
-        return name
-    }
-
     // MARK: - Model
 
-    /// The last path component of a model ID
-    /// (`TerminalStatusBar.modelDisplayName`).
+    /// The last path component of a model ID.
     public static func modelDisplayName(_ modelID: String) -> String {
-        modelID
-            .split(separator: "/")
-            .last
-            .map(String.init) ?? modelID
-    }
-
-    /// `"<model> · <thinking>"`, or the model alone without a thinking
-    /// selection (`TerminalStatusBar.modelStatusFragment`).
-    public static func modelText(
-        modelID: String,
-        thinking: AgentThinkingSelection?
-    ) -> String {
-        let modelName = modelDisplayName(modelID)
-        guard let thinking else {
-            return modelName
-        }
-        return "\(modelName) · \(thinking.displayTitle)"
-    }
-
-    // MARK: - Git
-
-    /// `"N files +A -D"` (`TerminalStatusBar.gitStatusFragment` without its
-    /// escapes).
-    static func gitStatusRuns(_ summary: TerminalGitStatusSummary) -> [ZenStatusRun] {
-        [
-            ZenStatusRun("\(summary.changedFileCount)", style: .fileCount),
-            ZenStatusRun(" files "),
-            ZenStatusRun("+\(summary.additions)", style: .fileAddition),
-            ZenStatusRun(" "),
-            ZenStatusRun("-\(summary.deletions)", style: .fileDeletion)
-        ]
-    }
-
-    // MARK: - Token counts
-
-    /// `"c:<cached> p:<prompt> g:<generated>"` with only the known counters;
-    /// `nil` when none is known
-    /// (`TerminalStatusBar.styledGenerationTokenCountsFragment`).
-    static func generationTokenCountsRuns(
-        _ metrics: DirectAgentGenerationMetrics
-    ) -> [ZenStatusRun]? {
-        let fragments: [[ZenStatusRun]] = [
-            metrics.cachedPromptTokenCount.map { labeled("c:", StatusMetricsFormatting.tokenCountText($0)) },
-            metrics.promptTokenCount.map { labeled("p:", StatusMetricsFormatting.tokenCountText($0)) },
-            metrics.completionTokenCount.map { labeled("g:", StatusMetricsFormatting.tokenCountText($0)) }
-        ].compactMap(\.self)
-
-        guard !fragments.isEmpty else {
-            return nil
-        }
-        return joined(fragments, separator: " ")
-    }
-
-    // MARK: - Throughput
-
-    /// The throughput label, a single one with the `tok/s` unit at the end
-    /// (`TerminalStatusBar.styledGenerationThroughputFragment`). While the prompt is
-    /// evaluated it shows the progress and the prefill rate once measurable
-    /// (`p:1.2k/8.0k 512.0 tok/s`, `p:0/8.0k`); otherwise the known speeds
-    /// (`p:512.0 g:42.1 tok/s`). `nil` without anything usable.
-    static func throughputRuns(_ metrics: DirectAgentGenerationMetrics) -> [ZenStatusRun]? {
-        guard let throughput = metrics.throughput else {
-            return nil
-        }
-        let prefillRate = throughput.prefillTokensPerSecond.flatMap(StatusMetricsFormatting.throughputRateText)
-        let unit = "tok/s"
-
-        if let processed = throughput.processedTokens,
-           let target = throughput.targetTokens {
-            let progress = labeled("p:", "\(StatusMetricsFormatting.tokenCountText(processed))/\(StatusMetricsFormatting.tokenCountText(target))")
-            guard let prefillRate else {
-                return progress
-            }
-            return progress + [ZenStatusRun(" \(prefillRate) \(unit)")]
-        }
-
-        let segments: [[ZenStatusRun]] = [
-            prefillRate.map { labeled("p:", $0) },
-            throughput.generationTokensPerSecond
-                .flatMap(StatusMetricsFormatting.throughputRateText)
-                .map { labeled("g:", $0) }
-        ].compactMap(\.self)
-        guard !segments.isEmpty else {
-            return nil
-        }
-        return joined(segments, separator: " ") + [ZenStatusRun(" \(unit)")]
-    }
-
-    // MARK: - Subscription usage
-
-    /// `"d:<daily> w:<weekly>"` with only the known windows; `nil` without
-    /// values (`TerminalStatusBar.styledSubscriptionUsageFragment`).
-    static func subscriptionUsageRuns(
-        _ status: DirectAgentSubscriptionUsageStatus
-    ) -> [ZenStatusRun]? {
-        guard status.hasValues else {
-            return nil
-        }
-        let fragments: [[ZenStatusRun]] = [
-            status.dailyUsedPercent.map { labeled("d:", StatusMetricsFormatting.usagePercentText($0)) },
-            status.weeklyUsedPercent.map { labeled("w:", StatusMetricsFormatting.usagePercentText($0)) }
-        ].compactMap(\.self)
-        return joined(fragments, separator: " ")
+        StatusLine.modelDisplayName(modelID)
     }
 
     // MARK: - Durations
@@ -329,125 +82,31 @@ public enum ZenStatusFormatting {
         return interval.rounded(.towardZero)
     }
 
-    // MARK: - Paths
-
-    /// `path` with the home-directory prefix replaced by `~`, like the
-    /// terminal consent card.
-    public static func abbreviatedPath(
-        _ path: String,
-        homeDirectory: String = NSHomeDirectory()
-    ) -> String {
-        guard !homeDirectory.isEmpty else { return path }
-        if path == homeDirectory { return "~" }
-        if path.hasPrefix(homeDirectory + "/") {
-            return "~" + String(path.dropFirst(homeDirectory.count))
-        }
-        return path
-    }
-
     // MARK: - Status line
 
     /// The fragments of the status line in the terminal UI's order
-    /// (`TerminalStatusBar.statusTextLocked`): the full-access dot, the
-    /// app's voice indicator, spinner, agent name and model, context window,
-    /// elapsed time or last response duration, token counts, throughput,
-    /// subscription usage, git summary.
+    /// (`StatusLine.fragments(for:)`): the full-access dot, the app's voice
+    /// indicator, spinner, agent name and model, context window, elapsed time
+    /// or last response duration, token counts, throughput, subscription
+    /// usage, git summary.
     ///
     /// - Parameter now: The instant the live elapsed time is measured at.
     public static func fragments(
         for state: ZenStatusBarState,
         now: Date = Date()
     ) -> [ZenStatusFragment] {
-        let tokensUsed = state.contextWindow?.usedTokens
-            ?? state.metrics?.totalTokenCount
-        var fragments: [ZenStatusFragment] = []
-
-        if let runs = accessModeRuns(state.localExecAccessMode) {
-            fragments.append(ZenStatusFragment(kind: .accessMode, runs: runs))
-        }
-        if let indicator = ZenVoiceIndicator(state.voice) {
-            fragments.append(ZenStatusFragment(kind: .voice, runs: [], voiceIndicator: indicator))
-        }
-        if state.modelID != nil, state.isGenerating {
-            fragments.append(ZenStatusFragment(kind: .activity, runs: []))
-        }
-        if let agentText = agentText(state.agentName) {
-            fragments.append(ZenStatusFragment(kind: .agent, runs: [ZenStatusRun(agentText)]))
-        }
-        if let modelID = state.modelID {
-            fragments.append(ZenStatusFragment(
-                kind: .model,
-                runs: [ZenStatusRun(modelText(modelID: modelID, thinking: state.thinking))]
-            ))
-        }
-        if tokensUsed != nil || state.contextWindow?.maxTokens != nil {
-            let contextText = StatusMetricsFormatting.tokenWindowText(
-                usedTokens: state.contextWindow?.usedTokens,
-                metricUsedTokens: tokensUsed,
-                maxTokens: state.contextWindow?.maxTokens
-            )
-            fragments.append(ZenStatusFragment(
-                kind: .contextWindow,
-                runs: [ZenStatusRun(contextText)],
-                gaugeFraction: contextFraction(
-                    usedTokens: tokensUsed,
-                    maxTokens: state.contextWindow?.maxTokens
-                )
-            ))
-        }
-        if state.isGenerating, let start = state.turnStartedAt {
-            let elapsed = elapsedSeconds(since: start, now: now)
-            fragments.append(ZenStatusFragment(
-                kind: .duration,
-                runs: [ZenStatusRun(StatusMetricsFormatting.durationText(elapsed))]
-            ))
-        } else if let duration = state.metrics?.responseDurationSeconds {
-            fragments.append(ZenStatusFragment(
-                kind: .duration,
-                runs: [ZenStatusRun(StatusMetricsFormatting.durationText(duration))]
-            ))
-        }
-        if let metrics = state.metrics,
-           let runs = generationTokenCountsRuns(metrics) {
-            fragments.append(ZenStatusFragment(kind: .tokenCounts, runs: runs))
-        }
-        if let metrics = state.metrics,
-           let runs = throughputRuns(metrics) {
-            fragments.append(ZenStatusFragment(kind: .throughput, runs: runs))
-        }
-        if let usage = state.subscriptionUsage,
-           let runs = subscriptionUsageRuns(usage) {
-            fragments.append(ZenStatusFragment(kind: .subscriptionUsage, runs: runs))
-        }
-        if let gitStatus = state.gitStatus {
-            fragments.append(ZenStatusFragment(kind: .gitStatus, runs: gitStatusRuns(gitStatus)))
-        }
-        return fragments
-    }
-
-    /// The context-window fill fraction, clamped to 0...1.
-    static func contextFraction(usedTokens: Int?, maxTokens: Int?) -> Double? {
-        guard let maxTokens, maxTokens > 0 else {
-            return nil
-        }
-        let used = Double(usedTokens ?? 0)
-        return min(max(used / Double(maxTokens), 0), 1)
-    }
-
-    // MARK: - Helpers
-
-    private static func labeled(_ label: String, _ value: String) -> [ZenStatusRun] {
-        [ZenStatusRun(label, style: .label), ZenStatusRun(value)]
-    }
-
-    private static func joined(_ fragments: [[ZenStatusRun]], separator: String) -> [ZenStatusRun] {
-        var runs: [ZenStatusRun] = []
-        for (index, fragment) in fragments.enumerated() {
-            if index > 0 {
-                runs.append(ZenStatusRun(separator))
-            }
-            runs.append(contentsOf: fragment)
-        }
-        return runs
+        StatusLine.fragments(for: StatusLineState(
+            localExecAccessMode: state.localExecAccessMode,
+            voice: state.voice,
+            isProcessing: state.isGenerating,
+            elapsedSeconds: state.turnStartedAt.map { elapsedSeconds(since: $0, now: now) },
+            modelID: state.modelID,
+            thinking: state.thinking,
+            agentName: state.agentName,
+            metrics: state.metrics,
+            contextWindow: state.contextWindow,
+            subscriptionUsage: state.subscriptionUsage,
+            gitStatus: state.gitStatus
+        ))
     }
 }

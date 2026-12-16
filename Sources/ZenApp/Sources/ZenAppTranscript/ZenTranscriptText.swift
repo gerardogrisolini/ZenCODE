@@ -90,11 +90,7 @@ public enum ZenTranscriptText {
         var count = 0
         var pendingSpace = false
         for character in text {
-            let isSeparator = character.isWhitespace || character.unicodeScalars.contains { scalar in
-                CharacterSet.controlCharacters.contains(scalar)
-                    || scalar.properties.isBidiControl
-                    || scalar.properties.isJoinControl
-            }
+            let isSeparator = character.isWhitespace || TextSafety.hasUnsafeScalar(character)
             if isSeparator {
                 pendingSpace = !output.isEmpty
                 continue
@@ -142,15 +138,7 @@ public enum ZenTranscriptText {
 
     /// `path` with the home directory replaced by `~`.
     public static func abbreviatedPath(_ path: String, homeDirectory: String = NSHomeDirectory()) -> String {
-        let home = homeDirectory.hasSuffix("/") && homeDirectory.count > 1
-            ? String(homeDirectory.dropLast())
-            : homeDirectory
-        guard !home.isEmpty, home != "/" else { return path }
-        if path == home { return "~" }
-        if path.hasPrefix(home + "/") {
-            return "~" + path.dropFirst(home.count)
-        }
-        return path
+        PathPresentation.abbreviatedHome(path, homeDirectory: homeDirectory)
     }
 
     /// The badge of a prompt's origin, or `nil` for a prompt typed in the app.

@@ -23,17 +23,17 @@ extension ZenWindowSession {
         let argument = ChatCommandRegistry.arguments(
             from: line.trimmingCharacters(in: .whitespacesAndNewlines),
             commandPrefix: ZenAppCommands.telegram.command
-        ).lowercased()
-        switch argument {
-        case "":
+        )
+        switch TerminalTelegramCommandAction(argument: argument) {
+        case .status:
             let status = await sessionHost.telegramStatusText(in: slotID)
             await appendLocal(.local(text: Self.withoutTrailingNewlines(status), isFailure: false))
-        case "on":
+        case .turnOn:
             await startTelegramControl()
-        case "off":
+        case .turnOff:
             await stopTelegramControl()
-        default:
-            await appendLocal(.local(text: Self.telegramUsageText, isFailure: false))
+        case .usage:
+            await appendLocal(.local(text: ChatSessionNoticeText.telegramUsageText, isFailure: false))
         }
     }
 
@@ -59,7 +59,7 @@ extension ZenWindowSession {
             await appendLocal(.local(text: failureText, isFailure: true))
         }
         if !activation.wasDriving, activation.isDriving {
-            await appendLocal(.local(text: Self.telegramDrivingStatusText, isFailure: false))
+            await appendLocal(.local(text: ChatSessionNoticeText.telegramDrivingStatusText, isFailure: false))
         }
     }
 

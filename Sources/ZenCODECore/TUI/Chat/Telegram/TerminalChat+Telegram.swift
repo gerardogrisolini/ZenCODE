@@ -38,13 +38,12 @@ extension TerminalChat {
         case .turnOff:
             await stopTelegramControl()
         case .usage:
-            await writeSystemMessage("Usage: /telegram [on|off]\n")
+            await writeSystemMessage(ChatSessionNoticeText.telegramUsageText + "\n")
         }
     }
 
     /// The status line the terminal shows once Telegram drives its slot.
-    static let telegramDrivingStatusText =
-        "Session driven from Telegram. Type /telegram off to take it back.\n"
+    static let telegramDrivingStatusText = ChatSessionNoticeText.telegramDrivingStatusText + "\n"
 
     /// `/telegram on`: hands the slot to Telegram. The channel tells the
     /// terminal the link is active through its notice sink, installed before

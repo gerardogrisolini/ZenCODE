@@ -6,7 +6,8 @@
 //
 //  The words the code-block highlighters color for each language family,
 //  shared by the terminal renderer and the macOS app so the two color code
-//  alike. How each one scans comments, strings, and attributes stays with it.
+//  alike. How each one scans comments, strings, and attributes is described
+//  by `CodeSyntaxProfile`.
 //
 
 /// The keywords, type names, and literal constants of a language family.
@@ -230,5 +231,21 @@ public struct CodeSyntaxVocabulary: Sendable, Equatable {
         ],
         types: [],
         constants: []
+    )
+
+    /// The words common to most languages, for a language without a
+    /// vocabulary of its own.
+    package static let generic = CodeSyntaxVocabulary(
+        keywords: [
+            "and", "as", "async", "await", "break", "case", "catch", "class",
+            "const", "continue", "def", "default", "do", "else", "enum",
+            "except", "false", "for", "func", "function", "if", "import",
+            "in", "let", "nil", "null", "return", "static", "struct",
+            "switch", "throw", "true", "try", "var", "while", "yield"
+        ],
+        types: [],
+        constants: [
+            "false", "nil", "none", "null", "true"
+        ]
     )
 }

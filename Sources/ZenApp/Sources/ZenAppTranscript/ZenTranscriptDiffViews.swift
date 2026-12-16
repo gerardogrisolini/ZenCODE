@@ -11,6 +11,7 @@
 import Foundation
 import SwiftUI
 import ZenAppTheme
+import ZenCODECore
 
 /// Which line numbers the rows of a line diff show.
 enum ZenDiffLineNumbers: Sendable, Equatable {
@@ -25,7 +26,10 @@ enum ZenDiffLineNumbers: Sendable, Equatable {
 /// the source column of ``ZenDiffLineNumbers/source``), the `+`/`−` marker
 /// in the file-change colors, and the line on the diff background of its
 /// kind. With a language, the environment's ``ZenCodeHighlighter`` colors
-/// the source of every line, as the terminal does.
+/// the source of every line, as the terminal does. A row without a final line
+/// terminator (``FileChangeDiffRow/hasLineTerminator``, only in the diffs that
+/// compare the final line break) is followed by the note of the terminal's
+/// unified diff, ``FileChangePresentationText/noNewlineAtEndOfFile``.
 struct ZenDiffRowsView: View {
     let hunks: [[ZenTranscriptDiffRow]]
     /// The language of the source lines
@@ -79,24 +83,49 @@ struct ZenDiffRowsView: View {
     }
 
     private func diffRow(_ row: ZenTranscriptDiffRow, width: Int) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            switch lineNumbers {
-            case .oldAndNew:
-                Text(zenGutter(row.oldLineNumber, width: width))
-                    .foregroundStyle(palette.codeGutter)
-                Text(zenGutter(row.newLineNumber, width: width))
-                    .foregroundStyle(palette.codeGutter)
-            case .source:
-                Text(zenGutter(Self.sourceLineNumber(of: row), width: width))
-                    .foregroundStyle(palette.codeGutter)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                gutter(of: row, width: width)
+                Text(marker(row.kind))
+                    .foregroundStyle(markerColor(row.kind))
+                lineText(row)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text(marker(row.kind))
-                .foregroundStyle(markerColor(row.kind))
-            lineText(row)
+            .padding(.horizontal, 8)
+            .background(background(row.kind))
+            if !row.hasLineTerminator {
+                noNewlineNote(width: width)
+            }
+        }
+    }
+
+    /// The line-number columns of `row`, empty without one: the old and the
+    /// new number, or the source number of ``ZenDiffLineNumbers/source``.
+    @ViewBuilder
+    private func gutter(of row: ZenTranscriptDiffRow?, width: Int) -> some View {
+        switch lineNumbers {
+        case .oldAndNew:
+            Text(zenGutter(row?.oldLineNumber, width: width))
+                .foregroundStyle(palette.codeGutter)
+            Text(zenGutter(row?.newLineNumber, width: width))
+                .foregroundStyle(palette.codeGutter)
+        case .source:
+            Text(zenGutter(row.flatMap(Self.sourceLineNumber(of:)), width: width))
+                .foregroundStyle(palette.codeGutter)
+        }
+    }
+
+    /// The note under a line without a final line terminator, as the
+    /// terminal's unified diff and ``ZenPatchLinesView`` show their `\` lines:
+    /// without a number, in the file-metadata color, on no background.
+    private func noNewlineNote(width: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            gutter(of: nil, width: width)
+            Text(FileChangePresentationText.noNewlineAtEndOfFile)
+                .foregroundStyle(palette.fileMetadata)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 8)
-        .background(background(row.kind))
     }
 
     /// The line, colored by the highlighter in the diff's language, else in
@@ -253,29 +282,30 @@ struct ZenPatchLinesView: View {
                palette: palette
            ) {
             var text = AttributedString(parts.marker)
-            text.swiftUI.foregroundColor = color(line.kind)
+            text.swiftUI.foregroundColor = color(of: line)
             text.append(highlighted)
             return Text(text)
         }
         return Text(ZenTranscriptText.bounded(line.text, limit: 1_000))
-            .foregroundStyle(color(line.kind))
+            .foregroundStyle(color(of: line))
     }
 
-    private func color(_ kind: ZenPatchLine.Kind) -> Color {
-        switch kind {
+    private func color(of line: ZenPatchLine) -> Color {
+        switch line.kind {
         case .hunk: palette.fileHunk
-        case .header, .note: palette.fileMetadata
+        case .header: palette.fileMetadata
         case .addition: palette.diffAddition
-        case .deletion: palette.diffRemoval
+        case .removal: palette.diffRemoval
         case .context: palette.codeForeground
+        case .plain: line.isNote ? palette.fileMetadata : palette.codeForeground
         }
     }
 
-    private func background(_ kind: ZenPatchLine.Kind) -> Color {
+    private func background(_ kind: UnifiedDiffLineKind) -> Color {
         switch kind {
         case .addition: palette.diffAdditionBackground
-        case .deletion: palette.diffRemovalBackground
-        case .hunk, .header, .note, .context: .clear
+        case .removal: palette.diffRemovalBackground
+        case .hunk, .header, .context, .plain: .clear
         }
     }
 }

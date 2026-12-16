@@ -56,10 +56,6 @@ extension TerminalChat {
         return .slashCommand(token: command)
     }
 
-    nonisolated static func isKnownSlashCommand(_ line: String) -> Bool {
-        commandRegistry.descriptor(forLine: line) != nil
-    }
-
     nonisolated static func shouldSuspendPanelInput(for line: String) -> Bool {
         switch submittedLineRole(for: line) {
         case .empty, .prompt:
@@ -86,17 +82,10 @@ extension TerminalChat {
     }
 
     func generatingSlashCommandMessage(for line: String) -> String {
-        if let hiddenMessage = Self.commandRegistry.message(
-            forHiddenLine: line,
-            context: currentCommandContext(),
-            isGenerating: true
-        ) {
-            return hiddenMessage
-        }
-        guard Self.isKnownSlashCommand(line) else {
-            return Self.unknownCommandMessage(for: line)
-        }
-        return ChatCommandRegistry.unavailableDuringGenerationMessage(for: line)
+        Self.commandRegistry.refusalMessageDuringGeneration(
+            forLine: line,
+            context: currentCommandContext()
+        )
     }
 
     /// The facts of this session that decide which commands are visible.

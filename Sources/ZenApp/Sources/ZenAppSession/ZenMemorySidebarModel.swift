@@ -385,20 +385,21 @@ public final class ZenMemorySidebarModel {
                     text: kind == .archive ? "Archived." : "Restored."
                 )
             case .delete:
-                guard let now = try await current.entry(id: shown.id) else {
-                    guard scope == scopeGeneration else { return }
-                    await entryIsGone(shown.id)
-                    return
+                let outcome = try await current.delete(ifUnchanged: shown) {
+                    await self.scopeGeneration == scope
                 }
                 guard scope == scopeGeneration else { return }
-                guard Self.isSameRevision(now, shown) else {
+                switch outcome {
+                case .deleted:
+                    entries.removeAll { $0.id == shown.id }
+                case let .changed(now):
                     replace(now)
                     status = Status(entryID: shown.id, isFailure: true, text: Self.changedMessage)
-                    return
+                case .gone:
+                    await entryIsGone(shown.id)
+                case .interrupted:
+                    break
                 }
-                try await current.delete(id: shown.id)
-                guard scope == scopeGeneration else { return }
-                entries.removeAll { $0.id == shown.id }
             }
         } catch MemoryServiceError.entryNotFound(_) {
             guard scope == scopeGeneration else { return }
@@ -428,17 +429,6 @@ public final class ZenMemorySidebarModel {
     /// does: a write goes through it only then.
     nonisolated static func isSameScope(_ current: ChatMemoryBrowser, _ listed: ChatMemoryBrowser) -> Bool {
         current.workspace == listed.workspace && current.author == listed.author
-    }
-
-    /// Whether `current` is `shown` in the same revision: the same last change,
-    /// to the millisecond (the graph rounds the dates it adopts after a save),
-    /// the same state, and the same content. The rule of the terminal's
-    /// panel before a delete.
-    nonisolated static func isSameRevision(_ current: MemoryEntry, _ shown: MemoryEntry) -> Bool {
-        current.id == shown.id
-            && abs(current.updatedAt.timeIntervalSince(shown.updatedAt)) < 0.001
-            && current.isArchived == shown.isArchived
-            && current.content == shown.content
     }
 
     /// `entries` with each id once, in their order.

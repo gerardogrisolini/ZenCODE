@@ -14,7 +14,9 @@ import Foundation
 /// `/sessions` helpers delegate here, so each wording lives in one place.
 /// Lists are built from the same neutral catalog helpers
 /// (``AgentModelCatalogPresentation``) the terminal uses. The wording of the
-/// shared slash commands is in `ChatSessionNoticeText+Commands.swift`.
+/// shared slash commands is in `ChatSessionNoticeText+Commands.swift`; the
+/// texts the channels show for the same situation, without trailing newline
+/// (`/telegram`, a full prompt queue), are in `ChatSessionNoticeText+Channels.swift`.
 ///
 /// Two notices carry what the terminal renders with renderers of its own and
 /// have a plain fallback instead of a byte-for-byte text:
@@ -466,7 +468,7 @@ public enum ChatSessionNoticeText {
 
     /// The memory index of `/memory`: a heading with the agent and the number
     /// of entries, then one numbered block per entry with its category, the
-    /// ``ChatMemoryIndex/archivedLabel`` indicator of an archived entry, its
+    /// ``MemoryEntry/archivedLabel`` indicator of an archived entry, its
     /// title, ID, tags, and dates, and the line that points to
     /// `/memory context`. The full content of an entry and its vector are not
     /// in the notice, so they are not in the text.
@@ -481,7 +483,7 @@ public enum ChatSessionNoticeText {
         var lines = ["Project memory index for agent \(index.author): \(countText)."]
         for (offset, entry) in index.entries.enumerated() {
             lines.append("")
-            let archived = entry.isArchived ? " [\(ChatMemoryIndex.archivedLabel)]" : ""
+            let archived = entry.isArchived ? " [\(MemoryEntry.archivedLabel)]" : ""
             lines.append("\(offset + 1). [\(entry.category.rawValue)]\(archived) \(entry.title)")
             lines.append("   ID: \(entry.id.uuidString)")
             if !entry.tags.isEmpty {

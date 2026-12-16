@@ -380,15 +380,17 @@ public struct TerminalMarkdownStreamFormatter {
                 ? activeCodeFence.diffState.classify(
                     TerminalCodeBlockRenderer.diffSourceLine(line, language: activeCodeFence.language)
                 ) : nil
-            self.activeCodeFence = activeCodeFence
-            return TerminalCodeBlockRenderer.renderCodeLine(
+            let rows = TerminalCodeBlockRenderer.renderCodeLine(
                 line,
                 language: activeCodeFence.language,
                 width: codeBlockWidth,
                 palette: palette,
                 diffKind: diffKind,
-                usesEraseToEndOfLine: codeBlocksUseEraseToEndOfLine
-            ).joined(separator: "\n") + newline
+                usesEraseToEndOfLine: codeBlocksUseEraseToEndOfLine,
+                syntaxState: &activeCodeFence.syntaxState
+            )
+            self.activeCodeFence = activeCodeFence
+            return rows.joined(separator: "\n") + newline
         }
 
         if let openingFence = openingCodeFence(in: line) {

@@ -498,7 +498,9 @@ extension TerminalPromptEditor {
 
     // MARK: - Completions
 
-    /// Replaces the token under the cursor with the selected completion.
+    /// Replaces the token under the cursor with the selected completion
+    /// (``ChannelCommandCompletion/accept(_:requiresArgument:for:in:)``) and
+    /// sends the line when `submitWhenComplete` and the line is complete.
     ///
     /// Returns `nil` when no menu is on screen or when the selected row is a
     /// guide (`isHint`), so the caller can fall through to the ordinary meaning
@@ -510,7 +512,7 @@ extension TerminalPromptEditor {
     ) -> TerminalPromptEditorEffect? {
         let matches = visibleSuggestions(context: context)
         guard !matches.isEmpty,
-              let completion = TerminalPromptCompletion.completion(
+              let token = TerminalPromptCompletion.completion(
                   buffer: buffer,
                   cursorIndex: cursorIndex
               ) else {
@@ -522,46 +524,24 @@ extension TerminalPromptEditor {
         guard !suggestion.isHint else {
             return nil
         }
-        let replacement = Array(completion.replacementText(for: suggestion))
-        buffer.replaceSubrange(completion.replacementRange, with: replacement)
-        cursorIndex = completion.replacementRange.lowerBound + replacement.count
+        let acceptance = ChannelCommandCompletion.accept(
+            suggestion.command,
+            requiresArgument: suggestion.requiresArgument,
+            for: token,
+            in: buffer
+        )
+        buffer = acceptance.buffer
+        cursorIndex = acceptance.cursor
         preferredVisualColumn = nil
         historyIndex = nil
         draftBeforeHistory.removeAll()
         suggestionIndex = 0
         areSuggestionsDismissed = false
 
-        if suggestion.requiresArgument {
-            if hasArgument(after: cursorIndex) {
-                // A complete command with an existing operand must be sent as
-                // typed.  In particular, do not move into or overwrite that
-                // operand merely because the cursor was on its command token.
-                return submitWhenComplete ? submitCurrentBuffer() : .changed
-            }
-            // The command is not syntactically complete yet: park the cursor
-            // after a separator instead of sending an unusable line.
-            if cursorIndex >= buffer.count || buffer[cursorIndex] != " " {
-                buffer.insert(" ", at: cursorIndex)
-            }
-            cursorIndex += 1
+        guard submitWhenComplete, acceptance.isComplete else {
             return .changed
         }
-
-        guard submitWhenComplete else {
-            return .changed
-        }
-
         return submitCurrentBuffer()
-    }
-
-    /// An operand is valid here only when it follows the same literal-space
-    /// grammar as the slash-command dispatcher.
-    private func hasArgument(after index: Int) -> Bool {
-        let start = min(max(0, index), buffer.count)
-        guard start < buffer.count, buffer[start] == " " else {
-            return false
-        }
-        return buffer[(start + 1)...].contains { $0 != " " }
     }
 
     private mutating func reconcileSuggestionSelection(

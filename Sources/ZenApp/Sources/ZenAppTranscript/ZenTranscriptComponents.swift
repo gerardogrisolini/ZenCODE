@@ -18,6 +18,7 @@
 import Foundation
 import SwiftUI
 import ZenAppTheme
+import ZenCODECore
 
 // MARK: - Styled text
 

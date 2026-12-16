@@ -47,7 +47,7 @@ extension TelegramChannel {
         }
         guard promptQueue.enqueue(prompt) else {
             await sendSystemMessageIfLinked(
-                "ZenCODE is busy and the prompt queue is full. Your \(kind) was not queued; try again after a running prompt completes.",
+                ChatSessionNoticeText.telegramPromptQueueFullText(kind: kind),
                 lease: lease
             )
             return false

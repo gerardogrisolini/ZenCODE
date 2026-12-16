@@ -46,12 +46,7 @@ enum ToolArgumentReader {
         var sanitized = ""
         sanitized.reserveCapacity(lineEndingNormalized.count)
         for character in lineEndingNormalized {
-            let isControl = character.unicodeScalars.contains { scalar in
-                CharacterSet.controlCharacters.contains(scalar)
-                    || scalar.properties.isBidiControl
-                    || scalar.properties.isJoinControl
-            }
-            sanitized.append(isControl ? " " : character)
+            sanitized.append(TextSafety.hasUnsafeScalar(character) ? " " : character)
         }
         let normalized = sanitized.trimmingCharacters(in: .whitespacesAndNewlines)
         return normalized.isEmpty ? nil : normalized

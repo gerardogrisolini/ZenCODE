@@ -337,24 +337,13 @@ enum ToolSnippetRenderer {
     }
 
     /// Retains unchanged lines on the same visual row and pairs intervening
-    /// removals/insertions as replacements. `CollectionDifference` avoids the
-    /// old `old.count × new.count` LCS matrix, which was incompatible with
-    /// rendering complete, unbounded file changes.
+    /// removals/insertions as replacements. The alignment is the shared
+    /// ``FileChangeLineDiff``, which avoids the old `old.count × new.count` LCS
+    /// matrix, incompatible with rendering complete, unbounded file changes.
     private static func detailedToolDiffRows(
         old: [String],
         new: [String]
     ) -> [DetailedToolDiffRow] {
-        var removedOffsets = Set<Int>()
-        var insertedOffsets = Set<Int>()
-        for change in new.difference(from: old) {
-            switch change {
-            case let .remove(offset, _, _):
-                removedOffsets.insert(offset)
-            case let .insert(offset, _, _):
-                insertedOffsets.insert(offset)
-            }
-        }
-
         var rows: [DetailedToolDiffRow] = []
         var pendingOld: [Int] = []
         var pendingNew: [Int] = []
@@ -370,45 +359,17 @@ enum ToolSnippetRenderer {
             pendingNew.removeAll(keepingCapacity: true)
         }
 
-        var oldIndex = 0
-        var newIndex = 0
-        while oldIndex < old.count || newIndex < new.count {
-            if oldIndex < old.count,
-               newIndex < new.count,
-               !removedOffsets.contains(oldIndex),
-               !insertedOffsets.contains(newIndex),
-               old[oldIndex] == new[newIndex] {
+        for row in FileChangeLineDiff.rows(oldLines: old, newLines: new) {
+            let oldIndex = row.oldLineNumber.map { $0 - 1 }
+            let newIndex = row.newLineNumber.map { $0 - 1 }
+            switch row.kind {
+            case .context:
                 flushPending()
-                rows.append(DetailedToolDiffRow(
-                    oldLineIndex: oldIndex,
-                    newLineIndex: newIndex
-                ))
-                oldIndex += 1
-                newIndex += 1
-            } else {
-                while oldIndex < old.count, removedOffsets.contains(oldIndex) {
-                    pendingOld.append(oldIndex)
-                    oldIndex += 1
-                }
-                while newIndex < new.count, insertedOffsets.contains(newIndex) {
-                    pendingNew.append(newIndex)
-                    newIndex += 1
-                }
-
-                // Defensive progress for an unexpected unassociated change.
-                // Normal `CollectionDifference` output is consumed by the two
-                // loops above, but malformed alignment must never spin forever.
-                if pendingOld.isEmpty, pendingNew.isEmpty {
-                    if oldIndex < old.count {
-                        pendingOld.append(oldIndex)
-                        oldIndex += 1
-                    }
-                    if newIndex < new.count {
-                        pendingNew.append(newIndex)
-                        newIndex += 1
-                    }
-                }
-                flushPending()
+                rows.append(DetailedToolDiffRow(oldLineIndex: oldIndex, newLineIndex: newIndex))
+            case .deletion:
+                if let oldIndex { pendingOld.append(oldIndex) }
+            case .addition:
+                if let newIndex { pendingNew.append(newIndex) }
             }
         }
         flushPending()

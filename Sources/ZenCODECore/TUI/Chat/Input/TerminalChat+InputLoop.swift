@@ -110,7 +110,7 @@ extension TerminalChat {
         // This history is terminal-local and bounded. It is deliberately not
         // routed through the session store, so opening the reader can never
         // affect transcripts or snapshots.
-        var sharedChatReadingBuffer = TerminalSharedChatReadingBuffer()
+        var sharedChatReadingBuffer = SharedChatReadingBuffer()
         var isSharedChatReaderOpen = false
         // An open `/subagent` or `/artifacts` panel hides the bottom layout and
         // shows the unread count in its own border, and the composer's Chat
@@ -223,7 +223,7 @@ extension TerminalChat {
                 roomID: sharedChatRoomID,
                 eventQueue: eventQueue
             )
-            sharedChatReadingBuffer = TerminalSharedChatReadingBuffer()
+            sharedChatReadingBuffer = SharedChatReadingBuffer()
             isSharedChatReaderOpen = false
             await sharedChatUnreadCountDidChange()
             // The spoken answer about the retired session stops here.
@@ -290,7 +290,7 @@ extension TerminalChat {
                     )
                 ) else {
                     await writeFailureMessage(
-                        "ZenCODE: prompt queue is full; wait for the current prompt to finish.\n"
+                        ChatSessionNoticeText.promptQueueFullText(isPromptRunning: true) + "\n"
                     )
                     return
                 }
@@ -450,9 +450,7 @@ extension TerminalChat {
                 await sendSharedChatMention(route)
                 return .handled
             case .missingText:
-                await writeFailureMessage(
-                    "ZenCODE message: add a message after the live mention.\n"
-                )
+                await writeFailureMessage(SharedChatMentionParser.missingTextMessage + "\n")
                 return .refused
             case .none:
                 break
@@ -465,7 +463,7 @@ extension TerminalChat {
                     ChatQueuedPrompt<TerminalPromptOrigin>(text: line, origin: .local)
                 ) else {
                     await writeFailureMessage(
-                        "ZenCODE: prompt queue is full; wait for a queued prompt to start.\n"
+                        ChatSessionNoticeText.promptQueueFullText(isPromptRunning: false) + "\n"
                     )
                     return .refused
                 }
@@ -481,7 +479,7 @@ extension TerminalChat {
                         ChatQueuedPrompt<TerminalPromptOrigin>(text: line, origin: .local)
                     ) else {
                         await writeFailureMessage(
-                            "ZenCODE: prompt queue is full; wait for the current prompt to finish.\n"
+                            ChatSessionNoticeText.promptQueueFullText(isPromptRunning: true) + "\n"
                         )
                         return .refused
                     }

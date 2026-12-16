@@ -151,7 +151,7 @@ package enum TerminalSubAgentOverviewLayout {
         _ snapshot: DirectSubAgentRuntime.AgentSnapshot
     ) -> String? {
         if let latestError = snapshot.latestError?.nilIfBlank {
-            return "❌ \(InlineTextTruncation.inlineText(latestError))"
+            return SubAgentPresentation.errorPrefix + InlineTextTruncation.inlineText(latestError)
         }
         return inlineActivityLines(snapshot).first?.text
     }
@@ -165,43 +165,43 @@ package enum TerminalSubAgentOverviewLayout {
         _ snapshot: DirectSubAgentRuntime.AgentSnapshot
     ) -> [Line] {
         let density = Density.inline
-        let currentToolName = snapshot.currentToolName?.nilIfBlank
-        let currentActivity = snapshot.currentActivity?.nilIfBlank
+        let activity = SubAgentActivity(snapshot)
         var lines: [Line] = []
 
-        switch snapshot.currentActivityKind {
+        switch activity.phase {
         case .thinking:
             lines.append(thinkingPlaceholderLine)
-        case .content, nil:
-            if let currentActivity {
-                lines.append(
-                    entryLine(
-                        "💬 \(InlineTextTruncation.inlineText(currentActivity))",
-                        density: density
-                    )
+        case let .message(text):
+            lines.append(
+                entryLine(
+                    SubAgentPresentation.messagePrefix + InlineTextTruncation.inlineText(text),
+                    density: density
                 )
-            }
+            )
+        case .none:
+            break
         }
 
-        if let currentToolName,
-           !ToolRenderingPolicy.shouldSuppressToolRendering(for: currentToolName) {
+        if let toolName = activity.toolName {
             lines.append(
                 toolFallbackLine(
-                    name: currentToolName,
-                    target: snapshot.currentToolTarget?.nilIfBlank,
+                    name: toolName,
+                    target: activity.toolTarget,
                     density: density
                 )
             )
         }
 
-        if lines.isEmpty, snapshot.pending {
+        if activity.showsThinkingPlaceholder {
             lines.append(thinkingPlaceholderLine)
         }
 
         if let limit = density.activityLineLimit, lines.count > limit {
-            lines = snapshot.currentActivityKind == .thinking
-                ? Array(lines.prefix(limit))
-                : Array(lines.suffix(limit))
+            if case .thinking = activity.phase {
+                lines = Array(lines.prefix(limit))
+            } else {
+                lines = Array(lines.suffix(limit))
+            }
         }
 
         return lines
@@ -210,24 +210,13 @@ package enum TerminalSubAgentOverviewLayout {
     package static func summaryText(
         _ snapshots: [DirectSubAgentRuntime.AgentSnapshot]
     ) -> String {
-        let completedCount = snapshots.filter { snapshot in
-            snapshot.status == .idle && snapshot.latestOutput?.nilIfBlank != nil
-        }.count
-        func count(_ status: DirectSubAgentRuntime.Status) -> Int {
-            snapshots.filter { $0.status == status }.count
-        }
-        let counted: [(Int, String, String?)] = [
-            (snapshots.filter(\.pending).count, "▸ %d active", TerminalStyle.Status.active),
-            (completedCount, "✓ %d completed", TerminalStyle.Status.success),
-            (count(.standby), "◇ %d standby", TerminalStyle.Status.inactive),
-            (count(.failed), "✗ %d failed", TerminalStyle.Status.failure),
-            (count(.closed), "· %d closed", nil)
-        ]
-        let segments = counted.filter { $0.0 > 0 }.map { number, format, code in
-            let text = format.replacingOccurrences(of: "%d", with: String(number))
-            return code.map { colorText(text, code: $0) } ?? dimText(text)
-        }
-        return (["\(snapshots.count) total"] + segments).joined(separator: " ")
+        SubAgentPresentation.summarySegments(snapshots)
+            .map { segment in
+                segment.role.map {
+                    colorText(segment.text, code: TerminalStyle.Status.color(for: $0))
+                } ?? segment.text
+            }
+            .joined(separator: " ")
     }
 
     package static func headerText(
@@ -244,7 +233,7 @@ package enum TerminalSubAgentOverviewLayout {
     /// Stable affordance shown while an agent is reasoning but has no
     /// renderable paragraph yet. Presentation owns this string: the runtime
     /// reports the thinking phase through `currentActivityKind`.
-    package static let thinkingPlaceholder = "🤔 thinking…"
+    package static let thinkingPlaceholder = SubAgentPresentation.thinkingPlaceholder
 
     package static var thinkingPlaceholderLine: Line {
         .regular(colorText(thinkingPlaceholder, code: TerminalStyle.Thinking.title), maxWrappedLines: 1)
@@ -356,7 +345,10 @@ package enum TerminalSubAgentOverviewLayout {
     private static func statusBadge(
         for snapshot: DirectSubAgentRuntime.AgentSnapshot
     ) -> String {
-        colorText("[\(displayStatus(for: snapshot).uppercased())]", code: statusColorCode(for: snapshot))
+        colorText(
+            "[\(SubAgentPresentation.displayStatus(for: snapshot).uppercased())]",
+            code: statusColorCode(for: snapshot)
+        )
     }
 
     private static func boldText(_ text: String) -> String {
@@ -371,29 +363,10 @@ package enum TerminalSubAgentOverviewLayout {
         AgentOutput.standardErrorIsTerminal ? "\(code)\(text)\(TerminalStyle.reset)" : text
     }
 
-    private static func displayStatus(
-        for snapshot: DirectSubAgentRuntime.AgentSnapshot
-    ) -> String {
-        if snapshot.status == .idle,
-           snapshot.latestOutput?.nilIfBlank != nil {
-            return "completed"
-        }
-        return snapshot.status.rawValue
-    }
-
     private static func statusColorCode(
         for snapshot: DirectSubAgentRuntime.AgentSnapshot
     ) -> String {
-        switch snapshot.status {
-        case .queued: TerminalStyle.Status.queued
-        case .running: TerminalStyle.Status.active
-        case .idle:
-            snapshot.latestOutput?.nilIfBlank == nil
-                ? TerminalStyle.Status.inactive
-                : TerminalStyle.Status.success
-        case .standby, .closed: TerminalStyle.Status.inactive
-        case .failed: TerminalStyle.Status.failure
-        }
+        TerminalStyle.Status.color(for: SubAgentPresentation.role(for: snapshot))
     }
 
     private static func coloredStatusMarker(

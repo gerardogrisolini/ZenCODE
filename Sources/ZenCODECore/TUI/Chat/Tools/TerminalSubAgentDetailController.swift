@@ -77,7 +77,7 @@ final class TerminalSubAgentDetailController {
     }
 
     /// The body row shown while no read returned a transcript.
-    nonisolated static let unavailableRow = "The transcript of this sub-agent is not available."
+    nonisolated static let unavailableRow = SubAgentPresentation.transcriptUnavailableText
 
     // MARK: State
 
@@ -288,25 +288,16 @@ final class TerminalSubAgentDetailController {
                     agentID: agentID,
                     lifecycle: self?.reloadKey?.lifecycle
                 )
-                let sleepFailed = await withTaskGroup(of: Void.self) { group -> Bool in
-                    // The child iterates the stream; it ends when the stream
-                    // finishes or the following is cancelled, which releases
-                    // the runtime's observer.
-                    group.addTask {
-                        await mailbox.pump(stream)
-                    }
-                    defer { group.cancelAll() }
-                    while let delivery = await mailbox.next() {
-                        guard let self, self.isFollowing(following), !Task.isCancelled else { return false }
-                        await self.apply(delivery, following: following)
-                        switch await mailbox.throttle(interval: updateInterval, sleep: sleep) {
-                        case .elapsed, .lifecycleChanged:
-                            continue
-                        case .failed:
-                            return true
-                        }
-                    }
-                    return false
+                // `self` stays weak while the stream is followed: only an
+                // update being applied holds it.
+                let sleepFailed = await mailbox.follow(
+                    stream,
+                    updateInterval: updateInterval,
+                    sleep: sleep
+                ) { delivery in
+                    guard let self, self.isFollowing(following), !Task.isCancelled else { return false }
+                    await self.apply(delivery, following: following)
+                    return true
                 }
                 guard !sleepFailed, !Task.isCancelled else { return }
                 // The stream finished (no backend yet, or a cancellation).

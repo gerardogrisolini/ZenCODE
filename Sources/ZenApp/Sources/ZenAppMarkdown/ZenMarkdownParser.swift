@@ -10,6 +10,7 @@
 
 import Foundation
 import Markdown
+import ZenCODECore
 
 /// Parses Markdown into the block model drawn by `ZenMarkdownView`.
 ///
@@ -126,13 +127,19 @@ struct ZenMarkdownBlockBuilder: MarkupVisitor {
     }
 
     mutating func visitHTMLBlock(_ htmlBlock: HTMLBlock) -> [ZenMarkdownBlock] {
+        // An HTML comment is invisible in rendered Markdown, and what follows
+        // it in the block is Markdown, as in the terminal UI.
+        if let trailingMarkdown = MarkdownPresentation.contentAfterLeadingHTMLComment(htmlBlock.rawHTML) {
+            guard !trailingMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return []
+            }
+            return visit(Document(parsing: trailingMarkdown))
+        }
         var html = htmlBlock.rawHTML
         while html.hasSuffix("\n") {
             html.removeLast()
         }
-        // An HTML comment is invisible in rendered Markdown.
-        let trimmed = html.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty || (trimmed.hasPrefix("<!--") && trimmed.hasSuffix("-->")) {
+        if html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return []
         }
         return [.html(html)]

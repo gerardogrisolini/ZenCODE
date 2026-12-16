@@ -86,18 +86,10 @@ public struct ZenSubAgentsCard: View {
     }
 }
 
-/// What a sub-agent is doing right now, as the terminal's activity rows
-/// decide it: the reasoning or the message in progress, and the tool it runs.
+/// What a sub-agent is doing right now: the shared presentation's activity
+/// (``SubAgentActivity``) with its texts bounded for a row.
 struct ZenSubAgentActivity: Equatable {
-    /// The model phase `currentActivity` belongs to.
-    enum Phase: Equatable {
-        /// Reasoning, with the paragraph in progress when there is one.
-        case thinking(paragraph: String?)
-        /// Writing the given message.
-        case message(String)
-        /// No activity text.
-        case none
-    }
+    typealias Phase = SubAgentActivity.Phase
 
     let phase: Phase
     /// The latest tool call of the turn, `nil` when there is none or it is
@@ -110,22 +102,24 @@ struct ZenSubAgentActivity: Equatable {
     let toolIsRunning: Bool
     /// Whether the agent is pending with nothing else to show (no activity
     /// text and no tool running), so the row holds the thinking placeholder.
+    /// Unlike the terminal's overview, which keeps the placeholder away while
+    /// any tool is on the row, a completed call does not hold it back here: the
+    /// agent is already writing its next message.
     let showsThinkingPlaceholder: Bool
 
     init(_ snapshot: DirectSubAgentRuntime.AgentSnapshot) {
-        let text = snapshot.currentActivity.flatMap { ZenTranscriptText.inline($0, limit: 400) }
-        switch snapshot.currentActivityKind {
-        case .thinking:
-            phase = .thinking(paragraph: text)
-        case .content, nil:
-            phase = text.map { .message($0) } ?? .none
-        @unknown default:
-            phase = text.map { .message($0) } ?? .none
+        let activity = SubAgentActivity(snapshot)
+        switch activity.phase {
+        case let .thinking(paragraph):
+            phase = .thinking(paragraph: paragraph.flatMap { ZenTranscriptText.inline($0, limit: 400) })
+        case let .message(text):
+            phase = ZenTranscriptText.inline(text, limit: 400).map { .message($0) } ?? .none
+        case .none:
+            phase = .none
         }
-        toolName = ZenTranscriptText.nonBlank(snapshot.currentToolName)
-            .flatMap { ZenToolCallFormatting.isHidden(toolName: $0) ? nil : ZenTranscriptText.inline($0, limit: 120) }
-        toolIsRunning = toolName != nil && snapshot.currentToolIsRunning
-        showsThinkingPlaceholder = snapshot.pending && phase == .none && !toolIsRunning
+        toolName = activity.toolName.flatMap { ZenTranscriptText.inline($0, limit: 120) }
+        toolIsRunning = toolName != nil && activity.toolIsRunning
+        showsThinkingPlaceholder = activity.isPending && phase == .none && !toolIsRunning
     }
 }
 
@@ -205,7 +199,7 @@ struct ZenSubAgentRow: View {
                     activity
                 }
                 if let error = ZenTranscriptText.inline(snapshot.latestError ?? "", limit: 400) {
-                    Text("❌ \(error)")
+                    Text(SubAgentPresentation.errorPrefix + error)
                         .font(.caption)
                         .foregroundStyle(palette.failureMessage)
                         .lineLimit(3)
@@ -254,21 +248,20 @@ struct ZenSubAgentRow: View {
 
         var identity: [[ZenTextRun]] = []
         if let profile = inline(snapshot.profileName) {
-            identity.append(labeled("agent:", profile))
+            identity.append(labeled(SubAgentPresentation.agentLabel, profile))
         }
 
         var task: [[ZenTextRun]] = []
         if let taskID = inline(snapshot.taskID) {
-            task.append(labeled("task:", taskID))
+            task.append(labeled(SubAgentPresentation.taskLabel, taskID))
             if let attempt = snapshot.taskAttemptOrdinal {
-                task.append(labeled("attempt:", String(attempt)))
+                task.append(labeled(SubAgentPresentation.attemptLabel, String(attempt)))
             }
         }
 
         var model: [[ZenTextRun]] = []
-        if let modelID = inline(ZenTranscriptText.nonBlank(snapshot.configuredModelID)
-            ?? ZenTranscriptText.nonBlank(snapshot.modelID)) {
-            model.append(labeled("model:", modelID))
+        if let modelID = inline(SubAgentPresentation.modelID(of: snapshot)) {
+            model.append(labeled(SubAgentPresentation.modelLabel, modelID))
         }
         if let thinking = snapshot.thinkingSelection {
             model.append([ZenTextRun(text: thinking.displayTitle, color: palette.inlineCodeForeground)])
@@ -289,27 +282,19 @@ struct ZenSubAgentRow: View {
             }
     }
 
-    /// `c:48.0k p:1.2k g:312`, the counters the metrics have, or `nil` when
+    /// `c:48k p:1.2k g:312`, the counters the metrics have, or `nil` when
     /// none: cached prompt, prompt, and generated tokens.
     private nonisolated static func tokenRuns(
         _ metrics: DirectAgentGenerationMetrics?,
         palette: ZenPalette
     ) -> [ZenTextRun]? {
-        guard let metrics else { return nil }
-        let counters: [(String, Int)] = [
-            metrics.cachedPromptTokenCount.map { ("c:", $0) },
-            metrics.promptTokenCount.map { ("p:", $0) },
-            metrics.completionTokenCount.map { ("g:", $0) }
-        ].compactMap(\.self)
+        let counters = SubAgentPresentation.tokenCounters(metrics)
         guard !counters.isEmpty else { return nil }
         var runs: [ZenTextRun] = []
         for (index, counter) in counters.enumerated() {
             if index > 0 { runs.append(ZenTextRun(text: " ", color: palette.textMuted)) }
-            runs.append(ZenTextRun(text: counter.0, color: palette.textMuted))
-            runs.append(ZenTextRun(
-                text: ZenTranscriptStatus.tokenCountText(counter.1),
-                color: palette.inlineCodeForeground
-            ))
+            runs.append(ZenTextRun(text: counter.label, color: palette.textMuted))
+            runs.append(ZenTextRun(text: counter.value, color: palette.inlineCodeForeground))
         }
         return runs
     }
@@ -326,7 +311,7 @@ struct ZenSubAgentRow: View {
             case .thinking(let paragraph):
                 thinkingRow(paragraph)
             case .message(let text):
-                Text("💬 \(text)")
+                Text(SubAgentPresentation.messagePrefix + text)
                     .font(.caption)
                     .foregroundStyle(palette.textSecondary)
                     .lineLimit(3)
@@ -359,7 +344,7 @@ struct ZenSubAgentRow: View {
 
     private func thinkingRow(_ paragraph: String?) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text("🤔 thinking…")
+            Text(SubAgentPresentation.thinkingPlaceholder)
             if let paragraph {
                 Text(paragraph)
                     .lineLimit(3)

@@ -208,7 +208,7 @@ extension TelegramChannel {
             return .handled
         case .missingText:
             await sendSystemMessageIfLinked(
-                "ZenCODE message: add a message after the live mention.", lease: lease
+                SharedChatMentionParser.missingTextMessage, lease: lease
             )
             return .handled
         case .none:

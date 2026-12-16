@@ -232,6 +232,24 @@ public struct ChatCommandRegistry: Sendable {
             : hiddenMessage
     }
 
+    /// The answer to a slash command that cannot run while a prompt is
+    /// generating, trailing newline included: the one of a command hidden in
+    /// `context` (``message(forHiddenLine:context:isGenerating:)``), else the
+    /// unknown-command message when the line names no command, else the
+    /// unavailable-while-running message.
+    public func refusalMessageDuringGeneration(
+        forLine line: String,
+        context: ChatCommandContext
+    ) -> String {
+        if let hiddenMessage = message(forHiddenLine: line, context: context, isGenerating: true) {
+            return hiddenMessage
+        }
+        guard descriptor(forLine: line) != nil else {
+            return Self.unknownCommandMessage(for: line)
+        }
+        return Self.unavailableDuringGenerationMessage(for: line)
+    }
+
     // MARK: - Shared commands
 
     /// The commands every channel shares, in display order.

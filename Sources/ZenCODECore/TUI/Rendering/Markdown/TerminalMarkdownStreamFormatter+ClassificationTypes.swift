@@ -38,6 +38,7 @@ extension TerminalMarkdownStreamFormatter {
         let length: Int
         let language: String?
         var diffState = TerminalCodeBlockRenderer.DiffState()
+        var syntaxState = TerminalCodeBlockRenderer.SyntaxState()
     }
 
     struct CodeFenceRun {

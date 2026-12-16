@@ -375,7 +375,7 @@ struct TerminalMemoryPanelWriteTests {
         #expect(rig.recorder.closed.isEmpty)
         // The list shows the new state of the entry.
         await rig.controller.handle(.close)
-        #expect(rig.recorder.text.contains(Controller.archivedLabel))
+        #expect(rig.recorder.text.contains(MemoryEntry.archivedLabel))
 
         // R is the mirror of A, on the same detail.
         await rig.controller.handle(.confirm)
@@ -822,7 +822,7 @@ struct TerminalMemoryPanelWriteServiceTests {
         let rig = await openPanel(in: workspace)
         defer { rig.controller.stop() }
         #expect(rig.controller.records.first { $0.id == id.uuidString }?.isArchived == true)
-        #expect(rig.recorder.text.contains(Controller.archivedLabel))
+        #expect(rig.recorder.text.contains(MemoryEntry.archivedLabel))
     }
 
     @ChatSessionActor

@@ -12,6 +12,7 @@ import AppKit
 import Foundation
 import SwiftUI
 import ZenAppTheme
+import ZenCODECore
 
 /// How a code block body is drawn; computed once per distinct block.
 enum ZenMarkdownCodePresentation: Equatable, Sendable {
@@ -68,15 +69,9 @@ enum ZenMarkdownCodePresentation: Equatable, Sendable {
     }
 
     /// The header title, as in the terminal UI: `Code`, `Code · Swift`,
-    /// `Code · Diff`.
+    /// `Code · Diff`, `Code · Diff · Swift`.
     static func title(language: String?, isDiff: Bool) -> String {
-        if isDiff {
-            return "Code · Diff"
-        }
-        guard let language = ZenSyntaxHighlighter.normalizedLanguage(language) else {
-            return "Code"
-        }
-        return "Code · \(language.prefix(1).uppercased())\(language.dropFirst())"
+        CodeLanguage.headerTitle(language: language, isDiff: isDiff)
     }
 }
 

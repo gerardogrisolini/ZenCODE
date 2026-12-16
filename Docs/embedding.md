@@ -322,7 +322,10 @@ gives it on one line, sanitized as on the terminal card, split into runs whose
 `isExecutable` marks every occurrence of every executable the consent covers
 (for `local.exec` the identities the consent remembers, for another tool its
 first word), so the host can emphasize them as the terminal and the macOS app
-do.
+do. `ChatConsentText` gives the texts that the terminal card and the macOS app's
+consent sheet write the same way: the one-line scope of "Always"
+(`alwaysScopeText(forToolName:)`) and an untrusted request field as one
+sanitized line (`oneLine(_:)`).
 
 ### Channel hooks
 
@@ -937,6 +940,18 @@ await runner.detachSharedChatObservation(observation)
   `SharedChatMentionParser.suggestions(for:handleMap:)` for the mention list,
   and the handle map to `parse(from:readableHandles:)`. Read it again when
   `.participantsChanged` arrives.
+- `SharedChatReadingBuffer` is the state machine of the reader (unread messages,
+  opening, and navigation) that the terminal and the app keep: a value, bounded
+  at `SharedChatReadingBuffer.capacity`, reset with its session and absent from
+  every session snapshot.
+- `AgentSharedChat.Destination.isCurrent(participants:)` tells whether a live
+  mention still reaches its recipient: a `.direct` destination with one
+  identifier is current only while it names an active agent in the roster, and
+  every other destination always is.
+- `SharedChatMentionParser.missingTextMessage`, `inactiveAgentMessage`, and
+  `failureMessage(description:)` are the replies to a mention without text, to
+  one addressed to an agent that left the room, and to one the room did not
+  take; they have no line ending, and each channel adds its own.
 
 ## Observing the Host
 
@@ -1408,9 +1423,9 @@ it comprises:
   `ChatInteractionHost` with `ChatChannelCapabilities`,
   `ChatSessionChannelHooks` with `ChatIncarnationChange`,
   `ChatSessionRecreationReason`, and `ChatSelectionCommand`,
-  `ChatToolConsentAuthorizer`, `ChatConsentCommandLine`, `ChatSessionRuntime`,
-  and `ChatSessionManagementRuntime`; the turn (`ChatTurnRequest`,
-  `ChatTurnResult`, `ChatTurnFailure`, and `ChatTurnPurpose`); the notices
+  `ChatToolConsentAuthorizer`, `ChatConsentCommandLine`, `ChatConsentText`,
+  `ChatSessionRuntime`, and `ChatSessionManagementRuntime`; the turn
+  (`ChatTurnRequest`, `ChatTurnResult`, `ChatTurnFailure`, and `ChatTurnPurpose`); the notices
   (`ChatSessionNotice` with its payloads, and `ChatSessionNoticeText`); the
   outcomes (`ChatCommandOutcome`, `ChatSelectionOutcome`,
   `ChatSessionOperationOutcome`, and the others); the overviews
@@ -1419,6 +1434,8 @@ it comprises:
   `ChatCommandRegistry`, `ChatCommandDescriptor`, and `ChatCommandContext`;
   `ChatPromptQueue` and `ChatQueuedPrompt`; `SharedChatMentionParser` and
   `SharedChatMessageLabel`; and `ChatSessionRuntimeFactory`;
+- the memory delete: `ChatMemoryDeleteOutcome`, the outcome of
+  `ChatMemoryBrowser.delete(ifUnchanged:proceed:)`;
 - the observable state: `ChatSessionStateReducer`, `ChatSessionSnapshot` with
   `ChatTurnState`, `ChatFileChangesState`, and `ChatSessionSummary`,
   `ChatTurnEntry` with `ChatTurnOrigin` and `ChatTurnPhase`,

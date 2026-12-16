@@ -13,10 +13,19 @@ import ToolCore
 
 /// Presentation-only unified diff of a ``FileChangeArtifact`` and the fenced
 /// Markdown block that holds a text, shared by the channels that show patches:
-/// the terminal draws the diff with its numbered `artifact-diff` blocks and ACP
-/// writes it in a plain `diff` block. Nothing here reads the worktree or
-/// changes the persisted and wire shape of a diff.
-package enum FileChangeArtifactDiff {
+/// the terminal draws the diff with its numbered `artifact-diff` blocks, ACP
+/// writes it in a plain `diff` block, and the macOS app draws the structured
+/// rows of ``FileChangeLineDiff``. Nothing here reads the worktree or changes
+/// the persisted and wire shape of a diff.
+public enum FileChangeArtifactDiff {
+    /// What the evidence of an artifact establishes.
+    public enum Evidence: Sendable, Equatable {
+        /// The complete old and new texts.
+        case texts(old: String, new: String)
+        /// The captured unified patch, as stored. It is never blank.
+        case patch(String)
+    }
+
     /// How a complete old/new source snapshot becomes a diff. Captured patches
     /// are already compact and ignore this choice.
     package enum Scope {
@@ -26,79 +35,44 @@ package enum FileChangeArtifactDiff {
         case changedLines(contextLines: Int)
     }
 
-    /// The unified diff of `artifact`. Missing evidence is not an empty file:
-    /// only an added/deleted status establishes the absent side. Captured
-    /// patches remain authoritative when complete source snapshots are
-    /// unavailable. `nil` when there is nothing to show (a binary file is the
-    /// caller's decision).
-    package static func unifiedDiff(for artifact: FileChangeArtifact, scope: Scope) -> String? {
-        let old: String
-        let new: String
+    /// The evidence of `artifact`. Missing evidence is not an empty file: only
+    /// an added/deleted status establishes the absent side. Captured patches
+    /// remain authoritative when complete source snapshots are unavailable.
+    /// `nil` without evidence (a binary file is the caller's decision).
+    public static func evidence(of artifact: FileChangeArtifact) -> Evidence? {
         if let oldText = artifact.oldText, let newText = artifact.newText {
-            old = oldText
-            new = newText
-        } else if artifact.status == .added, let newText = artifact.newText {
-            old = ""
-            new = newText
-        } else if artifact.status == .deleted, let oldText = artifact.oldText {
-            old = oldText
-            new = ""
-        } else {
-            return artifact.patch?.nilIfBlank
+            return .texts(old: oldText, new: newText)
         }
+        if artifact.status == .added, let newText = artifact.newText {
+            return .texts(old: "", new: newText)
+        }
+        if artifact.status == .deleted, let oldText = artifact.oldText {
+            return .texts(old: oldText, new: "")
+        }
+        if let patch = artifact.patch, patch.nilIfBlank != nil {
+            return .patch(patch)
+        }
+        return nil
+    }
 
+    /// The unified diff of `artifact` (see ``evidence(of:)``), the captured
+    /// patch trimmed. `nil` when there is nothing to show.
+    package static func unifiedDiff(for artifact: FileChangeArtifact, scope: Scope) -> String? {
+        switch evidence(of: artifact) {
+        case nil:
+            return nil
+        case let .patch(patch):
+            return patch.nilIfBlank
+        case let .texts(old, new):
+            return unifiedDiff(old: old, new: new, scope: scope)
+        }
+    }
+
+    private static func unifiedDiff(old: String, new: String, scope: Scope) -> String? {
         // Retain line terminators in the comparison so a final-newline-only
         // edit is still visible, without manufacturing an extra blank line.
-        func sourceLines(_ text: String) -> [String] {
-            let normalized = text
-                .replacingOccurrences(of: "\r\n", with: "\n")
-                .replacingOccurrences(of: "\r", with: "\n")
-            guard !normalized.isEmpty else { return [] }
-            let parts = normalized.components(separatedBy: "\n")
-            return parts.enumerated().compactMap { index, part in
-                if index < parts.count - 1 { return part + "\n" }
-                return part.isEmpty ? nil : part
-            }
-        }
-        let oldLines = sourceLines(old)
-        let newLines = sourceLines(new)
-        var removed = Set<Int>()
-        var inserted = Set<Int>()
-        for change in newLines.difference(from: oldLines) {
-            switch change {
-            case let .remove(offset, _, _): removed.insert(offset)
-            case let .insert(offset, _, _): inserted.insert(offset)
-            }
-        }
-        guard !removed.isEmpty || !inserted.isEmpty else { return nil }
-
-        // Interleave both sides once; each row remembers the 1-based source
-        // line it consumes so hunk headers can be derived for any slice.
-        struct Row {
-            let marker: String
-            let text: String
-            let oldLine: Int?
-            let newLine: Int?
-            var isChange: Bool { marker != " " }
-        }
-        var rows: [Row] = []
-        var oldIndex = 0
-        var newIndex = 0
-        while oldIndex < oldLines.count || newIndex < newLines.count {
-            if oldIndex < oldLines.count, removed.contains(oldIndex) {
-                rows.append(Row(marker: "-", text: oldLines[oldIndex], oldLine: oldIndex + 1, newLine: nil))
-                oldIndex += 1
-            } else if newIndex < newLines.count, inserted.contains(newIndex) {
-                rows.append(Row(marker: "+", text: newLines[newIndex], oldLine: nil, newLine: newIndex + 1))
-                newIndex += 1
-            } else if oldIndex < oldLines.count, newIndex < newLines.count {
-                rows.append(Row(marker: " ", text: oldLines[oldIndex], oldLine: oldIndex + 1, newLine: newIndex + 1))
-                oldIndex += 1
-                newIndex += 1
-            } else {
-                break
-            }
-        }
+        let rows = FileChangeLineDiff.rows(old: old, new: new)
+        guard rows.contains(where: { $0.kind != .context }) else { return nil }
 
         let hunks: [Range<Int>]
         switch scope {
@@ -106,37 +80,25 @@ package enum FileChangeArtifactDiff {
             // One hunk keeps unchanged evidence once, rather than printing two files.
             hunks = [rows.indices]
         case let .changedLines(contextLines):
-            let context = max(0, contextLines)
-            var merged: [Range<Int>] = []
-            for index in rows.indices where rows[index].isChange {
-                let range = max(0, index - context)..<min(rows.count, index + context + 1)
-                if let last = merged.last, last.upperBound >= range.lowerBound {
-                    merged[merged.count - 1] = last.lowerBound..<max(last.upperBound, range.upperBound)
-                } else {
-                    merged.append(range)
-                }
-            }
-            hunks = merged
+            hunks = FileChangeLineDiff.hunkRanges(of: rows, context: contextLines)
         }
 
         var output: [String] = []
         for hunk in hunks {
             let slice = rows[hunk]
-            let oldCount = slice.filter { $0.oldLine != nil }.count
-            let newCount = slice.filter { $0.newLine != nil }.count
+            let oldCount = slice.filter { $0.oldLineNumber != nil }.count
+            let newCount = slice.filter { $0.newLineNumber != nil }.count
             // A side without lines in the hunk anchors to the last consumed
             // line before it (0 at the start), matching unified-diff convention.
-            let oldStart = slice.first { $0.oldLine != nil }?.oldLine
-                ?? rows[..<hunk.lowerBound].last { $0.oldLine != nil }?.oldLine ?? 0
-            let newStart = slice.first { $0.newLine != nil }?.newLine
-                ?? rows[..<hunk.lowerBound].last { $0.newLine != nil }?.newLine ?? 0
+            let oldStart = slice.first { $0.oldLineNumber != nil }?.oldLineNumber
+                ?? rows[..<hunk.lowerBound].last { $0.oldLineNumber != nil }?.oldLineNumber ?? 0
+            let newStart = slice.first { $0.newLineNumber != nil }?.newLineNumber
+                ?? rows[..<hunk.lowerBound].last { $0.newLineNumber != nil }?.newLineNumber ?? 0
             output.append("@@ -\(oldStart),\(oldCount) +\(newStart),\(newCount) @@")
             for row in slice {
-                if row.text.hasSuffix("\n") {
-                    output.append(row.marker + row.text.dropLast())
-                } else {
-                    output.append(row.marker + row.text)
-                    output.append("\\ No newline at end of file")
+                output.append(row.kind.rawValue + row.text)
+                if !row.hasLineTerminator {
+                    output.append(FileChangePresentationText.noNewlineAtEndOfFile)
                 }
             }
         }

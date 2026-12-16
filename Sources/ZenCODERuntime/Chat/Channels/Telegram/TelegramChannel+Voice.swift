@@ -123,7 +123,7 @@ extension TelegramChannel {
             let prompt = ChatQueuedPrompt(text: transcript, origin: lease, mode: ChatQueuedPromptMode.directPrompt)
             if isSessionGenerating || activeTurnTask != nil || !promptQueue.isEmpty {
                 guard promptQueue.enqueue(prompt) else {
-                    let message = "ZenCODE: prompt queue is full; voice prompt was not queued."
+                    let message = ChatSessionNoticeText.telegramVoicePromptQueueFullText
                     await presentNotice(message + "\n", channel: .failure)
                     await sendSystemMessageIfLinked(message, lease: lease)
                     return

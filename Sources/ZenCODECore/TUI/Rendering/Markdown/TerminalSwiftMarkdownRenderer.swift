@@ -37,9 +37,6 @@ struct TerminalSwiftMarkdownRenderer: MarkupVisitor {
         return "| " + cells.joined(separator: " | ") + " |"
     }
 
-    /// Bullet glyphs per nesting depth, cycling for deeper levels.
-    private static let bulletGlyphs = ["•", "◦", "▪", "‣"]
-
     /// Visible-column bounds used when drawing thematic breaks.
     private static let maxRuleWidth = 80
     private static let defaultRuleWidth = 40
@@ -195,7 +192,8 @@ struct TerminalSwiftMarkdownRenderer: MarkupVisitor {
     mutating func visitUnorderedList(_ unorderedList: UnorderedList) -> String {
         listDepth += 1
         defer { listDepth -= 1 }
-        let glyph = Self.bulletGlyphs[(listDepth - 1) % Self.bulletGlyphs.count]
+        let glyphs = MarkdownPresentation.bulletGlyphs
+        let glyph = glyphs[(listDepth - 1) % glyphs.count]
         var renderedItems: [String] = []
         for item in unorderedList.listItems {
             renderedItems.append(renderListItem(item, marker: glyph))
@@ -293,7 +291,7 @@ struct TerminalSwiftMarkdownRenderer: MarkupVisitor {
     }
 
     mutating func visitHTMLBlock(_ htmlBlock: HTMLBlock) -> String {
-        if let trailingMarkdown = Self.contentAfterLeadingHTMLComment(htmlBlock.rawHTML) {
+        if let trailingMarkdown = MarkdownPresentation.contentAfterLeadingHTMLComment(htmlBlock.rawHTML) {
             guard !trailingMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 return ""
             }
@@ -304,14 +302,6 @@ struct TerminalSwiftMarkdownRenderer: MarkupVisitor {
 
     private static func isHTMLComment(_ rawHTML: String) -> Bool {
         rawHTML.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<!--")
-    }
-
-    private static func contentAfterLeadingHTMLComment(_ rawHTML: String) -> String? {
-        guard isHTMLComment(rawHTML),
-              let commentEnd = rawHTML.range(of: "-->") else {
-            return nil
-        }
-        return String(rawHTML[commentEnd.upperBound...])
     }
 
     mutating func visitTable(_ table: Table) -> String {

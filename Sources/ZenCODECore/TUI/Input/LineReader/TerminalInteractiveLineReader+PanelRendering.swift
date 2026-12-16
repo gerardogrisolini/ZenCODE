@@ -124,7 +124,7 @@ extension TerminalInteractiveLineReader {
         if let menu = state.editor.pressAndHoldMenu {
             return "Accent \(menu.base) \(menu.selectedIndex + 1)/\(menu.variants.count) \(menu.selectedVariant)"
         }
-        var modeText = state.panelIsProcessing ? "Next prompt" : "Prompt"
+        var modeText = PromptKeyHint.mode(isProcessing: state.panelIsProcessing)
         let lineCount = state.editor.logicalLineCount
         if lineCount > 1 {
             modeText += " · ln \(state.editor.cursorLineIndex + 1)/\(lineCount)"
@@ -166,23 +166,7 @@ extension TerminalInteractiveLineReader {
         if state.editor.pressAndHoldMenu != nil {
             return "1–8 choose · ←/→ ↑/↓ select · Enter choose · Esc dismiss"
         }
-
-        if state.panelIsProcessing {
-            if hasActiveCommandSuggestionsLocked(state: state) {
-                return "↑/↓ select · Tab complete · Enter choose · Esc stop"
-            }
-            return "Enter queue · Ctrl+G access · Ctrl+Y chat · Esc stop"
-        }
-        if state.panelIsSpeaking {
-            if hasActiveCommandSuggestionsLocked(state: state) {
-                return "↑/↓ select · Tab complete · Enter choose · Esc stop reading"
-            }
-            return "Enter send · Ctrl+G access · Ctrl+Y chat · Esc stop reading"
-        }
-        if hasActiveCommandSuggestionsLocked(state: state) {
-            return "↑/↓ select · Tab complete · Enter choose · Esc dismiss"
-        }
-        return "Enter send · Ctrl+G access · Ctrl+Y chat · Esc clear"
+        return keyHintLocked(state: state).full
     }
 
     func panelCompactHelpTextLocked(state: State) -> String? {
@@ -192,16 +176,20 @@ extension TerminalInteractiveLineReader {
         if state.editor.pressAndHoldMenu != nil {
             return "1–8 choose · arrows select · Enter choose · Esc dismiss"
         }
-        guard !hasActiveCommandSuggestionsLocked(state: state) else {
-            return nil
-        }
-        if state.panelIsProcessing {
-            return "Enter queue · Esc stop · Ctrl+G access · Ctrl+Y chat"
-        }
-        if state.panelIsSpeaking {
-            return "Enter send · Esc stop reading · Ctrl+G access · Ctrl+Y chat"
-        }
-        return "Enter send · Esc clear · Ctrl+G access · Ctrl+Y chat"
+        return keyHintLocked(state: state).compact
+    }
+
+    /// The shared key hint for the prompt's state. `Esc` stops a turn or a
+    /// reading even with the completion menu on screen, and clears the draft
+    /// otherwise.
+    private func keyHintLocked(state: State) -> PromptKeyHint {
+        PromptKeyHint(
+            isProcessing: state.panelIsProcessing,
+            isSpeaking: state.panelIsSpeaking,
+            hasSuggestions: hasActiveCommandSuggestionsLocked(state: state),
+            stopsBeforeDismissing: true,
+            clearsDraft: true
+        )
     }
 
     func hasActiveCommandSuggestionsLocked(state: State) -> Bool {

@@ -30,23 +30,19 @@ extension TerminalChat {
     /// name; the stable id is never leaked into the autocomplete list.
     ///
     /// The catalogue is ``SharedChatMentionParser/suggestions(for:handleMap:)``;
-    /// the terminal adds the summaries and fits each agent's name to 48
-    /// columns.
+    /// the terminal takes the summaries of
+    /// ``SharedChatMentionParser/Suggestion/summary(fittingAgentName:)`` and
+    /// fits each agent's name to 48 columns.
     nonisolated static func sharedChatMentionSuggestions(
         for participants: [AgentSharedChat.Participant],
         handleMap: [String: String]
     ) -> [TerminalCommandSuggestion] {
         SharedChatMentionParser.suggestions(for: participants, handleMap: handleMap)
             .map { suggestion in
-                let summary = switch suggestion.target {
-                case .coordinator:
-                    "message the live coordinator"
-                case .all:
-                    "message the coordinator and all active agent instances"
-                case let .agent(name):
-                    "message active agent: \(sharedChatSuggestionLabel(name))"
-                }
-                return TerminalCommandSuggestion(command: suggestion.command, summary: summary)
+                TerminalCommandSuggestion(
+                    command: suggestion.command,
+                    summary: suggestion.summary { fitDisplayWidth($0, width: 48) }
+                )
             }
     }
 
@@ -101,18 +97,13 @@ extension TerminalChat {
 
     /// The shared-chat actor accepts legacy display names as direct identifiers.
     /// The TUI must not use that ambiguous fallback: confirm that the decoded
-    /// mention names one current active agent by ID before delivery.
+    /// mention names one current active agent by ID before delivery (see
+    /// ``AgentSharedChat/Destination/isCurrent(participants:)``).
     func isCurrentSharedChatDirectDestination(
         _ destination: AgentSharedChat.Destination
     ) async -> Bool {
-        guard case let .direct(identifiers) = destination,
-              identifiers.count == 1,
-              let identifier = identifiers.first else {
-            return true
-        }
-        let participants = await sessionRunner.sharedChatParticipants(rootSessionID: sessionID)
-        return participants.contains {
-            $0.kind == .agent && $0.isActive && $0.id == identifier
+        await destination.isCurrent {
+            await sessionRunner.sharedChatParticipants(rootSessionID: sessionID)
         }
     }
 
@@ -125,7 +116,7 @@ extension TerminalChat {
     @discardableResult
     func sendSharedChatMention(_ route: SharedChatMentionRoute) async -> Bool {
         guard await isCurrentSharedChatDirectDestination(route.destination) else {
-            await writeFailureMessage("ZenCODE message: selected agent is no longer active.\n")
+            await writeFailureMessage(SharedChatMentionParser.inactiveAgentMessage + "\n")
             await refreshSharedChatPanelSuggestions()
             return false
         }
@@ -142,8 +133,9 @@ extension TerminalChat {
             await refreshSharedChatPanelSuggestions()
             return true
         } catch {
-            let safeError = Self.sharedChatInlineTerminalSafeText(error.localizedDescription)
-            await writeFailureMessage("ZenCODE message: \(safeError)\n")
+            await writeFailureMessage(
+                SharedChatMentionParser.failureMessage(description: error.localizedDescription) + "\n"
+            )
             return false
         }
     }
@@ -165,16 +157,6 @@ extension TerminalChat {
     /// (see ``SharedChatMentionParser/terminalSafeText(_:)``).
     nonisolated static func sharedChatTerminalSafeText(_ text: String) -> String {
         SharedChatMentionParser.terminalSafeText(text)
-    }
-
-    /// ``sharedChatTerminalSafeText(_:)`` on one line (see
-    /// ``SharedChatMentionParser/inlineTerminalSafeText(_:)``).
-    nonisolated static func sharedChatInlineTerminalSafeText(_ text: String) -> String {
-        SharedChatMentionParser.inlineTerminalSafeText(text)
-    }
-
-    private nonisolated static func sharedChatSuggestionLabel(_ name: String) -> String {
-        fitDisplayWidth(sharedChatInlineTerminalSafeText(name), width: 48)
     }
 
     nonisolated static func sharedChatWrappedRows(_ text: String, width: Int) -> [String] {

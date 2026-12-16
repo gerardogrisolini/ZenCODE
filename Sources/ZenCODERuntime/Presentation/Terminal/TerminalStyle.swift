@@ -10,7 +10,16 @@
 /// Only Select Graphic Rendition (SGR) sequences belong here. Terminal control
 /// commands for cursor movement, line clearing, scroll regions, and input
 /// protocols remain next to the code that performs those operations.
+///
+/// The colors come from the shared ``XTermPalette``; this type adds the
+/// attributes (bold, dim) and writes the SGR parameters.
 package enum TerminalStyle {
+    /// The dark theme of the shared palette. The terminal UI follows the
+    /// background only in the shared chat, the composer badge and the Markdown
+    /// palettes, which pick their theme explicitly; every other role has the
+    /// same index in both themes.
+    private static let colors = XTermPalette.dark
+
     package static let reset = sequence(0)
 
     package enum Attribute {
@@ -20,25 +29,25 @@ package enum TerminalStyle {
     }
 
     package enum Text {
-        package static let primary = TerminalStyle.sequence(97)
-        package static let secondary = TerminalStyle.sequence(38, 5, 253)
-        package static let muted = TerminalStyle.sequence(90)
-        static let subtle = TerminalStyle.sequence(38, 5, 250)
-        package static let systemMessage = TerminalStyle.sequence(38, 5, 110)
-        package static let operationalMessage = TerminalStyle.sequence(38, 5, 75)
-        package static let failureMessage = TerminalStyle.sequence(38, 5, 203)
+        package static let primary = TerminalStyle.foreground(TerminalStyle.colors.textPrimary)
+        package static let secondary = TerminalStyle.foreground(TerminalStyle.colors.textSecondary)
+        package static let muted = TerminalStyle.foreground(TerminalStyle.colors.textMuted)
+        static let subtle = TerminalStyle.foreground(TerminalStyle.colors.textSubtle)
+        package static let systemMessage = TerminalStyle.foreground(TerminalStyle.colors.systemMessage)
+        package static let operationalMessage = TerminalStyle.foreground(TerminalStyle.colors.operationalMessage)
+        package static let failureMessage = TerminalStyle.foreground(TerminalStyle.colors.failureMessage)
     }
 
     package enum Accent {
-        package static let primary = TerminalStyle.sequence(38, 5, 208)
-        static let count = TerminalStyle.sequence(38, 5, 81)
+        package static let primary = TerminalStyle.foreground(TerminalStyle.colors.accent)
+        static let count = TerminalStyle.foreground(TerminalStyle.colors.accentCount)
     }
 
     package enum Status {
-        static let queued = TerminalStyle.sequence(33)
+        static let queued = TerminalStyle.foreground(TerminalStyle.colors.statusQueued)
         package static let active = Accent.primary
-        static let success = TerminalStyle.sequence(32)
-        package static let failure = TerminalStyle.sequence(31)
+        static let success = TerminalStyle.foreground(TerminalStyle.colors.statusSuccess)
+        package static let failure = TerminalStyle.foreground(TerminalStyle.colors.statusFailure)
         static let inactive = Text.muted
 
         /// The colors of the one-column dot that opens a tool-log record's
@@ -47,29 +56,29 @@ package enum TerminalStyle {
         /// ended any other way. Both are xterm-256 colors that read on a dark
         /// and on a light background and stay quieter than the vivid emoji
         /// circles the list used to draw.
-        package static let toolLogSucceeded = TerminalStyle.sequence(38, 5, 65)
-        package static let toolLogFailed = TerminalStyle.sequence(38, 5, 131)
+        package static let toolLogSucceeded = TerminalStyle.foreground(TerminalStyle.colors.toolLogSucceeded)
+        package static let toolLogFailed = TerminalStyle.foreground(TerminalStyle.colors.toolLogFailed)
     }
 
     package enum FileChange {
         package static let summaryHeader = Accent.primary
         package static let count = Accent.count
-        package static let metadata = TerminalStyle.sequence(38, 5, 244)
-        package static let addition = TerminalStyle.sequence(38, 5, 114)
-        package static let deletion = TerminalStyle.sequence(38, 5, 203)
+        package static let metadata = TerminalStyle.foreground(TerminalStyle.colors.fileMetadata)
+        package static let addition = TerminalStyle.foreground(TerminalStyle.colors.fileAddition)
+        package static let deletion = TerminalStyle.foreground(TerminalStyle.colors.fileDeletion)
         package static let path = Text.primary
         package static let binary = metadata
         package static let hint = Text.subtle
     }
 
     enum Surface {
-        static let darkBackground = TerminalStyle.sequence(48, 5, 236)
+        static let darkBackground = TerminalStyle.background(TerminalStyle.colors.surface)
     }
 
     package enum Tool {
         package static let title = Accent.primary
-        package static let label = TerminalStyle.sequence(38, 5, 173)
-        package static let value = TerminalStyle.sequence(38, 5, 215)
+        package static let label = TerminalStyle.foreground(TerminalStyle.colors.toolLabel)
+        package static let value = TerminalStyle.foreground(TerminalStyle.colors.toolValue)
         package static let parameter = Text.subtle
         package static let duration = Text.muted
         package static let codeGutter = Text.muted
@@ -89,16 +98,16 @@ package enum TerminalStyle {
         /// messages. The frame and its key hints share the title's colour;
         /// `22` in the border sequence explicitly disables the title's bold
         /// attribute.
-        static let darkPalette = Palette(
-            border: TerminalStyle.sequence(22, 38, 5, 66),
-            title: TerminalStyle.sequence(1, 38, 5, 66),
-            body: Text.secondary
-        )
-        static let lightPalette = Palette(
-            border: TerminalStyle.sequence(22, 38, 5, 59),
-            title: TerminalStyle.sequence(1, 38, 5, 59),
-            body: TerminalStyle.sequence(38, 5, 235)
-        )
+        static let darkPalette = palette(from: .dark)
+        static let lightPalette = palette(from: .light)
+
+        private static func palette(from colors: XTermPalette) -> Palette {
+            Palette(
+                border: TerminalStyle.foreground(colors.chatBorder, attributes: 22),
+                title: TerminalStyle.foreground(colors.chatTitle, attributes: 1),
+                body: TerminalStyle.foreground(colors.chatBody)
+            )
+        }
 
         package static func palette(for appearance: TerminalMarkdownPalette.Appearance) -> Palette {
             switch appearance {
@@ -112,19 +121,19 @@ package enum TerminalStyle {
 
     package enum Chrome {
         // Dim the prompt/status frame, clearing inherited bold before SGR 2.
-        package static let promptBorder = TerminalStyle.sequence(22, 2, 38, 5, 208)
+        package static let promptBorder = TerminalStyle.foreground(TerminalStyle.colors.accent, attributes: 22, 2)
         // Command menus share the prompt's dimmed frame; only the frame is
         // dimmed, the menu content keeps its full intensity.
         package static let border = promptBorder
         // A darker orange (xterm-256 130) without SGR 2, so the logo's
         // brightness does not depend on how each terminal renders faint text;
         // SGR 22 still clears inherited bold.
-        package static let startupLogo = TerminalStyle.sequence(22, 38, 5, 130)
+        package static let startupLogo = TerminalStyle.foreground(TerminalStyle.colors.startupLogo, attributes: 22)
         package static let suggestion = Text.muted
 
         // A quieter orange than the active accent, with contrast on both backgrounds.
         package static func composerArtifactsBadge(for appearance: TerminalMarkdownPalette.Appearance) -> String {
-            TerminalStyle.sequence(38, 5, appearance == .dark ? 137 : 94)
+            TerminalStyle.foreground(TerminalStyle.theme(for: appearance).composerArtifactsBadge)
         }
     }
 
@@ -132,15 +141,15 @@ package enum TerminalStyle {
         // Dimmed frame in the same light blue as the choice keys, clearing
         // inherited bold before SGR 2, so the consent card reads translucent
         // next to the prompt frame.
-        package static let border = TerminalStyle.sequence(22, 2, 38, 5, 81)
+        package static let border = TerminalStyle.foreground(TerminalStyle.colors.permissionBorder, attributes: 22, 2)
         // The title embedded in the top border matches the command marker's
         // orange at full intensity; SGR 22 clears the frame's dim attribute.
-        package static let title = TerminalStyle.sequence(22, 38, 5, 208)
+        package static let title = TerminalStyle.foreground(TerminalStyle.colors.accent, attributes: 22)
         // The command marker keeps the full identity orange to stay prominent.
         package static let marker = Accent.primary
-        package static let choice = TerminalStyle.sequence(38, 5, 81)
-        package static let emphasizedChoice = TerminalStyle.sequence(1, 38, 5, 81)
-        package static let metadata = TerminalStyle.sequence(38, 5, 244)
+        package static let choice = TerminalStyle.foreground(TerminalStyle.colors.permissionChoice)
+        package static let emphasizedChoice = TerminalStyle.foreground(TerminalStyle.colors.permissionChoice, attributes: 1)
+        package static let metadata = TerminalStyle.foreground(TerminalStyle.colors.permissionMetadata)
     }
 
     package enum Prompt {
@@ -150,7 +159,10 @@ package enum TerminalStyle {
 
     package enum Thinking {
         package static let title = TerminalStyle.sequence(bodyCode)
-        package static let bodyCode = 90
+        /// The SGR code of the thinking color, for sequences that combine it
+        /// with other attributes. The role must be one of the ANSI colors,
+        /// which take a single code (``TerminalStyle/foregroundCode(_:)``).
+        package static let bodyCode = TerminalStyle.foregroundCode(TerminalStyle.colors.thinking)
         package static let body = TerminalStyle.sequence(bodyCode)
 
         /// Returns the desaturated xterm-256 accent used while rendering a
@@ -171,75 +183,110 @@ package enum TerminalStyle {
 
     package enum Markdown {
         package static let dim = Text.muted
-        package static let bullet = TerminalStyle.sequence(38, 5, 244)
-        package static let link = TerminalStyle.sequence(38, 5, 75)
-        package static let quoteBar = TerminalStyle.sequence(38, 5, 108)
-        package static let tableBorder = TerminalStyle.sequence(38, 5, 240)
-        package static let tableHeader = TerminalStyle.sequence(1, 38, 5, 81)
+        package static let bullet = TerminalStyle.foreground(TerminalStyle.colors.markdownBullet)
+        package static let link = TerminalStyle.foreground(TerminalStyle.colors.markdownLink)
+        package static let quoteBar = TerminalStyle.foreground(TerminalStyle.colors.markdownQuoteBar)
+        package static let tableBorder = TerminalStyle.foreground(TerminalStyle.colors.markdownTableBorder)
+        package static let tableHeader = TerminalStyle.foreground(TerminalStyle.colors.markdownTableHeader, attributes: 1)
 
-        static let darkPalette = TerminalMarkdownPalette(
-            appearance: .dark,
-            inlineCodeForeground: TerminalStyle.sequence(38, 5, 180),
-            inlineCodeBackground: TerminalStyle.sequence(48, 5, 236),
-            codeForeground: TerminalStyle.sequence(38, 5, 252),
-            codeBackground: TerminalStyle.sequence(48, 5, 236),
-            codeHeaderForeground: TerminalStyle.sequence(1, 38, 5, 117),
-            codeHeaderBackground: TerminalStyle.sequence(48, 5, 238),
-            headingStyles: [
-                TerminalStyle.sequence(1, 38, 5, 81),
-                TerminalStyle.sequence(1, 38, 5, 75),
-                TerminalStyle.sequence(1, 38, 5, 111),
-                TerminalStyle.sequence(38, 5, 111),
-                TerminalStyle.sequence(38, 5, 110),
-                TerminalStyle.sequence(38, 5, 109)
-            ],
-            syntaxKeyword: TerminalStyle.sequence(38, 5, 141),
-            syntaxType: TerminalStyle.sequence(38, 5, 81),
-            syntaxString: TerminalStyle.sequence(38, 5, 114),
-            syntaxComment: TerminalStyle.sequence(38, 5, 244),
-            syntaxNumber: TerminalStyle.sequence(38, 5, 215),
-            syntaxAttribute: TerminalStyle.sequence(38, 5, 214),
-            syntaxFunction: TerminalStyle.sequence(38, 5, 117),
-            syntaxProperty: TerminalStyle.sequence(38, 5, 109),
-            diffAddition: TerminalStyle.sequence(38, 5, 114),
-            diffRemoval: TerminalStyle.sequence(38, 5, 210),
-            diffAdditionBackground: TerminalStyle.sequence(48, 2, 30, 48, 36),
-            diffRemovalBackground: TerminalStyle.sequence(48, 2, 55, 32, 35),
-            diffHunk: TerminalStyle.sequence(1, 38, 5, 81),
-            diffHeader: TerminalStyle.sequence(38, 5, 180)
-        )
+        /// The heading levels drawn in bold; the deeper ones are plain.
+        private static let boldHeadingLevels = 3
 
-        static let lightPalette = TerminalMarkdownPalette(
-            appearance: .light,
-            inlineCodeForeground: TerminalStyle.sequence(38, 5, 94),
-            inlineCodeBackground: TerminalStyle.sequence(48, 5, 254),
-            codeForeground: TerminalStyle.sequence(38, 5, 235),
-            codeBackground: TerminalStyle.sequence(48, 5, 254),
-            codeHeaderForeground: TerminalStyle.sequence(1, 38, 5, 25),
-            codeHeaderBackground: TerminalStyle.sequence(48, 5, 252),
-            headingStyles: [
-                TerminalStyle.sequence(1, 38, 5, 25),
-                TerminalStyle.sequence(1, 38, 5, 31),
-                TerminalStyle.sequence(1, 38, 5, 61),
-                TerminalStyle.sequence(38, 5, 61),
-                TerminalStyle.sequence(38, 5, 60),
-                TerminalStyle.sequence(38, 5, 59)
-            ],
-            syntaxKeyword: TerminalStyle.sequence(38, 5, 90),
-            syntaxType: TerminalStyle.sequence(38, 5, 24),
-            syntaxString: TerminalStyle.sequence(38, 5, 28),
-            syntaxComment: TerminalStyle.sequence(38, 5, 242),
-            syntaxNumber: TerminalStyle.sequence(38, 5, 130),
-            syntaxAttribute: TerminalStyle.sequence(38, 5, 130),
-            syntaxFunction: TerminalStyle.sequence(38, 5, 25),
-            syntaxProperty: TerminalStyle.sequence(38, 5, 30),
-            diffAddition: TerminalStyle.sequence(38, 5, 28),
-            diffRemoval: TerminalStyle.sequence(38, 5, 124),
-            diffAdditionBackground: TerminalStyle.sequence(48, 5, 194),
-            diffRemovalBackground: TerminalStyle.sequence(48, 5, 224),
-            diffHunk: TerminalStyle.sequence(1, 38, 5, 25),
-            diffHeader: TerminalStyle.sequence(38, 5, 94)
+        static let darkPalette = palette(from: .dark, appearance: .dark)
+        static let lightPalette = palette(from: .light, appearance: .light)
+
+        private static func palette(
+            from colors: XTermPalette,
+            appearance: TerminalMarkdownPalette.Appearance
+        ) -> TerminalMarkdownPalette {
+            TerminalMarkdownPalette(
+                appearance: appearance,
+                inlineCodeForeground: TerminalStyle.foreground(colors.inlineCodeForeground),
+                inlineCodeBackground: TerminalStyle.background(colors.inlineCodeBackground),
+                codeForeground: TerminalStyle.foreground(colors.codeForeground),
+                codeBackground: TerminalStyle.background(colors.codeBackground),
+                codeHeaderForeground: TerminalStyle.foreground(colors.codeHeaderForeground, attributes: 1),
+                codeHeaderBackground: TerminalStyle.background(colors.codeHeaderBackground),
+                headingStyles: colors.headings.enumerated().map { level, color in
+                    level < boldHeadingLevels
+                        ? TerminalStyle.foreground(color, attributes: 1)
+                        : TerminalStyle.foreground(color)
+                },
+                syntaxKeyword: TerminalStyle.foreground(colors.syntaxKeyword),
+                syntaxType: TerminalStyle.foreground(colors.syntaxType),
+                syntaxString: TerminalStyle.foreground(colors.syntaxString),
+                syntaxComment: TerminalStyle.foreground(colors.syntaxComment),
+                syntaxNumber: TerminalStyle.foreground(colors.syntaxNumber),
+                syntaxAttribute: TerminalStyle.foreground(colors.syntaxAttribute),
+                syntaxFunction: TerminalStyle.foreground(colors.syntaxFunction),
+                syntaxProperty: TerminalStyle.foreground(colors.syntaxProperty),
+                diffAddition: TerminalStyle.foreground(colors.diffAddition),
+                diffRemoval: TerminalStyle.foreground(colors.diffRemoval),
+                diffAdditionBackground: TerminalStyle.background(colors.diffAdditionBackground),
+                diffRemovalBackground: TerminalStyle.background(colors.diffRemovalBackground),
+                diffHunk: TerminalStyle.foreground(colors.diffHunk, attributes: 1),
+                diffHeader: TerminalStyle.foreground(colors.diffHeader)
+            )
+        }
+    }
+
+    /// The shared palette theme that matches a terminal background.
+    private static func theme(for appearance: TerminalMarkdownPalette.Appearance) -> XTermPalette {
+        switch appearance {
+        case .dark:
+            return .dark
+        case .light:
+            return .light
+        }
+    }
+
+    /// The sequence that selects `color` as the foreground, after `attributes`.
+    static func foreground(_ color: XTermColor, attributes: Int...) -> String {
+        sequence(codes: attributes + foregroundCodes(color))
+    }
+
+    /// The sequence that selects `color` as the background.
+    static func background(_ color: XTermColor) -> String {
+        sequence(codes: backgroundCodes(color))
+    }
+
+    /// The SGR parameters that select `color` as the foreground. The ANSI
+    /// colors (indices `0...15`) use their own codes (`30...37`, `90...97`), so
+    /// the terminal draws them with its theme.
+    static func foregroundCodes(_ color: XTermColor) -> [Int] {
+        colorCodes(color, ansi: 30, brightAnsi: 90, extended: 38)
+    }
+
+    /// The one SGR code that selects `color` as the foreground, for a style
+    /// that is built from a list of single codes. Only an ANSI color (indices
+    /// `0...15`) has one: any other color takes several parameters
+    /// (`38;5;N`, `38;2;R;G;B`), and a role that relies on a single code must
+    /// not be given one.
+    static func foregroundCode(_ color: XTermColor) -> Int {
+        let codes = foregroundCodes(color)
+        precondition(
+            codes.count == 1,
+            "\(color) is not an ANSI color: its foreground takes \(codes.count) SGR parameters"
         )
+        return codes[0]
+    }
+
+    /// The SGR parameters that select `color` as the background.
+    static func backgroundCodes(_ color: XTermColor) -> [Int] {
+        colorCodes(color, ansi: 40, brightAnsi: 100, extended: 48)
+    }
+
+    private static func colorCodes(_ color: XTermColor, ansi: Int, brightAnsi: Int, extended: Int) -> [Int] {
+        switch color {
+        case .indexed(let index) where (0..<8).contains(index):
+            return [ansi + index]
+        case .indexed(let index) where (8..<16).contains(index):
+            return [brightAnsi + index - 8]
+        case .indexed(let index):
+            return [extended, 5, index]
+        case .rgb(let red, let green, let blue):
+            return [extended, 2, red, green, blue]
+        }
     }
 
     static func sequence(_ codes: Int...) -> String {

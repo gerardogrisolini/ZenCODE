@@ -16,24 +16,21 @@ import ZenCODECore
 
 /// One line of a unified patch, classified for coloring.
 public struct ZenPatchLine: Sendable, Equatable {
-    public enum Kind: Sendable, Equatable {
-        /// `@@ -a,b +c,d @@`
-        case hunk
-        /// `diff`, `index`, `---`, `+++` and the other file headers.
-        case header
-        case addition
-        case deletion
-        case context
-        /// `\ No newline at end of file`
-        case note
-    }
-
-    public let kind: Kind
+    /// The role of the line, hunk-aware (``UnifiedDiffClassifier``). The
+    /// `\ No newline at end of file` note is a ``UnifiedDiffLineKind/plain``
+    /// line: see ``isNote``.
+    public let kind: UnifiedDiffLineKind
     public let text: String
 
-    public init(kind: Kind, text: String) {
+    public init(kind: UnifiedDiffLineKind, text: String) {
         self.kind = kind
         self.text = text
+    }
+
+    /// Whether the line is a note such as `\ No newline at end of file`: a
+    /// ``UnifiedDiffLineKind/plain`` line that starts with a backslash.
+    public var isNote: Bool {
+        kind == .plain && text.hasPrefix("\\")
     }
 }
 
@@ -44,39 +41,22 @@ public enum ZenFileChangeFormatting {
 
     /// The hint under a summary, as the terminal writes it.
     public static func hintText(_ summary: TurnFileChangeSummary) -> String {
-        summary.canUndo
-            ? "Use /undo to revert, /changes diff to show patches."
-            : "Undo is not available for this summary."
+        FileChangePresentationText.commandHint(canUndo: summary.canUndo)
     }
 
-    /// The lines of a unified patch, classified.
+    /// The lines of a unified patch, classified hunk-aware
+    /// (``UnifiedDiffClassifier``): inside a hunk `+++ x` is an addition and
+    /// `--- x` a removal rather than file headers.
     public static func patchLines(_ patch: String) -> [ZenPatchLine] {
-        ZenToolCallFormatting.lines(of: patch).map { line in
-            ZenPatchLine(kind: kind(ofPatchLine: line), text: line)
+        var classifier = UnifiedDiffClassifier()
+        return ZenToolCallFormatting.lines(of: patch).map { line in
+            ZenPatchLine(kind: classifier.classify(line), text: line)
         }
-    }
-
-    private static func kind(ofPatchLine line: String) -> ZenPatchLine.Kind {
-        if line.hasPrefix("@@") { return .hunk }
-        if line.hasPrefix("+++") || line.hasPrefix("---") { return .header }
-        if line.hasPrefix("diff ") || line.hasPrefix("index ")
-            || line.hasPrefix("new file") || line.hasPrefix("deleted file")
-            || line.hasPrefix("rename ") || line.hasPrefix("similarity ")
-            || line.hasPrefix("old mode") || line.hasPrefix("new mode")
-            || line.hasPrefix("Binary files") {
-            return .header
-        }
-        if line.hasPrefix("+") { return .addition }
-        if line.hasPrefix("-") { return .deletion }
-        if line.hasPrefix("\\") { return .note }
-        return .context
     }
 
     /// The path an artifact row shows: the display path, else the absolute one.
     public static func displayPath(of artifact: FileChangeArtifact) -> String {
-        ZenTranscriptText.nonBlank(artifact.displayPath)
-            ?? ZenTranscriptText.nonBlank(artifact.absolutePath)
-            ?? "(unknown path)"
+        FileChangePresentationText.displayPath(of: artifact)
     }
 
     /// The syntax-highlighting language of an artifact's file, from the
@@ -95,11 +75,11 @@ public enum ZenFileChangeFormatting {
     /// and file headers, notes, and any other line.
     public static func patchSource(of line: ZenPatchLine) -> (marker: String, source: String)? {
         switch line.kind {
-        case .addition, .deletion:
+        case .addition, .removal:
             break
         case .context:
             guard line.text.hasPrefix(" ") else { return nil }
-        case .hunk, .header, .note:
+        case .hunk, .header, .plain:
             return nil
         }
         // The marker is one ASCII scalar: a combining scalar after it stays
@@ -109,37 +89,29 @@ public enum ZenFileChangeFormatting {
     }
 
     /// The source line number of each patch line, as the terminal's file
-    /// artifacts number it (`TerminalChat.artifactDiffSourceLineNumbers(_:)`,
+    /// artifacts number it (``UnifiedDiffClassifier/sourceLineNumbers(_:)``,
     /// hunk-aware): the old line of a removal, the new line of an addition or
     /// a context line, `nil` for file and hunk headers, notes, and any line
     /// outside a valid hunk. One element per line.
     public static func patchLineNumbers(_ lines: [ZenPatchLine]) -> [Int?] {
-        TerminalChat.artifactDiffSourceLineNumbers(lines.map(\.text))
+        UnifiedDiffClassifier.sourceLineNumbers(lines.map(\.text))
     }
 
     /// The diff of an artifact, when its evidence establishes one: the complete
     /// old and new texts (only an added or deleted status establishes the
     /// absent side), else the captured patch. `nil` without evidence.
     public static func artifactDiff(_ artifact: FileChangeArtifact) -> ZenArtifactDiff? {
-        guard !artifact.isBinary else { return nil }
-        let old: String
-        let new: String
-        if let oldText = artifact.oldText, let newText = artifact.newText {
-            old = oldText
-            new = newText
-        } else if artifact.status == .added, let newText = artifact.newText {
-            old = ""
-            new = newText
-        } else if artifact.status == .deleted, let oldText = artifact.oldText {
-            old = oldText
-            new = ""
-        } else if let patch = ZenTranscriptText.nonBlank(artifact.patch) {
-            return .patch(patchLines(patch))
-        } else {
+        guard !artifact.isBinary, let evidence = FileChangeArtifactDiff.evidence(of: artifact) else {
             return nil
         }
-        let hunks = ZenToolCallFormatting.contextHunks(ZenToolCallFormatting.lineDiff(old: old, new: new))
-        return hunks.isEmpty ? nil : .hunks(hunks)
+        switch evidence {
+        case let .patch(patch):
+            return .patch(patchLines(patch))
+        case let .texts(old, new):
+            let rows = FileChangeLineDiff.rows(old: old, new: new, lineLimit: ZenToolCallFormatting.diffLineLimit)
+            let hunks = ZenToolCallFormatting.contextHunks(rows)
+            return hunks.isEmpty ? nil : .hunks(hunks)
+        }
     }
 }
 

@@ -134,17 +134,19 @@ extension TerminalSubAgentOverviewLayout {
             )
             if let profileName = snapshot.profileName?.nilIfBlank {
                 lines.append(
-                    .regular(metadataText(label: "agent:", value: profileName))
+                    .regular(
+                        metadataText(label: SubAgentPresentation.agentLabel, value: profileName)
+                    )
                 )
             }
             if let taskID = snapshot.taskID?.nilIfBlank {
                 var taskText = metadataText(
-                    label: "task:",
+                    label: SubAgentPresentation.taskLabel,
                     value: InlineTextTruncation.inlineText(taskID)
                 )
                 if let attempt = snapshot.taskAttemptOrdinal {
                     taskText += " · " + metadataText(
-                        label: "attempt:",
+                        label: SubAgentPresentation.attemptLabel,
                         value: String(attempt)
                     )
                 }
@@ -192,7 +194,7 @@ extension TerminalSubAgentOverviewLayout {
             ?? snapshot.name.nilIfBlank
             ?? snapshot.id
         let agentText = metadataText(
-            label: "agent:",
+            label: SubAgentPresentation.agentLabel,
             value: InlineTextTruncation.inlineText(agent)
         )
         guard let model = modelLine(
@@ -269,24 +271,12 @@ extension TerminalSubAgentOverviewLayout {
     static func metricsFragment(
         _ snapshot: DirectSubAgentRuntime.AgentSnapshot
     ) -> String? {
-        guard let metrics = snapshot.latestMetrics else {
-            return nil
-        }
-        let counters: [(String, Int)] = [
-            metrics.cachedPromptTokenCount.map { ("c:", $0) },
-            metrics.promptTokenCount.map { ("p:", $0) },
-            metrics.completionTokenCount.map { ("g:", $0) }
-        ].compactMap(\.self)
+        let counters = SubAgentPresentation.tokenCounters(snapshot.latestMetrics)
         guard !counters.isEmpty else {
             return nil
         }
         return counters
-            .map { label, value in
-                metricText(
-                    label: label,
-                    value: StatusMetricsFormatting.tokenCountText(value)
-                )
-            }
+            .map { metricText(label: $0.label, value: $0.value) }
             .joined(separator: " ")
     }
 
@@ -299,7 +289,7 @@ extension TerminalSubAgentOverviewLayout {
         modelTitleResolver: (String) -> String
     ) -> String? {
         modelTitle(snapshot, modelTitleResolver: modelTitleResolver).map {
-            metadataText(label: "model:", value: $0)
+            metadataText(label: SubAgentPresentation.modelLabel, value: $0)
         }
     }
 
@@ -311,8 +301,7 @@ extension TerminalSubAgentOverviewLayout {
         _ snapshot: DirectSubAgentRuntime.AgentSnapshot,
         modelTitleResolver: (String) -> String
     ) -> String? {
-        guard let modelID = snapshot.configuredModelID?.nilIfBlank
-            ?? snapshot.modelID?.nilIfBlank else {
+        guard let modelID = SubAgentPresentation.modelID(of: snapshot) else {
             return nil
         }
         return InlineTextTruncation.inlineText(modelTitleResolver(modelID))

@@ -29,9 +29,7 @@ public struct ZenTaskGraphCard: View {
 
     public var body: some View {
         let graph = overview.graph
-        let tasks = overview.tasks.sorted { lhs, rhs in
-            lhs.task.order != rhs.task.order ? lhs.task.order < rhs.task.order : lhs.task.id < rhs.task.id
-        }
+        let tasks = TaskPresentation.sorted(overview.tasks)
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("🫧 Tasks")
@@ -124,15 +122,16 @@ struct ZenTaskRow: View {
                 ZenTextRun(text: task.dependsOn.joined(separator: ", "), color: palette.inlineCodeForeground)
             ])
         }
-        if !view.blockedBy.isEmpty {
+        switch TaskPresentation.blockage(of: view) {
+        case let .waitsFor(taskIDs):
             parts.append([
                 ZenTextRun(text: "waits for ", color: palette.textMuted),
-                ZenTextRun(text: view.blockedBy.joined(separator: ", "), color: palette.statusQueued)
+                ZenTextRun(text: taskIDs.joined(separator: ", "), color: palette.statusQueued)
             ])
-        } else if let reason = ZenTranscriptText.nonBlank(view.blockedReason),
-                  !view.isRunnable,
-                  task.status != .completed {
+        case let .reason(reason):
             parts.append([ZenTextRun(text: ZenTranscriptText.inline(reason) ?? reason, color: palette.textMuted)])
+        case nil:
+            break
         }
         var runs: [ZenTextRun] = []
         for (index, part) in parts.enumerated() {

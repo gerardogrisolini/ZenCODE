@@ -46,7 +46,7 @@ extension ZenWindowSession {
             draft = ""
             sendMention(mention, line: line)
         case .missingText:
-            appendLocalNow(.local(text: Self.mentionMissingTextMessage, isFailure: true))
+            appendLocalNow(.local(text: SharedChatMentionParser.missingTextMessage, isFailure: true))
         case .none:
             if route(line) {
                 draft = ""
@@ -118,7 +118,10 @@ extension ZenWindowSession {
             startBeside(line, menuAnchor: menuAnchor)
         case .queue:
             guard queuedLines.count < Self.queueCapacity else {
-                appendLocalNow(.local(text: Self.queueFullMessage, isFailure: true))
+                appendLocalNow(.local(
+                    text: ChatSessionNoticeText.promptQueueFullText(isPromptRunning: isLineRunning),
+                    isFailure: true
+                ))
                 return false
             }
             queuedLines.append(ZenQueuedLine(text: line))

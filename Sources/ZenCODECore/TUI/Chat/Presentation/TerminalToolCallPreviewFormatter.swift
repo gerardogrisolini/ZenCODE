@@ -36,7 +36,9 @@ import ZenCODERuntime
 /// whole row that the file artifacts show, from its marker to the right edge;
 /// the `ESC[K` that fills that blank tail is the only thing the repaint erases.
 /// An empty row of an addition or a removal carries the same tint, from its
-/// marker alone.
+/// marker alone. The rows of a source text are highlighted in order with what
+/// the rows before them left open, so a block comment or a multi-line string
+/// that spans rows is colored as in a code block (``syntaxState``).
 /// There is no row limit, no elision, and no line number.
 ///
 /// Other output interrupts a call without ending it (``interrupt(columns:)``):
@@ -205,6 +207,13 @@ struct TerminalToolCallPreviewFormatter: Sendable {
     /// The raw text each patch argument of the call received, by name: the
     /// patch the call applies names its target (``DrawnCall/path``).
     private var patchTexts: [String: String] = [:]
+    /// What the source rows already repainted left open (a block comment, a
+    /// multi-line string), kept across rows and across an interruption like the
+    /// state of a code block, so a row inside a construct that spans rows is
+    /// colored as it is in the block the text ends up in. Each source (an
+    /// argument, a string of an edit list) starts from nothing, and a patch,
+    /// whose lines the code block highlights one at a time, never uses it.
+    private var syntaxState = TerminalCodeBlockRenderer.SyntaxState()
     /// The terminal-safe text written on the current source row, without the
     /// inset and the marker.
     private var row = ""
@@ -460,6 +469,7 @@ struct TerminalToolCallPreviewFormatter: Sendable {
         let output = closeRow(columns: columns)
         parameter = nil
         swallowsLineFeed = false
+        syntaxState = TerminalCodeBlockRenderer.SyntaxState()
         return output
     }
 
@@ -485,7 +495,7 @@ struct TerminalToolCallPreviewFormatter: Sendable {
             resetRow()
             return ""
         }
-        let output = repaint(
+        let output = repaintSourceRow(
             marker: marker,
             background: rowBackground(marker),
             columns: columns
@@ -548,6 +558,8 @@ struct TerminalToolCallPreviewFormatter: Sendable {
                 output += appendCode(decoded, marker: marker, columns: columns)
             case let .stringEnded(marker):
                 output += closeRow(marker: marker, columns: columns)
+                // The next string is another source.
+                syntaxState = TerminalCodeBlockRenderer.SyntaxState()
             }
         }
         return output
@@ -716,14 +728,14 @@ struct TerminalToolCallPreviewFormatter: Sendable {
             // too narrow to repaint, keeps the plain marker.
             let rowText: String
             if row.isEmpty {
-                let repainted = repaint(
+                let repainted = repaintSourceRow(
                     marker: marker,
                     background: rowBackground(marker),
                     columns: columns
                 )
                 rowText = repainted.isEmpty ? markerText(marker) : repainted
             } else {
-                rowText = repaint(
+                rowText = repaintSourceRow(
                     marker: marker,
                     background: rowBackground(marker),
                     columns: columns
@@ -776,24 +788,50 @@ struct TerminalToolCallPreviewFormatter: Sendable {
         return output
     }
 
-    /// The colored copy of the current row, written over the plain one from
-    /// its first cell, or nothing when that copy could cover different cells.
-    /// The width is read last, only for a row that would otherwise be
+    /// The colored copy of the current source row, written over the plain one
+    /// from its first cell, or nothing when that copy could cover different
+    /// cells. The width is read last, only for a row that would otherwise be
     /// repainted.
-    private func repaint(
+    ///
+    /// The row is highlighted with what the rows before it left open
+    /// (``syntaxState``), and leaves open what it opens. It is tokenized
+    /// whether or not it is repainted: a row with non-ASCII text or wider than
+    /// the terminal is not repainted but still opens or closes a comment. A
+    /// channel that is not interactive repaints nothing, so nothing is
+    /// tokenized. A row that an interruption ended is a row of its own.
+    private mutating func repaintSourceRow(
         marker: CodeMarker?,
         background: String?,
         columns: () -> Int
     ) -> String {
         let language = language
         let palette = palette
-        return repaint(marker: marker, background: background, columns: columns) {
-            TerminalCodeBlockRenderer.renderLine($0, language: language, palette: palette)
+        var state = syntaxState
+        var isHighlighted = false
+        let output = repaint(marker: marker, background: background, columns: columns) {
+            isHighlighted = true
+            return TerminalCodeBlockRenderer.renderLine(
+                $0,
+                language: language,
+                palette: palette,
+                syntaxState: &state
+            )
         }
+        if isInteractive, !isHighlighted, !row.isEmpty {
+            _ = TerminalCodeBlockRenderer.renderLine(
+                row,
+                language: language,
+                palette: palette,
+                syntaxState: &state
+            )
+        }
+        syntaxState = state
+        return output
     }
 
-    /// ``repaint(marker:background:columns:)`` with the colored copy of the row
-    /// that `highlight` returns, called only for a row that may be repainted.
+    /// ``repaintSourceRow(marker:background:columns:)`` with the colored copy
+    /// of the row that `highlight` returns, called only for a row that may be
+    /// repainted.
     /// A row with a `background` tint is repainted even when its colors would
     /// look the same, since the tint alone changes it.
     private func repaint(
@@ -870,6 +908,7 @@ struct TerminalToolCallPreviewFormatter: Sendable {
         path = ""
         language = nil
         diffState = TerminalCodeBlockRenderer.DiffState()
+        syntaxState = TerminalCodeBlockRenderer.SyntaxState()
         patchLine = ""
         patchLineIsSplit = false
         patchArgument = ""

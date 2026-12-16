@@ -404,43 +404,19 @@ enum ZenMemoryEntryText {
     /// tags (left out when there are none), joined by ` · `, as the terminal's
     /// list shows them.
     static func subtitle(of entry: MemoryEntry, timeZone: TimeZone) -> String {
-        var parts = [listTime(entry.createdAt, timeZone: timeZone), entry.category.rawValue]
-        let tags = entry.tags.compactMap { ZenTranscriptText.inline($0, limit: 80) }
-        if !tags.isEmpty {
-            parts.append(tags.joined(separator: ", "))
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    /// The journal timestamp of `date` in `timeZone` without the zone's name
-    /// that follows it, as the terminal's list shows it.
-    static func listTime(_ date: Date, timeZone: TimeZone) -> String {
-        let stamp = MemoryService.timestampString(date, timeZone: timeZone)
-        let suffix = " " + timeZone.identifier
-        return stamp.hasSuffix(suffix) ? String(stamp.dropLast(suffix.count)) : stamp
+        MemoryEntry.metadataLine(
+            time: entry.listCreationTime(timeZone: timeZone),
+            category: entry.category.rawValue,
+            tags: entry.tags.compactMap { ZenTranscriptText.inline($0, limit: 80) }
+        )
     }
 
     /// The metadata of the terminal's detail, in its order, the empty ones
     /// left out; never the embedding vector.
     static func fields(of entry: MemoryEntry, timeZone: TimeZone) -> [Field] {
-        var fields: [Field] = []
-        func add(_ label: String, _ value: String?) {
-            guard let value = value.flatMap({ ZenTranscriptText.inline($0) }) else { return }
-            fields.append(Field(label: label, value: value))
+        entry.metadataFields(timeZone: timeZone).compactMap { field in
+            ZenTranscriptText.inline(field.value).map { Field(label: field.label, value: $0) }
         }
-        add("ID", entry.id.uuidString)
-        add("Status", entry.isArchived ? "Archived" : "Active")
-        add("Category", entry.category.rawValue)
-        add("Author", entry.author)
-        add("Tags", entry.tags.isEmpty ? nil : entry.tags.joined(separator: ", "))
-        add("Source", entry.source)
-        add("Trust", entry.trust)
-        add("Confidence", String(format: "%.2f", Double(entry.confidence)))
-        add("Access count", String(entry.accessCount))
-        add("Created", MemoryService.timestampString(entry.createdAt, timeZone: timeZone))
-        add("Updated", MemoryService.timestampString(entry.updatedAt, timeZone: timeZone))
-        add("Embedding model", entry.embeddingModel)
-        return fields
     }
 
     /// The whole content, bounded (`ZenTranscriptText.longTextLimit`), with
@@ -459,12 +435,7 @@ enum ZenMemoryEntryText {
                 output.append(character)
                 continue
             }
-            let isUnsafe = character.unicodeScalars.contains { scalar in
-                CharacterSet.controlCharacters.contains(scalar)
-                    || scalar.properties.isBidiControl
-                    || scalar.properties.isJoinControl
-            }
-            output.append(isUnsafe ? " " : character)
+            output.append(TextSafety.hasUnsafeScalar(character) ? " " : character)
         }
         return output
     }

@@ -33,7 +33,7 @@ public struct ChatMemoryIndex: Sendable, Equatable {
         /// The `Updated:` line of the entry, if it has one.
         public let updated: String?
         /// The entry is archived: it is no longer recalled, and the text index
-        /// marks it with ``ChatMemoryIndex/archivedLabel``.
+        /// marks it with ``MemoryEntry/archivedLabel``.
         public let isArchived: Bool
 
         package init(
@@ -78,9 +78,6 @@ public struct ChatMemoryIndex: Sendable, Equatable {
     static let maximumLineLength = 80
     /// The most tags an index entry lists.
     static let maximumTagCount = 12
-    /// The indicator of an archived entry, in the text index and in the
-    /// interactive panel (`TerminalMemoryPanelController.archivedLabel`).
-    package static let archivedLabel = "Archived"
 
     /// The agent whose entries these are: the name of the selected profile,
     /// or the author of a session without one (`MemoryAuthorScope`).

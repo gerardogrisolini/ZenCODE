@@ -8,151 +8,24 @@
 import Foundation
 import ZenCODERuntime
 
-/// Terminal-local, bounded shared-chat history used exclusively by the input
-/// panel reader. It is intentionally absent from session snapshots.
-struct TerminalSharedChatReadingBuffer: Sendable {
-    static let capacity = AgentSharedChat.maximumRetainedMessagesPerRoom
-
-    private(set) var messages: [AgentSharedChat.Message] = []
-    /// Reader history is deliberately independent from the scrolling transcript.
-    /// Outbound and inbound messages both arrive through the room observation and
-    /// remain readable here without being appended to that transcript.
-    private var messageIDs: Set<UUID> = []
-    /// Only messages written by the coordinator or an agent participate in the
-    /// unread boundary. Operator messages remain in `messages` for history, but
-    /// are already known to the human who wrote them and must never become
-    /// unread merely because the observation stream replayed them.
-    private var unreadMessageIDs: Set<UUID> = []
-    private(set) var unreadCount = 0
-    /// The message currently selected by the open reader. Keeping an identity
-    /// rather than an array offset lets new arrivals leave the selection in
-    /// place while the bounded history grows.
-    private(set) var selectedMessageID: UUID?
-    private(set) var isReaderOpen = false
-
-    /// The message the reader should show when it opens. Unread messages are
-    /// retained as a suffix of the non-operator history; operator messages may
-    /// be interleaved because they remain visible in the bounded transcript.
-    /// With no unread arrivals, opening still starts at the newest message as
-    /// it did before.
-    var readerOpeningMessageID: UUID? {
-        guard !messages.isEmpty else { return nil }
-        return messages.first(where: { unreadMessageIDs.contains($0.id) })?.id
-            ?? messages.last?.id
-    }
-
-    /// Opening shows (and therefore consumes) only the first unread message.
-    /// The remaining non-operator unread suffix is consumed progressively as
-    /// the operator advances through it.
-    var readerOpeningUnreadCount: Int {
-        max(0, unreadMessageIDs.count - (unreadMessageIDs.isEmpty ? 0 : 1))
-    }
-
-    /// Adds transcript messages once per `Message.id` and returns the entries
-    /// newly retained by the reader. The return value lets callers avoid
-    /// refreshing an open dock for a replay without coupling this reader's
-    /// history to card-rendering deduplication.
-    ///
-    /// `isReaderVisible` is `false` while an open reader is hidden (a
-    /// `/subagent` or `/artifacts` panel hides the bottom layout): the
-    /// automatic move to the newest message still follows the dock, but
-    /// consumes nothing, so every arrival stays unread until the operator
-    /// sees it.
-    @discardableResult
-    mutating func append(
-        _ newMessages: [AgentSharedChat.Message],
-        isReaderVisible: Bool = true
-    ) -> [AgentSharedChat.Message] {
-        let appended = newMessages.filter { messageIDs.insert($0.id).inserted }
-        guard !appended.isEmpty else { return [] }
-        messages.append(contentsOf: appended)
-        if messages.count > Self.capacity {
-            let overflow = messages.count - Self.capacity
-            let evicted = Array(messages.prefix(overflow))
-            messages.removeFirst(overflow)
-            messageIDs.subtract(evicted.map(\.id))
-            unreadMessageIDs.subtract(evicted.map(\.id))
-        }
-        unreadMessageIDs.formUnion(
-            appended
-                .filter { messageIDs.contains($0.id) && $0.sender.kind != .operator }
-                .map(\.id)
-        )
-        unreadCount = unreadMessageIDs.count
-
-        guard isReaderOpen else { return appended }
-        // `TerminalSharedChatReaderDock.replace` selects the newest message
-        // when the previous selection fell out of the bounded history. Mirror
-        // that fallback here so an automatic move to the last message also
-        // advances the read marker, when the reader is on screen.
-        guard let selectedMessageID,
-              messages.contains(where: { $0.id == selectedMessageID }) else {
-            self.selectedMessageID = messages.last?.id
-            if isReaderVisible {
-                markRead()
-            }
-            return appended
-        }
-        return appended
-    }
-
-    /// Opens the reader at the first unread retained message when one exists.
-    /// Opening remains an explicit read action, so the first unread arrival is
-    /// consumed only after the visible reader state is committed. With no
-    /// unread arrivals, opening starts at the newest retained message as before.
-    mutating func openReader() {
-        isReaderOpen = true
-        selectedMessageID = readerOpeningMessageID
-        if let selectedMessageID {
-            unreadMessageIDs.remove(selectedMessageID)
-            unreadCount = unreadMessageIDs.count
-        }
-    }
-
-    mutating func closeReader() {
-        isReaderOpen = false
-        selectedMessageID = nil
-    }
-
-    /// Retained for callers that explicitly consume the whole buffer.
-    mutating func markRead() {
-        unreadMessageIDs.removeAll(keepingCapacity: true)
-        unreadCount = 0
-    }
-
-    /// Applies message-selection navigation to the reader state. Scrolling
-    /// within a message intentionally does not change the read marker: only
-    /// selecting an unread message advances the read boundary through that
-    /// message. Moving backwards never makes a message unread again.
+extension SharedChatReadingBuffer {
+    /// Applies a reader action to the open reader's selection: the message
+    /// moves are the shared buffer's, and scrolling within a message
+    /// intentionally changes nothing here (only the status bar's view of the
+    /// message scrolls, and the read marker stays where it is).
     mutating func navigate(_ action: TerminalSharedChatReaderAction) {
-        guard isReaderOpen, !messages.isEmpty else { return }
-        let currentIndex = selectedMessageID.flatMap { id in
-            messages.firstIndex { $0.id == id }
-        } ?? (messages.count - 1)
-        var targetIndex = currentIndex
-
         switch action {
         case .previousMessage:
-            targetIndex = max(0, currentIndex - 1)
+            navigate(.previous)
         case .nextMessage:
-            targetIndex = min(messages.count - 1, currentIndex + 1)
+            navigate(.next)
         case .firstMessage:
-            targetIndex = 0
+            navigate(.first)
         case .lastMessage:
-            targetIndex = messages.count - 1
+            navigate(.last)
         case .scrollUp, .scrollDown, .pageUp, .pageDown:
             return
         }
-
-        selectedMessageID = messages[targetIndex].id
-        guard unreadMessageIDs.contains(messages[targetIndex].id) else {
-            return
-        }
-        // Selecting an unread message advances the boundary through that
-        // message. Operator entries are skipped by the ID set, so they cannot
-        // consume or create unread state when interleaved with agent traffic.
-        unreadMessageIDs.subtract(messages.prefix(through: targetIndex).map(\.id))
-        unreadCount = unreadMessageIDs.count
     }
 }
 
@@ -203,7 +76,7 @@ struct TerminalSharedChatReaderDock: Sendable, Equatable {
         selection: Selection = .preserve
     ) {
         let selectedID = self.entries.indices.contains(selectedIndex) ? self.entries[selectedIndex].id : nil
-        self.entries = Array(entries.suffix(TerminalSharedChatReadingBuffer.capacity))
+        self.entries = Array(entries.suffix(SharedChatReadingBuffer.capacity))
         let eligibleCount = self.entries.reduce(into: 0) { count, entry in
             if entry.countsTowardUnread { count += 1 }
         }

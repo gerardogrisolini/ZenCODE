@@ -572,74 +572,28 @@ extension TerminalStatusBar {
     }
 
     nonisolated func statusTextLocked(state: inout State) -> String {
-        let tokensUsed = state.latestContextWindow?.usedTokens
-        ?? state.latestMetrics?.totalTokenCount
-        var fragments: [String] = []
-        if let accessModeFragment = Self.accessModeStatusFragment(state.localExecAccessMode) {
-            fragments.append(accessModeFragment)
-        }
-        if let voiceFragment = Self.voiceStatusFragment(voiceMode: state.voiceModeState) {
-            fragments.append(voiceFragment)
-        }
-        if state.latestModelID != nil, state.isProcessing {
-            let loader = Self.spinnerFrames[state.spinnerIndex % Self.spinnerFrames.count]
-            fragments.append(loader)
-        }
-        if let latestAgentName = state.latestAgentName {
-            fragments.append(Self.agentNameStatusFragment(latestAgentName))
-        }
-        if let latestModelID = state.latestModelID {
-            fragments.append(
-                Self.modelStatusFragment(
-                    modelID: latestModelID,
-                    thinkingSelection: state.latestThinkingSelection
-                )
-            )
-        }
-        if tokensUsed != nil || state.latestContextWindow?.maxTokens != nil {
-            let contextText = StatusMetricsFormatting.tokenWindowText(
-                usedTokens: state.latestContextWindow?.usedTokens,
-                metricUsedTokens: tokensUsed,
-                maxTokens: state.latestContextWindow?.maxTokens
-            )
-            fragments.append(contextText)
-        }
-        if state.isProcessing, let startInstant = state.processingStartInstant {
-            // Live elapsed time while the request is running. Whole seconds keep
-            // the fragment stable between ticks so only the spinner-driven
-            // redraws (already happening) carry the once-per-second change.
-            let elapsedSeconds = Double(
-                startInstant.duration(to: ContinuousClock.now).components.seconds
-            )
-            fragments.append(StatusMetricsFormatting.durationText(elapsedSeconds))
-        } else if let duration = state.latestMetrics?.responseDurationSeconds {
-            fragments.append(StatusMetricsFormatting.durationText(duration))
-        }
-        if let latestMetrics = state.latestMetrics,
-           let tokenCountsText = Self.styledGenerationTokenCountsFragment(latestMetrics) {
-            fragments.append(tokenCountsText)
-        }
-        if let latestMetrics = state.latestMetrics,
-           let throughputText = Self.styledGenerationThroughputFragment(latestMetrics) {
-            fragments.append(throughputText)
-        }
-        if let latestSubscriptionUsage = state.latestSubscriptionUsage,
-           let usageText = Self.styledSubscriptionUsageFragment(latestSubscriptionUsage) {
-            fragments.append(usageText)
-        }
-        if let latestGitStatusSummary = state.latestGitStatusSummary {
-            fragments.append(Self.gitStatusFragment(summary: latestGitStatusSummary))
-        }
-        return fragments.joined(separator: " · ")
-    }
-
-    static func accessModeStatusFragment(_ accessMode: AgentLocalExecAccessMode) -> String? {
-        switch accessMode {
-        case .standard:
-            return nil
-        case .fullAccess:
-            return "\(TerminalStyle.Status.failure)●\(TerminalStyle.reset)"
-        }
+        let spinnerIndex = state.spinnerIndex
+        let line = StatusLineState(
+            localExecAccessMode: state.localExecAccessMode,
+            voice: state.voiceModeState,
+            isProcessing: state.isProcessing,
+            elapsedSeconds: state.processingStartInstant.map { startInstant in
+                // Live elapsed time while the request is running. Whole seconds keep
+                // the fragment stable between ticks so only the spinner-driven
+                // redraws (already happening) carry the once-per-second change.
+                Double(startInstant.duration(to: ContinuousClock.now).components.seconds)
+            },
+            modelID: state.latestModelID,
+            thinking: state.latestThinkingSelection,
+            agentName: state.latestAgentName,
+            metrics: state.latestMetrics,
+            contextWindow: state.latestContextWindow,
+            subscriptionUsage: state.latestSubscriptionUsage,
+            gitStatus: state.latestGitStatusSummary
+        )
+        return StatusLine.fragments(for: line)
+            .map { Self.statusFragmentText($0, spinnerIndex: spinnerIndex) }
+            .joined(separator: StatusLine.separator)
     }
 
     /// The microphone with U+20E0 COMBINING ENCLOSING CIRCLE BACKSLASH: the
@@ -648,27 +602,15 @@ extension TerminalStatusBar {
     static let pausedVoiceGlyph = "🎤\u{20E0}"
 
     /// The voice-mode indicator, the first fragment after the full-access dot:
-    /// voice mode's state, as the app's indicator names it. Reading aloud wins
-    /// over the pause, the pause over the start; `nil` while voice mode is
-    /// off.
-    static func voiceStatusFragment(voiceMode: VoiceModeSessionState) -> String? {
-        guard voiceMode.isOn else { return nil }
-        let glyph: String
-        let style: String
-        if voiceMode.isSpeaking {
-            glyph = "🔊"
-            style = TerminalStyle.Status.active
-        } else if voiceMode.isPaused {
-            glyph = Self.pausedVoiceGlyph
-            style = TerminalStyle.Text.muted
-        } else if voiceMode.isStarting {
-            glyph = "🎙️"
-            style = TerminalStyle.Text.muted
-        } else {
-            glyph = "🎤"
-            style = TerminalStyle.Status.active
+    /// voice mode's state as a glyph in the indicator's color.
+    static func voiceStatusFragment(_ indicator: StatusLineVoiceIndicator) -> String {
+        let glyph = switch indicator {
+        case .readingAloud: "🔊"
+        case .paused: Self.pausedVoiceGlyph
+        case .starting: "🎙️"
+        case .listening: "🎤"
         }
-        return "\(style)\(glyph)\(TerminalStyle.reset)"
+        return styledStatusText([StatusLineRun(glyph, style: indicator.style)])
     }
 
 }

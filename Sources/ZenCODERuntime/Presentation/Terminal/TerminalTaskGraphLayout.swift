@@ -18,67 +18,14 @@ package enum TerminalTaskGraphLayout {
         tasks: [TaskRecordView],
         ansiEnabled: Bool = AgentOutput.standardErrorIsTerminal
     ) -> String {
-        let completed = tasks.filter { $0.task.status == .completed }.count
-        let running = tasks.filter { $0.task.status == .inProgress }.count
-        let validating = tasks.filter { $0.task.status == .awaitingValidation }.count
-        let waiting = tasks.filter { $0.task.status == .pending }.count
-        let blocked = tasks.filter { $0.task.status == .blocked }.count
-        let failed = tasks.filter { $0.task.status == .failed }.count
-
-        var summary = ["\(tasks.count) total"]
-        if running > 0 {
-            summary.append(
+        let summary = TaskPresentation.summarySegments(tasks).map { segment in
+            segment.role.map {
                 summarySegment(
-                    "▸ \(running) running",
-                    color: TerminalStyle.Status.active,
+                    segment.text,
+                    color: TerminalStyle.Status.color(for: $0),
                     ansiEnabled: ansiEnabled
                 )
-            )
-        }
-        if completed > 0 {
-            summary.append(
-                summarySegment(
-                    "✓ \(completed) completed",
-                    color: TerminalStyle.Status.success,
-                    ansiEnabled: ansiEnabled
-                )
-            )
-        }
-        if validating > 0 {
-            summary.append(
-                summarySegment(
-                    "◇ \(validating) awaiting validation",
-                    color: TerminalStyle.Status.inactive,
-                    ansiEnabled: ansiEnabled
-                )
-            )
-        }
-        if waiting > 0 {
-            summary.append(
-                summarySegment(
-                    "◇ \(waiting) waiting",
-                    color: TerminalStyle.Status.inactive,
-                    ansiEnabled: ansiEnabled
-                )
-            )
-        }
-        if blocked > 0 {
-            summary.append(
-                summarySegment(
-                    "⊘ \(blocked) blocked",
-                    color: TerminalStyle.Status.queued,
-                    ansiEnabled: ansiEnabled
-                )
-            )
-        }
-        if failed > 0 {
-            summary.append(
-                summarySegment(
-                    "✗ \(failed) failed",
-                    color: TerminalStyle.Status.failure,
-                    ansiEnabled: ansiEnabled
-                )
-            )
+            } ?? segment.text
         }
 
         let orange = TerminalStyle.Accent.primary
@@ -95,31 +42,20 @@ package enum TerminalTaskGraphLayout {
             return lines.joined(separator: "\n") + "\n"
         }
 
-        for view in tasks.sorted(by: { lhs, rhs in
-            if lhs.task.order != rhs.task.order { return lhs.task.order < rhs.task.order }
-            return lhs.task.id < rhs.task.id
-        }) {
-            let marker: String
-            switch view.task.status {
-            case .completed: marker = "✓"
-            case .inProgress: marker = "▸"
-            case .awaitingValidation: marker = "◇"
-            case .blocked: marker = "⊘"
-            case .failed: marker = "✗"
-            case .cancelled: marker = "—"
-            case .pending: marker = "○"
-            }
+        for view in TaskPresentation.sorted(tasks) {
+            let marker = TaskPresentation.glyph(for: view.task.status)
             var suffix: [String] = []
             suffix.append("complexity: `\(view.task.complexity)/10`")
             if let agentID = view.task.assigneeAgentID {
                 suffix.append(agentID)
             }
-            if !view.blockedBy.isEmpty {
-                suffix.append("waits: " + view.blockedBy.map { "`\($0)`" }.joined(separator: ", "))
-            } else if let reason = view.blockedReason,
-                      !view.isRunnable,
-                      view.task.status != .completed {
+            switch TaskPresentation.blockage(of: view) {
+            case let .waitsFor(taskIDs):
+                suffix.append("waits: " + taskIDs.map { "`\($0)`" }.joined(separator: ", "))
+            case let .reason(reason):
                 suffix.append(reason)
+            case nil:
+                break
             }
             let metadata = suffix.joined(separator: " · ")
             lines.append("\(marker) `\(view.task.id)`  \(ChatSessionNoticeText.escapedTaskMarkdown(view.task.title))")

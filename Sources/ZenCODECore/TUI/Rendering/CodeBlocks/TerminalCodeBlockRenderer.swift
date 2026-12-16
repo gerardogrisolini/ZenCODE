@@ -20,34 +20,6 @@ enum TerminalCodeBlockRenderer {
         let number: String
     }
 
-    struct SyntaxProfile {
-        var keywords: Set<String>
-        var types: Set<String>
-        var constants: Set<String>
-        var lineComments: [String]
-        var attributePrefixes: Set<Character>
-        var directivePrefixes: Set<Character>
-        var stringDelimiters: Set<Character>
-        var allowsSwiftRawStrings: Bool
-
-        static let generic = SyntaxProfile(
-            keywords: [
-                "and", "as", "async", "await", "break", "case", "catch", "class",
-                "const", "continue", "def", "default", "do", "else", "enum",
-                "except", "false", "for", "func", "function", "if", "import",
-                "in", "let", "nil", "null", "return", "static", "struct",
-                "switch", "throw", "true", "try", "var", "while", "yield"
-            ],
-            types: [],
-            constants: ["false", "nil", "none", "null", "true"],
-            lineComments: ["//", "#"],
-            attributePrefixes: ["@"],
-            directivePrefixes: [],
-            stringDelimiters: ["\"", "'", "`"],
-            allowsSwiftRawStrings: false
-        )
-    }
-
     /// Renders a complete fenced-code presentation. The caller supplies the
     /// visible width of the code surface (or zero when no width is known). This
     /// is deliberately shared by the document visitor and the streaming
@@ -66,6 +38,7 @@ enum TerminalCodeBlockRenderer {
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
         var diffState = DiffState()
+        var syntaxState = SyntaxState()
         let body = normalizedCode
             .split(separator: "\n", omittingEmptySubsequences: false)
             .flatMap { line in
@@ -76,7 +49,8 @@ enum TerminalCodeBlockRenderer {
                     palette: palette,
                     diffKind: isDiffLanguage(language)
                         ? diffState.classify(diffSourceLine(String(line), language: language)) : nil,
-                    usesEraseToEndOfLine: usesEraseToEndOfLine
+                    usesEraseToEndOfLine: usesEraseToEndOfLine,
+                    syntaxState: &syntaxState
                 )
             }
         return ([
@@ -97,16 +71,7 @@ enum TerminalCodeBlockRenderer {
         palette: TerminalMarkdownPalette,
         usesEraseToEndOfLine: Bool = false
     ) -> String {
-        let title: String
-        if isDiffLanguage(language) {
-            title = "Code · Diff" + (diffSourceLanguage(language).map {
-                " · \($0.prefix(1).uppercased())\($0.dropFirst())"
-            } ?? "")
-        } else if let language = normalizedLanguage(language), !language.isEmpty {
-            title = "Code · \(language.prefix(1).uppercased())\(language.dropFirst())"
-        } else {
-            title = "Code"
-        }
+        let title = CodeLanguage.headerTitle(language: terminalSafeLanguage(language))
         return renderBackgroundRow(
             "  \(title)",
             width: width,
@@ -120,13 +85,17 @@ enum TerminalCodeBlockRenderer {
     /// grapheme boundaries by `TerminalANSIText`, preserving ANSI state and
     /// display width. Continuation rows restart at the code column with no
     /// marker; artifact diffs keep their line-number gutter on every row.
+    /// `syntaxState` carries the comments, strings and tags the previous line
+    /// of the block left open, and becomes what this line leaves open. Diff
+    /// lines are highlighted one at a time and leave it untouched.
     static func renderCodeLine(
         _ line: String,
         language: String?,
         width: Int,
         palette: TerminalMarkdownPalette,
         diffKind: DiffLineKind? = nil,
-        usesEraseToEndOfLine: Bool = false
+        usesEraseToEndOfLine: Bool = false,
+        syntaxState: inout SyntaxState
     ) -> [String] {
         let artifactRow = artifactDiffRow(line, language: language)
         let sourceLine = artifactRow?.source ?? line
@@ -142,7 +111,7 @@ enum TerminalCodeBlockRenderer {
             )
             background = diffRowTint(kind, palette: palette) ?? palette.codeBackground
         } else {
-            highlighted = renderLine(line, language: language, palette: palette)
+            highlighted = renderLine(line, language: language, palette: palette, syntaxState: &syntaxState)
             background = palette.codeBackground
         }
         let rowStyle = "\(palette.codeForeground)\(background)"
@@ -180,11 +149,31 @@ enum TerminalCodeBlockRenderer {
         }
     }
 
+    /// Highlights a single source line, with nothing open before it.
     static func renderLine(
         _ line: String,
         language: String?,
         palette: TerminalMarkdownPalette = .detected,
         dataSyntaxColors: DataSyntaxColors? = nil
+    ) -> String {
+        var syntaxState = SyntaxState()
+        return renderLine(
+            line,
+            language: language,
+            palette: palette,
+            dataSyntaxColors: dataSyntaxColors,
+            syntaxState: &syntaxState
+        )
+    }
+
+    /// Highlights one line of a block, continuing what `syntaxState` left
+    /// open. Diff lines are highlighted one at a time and leave it untouched.
+    static func renderLine(
+        _ line: String,
+        language: String?,
+        palette: TerminalMarkdownPalette = .detected,
+        dataSyntaxColors: DataSyntaxColors? = nil,
+        syntaxState: inout SyntaxState
     ) -> String {
         if isDiffLanguage(language) {
             return renderDiffLine(
@@ -193,27 +182,13 @@ enum TerminalCodeBlockRenderer {
                 palette: palette
             )
         }
-        let safeLine = terminalSafeSourceLine(line)
-        let normalized = normalizedLanguage(language)
-        switch normalized {
-        case "css":
-            return renderCSSLine(safeLine, palette: palette)
-        case "html", "xml":
-            return renderMarkupLine(safeLine, palette: palette)
-        case "json", "jsonc", "toml", "yaml":
-            return renderDataLine(
-                safeLine,
-                language: normalized,
-                palette: palette,
-                syntaxColors: dataSyntaxColors
-            )
-        default:
-            return renderProfileLine(
-                safeLine,
-                profile: profile(for: normalized),
-                palette: palette
-            )
-        }
+        return highlightedSourceLine(
+            terminalSafeSourceLine(line),
+            grammar: grammar(for: normalizedLanguage(language)),
+            palette: palette,
+            dataSyntaxColors: dataSyntaxColors,
+            state: &syntaxState
+        )
     }
 
     /// Applies a background to every column of a physical code row. Syntax
@@ -310,43 +285,14 @@ enum TerminalCodeBlockRenderer {
         return "�"
     }
 
+    /// A fence language made safe to show: the header names it, so it goes
+    /// through ``terminalSafeSourceLine(_:)`` before the shared language rules
+    /// read it.
+    static func terminalSafeLanguage(_ language: String?) -> String? {
+        language.map(terminalSafeSourceLine)
+    }
+
     static func normalizedLanguage(_ language: String?) -> String? {
-        guard let language = language.map(terminalSafeSourceLine)?.lowercased() else {
-            return nil
-        }
-        switch language {
-        case "bash", "sh", "shell", "zsh":
-            return "shell"
-        case "c++", "cc", "cpp", "cxx":
-            return "cpp"
-        case "c#", "csharp":
-            return "csharp"
-        case "dockerfile":
-            return "docker"
-        case "htm", "xhtml":
-            return "html"
-        case "javascript", "js", "jsx", "mjs":
-            return "javascript"
-        case "kt", "kts":
-            return "kotlin"
-        case "md", "markdown":
-            return "markdown"
-        case "objective-c", "objc":
-            return "objc"
-        case "py":
-            return "python"
-        case "rb":
-            return "ruby"
-        case "rs":
-            return "rust"
-        case "swift", "swiftui":
-            return "swift"
-        case "ts", "tsx":
-            return "typescript"
-        case "yml":
-            return "yaml"
-        default:
-            return language
-        }
+        CodeLanguage.canonicalName(terminalSafeLanguage(language))
     }
 }

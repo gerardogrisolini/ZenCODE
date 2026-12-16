@@ -10,6 +10,102 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Added
+
+- **Shared terminal and app API:** public types that the terminal and the macOS
+  app now share instead of keeping their own copies, so both draw the same
+  text, colors, and rules. In `ZenCODECore`: command completion
+  (`ChannelCommandSuggestion` and `ChannelCommandCompletion`: the token under
+  the cursor, matching, exact-match-first ordering, accepting a suggestion)
+  and `TerminalSubAgentSnapshotMailbox.follow(_:updateInterval:sleep:apply:)`.
+  In `ZenCODERuntime`: diffs and file changes (`UnifiedDiffClassifier`,
+  `UnifiedDiffLineKind`, `FileChangeLineDiff`, `FileChangeDiffRow`,
+  `FileChangeArtifactDiff` with its `Evidence`, `FileChangePresentationText`);
+  the status line (`StatusLine`, `StatusLineState`, `StatusLineFragment`,
+  `StatusLineRun`, `StatusLineVoiceIndicator`, `StatusLineGitSummary`); tasks
+  and sub-agents (`StatusRole`, `StatusSummarySegment`, `TaskPresentation`,
+  `SubAgentPresentation`, `SubAgentActivity`); memory
+  (`ChatMemoryBrowser.delete(ifUnchanged:proceed:)` with
+  `ChatMemoryDeleteOutcome`, `MemoryEntry.metadataFields(timeZone:)`,
+  `listCreationTime(timeZone:)`, and `metadataLine(...)`); colors (`XTermColor`
+  and `XTermPalette`, with `dark` and `light`); Markdown and worktrees
+  (`MarkdownPresentation`, `AgentWorktreeManager.keepingInspection(of:)` and
+  `inspectionFailureMessage(for:error:)`); tool calls
+  (`ToolRenderingPolicy.completionDetail(for:result:elapsed:)`); languages and
+  highlighting (`CodeLanguage`, `CodeSyntaxProfile`, `SyntaxTokenizer`,
+  `SyntaxToken`, `SyntaxTokenKind`, `SyntaxGrammar`); the shared chat and the
+  texts of the channels (`SharedChatReadingBuffer`,
+  `AgentSharedChat.Destination.isCurrent(participants:)`, the messages of
+  `SharedChatMentionParser`,
+  `ChatCommandRegistry.refusalMessageDuringGeneration(forLine:context:)`,
+  `ChatSessionNoticeText` for Telegram and the prompt queue, `PromptKeyHint`);
+  and safe text and paths (`TextSafety`,
+  `PathPresentation.abbreviatedHome(_:homeDirectory:)`, `ChatConsentText`).
+  `ToolRenderingPolicy`, `TerminalTelegramCommandAction`, and
+  `FileChangeArtifactDiff` were `package` and are now `public`, and
+  `TerminalGitStatusSummary` is a `public typealias` of `StatusLineGitSummary`;
+  no existing `public` symbol is removed or changes its signature.
+
+### Changed
+
+- Terminal: code blocks are colored by the tokenizer the macOS app uses, so
+  both highlight the same, except in a language without a grammar of its own
+  (an unknown or missing fence): there the terminal also colors the common
+  keywords, types, constants, and `@` attributes, while the app colors only
+  strings, numbers, and comments. Strings,
+  block comments, `"""` and `'''` strings,
+  JavaScript template literals, Go raw strings, and HTML and XML tags and
+  comments now continue over several lines. `/* */` is a comment only in the
+  languages that have it: not in shell any more, so `ls /*` is no longer
+  colored as one, and now in `jsonc`. `#` starts a comment only at the start of
+  a line or after a space in shell, Docker, YAML, TOML, and the languages
+  without a profile of their own. An apostrophe after a letter does not open a
+  string (`it's`). In numbers, `.` counts only before a digit, `+5` is a
+  number in data, and non-ASCII digits are not numbers. A Rust attribute
+  (`#[...]`, `#![...]`) is colored whole. Data keys with `-` or `.` are colored
+  whole. In markup, strings are colored only inside tags, every attribute name
+  is colored, and `<!DOCTYPE` and `<?xml` are keywords. In CSS, `--var` and
+  `-webkit-x` are one property, `[type=x]` is not a property, and `#abcz` is
+  not a color. The live preview of a tool call in the terminal carries the
+  state from one line to the next too, so it is colored like the final block.
+- Terminal: the languages of a code fence are read as in the app. `fish`,
+  `console`, `shellsession`, `hpp`, `h++`, `h`, `cs`, `plist`, `svg`, `xsd`,
+  `xslt`, `cjs`, `m`, `mm`, `objcpp`, `golang`, `json5`, and `python3` are
+  recognized; `scss` and `less` are colored as CSS; `text`, `plain`,
+  `plaintext`, `txt`, `output`, and `log` are not colored, and a `txt` block has
+  the header `Code · Text`. Spaces around the language of a fence are ignored.
+
+### Fixed
+
+- Terminal: a blank line inside a diff hunk is context and is numbered; it used
+  to break the numbering.
+- Terminal: an empty or whitespace-only blocking reason of a task no longer
+  adds an empty separator to its row in the task overview, in the terminal and
+  in Telegram.
+- Terminal and ZenApp: deleting a memory entry compares its raw content, so a
+  change that the sanitized text hides prevents the deletion, as it already did
+  in the app.
+- Terminal and ZenApp: in paths shown with `~` (consent, worktree, `zen --ui`
+  messages, the app), a home directory with a trailing slash is abbreviated,
+  and the home `/` no longer abbreviates every path to `~`.
+- ZenApp: the token counters of the sub-agent card read as in the terminal
+  (`48k` from 10,000, not `48.0k`).
+- ZenApp: the colors of the `blocked` (queued) and `pending` (inactive) tasks
+  and the `◇` glyph of "waiting" match the terminal, and so does the border of
+  the shared chat in the dark theme (xterm 66).
+- ZenApp: artifact diffs show a change of the final newline alone, and the
+  lines of a patch are classified by their hunk: `+++ x` and `--- x` inside a
+  hunk are changes, not headers. Under a line without a final newline, the
+  note `\ No newline at end of file` is shown, as in the terminal. The
+  `Binary files … differ` and `similarity …` lines of a patch are no longer
+  colored as headers; `similarity index` still is one.
+- ZenApp: saved sessions with the same date are ordered as in the terminal
+  (`session 2` before `session 10`).
+- ZenApp: an HTML comment at the start of a Markdown block is hidden and the
+  rest of the block is rendered; the header of a `diff-<language>` code block
+  reads `Code · Diff · <Language>`; with a full prompt queue and no line
+  running, the refusal is the terminal's message.
+
 ## [9.1.1] - 2026-12-15
 
 ### Added

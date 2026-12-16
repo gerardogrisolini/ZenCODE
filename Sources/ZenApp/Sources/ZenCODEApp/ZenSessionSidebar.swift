@@ -272,24 +272,18 @@ struct ZenSessionSidebar: View {
 
     // MARK: - Formatting
 
-    /// The saved sessions matching `query` by name or model, most recently
-    /// saved first. A blank query does not filter.
+    /// The saved sessions matching `query` by name or model. A blank query
+    /// does not filter. The runtime lists them most recently saved first and
+    /// the filter keeps that order.
     static func filteredSavedSessions(
         _ sessions: [ChatSavedSessionSummary],
         query: String
     ) -> [ChatSavedSessionSummary] {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let filtered = query.isEmpty ? sessions : sessions.filter { summary in
+        guard !query.isEmpty else { return sessions }
+        return sessions.filter { summary in
             summary.name.localizedStandardContains(query)
                 || summary.modelID?.localizedStandardContains(query) == true
-        }
-        return sortedSavedSessions(filtered)
-    }
-
-    /// The saved sessions, most recently saved first.
-    static func sortedSavedSessions(_ sessions: [ChatSavedSessionSummary]) -> [ChatSavedSessionSummary] {
-        sessions.sorted { lhs, rhs in
-            lhs.savedAt != rhs.savedAt ? lhs.savedAt > rhs.savedAt : lhs.name < rhs.name
         }
     }
 

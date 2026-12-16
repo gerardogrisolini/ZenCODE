@@ -381,7 +381,7 @@ extension TerminalChat {
             for: call,
             result: result,
             statusDetail: result.flatMap {
-                compactToolCompletionDetail(for: call, result: $0, elapsed: elapsed)
+                ToolRenderingPolicy.completionDetail(for: call, result: $0, elapsed: elapsed)
             },
             contentInsetWidth: 0,
             // The canonical renderer reserves its own final safety column.

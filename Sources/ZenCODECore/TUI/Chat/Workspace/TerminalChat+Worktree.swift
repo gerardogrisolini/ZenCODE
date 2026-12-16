@@ -35,7 +35,7 @@ extension TerminalChat {
             inspection = try await AgentWorktreeManager.inspect(worktree)
         } catch {
             Self.writeWorktreeClosingLines(
-                ["Could not inspect the worktree \(worktree.name): \(error.localizedDescription)"]
+                [AgentWorktreeManager.inspectionFailureMessage(for: worktree, error: error)]
                     + (await Self.keptWorktreeLines(worktree))
             )
             return
@@ -70,7 +70,7 @@ extension TerminalChat {
         _ worktree: AgentWorktree,
         homeDirectory: String = NSHomeDirectory()
     ) -> String {
-        let directory = LocalExecPermissionAuthorizer.abbreviatedHomePath(
+        let directory = PathPresentation.abbreviatedHome(
             worktree.directory.path,
             homeDirectory: homeDirectory
         )
@@ -109,17 +109,14 @@ extension TerminalChat {
 
     /// What keeping the worktree prints, from
     /// ``AgentWorktreeManager/perform(_:worktree:inspection:)`` so the text
-    /// has one source. `.keep` reads neither Git nor the inspection, so a
-    /// placeholder stands in when there is none.
+    /// has one source. `.keep` reads neither Git nor the inspection, so
+    /// ``AgentWorktreeManager/keepingInspection(of:)`` stands in when there is
+    /// none.
     private nonisolated static func keptWorktreeLines(_ worktree: AgentWorktree) async -> [String] {
         await AgentWorktreeManager.perform(
             .keep,
             worktree: worktree,
-            inspection: AgentWorktreeManager.Inspection(
-                mainRoot: worktree.directory,
-                mainBranch: worktree.name,
-                hasUncommittedChanges: false
-            )
+            inspection: AgentWorktreeManager.keepingInspection(of: worktree)
         )
         .lines
     }

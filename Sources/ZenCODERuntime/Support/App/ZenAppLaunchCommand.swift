@@ -107,7 +107,7 @@ package enum ZenAppLaunchCommand {
                 appArguments(forwardedArguments: forwardedArguments, workspace: configuration.workingDirectory),
                 layout.logFile
             )
-            let workspace = LocalExecPermissionPolicy.abbreviatedHomePath(
+            let workspace = PathPresentation.abbreviatedHome(
                 configuration.workingDirectory.path,
                 homeDirectory: tools.homeDirectory()
             )

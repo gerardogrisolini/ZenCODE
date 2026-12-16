@@ -172,9 +172,9 @@ final class TerminalArtifactsPanelController {
     /// The label of the panel's top border.
     nonisolated static let title = " 🪬 Artifacts "
     /// The body of a binary file's detail.
-    nonisolated static let binaryRow = "Binary file: no diff to show."
+    nonisolated static let binaryRow = FileChangePresentationText.binaryFileDiff
     /// The body of the detail of a file without a diff to show.
-    nonisolated static let noDiffRow = "No diff to show for this file."
+    nonisolated static let noDiffRow = FileChangePresentationText.noDiff
     /// The glyph in the first column of the list's rows whose file was not
     /// opened yet. It is not the `▸` the panel draws before the focused row,
     /// and one column wide, as the space that takes its place on a row read.
@@ -785,8 +785,8 @@ final class TerminalArtifactsPanelController {
     /// The artifact's displayed path on one line; `(unknown path)` when it has
     /// none.
     private nonisolated static func displayedPath(_ artifact: FileChangeArtifact) -> String {
-        let path = InlineTextTruncation.inlineText(artifact.displayPath.nilIfBlank ?? artifact.absolutePath)
-        return path.nilIfBlank ?? "(unknown path)"
+        let path = InlineTextTruncation.inlineText(FileChangePresentationText.displayPath(of: artifact))
+        return path.nilIfBlank ?? FileChangePresentationText.unknownPath
     }
 
     /// The displayed path, followed by ` (binary)` for a binary file.

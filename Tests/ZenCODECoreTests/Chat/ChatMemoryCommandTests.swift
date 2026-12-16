@@ -80,11 +80,12 @@ struct ChatMemoryCommandTests {
         #expect(TerminalChat.isAvailableDuringGeneration(for: "/artifacts"))
         #expect(TerminalChat.shouldSuspendPanelInput(for: "/memory"))
 
-        let arguments = TerminalPromptCompletionCatalog.argumentsByCommand
-        #expect(arguments["/memory"]?.map(\.command) == ["context"])
-        #expect(arguments["/memory"]?.first?.requiresArgument == false)
+        let memory = ChannelCommandCompletion.argumentSuggestions(for: "/memory", includingTerminalOnly: true)
+        #expect(memory.map(\.command) == ["context"])
+        #expect(memory.first?.requiresArgument == false)
         // The alias is not advertised, and `tree`, `branches`, `checkpoint` stay the terminal's.
-        let sessions = try #require(arguments["/sessions"]).map(\.command)
+        let sessions = ChannelCommandCompletion.argumentSuggestions(for: "/sessions", includingTerminalOnly: true)
+            .map(\.command)
         #expect(!sessions.contains("memory"))
         #expect(sessions.contains("restore"))
 
@@ -133,7 +134,6 @@ struct ChatMemoryCommandTests {
             }
         }
         #expect(kind.consentClosedMessage == "Memory panel closed: a tool asks for consent.\n")
-        #expect(TerminalMemoryPanelController.archivedLabel == ChatMemoryIndex.archivedLabel)
     }
 
     @Test("A read that opens nothing says why as the text index does")
@@ -286,9 +286,9 @@ struct ChatMemoryCommandTests {
             #expect(text.contains("   Timestamp: 2026-12-12 10:00 Europe/Rome"))
             #expect(text.contains("[fact] Second decision"))
             // The archived entry is listed with the indicator of the panel; the active ones carry none.
-            #expect(text.contains("[fact] [\(TerminalMemoryPanelController.archivedLabel)] Archived note"))
+            #expect(text.contains("[fact] [\(MemoryEntry.archivedLabel)] Archived note"))
             #expect(text.contains("   ID: \(archived.id.uuidString)"))
-            #expect(text.components(separatedBy: "[\(ChatMemoryIndex.archivedLabel)]").count == 2)
+            #expect(text.components(separatedBy: "[\(MemoryEntry.archivedLabel)]").count == 2)
             #expect(text.contains("/memory context"))
             #expect(text.hasSuffix("\n"))
             // No content past the title, and no other agent's entry.

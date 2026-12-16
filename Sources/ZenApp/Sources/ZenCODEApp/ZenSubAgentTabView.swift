@@ -212,7 +212,7 @@ private struct ZenSubAgentLiveSlot: View {
 enum ZenSubAgentTabText {
     /// No read returned a transcript: the agent ended before the tab read its
     /// history, or the session has no such agent or no backend.
-    static let unavailable = "The transcript of this sub-agent is not available."
+    static let unavailable = SubAgentPresentation.transcriptUnavailableText
 }
 
 /// What the live activity of a sub-agent tab does to the expansion: the block

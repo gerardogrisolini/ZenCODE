@@ -209,25 +209,14 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
                 // an update being applied holds it.
                 guard self != nil else { return }
                 let mailbox = TerminalSubAgentSnapshotMailbox(agentID: agentID, lifecycle: self?.reloadKey?.lifecycle)
-                let sleepFailed = await withTaskGroup(of: Void.self) { group -> Bool in
-                    // The child iterates the stream; it ends when the stream
-                    // finishes or the model's task is cancelled, which
-                    // releases the runtime's observer.
-                    group.addTask {
-                        await mailbox.pump(stream)
-                    }
-                    defer { group.cancelAll() }
-                    while let delivery = await mailbox.next() {
-                        guard let self, !Task.isCancelled else { return false }
-                        await self.apply(delivery)
-                        switch await mailbox.throttle(interval: updateInterval, sleep: sleep) {
-                        case .elapsed, .lifecycleChanged:
-                            continue
-                        case .failed:
-                            return true
-                        }
-                    }
-                    return false
+                let sleepFailed = await mailbox.follow(
+                    stream,
+                    updateInterval: updateInterval,
+                    sleep: sleep
+                ) { delivery in
+                    guard let self, !Task.isCancelled else { return false }
+                    await self.apply(delivery)
+                    return true
                 }
                 guard !sleepFailed, !Task.isCancelled else { return }
                 // The stream finished (no backend yet, or a cancellation).

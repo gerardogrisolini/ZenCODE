@@ -415,11 +415,13 @@ extension ZenWindowSession {
     func deliver(_ text: String, to destination: AgentSharedChat.Destination) async -> String? {
         let runner = self.runner
         guard let roomID = await ZenSharedChatSteps.currentRoomID(in: sessionHost, slotID: slotID) else {
-            return Self.mentionFailureMessage(for: AgentSharedChat.Error.unavailable)
+            return SharedChatMentionParser.failureMessage(description: AgentSharedChat.Error.unavailable.localizedDescription)
         }
-        guard await Self.isActiveDestination(destination, in: roomID, runner: runner) else {
+        guard await destination.isCurrent(participants: {
+            await runner.sharedChatParticipants(rootSessionID: roomID)
+        }) else {
             await refreshSharedChatRoster()
-            return Self.mentionInactiveAgentMessage
+            return SharedChatMentionParser.inactiveAgentMessage
         }
         do {
             _ = try await runner.sendSharedChatMessage(
@@ -429,27 +431,9 @@ extension ZenWindowSession {
                 messageID: UUID()
             )
         } catch {
-            return Self.mentionFailureMessage(for: error)
+            return SharedChatMentionParser.failureMessage(description: error.localizedDescription)
         }
         await refreshSharedChatRoster()
         return nil
-    }
-
-    /// Whether `destination` still names an active recipient of `roomID`:
-    /// the room also takes a display name as a direct identifier, but a
-    /// mention must name one active agent by its id; the coordinator and the
-    /// broadcast always do.
-    static func isActiveDestination(
-        _ destination: AgentSharedChat.Destination,
-        in roomID: String,
-        runner: AgentCoreSessionRunner
-    ) async -> Bool {
-        guard case let .direct(identifiers) = destination,
-              identifiers.count == 1,
-              let identifier = identifiers.first else {
-            return true
-        }
-        let participants = await runner.sharedChatParticipants(rootSessionID: roomID)
-        return participants.contains { $0.kind == .agent && $0.isActive && $0.id == identifier }
     }
 }

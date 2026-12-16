@@ -121,7 +121,7 @@ extension TerminalChat {
     /// unexhausted hunk). A host app uses it to number a patch as the
     /// terminal does.
     public nonisolated static func artifactDiffSourceLineNumbers(_ lines: [String]) -> [Int?] {
-        TerminalCodeBlockRenderer.sourceLineNumbers(lines)
+        UnifiedDiffClassifier.sourceLineNumbers(lines)
     }
 
     /// Presentation-only unified diff of one artifact: the neutral

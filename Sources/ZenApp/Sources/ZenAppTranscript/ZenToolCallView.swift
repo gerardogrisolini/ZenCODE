@@ -82,7 +82,7 @@ public struct ZenToolCallView: View {
                 .lineLimit(isExpanded ? 6 : 2)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let detail = ZenToolCallFormatting.completionDetail(for: call, result: result, duration: duration) {
+            if let detail = ToolRenderingPolicy.completionDetail(for: call, result: result, elapsed: duration) {
                 Text(detail)
                     .font(ZenFonts.monoSmall)
                     .monospacedDigit()

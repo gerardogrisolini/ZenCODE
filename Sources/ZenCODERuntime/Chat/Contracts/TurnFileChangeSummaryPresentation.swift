@@ -21,11 +21,7 @@ package enum TurnFileChangeSummaryPresentation {
         var lines = ["", "🪬 Summary: \(title)  +\(summary.totalAdditions) -\(summary.totalDeletions)"]
         lines.append(contentsOf: summary.entries.map(entry))
         if includesCommandHint {
-            lines.append(
-                summary.canUndo
-                    ? "Use /undo to revert, /changes diff to show patches."
-                    : "Undo is not available for this summary."
-            )
+            lines.append(FileChangePresentationText.commandHint(canUndo: summary.canUndo))
         }
         return lines.joined(separator: "\n") + "\n"
     }

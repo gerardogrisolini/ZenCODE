@@ -49,7 +49,7 @@ struct ZenConversationRow: Identifiable, Equatable {
         var thoughtCount = 0
         for item in transcript {
             switch item.content {
-            case let .toolCall(call, _) where ZenToolCallFormatting.isHidden(toolName: call.name):
+            case let .toolCall(call, _) where ToolRenderingPolicy.shouldSuppressToolRendering(for: call.name):
                 continue
             case .fileArtifacts:
                 continue

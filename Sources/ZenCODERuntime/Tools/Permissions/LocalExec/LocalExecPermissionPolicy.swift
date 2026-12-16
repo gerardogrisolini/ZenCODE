@@ -160,18 +160,6 @@ package enum LocalExecPermissionPolicy {
         """
     }
 
-    /// Replaces the user's home-directory prefix with `~` so paths stay short.
-    /// `zen --ui` prints its workspace with it too, over an injected home.
-    package static func abbreviatedHomePath(_ path: String, homeDirectory: String = NSHomeDirectory()) -> String {
-        let home = homeDirectory
-        guard !home.isEmpty else { return path }
-        if path == home { return "~" }
-        if path.hasPrefix(home + "/") {
-            return "~" + String(path.dropFirst(home.count))
-        }
-        return path
-    }
-
     /// Explains the scope of the "Always" choice so the consent dialog makes
     /// the authorization duration unambiguous:
     /// - `local.exec`: every executable identity in the request is remembered

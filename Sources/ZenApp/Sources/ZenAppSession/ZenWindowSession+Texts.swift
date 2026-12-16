@@ -15,22 +15,9 @@ extension ZenWindowSession {
 
     /// The ending of a turn the operator stopped.
     static let turnCancelledText = "Turn cancelled."
-    /// The answer to a live mention without a message, the terminal's.
-    static let mentionMissingTextMessage = "ZenCODE message: add a message after the live mention."
-    /// The answer to a mention of an agent that left the room, the terminal's.
-    static let mentionInactiveAgentMessage = "ZenCODE message: selected agent is no longer active."
     /// The mentions of a room without agents: `@coordinator` and `@all`.
     nonisolated static let emptyMentionSuggestions = SharedChatMentionParser.suggestions(for: [], handleMap: [:])
 
-    /// The answer to a mention the room did not take, the terminal's.
-    static func mentionFailureMessage(for error: any Error) -> String {
-        "ZenCODE message: \(SharedChatMentionParser.inlineTerminalSafeText(error.localizedDescription))"
-    }
-
-    /// The row once Telegram drives the slot, the terminal's status line.
-    static let telegramDrivingStatusText = "Session driven from Telegram. Type /telegram off to take it back."
-    /// The answer to `/telegram` with any other argument, the terminal's.
-    static let telegramUsageText = "Usage: /telegram [on|off]"
     /// The answer of a dormant window, the host's.
     static let dormantRefusalText = withoutTrailingNewlines(ChatSlotAdmission.dormantRefusalText)
 

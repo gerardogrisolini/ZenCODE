@@ -126,9 +126,6 @@ public final class ZenWindowSession: Identifiable {
     /// The prompts that wait at most, as in the terminal
     /// (`ChatPromptQueue.defaultCapacity`).
     public nonisolated static let queueCapacity = ChatPromptQueue<String>.defaultCapacity
-    /// The answer to a prompt the full queue refuses, the terminal's.
-    public nonisolated static let queueFullMessage =
-        "ZenCODE: prompt queue is full; wait for the current prompt to finish."
 
     public nonisolated let id: UUID
     /// The working directory of every session of the window.

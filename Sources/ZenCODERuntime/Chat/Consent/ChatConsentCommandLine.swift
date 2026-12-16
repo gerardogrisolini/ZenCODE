@@ -96,9 +96,7 @@ public struct ChatConsentCommandLine: Sendable, Equatable {
         // whole string, except when a replaced control character regroups
         // with a following combining mark. Keep the exact text then, without
         // emphasis.
-        let line = LocalExecPermissionPolicy.sanitizedForTerminal(command)
-            .split(whereSeparator: \.isWhitespace)
-            .joined(separator: " ")
+        let line = ChatConsentText.oneLine(command)
         guard runs.map(\.text).joined() == line else {
             return line.isEmpty ? [] : [Run(text: line, isExecutable: false)]
         }

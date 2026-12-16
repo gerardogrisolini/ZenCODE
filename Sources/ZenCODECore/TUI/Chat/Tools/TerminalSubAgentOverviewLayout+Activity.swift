@@ -24,40 +24,38 @@ extension TerminalSubAgentOverviewLayout {
         density: Density = .full,
         standardErrorIsTerminal: Bool = AgentOutput.standardErrorIsTerminal
     ) -> [Line] {
-        let currentToolName = snapshot.currentToolName?.nilIfBlank
-        let currentActivity = snapshot.currentActivity?.nilIfBlank
+        let activity = SubAgentActivity(snapshot)
         var lines: [Line] = []
 
-        switch snapshot.currentActivityKind {
-        case .thinking:
+        switch activity.phase {
+        case let .thinking(paragraph):
             // Mirror the coordinator's two-level thinking layout: its stable
             // title is always emitted first, and the model-authored paragraph
             // occupies the separate rewrite slot below it. Therefore a new
             // paragraph can replace only the value without ever turning the
             // title into a growing transcript.
             lines.append(thinkingPlaceholderLine)
-            if let currentActivity,
-               let paragraph = TerminalChat.renderSubAgentThinkingMarkdown(
-                   currentActivity,
+            if let paragraph,
+               let rendered = TerminalChat.renderSubAgentThinkingMarkdown(
+                   paragraph,
                    standardErrorIsTerminal: standardErrorIsTerminal
                ) {
                 lines.append(
-                    entryLine(paragraph, density: density)
+                    entryLine(rendered, density: density)
                 )
             }
-        case .content, nil:
-            if let currentActivity {
-                lines.append(
-                    entryLine(
-                        "💬 \(InlineTextTruncation.inlineText(currentActivity))",
-                        density: density
-                    )
+        case let .message(text):
+            lines.append(
+                entryLine(
+                    SubAgentPresentation.messagePrefix + InlineTextTruncation.inlineText(text),
+                    density: density
                 )
-            }
+            )
+        case .none:
+            break
         }
 
-        if let currentToolName,
-           !ToolRenderingPolicy.shouldSuppressToolRendering(for: currentToolName) {
+        if let toolName = activity.toolName {
             if let toolPresentation {
                 lines.append(contentsOf: toolLines(
                     toolPresentation,
@@ -67,15 +65,15 @@ extension TerminalSubAgentOverviewLayout {
             } else {
                 lines.append(
                     toolFallbackLine(
-                        name: currentToolName,
-                        target: snapshot.currentToolTarget?.nilIfBlank,
+                        name: toolName,
+                        target: activity.toolTarget,
                         density: density
                     )
                 )
             }
         }
 
-        if lines.isEmpty, snapshot.pending {
+        if activity.showsThinkingPlaceholder {
             lines.append(thinkingPlaceholderLine)
         }
 
@@ -83,9 +81,11 @@ extension TerminalSubAgentOverviewLayout {
             // A constrained presentation may omit the replaceable value, but
             // never the thinking header. This retains the coordinator's stable
             // title even in the one-row dense fallback.
-            lines = snapshot.currentActivityKind == .thinking
-                ? Array(lines.prefix(limit))
-                : Array(lines.suffix(limit))
+            if case .thinking = activity.phase {
+                lines = Array(lines.prefix(limit))
+            } else {
+                lines = Array(lines.suffix(limit))
+            }
         }
 
         return lines
@@ -169,6 +169,9 @@ extension TerminalSubAgentOverviewLayout {
         guard let latestError = snapshot.latestError?.nilIfBlank else {
             return nil
         }
-        return entryLine("❌ \(InlineTextTruncation.inlineText(latestError))", density: density)
+        return entryLine(
+            SubAgentPresentation.errorPrefix + InlineTextTruncation.inlineText(latestError),
+            density: density
+        )
     }
 }

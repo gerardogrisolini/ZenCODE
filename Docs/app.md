@@ -211,8 +211,17 @@ The transcript shows what the terminal shows:
   one of them shows as your prompt.
 - Assistant text as Markdown: headings, lists, quotes, tables, task lists,
   links, and fenced code with syntax highlighting computed off the main
-  actor. Fences marked `diff` or `patch` show the added and removed lines in
-  color.
+  actor. The highlighter, the language aliases of a fence (`sh`, `py`, `h`,
+  `golang`, `txt`, and the others), and the header of the block
+  (`Code · Swift`) are the terminal's, so a block reads the same in both. The
+  one exception is a language without a grammar of its own (an unknown or
+  missing fence): the terminal also colors the common keywords, types,
+  constants, and `@` attributes, and the app colors only strings, numbers, and
+  comments.
+  Fences marked `diff` or `patch` show the added and removed lines in color;
+  `diff-<language>` names the language in the header (`Code · Diff · Swift`).
+  An HTML comment at the start of a block is hidden, and the rest of the block
+  is drawn.
 - The model's reasoning, as a `Thinking` block that is open while it streams
   and stays open when the reasoning ends, until a later block opens: the next
   one the model streams, or one you click. Its Markdown emphasis, including
@@ -276,13 +285,16 @@ of the session: the files each turn created, modified, or deleted, the ones
 of the sub-agents included, grouped by turn (`Turn N · K files`), oldest
 first, one card per file operation with the status icon, the file name and
 its folder, the line counts, and the sub-agent that made the change, if any.
-A card starts collapsed; its disclosure reveals the explanation and the
-diff, or says that there is no diff to show (a binary file, or a change
-without evidence of a diff), so every card opens. A card you have not opened
-yet shows an orange (accent) border until you open it: showing or scrolling
-the sidebar does not count, a new card of the same file starts unread, and a
-new or loaded session starts over; the badge of the **Artifacts** button
-counts these cards, also while the sidebar is closed. Nothing of it is saved.
+A card starts collapsed; its disclosure reveals the explanation and the diff (a
+change of the final newline alone included, with the
+`\ No newline at end of file` note under the line that has none, as in the
+terminal), or says that there is no diff to
+show (a binary file, or a change without evidence of a diff), so every card
+opens. A card you have not opened yet shows an orange (accent) border until you
+open it: showing or scrolling the sidebar does not count, a new card of the same
+file starts unread, and a new or loaded session starts over; the badge of the
+**Artifacts** button counts these cards, also while the sidebar is closed.
+Nothing of it is saved.
 As in the terminal, the diff, a captured patch included, numbers its
 lines in one column (the old line of a removed line, the new line of the
 others) and colors the source of each line in the language of the file,
@@ -744,14 +756,15 @@ indicator after the first one, drawn with an SF Symbol for each state:
 
 The sidebar lists the open sessions of its window first (see
 [Parallel sessions](#parallel-sessions)), then the saved sessions of the
-workspace, the newest first, with the age, the number of messages, and the
+workspace, the newest first (sessions saved at the same time by name, as in the terminal:
+`session 2` before `session 10`), with the age, the number of messages, and the
 model. Its search field filters the saved sessions by name or model. Click a
 saved session to load it, or use its context menu to load or delete it. To
-remove several, click **Select** next to **Saved sessions**, ⌘-click a row,
-or choose **Select for Deletion** from its context menu. Click rows to mark
-or unmark them without loading them. **Select All** marks only the filtered
-list; filtering a session out unmarks it. Click **Delete** and confirm once
-for the selection, or **Cancel** to leave selection mode without deleting.
+remove several, click **Select** next to **Saved sessions**, ⌘-click a row, or
+choose **Select for Deletion** from its context menu. Click rows to mark or
+unmark them without loading them. **Select All** marks only the filtered list;
+filtering a session out unmarks it. Click **Delete** and confirm once for the
+selection, or **Cancel** to leave selection mode without deleting.
 While a saved session loads from the
 sidebar, a large spinner takes the place of the conversation, centered in
 the chat, with the session's name and the step the load is at (reading the
@@ -1062,7 +1075,7 @@ the root graph already resolves. The root graph never depends on it.
 
 | Target | Responsibility |
 | --- | --- |
-| `ZenAppTheme` | The palette of the terminal UI as SwiftUI colors, in dark and light, and the glass helpers |
+| `ZenAppTheme` | The palette of the terminal UI as SwiftUI colors, in dark and light, read from the shared `XTermPalette` of `ZenCODECore`, on which the target depends, and the glass helpers |
 | `ZenAppMarkdown` | The Markdown renderer on swift-markdown: blocks, tables, diffs, and the syntax highlighter |
 | `ZenAppSession` | The composition and the window model, without SwiftUI: one `ChatSessionHost` over the production runner, `ZenWorkspaceWindow` holding the sessions of one system window, one slot per session on a runner of its own (`ZenWindowSession.runner`), the transcript projection, the line routing, the prompt history, the session's tabs with the model of each sub-agent tab, the session's shared chat (its observation of the room and the reader), and the model of the memory sidebar (`ZenMemorySidebarModel`) |
 | `ZenAppTranscript` | The conversation views: prompts, tool calls, thinking, artifacts, summaries, notices, the task-graph and sub-agent cards, and the detail card of a sub-agent tab |

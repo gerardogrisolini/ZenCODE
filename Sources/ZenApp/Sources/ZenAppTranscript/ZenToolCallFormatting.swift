@@ -5,7 +5,7 @@
 //  Created by Gerardo Grisolini on 12/12/26.
 //
 //  Pure helpers of the tool-call views: lifecycle status, compact title and
-//  target, completion detail, line diff, and parameter rows. They mirror the
+//  target, line diff, and parameter rows. They mirror the
 //  terminal UI's compact tool line (`TerminalChat+ToolRendering`).
 //
 
@@ -31,8 +31,7 @@ public enum ZenToolCallStatus: Sendable, Equatable, CaseIterable {
         }
         if result.isPermissionDenied {
             self = .permissionDenied
-        } else if result.isFailure
-            || (ZenToolCallFormatting.localExecExitCode(for: call, result: result).map { $0 != 0 } ?? false) {
+        } else if ToolRenderingPolicy.toolResultIsFailure(for: call, result: result) {
             self = .failed
         } else {
             self = .completed
@@ -74,29 +73,9 @@ public struct ZenToolCompactLine: Sendable, Equatable {
     }
 }
 
-/// One row of a line diff.
-public struct ZenTranscriptDiffRow: Sendable, Equatable {
-    public enum Kind: Sendable, Equatable {
-        case context
-        case addition
-        case deletion
-    }
-
-    public let kind: Kind
-    /// The 1-based line in the old text, `nil` for an addition.
-    public let oldLineNumber: Int?
-    /// The 1-based line in the new text, `nil` for a deletion.
-    public let newLineNumber: Int?
-    /// The line without its terminator.
-    public let text: String
-
-    public init(kind: Kind, oldLineNumber: Int?, newLineNumber: Int?, text: String) {
-        self.kind = kind
-        self.oldLineNumber = oldLineNumber
-        self.newLineNumber = newLineNumber
-        self.text = text
-    }
-}
+/// One row of a line diff: its kind, its old and new line numbers, and the
+/// line without its terminator.
+public typealias ZenTranscriptDiffRow = FileChangeDiffRow
 
 /// One key/value row of a `.parameters` element.
 public struct ZenToolParameterRow: Sendable, Equatable {
@@ -121,12 +100,6 @@ public enum ZenToolCallFormatting {
     /// Lines compared by a line diff; longer inputs are cut first.
     public static let diffLineLimit = 4_000
 
-    /// Whether the transcript hides a tool call, as the terminal does
-    /// (`agent.message` is delivered through the shared chat instead).
-    public static func isHidden(toolName: String) -> Bool {
-        toolName == "agent.message"
-    }
-
     /// The compact line of `call`: the tool name and the target the tool's
     /// presentation declares (for `local.exec` the command, collapsed to one
     /// line), or the safe argument the shared presentation falls back to for a
@@ -149,111 +122,20 @@ public enum ZenToolCallFormatting {
         )
     }
 
-    /// The completion detail of the compact line: the elapsed time when it is
-    /// known, and `exit N` for a `local.exec` that exited with a non-zero code.
-    public static func completionDetail(
-        for call: DirectAgentToolCall,
-        result: DirectAgentToolResult?,
-        duration: Duration?
-    ) -> String? {
-        var components: [String] = []
-        if let duration {
-            components.append(elapsedText(duration))
-        }
-        if let result,
-           let exitCode = localExecExitCode(for: call, result: result),
-           exitCode != 0 {
-            components.append("exit \(exitCode)")
-        }
-        return components.isEmpty ? nil : components.joined(separator: " ")
-    }
-
-    /// The exit code of a `local.exec` result, read only from the canonical
-    /// leading `exit_code: N` line of its summary or output.
-    public static func localExecExitCode(
-        for call: DirectAgentToolCall,
-        result: DirectAgentToolResult
-    ) -> Int? {
-        guard call.name == "local.exec" else { return nil }
-        for payload in [result.summary, result.output] {
-            guard let line = payload.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).first else {
-                continue
-            }
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            let prefix = "exit_code: "
-            guard trimmed.hasPrefix(prefix) else { continue }
-            let value = trimmed.dropFirst(prefix.count)
-            let digits = value.first == "-" ? value.dropFirst() : value[...]
-            if !digits.isEmpty, digits.allSatisfy(\.isWholeNumber), let code = Int(value) {
-                return code
-            }
-        }
-        return nil
-    }
-
-    /// An elapsed tool time as the terminal writes it: `1.25s`, `420ms`,
-    /// `8.40ms`, `<0.01ms`. Delegates to ``ToolCallPresentation/elapsedTimeText(_:)``.
-    public static func elapsedText(_ duration: Duration) -> String {
-        ToolCallPresentation.elapsedTimeText(duration)
-    }
-
     // MARK: - Line diff
 
     /// The lines of `text` without their terminators. CRLF and CR are line
     /// breaks; a final line break does not add an empty last line.
     public static func lines(of text: String) -> [String] {
-        let normalized = text
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
-        guard !normalized.isEmpty else { return [] }
-        var parts = normalized.components(separatedBy: "\n")
-        if normalized.hasSuffix("\n") {
-            parts.removeLast()
-        }
-        return parts
+        FileChangeLineDiff.lines(of: text)
     }
 
     /// The line diff that turns `old` into `new`, computed with
     /// `CollectionDifference` over the lines: unchanged lines as context,
-    /// removed lines before the inserted lines that replace them.
+    /// removed lines before the inserted lines that replace them. The final
+    /// line break does not take part in the comparison.
     public static func lineDiff(old: String, new: String) -> [ZenTranscriptDiffRow] {
-        let oldLines = Array(lines(of: old).prefix(diffLineLimit))
-        let newLines = Array(lines(of: new).prefix(diffLineLimit))
-        var removed = Set<Int>()
-        var inserted = Set<Int>()
-        for change in newLines.difference(from: oldLines) {
-            switch change {
-            case let .remove(offset, _, _): removed.insert(offset)
-            case let .insert(offset, _, _): inserted.insert(offset)
-            }
-        }
-
-        var rows: [ZenTranscriptDiffRow] = []
-        rows.reserveCapacity(max(oldLines.count, newLines.count))
-        var oldIndex = 0
-        var newIndex = 0
-        while oldIndex < oldLines.count || newIndex < newLines.count {
-            if oldIndex < oldLines.count, removed.contains(oldIndex) {
-                rows.append(ZenTranscriptDiffRow(
-                    kind: .deletion, oldLineNumber: oldIndex + 1, newLineNumber: nil, text: oldLines[oldIndex]
-                ))
-                oldIndex += 1
-            } else if newIndex < newLines.count, inserted.contains(newIndex) {
-                rows.append(ZenTranscriptDiffRow(
-                    kind: .addition, oldLineNumber: nil, newLineNumber: newIndex + 1, text: newLines[newIndex]
-                ))
-                newIndex += 1
-            } else if oldIndex < oldLines.count, newIndex < newLines.count {
-                rows.append(ZenTranscriptDiffRow(
-                    kind: .context, oldLineNumber: oldIndex + 1, newLineNumber: newIndex + 1, text: oldLines[oldIndex]
-                ))
-                oldIndex += 1
-                newIndex += 1
-            } else {
-                break
-            }
-        }
-        return rows
+        FileChangeLineDiff.rows(old: old, new: new, comparesFinalLineBreak: false, lineLimit: diffLineLimit)
     }
 
     /// The hunks of a diff: the changed rows with up to `context` unchanged
@@ -262,17 +144,7 @@ public enum ZenToolCallFormatting {
         _ rows: [ZenTranscriptDiffRow],
         context: Int = 3
     ) -> [[ZenTranscriptDiffRow]] {
-        let context = max(0, context)
-        var ranges: [Range<Int>] = []
-        for index in rows.indices where rows[index].kind != .context {
-            let range = max(0, index - context)..<min(rows.count, index + context + 1)
-            if let last = ranges.last, last.upperBound >= range.lowerBound {
-                ranges[ranges.count - 1] = last.lowerBound..<max(last.upperBound, range.upperBound)
-            } else {
-                ranges.append(range)
-            }
-        }
-        return ranges.map { Array(rows[$0]) }
+        FileChangeLineDiff.hunkRanges(of: rows, context: context).map { Array(rows[$0]) }
     }
 
     // MARK: - Parameters and lists
