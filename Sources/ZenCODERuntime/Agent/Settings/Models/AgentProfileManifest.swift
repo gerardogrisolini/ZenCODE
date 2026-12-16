@@ -103,6 +103,12 @@ public struct AgentProfile: Codable, Hashable, Sendable {
             == AgentProfileStore.profileReferenceKey(role.rawValue)
     }
 
+    /// Whether this is the Assistant, the system profile of the `generic`
+    /// role (see ``AgentProfileStore/isAssistant(profileID:role:)``).
+    public var isAssistant: Bool {
+        AgentProfileStore.isAssistant(profileID: id, role: role)
+    }
+
     /// The binding used by default for this profile.
     ///
     /// An invalid or absent persisted default falls back to the first

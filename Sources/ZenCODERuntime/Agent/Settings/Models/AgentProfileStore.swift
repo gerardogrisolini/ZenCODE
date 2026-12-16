@@ -84,6 +84,17 @@ public enum AgentProfileStore {
             .lowercased(with: identityLocale)
     }
 
+    /// Whether the profile with `profileID` and `role` is the Assistant: the
+    /// system profile of the `generic` role, whose ID is `generic`. There is
+    /// at most one, since profile references are unambiguous. Unlike a custom
+    /// `generic` profile, which delegates by name like any other, the
+    /// Assistant hands every request to a delegated coordinator, owns no task
+    /// graph, and is never delegated to.
+    public static func isAssistant(profileID: String?, role: AgentProfileRole?) -> Bool {
+        guard role == .generic, let profileID else { return false }
+        return profileReferenceKey(profileID) == profileReferenceKey(AgentProfileRole.generic.rawValue)
+    }
+
     public static func agent(
         matching reference: String,
         in agents: [AgentProfile]

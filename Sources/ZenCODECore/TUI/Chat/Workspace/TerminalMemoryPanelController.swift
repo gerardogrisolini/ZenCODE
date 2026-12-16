@@ -29,7 +29,7 @@ import ZenCODERuntime
 /// journal does), an entry's detail opened from it goes back to it with `Esc`,
 /// focused on that entry, and `Esc` or `q` close the list.
 ///
-/// The read is the one of ``memoryRead(service:workspace:author:)``: every
+/// The read is the one of ``memoryRead(service:workspace:author:graphTarget:)``: every
 /// entry of the graph of the workspace the author owns, archived ones
 /// included, through `MemoryService.readEntries`. The caller may give
 /// ``load(_:)`` any other read of ``MemoryEntry`` values. A read that throws is
@@ -248,7 +248,7 @@ final class TerminalMemoryPanelController {
         /// entries open and again right before every write. Without it the
         /// panel is read-only.
         var permissions: @ChatSessionActor () async -> Actions
-        /// What the panel writes through (``memoryOperations(service:workspace:author:)``);
+        /// What the panel writes through (``memoryOperations(service:workspace:author:graphTarget:)``);
         /// `nil`: the panel is read-only.
         var operations: Operations?
         /// Whether the rows carry ANSI styling.
@@ -456,7 +456,8 @@ final class TerminalMemoryPanelController {
     // MARK: - Reading and writing
 
     /// The read the panel is meant for: every entry the `author` owns in the
-    /// memory graph of the `workspace`, archived ones included, newest first
+    /// memory graph `graphTarget` (`nil`: the workspace graph of `workspace`),
+    /// archived ones included, newest first
     /// (`MemoryService.readEntries(includeArchived: true, limit: .max)`). The
     /// `author` is the name of the current agent profile; without one the
     /// service reads as its fallback author. Nothing is written, and the read
@@ -464,9 +465,10 @@ final class TerminalMemoryPanelController {
     nonisolated static func memoryRead(
         service: MemoryService = MemoryService(),
         workspace: URL,
-        author: String?
+        author: String?,
+        graphTarget: MemoryGraphTarget? = nil
     ) -> @Sendable () async throws -> [MemoryEntry] {
-        let target = MemoryGraphTarget.workspace(workspace.standardizedFileURL)
+        let target = graphTarget ?? .workspace(workspace.standardizedFileURL)
         return {
             try await service.readEntries(
                 target: target,
@@ -478,16 +480,18 @@ final class TerminalMemoryPanelController {
     }
 
     /// What the panel writes through: the existing `MemoryService` methods on
-    /// the memory graph of the `workspace` and as the `author`, the same ones
-    /// the read (``memoryRead(service:workspace:author:)``) uses, which the
+    /// the memory graph `graphTarget` (`nil`: the workspace graph of
+    /// `workspace`) and as the `author`, the same ones the read
+    /// (``memoryRead(service:workspace:author:graphTarget:)``) uses, which the
     /// caller captures once, when the panel opens. Every entry is addressed by
     /// its UUID.
     nonisolated static func memoryOperations(
         service: MemoryService = MemoryService(),
         workspace: URL,
-        author: String?
+        author: String?,
+        graphTarget: MemoryGraphTarget? = nil
     ) -> Operations {
-        let target = MemoryGraphTarget.workspace(workspace.standardizedFileURL)
+        let target = graphTarget ?? .workspace(workspace.standardizedFileURL)
         return Operations(
             setArchived: { isArchived, id in
                 try await service.setArchived(isArchived, id: id.uuidString, target: target, author: author)

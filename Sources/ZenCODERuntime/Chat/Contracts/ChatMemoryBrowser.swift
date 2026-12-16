@@ -58,9 +58,10 @@ public struct ChatMemoryPage: Sendable, Equatable {
     }
 }
 
-/// The project memory of one agent in the workspace graph of one working
-/// directory, as a host browses it: the entries the terminal's `/memory`
-/// panel lists, a page at a time, and the writes of that panel.
+/// The memory of one agent, as a host browses it: the entries the terminal's
+/// `/memory` panel lists, a page at a time, and the writes of that panel. The
+/// graph is ``graphTarget``: the workspace graph of one working directory, or
+/// the Assistant's global graph.
 ///
 /// A browser is fixed when it is created
 /// (``ChatSessionController/memoryBrowser()``): the workspace, the author, and
@@ -69,15 +70,18 @@ public struct ChatMemoryPage: Sendable, Equatable {
 /// before each write, checks that it addresses the same workspace and author
 /// as the entries it shows, and offers only the actions of the new one.
 ///
-/// Everything goes through ``MemoryService`` on
-/// ``MemoryGraphTarget/workspace(_:)`` as ``author``, as the agent's own
+/// Everything goes through ``MemoryService`` on ``graphTarget`` as ``author``,
+/// as the agent's own
 /// `memory.*` tools do: another profile's entry is neither listed nor found
 /// nor changed, not even by its ID. Reads never write. The entries come back
 /// without their embedding vector (``MemoryEntry/embedding`` is `nil`; the
 /// ``MemoryEntry/embeddingModel`` stays): a browser shows it to nobody.
 public struct ChatMemoryBrowser: Sendable {
-    /// The working directory whose graph the browser reads, standardized.
+    /// The working directory of the session, standardized.
     public let workspace: URL
+    /// The graph the browser reads and writes: the workspace graph of
+    /// ``workspace``, or the global graph when the agent is the Assistant.
+    public let graphTarget: MemoryGraphTarget
     /// The `name` of the agent profile the browser reads and writes as;
     /// `nil` without a profile, which reads as the fallback author.
     public let author: String?
@@ -89,25 +93,29 @@ public struct ChatMemoryBrowser: Sendable {
     public let actions: ChatMemoryEntryActions
     private let service: MemoryService
 
+    /// `graphTarget` `nil` addresses the workspace graph of `workspace`.
     package init(
         workspace: URL,
         author: String?,
         actions: ChatMemoryEntryActions,
+        graphTarget: MemoryGraphTarget? = nil,
         service: MemoryService = MemoryService()
     ) {
         let workspace = workspace.standardizedFileURL
+        let graphTarget = graphTarget ?? .workspace(workspace)
         self.workspace = workspace
+        self.graphTarget = graphTarget
         self.author = author
         self.authorDisplayName = MemoryAuthorScope(
             profileName: author,
-            graphTarget: .workspace(workspace)
+            graphTarget: graphTarget
         ).author
         self.actions = actions
         self.service = service
     }
 
     private var target: MemoryGraphTarget {
-        .workspace(workspace)
+        graphTarget
     }
 
     /// The entries of ``author`` after the first `offset`, at most `limit`,

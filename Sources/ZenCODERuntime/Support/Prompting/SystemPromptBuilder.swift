@@ -40,6 +40,9 @@ public enum SystemPromptBuilder {
     /// context only, through `memorySection`.
     /// `worktreeSection` (see ``worktreeSection(name:path:)``) follows the
     /// working-directory section when the session works in a worktree.
+    /// Without `includesTaskOrchestration` the task workflow policy is left
+    /// out: the Assistant hands its work to a delegated coordinator and never
+    /// coordinates a task graph.
     public static func standalonePromptSections(
         cwd: String,
         agentsSection: String?,
@@ -47,7 +50,8 @@ public enum SystemPromptBuilder {
         allowedToolNames: Set<String>? = nil,
         selectedSkillSection: String? = nil,
         responseLanguageSection: String? = nil,
-        worktreeSection: String? = nil
+        worktreeSection: String? = nil,
+        includesTaskOrchestration: Bool = true
     ) -> SystemPromptSections {
         SystemPromptSections(
             systemPrompt: joined([
@@ -59,7 +63,9 @@ public enum SystemPromptBuilder {
                 turnClosingSection(instruction: standaloneTurnClosingInstruction)
             ]),
             dynamicContext: joined([
-                taskOrchestrationSection(allowedToolNames: allowedToolNames),
+                includesTaskOrchestration
+                    ? taskOrchestrationSection(allowedToolNames: allowedToolNames)
+                    : nil,
                 collaborationSection(allowedToolNames: allowedToolNames),
                 agentsSection,
                 memorySection,
@@ -81,69 +87,31 @@ public enum SystemPromptBuilder {
 
     /// Returns guidance for deliberately using the session task graph only when the
     /// current tool surface can create, inspect, and update that graph.
-    ///
-    /// A coordinator that delegates by role (`delegatesByRole`: the delegated
-    /// coordinator, see `DirectSubAgentRuntime.coordinatorPromptSections`)
-    /// never names a profile or model, so, when it can delegate, its guidance
-    /// replaces the profile selection and cost wording with role delegation;
-    /// every other coordinator keeps the original text.
     public static func taskOrchestrationSection(
-        allowedToolNames: Set<String>?,
-        delegatesByRole: Bool = false
+        allowedToolNames: Set<String>?
     ) -> String? {
         guard taskWorkflowToolsAreAvailable(allowedToolNames) else {
             return nil
         }
 
-        let delegationIsAvailable = agentDelegationIsAvailable(allowedToolNames)
-        let usesRoleDelegation = delegatesByRole && delegationIsAvailable
         let delegationInstruction: String
-        if delegationIsAvailable {
-            let delegationCostSentence = usesRoleDelegation
-                ? ""
-                : "\(TaskRecord.delegationCostPolicy) "
-            let agentSelectionSentence = usesRoleDelegation
-                ? """
-                Delegate by role: in each item set `profileRole` to the role that fits the task \
-                type and required tools, `workingDirectory` to the project folder, and `taskID`; \
-                omit `complexity`, because the task's complexity applies, and never pass `profile` \
-                or `model`: the runtime selects the profile associated with that project and the \
-                lowest-capability authorized binding that meets the task complexity.
-                """
-                : """
-                For an item in your working directory, select the agent profile and binding from \
-                the delegatable roster by the agent selection policy above. Work in a different \
-                directory never goes through a task of your graph: hand it to a delegated \
-                coordinator of that folder with `profileRole`, `complexity`, and `coordinator` true, \
-                never `profile`, `model`, or `taskID`, as the roster section requires.
-                """
-            // The root coordinator hands a different directory to a delegated
-            // coordinator, which has no task: the task binding is required only
-            // in its own working directory.
-            let activeGraphSentence = usesRoleDelegation
-                ? """
-                When a task graph is already active, every delegated agent must use \
-                `agents[].taskID`; do not create taskless agents outside that workflow.
-                """
-                : """
-                When a task graph is already active, every delegated agent in your working \
-                directory must use `agents[].taskID`; do not create taskless agents there outside \
-                that workflow.
-                """
+        if agentDelegationIsAvailable(allowedToolNames) {
             delegationInstruction = """
             In `/goal`, execute graph work directly or delegate when useful; delegation is optional. \
             For other task graphs, prefer delegation for non-trivial work whenever a compatible \
             profile has the tools required to perform it. Execute other graph work directly only \
             when it is trivial, delegation offers no meaningful benefit, no compatible profile \
             can perform it, or shared mutable state makes delegation unsafe. \
-            \(delegationCostSentence)\
+            \(TaskRecord.delegationCostPolicy) \
             When delegating graph work, put \
             the task ID returned by tasks.create/tasks.list in each canonical \
             agent.create `agents` item as `taskID`; never pass taskID as a root argument. This \
-            claims the assignment and execution attempt atomically. \(agentSelectionSentence) \
+            claims the assignment and execution attempt atomically. Select the agent profile and \
+            binding from the delegatable roster by the agent selection policy above. \
             Delegate independent runnable tasks together when \
             parallel execution is safe and useful; serialize work that mutates overlapping \
-            files or shared state. \(activeGraphSentence) A \
+            files or shared state. When a task graph is already active, every delegated agent \
+            must use `agents[].taskID`; do not create taskless agents outside that workflow. A \
             `/goal` graph remains persistent even for entirely direct work; its normal tool grant \
             remains unchanged. For substantial self-contained work outside `/goal` that \
             fits one compatible sub-agent, prefer a single delegation without manufacturing a \
@@ -159,13 +127,7 @@ public enum SystemPromptBuilder {
             """
         }
 
-        // A role-delegating coordinator keeps the agent selection policy it
-        // used to read in the `complexity` field of the task tool schemas,
-        // which no longer repeat it.
-        let agentSelectionPolicySentence = usesRoleDelegation
-            ? "The runtime uses each task's complexity to select the model binding of the delegated role. "
-                + "Agent selection policy: \(TaskRecord.agentSelectionPolicy)"
-            : "Agent selection policy: \(TaskRecord.agentSelectionPolicy)"
+        let agentSelectionPolicySentence = "Agent selection policy: \(TaskRecord.agentSelectionPolicy)"
 
         return """
         Task workflow policy:
@@ -230,6 +192,9 @@ public enum SystemPromptBuilder {
     }
 
     /// Generates the exact provider-safe roster accepted by `agent.create`.
+    /// The Assistant (``AgentProfile/isAssistant``) is never listed: it is
+    /// never delegated to. When it is the only profile left, the notice that
+    /// no profile is associated with the project replaces the roster.
     public static func delegatableAgentsSection(
         agents: [AgentProfile],
         allowedToolNames: Set<String>?,
@@ -237,6 +202,10 @@ public enum SystemPromptBuilder {
     ) -> String? {
         guard agentDelegationIsAvailable(allowedToolNames) else {
             return nil
+        }
+        let agents = agents.filter { !$0.isAssistant }
+        guard !agents.isEmpty else {
+            return noProjectAgentsSection(allowedToolNames: allowedToolNames)
         }
         let roster = AgentDelegationCatalog.roster(agents: agents, snapshot: snapshot)
             .filter {
@@ -291,21 +260,11 @@ public enum SystemPromptBuilder {
         Delegatable agent profiles and model bindings:
         \(lines.joined(separator: "\n"))
         \(selectionPolicy)
-        The directory of each agent.create `agents` item always decides how you delegate it, with no exception:
-        - Same directory (no `workingDirectory`, or one that resolves to your working directory): delegate by name. \
-        Pass the exact profile name from this roster as `profile`, and never `profileRole` or `complexity`: \
-        the role listed beside a profile helps you choose it; it is not another argument to send. For profiles with configured bindings, \
+        In every agent.create `agents` item, pass the exact profile name as `profile`; \
+        the role listed beside a profile helps you choose it. For profiles with configured bindings, \
         pass the exact `binding:...` value shown after “pass model” as `model`; it is required for those profiles. \
-        Do not substitute provider names, display names, raw model slugs, or aliases for a binding.
-        - Different directory (`workingDirectory` names a folder inside your working directory): always delegate by role \
-        to a delegated coordinator of that folder, even when a profile listed here fits the work, because this roster \
-        describes only your working directory and that folder is a project with its own associated profiles. \
-        Pass `profileRole` (a role whose profile can create sub-agents, such as `developer`), `complexity` \
-        (1-10: \(TaskRecord.complexityRubric)), and `coordinator` true, as the only item of the call and without `taskID`, \
-        and never `profile` or `model`: the work of that folder never goes through a task of your graph, \
-        because that coordinator plans and delegates it. The runtime picks a profile associated with that folder \
-        and its binding, and the agent.create result names them.
-        Give each sub-agent an explicit scope.
+        Do not substitute provider names, display names, raw model slugs, or aliases for a binding. Give each sub-agent \
+        an explicit scope.
         """
         // The paragraph is offered only when a builder is actually delegatable:
         // `roster` already dropped the profiles with no routable binding.
@@ -336,49 +295,29 @@ public enum SystemPromptBuilder {
         """
     }
 
-    /// Roster replacement for a coordinator that delegates by role: the
-    /// delegated coordinator (see `DirectSubAgentRuntime.coordinatorPromptSections`).
-    /// It lists no profile or model: each project resolves the role to its own
-    /// profile and binding. `roles` are the roles listed, in the order they are
-    /// listed; the section is omitted when there are none. `workingDirectory`
-    /// names a project folder inside the coordinator's working directory.
-    ///
-    /// - Parameter missingToolDevelopment: Whether the section offers to have
-    ///   a missing tool built by a delegated Builder; `nil` offers it when
-    ///   `roles` has the Builder. A coordinator that lists the roles of every
-    ///   configured profile passes whether a Builder is visible to its own
-    ///   working directory, which is where that Builder works.
-    public static func roleDelegationSection(
-        allowedToolNames: Set<String>?,
-        roles: [AgentProfileRole],
-        missingToolDevelopment: Bool? = nil
+    /// Roster replacement for the Assistant (``AgentProfile/isAssistant``):
+    /// it never coordinates sub-agents or a task graph
+    /// and names no profile or model; it hands the work it delegates to one
+    /// delegated coordinator per project, created by role, and supervises it.
+    /// `nil` when the tool grant cannot delegate.
+    public static func delegatedCoordinatorHandoffSection(
+        allowedToolNames: Set<String>?
     ) -> String? {
-        guard agentDelegationIsAvailable(allowedToolNames), !roles.isEmpty else {
+        guard agentDelegationIsAvailable(allowedToolNames) else {
             return nil
         }
-        let roleLines = roles
-            .map { "- \($0.rawValue): \($0.summary)" }
-            .joined(separator: "\n")
-        let roleSection = """
-        Delegation by role:
-        You delegate by profile role, never by profile name: each project resolves the role to its own associated profiles and model bindings, so a profile or model you name may not exist there.
-        \(roleLines)
-        In every agent.create `agents` item pass `profileRole`, `complexity` (1-10: \(TaskRecord.complexityRubric)), `workingDirectory` (the project folder, an existing directory inside your working directory), and a precise `prompt`. Omit `complexity` when the item has `taskID`: the task's complexity applies. Never pass `profile` or `model`: the runtime picks the profile visible to that project and the lowest-capability authorized binding that meets the complexity (otherwise its highest binding, reporting the capability gap), and the agent.create result names the chosen profile and model.
+        return """
+        Delegation through a delegated coordinator:
+        You never coordinate sub-agents or a task graph yourself, and you never choose an agent profile or model: hand all the project work you delegate to a delegated coordinator, which plans it, delegates it to the agents of its project, and reports back. Call agent.create with one agents item: `coordinator` true; `profileRole` `developer`, or another role whose profile can create sub-agents; `complexity` (1-10: \(TaskRecord.complexityRubric)) of the whole request; `workingDirectory`, the project folder, an existing directory inside your working directory, omitted for your own; a short `name`; and as `prompt` the whole request with its context and acceptance criteria. The runtime picks the profile of that role associated with the project and its binding, and the agent.create result names them.
+        A session has one delegated coordinator at a time. While it is active, send it every new request or correction with agent.message instead of calling agent.create, wait for it with agent.wait, answer its questions with agent.message, and do not close it before it has finished. Close it with agent.close when its work is done and the next request concerns another project.
         """
-        guard missingToolDevelopment ?? roles.contains(.builder) else {
-            return roleSection
-        }
-        return roleSection + "\n\n" + missingToolDevelopmentSection(
-            delegationInstruction: "To have it built, delegate it with agent.create using `profileRole: \"builder\"`."
-        )
     }
 
     /// Asks a coordinator to offer the operator the development of a new
     /// feature when it lacks a capability that none of its tools provides, and
     /// to delegate the build to a Builder once the operator agrees (or at once
-    /// when the operator already asked for it). The text is shared by the
-    /// profile roster and the role delegation; only `delegationInstruction`, the
-    /// sentence that names how the Builder is selected, differs between them.
+    /// when the operator already asked for it). `delegationInstruction` is the
+    /// sentence that names how the Builder is selected.
     private static func missingToolDevelopmentSection(
         delegationInstruction: String
     ) -> String {

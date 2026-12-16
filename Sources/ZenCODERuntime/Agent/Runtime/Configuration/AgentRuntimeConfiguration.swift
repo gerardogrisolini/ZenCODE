@@ -211,9 +211,10 @@ public struct AgentRuntimeConfiguration: Sendable {
     /// inherit the coordinator's effective session allowlist.
     public private(set) var profileID: String?
     public private(set) var profileName: String?
-    /// Role of the selected profile. Selects the memory graph a session uses
-    /// and whether role-based delegation applies; `nil` when no profile is
-    /// selected.
+    /// Role of the selected profile; with ``profileID`` it tells whether the
+    /// session is the Assistant's
+    /// (``AgentProfileStore/isAssistant(profileID:role:)``). `nil` when no
+    /// profile is selected.
     public private(set) var profileRole: AgentProfileRole?
     /// ID of the session that delegated this sub-agent with `agent.create`,
     /// projected into the child's ``ToolExecutionContext``; `nil` for a

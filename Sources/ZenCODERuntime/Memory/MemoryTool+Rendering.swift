@@ -40,8 +40,8 @@ extension MemoryTool {
 
     /// The workspace root whose checkout the cited paths of a rendered entry are
     /// verified against: only for `detail == .full` (the index shows titles, not
-    /// content) and only when the context addresses a graph. `nil` renders no
-    /// stale-path note.
+    /// content) and only for a workspace graph (the Assistant's global graph is
+    /// tied to no checkout). `nil` renders no stale-path note.
     static func citedPathsRoot(
         for context: MemoryToolContext,
         detail: RenderDetail

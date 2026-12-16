@@ -4,8 +4,8 @@
 //
 //  Created by Gerardo Grisolini on 12/12/26.
 //
-//  Role-based delegation: `agent.create` items that name a `profileRole`
-//  instead of an explicit profile.
+//  Role-based delegation: the `agent.create` item of the Assistant that names
+//  the `profileRole` of its delegated coordinator instead of a profile.
 //
 
 import Foundation
@@ -42,11 +42,13 @@ extension DirectSubAgentRuntime {
         projectPath: String,
         snapshot: AgentDelegationCatalogSnapshot
     ) throws -> (payload: RequestedAgentPayload, profile: AgentProfile, note: String) {
+        // The Assistant is never delegated to: a `generic` role resolves
+        // among the custom `generic` profiles only.
         let candidates = AgentProfileStore.roleDelegationCandidates(
             role,
             in: profiles,
             projectSelection: projectSelection
-        )
+        ).filter { !$0.isAssistant }
         guard !candidates.isEmpty else {
             throw DirectSubAgentRuntimeError.agentProfileRoleNotAvailableForProject(
                 role,

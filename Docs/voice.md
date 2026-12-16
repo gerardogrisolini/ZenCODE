@@ -360,18 +360,11 @@ no audio for them, but the provider still generates the spoken answer, which
 ZenCODE discards: a written prompt can cost as much as a spoken one.
 Sub-agents cannot use a live model: `Live models run only the main conversation. Bind a text model to the delegated profile with zen --setup.`
 When the session can delegate (`agent.create` is among its active tools), the
-live model's instructions ask it to hand the coordination to a
-[delegated coordinator](agents.md#delegated-coordinator) (`agent.create` with
-`coordinator: true`) instead of coordinating the work itself: it puts the whole
-request in the delegate's prompt, supervises it with `agent.wait` and
-`agent.message`, and does not close it before it has finished. While the
-delegate is active, the live model sends it new requests with `agent.message`
-instead of creating other agents. The exceptions are a short lookup or a trivial
-task (complexity 1-3) that one agent completes, a session where no profile can be
-the delegated coordinator, and a `coordinator: true` that `agent.create`
-refuses: there the live model creates an ordinary sub-agent. It is an
-instruction, not a rule the runtime enforces: the arguments of `agent.create`
-are neither forced nor rewritten.
+live model's instructions add that every agent it creates needs a profile with a
+text-model binding. How it delegates follows its profile, as for any session:
+the Assistant hands each request to a
+[delegated coordinator](agents.md#delegated-coordinator), every other session
+delegates by name (see [Sub-Agents](agents.md#sub-agents)).
 Attachments are rejected with `Live models do not accept attachments.`
 
 

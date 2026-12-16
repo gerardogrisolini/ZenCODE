@@ -141,10 +141,12 @@ public struct AgentCoreSessionConfiguration: Sendable {
         workingDirectory.path
     }
 
-    /// The memory graph this session addresses: the workspace graph of its
-    /// working directory, whatever the profile's role.
+    /// The memory graph this session addresses
+    /// (``MemoryGraphTarget/forSession(profileID:role:workingDirectory:)``):
+    /// the global graph for the Assistant, the workspace graph of its working
+    /// directory for every other profile.
     public var memoryGraphTarget: MemoryGraphTarget {
-        .workspace(workingDirectory.standardizedFileURL)
+        .forSession(profileID: agentID, role: agentRole, workingDirectory: workingDirectory)
     }
 
     /// Projects the shared runtime fields and adds the model-scoped settings

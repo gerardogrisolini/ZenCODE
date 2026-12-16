@@ -91,17 +91,19 @@ Worked example against the table above — a complexity 6 implementation task:
 The runtime only advises when complexity exceeds the chosen capability; the
 coordinator remains responsible for the explicit profile and binding choice.
 
-**Role-based delegation.** An item with `profileRole` names no profile or
-binding: the runtime applies these rules to the profiles of that role associated
-with the sub-agent's project (see [Project Agents](agents.md#project-agents)),
-choosing the profile and binding pair across all their delegatable bindings. The
-lowest capability that meets the complexity wins, or the highest with a
+**Role-based delegation.** Only the Assistant names a `profileRole`, and only
+for its delegated coordinator (see
+[Delegated Coordinator](agents.md#delegated-coordinator)); that item names no
+profile or binding: the runtime applies these rules to the profiles of that role
+associated with the coordinator's project (see
+[Project Agents](agents.md#project-agents)), choosing the profile and binding
+pair across all their delegatable bindings, with the `complexity` of the item;
+the Assistant itself is never a candidate.
+The lowest capability that meets the complexity wins, or the highest with a
 capability-gap note when none does; ties go to the role's system profile, then
 to manifest order, then to roster order (model ID, then binding ID). When no
 candidate has a delegatable binding, a candidate without configured bindings runs
 on the main session model (system profile first); otherwise the item is rejected.
-With a `taskID`, the task's complexity applies and any gap is reported after the
-claim.
 
 ## Direct Work vs Delegation
 
@@ -145,22 +147,15 @@ automatically. When no routable binding exists, the prompt says so explicitly
 and instructs the model not to call `agent.create`. The complete section is
 omitted only when delegation itself is unavailable or the session pins one model.
 A delegated coordinator (see [Delegated Coordinator](agents.md#delegated-coordinator))
-gets a `Delegation by role:` section instead, which lists the roles of the
-profiles associated with its project and no bindings, because the runtime
-resolves a role to a profile and a binding of that project. When a delegatable
-profile has the `builder` role, the roster, or the `Delegation by role:` section, ends with a
+gets the roster of the profiles associated with its own project, with the
+bindings of the model catalog read when it was created. The Assistant gets no
+roster, and no roster lists it: a *Delegation through a delegated coordinator*
+section asks it to hand each request to a delegated coordinator, by role. When
+a delegatable profile has the `builder` role, the roster ends with a
 *Developing a missing tool* paragraph that asks the model to offer you the
 development of a new feature when no tool can do the work, and to have that
 profile build it once you agree, or at once when you already asked for it (see
 [Autonomous Feature Development](builder.md#autonomous-feature-development)).
-
-The roster describes the profiles of the session's working directory. Its
-closing rules make the item's directory decide the selector, with no
-exception: `profile` and `model` for an item that works there; for an item
-whose `workingDirectory` is a different directory, a folder inside it, whose
-associated profiles may be different, always a delegated coordinator of that
-folder, with `profileRole`, `complexity`, and `coordinator: true`, as the only
-item of the call and without `taskID`.
 
 The `binding:<id>` token is the only reference advertised for `model`. Its
 namespace cannot collide with a model ID or provider slug. Provider and model
@@ -169,7 +164,9 @@ call.
 
 ## Resolution Rules
 
-The model-visible `agent.create` schema exposes one provider-neutral shape:
+The model-visible `agent.create` schema exposes one provider-neutral shape for
+every session but a `generic` one, whose schema creates only its delegated
+coordinator (`coordinator`, `profileRole`, `complexity`, `prompt`):
 
 ```json
 {"agents":[{"profile":"Developer","model":"binding:developer-fast","taskID":"task-a","prompt":"Implement the scoped change"}]}
@@ -186,7 +183,7 @@ authoritative model-catalog snapshot**:
 | No bindings, no explicit model | Compatibility-only programmatic fallback: the child inherits the exact parent provider/model and stays out of the routing roster. |
 | No bindings, explicit model | Rejected — no authorized binding exists. |
 | No profile resolved, explicit model | Rejected — a model reference always requires a profile. |
-| `profileRole`, no `model` | The runtime resolves the role to a profile associated with the sub-agent's project and selects its binding from the complexity policy (see [Selection Policy](#selection-policy)). |
+| `profileRole`, no `model` | Only the delegated coordinator of the Assistant: the runtime resolves the role to a profile associated with the coordinator's project and selects its binding from the complexity policy (see [Selection Policy](#selection-policy)). Refused in any other session. |
 | `profileRole`, with `model` | Rejected — a role never names a binding; use `profile` with its `model`. |
 
 Every rejection happens while the complete batch is prepared, before a taskless

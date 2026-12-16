@@ -6,7 +6,8 @@
 //
 //  Setup › Data management › Clean memory: pick one or more memory graphs,
 //  preview what a cleanup would do to each, and apply it after an explicit
-//  confirmation, or delete the memory folders of other projects.
+//  confirmation, or delete the memory folders of other projects or of the
+//  Assistant.
 //
 
 import Foundation
@@ -27,6 +28,9 @@ extension ZenCODESetupRunner {
         /// its stores by.
         let graphURL: URL
         let directoryName: String
+        /// The Assistant's global graph (`<support>/memory/global/`), the same
+        /// in every folder.
+        let isGlobal: Bool
         /// The graph of the project this session was launched in.
         let isCurrent: Bool
         /// Bytes of the graph JSON plus its vectors file when there is one;
@@ -61,7 +65,8 @@ extension ZenCODESetupRunner {
 
     /// The graphs under `<support>/memory/`: every sub-directory holding a
     /// graph file; other directories and stray files are ignored. The current
-    /// project comes first, then the rest alphabetically (case-insensitive).
+    /// project comes first, then the Assistant's global graph, then the rest
+    /// alphabetically (case-insensitive).
     static func memoryGraphInventory(
         supportDirectoryURL: URL,
         currentWorkspaceURL: URL,
@@ -97,6 +102,7 @@ extension ZenCODESetupRunner {
                     directoryURL: directoryURL,
                     graphURL: graphURL,
                     directoryName: name,
+                    isGlobal: name == MemoryGraphLocation.globalDirectoryName,
                     isCurrent: name == currentKey,
                     fileSize: graphSize.map { $0 + (vectorsSize?.int64Value ?? 0) },
                     modifiedAt: attributes?[.modificationDate] as? Date
@@ -104,7 +110,9 @@ extension ZenCODESetupRunner {
             )
         }
         return items.sorted { lhs, rhs in
-            if lhs.isCurrent != rhs.isCurrent { return lhs.isCurrent }
+            let lhsRank = lhs.isCurrent ? 0 : (lhs.isGlobal ? 1 : 2)
+            let rhsRank = rhs.isCurrent ? 0 : (rhs.isGlobal ? 1 : 2)
+            if lhsRank != rhsRank { return lhsRank < rhsRank }
             let order = lhs.directoryName.caseInsensitiveCompare(rhs.directoryName)
             if order != .orderedSame { return order == .orderedAscending }
             return lhs.directoryName < rhs.directoryName
@@ -163,8 +171,10 @@ extension ZenCODESetupRunner {
     }
 
     /// Deleting a folder is offered for every graph but the current project's,
-    /// which is in use. With several graphs the current project's is skipped,
-    /// and the entry is left out when nothing else remains.
+    /// which is in use: for another project, and for the Assistant's global
+    /// graph, which then starts empty again. With several graphs the current
+    /// project's is skipped, and the entry is left out when nothing else
+    /// remains.
     static func memoryCleanupActionItems(
         for items: [MemoryGraphInventoryItem]
     ) -> [TerminalCheckboxMenuItem<MemoryCleanupAction>] {
@@ -179,7 +189,15 @@ extension ZenCODESetupRunner {
                     detail: "preview, then clean this graph"
                 )
             ]
-            if !first.isCurrent {
+            if first.isGlobal {
+                actions.append(
+                    TerminalCheckboxMenuItem(
+                        value: .deleteFolder,
+                        title: "Delete Assistant memory folder",
+                        detail: "remove the Assistant's whole memory directory; its memory starts empty again"
+                    )
+                )
+            } else if !first.isCurrent {
                 actions.append(
                     TerminalCheckboxMenuItem(
                         value: .deleteFolder,
@@ -216,7 +234,7 @@ extension ZenCODESetupRunner {
     }
 
     private static func memoryGraphDisplayName(_ item: MemoryGraphInventoryItem) -> String {
-        item.directoryName
+        item.isGlobal ? "Assistant memory" : item.directoryName
     }
 
     static func memoryCleanupRuleItems() -> [TerminalCheckboxMenuItem<MemoryCleanupRule>] {
@@ -538,15 +556,16 @@ extension ZenCODESetupRunner {
         AgentOutput.standardError.writeString(summary + "\n")
     }
 
-    /// Deletes the whole memory directory of the other projects among `items`,
-    /// after one explicit confirmation naming the exact paths. No copy is
-    /// kept. The current project's directory is never deleted: it is in use.
+    /// Deletes the whole memory directory of the other projects, and of the
+    /// Assistant's global graph, among `items`, after one explicit
+    /// confirmation naming the exact paths. No copy is kept. The current
+    /// project's directory is never deleted: it is in use.
     private static func runMemoryFolderDeletion(
         _ items: [MemoryGraphInventoryItem],
         fileManager: FileManager
     ) async throws {
         let targets = items.filter { !$0.isCurrent }
-        guard !targets.isEmpty else {
+        guard let first = targets.first else {
             return
         }
         let directoryLines = targets.map { "  \($0.directoryURL.path)" }.joined(separator: "\n")
@@ -562,7 +581,7 @@ extension ZenCODESetupRunner {
             """
         )
         let question = targets.count == 1
-            ? "Delete this project's memory folder?"
+            ? (first.isGlobal ? "Delete the Assistant's memory folder?" : "Delete this project's memory folder?")
             : "Delete these \(targets.count) memory folders?"
         guard try promptYesNo(question, defaultValue: false) else {
             AgentOutput.standardError.writeString("Deletion cancelled.\n\n")

@@ -55,21 +55,13 @@ extension RealtimeGenerationClient {
     Follow the requested response language.
     """
 
-    /// Asks a live model that can delegate to hand the coordination to a
-    /// delegated coordinator (`agent.create` with `coordinator: true`) instead of
-    /// coordinating the work itself. It is an instruction, not a runtime rule:
-    /// the arguments of `agent.create` are neither forced nor rewritten.
+    /// Tells a live model that can delegate that its sub-agents need a text
+    /// model. How it delegates is its profile's: the Assistant hands every
+    /// request to a delegated coordinator, every other session delegates by
+    /// name, as its prompt and `agent.create` say.
     static let liveDelegationInstruction = """
     Delegation from a live model: sub-agents cannot run on a live model, so every agent you create needs a \
-    profile with a text-model binding; a profile without bindings inherits this live model and is refused. \
-    When you delegate, hand the coordination to a delegated coordinator instead of coordinating the work \
-    yourself: send agent.create with a single item, coordinator true and no taskID, whose profile grants \
-    agent.create (the sub-agents tools), and put the whole request in its prompt. It creates the task graph, \
-    or takes over the one the session already has, and delegates the work; you supervise it: wait for it \
-    with agent.wait, answer it with agent.message, and do not close it before it has finished. While it is \
-    active, send it any new request with agent.message instead of creating other agents. Create an \
-    ordinary sub-agent instead only for a short lookup or a trivial task (complexity 1-3) that one agent \
-    completes, when no profile can be the delegated coordinator, or when agent.create refuses coordinator true.
+    profile with a text-model binding; a profile without bindings inherits this live model and is refused.
     """
 
     private static let historyBudget = 24_000

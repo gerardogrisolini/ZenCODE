@@ -32,6 +32,13 @@ extension DirectToolExecutor {
     static let delegatedSurfaceOwnerToolNames: Set<String> = delegatedSurfaceDelegationToolNames
         .union(["tasks.create", "tasks.retry", "tasks.cancel"])
 
+    /// Every task graph tool: the mutations a root owns and the reporting
+    /// tools. The Assistant's root session (``ToolExecutionContext/isAssistant``)
+    /// neither offers nor runs any of them: it hands every request to a
+    /// delegated coordinator, which owns the session's task graph.
+    static let taskGraphToolNames: Set<String> = Set(["tasks.create", "tasks.retry", "tasks.cancel"])
+        .union(SubAgentToolGrant.taskReportingToolNames)
+
     /// Whether this executor serves a delegated sub-agent: its execution
     /// context is a sub-agent's, or it borrows its parent's agent-runtime
     /// surface. It stays `true` for a delegated coordinator, which is still a
@@ -42,8 +49,10 @@ extension DirectToolExecutor {
     }
 
     /// The canonical names of the tools this executor must neither offer nor
-    /// run, whatever its allowlist (which may be `nil`, unrestricted): empty
-    /// for a root executor; for the executor of a delegated coordinator
+    /// run, whatever its allowlist (which may be `nil`, unrestricted): for a
+    /// root executor, empty, or every task graph tool
+    /// (``taskGraphToolNames``) when its profile is the Assistant; for
+    /// the executor of a delegated coordinator
     /// (``ToolExecutionContext/isDelegatedCoordinator``), which sees and runs
     /// every `agent.*` and `tasks.*` tool its grant names, empty while it
     /// borrows its parent's agent-runtime executor and otherwise the delegation
@@ -58,7 +67,11 @@ extension DirectToolExecutor {
     /// filters by it, and ``delegatedSurfaceDenies(_:sessionID:)`` answers from
     /// it at execution time.
     func delegatedSurfaceDeniedToolNames(isTaskBound: Bool) -> Set<String> {
-        guard isDelegatedExecutor else { return [] }
+        guard isDelegatedExecutor else {
+            return toolExecutionContext.isAssistant
+                ? Self.taskGraphToolNames
+                : []
+        }
         if toolExecutionContext.isDelegatedCoordinator {
             return borrowedSubAgentToolExecutor == nil
                 ? Self.delegatedSurfaceDelegationToolNames
@@ -70,12 +83,14 @@ extension DirectToolExecutor {
                 .union(SubAgentToolGrant.taskReportingToolNames)
     }
 
-    /// Whether a delegated executor must neither offer nor run the tool named
+    /// Whether this executor must neither offer nor run the tool named
     /// `canonicalName` (``delegatedSurfaceDeniedToolNames(isTaskBound:)``):
-    /// the root-only coordination tools, and the task-reporting tools unless
-    /// `sessionID` is bound to a task. Always `false` for a root executor;
-    /// for the executor of a delegated coordinator only the delegation
-    /// lifecycle tools can be denied, and only without a borrowed executor.
+    /// for a delegated executor, the root-only coordination tools, and the
+    /// task-reporting tools unless `sessionID` is bound to a task; for a root
+    /// executor, every task graph tool when its profile is the Assistant, and
+    /// nothing otherwise. For the executor of a delegated
+    /// coordinator only the delegation lifecycle tools can be denied, and only
+    /// without a borrowed executor.
     ///
     /// The task binding is looked up only for a task-reporting tool of a
     /// delegated executor: a root executor and the root-only coordination
@@ -90,7 +105,7 @@ extension DirectToolExecutor {
             .contains(canonicalName) else {
             return false
         }
-        if Self.delegatedSurfaceOwnerToolNames.contains(canonicalName) {
+        if !isDelegatedExecutor || Self.delegatedSurfaceOwnerToolNames.contains(canonicalName) {
             return true
         }
         // Only a task-reporting tool is left: denied unless bound to a task.
@@ -121,7 +136,9 @@ extension DirectToolExecutor {
     /// root-only coordination tools (``delegatedSurfaceOwnerToolNames``), and
     /// lists the task-reporting tools only for a session bound to a task,
     /// whatever `allowedToolNames` is
-    /// (``delegatedSurfaceDeniedToolNames(isTaskBound:)``). The executor of a
+    /// (``delegatedSurfaceDeniedToolNames(isTaskBound:)``); a root executor
+    /// whose profile is the Assistant never lists the task graph tools
+    /// (``taskGraphToolNames``). The executor of a
     /// delegated coordinator (``ToolExecutionContext/isDelegatedCoordinator``)
     /// is the exception: it lists every one of them its `allowedToolNames`
     /// names, the delegation lifecycle tools only while it borrows its parent's
@@ -208,8 +225,7 @@ extension DirectToolExecutor {
         .map {
             Self.descriptor(
                 $0,
-                forRole: toolExecutionContext.profileRole,
-                isDelegatedCoordinator: toolExecutionContext.isDelegatedCoordinator
+                isAssistantRootSession: !isDelegatedExecutor && toolExecutionContext.isAssistant
             )
         }
         .filter { !deniedToolNames.contains($0.name) }

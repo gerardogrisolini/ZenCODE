@@ -19,7 +19,11 @@ import Foundation
 /// and writes as ``fallbackAuthor``.
 ///
 /// Entries without an author (written before authors existed) are attributed
-/// on read to ``fallbackAuthor`` and never rewritten.
+/// on read and never rewritten: in a workspace graph they belong to
+/// ``fallbackAuthor``; in the Assistant's global graph they belong to the
+/// Assistant, which is the only profile that addresses it, while entries
+/// another profile once wrote there (such as the retired Organizer) keep their
+/// author and stay out of its sight.
 ///
 /// Retrieval runs on the graph restricted by ``MemoryGraph/restricted(to:)``,
 /// so its lexical statistics are those of the visible entries; every other
@@ -47,6 +51,8 @@ package struct MemoryAuthorScope: Sendable, Equatable {
         switch graphTarget {
         case .workspace:
             ownsUnattributedEntries = key == Self.fallbackAuthor.lowercased()
+        case .global:
+            ownsUnattributedEntries = true
         }
     }
 

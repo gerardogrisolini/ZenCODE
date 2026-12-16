@@ -13,8 +13,9 @@ extension AgentCoreSessionRunner {
         sessionGeneration: SessionGeneration?,
         authorize: AgentToolAuthorizationHandler?
     ) async {
-        // Automatic learning writes only the workspace graph of the session's
-        // working directory, the only graph a session addresses.
+        // Automatic learning writes only a workspace graph, from the evidence
+        // of the session's working directory; the Assistant's global graph is
+        // written by its memory tools alone.
         guard case .workspace(let workspaceRootURL) = configuration.memoryGraphTarget else { return }
         guard permit.canPropose, !Task.isCancelled,
               isCurrentBackendGeneration(generation),

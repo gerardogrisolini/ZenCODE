@@ -43,8 +43,10 @@ extension ChatSessionController {
         }
     }
 
-    /// `/memory`: the newest entries of the selected agent in the workspace
-    /// graph of the working directory, archived ones included and marked, as an
+    /// `/memory`: the newest entries of the selected agent in its memory graph
+    /// (``MemoryGraphTarget/forSession(agent:workingDirectory:)``: the
+    /// Assistant's global graph, otherwise the workspace graph of the working
+    /// directory), archived ones included and marked, as an
     /// index of titles, IDs, tags, and dates (``ChatMemoryIndex``): the entries
     /// the terminal's panel lists. It reads through
     /// ``MemoryService`` as the agent's own `memory.read` does, so the author
@@ -52,7 +54,7 @@ extension ChatSessionController {
     /// without a profile) and another agent's entries are not listed. A read
     /// that fails is ``ChatSessionNotice/operationFailed(description:)``.
     func memoryIndexCommand() async -> ChatCommandOutcome {
-        let target = MemoryGraphTarget.workspace(workingDirectory.standardizedFileURL)
+        let target = MemoryGraphTarget.forSession(agent: selection.agent, workingDirectory: workingDirectory)
         let agentName = selection.agent?.name
         do {
             // One entry more than the page tells whether the journal goes on.

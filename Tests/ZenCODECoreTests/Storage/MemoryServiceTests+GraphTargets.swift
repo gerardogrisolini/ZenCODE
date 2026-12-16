@@ -59,6 +59,82 @@ extension MemoryServiceTests {
     }
 
     @Test
+    func globalTargetPersistsTheAssistantGraphIsolatedFromTheWorkspace() async throws {
+        let workspace = try MemoryTestWorkspace()
+        defer { workspace.remove() }
+
+        try await workspace.withIsolatedSupport {
+            let service = MemoryService()
+            let globalURL = MemoryGraphLocation.graphURL(for: .global)
+            let expectedGlobalURL = workspace.supportDirectoryURL
+                .appendingPathComponent("memory", isDirectory: true)
+                .appendingPathComponent("global", isDirectory: true)
+                .appendingPathComponent("memory.graph.json", isDirectory: false)
+            #expect(globalURL.standardizedFileURL.path == expectedGlobalURL.standardizedFileURL.path)
+            #expect(globalURL == MemoryGraphLocation.globalGraphURL())
+            #expect(globalURL != workspace.graphURL())
+            #expect(workspace.graphURL().deletingLastPathComponent().lastPathComponent
+                != MemoryGraphLocation.globalDirectoryName)
+
+            let globalOutcome = try await service.writeEntryOutcome(
+                content: "Summary: the Assistant keeps one memory in every folder.",
+                target: .global,
+                author: "Assistant"
+            )
+            #expect(globalOutcome.created)
+            #expect(FileManager.default.fileExists(atPath: globalURL.path))
+            // A global write never creates the workspace graph.
+            #expect(!FileManager.default.fileExists(atPath: workspace.graphURL().path))
+
+            let workspaceOutcome = try await service.writeEntryOutcome(
+                content: "Summary: the workspace keeps its own project notes.",
+                target: .workspace(workspace.workspaceURL),
+                author: "Assistant"
+            )
+            #expect(
+                try await service.readEntries(target: .global, author: "Assistant", limit: 10).map(\.id)
+                    == [globalOutcome.entry.id]
+            )
+            #expect(
+                try await service.readEntries(
+                    target: .workspace(workspace.workspaceURL),
+                    author: "Assistant",
+                    limit: 10
+                ).map(\.id) == [workspaceOutcome.entry.id]
+            )
+            // Neither graph resolves the other's entry.
+            #expect(try await service.entry(
+                id: globalOutcome.entry.id.uuidString,
+                target: .workspace(workspace.workspaceURL),
+                author: "Assistant"
+            ) == nil)
+            #expect(try await service.entry(
+                id: workspaceOutcome.entry.id.uuidString,
+                target: .global,
+                author: "Assistant"
+            ) == nil)
+        }
+    }
+
+    @Test
+    func theGlobalGraphGivesTheAssistantTheEntriesWithoutAnAuthorOnly() {
+        let assistant = MemoryAuthorScope(profileName: "Assistant", graphTarget: .global)
+        let unattributed = EngineMemoryEntry(category: .fact, content: "Summary: written before authors.")
+        let organizer = EngineMemoryEntry(category: .fact, content: "Summary: an Organizer note.", author: "Organizer")
+        let own = EngineMemoryEntry(category: .fact, content: "Summary: an Assistant note.", author: "Assistant")
+        #expect(assistant.allows(unattributed))
+        #expect(assistant.allows(own))
+        #expect(!assistant.allows(organizer))
+
+        // In a workspace graph the entries without an author stay Developer's.
+        let workspace = MemoryAuthorScope(
+            profileName: "Assistant",
+            graphTarget: .workspace(URL(fileURLWithPath: "/tmp/project"))
+        )
+        #expect(!workspace.allows(unattributed))
+    }
+
+    @Test
     func missingTargetReportsScopeUnavailableForEveryOperation() async throws {
         let workspace = try MemoryTestWorkspace()
         defer { workspace.remove() }

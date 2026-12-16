@@ -438,13 +438,18 @@ extension DirectToolExecutor {
             name: toolCall.name,
             arguments: Self.toolArguments(from: toolCall.argumentsJSON)
         )
-        // Every role addresses the workspace graph of the working directory.
+        // The executing agent's graph: the Assistant's global graph, the
+        // workspace graph of the working directory for every other profile.
         // The executing agent's profile name is the author the tools see and
         // write as.
         let output = try await MemoryTool.executeAsync(
             request,
             context: MemoryToolContext(
-                graphTarget: .workspace(workingDirectory.standardizedFileURL),
+                graphTarget: .forSession(
+                    profileID: toolExecutionContext.profileID,
+                    role: toolExecutionContext.profileRole,
+                    workingDirectory: workingDirectory
+                ),
                 author: toolExecutionContext.profileName
             )
         ).text

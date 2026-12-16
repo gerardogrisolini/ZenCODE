@@ -35,9 +35,9 @@ import Dispatch
 /// root queues, so a queue blocked in `flock` never keeps another one from
 /// getting a thread. In production `MemoryGraphStoreRegistry` keeps a single
 /// store, and therefore a single persistence, per graph URL — the workspace
-/// graphs in use — so at most that many threads ever wait on a lock at once. A
-/// queue shared by every instance would instead make each graph wait behind
-/// another graph's lock.
+/// graphs in use plus the Assistant's global graph — so at most that many
+/// threads ever wait on a lock at once. A queue shared by every instance would
+/// instead make each graph wait behind another graph's lock.
 ///
 /// The queue has no QoS of its own and `enqueue` ignores `job.priority`, so a
 /// job runs at the QoS GCD propagates from the thread that enqueued it, not at

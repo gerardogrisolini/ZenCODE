@@ -12,8 +12,11 @@ extension ChatSessionController {
     /// that keeps changing while the grant is read.
     private static let memoryBrowserAttempts = 3
 
-    /// The project memory of the selected agent as a host browses it
-    /// (``ChatMemoryBrowser``): the workspace graph of ``workingDirectory``,
+    /// The memory of the selected agent as a host browses it
+    /// (``ChatMemoryBrowser``): its graph
+    /// (``MemoryGraphTarget/forSession(agent:workingDirectory:)``: the
+    /// Assistant's global graph, otherwise the workspace graph of
+    /// ``workingDirectory``),
     /// the name of the selected agent as the author (`nil` without one), and
     /// the actions the session's effective tool grant allows now
     /// (``ChatMemoryEntryActions/init(allowedToolNames:)``), the grant the
@@ -32,11 +35,17 @@ extension ChatSessionController {
                 return ChatMemoryBrowser(
                     workspace: workingDirectory,
                     author: agent?.name,
-                    actions: ChatMemoryEntryActions(allowedToolNames: allowedToolNames)
+                    actions: ChatMemoryEntryActions(allowedToolNames: allowedToolNames),
+                    graphTarget: .forSession(agent: agent, workingDirectory: workingDirectory)
                 )
             }
             agent = current
         }
-        return ChatMemoryBrowser(workspace: workingDirectory, author: agent?.name, actions: [])
+        return ChatMemoryBrowser(
+            workspace: workingDirectory,
+            author: agent?.name,
+            actions: [],
+            graphTarget: .forSession(agent: agent, workingDirectory: workingDirectory)
+        )
     }
 }

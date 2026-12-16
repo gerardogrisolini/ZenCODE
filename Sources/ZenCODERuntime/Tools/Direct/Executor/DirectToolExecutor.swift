@@ -246,7 +246,8 @@ public actor DirectToolExecutor {
             sharedChatSenderID: self.sharedChatSenderID,
             sharedChatRootSessionID: self.sharedChatRootSessionID,
             parentProfileID: toolExecutionContext.profileID,
-            parentProfileName: toolExecutionContext.profileName
+            parentProfileName: toolExecutionContext.profileName,
+            parentProfileRole: toolExecutionContext.profileRole
         )
     }
 

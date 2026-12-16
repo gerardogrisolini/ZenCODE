@@ -61,9 +61,8 @@ extension DirectSubAgentRuntime {
     static func endedDelegatedCoordinatorDenial(_ agent: AgentRecord) -> SessionTaskOrchestratorError {
         .permissionDenied(
             "Delegated coordinator '\(agent.name)' (\(agent.id)) failed and its role ended, "
-                + "so it cannot be reactivated. Coordination of the task graph is back with "
-                + "its root session: create a new delegated coordinator with agent.create "
-                + "coordinator: true if needed."
+                + "so it cannot be reactivated: create a new delegated coordinator with "
+                + "agent.create coordinator: true if needed."
         )
     }
 

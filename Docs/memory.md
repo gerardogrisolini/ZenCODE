@@ -30,7 +30,23 @@ Every session, whatever the role of its profile and also without a profile,
 uses the workspace graph of its working directory
 (`MemoryGraphTarget.workspace(URL)`), for its `memory.*` tools and its automatic
 `<project-memory>` recall, and a delegated sub-agent uses the one of its own
-working directory.
+working directory. The one exception is the **Assistant**, the system profile
+of the `generic` role (ID `generic`, see
+[agents.md](agents.md#assistant)): it has one memory in every folder, inside or
+outside a project, the **global graph** (`MemoryGraphTarget.global`) at
+`<supportDirectory>/memory/global/memory.graph.json` (default
+`~/.zencode/memory/global/memory.graph.json`), with the same format, version,
+and registry as the workspace graphs. Its `memory.*` tools, its recall, and
+`/memory` address that graph and never the one of the folder it works in; a
+custom `generic` profile keeps the workspace graph like any other. The choice
+is `MemoryGraphTarget.forSession(profileID:role:workingDirectory:)`. The
+`global` directory name cannot collide with a project key, which always
+contains a `-`. It is the directory the retired `organizer` role used: an
+existing one is read again, and the Assistant sees the entries it holds without
+an author, while those the Organizer wrote keep their author (see
+[Ownership](#ownership)). The global graph has no automatic learning, which
+draws on the evidence of a working directory: only the `memory.*` tools write
+it.
 
 **No `project` argument.** None of the seven `memory.*` tools accepts a
 `project` argument, for any role: each one refuses it before anything is read
@@ -203,7 +219,8 @@ aliases bridge the two).
 The facade API is async: `MemoryService`'s methods (`entry`, `readEntries`,
 `searchEntries`, `writeEntry`, `updateEntry`, `setArchived`, `deleteEntry`) are
 `async throws` and take a `target:` (`MemoryGraphTarget`), which addresses a
-workspace graph (`.workspace(url)`).
+workspace graph (`.workspace(url)`) or the Assistant's global graph
+(`.global`).
 A nil target fails with `scopeUnavailable` for reads and mutations alike. The tool entry point is
 `MemoryTool.executeAsync(_:context:memoryService:)`, whose `MemoryToolContext`
 names the graph with `graphTarget:`. The synchronous surface deprecated since
@@ -420,7 +437,8 @@ developer's shell exports `ZENCODE_MEMORY_EMBEDDING_ENDPOINT`.
 
 Automatic recall is on by default and adds no second LLM call. Before every
 turn — operator and delegated sub-agent alike — `MemoryTurnCoordinator`
-resolves the session's graph (the workspace graph of its working directory)
+resolves the session's graph (the workspace graph of its working directory, or
+the global graph for the Assistant)
 and runs the store's `context(for:scope:)`
 inline: offline BM25 seeds (no graph expansion by default), the evidence gate
 (below) and selection through
@@ -709,8 +727,9 @@ That keeps prose such as `feat/x` or `IT/EN` from being reported. A missing
 path whose last component has no extension is also ignored when its parent
 directory (if it exists) or the root holds an entry with that name before the
 extension: `Docs/architecture` in “Docs/architecture aggiornati” is prose about
-`Docs/architecture.md`. Neither ranking, the persisted graph, nor the system
-prompt change.
+`Docs/architecture.md`. The Assistant's global graph, tied to no checkout, is
+never annotated. Neither ranking, the persisted graph, nor the system prompt
+change.
 
 The main model owns durable memory explicitly through the seven `memory.*`
 tools — read-only `memory.read`, `memory.search`, `memory.get`; mutating
@@ -769,7 +788,10 @@ co-relevance links) touches only the selected, hence visible, entries.
 
 - A session without a selected profile reads and writes as `Developer`.
 - Entries without an author, written before this rule, are attributed on read
-  to `Developer` and never migrated.
+  and never migrated: in a project graph they belong to `Developer`; in the
+  Assistant's global graph they belong to the Assistant, while the entries
+  another profile once wrote there, such as the retired Organizer, keep their
+  author and stay out of its sight.
 - `memory.write` and the automatic writer stamp the resolved profile name, so
   the same content written by two profiles makes two entries. `memory.update`
   never changes the author: an entry without one keeps none.
@@ -788,8 +810,9 @@ co-relevance links) touches only the selected, hence visible, entries.
 
 ## Browsing entries with `/memory`
 
-`/memory` is the operator's view of the entries of the selected profile in the
-workspace graph of the working directory, archived ones included and marked. It
+`/memory` is the operator's view of the entries of the selected profile in its
+graph, archived ones included and marked: the workspace graph of the working
+directory, or the global graph for the Assistant. It
 reads and writes through `MemoryService`, the service behind the `memory.*`
 tools, so it follows [Ownership](#ownership): the author is the `name` of the
 selected profile (`Developer` without one), and another profile's entry is
@@ -846,8 +869,9 @@ Bulk cleanup of a graph runs only from `zen --setup` › Data management ›
 **Clean memory**: there is no bulk slash command, command-line flag, `memory.*` tool
 or automatic run, and nothing is saved in `settings.json` or read from the
 environment (the thresholds are asked for each time). The flow lists the graphs
-found under `<supportDirectory>/memory/` (the current project and the other
-projects), applies the chosen rules to the graphs
+found under `<supportDirectory>/memory/` (the current project, the Assistant's
+global graph as **Assistant memory**, and the other projects), applies the
+chosen rules to the graphs
 ticked on the list (Space or X ticks, A all, N none; with nothing ticked,
 Enter takes the graph under the cursor), and shows a preview with counts and
 titles before asking for an explicit confirmation (default No). With several
@@ -911,8 +935,11 @@ together. The on-disk formats, the `memory.*` tools and the public
 
 For the graph of another project (never the current project), the same menu can
 instead delete the whole `<supportDirectory>/memory/<project key>/` directory
-(**Delete project memory folder**). The confirmation names the exact path
-(`Delete this project's memory folder?`, default No), no copy is made, and the cached store for that
+(**Delete project memory folder**), and for the Assistant's global graph the
+whole `<supportDirectory>/memory/global/` directory (**Delete Assistant memory
+folder**), after which its memory starts empty again. The confirmation names the
+exact path (`Delete this project's memory folder?` or `Delete the Assistant's
+memory folder?`, default No), no copy is made, and the cached store for that
 graph is dropped so a stale engine cannot write it back. With several graphs
 ticked, **Delete memory folders** lists the exact paths and asks once
 (`Delete these <N> memory folders?`, default No). The current project's
@@ -924,8 +951,9 @@ includes it leaves it out.
 Vectors from another model are never compared (see above), so after the
 embedding model changes every entry embedded with the previous one falls back
 to keyword matching until it is embedded again. Re-embedding does that for
-every graph under `<supportDirectory>/memory/` (the current project and the
-other projects), with the provider each store opens with from
+every graph under `<supportDirectory>/memory/` (the current project, the
+Assistant's global graph, and the other projects), with the provider each store
+opens with from
 the saved settings. It runs from two places only; there is no slash command,
 flag, `memory.*` tool or automatic run:
 
@@ -1173,8 +1201,9 @@ the store's `(entry, created)` outcome (`writeEntryOutcome`), so a write that
 deduplicated against an active entry is reported as a duplicate returning the
 existing entry, not as a save. `memory.update`
 is an in-place content replacement that preserves the entry id (it does not
-supersede), and no `global` memory scope is implemented or advertised — only
-`project`. The public DTO surfaces only `.project`; the store maps it
+supersede), and no `global` entry scope is implemented or advertised — only
+`project` (the Assistant's global graph is a separate graph file, not an entry
+scope). The public DTO surfaces only `.project`; the store maps it
 internally to the engine's scope (`.all`) for `memory.search` and the
 automatic recall pipeline, so the richer engine scopes never leak through the
 facade.

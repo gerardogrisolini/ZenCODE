@@ -74,23 +74,56 @@ Release tags follow the strict `vX.Y.Z` contract described in
   recognized; `scss` and `less` are colored as CSS; `text`, `plain`,
   `plaintext`, `txt`, `output`, and `log` are not colored, and a `txt` block has
   the header `Code · Text`. Spaces around the language of a fence are ignored.
-- Delegation: the item's directory always decides how the main session
-  delegates. In its working directory it names a profile from the roster. In a
-  different directory, a folder inside it with its own associated profiles, it
-  always hands the work to a delegated coordinator of that folder: the system
-  prompt and the `agent.create` descriptions ask for `profileRole`,
-  `complexity`, and `coordinator: true`, as the only item and without `taskID`,
-  never `profile` or `model`. The delegated coordinator reads in
-  `agent.create` that it delegates every item by role. The runtime still
-  accepts both forms and validates them against the sub-agent's directory.
 - Assistant: its recommended instructions now have it record what lets it help
-  the user across sessions in the project memory of its working directory:
+  the user across sessions in its global memory (see below):
   commitments and deadlines the user took on or agreed to, decisions taken with
   the user, the people the user works with and their role, and the reference
   point of recurring work, such as when the last briefing was prepared. It
   records its own short summary, never the content of mail, messages, contacts,
   or notes. Existing profiles keep their instructions; they get the new ones
   from `zen --setup` > **Agents** > `Use recommended instructions`.
+- **Breaking:** delegation follows the profile of the session that delegates.
+  - The `Assistant`, the system profile of the `generic` role, never
+    coordinates sub-agents or a task graph itself: it hands each request to a
+    delegated coordinator of any role, created by role. Its `agent.create` has
+    only `coordinator`, `profileRole`, `complexity`, `prompt`, `name`, and
+    `workingDirectory`, and the runtime refuses any other form. Its prompt has a
+    *Delegation through a delegated coordinator* section instead of the roster
+    and no *Task workflow policy*, and it neither sees nor runs any `tasks.*`
+    tool, so `/goal`, the implementation of an approved `/plan`, and `/review`
+    do not work with it.
+  - The Assistant is never delegated to: no roster lists it, `agent.create`
+    refuses it by name, and a `generic` role resolves among the custom
+    `generic` profiles only.
+  - Every other session, custom `generic` profiles and the delegated
+    coordinator included, delegates by name: its `agent.create` has no
+    `coordinator`, `profileRole`, or `complexity`, and the runtime refuses
+    them, so only the Assistant creates a delegated coordinator. A profile
+    named by an item must be associated with the delegating session's own
+    project, wherever the item works.
+  - The delegated coordinator reads the roster of its project, with its
+    bindings, instead of the *Delegation by role* section.
+  - On a live model, the instructions only add that every sub-agent needs a
+    profile with a text-model binding.
+  - The Assistant's recommended instructions hand project work to a delegated
+    coordinator. An installed Assistant follows the new rules anyway and gets
+    the new instructions from `zen --setup` > **Agents** >
+    `Use recommended instructions`.
+- Assistant: its memory is global, the same in every folder, inside or outside a
+  project: `<support>/memory/global/memory.graph.json`
+  (`MemoryGraphTarget.global`, chosen by
+  `MemoryGraphTarget.forSession(profileID:role:workingDirectory:)`). Its
+  `memory.*` tools, its automatic recall, and `/memory` (terminal panel and
+  app) address it instead of the memory of the working directory; the global
+  graph has no automatic learning. Every other profile, custom `generic` ones
+  included, and every sub-agent keep the memory of their working directory. It
+  is the folder the Organizer used: an existing one is read again, and the
+  Assistant sees its entries without an author, not those the Organizer wrote.
+  **Clean memory** lists it as **Assistant memory**, right after the current
+  project, and can clean it or delete it (**Delete Assistant memory folder**,
+  after `Delete the Assistant's memory folder?`). `ChatMemoryBrowser` gains
+  `graphTarget`. The recommended instructions describe the global memory; an
+  installed Assistant uses it anyway.
 
 ### Removed
 
@@ -118,14 +151,16 @@ Release tags follow the strict `vX.Y.Z` contract described in
     leaves it as it is. To keep them, change `"role": "organizer"` to
     `"role": "generic"` in `~/.zencode/agents.json` by hand, or start a 9.x
     release first, which migrates the file by itself.
-  - `MemoryGraphTarget.global` and
-    `MemoryGraphTarget.resolved(profileRole:workingDirectory:)`, deprecated in
-    9.0.0; use `MemoryGraphTarget.workspace(_:)`.
-  - `zen --setup` > **Data management** > **Clean memory** > **Delete global
-    memory folder**. A `<support>/memory/global/` that is still there is no
-    longer recognized: **Clean memory** lists it as a graph folder named
-    `global`, and you can delete it from there, like the folder of another
-    project, or by hand.
+  - `MemoryGraphTarget.resolved(profileRole:workingDirectory:)`, deprecated in
+    9.0.0; use `MemoryGraphTarget.forSession(profileID:role:workingDirectory:)`.
+    `MemoryGraphTarget.global` stays and is no longer deprecated: it is the
+    Assistant's memory (see *Changed*).
+- The role delegation of the delegated coordinator, replaced by its roster:
+  `SystemPromptBuilder.roleDelegationSection(allowedToolNames:roles:missingToolDevelopment:)`
+  and the `delegatesByRole` parameter of
+  `SystemPromptBuilder.taskOrchestrationSection`.
+  `DirectSubAgentRuntime.coordinatorPromptSections` now also takes the
+  `snapshot` of the model catalog its roster lists.
 
 ### Fixed
 

@@ -45,48 +45,40 @@ extension DirectSubAgentRuntime {
     /// The line that tells a delegated coordinator (a sub-agent created with
     /// `agent.create` `coordinator: true`) what it is: it owns the session task
     /// graph, including the one the session already had when it was created,
-    /// and delegates by role, while the session that created it supervises it.
-    /// It follows the `Shared chat` line, which it qualifies: the
-    /// `coordinator` that line names is that supervising session.
-    static let delegatedCoordinatorRoleLine = "Delegated coordinator: you are the delegated coordinator of this session. You own its task graph, and you create, wait for, and close sub-agents by role. A task graph the session already has is yours too: read it with tasks.list and assign its runnable tasks with agent.create and taskID before you create another. The session that created you supervises you and is reachable with agent.message to=\"coordinator\". Before you end a turn, wait for your own sub-agents with agent.wait: once the turn ends you stay idle until a message arrives in the chat."
+    /// and delegates by name, like any coordinator, while the session that
+    /// created it supervises it. It follows the `Shared chat` line, which it
+    /// qualifies: the `coordinator` that line names is that supervising
+    /// session.
+    static let delegatedCoordinatorRoleLine = "Delegated coordinator: you are the delegated coordinator of this session. You own its task graph, and you create, wait for, and close sub-agents. A task graph the session already has is yours too: read it with tasks.list and assign its runnable tasks with agent.create and taskID before you create another. The session that created you supervises you and is reachable with agent.message to=\"coordinator\". Before you end a turn, wait for your own sub-agents with agent.wait: once the turn ends you stay idle until a message arrives in the chat."
 
     /// The prompt sections a delegated coordinator reads, in the order
     /// ``systemPrompt(name:taskID:taskAttemptID:allowedToolNames:selectedProfile:workingDirectory:responseLanguageSection:coordinatorSections:)``
-    /// appends them: the task workflow policy (by role), the collaboration
-    /// policy, and the role delegation. A section is left out when the tool
-    /// grant (`allowedToolNames`) cannot use it; `nil` grants everything.
+    /// appends them: the task workflow policy, the collaboration policy, and
+    /// the roster of the profiles it delegates to by name, as a root session
+    /// of its project reads them. A section is left out when the tool grant
+    /// (`allowedToolNames`) cannot use it; `nil` grants everything.
     ///
     /// - Parameter projectProfiles: The profiles visible to the coordinator's
-    ///   working directory, which is where it delegates. Their roles (in
-    ///   `AgentProfileRole.allCases` order) are the ones the role delegation
-    ///   lists, and a Builder among them offers the development of a missing
-    ///   tool. With none, the
+    ///   working directory, which is where it delegates. With none, the
     ///   notice that no profile is associated with the project replaces the
-    ///   role delegation. The response language is not a section here: it
-    ///   stays the `responseLanguageSection` of `systemPrompt`.
+    ///   roster. The response language is not a section here: it stays the
+    ///   `responseLanguageSection` of `systemPrompt`.
+    /// - Parameter snapshot: The catalog snapshot of the batch that created
+    ///   the coordinator, from which the roster lists the bindings.
     public static func coordinatorPromptSections(
         allowedToolNames: Set<String>?,
-        projectProfiles: [AgentProfile]
+        projectProfiles: [AgentProfile],
+        snapshot: AgentDelegationCatalogSnapshot
     ) -> [String] {
-        let delegationSection: String?
-        if projectProfiles.isEmpty {
-            delegationSection = SystemPromptBuilder.noProjectAgentsSection(
-                allowedToolNames: allowedToolNames
-            )
-        } else {
-            delegationSection = SystemPromptBuilder.roleDelegationSection(
+        let delegationSection = projectProfiles.isEmpty
+            ? SystemPromptBuilder.noProjectAgentsSection(allowedToolNames: allowedToolNames)
+            : SystemPromptBuilder.delegatableAgentsSection(
+                agents: projectProfiles,
                 allowedToolNames: allowedToolNames,
-                roles: AgentProfileRole.allCases.filter { role in
-                    projectProfiles.contains { $0.role == role }
-                },
-                missingToolDevelopment: projectProfiles.contains { $0.role == .builder }
+                snapshot: snapshot
             )
-        }
         return [
-            SystemPromptBuilder.taskOrchestrationSection(
-                allowedToolNames: allowedToolNames,
-                delegatesByRole: true
-            ),
+            SystemPromptBuilder.taskOrchestrationSection(allowedToolNames: allowedToolNames),
             SystemPromptBuilder.collaborationSection(allowedToolNames: allowedToolNames),
             delegationSection
         ].compactMap { $0 }
@@ -98,11 +90,11 @@ extension DirectSubAgentRuntime {
     ///   coordinator (see ``delegatedCoordinatorRoleLine``) when it has no
     ///   `taskID`: the role line follows the `Shared chat` line and precedes
     ///   the working-directory section, and the sections (see
-    ///   ``coordinatorPromptSections(allowedToolNames:projectProfiles:)``)
+    ///   ``coordinatorPromptSections(allowedToolNames:projectProfiles:snapshot:)``)
     ///   follow that section in the order received, ahead of the Builder
     ///   workflow and of the profile section, which stays last. They come
-    ///   after the working directory because the role delegation refers to
-    ///   "your working directory". `nil` (the default) leaves the prompt
+    ///   after the working directory because the roster refers to "your
+    ///   working directory". `nil` (the default) leaves the prompt
     ///   unchanged, as does a `taskID`: a task-bound agent never coordinates.
     public static func systemPrompt(
         name: String,

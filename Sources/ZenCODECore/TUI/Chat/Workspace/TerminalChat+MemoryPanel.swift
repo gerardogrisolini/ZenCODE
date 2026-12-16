@@ -26,7 +26,8 @@ extension TerminalChat {
         return slashCommandArguments(from: line, commandPrefix: "/memory").isEmpty
     }
 
-    /// `/memory`: opens the panel of the project memory of the current agent
+    /// `/memory`: opens the panel of the memory of the current agent (the
+    /// Assistant's global memory, otherwise the project memory)
     /// (``TerminalMemoryPanelController``), archived entries included: the
     /// list of the entries, or directly the only one, with the layout and the
     /// keys of `/subagent`, `/artifacts` and `/tools logs`. Like them it is
@@ -70,8 +71,9 @@ extension TerminalChat {
     /// controller of the panel drawn in `session`, makes it the open panel,
     /// routes the panel keys to it as for the list (whose `Esc` and `q`
     /// close the panel while it loads) and starts reading the entries of the
-    /// current agent in the memory of the working directory
-    /// (``TerminalMemoryPanelController/memoryRead(service:workspace:author:)``),
+    /// current agent in its memory graph
+    /// (``MemoryGraphTarget/forSession(agent:workingDirectory:)``, read by
+    /// ``TerminalMemoryPanelController/memoryRead(service:workspace:author:graphTarget:)``),
     /// which then open on the only entry or on the list.
     ///
     /// The routing is set before the read starts, and the read starts only if
@@ -79,14 +81,15 @@ extension TerminalChat {
     /// arrived meanwhile (a consent request, the session ending, another
     /// panel) stopped the controller already and no read is left behind.
     ///
-    /// The workspace and the author are captured here, once: the read, and
-    /// every write of the panel, use them and never what the session selects
-    /// later.
+    /// The workspace, the graph, and the author are captured here, once: the
+    /// read, and every write of the panel, use them and never what the session
+    /// selects later.
     func openMemoryPanel(in session: TerminalModalSession) async {
         let author = selectedAgent?.name
         let agentID = selectedAgent?.id
         let owner = chatSession
         let workspace = chatSession.workingDirectory
+        let graphTarget = MemoryGraphTarget.forSession(agent: selectedAgent, workingDirectory: workspace)
         let controller = TerminalMemoryPanelController(environment: .init(
             viewport: { session.dialogViewport() },
             present: { lines in
@@ -106,7 +109,11 @@ extension TerminalChat {
             permissions: { [weak self] in
                 await self?.memoryPanelPermissions(owner: owner, agentID: agentID, author: author) ?? []
             },
-            operations: TerminalMemoryPanelController.memoryOperations(workspace: workspace, author: author),
+            operations: TerminalMemoryPanelController.memoryOperations(
+                workspace: workspace,
+                author: author,
+                graphTarget: graphTarget
+            ),
             standardErrorIsTerminal: AgentOutput.standardErrorIsTerminal
         ))
         detailPanel = TerminalDetailPanel(content: .memory(controller), session: session)
@@ -114,7 +121,11 @@ extension TerminalChat {
         // routes the keys for what it opens, and this call never overrides it.
         await setDetailPanelMode(.list, kind: .memory)
         guard detailPanel?.session === session else { return }
-        controller.load(TerminalMemoryPanelController.memoryRead(workspace: workspace, author: author))
+        controller.load(TerminalMemoryPanelController.memoryRead(
+            workspace: workspace,
+            author: author,
+            graphTarget: graphTarget
+        ))
     }
 
     /// Routes the keys of the memory panel opened in `session` as its

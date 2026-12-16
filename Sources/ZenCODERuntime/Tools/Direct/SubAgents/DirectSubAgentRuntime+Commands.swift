@@ -21,10 +21,17 @@ extension DirectSubAgentRuntime {
         /// ``SubAgentToolGrant/resolve(parentAllowedToolNames:parentProfileID:parentProfileName:profile:isTaskBound:)``
         /// during preparation; `nil` is unrestricted.
         let allowedToolNames: Set<String>?
-        /// For the delegated coordinator item (`coordinator: true`), the
-        /// profiles visible to its working directory, which its prompt offers
-        /// for role delegation; `nil` for any other item.
-        let coordinatorProjectProfiles: [AgentProfile]?
+        /// For the delegated coordinator item (`coordinator: true`), what its
+        /// prompt lists for its delegation by name; `nil` for any other item.
+        let coordinatorDelegation: CoordinatorDelegation?
+    }
+
+    /// The profiles visible to a delegated coordinator's working directory
+    /// and the catalog snapshot of the batch that created it, from which its
+    /// prompt lists the profiles and bindings it delegates to by name.
+    private struct CoordinatorDelegation {
+        let projectProfiles: [AgentProfile]
+        let snapshot: AgentDelegationCatalogSnapshot
     }
 
     /// `delegatingSessionID` is the ID of the session executing this
@@ -61,8 +68,10 @@ extension DirectSubAgentRuntime {
     /// The `agent.create` that the active delegated coordinator `coordinator`
     /// forwards through the borrowed surface; the caller
     /// (``executeBorrowedSubAgentTool(senderID:rootSessionID:toolCall:)``)
-    /// has just resolved it. Its items are refused `coordinator`, `profile`,
-    /// and `model`; the working directory resolves inside its own, the grant
+    /// has just resolved it. Its items delegate by name, like the root's of
+    /// any role but `generic`: `coordinator` and `profileRole` are refused (see
+    /// ``validateDelegationForm(_:createsDelegatedCoordinatorOnly:)``). The
+    /// working directory resolves inside its own, the grant
     /// derives from its profile and grant, task claims and taskless
     /// reservations go through its session, and every created record names it
     /// as `parentAgentID`. Its root session stays the root: room, execution
@@ -131,9 +140,16 @@ extension DirectSubAgentRuntime {
             payloads,
             requestedByRootCoordinator: actingCoordinator == nil
         )
-        if actingCoordinator != nil {
-            try Self.validateDelegatedCoordinatorItems(payloads)
-        }
+        // The Assistant creates only its delegated coordinator, by role; every
+        // other coordinator, the delegated one included, delegates by name.
+        try Self.validateDelegationForm(
+            payloads,
+            createsDelegatedCoordinatorOnly: actingCoordinator == nil
+                && AgentProfileStore.isAssistant(
+                    profileID: parentProfileID,
+                    role: parentProfileRole
+                )
+        )
         // The session that claims tasks and reserves taskless delegations: the
         // delegated coordinator's own, which the orchestrator resolves to the
         // root it owns without the supervised-root refusal.
@@ -145,21 +161,6 @@ extension DirectSubAgentRuntime {
             )
         }
         pruneTerminalAgentRecords()
-        // Role-based items bound to a task are resolved against the task's own
-        // complexity, read before the synchronous preparation below.
-        var complexityByTaskID: [String: Int] = [:]
-        for payload in payloads where payload.profileRole != nil {
-            guard let taskID = payload.taskID else { continue }
-            guard let taskOrchestrator else {
-                throw SessionTaskOrchestratorError.permissionDenied(
-                    "Task assignment is unavailable because no session task orchestrator is installed."
-                )
-            }
-            complexityByTaskID[taskID] = try await taskOrchestrator.task(
-                sessionID: rootSessionID,
-                taskID: taskID
-            ).task.complexity
-        }
         // Sub-agents created while an earlier batch is still working join that
         // batch, so sequential `agent.create` calls stay visible together in the
         // transient overview instead of replacing each other.
@@ -176,7 +177,6 @@ extension DirectSubAgentRuntime {
         let prepare = {
             try self.prepareAgents(
                 payloads,
-                complexityByTaskID: complexityByTaskID,
                 workingDirectory: workingDirectory,
                 parentAllowedToolNames: parentAllowedToolNames,
                 delegatorProfileID: delegatorProfileID,
@@ -390,10 +390,11 @@ extension DirectSubAgentRuntime {
                             ? nil
                             : item.workingDirectory,
                         responseLanguageSection: responseLanguageSection,
-                        coordinatorSections: item.coordinatorProjectProfiles.map {
+                        coordinatorSections: item.coordinatorDelegation.map {
                             Self.coordinatorPromptSections(
                                 allowedToolNames: childAllowedToolNames,
-                                projectProfiles: $0
+                                projectProfiles: $0.projectProfiles,
+                                snapshot: $0.snapshot
                             )
                         }
                     ),
@@ -530,12 +531,18 @@ extension DirectSubAgentRuntime {
     /// profile cannot create sub-agents is refused before any reservation,
     /// task claim, or backend exists.
     ///
+    /// An item named by `profile` uses the delegator's own agents: the profile
+    /// must be visible to `workingDirectory`, the delegator's project, wherever
+    /// the item works. The delegated coordinator, the one item named by
+    /// `profileRole`, uses the agents of the project it works in: its role
+    /// resolves among the profiles visible to its own directory, which its
+    /// prompt then lists for its delegation by name.
+    ///
     /// The grant derives from `delegatorProfileID` and `delegatorProfileName`,
     /// the profile of the session that delegates. Every item stays inside
     /// `workingDirectory`, whoever delegates.
     private func prepareAgents(
         _ payloads: [RequestedAgentPayload],
-        complexityByTaskID: [String: Int],
         workingDirectory: URL,
         parentAllowedToolNames: Set<String>?,
         delegatorProfileID: String?,
@@ -548,16 +555,24 @@ extension DirectSubAgentRuntime {
                 fileManager: .default
             )
             : self.modelCatalogProvider()
-        // Role-based items choose among the configured profiles, and a
-        // delegated coordinator learns the ones visible to its project; read
+        // The delegated coordinator's role chooses among the configured
+        // profiles, and its prompt lists the ones visible to its project; read
         // them once per batch and only when needed.
         let roleCatalog = payloads.contains { $0.profileRole != nil || $0.isCoordinator }
             ? self.profileCatalogProvider()
             : []
-        // Only profiles visible to the item's project may be delegated to:
-        // the saved selection, or the system profiles when there is none.
-        // The selection is read once per distinct directory.
+        // Only profiles visible to a project may be delegated to: its saved
+        // selection, or the system profiles when there is none. The selection
+        // is read once per distinct directory.
         var projectSelections: [String: Set<String>?] = [:]
+        func projectSelection(of directory: URL) -> Set<String>? {
+            if let cached = projectSelections[directory.path] {
+                return cached
+            }
+            let selection = ProjectAgentSelectionStore.load(workspaceRootURL: directory)
+            projectSelections[directory.path] = selection
+            return selection
+        }
         return try payloads.enumerated().map { offset, payload in
             let itemDirectory = try payload.workingDirectory.map {
                 try Self.resolvedAgentWorkingDirectory(
@@ -565,18 +580,6 @@ extension DirectSubAgentRuntime {
                     coordinatorDirectory: workingDirectory
                 )
             } ?? workingDirectory
-            let projectSelection: Set<String>?
-            if let cached = projectSelections[itemDirectory.path] {
-                projectSelection = cached
-            } else {
-                projectSelection = ProjectAgentSelectionStore.load(
-                    workspaceRootURL: itemDirectory
-                )
-                projectSelections[itemDirectory.path] = projectSelection
-            }
-            let projectPath = ProjectAgentSelectionStore.workspacePath(
-                workspaceRootURL: itemDirectory
-            )
             let id = "agent_\(UUID().uuidString.lowercased())"
 
             let resolved: (payload: RequestedAgentPayload, profile: AgentProfile, note: String?)
@@ -591,8 +594,7 @@ extension DirectSubAgentRuntime {
                         "agent.create model cannot be combined with profileRole"
                     )
                 }
-                guard let complexity = payload.taskID.flatMap({ complexityByTaskID[$0] })
-                    ?? payload.complexity else {
+                guard let complexity = payload.complexity else {
                     throw DirectSubAgentRuntimeError.missingArgument("complexity")
                 }
                 let resolution = try Self.resolvingProfileRole(
@@ -600,25 +602,37 @@ extension DirectSubAgentRuntime {
                     role: profileRole,
                     complexity: complexity,
                     profiles: roleCatalog,
-                    projectSelection: projectSelection,
-                    projectPath: projectPath,
+                    projectSelection: projectSelection(of: itemDirectory),
+                    projectPath: ProjectAgentSelectionStore.workspacePath(
+                        workspaceRootURL: itemDirectory
+                    ),
                     snapshot: catalogSnapshot
                 )
                 resolved = (resolution.payload, resolution.profile, resolution.note)
             } else {
                 guard let profileReference = payload.profileReference?.nilIfBlank else {
-                    throw DirectSubAgentRuntimeError.missingArgument("profile or profileRole")
+                    throw DirectSubAgentRuntimeError.missingArgument("profile")
                 }
                 guard let profile = self.profileResolver(payload) else {
                     throw DirectSubAgentRuntimeError.agentProfileNotFound(profileReference)
                 }
+                // The Assistant is the main session's agent, never a
+                // sub-agent: no roster lists it.
+                guard !profile.isAssistant else {
+                    throw DirectSubAgentRuntimeError.invalidArgument(
+                        "agent.create cannot delegate to the Assistant profile '\(profile.displayName)': "
+                            + "delegate to a profile listed in the roster"
+                    )
+                }
                 guard ProjectAgentSelectionStore.isAssociated(
                     profile,
-                    selection: projectSelection
+                    selection: projectSelection(of: workingDirectory)
                 ) else {
                     throw DirectSubAgentRuntimeError.agentProfileNotAssociatedWithProject(
                         profileReference,
-                        projectPath
+                        ProjectAgentSelectionStore.workspacePath(
+                            workspaceRootURL: workingDirectory
+                        )
                     )
                 }
                 resolved = (
@@ -639,7 +653,7 @@ extension DirectSubAgentRuntime {
                 profile: resolved.profile,
                 isTaskBound: resolved.payload.taskID != nil
             )
-            var coordinatorProjectProfiles: [AgentProfile]?
+            var coordinatorDelegation: CoordinatorDelegation?
             if resolved.payload.isCoordinator {
                 guard DirectToolExecutor.isAllowed(
                     "agent.create",
@@ -650,11 +664,15 @@ extension DirectSubAgentRuntime {
                             + "(the sub-agents tools); profile '\(resolved.profile.displayName)' does not"
                     )
                 }
-                // The coordinator delegates in its own working directory, so
-                // its prompt offers the profiles visible to that project.
-                coordinatorProjectProfiles = ProjectAgentSelectionStore.filter(
-                    roleCatalog,
-                    selection: projectSelection
+                // The coordinator delegates by name in its own working
+                // directory, so its prompt lists the profiles visible to that
+                // project, with the bindings of this batch's snapshot.
+                coordinatorDelegation = CoordinatorDelegation(
+                    projectProfiles: ProjectAgentSelectionStore.filter(
+                        roleCatalog,
+                        selection: projectSelection(of: itemDirectory)
+                    ),
+                    snapshot: catalogSnapshot
                 )
             }
             return PreparedAgent(
@@ -665,7 +683,7 @@ extension DirectSubAgentRuntime {
                 workingDirectory: itemDirectory,
                 note: resolved.note,
                 allowedToolNames: allowedToolNames,
-                coordinatorProjectProfiles: coordinatorProjectProfiles
+                coordinatorDelegation: coordinatorDelegation
             )
         }
     }
@@ -708,7 +726,9 @@ extension DirectSubAgentRuntime {
     }
 
     /// The warning reported when an item's task is more complex than the
-    /// capability of the model binding its agent uses.
+    /// capability of the model binding its agent uses. Only an item named by
+    /// `profile` carries a task: the delegated coordinator, the one item named
+    /// by `profileRole`, never does.
     private static func capabilityGapAdvisory(
         taskID: String,
         taskComplexity: Int,
@@ -716,26 +736,12 @@ extension DirectSubAgentRuntime {
         payload: RequestedAgentPayload,
         profile: AgentProfile
     ) -> String {
-        let capabilityGap = taskComplexity - capability
-        if let profileRole = payload.profileRole {
-            // The runtime chose the profile and binding, so the
-            // coordinator has no other choice to make here.
-            return "Warning: task \"\(taskID)\" has complexity "
-                + "\(taskComplexity) but profileRole "
-                + "\"\(profileRole.rawValue)\" for agent "
-                + "\"\(payload.name)\" resolved to profile "
-                + "\"\(profile.name)\" with model "
-                + "\"\(payload.modelID ?? "unknown")\" at capability "
-                + "\(capability)/10, a capability gap of \(capabilityGap); "
-                + "no authorized binding with this role meets the "
-                + "complexity in this project."
-        }
-        return "Warning: task \"\(taskID)\" has complexity "
+        "Warning: task \"\(taskID)\" has complexity "
             + "\(taskComplexity) but agent \"\(payload.name)\" "
             + "uses profile \"\(profile.name)\" with "
             + "model \"\(payload.modelID ?? "unknown")\" at capability "
             + "\(capability)/10, a capability gap of "
-            + "\(capabilityGap). Use this profile only when no "
+            + "\(taskComplexity - capability). Use this profile only when no "
             + "role-compatible profile with the required tool access has "
             + "sufficient capability; otherwise select the lowest-capability "
             + "compatible profile that meets the task complexity."
@@ -819,26 +825,47 @@ extension DirectSubAgentRuntime {
         }
     }
 
-    /// Validates the items of an `agent.create` forwarded by the delegated
-    /// coordinator, in order: it delegates by role only, so an item naming a
-    /// `profile` is refused, then one naming a `model`. Each refusal is an
-    /// `invalidArgument`. The `coordinator` request is refused before, by
-    /// ``validateDelegatedCoordinatorRequest(_:requestedByRootCoordinator:)``.
-    static func validateDelegatedCoordinatorItems(
-        _ payloads: [RequestedAgentPayload]
+    /// Validates the form of every item against the session that delegates,
+    /// after ``validateDelegatedCoordinatorRequest(_:requestedByRootCoordinator:)``.
+    ///
+    /// - With `createsDelegatedCoordinatorOnly`, a root session whose profile
+    ///   is the Assistant, each item must be the delegated coordinator, by
+    ///   role: `coordinator: true` and a `profileRole` of any role, `generic`
+    ///   included (it resolves among the custom `generic` profiles, never the
+    ///   Assistant), without `profile` or `model`. Being the only item, without
+    ///   `taskID`, was checked before.
+    /// - Otherwise, any other root session, custom `generic` profiles
+    ///   included, and the delegated coordinator, whatever its role: every
+    ///   item delegates by name, and `profileRole` and `coordinator` are
+    ///   refused.
+    ///
+    /// Every refusal is an `invalidArgument` that states the expected form.
+    static func validateDelegationForm(
+        _ payloads: [RequestedAgentPayload],
+        createsDelegatedCoordinatorOnly: Bool
     ) throws {
         for payload in payloads {
-            guard payload.profileReference == nil else {
-                throw DirectSubAgentRuntimeError.invalidArgument(
-                    "agent.create profile is not available to a delegated coordinator: "
-                        + "pass profileRole and complexity"
-                )
-            }
-            guard payload.requestedModelID == nil else {
-                throw DirectSubAgentRuntimeError.invalidArgument(
-                    "agent.create model is not available to a delegated coordinator: "
-                        + "the runtime selects the binding"
-                )
+            if createsDelegatedCoordinatorOnly {
+                guard payload.isCoordinator,
+                      payload.profileRole != nil,
+                      payload.profileReference == nil,
+                      payload.requestedModelID == nil else {
+                    throw DirectSubAgentRuntimeError.invalidArgument(
+                        "agent.create in this session only creates a delegated coordinator: send one "
+                            + "agents item with coordinator true, profileRole (a role whose profile can "
+                            + "create sub-agents, such as developer), complexity, and the "
+                            + "whole request as prompt, plus workingDirectory for a project folder; "
+                            + "profile, model, and taskID are not available"
+                    )
+                }
+            } else {
+                guard payload.profileRole == nil, !payload.isCoordinator else {
+                    throw DirectSubAgentRuntimeError.invalidArgument(
+                        "agent.create delegates by name in this session: send profile with the exact "
+                            + "roster name, plus model when that profile lists bindings; profileRole and "
+                            + "coordinator are not available"
+                    )
+                }
             }
         }
     }

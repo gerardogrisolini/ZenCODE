@@ -17,8 +17,8 @@ public struct ToolExecutionContext: Sendable, Equatable {
     public let agentName: String?
     public let profileID: String?
     public let profileName: String?
-    /// Role of the executing agent's profile. Selects the memory graph the
-    /// agent's tools address; `nil` when the agent has no profile.
+    /// Role of the executing agent's profile; `nil` when the agent has no
+    /// profile.
     public let profileRole: AgentProfileRole?
     public let modelID: String?
     public let isSubAgent: Bool
@@ -36,6 +36,13 @@ public struct ToolExecutionContext: Sendable, Equatable {
     /// and `tasks.*` tools of its grant, which an ordinary sub-agent's executor
     /// hides and refuses. Set by the runtime when the sub-agent is created.
     public let isDelegatedCoordinator: Bool
+
+    /// Whether the executing agent's profile is the Assistant (see
+    /// ``AgentProfileStore/isAssistant(profileID:role:)``). As a root session
+    /// it sees its own `agent.create` and no `tasks.*` tool.
+    public var isAssistant: Bool {
+        AgentProfileStore.isAssistant(profileID: profileID, role: profileRole)
+    }
 
     public init(
         agentID: String? = nil,
