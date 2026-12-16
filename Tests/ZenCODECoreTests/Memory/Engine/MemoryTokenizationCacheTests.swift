@@ -558,7 +558,7 @@ private enum Fixture {
         ("fx-04", "La validazione dei test gira in parallelo su Linux e macOS.", ["test", "linux"], .project, "Reviewer", true, 1),
         ("fx-05", "AgentCoreSessionRunner drives one turn of the agent loop.", ["agent"], .all, nil, true, 0.95),
         ("fx-06", "Recall memories are injected in a <project-memory> block before the turn.", ["memory", "recall"], .project, nil, true, 0.7),
-        ("fx-07", "Flamingo: the archived note about the retired organizer role.", ["archive"], .project, nil, true, 0.6),
+        ("fx-07", "Flamingo: the archived note about the former intake checklist.", ["archive"], .project, nil, true, 0.6),
         ("fx-08", "Embedding requests to OpenRouter take 0.5-2 s at the median.", ["embedding"], .global, "Reviewer", true, 1),
         ("fx-09", "Tokenizer stems validated, validation and validazione to valid.", ["tokenizer"], .project, nil, true, 1),
         ("fx-10", "Actors and tasks: cancellation is cooperative in Swift concurrency.", ["swift", "concurrency"], .project, "Developer", true, 0.85),

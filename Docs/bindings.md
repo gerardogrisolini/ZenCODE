@@ -154,6 +154,14 @@ development of a new feature when no tool can do the work, and to have that
 profile build it once you agree, or at once when you already asked for it (see
 [Autonomous Feature Development](builder.md#autonomous-feature-development)).
 
+The roster describes the profiles of the session's working directory. Its
+closing rules make the item's directory decide the selector, with no
+exception: `profile` and `model` for an item that works there; for an item
+whose `workingDirectory` is a different directory, a folder inside it, whose
+associated profiles may be different, always a delegated coordinator of that
+folder, with `profileRole`, `complexity`, and `coordinator: true`, as the only
+item of the call and without `taskID`.
+
 The `binding:<id>` token is the only reference advertised for `model`. Its
 namespace cannot collide with a model ID or provider slug. Provider and model
 display names are explanatory only and must never be substituted into the tool

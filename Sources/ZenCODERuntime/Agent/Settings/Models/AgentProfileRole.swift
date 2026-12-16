@@ -23,9 +23,6 @@ import Foundation
 ///   read-only.
 /// - `reviewer`: `/review` delegates to it.
 ///
-/// The retired `organizer` role of earlier releases is read as `generic`
-/// (see ``AgentProfile``'s decoding and ``AgentRetiredRoleMigration``).
-///
 /// The recommended (system) profile of each role has the role as its ID; see
 /// ``AgentProfile/isSystemProfile``.
 public enum AgentProfileRole: String, Codable, Sendable, CaseIterable, Hashable {
@@ -67,11 +64,6 @@ public enum AgentProfileRole: String, Codable, Sendable, CaseIterable, Hashable 
     static var allowedValuesDescription: String {
         allCases.map(\.rawValue).joined(separator: ", ")
     }
-
-    /// Persisted value of the retired `organizer` role (and ID of its former
-    /// system profile). Legacy path (Migration Rule 7): it decodes as
-    /// ``generic`` and ``AgentRetiredRoleMigration`` rewrites it.
-    static let retiredOrganizerRawValue = "organizer"
 }
 
 /// Decoding failure of a profile's required `role` field. The manifest that

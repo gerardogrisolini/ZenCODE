@@ -139,11 +139,9 @@ extension ZenCODESetupRunner {
                     }
                 }
                 if imported == true {
-                    // An imported backup may predate settings v15 and the
-                    // retirement of the Organizer: migrate it to provider keys
-                    // and to the Assistant agent before setup reads it again.
+                    // An imported backup may predate settings v15: migrate it
+                    // to provider keys before setup reads it again.
                     AgentProviderKeyMigration.migrateIfNeededReportingFailures()
-                    AgentRetiredRoleMigration.migrateIfNeededReportingFailures()
                     await MemoryGraphStoreRegistry.shared.reset()
                     return .dataReplaced
                 }

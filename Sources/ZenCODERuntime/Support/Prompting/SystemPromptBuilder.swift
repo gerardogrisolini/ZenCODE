@@ -111,8 +111,24 @@ public enum SystemPromptBuilder {
                 lowest-capability authorized binding that meets the task complexity.
                 """
                 : """
-                Select the agent profile and binding from the delegatable roster by the agent \
-                selection policy above.
+                For an item in your working directory, select the agent profile and binding from \
+                the delegatable roster by the agent selection policy above. Work in a different \
+                directory never goes through a task of your graph: hand it to a delegated \
+                coordinator of that folder with `profileRole`, `complexity`, and `coordinator` true, \
+                never `profile`, `model`, or `taskID`, as the roster section requires.
+                """
+            // The root coordinator hands a different directory to a delegated
+            // coordinator, which has no task: the task binding is required only
+            // in its own working directory.
+            let activeGraphSentence = usesRoleDelegation
+                ? """
+                When a task graph is already active, every delegated agent must use \
+                `agents[].taskID`; do not create taskless agents outside that workflow.
+                """
+                : """
+                When a task graph is already active, every delegated agent in your working \
+                directory must use `agents[].taskID`; do not create taskless agents there outside \
+                that workflow.
                 """
             delegationInstruction = """
             In `/goal`, execute graph work directly or delegate when useful; delegation is optional. \
@@ -127,8 +143,7 @@ public enum SystemPromptBuilder {
             claims the assignment and execution attempt atomically. \(agentSelectionSentence) \
             Delegate independent runnable tasks together when \
             parallel execution is safe and useful; serialize work that mutates overlapping \
-            files or shared state. When a task graph is already active, every delegated agent \
-            must use `agents[].taskID`; do not create taskless agents outside that workflow. A \
+            files or shared state. \(activeGraphSentence) A \
             `/goal` graph remains persistent even for entirely direct work; its normal tool grant \
             remains unchanged. For substantial self-contained work outside `/goal` that \
             fits one compatible sub-agent, prefer a single delegation without manufacturing a \
@@ -276,11 +291,21 @@ public enum SystemPromptBuilder {
         Delegatable agent profiles and model bindings:
         \(lines.joined(separator: "\n"))
         \(selectionPolicy)
-        In every agent.create `agents` item, pass the exact profile name as `profile`. Omit `profileRole` and `complexity`: \
+        The directory of each agent.create `agents` item always decides how you delegate it, with no exception:
+        - Same directory (no `workingDirectory`, or one that resolves to your working directory): delegate by name. \
+        Pass the exact profile name from this roster as `profile`, and never `profileRole` or `complexity`: \
         the role listed beside a profile helps you choose it; it is not another argument to send. For profiles with configured bindings, \
         pass the exact `binding:...` value shown after “pass model” as `model`; it is required for those profiles. \
-        Do not substitute provider names, display names, raw model slugs, or aliases for a binding. Give each sub-agent \
-        an explicit scope.
+        Do not substitute provider names, display names, raw model slugs, or aliases for a binding.
+        - Different directory (`workingDirectory` names a folder inside your working directory): always delegate by role \
+        to a delegated coordinator of that folder, even when a profile listed here fits the work, because this roster \
+        describes only your working directory and that folder is a project with its own associated profiles. \
+        Pass `profileRole` (a role whose profile can create sub-agents, such as `developer`), `complexity` \
+        (1-10: \(TaskRecord.complexityRubric)), and `coordinator` true, as the only item of the call and without `taskID`, \
+        and never `profile` or `model`: the work of that folder never goes through a task of your graph, \
+        because that coordinator plans and delegates it. The runtime picks a profile associated with that folder \
+        and its binding, and the agent.create result names them.
+        Give each sub-agent an explicit scope.
         """
         // The paragraph is offered only when a builder is actually delegatable:
         // `roster` already dropped the profiles with no routable binding.

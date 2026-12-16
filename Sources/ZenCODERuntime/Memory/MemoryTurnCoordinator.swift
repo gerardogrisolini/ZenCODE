@@ -267,16 +267,18 @@ actor MemoryTurnCoordinator {
     /// Adds, to every recalled bullet that cites repository paths no longer in
     /// the checkout, an indented continuation line with the neutral note from
     /// ``MemoryCitedPaths/note(forMissing:limit:)``. The note is part of its
-    /// bullet, so the budget keeps or drops them together. Only a workspace
-    /// graph is annotated: the global graph is not tied to any checkout. The
-    /// heading and every other line are returned as they were.
+    /// bullet, so the budget keeps or drops them together. The paths are
+    /// checked against the checkout of the workspace graph's root. The heading
+    /// and every other line are returned as they were.
     static func annotatingMissingPaths(
         _ raw: String,
         graphTarget: MemoryGraphTarget,
         fileManager: FileManager = .default
     ) -> String {
-        guard case let .workspace(root) = graphTarget else {
-            return raw
+        let root: URL
+        switch graphTarget {
+        case let .workspace(workspaceRoot):
+            root = workspaceRoot
         }
         return entryUnits(of: raw).map { unit in
             guard unit.hasPrefix("- "),

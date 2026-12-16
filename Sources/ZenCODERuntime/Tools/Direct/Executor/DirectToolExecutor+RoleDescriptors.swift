@@ -26,10 +26,13 @@ extension DirectToolExecutor {
     /// comparable across roles. A tool that behaves differently for a role
     /// gets one more case here.
     ///
-    /// - The delegated coordinator, whatever its role, is told in the
-    ///   description of `agent.create` and of its `profile`, `model`, and
-    ///   `coordinator` properties that they are not available to it: it
-    ///   delegates by `profileRole` and `complexity`, the runtime selects the
+    /// - The delegated coordinator, whatever its role, always delegates by
+    ///   role: the description of `agent.create` replaces the directory rule
+    ///   of the selector (`DirectSubAgentRuntime.agentCreateSelectorRule`)
+    ///   with that, the descriptions of its `profile`, `model`, and
+    ///   `coordinator` properties say they are not available to it, the one
+    ///   of `profileRole` that it is always required, and the one of
+    ///   `workingDirectory` drops the directory rule. The runtime selects the
     ///   binding, and its sub-agents work in its own directory.
     ///
     /// No role rewrites a descriptor at present: every other session gets
@@ -47,10 +50,11 @@ extension DirectToolExecutor {
 
     // MARK: - The delegated coordinator's agent.create
 
-    /// The sentence the delegated coordinator reads after the description of
-    /// `agent.create`. It is plain text, with no quote or backslash, like the
-    /// descriptions below, which are embedded in the JSON schema as they are.
-    static let delegatedCoordinatorCreateDescriptionSentence = "As the delegated coordinator, delegate with profileRole and complexity only: profile, model, and coordinator are not available to you, and the runtime selects the profile and binding."
+    /// The sentence the delegated coordinator reads in place of the directory
+    /// rule of the selector in the description of `agent.create`. It is plain
+    /// text, with no quote or backslash, like the descriptions below, which
+    /// are embedded in the JSON schema as they are.
+    static let delegatedCoordinatorCreateDescriptionSentence = "As the delegated coordinator, delegate every item by role, whatever its directory: send profileRole, plus complexity unless taskID supplies it; profile, model, and coordinator are not available to you, and the runtime selects the profile and binding."
 
     /// Description of the `profile` property for the delegated coordinator.
     static let delegatedCoordinatorProfileDescription = "Not available to the delegated coordinator: delegate with profileRole and complexity, and the runtime selects the profile and binding. Omit."
@@ -61,21 +65,29 @@ extension DirectToolExecutor {
     /// Description of the `coordinator` property for the delegated coordinator.
     static let delegatedCoordinatorCoordinatorDescription = "Not available to the delegated coordinator: only the root coordinator may make a sub-agent the delegated coordinator. Omit."
 
+    /// Description of the `profileRole` property for the delegated coordinator.
+    static let delegatedCoordinatorProfileRoleDescription = "Always required for the delegated coordinator, whatever the item's directory: the role that fits the task type and required tools. The runtime selects a profile associated with the item's directory and its binding."
+
     /// The `agent.create` descriptor the delegated coordinator sees: the one of
     /// the catalog with the same properties, types, and `required`, in which the
-    /// description of the tool and of `profile`, `model`, and `coordinator` say
-    /// they are not available to it; the runtime confines its sub-agents to its
-    /// own directory.
+    /// description of the tool says it delegates every item by role, those of
+    /// `profile`, `model`, and `coordinator` say they are not available to it,
+    /// the one of `profileRole` says it is always required, and the one of
+    /// `workingDirectory` drops the directory rule of the selector; the runtime
+    /// confines its sub-agents to its own directory.
     ///
     /// Each description is replaced in place, so everything else of the schema
     /// stays as it is, key order included. A property the schema lacks is left
-    /// untouched.
+    /// untouched, and a tool description without the directory rule gets the
+    /// sentence appended.
     private static func delegatedCoordinatorCreateDescriptor(
         _ descriptor: DirectToolDescriptor
     ) -> DirectToolDescriptor {
         let rewrites: [(property: String, description: String)] = [
             ("profile", delegatedCoordinatorProfileDescription),
             ("model", delegatedCoordinatorModelDescription),
+            ("profileRole", delegatedCoordinatorProfileRoleDescription),
+            ("workingDirectory", DirectSubAgentRuntime.agentCreateWorkingDirectoryBaseDescription),
             ("coordinator", delegatedCoordinatorCoordinatorDescription),
         ]
         let schema = rewrites.reduce(descriptor.inputSchema) { schema, rewrite in
@@ -85,8 +97,15 @@ extension DirectToolExecutor {
                 with: rewrite.description
             )
         }
+        let selectorRule = DirectSubAgentRuntime.agentCreateSelectorRule
+        let description = descriptor.description.contains(selectorRule)
+            ? descriptor.description.replacingOccurrences(
+                of: selectorRule,
+                with: delegatedCoordinatorCreateDescriptionSentence
+            )
+            : "\(descriptor.description) \(delegatedCoordinatorCreateDescriptionSentence)"
         return descriptor.replacing(
-            description: "\(descriptor.description) \(delegatedCoordinatorCreateDescriptionSentence)",
+            description: description,
             inputSchema: schema
         )
     }

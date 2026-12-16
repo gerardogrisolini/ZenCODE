@@ -74,6 +74,58 @@ Release tags follow the strict `vX.Y.Z` contract described in
   recognized; `scss` and `less` are colored as CSS; `text`, `plain`,
   `plaintext`, `txt`, `output`, and `log` are not colored, and a `txt` block has
   the header `Code · Text`. Spaces around the language of a fence are ignored.
+- Delegation: the item's directory always decides how the main session
+  delegates. In its working directory it names a profile from the roster. In a
+  different directory, a folder inside it with its own associated profiles, it
+  always hands the work to a delegated coordinator of that folder: the system
+  prompt and the `agent.create` descriptions ask for `profileRole`,
+  `complexity`, and `coordinator: true`, as the only item and without `taskID`,
+  never `profile` or `model`. The delegated coordinator reads in
+  `agent.create` that it delegates every item by role. The runtime still
+  accepts both forms and validates them against the sub-agent's directory.
+- Assistant: its recommended instructions now have it record what lets it help
+  the user across sessions in the project memory of its working directory:
+  commitments and deadlines the user took on or agreed to, decisions taken with
+  the user, the people the user works with and their role, and the reference
+  point of recurring work, such as when the last briefing was prepared. It
+  records its own short summary, never the content of mail, messages, contacts,
+  or notes. Existing profiles keep their instructions; they get the new ones
+  from `zen --setup` > **Agents** > `Use recommended instructions`.
+
+### Removed
+
+- **Breaking:** the last compatibility paths of the `Organizer` agent, which
+  9.0.0 replaced with `Assistant`. An installation still at 8.x must first start
+  a 9.x release, which migrates it by itself, and only then this one. Removed:
+  - `AgentRetiredRoleMigration`, the automatic migration of `agents.json` and of
+    the per-project agent selections that ran at the start of `zen`, of
+    `zen --setup`, and of the macOS app, and after a backup import; and the
+    resumption of sessions saved with the `organizer` agent with the
+    `Assistant` profile (`AgentProfileStore.retiredProfileReplacement`): such a
+    session now resumes like one whose profile was deleted.
+  - The tolerant reading of `"role": "organizer"` as `generic`. It is now an
+    invalid role like any other unknown value
+    (`AgentProfileRoleDecodingError.invalid`), so the whole `agents.json` is
+    invalid: every mode of `zen` except ACP (terminal, Telegram, `-p`/`-f`,
+    `--jsonl`, and `zen --ui`) stops with ``ZenCODE is not configured. Run
+    `zen --setup` to configure it, then start zen again.`` (with `--jsonl`, as
+    the framed error record) and exits 1; ACP still answers `initialize`, and
+    every request that would create a session gets `auth_required`;
+    `zen --doctor` reports that `agents.json` could not be read. In
+    `zen --setup`, **Agents** asks `agents.json exists but is invalid. Rewrite
+    it?`: yes starts over from the recommended agents, or from the ones you
+    enter, and loses every profile, model binding, and skill of the file; no
+    leaves it as it is. To keep them, change `"role": "organizer"` to
+    `"role": "generic"` in `~/.zencode/agents.json` by hand, or start a 9.x
+    release first, which migrates the file by itself.
+  - `MemoryGraphTarget.global` and
+    `MemoryGraphTarget.resolved(profileRole:workingDirectory:)`, deprecated in
+    9.0.0; use `MemoryGraphTarget.workspace(_:)`.
+  - `zen --setup` > **Data management** > **Clean memory** > **Delete global
+    memory folder**. A `<support>/memory/global/` that is still there is no
+    longer recognized: **Clean memory** lists it as a graph folder named
+    `global`, and you can delete it from there, like the folder of another
+    project, or by hand.
 
 ### Fixed
 

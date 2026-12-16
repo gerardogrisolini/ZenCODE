@@ -271,8 +271,8 @@ Creates files under `~/.zencode/`:
 - `agents.json` — agent profiles, authorized model bindings, tools, and instructions.
 - `AGENTS.md` — global operating guidance shared across workspaces. This is
   separate from an optional project `AGENTS.md` in the working directory.
-- `memory/` — project memory graphs: one `memory.graph.json` per project with its binary vectors file `memory.graph.json.vectors`, under the project key (see below). An earlier `global/` directory, the global graph of the retired `organizer` role, is deprecated: no session reads or writes it, and it stays until you delete it from `zen --setup` > **Data management** > **Clean memory** (see [memory.md](memory.md#memory-cleanup)).
-- `projects/` — per-project files under the project key: the agent associations (`agents.json`, see `/agents`) and the subscription account of each provider (`subscriptions.json`, see `/subscriptions`). A `project.json` that earlier versions wrote next to it, to record the folders in which sessions were opened, is no longer read or written: an existing one stays unused until you delete it, and no new one is created (see [Assistant replaces Organizer](agents.md#assistant-replaces-organizer)).
+- `memory/` — project memory graphs: one `memory.graph.json` per project with its binary vectors file `memory.graph.json.vectors`, under the project key (see below).
+- `projects/` — per-project files under the project key: the agent associations (`agents.json`, see `/agents`) and the subscription account of each provider (`subscriptions.json`, see `/subscriptions`).
 - `sessions/` — saved session snapshots grouped by project key, including the conversations the ACP sessions save by themselves (see [Session History](#session-history)).
 - `task-graphs/` — atomic project/session task checkpoints, including explicitly saved plans, grouped by project key.
 - `usage/` — the monthly files of the [usage statistics](#usage-statistics), created at the first write.
@@ -404,8 +404,7 @@ directory between machines in one step:
   `zen --setup` > **Features** (Update installed), the Builder-generated ones
   with `feature.build`.
 - **Clean memory** lists the memory graphs under `~/.zencode/memory/` (the
-  current project, the deprecated global graph, and the other projects, with
-  size and modification date) in a multiple-selection list: `Space` or `X`
+  current project and the other projects, with size and modification date) in a multiple-selection list: `Space` or `X`
   ticks a graph, `A` ticks all, `N` none, and `Enter` confirms; with nothing
   ticked, `Enter` takes the graph under the cursor. For the graphs chosen it
   then lets you choose the rules to apply: remove archived entries unchanged
@@ -428,10 +427,9 @@ directory between machines in one step:
   [Docs/memory.md](memory.md#memory-cleanup).
 - **Delete project memory folder**, offered by **Clean memory** for the graph of
   another project only (not the current project), removes that project's whole
-  memory directory after a confirmation that shows the exact path. For the
-  deprecated global graph, which no agent uses any longer, **Clean memory** offers
-  **Delete global memory folder** the same way. With several graphs chosen the
-  entry is **Delete memory folders**: the current project's graph, which is in
+  memory directory after a confirmation that shows the exact path. With several
+  graphs chosen the entry is **Delete memory folders**: the current project's
+  graph, which is in
   use, is left out and its detail says that it is kept; the exact paths of the
   others are listed and one confirmation, `Delete these <N> memory folders?`
   (default No), covers all of them, followed by `Deleted <path>` for each. The
@@ -2328,7 +2326,7 @@ Durable context is separated by responsibility:
   automatically.
 - Global `~/.zencode/AGENTS.md` — cross-workspace operating rules. This file is
   separate from the project file and applies across working directories.
-- Project memory — a per-workspace graph of durable project facts stored outside the working tree at `~/.zencode/memory/<project key>/memory.graph.json` (honouring `ZENCODE_SUPPORT_DIRECTORY`; see [Project key](#project-key)). Opening loads that JSON graph, with its `memory.graph.json.vectors` from graph version 4, or starts empty when it is absent; a cold search/read never writes. Existing `MEMORY.md` files are completely ignored, even when malformed, and are never imported, embedded, rewritten or deleted. Facts already persisted in JSON remain available. Every session, whatever the role of its profile, uses the graph of its working directory for its `memory.*` tools and its recall. The former global graph at `~/.zencode/memory/global/memory.graph.json` is deprecated: no session reads or writes it, and it stays on disk until you delete it from `zen --setup` > **Data management** > **Clean memory** (see [memory.md](memory.md)). The `project` argument of the `memory.*` tools was removed: each tool refuses it.
+- Project memory — a per-workspace graph of durable project facts stored outside the working tree at `~/.zencode/memory/<project key>/memory.graph.json` (honouring `ZENCODE_SUPPORT_DIRECTORY`; see [Project key](#project-key)). Opening loads that JSON graph, with its `memory.graph.json.vectors` from graph version 4, or starts empty when it is absent; a cold search/read never writes. Existing `MEMORY.md` files are completely ignored, even when malformed, and are never imported, embedded, rewritten or deleted. Facts already persisted in JSON remain available. Every session, whatever the role of its profile, uses the graph of its working directory for its `memory.*` tools and its recall. The `memory.*` tools take no `project` argument: each tool refuses it.
 
 The Memory tool group maintains project memory without accumulating avoidable duplicates:
 
