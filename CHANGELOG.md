@@ -92,6 +92,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
     and no *Task workflow policy*, and it neither sees nor runs any `tasks.*`
     tool, so `/goal`, the implementation of an approved `/plan`, and `/review`
     do not work with it.
+  - The Assistant's prompt and its `agent.create` contract state that
+    `workingDirectory` is the destination folder the request targets, not its
+    current working directory, although the two can coincide; it is omitted
+    only when the destination is that directory.
   - The Assistant is never delegated to: no roster lists it, `agent.create`
     refuses it by name, and a `generic` role resolves among the custom
     `generic` profiles only.

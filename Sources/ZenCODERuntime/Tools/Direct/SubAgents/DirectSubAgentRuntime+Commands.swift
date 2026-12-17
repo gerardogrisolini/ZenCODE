@@ -854,7 +854,8 @@ extension DirectSubAgentRuntime {
                         "agent.create in this session only creates a delegated coordinator: send one "
                             + "agents item with coordinator true, profileRole (a role whose profile can "
                             + "create sub-agents, such as developer), complexity, and the "
-                            + "whole request as prompt, plus workingDirectory for a project folder; "
+                            + "whole request as prompt, plus workingDirectory for the destination folder "
+                            + "of the request; "
                             + "profile, model, and taskID are not available"
                     )
                 }

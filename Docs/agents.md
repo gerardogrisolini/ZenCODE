@@ -622,7 +622,9 @@ coordinates sub-agents or a task graph itself: it hands each request to one
 sub-agent, the **delegated coordinator** (the delegate), and supervises it. Its `agent.create` creates only that sub-agent,
 by role: one item with `coordinator: true`, a `profileRole` of any role
 (normally `developer`), `complexity`, the whole request as `prompt`,
-and `workingDirectory` for a project folder. The runtime picks the profile of
+and `workingDirectory`, the destination folder the request targets: not the
+Assistant's current working directory, although the two can coincide, and
+omitted only when the destination is that directory. The runtime picks the profile of
 that role associated with the delegate's directory and its binding, never the
 Assistant itself. Every other session, custom `generic` profiles included,
 delegates by name and cannot create a delegate: its `agent.create` has no
