@@ -10,6 +10,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+## [10.0.0] - 2026-12-17
+
 ### Added
 
 - **Memory search:** the project memory can be searched by words in the terminal's
@@ -8871,7 +8873,8 @@ First stable release.
 - Removed local inference in favor of remote providers.
 - Removed the dedicated Xcode agent profile.
 
-[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v9.1.1...HEAD
+[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v10.0.0...HEAD
+[10.0.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v9.1.1...v10.0.0
 [9.1.1]: https://github.com/gerardogrisolini/ZenCODE/compare/v9.1.0...v9.1.1
 [9.1.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v9.0.0...v9.1.0
 [9.0.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v8.1.0...v9.0.0
