@@ -854,6 +854,17 @@ neither listed nor changed, not even by its ID.
   the grant allows it (the same rule, `ChatMemoryEntryActions`), with the grant,
   the workspace, and the profile read again before each write, and a delete
   that reads the entry again and refuses one that changed.
+- **Search.** The terminal's `/` search and the app's search field share one
+  rule, `ChatMemorySearchQuery`: it reads the first 200 characters of the text as
+  words, and an entry matches when every word occurs in its content (its title
+  and `Summary:`), in one of its tags, or in its category, ignoring case and
+  diacritics; without words, every entry matches. It filters the view only, in
+  the order of the list (newest first, archived entries included, the same author
+  and graph). It is not `memory.search`, which ranks its hits and can fuse
+  semantic ones: this filter has no ranking, no semantic retrieval, and no
+  embedding, and it writes nothing. The app's search field counts the list at
+  its end (`N entries`, or `Matches: N of M` while searching, as the panel
+  says it), through `ChatMemoryBrowser.count(matching:)`.
 - **`/memory context`** prints the memory block that was sent with the last
   prompt, as it was stored with it; nothing is recalled again and nothing is
   written.

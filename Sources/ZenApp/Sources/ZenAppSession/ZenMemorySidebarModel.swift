@@ -31,6 +31,30 @@ import ZenCODECore
 /// stale answer is dropped. A page asked while the list is read again waits
 /// for it, and a page in flight when that read starts is asked again after it.
 ///
+/// Search. ``setQuery(_:)`` takes the text of the sidebar's search field
+/// (``query``). ``searchDelay`` after the last keystroke the words it holds
+/// become the ``search`` every read of the list applies
+/// (`ChatMemoryBrowser.page(offset:limit:matching:)`): the first page, the next
+/// pages, and the reads that follow the memory then list only the entries
+/// that match, still a page at a time. A search that changes the words reads
+/// the list again without emptying it first, so the entries stay on screen
+/// until the answer replaces them (``isSearching`` tells that this read is a
+/// search, so the view does not flash a spinner on an empty result;
+/// ``listedSearch`` tells which words the entries on screen were read with),
+/// and it does not discard a write in flight (it is not a change of scope).
+/// Only the wait for ``searchDelay`` is cancelled by a keystroke: once the
+/// read of a search has started, a later keystroke does not cancel it, and a
+/// later search makes it stale (``generation``) instead. The query belongs to
+/// the window: it stays when the sidebar hides and shows again, and a hidden
+/// sidebar only keeps the ``search`` for its next ``run()`` to read with.
+///
+/// Count. Every read of the list from its start (a first page, a search, a
+/// read again after a change of the memory) also reads ``count``: how many
+/// entries the memory holds and how many of them match ``listedSearch``
+/// (`ChatMemoryBrowser.count(matching:)`), the counter the terminal's panel
+/// shows as `Matches: N of M`. A next page does not change it; a delete takes
+/// the entry off it until the memory is read again.
+///
 /// Writes. Archive, restore, and delete run one at a time (``write``), on the
 /// entry's ID. Right before each, the model asks the session for a new
 /// browser: a browser for another workspace or author than the list was read
@@ -53,6 +77,10 @@ public final class ZenMemorySidebarModel {
     /// How long a change of the memory waits before the list is read again:
     /// a burst of changes reads it once.
     public nonisolated static let refreshDelay: Duration = .milliseconds(300)
+
+    /// How long the search field waits after the last keystroke before the
+    /// list is read with the new words.
+    public nonisolated static let searchDelay: Duration = .milliseconds(250)
 
     /// A write the operator asked for, running.
     public struct Write: Sendable, Equatable {
@@ -91,8 +119,15 @@ public final class ZenMemorySidebarModel {
     public private(set) var entries: [MemoryEntry] = []
     /// More entries follow the loaded ones.
     public private(set) var hasMore = false
-    /// The first page is being read (``reload()``).
+    /// The first page is being read (``reload()``), by a search or not
+    /// (``isSearching``). It also keeps ``loadNextPageIfNeeded()`` from asking
+    /// a page while the list is read.
     public private(set) var isLoading = false
+    /// The first page being read is that of a search that changed the words
+    /// (``setQuery(_:)``), which keeps the entries on screen until the answer:
+    /// a view shows no spinner for it. It is `true` only while that read is the
+    /// latest one: a read that replaces it, searching or not, sets it again.
+    public private(set) var isSearching = false
     /// A first page was read once, or failed: the list can say it is empty.
     public private(set) var hasLoaded = false
     /// A next page is being read (``loadNextPageIfNeeded()``).
@@ -114,6 +149,22 @@ public final class ZenMemorySidebarModel {
     /// What the last write ended with; cleared by the next write and by a
     /// reload.
     public private(set) var status: Status?
+    /// The text of the search field, as typed (``setQuery(_:)``).
+    public private(set) var query = ""
+    /// The words the list is read with; empty lists every entry. It follows
+    /// ``query`` ``searchDelay`` after the last change, so it can lag behind
+    /// it while the operator types.
+    public private(set) var search = ChatMemorySearchQuery("")
+    /// The words the ``entries`` were read with: the ``search`` of the read
+    /// that last replaced them (a first page, also one that failed or had no
+    /// browser, or a read again after a change of the memory). It lags behind
+    /// ``search`` while a search is read, so an empty list says whether it is
+    /// empty or has no match for the words it was read with.
+    public private(set) var listedSearch = ChatMemorySearchQuery("")
+    /// How many entries the memory holds and how many of them match
+    /// ``listedSearch``, read with the ``entries``; `nil` before the first
+    /// read, while a new scope is read, and after a read that failed.
+    public private(set) var count: ChatMemoryCount?
 
     // MARK: Composition
 
@@ -123,8 +174,9 @@ public final class ZenMemorySidebarModel {
     /// The browser the list was read with: its workspace and author are the
     /// list's.
     @ObservationIgnored private var browser: ChatMemoryBrowser?
-    /// Bumped by every read of the list from its start; a page or a list read
-    /// in an older one is dropped.
+    /// Bumped by every read of the list from its start (``reload()``,
+    /// ``refresh()``, so also by every search that reads); a page or a list
+    /// read in an older one is dropped, even if it still runs.
     @ObservationIgnored private var generation = 0
     /// Bumped by every reload: a write that ends in a later one changes no row.
     @ObservationIgnored private var scopeGeneration = 0
@@ -138,6 +190,11 @@ public final class ZenMemorySidebarModel {
     @ObservationIgnored private var runCount = 0
     /// The pending read of the list after a change of the memory.
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    /// The wait for the change of ``search`` after a change of ``query``: set
+    /// by ``setQuery(_:)``, cancelled by the next one, and cleared by the task
+    /// itself as the wait ends, before the read starts, so that no keystroke
+    /// can reach (and cancel) a read already running.
+    @ObservationIgnored private var searchTask: Task<Void, Never>?
 
     init(browser: @escaping @Sendable () async -> ChatMemoryBrowser?) {
         self.readBrowser = browser
@@ -191,6 +248,47 @@ public final class ZenMemorySidebarModel {
         }
     }
 
+    // MARK: - Searching
+
+    /// Takes the text of the search field. The words it holds become the
+    /// ``search`` ``searchDelay`` after the last change, and the list is read
+    /// again with them when the sidebar shows; a text with the same words as
+    /// the ``search`` (another case, other white space) reads nothing. A hidden
+    /// sidebar still takes the ``search``, which its next ``run()`` reads
+    /// with.
+    ///
+    /// A keystroke cancels only the wait for ``searchDelay`` (``searchTask``),
+    /// never a read: the task forgets itself before it starts the read, so a
+    /// later keystroke finds nothing to cancel. A read that a later search
+    /// outdates is dropped by its ``generation``, not cancelled.
+    public func setQuery(_ text: String) {
+        guard text != query else { return }
+        query = text
+        searchTask?.cancel()
+        searchTask = nil
+        let wanted = ChatMemorySearchQuery(text)
+        guard wanted != search else { return }
+        searchTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.searchDelay)
+            guard !Task.isCancelled, let self else { return }
+            // The wait is over: from here a keystroke must not cancel the
+            // read (a cancelled read would throw and empty the list). Nothing
+            // suspends between the check above and this, on the main actor.
+            searchTask = nil
+            await applySearch(wanted)
+        }
+    }
+
+    /// Makes `wanted` the ``search`` and, while the sidebar shows, reads the
+    /// list again with it. Runs after the wait of ``setQuery(_:)``, outside
+    /// ``searchTask``, so nothing cancels it.
+    private func applySearch(_ wanted: ChatMemorySearchQuery) async {
+        guard wanted != search else { return }
+        search = wanted
+        guard followingRun != nil else { return }
+        await reload(status: nil, isSearch: true)
+    }
+
     // MARK: - Reading
 
     /// Empties the list and reads its first page, with a new browser.
@@ -198,19 +296,33 @@ public final class ZenMemorySidebarModel {
         await reload(status: nil)
     }
 
-    private func reload(status newStatus: Status?) async {
+    /// Reads the first page with a new browser, with the ``search``. A search
+    /// (`isSearch`) keeps the entries and ``hasMore`` until the answer and does
+    /// not change the scope, so a write in flight still ends in the list; the
+    /// answer replaces the entries, and a failed one empties them. ``isSearching``
+    /// follows `isSearch` for as long as this read is the latest one, and
+    /// ``listedSearch`` becomes the ``search`` of the read when it replaces the
+    /// entries, with the ``count`` read with them.
+    private func reload(status newStatus: Status?, isSearch: Bool = false) async {
         generation += 1
-        scopeGeneration += 1
+        if !isSearch {
+            scopeGeneration += 1
+        }
         let token = generation
         isRefreshing = false
         resumesPageAfterRefresh = false
-        entries = []
-        hasMore = false
+        if !isSearch {
+            entries = []
+            hasMore = false
+            count = nil
+        }
         isLoadingPage = false
         pageError = nil
         loadError = nil
         status = newStatus
+        isSearching = isSearch
         isLoading = true
+        let search = search
         let browser = await readBrowser()
         guard token == generation else { return }
         self.browser = browser
@@ -218,25 +330,40 @@ public final class ZenMemorySidebarModel {
             authorDisplayName = browser.authorDisplayName
             actions = browser.actions
             do {
-                let page = try await browser.page(offset: 0, limit: Self.pageSize)
+                let page = try await browser.page(offset: 0, limit: Self.pageSize, matching: search)
+                let count = try await browser.count(matching: search)
                 guard token == generation else { return }
                 entries = Self.unique(page.entries)
+                listedSearch = search
+                self.count = count
                 hasMore = page.hasMore
+                if isSearch {
+                    pageSerial &+= 1
+                }
             } catch {
                 guard token == generation else { return }
+                entries = []
+                listedSearch = search
+                count = nil
+                hasMore = false
                 loadError = error.localizedDescription
             }
         } else {
+            entries = []
+            listedSearch = search
+            count = nil
+            hasMore = false
             actions = []
             loadError = Self.noSessionMessage
         }
+        isSearching = false
         isLoading = false
         hasLoaded = true
     }
 
-    /// Reads the page after the loaded entries, when more follow and no read
-    /// runs: the footer of the list calls it as it appears. A page asked while
-    /// the list is read again waits for that read.
+    /// Reads the page after the loaded entries (those of the ``search``), when
+    /// more follow and no read runs: the footer of the list calls it as it
+    /// appears. A page asked while the list is read again waits for that read.
     public func loadNextPageIfNeeded() {
         guard hasMore, !isLoading, !isLoadingPage, pageError == nil, let browser else { return }
         guard !isRefreshing else {
@@ -246,9 +373,10 @@ public final class ZenMemorySidebarModel {
         isLoadingPage = true
         let token = generation
         let offset = entries.count
+        let search = search
         Task { [weak self] in
             do {
-                let page = try await browser.page(offset: offset, limit: Self.pageSize)
+                let page = try await browser.page(offset: offset, limit: Self.pageSize, matching: search)
                 self?.pageDidLoad(page, token: token)
             } catch {
                 self?.pageDidFail(error.localizedDescription, token: token)
@@ -278,7 +406,9 @@ public final class ZenMemorySidebarModel {
     }
 
     /// Reads the loaded entries again from the start (at least a page), with
-    /// a new browser, after a change of the memory, while the sidebar shows.
+    /// a new browser and the ``search``, after a change of the memory, while
+    /// the sidebar shows. The entries are then those of that ``search``
+    /// (``listedSearch``), and ``count`` is read again with them.
     /// A browser for another workspace or author reloads the list instead. A
     /// read that fails leaves the list as it is.
     private func refresh() async {
@@ -290,6 +420,7 @@ public final class ZenMemorySidebarModel {
         }
         generation += 1
         let token = generation
+        let search = search
         isRefreshing = true
         if isLoadingPage {
             isLoadingPage = false
@@ -306,11 +437,22 @@ public final class ZenMemorySidebarModel {
             actions = current.actions
         }
         do {
-            let page = try await current.page(offset: 0, limit: max(entries.count, Self.pageSize))
+            let page = try await current.page(
+                offset: 0,
+                limit: max(entries.count, Self.pageSize),
+                matching: search
+            )
+            let count = try await current.count(matching: search)
             guard token == generation else { return }
             let refreshed = Self.unique(page.entries)
             if entries != refreshed {
                 entries = refreshed
+            }
+            if listedSearch != search {
+                listedSearch = search
+            }
+            if self.count != count {
+                self.count = count
             }
             if hasMore != page.hasMore {
                 hasMore = page.hasMore
@@ -392,6 +534,10 @@ public final class ZenMemorySidebarModel {
                 switch outcome {
                 case .deleted:
                     entries.removeAll { $0.id == shown.id }
+                    // The entry was listed, so it matched ``listedSearch``.
+                    count = count.map {
+                        ChatMemoryCount(total: max(0, $0.total - 1), matching: max(0, $0.matching - 1))
+                    }
                 case let .changed(now):
                     replace(now)
                     status = Status(entryID: shown.id, isFailure: true, text: Self.changedMessage)

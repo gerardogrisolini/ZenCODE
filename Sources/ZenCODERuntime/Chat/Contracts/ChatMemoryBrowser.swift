@@ -44,17 +44,34 @@ public struct ChatMemoryEntryActions: OptionSet, Sendable, Hashable {
     }
 }
 
-/// One page of the project memory of an agent
-/// (``ChatMemoryBrowser/page(offset:limit:)``).
+/// One page of the project memory of an agent, or of the entries of it that
+/// match a search (``ChatMemoryBrowser/page(offset:limit:matching:)``).
 public struct ChatMemoryPage: Sendable, Equatable {
     /// The entries of the page, newest first, archived ones included.
     public let entries: [MemoryEntry]
-    /// More entries follow the page.
+    /// More entries follow the page: more of the matching ones, for a page
+    /// of a search.
     public let hasMore: Bool
 
     public init(entries: [MemoryEntry], hasMore: Bool) {
         self.entries = entries
         self.hasMore = hasMore
+    }
+}
+
+/// How many entries the project memory of an agent holds, and how many of
+/// them match a search (``ChatMemoryBrowser/count(matching:)``): the counter
+/// of a host's list, as the terminal's `/memory` panel shows it
+/// (`Matches: N of M`).
+public struct ChatMemoryCount: Sendable, Equatable {
+    /// The entries of the author, archived ones included.
+    public let total: Int
+    /// The entries of them that match the search; ``total`` without one.
+    public let matching: Int
+
+    public init(total: Int, matching: Int) {
+        self.total = total
+        self.matching = matching
     }
 }
 
@@ -123,8 +140,35 @@ public struct ChatMemoryBrowser: Sendable {
     /// entry more than the page is read to tell. A negative `offset` reads
     /// from the start; a `limit` below 1 reads no entry and still tells
     /// whether some exist there.
-    public func page(offset: Int, limit: Int) async throws -> ChatMemoryPage {
+    ///
+    /// With a `query` that has words, the page holds only the entries that
+    /// match it (``ChatMemorySearchQuery/matches(_:)``), archived ones
+    /// included, still newest first: `offset`, `limit` and ``ChatMemoryPage/hasMore``
+    /// count the matching entries, not the whole memory. The journal of
+    /// ``author`` is read whole to filter it. A `nil` or empty `query` pages
+    /// the whole memory, as without one.
+    public func page(
+        offset: Int,
+        limit: Int,
+        matching query: ChatMemorySearchQuery? = nil
+    ) async throws -> ChatMemoryPage {
         let limit = max(limit, 0)
+        if let query, !query.isEmpty {
+            let matching = try await service.readEntries(
+                target: target,
+                author: author,
+                includeArchived: true,
+                offset: 0,
+                limit: .max,
+                filter: .none
+            )
+            .filter { query.matches($0) }
+            .dropFirst(max(offset, 0))
+            return ChatMemoryPage(
+                entries: matching.prefix(limit).map(Self.withoutVector),
+                hasMore: matching.count > limit
+            )
+        }
         let read = try await service.readEntries(
             target: target,
             author: author,
@@ -137,6 +181,26 @@ public struct ChatMemoryBrowser: Sendable {
             entries: read.prefix(limit).map(Self.withoutVector),
             hasMore: read.count > limit
         )
+    }
+
+    /// How many entries ``author`` has, archived ones included, and how many
+    /// of them match `query` (``ChatMemorySearchQuery/matches(_:)``): the
+    /// entries the pages of ``page(offset:limit:matching:)`` with the same
+    /// `query` list. The journal of ``author`` is read whole to count it; a
+    /// `nil` or empty `query` matches every entry.
+    public func count(matching query: ChatMemorySearchQuery? = nil) async throws -> ChatMemoryCount {
+        let entries = try await service.readEntries(
+            target: target,
+            author: author,
+            includeArchived: true,
+            offset: 0,
+            limit: .max,
+            filter: .none
+        )
+        guard let query, !query.isEmpty else {
+            return ChatMemoryCount(total: entries.count, matching: entries.count)
+        }
+        return ChatMemoryCount(total: entries.count, matching: entries.count { query.matches($0) })
     }
 
     /// The entry `id` as it is now; `nil` when it does not exist, or belongs

@@ -12,6 +12,19 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Added
 
+- **Memory search:** the project memory can be searched by words in the terminal's
+  `/memory` panel, with `/`, and in the macOS app's memory sidebar, through its
+  `Search memory...` field. Both use one rule, `ChatMemorySearchQuery`: the words
+  typed (up to 200 characters) must all occur in an entry's content (title and
+  `Summary:`), in a tag, or in its category, ignoring case and diacritics; the
+  entries keep their order, newest first, archived ones included. The search only
+  filters the view, with no ranking and no embedding: it is not `memory.search`,
+  and it writes nothing. Both count the result: the panel with
+  `Matches: N of M`, the sidebar at the end of its search field (`N entries`
+  without a search, `Matches: N of M` with one). `ChatMemorySearchQuery`,
+  `ChatMemoryBrowser.page(offset:limit:matching:)`, which pages the entries that
+  match it, and `ChatMemoryBrowser.count(matching:)` (`ChatMemoryCount`), which
+  counts them, are public for the hosts that browse the memory.
 - **Shared terminal and app API:** public types that the terminal and the macOS
   app now share instead of keeping their own copies, so both draw the same
   text, colors, and rules. In `ZenCODECore`: command completion

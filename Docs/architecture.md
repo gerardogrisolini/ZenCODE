@@ -250,7 +250,7 @@ file: `ChatSessionController.memoryBrowser()`
 fixed when it is created, with the standardized working directory, the
 selected agent's name as the author, the author as the memory records it, and
 the actions of the grant (`selectedAllowedToolNames(discoverExternalTools:
-false)`); its `page(offset:limit:)` reads one entry more than the page to tell
+false)`); its `page(offset:limit:matching:)` reads one entry more than the page to tell
 `hasMore` (`ChatMemoryPage`), newest first with the archived entries, and its
 `entry(id:)`, `setArchived(_:id:)`, and `delete(id:)` call `MemoryService` on
 the workspace target as that author, without the embedding vector in what
@@ -267,7 +267,24 @@ refuses a changed revision, as the panel does. It is not setup
 maintenance: **Clean memory** and **Rebuild memory embeddings** stay in
 `zen --setup`, on whole graphs. `/sessions memory` stays an alias of
 `/memory context` for the operators who type it, and no help line or completion
-lists it; ZenApp's suggestions offer `/memory context`.
+lists it; ZenApp's suggestions offer `/memory context`. The search of the list is
+one more public rule, `ChatMemorySearchQuery` (`Chat/Contracts/ChatMemorySearchQuery.swift`):
+it reads the first 200 characters of the typed text as words, and an entry matches
+when every word occurs in its content (title and `Summary:`), a tag, or its
+category, ignoring case and diacritics. The terminal's panel applies it to the
+entries it read (`listedRecords`); ZenApp's `ZenMemorySidebarModel` reads every
+page with it through `ChatMemoryBrowser.page(offset:limit:matching:)`, which pages
+the matching entries of the author, newest first, after reading its journal whole.
+Its counter comes from `ChatMemoryBrowser.count(matching:)` (`ChatMemoryCount`:
+the author's entries, archived ones included, and the matching ones), read with
+the first page and with every read of the list again, which also reads the
+journal whole.
+The filter only narrows a view and writes nothing, so it is not `memory.search`.
+In the terminal, the line reader routes the keys of the list's search in its
+`.memoryList(isEditingSearch:isFiltered:)` mode of `SubAgentDetailMode`
+(`TerminalInteractiveLineReader+Panel.swift`): while the search is typed, every
+character, paste, and `Backspace` go to it instead of closing the list with `q`;
+the two values of the mode only choose the help the border shows.
 
 The plan is not only the answer of a command: every incarnation keeps an
 observer of its graph events (`ACP/Updates/ACPTaskGraphObserver.swift`), so the

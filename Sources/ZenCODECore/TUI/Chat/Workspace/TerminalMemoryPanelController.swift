@@ -60,6 +60,25 @@ import ZenCODERuntime
 /// to the adjacent entry of the list (the next one, else the previous), and
 /// the panel closes when it was the last. A failure is shown in the panel.
 ///
+/// Search. In the list `/` starts typing a search (``isEditingSearch``):
+/// every character typed or pasted then goes to it (``searchText``, newlines
+/// and tabs as spaces, at most `ChatMemorySearchQuery.maximumLength`
+/// characters), `Backspace` removes the last one, and the list shows only the
+/// entries that match it (``listedRecords``, in the same order): every word in
+/// the content, a tag or the category, case and diacritics ignored
+/// (`ChatMemorySearchQuery`). The focus stays on its entry while that entry is
+/// listed, otherwise it goes to the first one. The header shows the search and
+/// how many entries match. `Enter` opens the focused entry and ends the typing
+/// but keeps the filter, so `Esc` in the detail goes back to the filtered list,
+/// focused on that entry; in the list `Esc` first clears the search, showing
+/// every entry focused on the same one, and then closes the panel. Out of the
+/// typing `q` closes the list as before. The search only filters the entries
+/// already read, and a write keeps it: the adjacent entry of a delete is the
+/// one of the list as filtered, the detail shown stays open even if its entry
+/// no longer matches, a filtered list left empty stays open (only a panel
+/// without any entry closes), and the entries read again when one turns out
+/// to be gone are filtered by the same search.
+///
 /// The list draws each entry as a block: ``entryMarker``, orange for an active
 /// entry and grey for an archived one (whose summary is muted too), and the
 /// entry's summary as wide as the panel, then a muted row with its creation
@@ -165,8 +184,9 @@ final class TerminalMemoryPanelController {
 
     /// One memory entry as the panel keeps and draws it: every text it draws is
     /// already free of terminal control characters (``safeText(_:)``), and the
-    /// embedding vector of the entry is not part of it. Only ``revision`` keeps
-    /// the entry's own content, which it is never drawn from.
+    /// embedding vector of the entry is not part of it. Only ``revision`` and
+    /// ``searchableText`` keep the entry's own content, which is never drawn
+    /// from them.
     struct Record: Sendable, Equatable {
         /// One `Label: value` line of the metadata of a detail.
         struct Field: Sendable, Equatable {
@@ -199,6 +219,10 @@ final class TerminalMemoryPanelController {
         let fields: [Field]
         /// The whole content of the entry, multi-line, sanitized.
         let content: String
+        /// The text the search looks its words up in
+        /// (`ChatMemorySearchQuery.searchableText(of:)`): the content, the tags
+        /// and the category, normalized, built once. It is never drawn.
+        let searchableText: String
 
         init(_ entry: MemoryEntry, timeZone: TimeZone) {
             let safeTitle = TerminalMemoryPanelController.safeLine(entry.title)
@@ -212,6 +236,7 @@ final class TerminalMemoryPanelController {
             revision = MemoryEntryRevision(entry)
             time = entry.listCreationTime(timeZone: timeZone)
             content = TerminalMemoryPanelController.safeText(entry.content)
+            searchableText = ChatMemorySearchQuery.searchableText(of: entry)
             fields = entry.metadataFields(timeZone: timeZone).compactMap { field in
                 let value = TerminalMemoryPanelController.safeLine(field.value)
                 return value.isEmpty ? nil : Field(label: field.label, value: value)
@@ -232,9 +257,11 @@ final class TerminalMemoryPanelController {
         var onClosed: @ChatSessionActor (CloseReason) async -> Void
         /// Called when the panel moves between the entry list (`isChoosing`)
         /// and an entry's detail, when a read of ``load(_:)`` opens the
-        /// entries, and whenever the keys of the detail change (a write
-        /// starts or ends, the delete confirmation opens or closes): the
-        /// terminal routes the keys of ``readerMode``.
+        /// entries, whenever the keys of the detail change (a write starts or
+        /// ends, the delete confirmation opens or closes), and whenever the
+        /// search of the list starts or stops being typed, or starts or stops
+        /// filtering the list (`isChoosing` is `true` then): the terminal
+        /// routes the keys of ``readerMode``.
         var modeDidChange: @ChatSessionActor (_ isChoosing: Bool) async -> Void
         /// Called once when a read of ``load(_:)`` ends without entries, or
         /// fails, while the panel still shows ``loadingRow``: the terminal
@@ -360,9 +387,26 @@ final class TerminalMemoryPanelController {
         return segments.joined(separator: " · ")
     }
 
+    /// The help of the entry list, whose keys depend on the search. Without a
+    /// search (neither being typed nor filtering the list) `/` starts it and
+    /// `Esc` closes the panel; with a filter applied and no typing, `Esc`
+    /// clears it first; while the operator types, every character goes to the
+    /// search and `Esc` clears it. The border drops its segments from the
+    /// left, so on a narrow terminal the last one, how `Esc` leaves, stays.
+    nonisolated static func listHelpText(isEditingSearch: Bool, isFiltered: Bool) -> String {
+        if isEditingSearch {
+            return "Type to search · ↑↓ choose · Enter open · Esc clear search"
+        }
+        return isFiltered
+            ? "↑↓ choose · Enter open · / search · Esc clear search"
+            : "↑↓ choose · Enter open · / search · Esc close"
+    }
+
     /// The input panel's mode that goes with each routing of the panel keys to
-    /// the panel: ``listPanelOverride`` for the entry list,
-    /// ``detailPanelOverride`` for an entry (or ``listDetailPanelOverride``
+    /// the panel: ``listPanelOverride`` for the plain entry list (`.list`), the
+    /// help of ``listHelpText(isEditingSearch:isFiltered:)`` for the entry
+    /// list with a search (`.memoryList`), ``detailPanelOverride`` for an entry
+    /// (or ``listDetailPanelOverride``
     /// when `detailReturnsToList`: the entry was opened from the list), the
     /// same with the keys of its actions for an entry that may be changed
     /// (``detailHelpText(actions:detailReturnsToList:)``),
@@ -377,6 +421,11 @@ final class TerminalMemoryPanelController {
         switch mode {
         case .closed: nil
         case .list: listPanelOverride
+        case let .memoryList(isEditingSearch, isFiltered):
+            TerminalPanelModeOverride(
+                modeText: modeText,
+                helpText: listHelpText(isEditingSearch: isEditingSearch, isFiltered: isFiltered)
+            )
         case .detail: detailReturnsToList ? listDetailPanelOverride : detailPanelOverride
         case let .memoryDetail(actions):
             TerminalPanelModeOverride(
@@ -394,6 +443,22 @@ final class TerminalMemoryPanelController {
     private(set) var panel = TerminalSubAgentDetailPanel(title: TerminalMemoryPanelController.title)
     /// The entries in display order: the order of the read, the newest first.
     private(set) var records: [Record] = []
+    /// The search the operator typed in the list, as typed (newlines and tabs
+    /// as spaces, at most `ChatMemorySearchQuery.maximumLength` characters).
+    private(set) var searchText = "" {
+        didSet { searchQuery = ChatMemorySearchQuery(searchText) }
+    }
+    /// The words of ``searchText``, computed again at every change of it.
+    private(set) var searchQuery = ChatMemorySearchQuery("")
+    /// Whether the operator is typing the search: every character typed in
+    /// the list goes to it.
+    private(set) var isEditingSearch = false
+    /// The entries the list shows: those of ``records`` that match
+    /// ``searchQuery`` (all of them without a search), in the same order.
+    var listedRecords: [Record] {
+        guard !searchQuery.isEmpty else { return records }
+        return records.filter { searchQuery.matches(searchableText: $0.searchableText) }
+    }
     /// Whether the panel opened on the list (``open(_:)`` with several
     /// entries), so that `Esc` in an entry's detail goes back to it. `false`
     /// for a panel that opened directly on the only entry, which `Esc` closes.
@@ -520,6 +585,8 @@ final class TerminalMemoryPanelController {
         isLoading = true
         reader = read
         records = []
+        searchText = ""
+        isEditingSearch = false
         returnsToList = false
         shownID = nil
         pending = nil
@@ -584,7 +651,8 @@ final class TerminalMemoryPanelController {
 
     /// Takes the newest-first entries and opens the list, in that order and
     /// focused on the newest entry (the first), or its detail directly if it is
-    /// the only entry. Does nothing after ``stop()``, or without entries.
+    /// the only entry, without a search. Does nothing after ``stop()``, or
+    /// without entries.
     func open(_ newestFirst: [MemoryEntry]) {
         open(records: newestFirst.map { Record($0, timeZone: environment.timeZone) })
     }
@@ -593,6 +661,8 @@ final class TerminalMemoryPanelController {
         guard !isStopped, !newestFirst.isEmpty else { return }
         endLoading()
         records = newestFirst
+        searchText = ""
+        isEditingSearch = false
         if records.count == 1 {
             returnsToList = false
             show(id: records[0].id)
@@ -614,8 +684,20 @@ final class TerminalMemoryPanelController {
     /// act only if they apply (``availableActions``, ``confirmingID``), and
     /// `Esc` that reaches the delete confirmation cancels it. The list's `q`
     /// (``TerminalSubAgentDetailAction/closeList``) that reaches an entry's
-    /// detail was typed ahead of the switch to it and is ignored. Every other
-    /// key is ignored, and so is every key after ``stop()``.
+    /// detail was typed ahead of the switch to it and is ignored.
+    ///
+    /// The keys of the list's search (``TerminalSubAgentDetailAction/memorySearch(_:)``)
+    /// act in the list alone (``handleSearch(_:)``): while the operator types
+    /// the search (``isEditingSearch``) every text is added to it and
+    /// `Backspace` removes its last character; otherwise `/` starts typing it,
+    /// `q` and `Q` close the panel, and the rest is ignored. While the search
+    /// is typed `Enter` also ends the typing (the filter stays), and with an
+    /// empty list it does nothing; `Esc` clears a search being typed or
+    /// filtering the list, before it closes the panel; the list's `q`
+    /// (``TerminalSubAgentDetailAction/closeList``) is ignored. While loading
+    /// and in a detail the keys of the search are ignored, so a letter typed
+    /// ahead of the switch to a detail never acts there. Every other key is
+    /// ignored, and so is every key after ``stop()``.
     func handle(_ action: TerminalSubAgentDetailAction) async {
         guard !isStopped else { return }
         if isLoading {
@@ -624,7 +706,7 @@ final class TerminalMemoryPanelController {
             case .close, .closeList:
                 await close(reason: .dismissed)
             case .scrollUp, .scrollDown, .pageUp, .pageDown, .top, .bottom,
-                 .focusPrevious, .focusNext, .confirm, .memoryEntry:
+                 .focusPrevious, .focusNext, .confirm, .memoryEntry, .memorySearch:
                 return
             }
             return
@@ -647,11 +729,21 @@ final class TerminalMemoryPanelController {
                 let focused = min(max(0, focusedIndex), choices.count - 1)
                 let id = choices[focused].id
                 guard records.contains(where: { $0.id == id }) else { return }
+                isEditingSearch = false
                 status = nil
                 show(id: id)
                 await environment.modeDidChange(false)
-            case .close, .closeList:
+            case .close:
+                guard isEditingSearch || !searchQuery.isEmpty else {
+                    await close(reason: .dismissed)
+                    return
+                }
+                await applySearch("", isEditing: false)
+            case .closeList:
+                guard !isEditingSearch else { return }
                 await close(reason: .dismissed)
+            case let .memorySearch(search):
+                await handleSearch(search)
             case .pageUp, .pageDown, .top, .bottom, .memoryEntry:
                 return
             }
@@ -672,11 +764,12 @@ final class TerminalMemoryPanelController {
                     return
                 }
                 status = nil
-                showList(focusing: shownIndex)
+                let shown = shownID
+                showList(focusing: listedRecords.firstIndex { $0.id == shown })
                 await environment.modeDidChange(true)
             case let .memoryEntry(entryAction):
                 await handleEntryAction(entryAction)
-            case .focusPrevious, .focusNext, .confirm, .closeList:
+            case .focusPrevious, .focusNext, .confirm, .closeList, .memorySearch:
                 return
             }
         }
@@ -713,18 +806,69 @@ final class TerminalMemoryPanelController {
         await environment.onClosed(reason)
     }
 
+    // MARK: - Search
+
+    /// Applies a key of the list's search; the caller made sure the list is
+    /// shown. While the operator types the search, `input` adds its text
+    /// (``searchInput(_:)``) up to `ChatMemorySearchQuery.maximumLength`
+    /// characters in all, and `deleteBackward` removes the last character.
+    /// Otherwise `/` starts typing the search, which keeps what it held, `q`
+    /// and `Q` close the panel, and every other key is ignored.
+    private func handleSearch(_ action: TerminalSubAgentDetailAction.MemorySearchAction) async {
+        switch action {
+        case let .input(text):
+            if isEditingSearch {
+                let typed = Self.searchInput(text)
+                guard !typed.isEmpty else { return }
+                let updated = String((searchText + typed).prefix(ChatMemorySearchQuery.maximumLength))
+                guard updated != searchText else { return }
+                await applySearch(updated, isEditing: true)
+            } else if text == "/" {
+                await applySearch(searchText, isEditing: true)
+            } else if text == "q" || text == "Q" {
+                await close(reason: .dismissed)
+            }
+        case .deleteBackward:
+            guard isEditingSearch, !searchText.isEmpty else { return }
+            await applySearch(String(searchText.dropLast()), isEditing: true)
+        }
+    }
+
+    /// Sets the search to `text`, typed (`isEditing`) or not, and draws the
+    /// list again over ``listedRecords``: the focus stays on the entry it was
+    /// on if that entry is still listed, otherwise it goes to the first one.
+    /// ``Environment/modeDidChange`` is told when ``readerMode`` changed, so
+    /// the terminal shows the help that goes with the search.
+    private func applySearch(_ text: String, isEditing: Bool) async {
+        let previousMode = readerMode
+        let focused = focusedID
+        searchText = text
+        isEditingSearch = isEditing
+        showList(focusing: focused.flatMap { id in listedRecords.firstIndex { $0.id == id } })
+        guard readerMode != previousMode else { return }
+        await environment.modeDidChange(true)
+    }
+
+    /// The text a key or a paste adds to the search: every newline and tab
+    /// becomes a space, so the search stays on one line.
+    nonisolated static func searchInput(_ text: String) -> String {
+        String(text.map { $0.isNewline || $0 == "\t" ? " " : $0 })
+    }
+
     // MARK: - Modes
 
-    /// Draws the list of the entries, focused on the entry `focusedIndex` (the
-    /// newest, the first, when `nil`), and leaves an entry's detail, dropping
-    /// its rows.
+    /// Draws the list of the entries the search leaves (``listedRecords``),
+    /// focused on the entry `focusedIndex` of it (the first when `nil`), and
+    /// leaves an entry's detail, dropping its rows. A search that leaves no
+    /// entry draws an empty list.
     private func showList(focusing focusedIndex: Int?) {
         detailRows = nil
         shownID = nil
-        let lastIndex = max(0, records.count - 1)
+        let listed = listedRecords
+        let lastIndex = max(0, listed.count - 1)
         panel = TerminalSubAgentDetailPanel(
             mode: .choosing(
-                entries: Self.choiceEntries(records, standardErrorIsTerminal: environment.standardErrorIsTerminal),
+                entries: Self.choiceEntries(listed, standardErrorIsTerminal: environment.standardErrorIsTerminal),
                 focusedIndex: min(max(0, focusedIndex ?? 0), lastIndex)
             ),
             availability: .available,
@@ -767,14 +911,20 @@ final class TerminalMemoryPanelController {
     }
 
     /// How the terminal routes the keys of the panel now, and so which keys
-    /// its bottom border shows (``border``): the list, the delete
-    /// confirmation, an entry's detail with the actions that apply
-    /// (``availableActions``), or the plain detail without any.
+    /// its bottom border shows (``border``): the plain list while loading, the
+    /// entry list with its search (whether it is typed, and whether it filters
+    /// the list), the delete confirmation, an entry's detail with the actions
+    /// that apply (``availableActions``), or the plain detail without any.
     var readerMode: TerminalInteractiveLineReader.SubAgentDetailMode {
         if confirmingID != nil { return .memoryDeleteConfirmation }
-        guard !isLoading, case .showing = panel.mode else { return .list }
-        let actions = availableActions
-        return actions.isEmpty ? .detail : .memoryDetail(actions)
+        if isLoading { return .list }
+        switch panel.mode {
+        case .choosing:
+            return .memoryList(isEditingSearch: isEditingSearch, isFiltered: !searchQuery.isEmpty)
+        case .showing:
+            let actions = availableActions
+            return actions.isEmpty ? .detail : .memoryDetail(actions)
+        }
     }
 
     /// Applies a key of the actions of the entry shown: only the ones that
@@ -919,6 +1069,8 @@ final class TerminalMemoryPanelController {
         pending = nil
         writeTask = nil
         let index = records.firstIndex { $0.id == job.id }
+        // The adjacent entry of a delete is the one of the list as the search shows it.
+        let listedIndex = listedRecords.firstIndex { $0.id == job.id }
         func replace(with record: Record) {
             if let index { records[index] = record }
         }
@@ -965,35 +1117,34 @@ final class TerminalMemoryPanelController {
                 status = Status(kind: .failure, text: "The entry no longer exists.")
             }
         }
-        await settleView(adjacentTo: index ?? 0)
+        await settleView(adjacentTo: listedIndex ?? 0)
     }
 
     /// Draws the view that goes with ``records`` once a write changed them, and
-    /// tells the terminal the keys. The entry the operator is on (the one
-    /// shown, or the one the list focuses) stays where it is; if it is gone the
-    /// view goes to the adjacent entry, the one now at `removedIndex` (the next
-    /// one, else the previous): in the list when the panel is one, in the
-    /// detail of the only entry otherwise. With no entry left the panel closes.
+    /// tells the terminal the keys. The detail shown stays open while its entry
+    /// is in ``records``, even if it no longer matches the search; the entry
+    /// the list focuses keeps the focus while it is listed. Otherwise the view
+    /// goes to the adjacent entry of ``listedRecords``, the one now at
+    /// `removedIndex` (the next one, else the previous): in the list when the
+    /// panel is one, even an empty list the search filters, in the detail of
+    /// the only entry otherwise. The search is kept. Only with no entry left in
+    /// ``records`` does the panel close.
     private func settleView(adjacentTo removedIndex: Int) async {
         guard !records.isEmpty else {
             await close(reason: .dismissed)
             return
         }
         detailRows = nil
-        if let current = shownID ?? focusedID, let index = records.firstIndex(where: { $0.id == current }) {
-            if shownID == nil {
-                showList(focusing: index)
-            } else {
-                render()
-            }
+        let listed = listedRecords
+        if let shownID, records.contains(where: { $0.id == shownID }) {
+            render()
+        } else if shownID == nil, let focusedID, let index = listed.firstIndex(where: { $0.id == focusedID }) {
+            showList(focusing: index)
+        } else if returnsToList || records.count > 1 {
+            returnsToList = true
+            showList(focusing: min(max(0, removedIndex), max(0, listed.count - 1)))
         } else {
-            let adjacent = min(max(0, removedIndex), records.count - 1)
-            if returnsToList || records.count > 1 {
-                returnsToList = true
-                showList(focusing: adjacent)
-            } else {
-                show(id: records[adjacent].id)
-            }
+            show(id: records[0].id)
         }
         await environment.modeDidChange(shownID == nil)
     }
@@ -1050,7 +1201,7 @@ final class TerminalMemoryPanelController {
                 bodyRows = renderedDetail(record, width: width)
             }
         } else if case .choosing = panel.mode {
-            headerRows = statusRows
+            headerRows = searchRows(width: width) + statusRows
         }
         panel.replace(headerRows: headerRows, bodyRows: bodyRows, frameRows: viewport.rows)
         environment.present(panel.frameLines(rows: viewport.rows, columns: viewport.columns, border: border))
@@ -1088,6 +1239,64 @@ final class TerminalMemoryPanelController {
     nonisolated static func loadingBodyRow(standardErrorIsTerminal: Bool) -> String {
         muted(loadingRow, standardErrorIsTerminal: standardErrorIsTerminal)
     }
+
+    /// The rows of the list's search (``searchRows(_:isEditing:listedCount:totalCount:width:standardErrorIsTerminal:)``),
+    /// none while the search is neither typed nor filtering the list.
+    private func searchRows(width: Int) -> [String] {
+        guard isEditingSearch || !searchQuery.isEmpty else { return [] }
+        return Self.searchRows(
+            searchText,
+            isEditing: isEditingSearch,
+            listedCount: listedRecords.count,
+            totalCount: records.count,
+            width: width,
+            standardErrorIsTerminal: environment.standardErrorIsTerminal
+        )
+    }
+
+    /// The rows of the list's search `text`:
+    ///
+    /// - `Search: ` and the text (``safeText(_:)``), which ends with
+    ///   ``searchCursor`` while it is typed (`isEditing`). A row wider than
+    ///   `width` shows ``searchCutMarker`` and the end of the text, so the
+    ///   characters just typed stay in sight.
+    /// - Muted, `Matches: N of M` (`listedCount` of `totalCount`), or
+    ///   ``noMatchesRow`` when no entry matches.
+    nonisolated static func searchRows(
+        _ text: String,
+        isEditing: Bool,
+        listedCount: Int,
+        totalCount: Int,
+        width: Int,
+        standardErrorIsTerminal: Bool
+    ) -> [String] {
+        let width = max(1, width)
+        let prefix = "Search: "
+        let cursor = isEditing ? searchCursor : ""
+        let query = safeText(text)
+        var row = prefix + query + cursor
+        if TerminalANSIText.visibleWidth(row) > width {
+            // The end of the text that fits after the prefix, the marker and the cursor.
+            var room = width - TerminalANSIText.visibleWidth(prefix + searchCutMarker + cursor)
+            var tail: [Character] = []
+            for character in query.reversed() {
+                let characterWidth = TerminalANSIText.visibleWidth(of: character)
+                guard characterWidth <= room else { break }
+                room -= characterWidth
+                tail.append(character)
+            }
+            row = prefix + searchCutMarker + String(tail.reversed()) + cursor
+        }
+        let matches = listedCount == 0 ? noMatchesRow : "Matches: \(listedCount) of \(totalCount)"
+        return [row, muted(matches, standardErrorIsTerminal: standardErrorIsTerminal)]
+    }
+
+    /// The cursor that ends the search row while the search is typed.
+    nonisolated static let searchCursor = "\u{258F}"
+    /// What stands for the beginning of a search too wide for its row.
+    nonisolated static let searchCutMarker = "..."
+    /// The second row of the search when it matches no entry.
+    nonisolated static let noMatchesRow = "No entry matches the search."
 
     /// The list's entries, in the order of `records`: a block of two rows per
     /// entry, whose id is the id (UUID) of its record.

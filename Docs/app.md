@@ -332,6 +332,20 @@ session keeps it.
 - The sidebar reads 30 entries at a time. While more exist, the last row is a
   spinner, and the next 30 load when it scrolls into view; if they cannot be
   read, the row shows the error and **Retry**.
+- A search field, `Search memory...`, sits under the list in every state. The
+  words typed narrow the list by the rule of the terminal's `/memory` search
+  (see [memory.md](memory.md#browsing-entries-with-memory)): every word must
+  occur in an entry's content (its title and `Summary:`), in one of its tags, or
+  in its category, ignoring case and diacritics, and only the first 200
+  characters count. The list is read again 250 ms after the last key, still 30
+  entries at a time, and keeps following the memory meanwhile; the words stay
+  when the sidebar hides and shows again. With no entry matching, the sidebar
+  says `No memory entries match the search.`
+- The right end of the search field counts the entries: `N entries` without a
+  search, and `Matches: N of M` with one, as the terminal's `/memory` search
+  says it (the entries that match of all the agent's entries, archived ones
+  included). It follows the list: it changes when the search's answer replaces
+  the entries and when the memory is read again.
 - While it shows, the sidebar follows the memory: when an entry changes (a
   tool of an agent, another window, the sidebar itself), it reads the loaded
   entries again a moment later, keeping your scroll position. It reads

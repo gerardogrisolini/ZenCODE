@@ -381,14 +381,23 @@ extension TerminalInteractiveLineReader {
     /// ``list``, a file's diff a ``detail``. Both open modes are modal: the
     /// panel hides the input panel and owns every key but end-of-input,
     /// swallowing those it does not bind, so the draft never changes behind
-    /// it. The `/memory` panel adds the two modes of an entry that may be
-    /// changed (``memoryDetail(_:)``, ``memoryDeleteConfirmation``).
+    /// it. The `/memory` panel adds the list with a search (``memoryList(isEditingSearch:isFiltered:)``)
+    /// and the two modes of an entry that may be changed (``memoryDetail(_:)``,
+    /// ``memoryDeleteConfirmation``).
     enum SubAgentDetailMode: Sendable, Equatable {
         /// No detail is open: every key belongs to the draft.
         case closed
         /// The detail lists the sub-agents in progress, and binds its
         /// navigation keys, `Enter` and `q` besides `Esc`.
         case list
+        /// The list of the `/memory` entries, with a search: the navigation
+        /// keys, `Enter` and `Esc` as in ``list``, but every typed character
+        /// (`q`, `Q` and `/` included), a paste and `Backspace` edit the search
+        /// (``TerminalSubAgentDetailAction/memorySearch(_:)``), so `q` does not
+        /// close the list. The two values only choose the help the border
+        /// shows: whether the operator is typing a search, and whether the
+        /// list is filtered by one; they change no key.
+        case memoryList(isEditingSearch: Bool, isFiltered: Bool)
         /// The detail shows an agent, and binds only the keys that scroll it
         /// and `Esc`.
         case detail
@@ -454,6 +463,11 @@ extension TerminalInteractiveLineReader {
     /// focus) and `Esc` closes. Only the list binds `Enter` (open the focused
     /// agent) and `q`/`Q` (``TerminalSubAgentDetailAction/closeList``, which
     /// closes only the list): in an agent's detail they are swallowed too.
+    /// The `/memory` list, ``SubAgentDetailMode/memoryList(isEditingSearch:isFiltered:)``,
+    /// keeps the navigation, `Enter` (open) and `Esc` of the list but gives
+    /// every typed character, `q`, `Q` and `/` included, and every paste to
+    /// its search (``TerminalSubAgentDetailAction/memorySearch(_:)``, `input`),
+    /// and `Backspace` too (`deleteBackward`); its other keys are swallowed.
     /// Only ``SubAgentDetailMode/memoryDetail(_:)`` binds `A`, `R` and `D` (and
     /// only those its actions allow), and only
     /// ``SubAgentDetailMode/memoryDeleteConfirmation`` binds `Y` (confirm), `N`
@@ -471,6 +485,10 @@ extension TerminalInteractiveLineReader {
              (.memoryDeleteConfirmation, .cancel):
             .memoryEntry(.cancelDelete)
         case (.memoryDeleteConfirmation, _): nil
+        case let (.memoryList, .character(text)), let (.memoryList, .paste(text)):
+            .memorySearch(.input(text))
+        case (.memoryList, .backspace): .memorySearch(.deleteBackward)
+        case (.memoryList, .enter), (.memoryList, .newline): .confirm
         case (_, .up): .scrollUp
         case (_, .down): .scrollDown
         case (_, .pageUp): .pageUp
@@ -507,8 +525,10 @@ extension TerminalInteractiveLineReader {
     /// and swallows those it does not bind, so none of them edits, submits or
     /// completes the draft behind it, toggles the shared-chat reader
     /// (`Ctrl+Y`) or the access mode (`Ctrl+G`), or stops the generation; a
-    /// paste is swallowed as well. `Esc` closes the panel (or goes back to its
-    /// list) instead of stopping the generation.
+    /// paste is swallowed as well, except in the `/memory` list, where it
+    /// reaches the search (``SubAgentDetailMode/memoryList(isEditingSearch:isFiltered:)``).
+    /// `Esc` closes the panel (or goes back to its list) instead of stopping
+    /// the generation.
     ///
     /// `isSharedChatReaderOpen` is asked only once no panel is open, so the
     /// caller reads the reader's state exactly when the routing needs it,

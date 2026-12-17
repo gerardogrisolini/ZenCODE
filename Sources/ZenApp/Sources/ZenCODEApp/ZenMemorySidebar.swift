@@ -24,15 +24,27 @@ import ZenCODECore
 /// more entries follow, the last row is a footer whose appearance reads the
 /// next page; a page that fails shows its error and Retry there.
 ///
+/// A search field sits under the list, in every state (loading, error, empty,
+/// list), as the filter of the sessions sidebar does: the words typed narrow
+/// the list to the entries that match (``ZenMemorySidebarModel/setQuery(_:)``),
+/// still a page at a time, and the list keeps following the memory. Its
+/// trailing side counts the entries of the memory, or the matches of the
+/// search (``ZenMemorySidebarModel/count``).
+///
 /// The sidebar reads and follows the memory only while it shows
 /// (``ZenMemorySidebarLifecycle``): it reads the list again when it appears
 /// and when the session changes scope (a new or loaded session, another
-/// agent), and follows every change of the memory meanwhile.
+/// agent), and follows every change of the memory meanwhile. The text of the
+/// search field belongs to the window's model and stays when the sidebar hides
+/// and shows again.
 struct ZenMemorySidebar: View {
     let session: ZenWindowSession
 
     var body: some View {
         ZenMemorySidebarList(model: session.memorySidebar)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                ZenMemorySearchField(model: session.memorySidebar)
+            }
             .modifier(ZenMemorySidebarLifecycle(session: session))
     }
 }
@@ -70,7 +82,13 @@ private struct ZenMemorySidebarLifecycle: ViewModifier {
 }
 
 /// The list of the memory sidebar, or its loading, empty, or error state, in
-/// the words and colors of the artifacts sidebar.
+/// the words and colors of the artifacts sidebar. With a search, the empty
+/// state says that no entry matches the words the list was read with
+/// (``ZenMemorySidebarModel/listedSearch``, not the ones just typed). The
+/// spinner shows while the first page is read, but not while a search reads
+/// (``ZenMemorySidebarModel/isSearching``): an empty result stays on screen
+/// until the answer replaces it, instead of flashing a spinner at every pause
+/// in the typing.
 private struct ZenMemorySidebarList: View {
     let model: ZenMemorySidebarModel
 
@@ -84,7 +102,7 @@ private struct ZenMemorySidebarList: View {
         if let error = model.loadError {
             placeholder(ZenTranscriptText.inline(error) ?? "The memory could not be read.", color: palette.failureMessage)
         } else if model.entries.isEmpty {
-            if model.isLoading || !model.hasLoaded {
+            if !model.hasLoaded || (model.isLoading && !model.isSearching) {
                 VStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
@@ -95,7 +113,12 @@ private struct ZenMemorySidebarList: View {
                 .padding(12)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                placeholder("No memory entries for \(author) in this workspace.", color: palette.systemMessage)
+                placeholder(
+                    model.listedSearch.isEmpty
+                        ? "No memory entries for \(author) in this workspace."
+                        : "No memory entries match the search.",
+                    color: palette.systemMessage
+                )
             }
         } else {
             List {
@@ -139,6 +162,39 @@ private struct ZenMemorySidebarList: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// The search field under the list of the memory sidebar: a magnifying glass
+/// and a plain text field on the surface color, in the style of the filter of
+/// the sessions sidebar, and the counter of the list on its trailing side
+/// (``ZenMemoryEntryText/counter(_:search:)``), in the style of the transcript
+/// search. Every change of its text goes to
+/// ``ZenMemorySidebarModel/setQuery(_:)``, which reads the list again after a
+/// short pause; the text lives in the model, not here.
+private struct ZenMemorySearchField: View {
+    let model: ZenMemorySidebarModel
+
+    @Environment(\.zenPalette) private var palette
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(palette.textMuted)
+                .accessibilityHidden(true)
+            TextField("Search memory...", text: Binding(get: { model.query }, set: { model.setQuery($0) }))
+                .textFieldStyle(.plain)
+                .accessibilityLabel("Search memory")
+            if let counter = ZenMemoryEntryText.counter(model.count, search: model.listedSearch) {
+                Text(counter)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(palette.textMuted)
+                    .fixedSize()
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(palette.surface)
     }
 }
 
@@ -388,6 +444,18 @@ enum ZenMemoryEntryText {
     /// The agent of the header and of the empty state.
     static func author(_ name: String?) -> String {
         name.flatMap { ZenTranscriptText.inline($0, limit: 120) } ?? "the agent"
+    }
+
+    /// The counter of the list, for the words it was read with (`search`):
+    /// `N entries` (`1 entry`) without words, and `Matches: N of M` with
+    /// them, as the terminal's `/memory` search says it; `nil` without a
+    /// `count`.
+    static func counter(_ count: ChatMemoryCount?, search: ChatMemorySearchQuery) -> String? {
+        guard let count else { return nil }
+        guard !search.isEmpty else {
+            return count.total == 1 ? "1 entry" : "\(count.total) entries"
+        }
+        return "Matches: \(count.matching) of \(count.total)"
     }
 
     /// The summary of the header: the whole title line (`MemoryEntry.fullTitle`).

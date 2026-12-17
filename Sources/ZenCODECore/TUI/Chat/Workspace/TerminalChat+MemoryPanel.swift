@@ -36,7 +36,12 @@ extension TerminalChat {
     /// panel already open, keeping the bottom layout hidden from one panel to
     /// the other. Like `/artifacts`, every form of `/memory` runs while a
     /// prompt is generating (the registry's ``memoryCommandDescriptor``), the
-    /// panel included. Where the session's tools allow it, the detail of an
+    /// panel included. In the list `/` searches the entries the panel read
+    /// (the Search of ``TerminalMemoryPanelController``): the list shows only
+    /// the entries whose content, tags or category hold every word typed,
+    /// while typing every character goes to the search (`q` included), and
+    /// `Esc` clears the search before it closes the panel. Where the session's
+    /// tools allow it, the detail of an
     /// entry archives (`A`), restores (`R`) and deletes (`D`, after a
     /// confirmation) it (``memoryPanelPermissions()``); otherwise it is
     /// read-only.
@@ -132,8 +137,9 @@ extension TerminalChat {
     /// controller says now (``TerminalMemoryPanelController/readerMode``) and
     /// shows the help of that mode, while the panel is still the one open. The
     /// controller tells it when the panel moves between its list and a detail,
-    /// and whenever the keys of a detail change: a write starts or ends, the
-    /// delete confirmation opens or closes.
+    /// whenever the keys of a detail change: a write starts or ends, the
+    /// delete confirmation opens or closes, and whenever the search of the
+    /// list starts or stops being typed or filtering the list.
     func memoryPanelModeDidChange(session: TerminalModalSession) async {
         guard let panel = detailPanel, panel.session === session,
               case let .memory(controller) = panel.content else { return }
