@@ -57,26 +57,37 @@ extension ZenCODESetupRunner {
     /// `nil`. Only a completed setup (`.configured`) whose saved embedding
     /// configuration differs from the one it started with, and resolves to a
     /// provider rather than BM25, qualifies: a cancelled setup never touches a
-    /// graph.
+    /// graph. A `local` configuration resolves to the local provider when its
+    /// model and `llama-server` are installed in `localLayout` (by default the
+    /// layout of the support folder the setup installed them in).
     static func memoryReembeddingProvider(
         setupOutcome: SetupOutcome,
         originalSettings: AgentMemoryEmbeddingSettingsManifest?,
         finalManifest: AgentSettingsManifest,
-        environment: [String: String]
+        environment: [String: String],
+        localLayout: @autoclosure () -> LocalEmbeddingLayout = LocalEmbeddingLayout()
     ) -> (any EmbeddingProvider)? {
         guard setupOutcome == .configured,
               originalSettings != finalManifest.memoryEmbedding else {
             return nil
         }
-        return MemoryEmbedding.provider(manifest: finalManifest, environment: environment)
+        return MemoryEmbedding.provider(
+            manifest: finalManifest,
+            environment: environment,
+            localLayout: localLayout()
+        )
     }
 
     // MARK: - Rendering
 
     /// The model a provider embeds with, as shown to the operator: the
     /// configured model, or the endpoint's host for an endpoint-only
-    /// configuration. Never the full endpoint URL, which may carry a token.
+    /// configuration, or the display name of a local catalog model. Never the
+    /// full endpoint URL, which may carry a token.
     static func memoryReembeddingModelDescription(_ provider: any EmbeddingProvider) -> String {
+        if let provider = provider as? LocalLlamaEmbeddingProvider {
+            return provider.model.displayName
+        }
         if let provider = provider as? OpenAICompatibleEmbeddingProvider {
             if let model = provider.requestModel {
                 return model
@@ -116,7 +127,8 @@ extension ZenCODESetupRunner {
         unavailable: [MemoryReembeddingResultLine] = [],
         modelDescription: String,
         origin: MemoryReembeddingOrigin,
-        batchSize: Int = MemoryReembedding.Options.default.batchSize
+        batchSize: Int = MemoryReembedding.Options.default.batchSize,
+        isLocal: Bool = false
     ) -> String {
         let total = lines.map(\.plan).reduce(MemoryReembeddingPlan(), +)
         var output: [String] = []
@@ -137,8 +149,11 @@ extension ZenCODESetupRunner {
         }
         output.append("Total: \(memoryReembeddingPlanDetail(total)).")
         if total.entriesToEmbed > 0 {
+            let destination = isLocal
+                ? "The content of each entry is embedded by llama.cpp on this machine and never leaves it."
+                : "The content of each entry is sent to the embedding endpoint."
             output.append(
-                "The content of each entry is sent to the embedding endpoint. Archived entries are not embedded and their vectors are deleted. Vectors are saved every \(batchSize) entries; Esc stops after the requests in flight."
+                "\(destination) Archived entries are not embedded and their vectors are deleted. Vectors are saved every \(batchSize) entries; Esc stops after the requests in flight."
             )
         } else {
             output.append("No request is sent: only the vectors of archived entries are deleted.")
@@ -162,6 +177,20 @@ extension ZenCODESetupRunner {
         case .dataManagement:
             "Rebuild cancelled."
         }
+    }
+
+    /// What Data management › Rebuild memory embeddings prints when no
+    /// provider resolves from the saved `settings`: a configured local model
+    /// whose llama.cpp or model file is not installed (or whose id is not in
+    /// the catalog) says so and where to prepare it; every other case (BM25
+    /// only, nothing configured) keeps the message about the endpoint.
+    static func memoryReembeddingUnavailableMessage(
+        settings: AgentMemoryEmbeddingSettingsManifest?
+    ) -> String {
+        if settings?.isLocal == true {
+            return "Local embeddings are configured but not installed (llama.cpp or the model is missing): memory retrieval uses BM25 only, so there are no vectors to rebuild. Prepare them with zen --setup › Memory embeddings › \(localEmbeddingChoiceTitle), then try again.\n\n"
+        }
+        return "No embedding endpoint is configured: memory retrieval uses BM25 only, so there are no vectors to rebuild. Configure one in zen --setup › Memory embeddings and save it first.\n\n"
     }
 
     /// The line rewritten in place while a graph is processed, e.g.
@@ -198,6 +227,11 @@ extension ZenCODESetupRunner {
             output.append("Memory re-embedding stopped with Esc (\(model)).")
         case let .aborted(abort):
             output.append("Memory re-embedding stopped: \(memoryReembeddingAbortDescription(abort)).")
+            if case let .localServerUnavailable(reason) = abort {
+                // The error itself, with the last lines of the server log when
+                // it has them, on lines of its own.
+                output.append(reason.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
         }
         for line in lines {
             output.append("  \(line.name): \(memoryReembeddingResultDetail(line.summary, error: line.error))")
@@ -242,6 +276,8 @@ extension ZenCODESetupRunner {
             return "the embedding endpoint answered HTTP \(status) (\(hint))"
         case let .initialRequestsFailed(count, lastFailure):
             return "the first \(count) entries all failed (last error: \(lastFailure))"
+        case .localServerUnavailable:
+            return "the local embedding server is not available"
         }
     }
 
@@ -306,11 +342,14 @@ extension ZenCODESetupRunner {
     }
 
     /// Data management › Rebuild memory embeddings, with the provider of the
-    /// settings saved on disk.
+    /// settings saved on disk. Without a provider it says why: no endpoint is
+    /// configured (BM25 only), or the configured local model is not installed.
     static func runMemoryReembeddingFromDataManagement() async {
         guard let provider = MemoryEmbedding.provider() else {
             AgentOutput.standardError.writeString(
-                "No embedding endpoint is configured: memory retrieval uses BM25 only, so there are no vectors to rebuild. Configure one in zen --setup › Memory embeddings and save it first.\n\n"
+                memoryReembeddingUnavailableMessage(
+                    settings: AgentSettingsManifestStore.load()?.memoryEmbedding
+                )
             )
             return
         }
@@ -366,7 +405,8 @@ extension ZenCODESetupRunner {
                     graphs.map { MemoryReembeddingPlanLine(name: $0.name, plan: $0.plan) },
                     unavailable: unavailable,
                     modelDescription: modelDescription,
-                    origin: origin
+                    origin: origin,
+                    isLocal: provider is LocalLlamaEmbeddingProvider
                 )
                 + "\n"
         )

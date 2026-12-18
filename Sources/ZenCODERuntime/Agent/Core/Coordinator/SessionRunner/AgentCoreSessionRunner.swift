@@ -122,6 +122,10 @@ public actor AgentCoreSessionRunner {
     /// Process-wide DS4 engine owner, closed by `shutdown()` once no DS4
     /// session is live. The public initializer always uses the shared registry.
     let ds4EngineRegistry: DS4EngineRegistry
+    /// The leases of this process on the shared local embedding server, released
+    /// by `shutdown()` of the runner that ends the process. The public
+    /// initializer always uses the process registry.
+    let localEmbeddingLeases: LocalEmbeddingClientLeases
 
     struct LifecycleResourceCounts: Equatable {
         let promptSkillProviders: Int
@@ -165,6 +169,7 @@ public actor AgentCoreSessionRunner {
         sessionTurnLease: AgentSessionTurnLease,
         memoryGraphStoreRegistry: MemoryGraphStoreRegistry = .shared,
         ds4EngineRegistry: DS4EngineRegistry = .shared,
+        localEmbeddingLeases: LocalEmbeddingClientLeases = .shared,
         toolCallHistory: ToolCallHistory? = nil
     ) {
         self.defaultToolAuthorizationHandler = defaultToolAuthorizationHandler
@@ -176,6 +181,7 @@ public actor AgentCoreSessionRunner {
         self.sessionTurnLease = sessionTurnLease
         self.memoryGraphStoreRegistry = memoryGraphStoreRegistry
         self.ds4EngineRegistry = ds4EngineRegistry
+        self.localEmbeddingLeases = localEmbeddingLeases
         self.toolCallHistoryStore = toolCallHistory
     }
 
@@ -240,6 +246,7 @@ public actor AgentCoreSessionRunner {
             sessionTurnLease: AgentSessionTurnLease(),
             memoryGraphStoreRegistry: memoryGraphStoreRegistry,
             ds4EngineRegistry: ds4EngineRegistry,
+            localEmbeddingLeases: localEmbeddingLeases,
             toolCallHistory: toolCallHistoryStore == nil ? nil : ToolCallHistory()
         )
     }

@@ -121,6 +121,11 @@ package enum MemoryReembeddingAbort: Sendable, Equatable {
     case endpointRejected(status: Int)
     /// The first `count` entries of the run all failed and none succeeded.
     case initialRequestsFailed(count: Int, lastFailure: String)
+    /// The local embedding server could not be made ready (not installed,
+    /// exited or timed out while starting, lock not obtained, ...): every
+    /// further request would fail the same way. `reason` is the error's
+    /// description, with the last lines of the server log when it has them.
+    case localServerUnavailable(reason: String)
 }
 
 package enum MemoryReembedding {
@@ -153,10 +158,18 @@ package enum MemoryReembedding {
         case permanent
         /// HTTP 401, 403 or 404: the whole run stops.
         case endpointRejected(status: Int)
+        /// The local server could not be made ready: the whole run stops.
+        case localServerUnavailable(reason: String)
 
-        var rejectsEndpoint: Bool {
-            if case .endpointRejected = self { return true }
-            return false
+        /// Whether the failure stops the whole run: it is not the entry's
+        /// fault, so the entry stays among those not reached.
+        var stopsRun: Bool {
+            switch self {
+            case .endpointRejected, .localServerUnavailable:
+                return true
+            case .retryable, .permanent:
+                return false
+            }
         }
     }
 
@@ -217,6 +230,18 @@ package enum MemoryReembedding {
     // MARK: - Failures
 
     static func classify(_ error: any Error) -> FailureKind {
+        if let serverError = error as? LocalEmbeddingServerError {
+            // A start that failed fails every entry the same way, and the
+            // coordinator would only answer `recentStartupFailure` for a
+            // while: the run stops with the cause instead of counting each
+            // entry as failed.
+            guard serverError.isServerUnavailable else {
+                return .permanent
+            }
+            return .localServerUnavailable(
+                reason: serverError.errorDescription ?? String(describing: serverError)
+            )
+        }
         if let embeddingError = error as? OpenAICompatibleEmbeddingError {
             switch embeddingError {
             case let .httpStatus(status, _):
@@ -350,9 +375,15 @@ package final class MemoryReembeddingRun: Sendable {
         let probeEntryCount = options.probeEntryCount
         state.withLock { state in
             guard state.abort == nil else { return }
-            if case let .endpointRejected(status) = kind {
+            switch kind {
+            case let .endpointRejected(status):
                 state.abort = .endpointRejected(status: status)
                 return
+            case let .localServerUnavailable(reason):
+                state.abort = .localServerUnavailable(reason: reason)
+                return
+            case .retryable, .permanent:
+                break
             }
             guard !state.hasSucceeded else { return }
             state.failuresBeforeFirstSuccess += 1

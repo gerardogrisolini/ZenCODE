@@ -443,10 +443,14 @@ package enum SupportDirectoryArchive {
                 guard !child.hasPrefix(importStagingNamePrefix) else {
                     continue
                 }
-                // Downloaded voice-mode programs and models are large and
-                // re-downloadable with zen --setup; they never enter a backup.
+                // Downloaded voice-mode programs and models, and the local
+                // embedding server and models (`embeddings/`, gigabytes, with
+                // the key and state of a running server), are large and
+                // rebuilt or downloaded again with zen --setup; they never
+                // enter a backup.
                 guard directoryURL != sourceURL
-                    || child != SherpaOnnxVoiceInstallation.directoryName else {
+                    || (child != SherpaOnnxVoiceInstallation.directoryName
+                        && child != LocalEmbeddingLayout.directoryName) else {
                     continue
                 }
                 // The build output of the installed features

@@ -102,12 +102,48 @@ exception exists by design: semantic-embedding fallback errors always print one
 redacted ERROR line to the preserved stderr descriptor (never stdout) and
 additionally forward an opt-in copy to the system log.
 
+## Local embedding server
+
+Local memory embeddings (`zen --setup` › Memory embeddings › **Use local
+embeddings**) run a `llama-server` on the user's machine, so the text of
+prompts and memory entries is embedded locally and is not sent to a remote
+endpoint. The server listens on `127.0.0.1` only, on a port chosen at each
+start, and requires a random key on every request. The key lives in
+`embeddings/runtime/api-key` (mode `0600`, in a `0700` directory, as do the
+state file and the log) and is passed with `--api-key-file`, never in the
+command line, which every user can read. The server inherits only `PATH`,
+`HOME`, `TMPDIR`, `LANG`, `LC_*`, `USER` and `LOGNAME` from the environment
+(no `LLAMA_*` variable, which llama.cpp reads as options, and none of the
+secrets of `zen`), its configuration directory is an empty private one, and
+its log is opened by `zen` without following a symbolic link. Like the
+manifests, the key is readable by the
+owning user and by any principal that can act as that user. A signal is sent
+only to a process whose executable is verified to be the recorded
+`llama-server`, and a recorded server is reused only after the key is accepted
+and it names the expected model file. The server is not left running
+indefinitely: every process that uses it holds a lease (a shared `flock` on
+`runtime/clients.lock`, mode `0600`, opened without following a symbolic link
+and never inherited by the server), and the last one to exit stops it. After an
+unclean exit (a crash, SIGKILL) it stays up until the next process that uses it
+exits; it listens on loopback only and answers only with the key. A path below
+the support directory that is a symbolic link makes the files count as not
+installed. The program is built from a pinned
+llama.cpp commit, and the model is downloaded from a pinned Hugging Face
+revision over HTTPS and checked against its SHA-256 before it is used. Both are
+fetched only after the user confirms the choice in setup. See
+[memory.md](memory.md#local-embeddings).
+
 ## Backup archives
 
 The setup **Data management** export writes the support directory to a
 single gzip-compressed tar archive. Besides the export's own temporary files,
-only the Linux `voice/` directory is left out: it holds re-downloadable
-voice-message transcription programs and models, not credentials. That archive is subject to the same plaintext limitation
+only the Linux `voice/` directory and the `embeddings/` directory are left out:
+the first holds re-downloadable voice-message transcription programs and
+models, the second the local embedding server and model, which setup builds
+and downloads again, and the key of a running local server. Neither holds
+provider credentials. Versions of `zen` that predate local embeddings do not
+leave `embeddings/` out, so their archives include its gigabytes and the key of
+the local server when the folder exists. That archive is subject to the same plaintext limitation
 described above: it contains provider API keys, tokens, and permissions
 exactly as stored on disk, and gzip compression is not encryption. Export and
 import prompts state this explicitly and print every path involved. Imported

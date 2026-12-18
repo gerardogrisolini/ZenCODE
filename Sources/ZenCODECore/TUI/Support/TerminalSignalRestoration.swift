@@ -12,6 +12,7 @@ import Glibc
 #endif
 import Dispatch
 import Synchronization
+import ZenCODERuntime
 
 #if canImport(Darwin)
 private typealias SignalDisposition = sig_t
@@ -111,13 +112,24 @@ final class TerminalSignalRestoration: Sendable {
     private let state = Mutex(State())
     private let installHandlers: HandlerInstaller
     private let terminate: @Sendable (Int32) -> Void
+    /// Releases this process's lease on the shared local embedding server
+    /// (``LocalEmbeddingClientLeases/releaseAllAtExit()``) before the process
+    /// dies, so the server stops with its last client also when the user ends
+    /// `zen` with Ctrl-C, or closes its terminal, instead of through the
+    /// shutdown. Reads memory only when the process never used local
+    /// embeddings.
+    private let releaseEmbeddingLease: @Sendable () -> Void
 
     init(
         installHandlers: @escaping HandlerInstaller = TerminalSignalRestoration.installDispatchHandlers,
-        terminate: @escaping @Sendable (Int32) -> Void = TerminalSignalRestoration.terminateWithDefaultDisposition
+        terminate: @escaping @Sendable (Int32) -> Void = TerminalSignalRestoration.terminateWithDefaultDisposition,
+        releaseEmbeddingLease: @escaping @Sendable () -> Void = {
+            LocalEmbeddingClientLeases.shared.releaseAllAtExit()
+        }
     ) {
         self.installHandlers = installHandlers
         self.terminate = terminate
+        self.releaseEmbeddingLease = releaseEmbeddingLease
     }
 
     // MARK: - Registration
@@ -216,6 +228,10 @@ final class TerminalSignalRestoration: Sendable {
 
     func handleTerminatingSignal(_ signal: Int32) {
         restoreTerminalForTermination()
+        // After the terminal is back, and before the process dies without a
+        // shutdown: the handler runs on a dispatch queue, not in a signal
+        // context, so the release may block (a few seconds at most).
+        releaseEmbeddingLease()
         terminate(signal)
     }
 

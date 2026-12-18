@@ -107,7 +107,10 @@ enum MemoryCleanup {
     ///    visited in id order) and clears embedding vectors. A vector is kept
     ///    only when it was produced by `embeddingModel`; with no model (`nil`: no
     ///    provider configured) none is kept. Clearing a vector leaves
-    ///    `updatedAt` alone.
+    ///    `updatedAt` alone. With `keepsEveryVector` no vector is touched: the
+    ///    configured provider exists but is not available right now (a local
+    ///    model whose files are not installed, as after a backup import, or
+    ///    whose id is not in the catalog), so the vectors may well be its own.
     ///
     /// A plan that changes nothing returns the original graph untouched, so
     /// normalizations of an already consistent graph never make a no-op look
@@ -121,7 +124,8 @@ enum MemoryCleanup {
         _ graph: MemoryGraph,
         policy: MemoryCleanupPolicy,
         now: Date,
-        embeddingModel: String?
+        embeddingModel: String?,
+        keepsEveryVector: Bool = false
     ) -> (graph: MemoryGraph, report: MemoryCleanupReport) {
         var cleaned = graph
         var report = MemoryCleanupReport()
@@ -146,7 +150,7 @@ enum MemoryCleanup {
             )
         }
         if policy.graphHygiene {
-            tidy(&cleaned, report: &report, embeddingModel: embeddingModel)
+            tidy(&cleaned, report: &report, embeddingModel: embeddingModel, keepsEveryVector: keepsEveryVector)
         }
 
         guard !report.isEmpty else {
@@ -206,7 +210,8 @@ enum MemoryCleanup {
     private static func tidy(
         _ graph: inout MemoryGraph,
         report: inout MemoryCleanupReport,
-        embeddingModel: String?
+        embeddingModel: String?,
+        keepsEveryVector: Bool
     ) {
         // Superseded entries only keep a pointer to their replacement.
         let superseded = graph.memories.values
@@ -287,7 +292,9 @@ enum MemoryCleanup {
 
         // Vectors the store cannot compare against are dead weight: they are
         // regenerated when the entry is next written, updated or restored, or
-        // by Data management › Rebuild memory embeddings.
+        // by Data management › Rebuild memory embeddings. Not while the
+        // configured provider is unavailable: its vectors would be lost.
+        guard !keepsEveryVector else { return }
         for (id, entry) in graph.memories where entry.embedding != nil {
             if let embeddingModel, entry.embeddingMatches(model: embeddingModel) { continue }
             var updated = entry

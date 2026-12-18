@@ -196,9 +196,10 @@ extension MemoryGraphStore {
                     }
                 case let .failed(kind, summary):
                     run.recordFailure(kind, summary: summary)
-                    // A rejected endpoint is not this entry's fault: it stays
-                    // among the remaining entries instead of the failed ones.
-                    if !kind.rejectsEndpoint {
+                    // A rejected endpoint or a local server that cannot start
+                    // is not this entry's fault: it stays among the remaining
+                    // entries instead of the failed ones.
+                    if !kind.stopsRun {
                         failed += 1
                         counters.processed += 1
                         counters.failed += 1

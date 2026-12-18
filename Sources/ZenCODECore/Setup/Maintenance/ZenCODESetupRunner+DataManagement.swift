@@ -117,7 +117,7 @@ extension ZenCODESetupRunner {
     static func runDataManagementMenu(
         write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
         promptAction: () -> DataManagementAction? = { promptDataManagementAction() },
-        importBackup: () throws -> Bool = { try runDataImport() }
+        importBackup: () async throws -> Bool = { try await runDataImport() }
     ) async throws -> DataManagementOutcome {
         while true {
             guard let action = promptAction() else {
@@ -135,7 +135,7 @@ extension ZenCODESetupRunner {
             case .importBackup:
                 let imported = try await inSetupFrame(for: action, in: items) {
                     try await runningDataManagementAction("Import", write: write) {
-                        try importBackup()
+                        try await importBackup()
                     }
                 }
                 if imported == true {
@@ -177,8 +177,10 @@ extension ZenCODESetupRunner {
                     continue
                 }
                 // Deliberately outside `runningDataManagementAction`: see the
-                // note on the reset failure above.
-                try resetRemoteConfiguration()
+                // note on the reset failure above. The local embedding server
+                // is stopped after the reset, so no process can start it again
+                // in between.
+                try await resetRemoteConfigurationStoppingLocalEmbeddingServer()
                 await MemoryGraphStoreRegistry.shared.reset()
                 return .reset
             }
@@ -377,13 +379,16 @@ extension ZenCODESetupRunner {
     // MARK: - Import
 
     /// Prompts for an archive and replaces the support directory with its
-    /// validated content.
+    /// validated content. Once the replacement is confirmed, and before any
+    /// file is replaced, it stops the local embedding server recorded in the
+    /// support directory and holds its lock until the import is done (see
+    /// ``importBackupStoppingLocalEmbeddingServer(from:into:fileManager:localEmbeddings:performImport:)``).
     ///
     /// - Returns: `true` when the import succeeded and the imported data
     ///   replaced the current configuration.
     static func runDataImport(
         fileManager: FileManager = .default
-    ) throws -> Bool {
+    ) async throws -> Bool {
         let supportDirectoryURL = ZenFileService.supportDirectoryURL(
             fileManager: fileManager
         )
@@ -426,7 +431,7 @@ extension ZenCODESetupRunner {
             return false
         }
 
-        let result = try SupportDirectoryArchive.import(
+        let result = try await importBackupStoppingLocalEmbeddingServer(
             from: archiveURL,
             into: supportDirectoryURL,
             fileManager: fileManager

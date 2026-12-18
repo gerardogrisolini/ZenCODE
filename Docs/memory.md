@@ -372,19 +372,24 @@ the expansion comes back with `maxDepth: 2`.
 
 Embeddings are opt-in and off by default. With no provider configured, entries
 carry no vector and retrieval is pure BM25 (the graph expansion is off by
-default, see above). The persisted
-settings manifest (`AgentMemoryEmbeddingSettingsManifest`, manifest version 12,
+default, see above). A provider is either a remote OpenAI-compatible endpoint
+or a model that runs on this machine ([Local embeddings](#local-embeddings)).
+The persisted settings manifest (`AgentMemoryEmbeddingSettingsManifest`,
 `settings.json` `memoryEmbedding`) stores a normalized absolute HTTP(S)
 endpoint — plus, optionally, an OpenAI-compatible `model` identifier and a
 non-secret `providerID` reference to a configured provider whose API key the
-resolver reuses at runtime. Since settings v15 `providerID` is the provider's
+resolver reuses at runtime — or, instead of an endpoint, the `local` model of
+the local catalog. Since settings v15 `providerID` is the provider's
 stable key (`openrouter`), no longer a UUID; the v15 migration rewrites a
 UUID reference to the key, or drops it when it names no configured provider.
 Legacy v11 endpoint-only values decode unchanged
 (`model`/`providerID` nil) and re-encode byte-identically. Setup configures it
-interactively ("Memory embeddings": BM25 only / add / change / remove endpoint,
-detail line "BM25 only" or the stored endpoint, with the model appended when
-present). When at least one configured provider is OpenRouter, setup proposes an
+interactively ("Memory embeddings": "Use BM25 only", "Use local embeddings",
+"Use OpenRouter embeddings" when OpenRouter is a configured provider, "Add
+embedding endpoint" or "Change embedding endpoint", and "Remove embedding
+configuration" once something is configured; detail line "BM25 only", the stored
+endpoint with the model appended when present, or `llama.cpp on this machine ·
+<model>` for a local model). When at least one configured provider is OpenRouter, setup proposes an
 OpenRouter choice immediately, precompiled to the canonical endpoint
 `https://openrouter.ai/api/v1/embeddings` and the referenced provider's key;
 without an OpenRouter provider no such proposal appears. Choosing it opens an
@@ -397,7 +402,8 @@ that catalog instead. The submenu preselects the currently configured model
 when the existing endpoint is OpenRouter and the model is listed, otherwise
 `qwen/qwen3-embedding-4b`; a model already saved, such as the earlier default
 `qwen/qwen3-embedding-8b`, stays valid. This catalog request is the only network work setup
-performs for embeddings. The manual add/change-endpoint path stays endpoint-only by
+performs for the remote options of embeddings (the local choice downloads its
+files, see [Local embeddings](#local-embeddings)). The manual add/change-endpoint path stays endpoint-only by
 design: it never carries over the preset's model/provider reference, so an
 edited endpoint cannot silently reuse the provider's key. For that manual
 endpoint, setup validates the URL format entirely locally: it never
@@ -405,7 +411,8 @@ probes the endpoint, never enumerates models, and never asks for credentials.
 When an endpoint is configured, setup shows a note stating that the full text of
 every prompt (operator and sub-agent turns, for automatic recall) and of every
 memory entry written or updated is sent to that endpoint; without an endpoint,
-retrieval stays local (BM25).
+retrieval stays local (BM25). With local embeddings the text is embedded by
+llama.cpp on this machine and never leaves it, and setup says so.
 When "save and exit" stores an embedding configuration that differs from the
 one setup started with and resolves to a provider, setup then offers to
 re-embed every memory graph; see [Memory re-embedding](#memory-re-embedding).
@@ -422,8 +429,9 @@ the legacy environment variable
 `ZENCODE_MEMORY_EMBEDDING_ENDPOINT` is still honoured as a fallback when the
 manifest field is absent (i.e. a legacy v10 install that never went through
 setup); an explicitly disabled manifest suppresses it. `MemoryEmbedding.provider(...)`
-resolves task-local override first, then manifest endpoint or disabled, then
-environment only when the manifest field is absent, then BM25. The endpoint
+resolves task-local override first, then manifest endpoint, local or disabled, then
+environment only when the manifest field is absent, then BM25. A local value
+never falls back to the environment. The endpoint
 identifies the embedding model itself: `OpenAICompatibleEmbeddingProvider` derives a stable
 endpoint-hash `modelID` when none is supplied and deliberately omits `model`
 from the request body, so an endpoint-only server chooses; a stored `model` is
@@ -442,10 +450,11 @@ the global graph for the Assistant)
 and runs the store's `context(for:scope:)`
 inline: offline BM25 seeds (no graph expansion by default), the evidence gate
 (below) and selection through
-`ScoreThresholdMemorySelector`. Without an endpoint, retrieval is local BM25
+`ScoreThresholdMemorySelector`. Without an embedding provider, retrieval is local BM25
 and costs no extra round trip; with an endpoint, a bounded HTTP call to the
-embedding service adds semantic similarity and fusion. The request is sent
-while the engine ranks the graph locally, so the endpoint's latency overlaps
+embedding service adds semantic similarity and fusion, and with a local model
+the same call goes to the server on this machine. The request is sent
+while the engine ranks the graph locally, so the provider's latency overlaps
 the lexical pass instead of following it. Neither adds a second
 LLM call — what reaches the wire is the formatted block, which
 does add input tokens to the outgoing request and is therefore bounded by a
@@ -454,7 +463,8 @@ characters, clamped to [200, 32 000]; ZenCODE counts roughly four characters
 per token, so the default is about 1k tokens of recalled memory). The local part
 of the pipeline, including the one-time JSON graph open on a cold workspace,
 is bounded by `ZENCODE_MEMORY_RECALL_TIMEOUT_MS` (default 150 ms, clamped to
-[10, 5000]). When an embedding endpoint is configured, the total budget of the
+[10, 5000]). When an embedding provider (an endpoint or a local model) is
+configured, the total budget of the
 recall, including the HTTP request to the embedding service, is governed by
 `ZENCODE_MEMORY_RECALL_SEMANTIC_TIMEOUT_MS` (default 6 000 ms, clamped to
 [10, 10 000]) instead. Resolution: an explicit
@@ -907,7 +917,10 @@ age from the last change, `max(createdAt, updatedAt)`, like retrieval does:
   clusters without members (recounting the others), and embedding vectors the
   store cannot use: every vector when no embedding provider is configured,
   otherwise those whose `embedding_model` differs from the provider the store
-  was opened with. A vector is not recomputed by the cleanup; it is regenerated
+  was opened with. While the settings name a local model that is not available
+  (its files are not installed, as after **Import backup**, or its id is not in
+  the catalog), no vector is touched: they may well be that model's. A vector
+  is not recomputed by the cleanup; it is regenerated
   by the next `memory.update`, `memory.write` or `memory.restore` of that
   entry, or for every graph at once by Data management › **Rebuild memory
   embeddings** (see [Memory re-embedding](#memory-re-embedding)). It also
@@ -957,6 +970,292 @@ ticked, **Delete memory folders** lists the exact paths and asks once
 directory is never deleted: it is in use, and a multiple selection that
 includes it leaves it out.
 
+## Local embeddings
+
+Local embeddings compute the vectors on this machine with the `llama-server` of
+[llama.cpp](https://github.com/ggml-org/llama.cpp), instead of sending text to a
+remote endpoint. They are an option of `zen --setup` › **Memory embeddings** ›
+**Use local embeddings**, available on macOS (Metal) and on Linux (CPU), and
+nothing is built, downloaded or started until that choice is confirmed. The
+other choices (BM25 only, an endpoint, OpenRouter) are unchanged. The code is
+in `Sources/ZenCODERuntime/Local/Embeddings`; the setup flow is in
+`ZenCODESetupRunner+MemoryEmbeddingLocal*.swift`.
+
+**Models.** The choice opens the **Local embedding model** submenu, which
+preselects the configured model or the default:
+
+| Model | Menu detail | File (pinned Hugging Face revision) |
+| --- | --- | --- |
+| Qwen3-Embedding-4B (Q4_K_M), default, id `qwen3-embedding-4b` | `2.5 GB download · 2560 dimensions` | `Qwen3-Embedding-4B-Q4_K_M.gguf`, 2,496,703,776 bytes |
+| Qwen3-Embedding-0.6B (Q8_0), id `qwen3-embedding-0.6b` | `639 MB download · 1024 dimensions` | `Qwen3-Embedding-0.6B-Q8_0.gguf`, 639,150,592 bytes |
+
+A model whose file is already installed shows `installed`. The catalog is fixed
+in the code (`LocalEmbeddingCatalog`): a new model or revision needs a ZenCODE
+release.
+
+**What setup does.** After the model it does only what is missing, behind one
+question (default Yes): `Build llama.cpp and download 2.5 GB for local
+embeddings?`, `Build llama.cpp for local embeddings?` or `Download 2.5 GB for
+local embeddings?`, whose help names the source, the destination folders and
+the size. Esc on the submenu or the question, or answering No, returns to the
+Memory embeddings menu with nothing installed and nothing saved. A failure
+(a missing prerequisite, a failed build, an interrupted download) is printed
+with the cause and what to do next, saves nothing, and also returns to the menu.
+Only when `llama-server` and the model are both installed does setup write
+`Local embeddings are ready: <model>. They are saved when you choose Finish
+setup.`; **Finish setup** then saves `memoryEmbedding.local` and offers the
+re-embedding of the graphs (see [Memory re-embedding](#memory-re-embedding)).
+
+**Prerequisites and build.** Before asking, setup checks, without building,
+for git, make, CMake 3.18 or newer, and a working C and C++17 compiler (on
+macOS, the Xcode Command Line Tools). What is missing is listed with the
+command that installs it (`xcode-select --install`, `brew install cmake`,
+`sudo apt install build-essential cmake git`). The build is pinned: llama.cpp
+`v1.2.0`, commit `7b923e60af99239b876f33c192b736623ab573cf`, fetched with a
+shallow `git fetch` of that commit from
+`https://github.com/ggml-org/llama.cpp.git` and checked to be that commit; a
+checkout already at it, with no modified tracked file, is reused. Only
+`llama-server` is built: Release, static libraries, no web UI, no HTTPS. On
+macOS it uses Metal with the shader sources embedded in the binary, so no Metal
+toolchain is needed; on Linux it is the CPU backend, optimized for the host.
+The script (`Scripts/build-llama-embedding-server.sh`) checks that the binary
+links only system libraries, runs `llama-server --version`, and installs it with
+an atomic rename. It is embedded in the `zen` binary and written to
+`embeddings/llama.cpp/scripts/` before it runs, so an installed `zen` needs no
+repository, and its log streams into the terminal. The build tree is kept after
+a failure, so choosing the option again resumes it, and removed after a success.
+A failed build prints the command that repeats it by hand. One build runs at a
+time: setup holds a lock on `llama.cpp/build.lock` for the whole build, and a
+second setup that tries to build meanwhile stops with `Another ZenCODE process
+is already building llama-server in <folder>. Wait for it to finish, then try
+again.` without touching the checkout or the build. Setup says the build
+can take several minutes.
+
+**Download.** The model comes from `huggingface.co/<repository>`, pinned to a
+full revision, over HTTPS (redirects only to HTTPS, at most 5). Setup first
+checks the free disk space: the bytes still to download (the size of the model,
+less a partial download that is resumed) plus a 128 MiB margin. The
+body is written to a staging file next to the final one
+(`.<file>.gguf.partial`), with a lock that keeps two setups from writing it.
+Progress is one line rewritten in place, at most once per percent. An
+interruption, or a lost connection, keeps the partial file, and the next
+attempt resumes it with a `Range` request (the bytes already on disk are
+hashed first; a server that sends the whole file restarts it). When the last
+byte arrives, the size and the SHA-256 of the whole file are checked against
+the catalog and only then is the file renamed into place, so the model file is
+always complete; a file with another digest is deleted.
+
+**Lazy, shared server.** Nothing runs at setup. The first embedding request of a
+`zen` or ZenApp process starts the server, or reuses the one already running:
+every process of one support directory shares a single `llama-server`, which
+stops when the last of them exits (see **Lifetime**).
+Every start and stop happens under an exclusive `flock` on
+`runtime/server.lock`. `runtime/server.json` records the pid, port, llama.cpp
+commit, binary and model of the running server, and a recorded server is reused
+only when it matches the configuration, its pid still runs the recorded binary
+**and** `GET /v1/models` with the key lists the expected model file; a server
+that fails the check is replaced, and a signal only ever goes to a pid whose
+executable is the recorded `llama-server`. Paths are compared once canonical,
+so processes that reach the support directory through different paths (a
+symbolic link, `/tmp` and `/private/tmp`) share the same server instead of
+replacing each other's. A start checks again, once it holds the lock, that the
+files are installed. The server is spawned detached, in a
+session of its own, with standard input from `/dev/null`, its output written
+to `runtime/server.log` (opened by `zen` with mode 0600, never through a
+symbolic link, and handed over as standard output and error), and none of the
+descriptors of `zen` (so not the lease file either): closing the terminal or
+Ctrl-C does not reach it, and it outlives the process that started it, but not
+the processes that use it. It gets 180 seconds to load the model; the port opens
+only once the model is loaded. The start does not belong to the
+caller: automatic recall waits for its semantic bound
+(`ZENCODE_MEMORY_RECALL_SEMANTIC_TIMEOUT_MS`), serves the BM25 block when the
+bound passes, and the start goes on, so a later recall finds the server ready.
+`memory.write`, `memory.update`, `memory.restore` and `memory.search` wait for a
+start at most 30 seconds (`MemoryGraphStore.embeddingStartupWaitLimit`; on the
+measured machine the start takes about half a second with the model file in the
+page cache, and 30 seconds is about the time to read the 2.5 GB file from a
+disk of 100 MB/s): past that the start goes on, a write saves its entry without
+a vector and a search ranks with BM25, as when the server fails. Nothing adds
+that vector back by itself: the next `memory.update` or `memory.restore` of the
+entry embeds it, and Data management › **Rebuild memory embeddings** embeds
+every active entry without a vector. The re-embedding run waits for the start.
+After a failed start, no new start is tried for 30 seconds, and the error of
+that pause names the failure.
+
+**Network and secrets.** The server listens on `127.0.0.1` only, on a free port
+chosen at each start. Its key is random, written to `runtime/api-key` (0600, in
+a 0700 folder) and passed with `--api-key-file`, never on the command line,
+which every user can read; every request carries it. Of the environment, the
+server gets only `PATH`, `HOME`, `TMPDIR`, `LANG`, `LC_*`, `USER` and `LOGNAME`:
+no `LLAMA_*` variable (llama.cpp reads them as options), no `GGML_*` and none of
+the secrets of `zen`. Its `XDG_CONFIG_HOME` is an empty private folder, so a
+user-level `config.ini` cannot change its options either. The arguments are
+`--embedding --pooling last`, `-c`, `-b` and `-ub` 8192, `-np 1`, `--no-webui`
+and `--sleep-idle-seconds 600`.
+
+**Idle and wake.** While a `zen` or ZenApp process uses the server, it unloads
+the model after 600 seconds without a request and loads it again at the next
+one; the process itself stays until the last of those processes exits (see
+**Lifetime**).
+`GET /v1/models` answers without loading the model again, and the next
+embedding request waits for the reload (about 0.3 seconds on the measured
+machine). A connection failure or an HTTP 503 makes the provider ensure the
+server again and retry once. Input
+longer than 8128 bytes (`maximumInputBytes`, the 8192-token context less 64) is
+cut at a character boundary, and its beginning is embedded.
+
+**Fallback to BM25.** A `local` model resolves to a provider only when its id is
+in the catalog and both the server binary and the model file (of the catalog
+size) are installed, each reached without a symbolic link below the support
+directory (setup refuses such a link too); otherwise memory uses BM25, with no
+error and no fallback to the environment variable. A server error on a single
+request is a failed embedding like any other: the entry is written without a
+vector, and recall uses BM25 for that turn. When the server refuses the key
+(HTTP 401 or 403, for example because another process restarted it with a new
+one), the endpoint is forgotten: the next request checks the recorded server
+again, and replaces it if its key no longer works.
+
+**Lifetime.** The server stops when the last `zen` or ZenApp process that uses it
+exits. While one is open it stays, and unloads the model after 10 idle minutes.
+Every process that uses the local provider (the first embedding request starts
+it, and so does the re-embedding of `zen --setup`) takes, once, a shared `flock`
+on `runtime/clients.lock` (its lease: mode 0600, opened with `O_NOFOLLOW` and
+`O_CLOEXEC`, so the server never inherits it) before it first ensures the
+server, and keeps it on a single descriptor, shared by every memory store and
+provider of the process, until it exits. A process that cannot get it within 10
+seconds goes on without it, as before: it embeds, and does not stop the server
+when it exits. A process that never uses local embeddings takes no lease, and
+its exit only reads memory: it opens no file, reads no setting and waits for
+nothing; nothing is registered when `zen` starts either.
+
+A process gives up its lease when it exits through the shutdown of its session
+runner (`zen` in the terminal, `-p` and `-f`, `--telegram`, `--acp`, and ZenApp
+when you quit it; the sibling runner of a window or a slot never does), at the
+end of `zen --setup`, when a signal ends the terminal chat (Ctrl-C, SIGTERM,
+SIGHUP: the terminal handler releases the lease before the process dies), and,
+as a net for any other `exit()`, from an `atexit` handler that is registered
+when the first lease is taken, never when `zen` starts and never in a test. It
+releases its shared lock and tries `LOCK_EX | LOCK_NB`, without waiting. If it
+gets the exclusive lock, no other process uses the server: it stops it under
+`server.lock`, with the checks of any stop (a pid that still runs the recorded
+`llama-server`; SIGTERM, then SIGKILL after 2 seconds; the state file removed),
+waiting at most 1 second for that lock, and only then lets go of the exclusive
+lock. If it does not get it, another process holds a lease and nothing happens.
+A process that starts to embed while another is leaving waits, at most 10
+seconds, until the stop is over, and then starts a new server, so an exit and a
+start never race. `clients.lock` is always taken before `server.lock`, and the
+exit never waits for a lease, so no two processes wait for each other. The
+release is idempotent. A lease whose file was replaced under it (a backup
+import replaced the support directory) is dropped without stopping anything, and
+an embedding that needs the server started again after a release (its last
+client had just stopped it) takes the lease again.
+
+An unclean exit (a crash, SIGKILL, SIGTERM or SIGHUP outside the terminal chat,
+for example a client that kills `zen --acp`, or a second signal to `zen
+--telegram`) skips all of that: the kernel releases the lease, nobody stops the
+server, and it stays up until the next process that uses it exits cleanly, or
+until setup stops it or the machine restarts.
+
+**Stopping.** Besides the exit of the last process, setup stops the server
+(SIGTERM, SIGKILL after 10 seconds, `Stopped the local embedding server.`) when **Finish
+setup** saves a configuration that replaces or removes the local model (another
+model, an endpoint or BM25 only); before Data management › **Import backup**
+replaces the support directory, keeping the server lock until the import is
+done, so no `zen` or ZenApp process can start it again in the directory being
+replaced; and after **Reset configuration**, so that no process can start it
+again in between (a start first checks that the settings still select the
+model). When a server is recorded, or another process holds the lock (it may be
+starting the server), setup first prints `Stopping the local embedding
+server…`. The wait for the lock is not shortened: it must outlast a start in
+progress (up to 180 seconds), or the stop would fail and the import would go on
+without the lock. A failure to stop is a warning, and setup goes on. Apart from
+these and from the exit of the last process, nothing stops it: after an unclean
+exit it runs until the next process that uses it exits cleanly, or until the
+machine restarts, or until the pid in `runtime/server.json` is terminated by
+hand.
+
+**Identity of the vectors.** Each vector records its model as
+`<repository>@<first 12 characters of the revision>/<file>`:
+`Qwen/Qwen3-Embedding-4B-GGUF@f4602530db1d/Qwen3-Embedding-4B-Q4_K_M.gguf` and
+`Qwen/Qwen3-Embedding-0.6B-GGUF@370f27d7550e/Qwen3-Embedding-0.6B-Q8_0.gguf`.
+It does not depend on the port or the folder, it changes with the repository,
+the revision or the file, and it never equals an OpenRouter id
+(`qwen/qwen3-embedding-4b`). Vectors of different origins are therefore never
+compared: after a switch between a remote endpoint and a local model, or
+between the two local models, the entries embedded before are found by keywords
+only until **Rebuild memory embeddings** (offered by setup right after the
+switch) embeds them again. The vectors have the length of the model
+(2560 or 1024); a server answer of another length is an error. The cosine
+floors of the recall evidence gate were measured on `qwen/qwen3-embedding-8b`
+only, so they do not apply to a local model, which relies on the semantic
+z-score gate and the lexical evidence (see **Evidence gate**).
+
+**`settings.json`.** `"memoryEmbedding": {"local": {"model":
+"qwen3-embedding-4b"}}`. The key is additive: the manifest version stays 15.
+`local` and `endpoint` exclude each other (a file with both keeps the
+endpoint), a blank or malformed `local` reads as no local model, and an id that
+is not in the catalog stays in the file and resolves to BM25. Earlier versions
+of `zen` read a value with only `local` as BM25 only, and if one rewrites
+`settings.json` (for example by saving the setup), `local` is lost: choose the
+option again, and the files already on disk are reused.
+
+**Backups.** `embeddings/` is left out of the backup export: it holds gigabytes
+of files that setup builds and downloads again, and the key and state of a
+running server. Versions of `zen` that predate local embeddings do not know the
+folder and export it when they find it, gigabytes and the server's API key
+included: export with this version. Import replaces the whole support
+directory, so after it `embeddings/` is gone; setup stops the server before the
+import and holds its lock until the import is done. If the
+imported `settings.json` names a local model, memory stays on BM25 (and Data
+management › **Rebuild memory embeddings** says that local embeddings are not
+installed) until you choose **Use local embeddings** again. Meanwhile Clean
+memory › **Graph hygiene** leaves the vectors alone.
+
+**Where the files are**, under `<supportDirectory>/embeddings/` (0700):
+
+```text
+llama.cpp/
+  build.lock                                  held by the setup that is building (0600)
+  scripts/build-llama-embedding-server.sh     the embedded build script
+  source/                                     the pinned checkout (+ build-zencode/ during a build)
+  builds/v1.2.0-7b923e60af99/bin/llama-server the server
+models/<repository>/<revision>/<file>.gguf    the model (.<file>.gguf.partial while downloading)
+runtime/
+  server.json  server.lock  clients.lock  api-key  server.log   state, locks, key and log (0600)
+  config/                                     the empty XDG_CONFIG_HOME of the server
+```
+
+**Known limits.** Only macOS and Linux build the server, and on Linux it runs
+on the CPU. The first build needs git, make, CMake, a C/C++ compiler and the
+network, and the model needs the disk space of its file. A first recall after
+the server starts may come from BM25 alone while the model loads, and an entry
+written while the start takes more than 30 seconds has no vector until it is
+updated or **Rebuild memory embeddings** runs. Text beyond the first 8128 bytes
+of an entry or a prompt is not embedded. The server stops when the last process
+that uses it exits cleanly; after a crash, SIGKILL or a signal outside the
+terminal chat it stays up until the next process that uses it exits. It needs
+several gigabytes of memory while the model is loaded (see below). No menu
+deletes the files: **Reset configuration** and **Clean support
+directory** leave `embeddings/` alone, so to free its space choose **Use BM25
+only** (which stops the server), then delete the folder by hand.
+
+**Memory and speed (measured).** On an Apple M5 Max (macOS, Metal), with
+llama.cpp `v1.2.0` (`7b923e60`), the default Qwen3-Embedding-4B (Q4_K_M) and
+the context, batch and micro-batch of 8192 tokens, the server reports at start
+2375 MiB for the model, 1152 MiB for the KV cache and 1440 MiB of compute
+buffers. Measured on the process: 3.70 GiB resident (RSS) with the model loaded
+(1369 MB physical footprint), 4.29 GiB RSS at the peak, after an input that
+fills the context (8129 tokens; 1862 MB footprint), and 173 MB RSS (81 MB
+footprint) once the model is unloaded for being idle. The RSS includes the
+mapped model file, which the system can drop and read again; the footprint is
+the memory not backed by a file. One embedding with the model loaded takes
+17–20 ms at the median for a short query, 139 ms for a text of 1.5 KB and
+2.55 s for an input that fills the context; the first request after the idle
+unload about 0.3 s, and a start about half a second with the model file in the
+page cache. The build of `llama-server` took 38 seconds. Other machines, and
+Linux on the CPU in particular, are slower; the smaller Qwen3-Embedding-0.6B
+needs less memory, but neither was measured.
+
 ## Memory re-embedding
 
 Vectors from another model are never compared (see above), so after the
@@ -976,7 +1275,11 @@ flag, `memory.*` tool or automatic run:
 - **Data management › Rebuild memory embeddings.** The same flow on demand,
   with the provider of the settings saved on disk (not changes staged in the
   current setup run), for instance to resume a stopped run or to retry failed
-  entries. Without a configured endpoint it says so and does nothing.
+  entries. Without a provider it says so and does nothing: with BM25 only it
+  answers that no embedding endpoint is configured, and with a `local` model
+  whose files are not installed it answers that local embeddings are configured
+  but not installed, and where to prepare them (`zen --setup` › Memory
+  embeddings › Use local embeddings).
 
 Before anything is sent, a list shows the model and, for each graph by folder
 name, the active entries to embed — those without a vector or with a vector
@@ -984,7 +1287,8 @@ from another model — and the archived entries whose vector is deleted, then
 the total. Building it makes no request. A graph with nothing to do is listed
 as "up to date"; when no graph has anything to do, nothing is asked (after
 setup, nothing is printed either). The list recalls that the content of each
-entry is sent to the embedding endpoint, and the confirmation defaults to Yes.
+entry is sent to the embedding endpoint (with a local model, that it is embedded
+by llama.cpp on this machine and never leaves it), and the confirmation defaults to Yes.
 Declining after setup points to Data management › Rebuild memory embeddings.
 
 The run, graph by graph:
@@ -1014,6 +1318,16 @@ The run, graph by graph:
   run whose first 8 entries all fail: no further request is sent. Messages
   carry only a status or an error kind, never a key, a token, the endpoint URL,
   a response body or entry text.
+- **Local model.** The first request of the run starts the shared local server
+  (see [Local embeddings](#local-embeddings)), so it waits for the model to
+  load, however long that takes. A server that cannot be made ready (it is not
+  installed, exits or does not become ready while starting, its lock is not
+  obtained, a recent start failed, ...) stops the whole run at once, like a
+  rejected endpoint: the entries are not counted as failed, and the summary
+  says `Memory re-embedding stopped: the local embedding server is not
+  available.` followed by the error, with the last lines of `server.log` when
+  the server wrote them. A vector of another length from the server is a
+  failure of that entry, which counts as failed.
 
 While a graph runs, one line is rewritten in place, for example
 `ZenCODE-…: 120/238 (2 failed) · Esc to stop`. **Esc** stops cleanly: no new

@@ -35,6 +35,44 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `summarizedMessageCount`, `removedImageCount` and `removedFileCount`
   (additive; the compaction, the saved sessions and the wire formats are
   unchanged).
+- **Local memory embeddings:** `zen --setup` › **Memory embeddings** › **Use
+  local embeddings** computes the memory vectors on your machine with llama.cpp,
+  so no prompt or entry text goes to a remote endpoint. After one confirmation,
+  setup builds `llama-server` from a pinned llama.cpp release (`v1.2.0`, commit
+  `7b923e60`; macOS with Metal, Linux on the CPU; it needs git, make, CMake 3.18
+  or newer, and a C/C++ compiler, and lists what is missing with the commands
+  that install it) and downloads Qwen3-Embedding-4B (Q4_K_M, 2.5 GB, 2560
+  dimensions, the default) or Qwen3-Embedding-0.6B (Q8_0, 639 MB, 1024
+  dimensions) from Hugging Face. The model is checked against its SHA-256, and
+  an interrupted download resumes. Nothing is built or downloaded unless you
+  choose it, and the remote choices (endpoint, OpenRouter, BM25 only) are
+  unchanged. The server starts at the first embedding request, is shared by
+  every `zen` and ZenApp process, listens on `127.0.0.1` only with a key kept in
+  a file readable by you alone, unloads the model after 10 idle minutes while a
+  process uses it, and stops when the last `zen` or ZenApp process that uses it
+  exits (each such process holds a lock on `runtime/clients.lock`; after a
+  crash, SIGKILL or a signal that skips the shutdown, the server stays up until
+  the next process that uses it exits). A process that never uses local
+  embeddings takes no lock and its exit does nothing extra. With the default
+  model loaded it uses about 3.7 GiB of RAM (resident, measured on an Apple M5
+  Max; 173 MB once the model is unloaded), and one embedding takes about 20 ms
+  for a short query. While it starts, recall uses BM25 and the `memory.*` tools
+  wait for it at most 30 seconds; an entry written past that keeps no vector
+  until it is updated or re-embedded. When its files are missing, memory uses
+  BM25. Setup also stops it when the local model is replaced or removed, before
+  a backup is imported (holding its lock until the import is done), and after
+  the configuration is reset.
+  The files live in `~/.zencode/embeddings/` and are not part of a backup, so
+  after an import, choose **Use local embeddings** again; versions that predate
+  this option do include the folder in their backups, gigabytes and the
+  server's key included. The vectors record
+  the model they come from: entries embedded by another provider or model are
+  found by keywords until the re-embedding that setup offers after saving, or
+  Data management › **Rebuild memory embeddings**, embeds them again.
+  `settings.json` gains the additive key `memoryEmbedding.local`
+  (`{"local": {"model": "qwen3-embedding-4b"}}`; the manifest version stays 15):
+  an older version reads it as BM25 only, and one that rewrites the file drops
+  it. See [Docs/memory.md](Docs/memory.md#local-embeddings).
 
 ### Fixed
 

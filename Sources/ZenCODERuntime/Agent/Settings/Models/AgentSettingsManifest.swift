@@ -57,7 +57,8 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
     /// endpoint-only values decode unchanged (`model`/`providerID` nil). When
     /// the whole field is absent, the runtime may inherit the legacy endpoint
     /// environment variable; an explicit disabled value forces pure BM25
-    /// retrieval.
+    /// retrieval. The additive `local` state selects a local embedding model
+    /// without changing the manifest version.
     public let memoryEmbedding: AgentMemoryEmbeddingSettingsManifest?
     /// Opt-in usage statistics collection. Additive key, written only while `true`;
     /// a missing or mistyped value decodes as `false`.
@@ -120,11 +121,13 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
         self.anthropicSubscriptionCredentials = anthropicSubscriptionCredentials
         self.subscriptionAccounts = subscriptionAccounts?.isEmpty == false ? subscriptionAccounts : nil
         self.responseLanguage = responseLanguage?.nilIfBlank
-        // Tri-state: absent (nil) preserves legacy env fallback; an explicit
-        // disabled marker (nil endpoint) or a valid endpoint is kept; a non-nil
-        // endpoint that fails validation is dropped.
+        // Absent (nil) preserves legacy env fallback; an explicit disabled
+        // marker, a valid endpoint or a local model id is kept; a non-nil
+        // endpoint that fails validation, or a blank local model id, is dropped.
         if let memoryEmbedding {
-            self.memoryEmbedding = (memoryEmbedding.isExplicitlyDisabled || memoryEmbedding.isConfigured)
+            self.memoryEmbedding = (memoryEmbedding.isExplicitlyDisabled
+                || memoryEmbedding.isConfigured
+                || memoryEmbedding.isLocal)
                 ? memoryEmbedding : nil
         } else {
             self.memoryEmbedding = nil
