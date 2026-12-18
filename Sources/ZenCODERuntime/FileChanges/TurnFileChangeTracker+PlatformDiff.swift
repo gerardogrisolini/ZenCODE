@@ -125,11 +125,13 @@ extension TurnFileChangeTracker {
         )
     }
 
+    /// Every call of the tracker is read-only; `--no-optional-locks` keeps
+    /// `git status` from taking `.git/index.lock` against another agent's commit.
     func runGit(arguments: [String]) async throws -> AsyncProcessResult {
         gitInvocationCount += 1
         return try await AsyncProcessRunner.run(
             executableURL: GitExecutableResolver.executableURL(),
-            arguments: arguments,
+            arguments: ["--no-optional-locks"] + arguments,
             environment: DeveloperToolEnvironment.processEnvironment(),
             timeout: 5
         )

@@ -80,7 +80,7 @@ extension TerminalGitStatusSummary {
         do {
             let diff = try await AsyncProcessRunner.run(
                 executableURL: GitExecutableResolver.executableURL(),
-                arguments: ["diff", "--numstat", "HEAD", "--"],
+                arguments: ["--no-optional-locks", "diff", "--numstat", "HEAD", "--"],
                 workingDirectory: workingDirectory,
                 timeout: timeout,
                 stdoutLineLimit: 10_000
@@ -353,7 +353,9 @@ extension TerminalGitStatusSummary {
         return ContinuousClock.now.advanced(by: .seconds(seconds))
     }
 
-    /// The standard output of a git command that exits with `0` in time.
+    /// The standard output of a git command that exits with `0` in time. The
+    /// commands are read-only and run with `--no-optional-locks`, so they never
+    /// take `.git/index.lock` against another agent's commit.
     private static func gitOutput(
         _ arguments: [String],
         in workingDirectory: URL,
@@ -362,7 +364,7 @@ extension TerminalGitStatusSummary {
         do {
             let result = try await AsyncProcessRunner.run(
                 executableURL: GitExecutableResolver.executableURL(),
-                arguments: arguments,
+                arguments: ["--no-optional-locks"] + arguments,
                 workingDirectory: workingDirectory,
                 timeout: timeout
             )

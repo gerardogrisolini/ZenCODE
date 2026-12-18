@@ -105,6 +105,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
   process (`<support>/.subscription-refresh.lock`) and first re-reads the stored
   credentials: a process uses the tokens another one has just renewed. After
   30 seconds of waiting the refresh goes on without the lock, as before.
+- **Git status beside other agents:** the git commands zen runs by itself for
+  the turn's file changes and the status bar now use `--no-optional-locks`, so
+  they no longer hold `.git/index.lock` while another agent runs `git add` or
+  `git commit` in the same repository.
 
 ## [10.0.0] - 2026-12-17
 
