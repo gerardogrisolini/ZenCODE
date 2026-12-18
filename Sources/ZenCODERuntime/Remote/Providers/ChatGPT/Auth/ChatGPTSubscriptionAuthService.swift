@@ -227,11 +227,29 @@ public enum ChatGPTSubscriptionAuthService {
         let refreshedCredentials = try await refreshCoordinator.refresh(
             credentials: credentials
         ) { credentials in
-            let refreshedCredentials = try await tokenRefresher(credentials.refreshToken)
-            return refreshedCredentials
-        }
-        if persist {
-            try ChatGPTSubscriptionAuthService.saveCredentials(refreshedCredentials, accountID: accountID)
+            guard persist else {
+                return try await tokenRefresher(credentials.refreshToken)
+            }
+            // Other processes share the stored credentials and the server may
+            // rotate the refresh token: under the cross-process lock, use what
+            // another process already renewed (a different, still valid access
+            // token, whether or not the refresh token rotated) instead of
+            // spending a consumed refresh token. Environment credentials are
+            // never re-read.
+            return try await SubscriptionRefreshLock.withLock { () async throws -> CodexAgentCredentials in
+                var stored: CodexAgentCredentials?
+                if environmentAccessToken() == nil {
+                    stored = try? loadCredentials(accountID: accountID)
+                }
+                if let stored,
+                   stored.accessToken != credentials.accessToken,
+                   !stored.isExpiredOrNearlyExpired {
+                    return stored
+                }
+                let renewedCredentials = try await tokenRefresher((stored ?? credentials).refreshToken)
+                try ChatGPTSubscriptionAuthService.saveCredentials(renewedCredentials, accountID: accountID)
+                return renewedCredentials
+            }
         }
         return refreshedCredentials
     }

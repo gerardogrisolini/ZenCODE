@@ -325,17 +325,41 @@ public enum AnthropicSubscriptionAuthService {
         let refreshedCredentials = try await refreshCoordinator.refresh(
             credentials: credentials
         ) { credentials in
-            let refreshedCredentials = try await tokenRefresher(credentials.refreshToken)
-            return AnthropicSubscriptionCredentials(
-                accessToken: refreshedCredentials.accessToken,
-                refreshToken: refreshedCredentials.refreshToken,
-                expiresAt: refreshedCredentials.expiresAt,
-                scope: refreshedCredentials.scope,
-                catalogScopeID: credentials.catalogScopeID
-            )
-        }
-        if persist {
-            try saveCredentials(refreshedCredentials, accountID: accountID)
+            func refreshed(
+                from base: AnthropicSubscriptionCredentials
+            ) async throws -> AnthropicSubscriptionCredentials {
+                let refreshedCredentials = try await tokenRefresher(base.refreshToken)
+                return AnthropicSubscriptionCredentials(
+                    accessToken: refreshedCredentials.accessToken,
+                    refreshToken: refreshedCredentials.refreshToken,
+                    expiresAt: refreshedCredentials.expiresAt,
+                    scope: refreshedCredentials.scope,
+                    catalogScopeID: base.catalogScopeID
+                )
+            }
+            guard persist else {
+                return try await refreshed(from: credentials)
+            }
+            // Other processes share the stored credentials and the server may
+            // rotate the refresh token: under the cross-process lock, use what
+            // another process already renewed (a different, still valid access
+            // token, whether or not the refresh token rotated) instead of
+            // spending a consumed refresh token. Environment credentials are
+            // never re-read.
+            return try await SubscriptionRefreshLock.withLock { () async throws -> AnthropicSubscriptionCredentials in
+                var stored: AnthropicSubscriptionCredentials?
+                if environmentAccessToken() == nil {
+                    stored = try? loadCredentials(accountID: accountID)
+                }
+                if let stored,
+                   stored.accessToken != credentials.accessToken,
+                   !stored.isExpiredOrNearlyExpired {
+                    return stored
+                }
+                let renewedCredentials = try await refreshed(from: stored ?? credentials)
+                try saveCredentials(renewedCredentials, accountID: accountID)
+                return renewedCredentials
+            }
         }
         return refreshedCredentials
     }

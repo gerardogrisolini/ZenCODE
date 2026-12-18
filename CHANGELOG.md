@@ -98,6 +98,13 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - `memory.update` no longer answers "not found" for an entry another zen
   session on the same project has just created: the existence check now reads
   the graph from disk instead of the one the process holds in memory.
+- **Subscription sign-in with many terminals:** when the Claude or ChatGPT
+  subscription token expires while several zen processes share the account,
+  they no longer each spend the same refresh token, which could leave all but
+  one asking to sign in again. The refresh runs under a lock shared by every
+  process (`<support>/.subscription-refresh.lock`) and first re-reads the stored
+  credentials: a process uses the tokens another one has just renewed. After
+  30 seconds of waiting the refresh goes on without the lock, as before.
 
 ## [10.0.0] - 2026-12-17
 

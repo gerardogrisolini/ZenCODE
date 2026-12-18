@@ -149,6 +149,79 @@ struct SubscriptionAccountRuntimeTests {
     }
 
     @Test(.enabled(if: environmentProvidesNoCredentials))
+    func chatGPTRefreshAdoptsCredentialsAnotherProcessRenewed() async throws {
+        try await withSupportDirectory { _ in
+            let recorder = RefreshTokenRecorder()
+            let renewed = Self.chatGPT("renewed")
+            try ChatGPTSubscriptionAuthService.saveCredentials(renewed)
+
+            // Another process already renewed the tokens: no request, no save.
+            let adopted = try await ChatGPTSubscriptionAuthService.refresh(
+                credentials: Self.chatGPT("old"), persist: true
+            ) { token in
+                await recorder.record(token)
+                return Self.chatGPT("unexpected")
+            }
+            #expect(adopted == renewed)
+            #expect(await recorder.tokens.isEmpty)
+            #expect(try ChatGPTSubscriptionAuthService.loadCredentials() == renewed)
+
+            // The stored tokens are expired as well: refresh with the stored refresh token.
+            try ChatGPTSubscriptionAuthService.saveCredentials(CodexAgentCredentials(
+                accessToken: "access-stale",
+                refreshToken: "refresh-stale",
+                expiresAt: Date(timeIntervalSince1970: 1_000_000_000),
+                accountID: "account-personal"
+            ))
+            let refreshed = try await ChatGPTSubscriptionAuthService.refresh(
+                credentials: Self.chatGPT("old"), persist: true
+            ) { token in
+                await recorder.record(token)
+                return Self.chatGPT("refreshed")
+            }
+            #expect(refreshed == Self.chatGPT("refreshed"))
+            #expect(await recorder.tokens == ["refresh-stale"])
+            #expect(try ChatGPTSubscriptionAuthService.loadCredentials() == Self.chatGPT("refreshed"))
+        }
+    }
+
+    @Test(.enabled(if: environmentProvidesNoCredentials))
+    func claudeRefreshAdoptsCredentialsAnotherProcessRenewed() async throws {
+        try await withSupportDirectory { _ in
+            let recorder = RefreshTokenRecorder()
+            let renewed = Self.claude("renewed")
+            try AnthropicSubscriptionAuthService.saveCredentials(renewed)
+
+            // Another process already renewed the tokens: no request, no save.
+            let adopted = try await AnthropicSubscriptionAuthService.refresh(
+                credentials: Self.claude("old"), persist: true
+            ) { token in
+                await recorder.record(token)
+                return Self.claude("unexpected")
+            }
+            #expect(adopted == renewed)
+            #expect(await recorder.tokens.isEmpty)
+            #expect(try AnthropicSubscriptionAuthService.loadCredentials() == renewed)
+
+            // The stored tokens are expired as well: refresh with the stored refresh token.
+            try AnthropicSubscriptionAuthService.saveCredentials(AnthropicSubscriptionCredentials(
+                accessToken: "access-stale",
+                refreshToken: "refresh-stale",
+                expiresAt: Date(timeIntervalSince1970: 1_000_000_000)
+            ))
+            let refreshed = try await AnthropicSubscriptionAuthService.refresh(
+                credentials: Self.claude("old"), persist: true
+            ) { token in
+                await recorder.record(token)
+                return Self.claude("refreshed")
+            }
+            #expect(refreshed == Self.claude("refreshed"))
+            #expect(await recorder.tokens == ["refresh-stale"])
+            #expect(try AnthropicSubscriptionAuthService.loadCredentials() == Self.claude("refreshed"))
+        }
+    }
+
+    @Test(.enabled(if: environmentProvidesNoCredentials))
     func subAgentsInheritTheParentAccountOfTheirProvider() async throws {
         try await withSupportDirectory { directory in
             let project = directory.appendingPathComponent("project", isDirectory: true)
@@ -195,5 +268,14 @@ struct SubscriptionAccountRuntimeTests {
         )
         #expect(AgentDelegationCatalogSnapshot.available(workOnly).modelSelection(for: binding) != nil)
         #expect(AgentDelegationCatalogSnapshot.available(AgentSettingsManifest(models: [model])).modelSelection(for: binding) == nil)
+    }
+}
+
+/// Records the refresh tokens a test `tokenRefresher` was called with.
+private actor RefreshTokenRecorder {
+    private(set) var tokens: [String] = []
+
+    func record(_ token: String) {
+        tokens.append(token)
     }
 }
