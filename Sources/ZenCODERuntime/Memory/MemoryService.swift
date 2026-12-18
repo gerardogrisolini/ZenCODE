@@ -50,6 +50,7 @@ public final class MemoryService: @unchecked Sendable {
         Journal a durable fact when substantial work reaches a verified handoff; architecture, compatibility, dependencies, or persisted formats change; a durable decision, blocker, or caveat affects future work; prior recorded state becomes obsolete; or a release, version, or publication is completed. For a release, record the version or identifier, what was published, and concrete evidence such as its tag, artifact, build, test, or deployment result; a version or changelog edit alone is not evidence that it was published.
         Before writing, search for an active entry about the same durable project fact. Use `memory.update` when that entry should be brought current instead of appending a duplicate; if nothing materially changed, do not write. `memory.write` reports similar active entries: if one covers the same fact, consolidate with `memory.update` and archive the other.
         Do not write user preferences or operating rules to memory; keep entries scoped to durable project facts.
+        Do not record whether changes are committed or uncommitted in State or Next: Git shows it, and the operator may commit outside the session.
         Saved-session pointers are maintained programmatically in the sessions index when a session is saved; do not duplicate them with memory tools.
         At the end of a substantial project turn, before the final answer, decide whether project memory should be created, updated, archived, or left unchanged. When a trigger above produced a completed, verified durable fact and mutation tools are available, perform the appropriate mutation before finishing; do not record intentions, unimplemented plans, or unverified results.
         A project journal entry should be concise and structured with `Summary` (the durable milestone or change), `State` (the current verified state and relevant caveats), and `Next` (the next useful open step, or `None currently`).
@@ -181,7 +182,12 @@ public final class MemoryService: @unchecked Sendable {
             entry: MemoryEntry(result.entry),
             created: result.created,
             similar: result.similar.map {
-                MemoryWriteOutcome.Similar(entry: MemoryEntry($0.entry), similarity: $0.similarity)
+                MemoryWriteOutcome.Similar(
+                    entry: MemoryEntry($0.entry),
+                    basis: $0.basis,
+                    similarity: $0.similarity,
+                    semanticSimilarity: $0.cosine
+                )
             },
             tagHints: result.tagHints.map { hint in
                 MemoryWriteOutcome.TagHint(
@@ -303,11 +309,31 @@ public final class MemoryService: @unchecked Sendable {
 /// preserve the 1.1.x contract, and this carries the extra bit the tool layer
 /// needs to describe the result honestly.
 struct MemoryWriteOutcome: Sendable {
-    /// An active entry that already covers much of the written content.
+    /// An active entry that already covers much of the written content, or
+    /// says it in other words (an earlier state of the same fact).
     struct Similar: Sendable {
         let entry: MemoryEntry
-        /// Lexical overlap relative to the new entry itself, in (0, 1].
+        /// Why the entry is reported: shared words, or only a close vector.
+        let basis: MemorySimilarityBasis
+        /// Lexical overlap relative to the new entry itself, in (0, 1], for a
+        /// `lexical` entry; the cosine of the two vectors for a `semantic` one.
         let similarity: Float
+        /// Cosine of the two vectors, when the new entry has a vector of a
+        /// calibrated embedding model and this entry's reaches the threshold;
+        /// always set for a `semantic` entry.
+        let semanticSimilarity: Float?
+
+        init(
+            entry: MemoryEntry,
+            basis: MemorySimilarityBasis = .lexical,
+            similarity: Float,
+            semanticSimilarity: Float? = nil
+        ) {
+            self.entry = entry
+            self.basis = basis
+            self.similarity = similarity
+            self.semanticSimilarity = semanticSimilarity
+        }
     }
 
     /// A tag the write introduced, with existing tags sharing a word with it.
@@ -323,8 +349,9 @@ struct MemoryWriteOutcome: Sendable {
 
     let entry: MemoryEntry
     let created: Bool
-    /// Active entries overlapping a created entry, strongest first; empty for
-    /// a deduplicated write.
+    /// Active entries overlapping a created entry: the lexical ones, strongest
+    /// first, then those found only through their vector; empty for a
+    /// deduplicated write.
     let similar: [Similar]
     /// Single-use tags of a created entry that resemble existing ones.
     let tagHints: [TagHint]

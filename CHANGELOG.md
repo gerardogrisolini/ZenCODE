@@ -73,6 +73,51 @@ Release tags follow the strict `vX.Y.Z` contract described in
   (`{"local": {"model": "qwen3-embedding-4b"}}`; the manifest version stays 15):
   an older version reads it as BM25 only, and one that rewrites the file drops
   it. See [Docs/memory.md](Docs/memory.md#local-embeddings).
+- **Memory: entries that still say "not committed":** the commits are the
+  operator's and happen outside the turn, so an entry saved while the work was
+  pending keeps saying so (on a real graph, 215 active entries of 452 did, with
+  a clean working tree). A recalled bullet, and a `memory.read`, `memory.search`
+  or `memory.get` result with `detail` `full`, now carries one more line when
+  the entry says it with an explicit marker (`non committat…`, `non ancora
+  committat…`, `non è committat…`, `non è ancora committat…`, `non sono
+  committat…`, `not committed`, `not yet committed`, `uncommitted`), cites
+  paths that exist in the workspace, `git status` shows no pending change on
+  them, and `HEAD` holds a commit on them dated after the entry's last change:
+  ``Described as uncommitted, but its cited paths have no pending changes and
+  were committed after this entry (first: `bc854785f`, 2026-10-28): its State
+  and Next may be outdated; verify before relying on them.`` Nothing is
+  archived or rewritten. The check is read-only (`--no-optional-locks`, at most
+  20 paths, 3 seconds per command, 1.5 seconds for a whole recall), asks Git
+  only for entries with a marker, and gives no note on any error, timeout,
+  missing `git`, directory outside a work tree or entry without a readable
+  date; the Assistant's global graph is never annotated. In the recall the line
+  follows the missing-paths note when there is one. The memory instructions in
+  the system prompt also tell the model not to record whether changes are
+  committed in `State` or `Next`. Ranking, the persisted graph, `graph_version`
+  and the structured `rawResult` do not change. See
+  [Docs/memory.md](Docs/memory.md).
+- **Memory: `memory.write` also reports an earlier state of the same fact:**
+  the `similar` list of a write only compared words, so a chain of states (the
+  release 8.0.3, then 8.1.0; the phases of a plan that was then completed)
+  went unseen: such entries share few words but their vectors are close
+  (cosine about 0.9). When the embedding model is `Qwen3-Embedding` (the local
+  `Qwen3-Embedding-4B` and the remote `qwen/qwen3-embedding-4b` and `-8b`; any
+  other model, or an entry saved without a vector, keeps the lexical list as
+  it is), the write now also compares the new vector with those of the other
+  active entries of the same profile that come from the same model, and adds,
+  after the lexical ones, up to three entries with a cosine of at least 0.85,
+  closest first. The threshold was measured on a real graph with
+  `Qwen3-Embedding-4B` (Q4_K_M GGUF): of 452 active entries, 35 pairs reach
+  0.85, all about the same subject, the maximum is 0.917, none a true
+  duplicate. The line introducing the list now reads "if one covers the same
+  fact or an earlier state of it, consolidate with `memory.update` and archive
+  the other", and each entry shows `overlap 55%`, `overlap 55%, semantic 91%` or
+  `semantic 91%`. The `rawResult` gains, for every element of `similar`, the
+  additive fields `basis` (`"lexical"` or `"semantic"`) and, when the cosine is
+  known, `semanticSimilarity`. No embedding request or network access is added
+  (the write already computed the vector), the automatic writer, the ranking of
+  recall, the persisted graph, its vectors and `graph_version` do not change.
+  See [Docs/memory.md](Docs/memory.md).
 
 ### Fixed
 

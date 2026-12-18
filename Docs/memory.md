@@ -738,8 +738,42 @@ path whose last component has no extension is also ignored when its parent
 directory (if it exists) or the root holds an entry with that name before the
 extension: `Docs/architecture` in “Docs/architecture aggiornati” is prose about
 `Docs/architecture.md`. The Assistant's global graph, tied to no checkout, is
-never annotated. Neither ranking, the persisted graph, nor the system prompt
-change.
+never annotated. Neither ranking nor the persisted graph changes.
+
+A second note covers an entry that still describes its work as not committed
+after the work was committed. The commits are the operator's and happen
+outside the turn, so an entry saved while the work was pending keeps saying so,
+and archiving it would lose the decisions it also holds. `MemoryWorkState`
+recognizes the state only from explicit markers, without regard to case:
+`non committat…` (any ending), `non ancora committat…`, `non è committat…`,
+`non è ancora committat…`, `non sono committat…`, `not committed`, `not yet
+committed` and `uncommitted`; “working tree”, “in corso” and “WIP” are not
+markers. An entry with a marker that cites existing paths (read as
+`MemoryCitedPaths` reads them, at most 20 handed to Git) is checked against
+Git, read-only and in the workspace root, every command with
+`--no-optional-locks` and a limit of 3 seconds: the root must be in a work
+tree, `git status --porcelain --untracked-files=all` on those paths must print
+nothing (a pending change means the work may really be uncommitted), and `git
+log` of `HEAD` on them must hold a commit whose committer date is strictly after
+the last change of the entry. The note names the oldest such commit, with its
+abbreviated hash and its date: ``Described as uncommitted, but its cited paths
+have no pending changes and were committed after this entry (first:
+`bc854785f`, 2026-10-28): its State and Next may be outdated; verify before
+relying on them.`` It is one more continuation line, after the missing-paths
+note when the bullet has both, added before escaping and budgeting like that
+one. The last change of a recalled bullet is its `Updated:` line, else its
+`Timestamp:` (`YYYY-MM-DD HH:mm <zone>`, read by the journal's own parser; an
+`Updated:` that cannot be read is not replaced by the older `Timestamp:`),
+and a bullet with no readable date is not annotated; in the tools it is
+`max(createdAt, updatedAt)` of the entry. Git is started only for the bullets
+that have a marker and a cited path that exists, one after the other, and all
+the checks of one recall share a budget of 1.5 seconds (3 seconds for one
+`memory.read`, `memory.search` or `memory.get`): past it, the bullets left are
+returned as they were. Any error, timeout or missing `git` means no note, and
+nothing reaches the turn as a failure. The global graph is never annotated. The
+instructions of the memory section of the system prompt also say not to record
+whether changes are committed in `State` or `Next`: Git shows it, and the
+operator may commit outside the session.
 
 The main model owns durable memory explicitly through the seven `memory.*`
 tools — read-only `memory.read`, `memory.search`, `memory.get`; mutating
@@ -747,7 +781,8 @@ tools — read-only `memory.read`, `memory.search`, `memory.get`; mutating
 the memory section of the system prompt
 (`MemoryService.toolUsagePromptSection(readOnly:)`: search before writing, update
 instead of duplicating, decide at the end of a turn whether to create, update or
-archive, prefer fresh evidence over memory) and by the tool descriptions, which
+archive, prefer fresh evidence over memory, do not record whether changes are
+committed) and by the tool descriptions, which
 carry each tool's own contract (`memory.update` keeps the id, the creation date
 and `Timestamp`; `memory.archive` is for stale entries and `memory.restore`
 reverses it). `memory.read` pages the journal newest-first (`offset`, `limit`,
@@ -758,15 +793,46 @@ with an embedding provider, gives it a vector when it has none from that model
 (see [Memory re-embedding](#memory-re-embedding)). On a workspace graph,
 `memory.read`, `memory.search` and `memory.get` with `detail` `full` (the
 default) add the same stale-path note as a line after the entry's content and
-before its before its `ID:` line; `detail: index`, the structured `rawResult`
-and the results of the mutating tools are unchanged.
+before its `ID:` line and, right after that note, the Git-state note when the
+entry has one; `detail: index`, the structured `rawResult` and the results of
+the mutating tools are unchanged. Only those three tools wait for Git, and only
+for the entries that carry a marker.
 `memory.write` never blocks on similarity: after creating an entry it reports
 up to three active entries whose words cover much of the new content —
 scored with the engine's BM25 using the new content as the query, relative to
 the entry's own score, reported at 0.5 or above — so the model can consolidate
 with `memory.update` and archive the other note; exact duplicates are still
-deduplicated. For every tag that only the new entry carries, the result also
-lists existing tags sharing a word with it (`tagHints`, most used first, e.g.
+deduplicated. The lexical check does not see the chains of one fact — release
+8.0.3 then 8.1.0, the phases of a plan that was then completed — whose entries
+share few words. When the new entry has a vector of `Qwen3-Embedding` (the
+model id contains `qwen3-embedding`, case-insensitive: the local
+`Qwen/Qwen3-Embedding-4B-GGUF@…/Qwen3-Embedding-4B-Q4_K_M.gguf` and the remote
+`qwen/qwen3-embedding-4b` or `-8b`), the write also compares it, with
+`MemorySearch.cosineSimilarity`, with the vector of every other active entry of
+the writer's own (see [Ownership](#ownership)) that has one from exactly the
+same model and the same number of dimensions, and adds the entries with a
+cosine of at least 0.85 that the lexical check did not report, at most three,
+by decreasing cosine (ties by id) and after the lexical ones. A lexical entry
+that also reaches 0.85 keeps its place and carries the cosine too. The
+threshold was measured on the real graph of this project with
+`Qwen3-Embedding-4B` (Q4_K_M GGUF, 452 active entries): 35 pairs reach 0.85,
+all of them about the same subject, the maximum is 0.917 and there is no true
+duplicate. Like the recall cosine thresholds it is a raw cosine of the models it
+was measured on, so with any other model, or an entry without a vector (no
+embedding provider, a provider that failed or did not start in time), the list
+stays lexical only. The comparison uses the vector the write has just computed:
+no further embedding request, no network; archived entries and those of another
+profile are never reported, and the automatic writer is unchanged. The result
+shows each entry as `- <title> (ID: …, overlap 55%)`, with `, semantic 91%` when
+it also has the cosine, or `- <title> (ID: …, semantic 91%)` when only the
+vector found it, under the line "Similar active entries already exist; if one
+covers the same fact or an earlier state of it, consolidate with `memory.update`
+and archive the other:". In the `rawResult` every element of `similar` has `id`,
+`title` and `similarity` (the lexical overlap, or the cosine of an entry found
+only through its vector), and also `basis` (`"lexical"` or `"semantic"`) and,
+when the cosine is known, `semanticSimilarity` (a number); the rest of the
+`rawResult` is unchanged. For every tag that only the new entry carries, the
+result also lists existing tags sharing a word with it (`tagHints`, most used first, e.g.
 `linux-validation` → `linux`, `validation`), so the tag vocabulary converges
 instead of growing one single-use tag per note. `memory.update` preserves `Timestamp` and always stamps
 `Updated` with the time of the update, replacing a stale `Updated` line the
@@ -791,7 +857,8 @@ predicate: retrieval (automatic recall, its lexical fallback, `memory.search`)
 runs on the graph restricted to the profile's entries, so the BM25 IDF and the
 `idfMax(n)` of the evidence gate count only those; `memory.read` and
 `memory.get`, the duplicate check and the `similar`/`tagHints` of
-`memory.write`, and `memory.update`/`archive`/`restore` treat another profile's
+`memory.write` (its lexical and its vector comparison alike), and
+`memory.update`/`archive`/`restore` treat another profile's
 entry as not found; the automatic writer is shown, deduplicates against and
 writes only the session profile's entries. Recall maintenance (boosts,
 co-relevance links) touches only the selected, hence visible, entries.

@@ -44,7 +44,8 @@ import Foundation
 ///
 /// The functions only ask the file manager about paths under the workspace
 /// root; nothing is cached across calls, because a turn checks a few dozen at
-/// most. The names of the root are listed once per call of `missing`.
+/// most. The names of the root are listed once per call of `missing` or
+/// `existing`.
 enum MemoryCitedPaths {
     /// Cited paths that do not exist under `workspaceRoot`, deduplicated and in
     /// order of first appearance, in their normalized textual form (without
@@ -54,28 +55,44 @@ enum MemoryCitedPaths {
         workspaceRoot: URL,
         fileManager: FileManager = .default
     ) -> [String] {
-        guard text.contains("/") else {
+        guard let lookup = lookup(for: text, workspaceRoot: workspaceRoot, fileManager: fileManager) else {
             return []
         }
-        let rootPath = workspaceRoot.standardizedFileURL.path
-        let lookup = Lookup(
-            rootPath: rootPath,
-            rootPrefix: rootPath.hasSuffix("/") ? rootPath : rootPath + "/",
-            rootEntries: Set((try? fileManager.contentsOfDirectory(atPath: rootPath)) ?? []),
-            fileManager: fileManager
-        )
+        return candidates(in: text, lookup: lookup)
+            .filter {
+                !fileManager.fileExists(atPath: $0.path)
+                    && !isNamedLikeExistingEntry($0.path, lookup: lookup)
+            }
+            .map(\.display)
+    }
+
+    /// Cited paths that exist under `workspaceRoot`, read with the same rules as
+    /// ``missing(in:workspaceRoot:fileManager:)``, as paths relative to the root
+    /// (no leading `./` or `/`, no trailing `/`), deduplicated and in order of
+    /// first appearance. An absolute token and a relative one naming the same
+    /// file count once; the root itself is not a path of the entry and is left
+    /// out.
+    static func existing(
+        in text: String,
+        workspaceRoot: URL,
+        fileManager: FileManager = .default
+    ) -> [String] {
+        guard let lookup = lookup(for: text, workspaceRoot: workspaceRoot, fileManager: fileManager) else {
+            return []
+        }
         var seen = Set<String>()
-        var missing: [String] = []
-        for token in text.split(whereSeparator: { $0.isWhitespace || $0 == "`" }) {
-            guard let candidate = candidate(from: String(token), lookup: lookup),
-                  seen.insert(candidate.display).inserted,
-                  !fileManager.fileExists(atPath: candidate.path),
-                  !isNamedLikeExistingEntry(candidate.path, lookup: lookup) else {
+        var existing: [String] = []
+        for candidate in candidates(in: text, lookup: lookup)
+        where fileManager.fileExists(atPath: candidate.path) {
+            guard candidate.path.hasPrefix(lookup.rootPrefix) else {
                 continue
             }
-            missing.append(candidate.display)
+            let relative = String(candidate.path.dropFirst(lookup.rootPrefix.count))
+            if !relative.isEmpty, seen.insert(relative).inserted {
+                existing.append(relative)
+            }
         }
-        return missing
+        return existing
     }
 
     /// The one-line note for `paths`, or `nil` when none is missing. At most
@@ -91,6 +108,41 @@ enum MemoryCitedPaths {
             note += " (+\(paths.count - shown.count) more)"
         }
         return note + "."
+    }
+
+    /// The root as the heuristic sees it, or `nil` when `text` cannot cite a
+    /// path (it has no `/`) and the root need not be listed.
+    private static func lookup(
+        for text: String,
+        workspaceRoot: URL,
+        fileManager: FileManager
+    ) -> Lookup? {
+        guard text.contains("/") else {
+            return nil
+        }
+        let rootPath = workspaceRoot.standardizedFileURL.path
+        return Lookup(
+            rootPath: rootPath,
+            rootPrefix: rootPath.hasSuffix("/") ? rootPath : rootPath + "/",
+            rootEntries: Set((try? fileManager.contentsOfDirectory(atPath: rootPath)) ?? []),
+            fileManager: fileManager
+        )
+    }
+
+    /// Every token of `text` accepted as a path of this workspace, existing or
+    /// not, deduplicated by its normalized form and in order of first
+    /// appearance.
+    private static func candidates(in text: String, lookup: Lookup) -> [Candidate] {
+        var seen = Set<String>()
+        var candidates: [Candidate] = []
+        for token in text.split(whereSeparator: { $0.isWhitespace || $0 == "`" }) {
+            guard let candidate = candidate(from: String(token), lookup: lookup),
+                  seen.insert(candidate.display).inserted else {
+                continue
+            }
+            candidates.append(candidate)
+        }
+        return candidates
     }
 
     // MARK: - Token interpretation

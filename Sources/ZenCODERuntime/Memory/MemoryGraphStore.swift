@@ -9,6 +9,13 @@
 
 import Foundation
 
+/// What put an active entry in the `similar` list of a write: it shares many
+/// of the new entry's words, or only its vector is close to the new entry's.
+enum MemorySimilarityBasis: String, Sendable {
+    case lexical
+    case semantic
+}
+
 /// Serializes read-modify-write sequences against one workspace graph.
 ///
 /// The engine is already an actor, but ZenCODE's operations (deduplicating
@@ -194,8 +201,9 @@ package actor MemoryGraphStore {
     // MARK: - Mutations
 
     /// Result of a write: the stored entry, whether it was created, the
-    /// active entries that lexically overlap it and, for tags the entry
-    /// introduced, existing tags they resemble.
+    /// active entries that overlap it (by words, or by vector for a calibrated
+    /// embedding model) and, for tags the entry introduced, existing tags they
+    /// resemble.
     struct WriteResult: Sendable {
         let entry: GraphEntry
         let created: Bool
@@ -203,12 +211,34 @@ package actor MemoryGraphStore {
         let tagHints: [TagHint]
     }
 
-    /// An active entry that already covers much of a newly written one.
+    /// An active entry that already covers much of a newly written one, or
+    /// that says the same thing in other words (an earlier state of the same
+    /// fact).
     struct SimilarEntry: Sendable {
         let entry: GraphEntry
-        /// BM25 score of the existing entry for the new content, relative to
-        /// the new entry's own score for it: 1 means the same words.
+        /// What put the entry in the list: its words (`lexical`, including an
+        /// entry that also passes the cosine rule) or only its vector.
+        let basis: MemorySimilarityBasis
+        /// For a `lexical` entry, the BM25 score of the existing entry for the
+        /// new content, relative to the new entry's own score for it: 1 means
+        /// the same words. For a `semantic` one, its cosine to the new entry.
         let similarity: Float
+        /// Raw cosine between the vectors of the two entries, when both have
+        /// one of the same calibrated model and it reaches
+        /// ``MemoryGraphStore/semanticSimilarityThreshold``; `nil` otherwise.
+        let cosine: Float?
+
+        init(
+            entry: GraphEntry,
+            basis: MemorySimilarityBasis = .lexical,
+            similarity: Float,
+            cosine: Float? = nil
+        ) {
+            self.entry = entry
+            self.basis = basis
+            self.similarity = similarity
+            self.cosine = cosine
+        }
     }
 
     /// A tag the written entry introduced, with existing tags that share a
@@ -337,15 +367,86 @@ package actor MemoryGraphStore {
     static let similarityThreshold: Float = 0.5
     static let similarityLimit = 3
 
-    /// Active entries whose words cover much of `entry`'s content, scored
-    /// relative to the entry itself so the measure does not depend on corpus
-    /// statistics. Only the engine's lexical scoring is used: no embedding
-    /// request, no network.
+    /// Raw cosine between the vectors of two entries from which the existing
+    /// one is reported as similar even with few words in common: the
+    /// "chains" of one fact (release 8.0.3 → 8.1.0, the phases of a plan that
+    /// was then completed) share little vocabulary but sit close in the
+    /// embedding space.
+    ///
+    /// Measured on the real graph of this project with `Qwen3-Embedding-4B`
+    /// (Q4_K_M GGUF), 452 active entries: 35 pairs reach a cosine of 0.85 or
+    /// more, all of them entries about the same subject, the maximum is 0.917,
+    /// and no pair is a true duplicate. Like the recall thresholds
+    /// (``MemoryEngineConfiguration/recallSemanticThresholdModels``) the value
+    /// is a raw cosine of the models it was measured on, so it applies only to
+    /// them (``semanticSimilarityModelMarkers``).
+    static let semanticSimilarityThreshold: Float = 0.85
+    /// How many entries found only through their vector are reported, besides
+    /// the lexical ones.
+    static let semanticSimilarityLimit = 3
+    /// Lowercased fragments of the embedding model ids the cosine threshold was
+    /// measured on, matched as substrings of the model of the new entry: the
+    /// local ids (`Qwen/Qwen3-Embedding-4B-GGUF@f4602530db1d/Qwen3-Embedding-4B-Q4_K_M.gguf`)
+    /// and the remote ones (`qwen/qwen3-embedding-4b`, `-8b`) all contain it.
+    static let semanticSimilarityModelMarkers: Set<String> = ["qwen3-embedding"]
+
+    /// Whether the cosine rule applies to vectors of `model`: it is one of the
+    /// models ``semanticSimilarityThreshold`` was measured on.
+    static func appliesSemanticSimilarity(toModel model: String?) -> Bool {
+        guard let model else { return false }
+        let lowered = model.lowercased()
+        return semanticSimilarityModelMarkers.contains { lowered.contains($0) }
+    }
+
+    /// Active entries that overlap `entry`: those whose words cover much of its
+    /// content (the lexical rule) and, when `entry` has a vector of a calibrated
+    /// model, those whose vector is close to its own (the semantic rule).
+    ///
+    /// The lexical rule is scored relative to the entry itself so the measure
+    /// does not depend on corpus statistics, and reports at most `limit`
+    /// entries. The semantic rule compares the vector of `entry` with every
+    /// other active entry of `graph` that has one from the same model and with
+    /// the same dimensions, and adds, after the lexical entries, at most
+    /// `semanticLimit` entries the lexical rule did not report, by decreasing
+    /// cosine and then by id. A lexical entry that also reaches
+    /// `semanticThreshold` carries its cosine too. No embedding request, no
+    /// network: the vector of `entry` was computed by the write.
     static func similarActiveEntries(
         to entry: GraphEntry,
         in graph: MemoryGraph,
         threshold: Float = similarityThreshold,
-        limit: Int = similarityLimit
+        limit: Int = similarityLimit,
+        semanticThreshold: Float = semanticSimilarityThreshold,
+        semanticLimit: Int = semanticSimilarityLimit
+    ) -> [SimilarEntry] {
+        let lexical = lexicallySimilarActiveEntries(to: entry, in: graph, threshold: threshold, limit: limit)
+        let semantic = semanticallySimilarActiveEntries(to: entry, in: graph, threshold: semanticThreshold)
+        guard !semantic.isEmpty else { return lexical }
+
+        let cosines = Dictionary(uniqueKeysWithValues: semantic.map { ($0.entry.id, $0.cosine) })
+        let enriched = lexical.map { similar in
+            SimilarEntry(
+                entry: similar.entry,
+                basis: .lexical,
+                similarity: similar.similarity,
+                cosine: cosines[similar.entry.id]
+            )
+        }
+        let lexicalIDs = Set(lexical.map(\.entry.id))
+        let onlySemantic = semantic
+            .filter { !lexicalIDs.contains($0.entry.id) }
+            .prefix(max(semanticLimit, 0))
+            .map { SimilarEntry(entry: $0.entry, basis: .semantic, similarity: $0.cosine, cosine: $0.cosine) }
+        return enriched + onlySemantic
+    }
+
+    /// The lexical rule alone: see ``similarActiveEntries(to:in:threshold:limit:semanticThreshold:semanticLimit:)``.
+    /// Only the engine's lexical scoring is used.
+    private static func lexicallySimilarActiveEntries(
+        to entry: GraphEntry,
+        in graph: MemoryGraph,
+        threshold: Float,
+        limit: Int
     ) -> [SimilarEntry] {
         let corpus = graph.memories.values.filter(\.active)
         guard corpus.count > 1 else { return [] }
@@ -363,6 +464,36 @@ package actor MemoryGraphStore {
             .prefix(limit)
             .compactMap { scored in
                 graph.memories[scored.id].map { SimilarEntry(entry: $0, similarity: scored.score / selfScore) }
+            }
+    }
+
+    /// The semantic rule alone: every other active entry of `graph` whose vector
+    /// has a cosine of at least `threshold` to the vector of `entry`, best
+    /// first (ties by id). Empty unless `entry` has a non-empty vector of a
+    /// calibrated model; an entry compares only with vectors of exactly the
+    /// same model and the same dimensions.
+    private static func semanticallySimilarActiveEntries(
+        to entry: GraphEntry,
+        in graph: MemoryGraph,
+        threshold: Float
+    ) -> [(entry: GraphEntry, cosine: Float)] {
+        guard let vector = entry.embedding, !vector.isEmpty,
+              let model = entry.embeddingModel,
+              appliesSemanticSimilarity(toModel: model) else {
+            return []
+        }
+        return graph.memories.values
+            .compactMap { other -> (entry: GraphEntry, cosine: Float)? in
+                guard other.id != entry.id, other.active,
+                      let cosine = MemorySearch.semanticSimilarity(of: other, to: vector, modelID: model),
+                      cosine >= threshold else {
+                    return nil
+                }
+                return (entry: other, cosine: cosine)
+            }
+            .sorted { lhs, rhs in
+                if lhs.cosine != rhs.cosine { return lhs.cosine > rhs.cosine }
+                return lhs.entry.id < rhs.entry.id
             }
     }
 

@@ -124,10 +124,12 @@ public enum MemoryTool {
         let hasMore = page.count > limit
         let resolvedEntries = Array(page.prefix(limit))
 
+        let stateNotes = await workStateNotes(for: resolvedEntries, context: context, detail: detail)
         var text = renderEntries(
             resolvedEntries,
             detail: detail,
             workspaceRoot: citedPathsRoot(for: context, detail: detail),
+            workStateNotes: stateNotes,
             showsAuthor: true
         )
         if hasMore {
@@ -171,10 +173,11 @@ public enum MemoryTool {
         )
 
         let pathsRoot = citedPathsRoot(for: context, detail: detail)
+        let stateNotes = await workStateNotes(for: entries, context: context, detail: detail)
         return ToolExecutionOutput(
             text: """
             Query: \(query)
-            \(renderEntries(entries, detail: detail, workspaceRoot: pathsRoot, showsAuthor: true))
+            \(renderEntries(entries, detail: detail, workspaceRoot: pathsRoot, workStateNotes: stateNotes, showsAuthor: true))
             """,
             rawResult: .object([
                 "query": .string(query),
@@ -202,10 +205,12 @@ public enum MemoryTool {
         ) else {
             throw MemoryServiceError.entryNotFound(rawIdentifier)
         }
+        let stateNotes = await workStateNotes(for: [entry], context: context, detail: .full)
         return ToolExecutionOutput(
             text: renderEntry(
                 entry,
                 workspaceRoot: citedPathsRoot(for: context, detail: .full),
+                workStateNote: stateNotes[entry.id],
                 showsAuthor: true
             ),
             rawResult: .object([
@@ -252,11 +257,19 @@ public enum MemoryTool {
         """
         if !outcome.similar.isEmpty {
             let similarLines = outcome.similar.map { similar in
-                "- \(similar.entry.title) (ID: \(similar.entry.id), overlap \(Int((similar.similarity * 100).rounded()))%)"
+                func percent(_ value: Float) -> Int { Int((value * 100).rounded()) }
+                var evidence: [String] = []
+                if similar.basis == .lexical {
+                    evidence.append("overlap \(percent(similar.similarity))%")
+                }
+                if let semantic = similar.semanticSimilarity {
+                    evidence.append("semantic \(percent(semantic))%")
+                }
+                return "- \(similar.entry.title) (ID: \(similar.entry.id), \(evidence.joined(separator: ", ")))"
             }
             text += """
 
-            Similar active entries already exist; if one covers the same fact, consolidate with memory.update and archive the other:
+            Similar active entries already exist; if one covers the same fact or an earlier state of it, consolidate with memory.update and archive the other:
             \(similarLines.joined(separator: "\n"))
             """
         }
@@ -279,11 +292,16 @@ public enum MemoryTool {
                 "deduplicated": .bool(outcome.deduplicated),
                 "entry": memoryJSONValue(outcome.entry),
                 "similar": .array(outcome.similar.map { similar in
-                    .object([
+                    var fields: [String: JSONValue] = [
                         "id": .string(similar.entry.id.uuidString),
                         "title": .string(similar.entry.title),
-                        "similarity": .number(Double(similar.similarity))
-                    ])
+                        "similarity": .number(Double(similar.similarity)),
+                        "basis": .string(similar.basis.rawValue)
+                    ]
+                    if let semantic = similar.semanticSimilarity {
+                        fields["semanticSimilarity"] = .number(Double(semantic))
+                    }
+                    return .object(fields)
                 }),
                 "tagHints": .array(outcome.tagHints.map { hint in
                     .object([

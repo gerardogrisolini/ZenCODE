@@ -140,11 +140,14 @@ actor MemoryTurnCoordinator {
         }
 
         // An empty selection is a successful query, not a failure. Stale-path
-        // notes are added to the raw bullets, before escaping and budgeting, so
-        // each note stays attached to its entry and counts in the budget.
-        guard let block = Self.formattedBlock(
-            Self.annotatingMissingPaths(raw, graphTarget: graphTarget)
-        ) else {
+        // and Git-state notes are added to the raw bullets, before escaping and
+        // budgeting, so each note stays attached to its entry and counts in the
+        // budget.
+        let annotated = await Self.annotatingRecalledEntries(raw, graphTarget: graphTarget)
+        guard !Task.isCancelled else {
+            return nil
+        }
+        guard let block = Self.formattedBlock(annotated) else {
             return nil
         }
         ZenLogger.debug(
@@ -290,14 +293,73 @@ actor MemoryTurnCoordinator {
                   ) else {
                 return unit
             }
-            // After the last non-blank line, so trailing blank continuation
-            // lines (a content ending in a newline) stay last.
-            var lines = unit.components(separatedBy: "\n")
-            let insertionIndex = (lines.lastIndex { $0.nilIfBlank != nil } ?? lines.count - 1) + 1
-            lines.insert("  \(note)", at: insertionIndex)
-            return lines.joined(separator: "\n")
+            return appendingContinuation(note, to: unit)
         }
         .joined(separator: "\n")
+    }
+
+    /// Adds, to every recalled bullet that describes its work as uncommitted
+    /// while Git shows the cited paths clean and committed since the entry was
+    /// last changed, an indented continuation line with the neutral note of
+    /// ``MemoryWorkState``, after the missing-paths note when the bullet has
+    /// one. Git is asked only for the bullets with an explicit marker and an
+    /// existing cited path, one after the other, and `budget` bounds all of them:
+    /// the bullets left when it ends are returned as they were, and so is every
+    /// bullet whose date, taken from its `Updated:` or `Timestamp:` line, cannot
+    /// be read. Like the missing-paths note, it is tied to the workspace
+    /// graph's checkout; the Assistant's global graph is never annotated.
+    static func annotatingWorkState(
+        _ raw: String,
+        graphTarget: MemoryGraphTarget,
+        fileManager: FileManager = .default,
+        budget: Duration = MemoryWorkState.recallBudget
+    ) async -> String {
+        guard case let .workspace(root) = graphTarget,
+              MemoryWorkState.describesUncommittedWork(raw) else {
+            return raw
+        }
+        let deadline = ContinuousClock.now.advanced(by: budget)
+        var units: [String] = []
+        for unit in entryUnits(of: raw) {
+            guard unit.hasPrefix("- "),
+                  MemoryWorkState.describesUncommittedWork(unit),
+                  ContinuousClock.now < deadline,
+                  !Task.isCancelled,
+                  let lastModified = MemoryWorkState.lastModified(inBullet: unit),
+                  let note = await MemoryWorkState.note(
+                      forText: unit,
+                      lastModified: lastModified,
+                      workspaceRoot: root,
+                      fileManager: fileManager,
+                      deadline: deadline
+                  ) else {
+                units.append(unit)
+                continue
+            }
+            units.append(appendingContinuation(note, to: unit))
+        }
+        return units.joined(separator: "\n")
+    }
+
+    /// Both notes of a recalled block, the missing-paths note first.
+    static func annotatingRecalledEntries(
+        _ raw: String,
+        graphTarget: MemoryGraphTarget
+    ) async -> String {
+        await annotatingWorkState(
+            annotatingMissingPaths(raw, graphTarget: graphTarget),
+            graphTarget: graphTarget
+        )
+    }
+
+    /// `unit` with `note` as one more indented line, after the last non-blank
+    /// line, so trailing blank continuation lines (a content ending in a
+    /// newline) stay last.
+    private static func appendingContinuation(_ note: String, to unit: String) -> String {
+        var lines = unit.components(separatedBy: "\n")
+        let insertionIndex = (lines.lastIndex { $0.nilIfBlank != nil } ?? lines.count - 1) + 1
+        lines.insert("  \(note)", at: insertionIndex)
+        return lines.joined(separator: "\n")
     }
 
     /// Wraps the engine's formatted bullet list in an explicitly labelled,
