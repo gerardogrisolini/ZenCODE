@@ -134,7 +134,7 @@ enum ACPHistoryReplay {
                     result: result,
                     toolCallID: toolCallIDs[call.id] ?? call.id
                 ))
-            case .fileArtifacts, .notice, .workflowNotice, .turnPhase:
+            case .fileArtifacts, .notice, .workflowNotice, .contextCompaction, .turnPhase:
                 continue
             }
         }

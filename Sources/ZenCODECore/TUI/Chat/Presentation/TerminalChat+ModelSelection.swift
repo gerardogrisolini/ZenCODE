@@ -51,6 +51,7 @@ extension TerminalChat {
              .thought,
              .metrics,
              .contextWindow,
+             .contextCompacted,
              .subscriptionUsage,
              .content,
              .toolCallPreview,

@@ -162,6 +162,10 @@ final class ChatSlotPresenter: ChatSessionPresenter {
         await releasedActivePresenter().presentContextWindow(status)
     }
 
+    func presentContextCompaction(_ compaction: DirectAgentContextCompaction) async {
+        await releasedActivePresenter().presentContextCompaction(compaction)
+    }
+
     func presentSubscriptionUsage(_ status: DirectAgentSubscriptionUsageStatus) async {
         await releasedActivePresenter().presentSubscriptionUsage(status)
     }

@@ -147,7 +147,7 @@ extension ChatGPTSubscriptionGenerationClient {
                 guard mutateSession(for: lease, { $0 = session }) else {
                     throw ChatGPTSubscriptionGenerationError.missingSession
                 }
-                await onEvent(.diagnostic(Self.compactionDiagnostic(from: result)))
+                await onEvent(SubscriptionCompactionSupport.compactionEvent(from: result))
             }
 
             // The preflight may only compact a bounded number of times per
@@ -331,7 +331,7 @@ extension ChatGPTSubscriptionGenerationClient {
                         guard mutateSession(for: lease, { $0 = latestSession }) else {
                             throw ChatGPTSubscriptionGenerationError.missingSession
                         }
-                        await onEvent(.diagnostic(Self.contextLimitRetryDiagnostic(from: result)))
+                        await onEvent(SubscriptionCompactionSupport.contextLimitRetryEvent(from: result))
                         continue
                     }
                 }
@@ -504,7 +504,7 @@ extension ChatGPTSubscriptionGenerationClient {
                 throw ChatGPTSubscriptionGenerationError.missingSession
             }
             attempts += 1
-            await onEvent(.diagnostic(Self.compactionDiagnostic(from: result)))
+            await onEvent(SubscriptionCompactionSupport.compactionEvent(from: result))
             return true
         case let .unsatisfiableBudget(
             contextWindowTokens,

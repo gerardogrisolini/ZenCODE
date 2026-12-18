@@ -194,6 +194,16 @@ public struct AgentConversationCompactionResult: Sendable {
     public let maxTokens: Int?
     public let compactedSystemPrompt: String?
     public let keptRecentMessageCount: Int
+    /// How many conversation messages this compaction folded into the memory
+    /// summary, so they are no longer sent to the model: the messages older
+    /// than the recent window it kept. `0` when nothing was compacted.
+    public let summarizedMessageCount: Int
+    /// The image attachments of the summarized messages: the summary keeps
+    /// only their count, so the model no longer receives the images.
+    public let removedImageCount: Int
+    /// The attachments of the summarized messages that are not images
+    /// (videos), dropped from the prompt for the same reason.
+    public let removedFileCount: Int
 
     public init(
         messages: [AgentRuntimeMessage],
@@ -202,7 +212,10 @@ public struct AgentConversationCompactionResult: Sendable {
         estimatedTokenCount: Int,
         maxTokens: Int?,
         compactedSystemPrompt: String?,
-        keptRecentMessageCount: Int
+        keptRecentMessageCount: Int,
+        summarizedMessageCount: Int = 0,
+        removedImageCount: Int = 0,
+        removedFileCount: Int = 0
     ) {
         self.messages = messages
         self.wasCompacted = wasCompacted
@@ -211,5 +224,8 @@ public struct AgentConversationCompactionResult: Sendable {
         self.maxTokens = maxTokens
         self.compactedSystemPrompt = compactedSystemPrompt
         self.keptRecentMessageCount = keptRecentMessageCount
+        self.summarizedMessageCount = max(summarizedMessageCount, 0)
+        self.removedImageCount = max(removedImageCount, 0)
+        self.removedFileCount = max(removedFileCount, 0)
     }
 }

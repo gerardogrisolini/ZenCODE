@@ -21,6 +21,8 @@ import ZenCODECore
 ///   `<epoch>-log-<sequence>`; `.toolCallCompleted` fills the result of the
 ///   row of its start (by call id within the turn, FIFO within the turn for
 ///   calls without id) and adds no row; `.turnPhase` adds no row;
+///   `.contextCompaction` is a row of the turn it was logged in (it is in the
+///   log alone, none of the snapshot's projections holds it);
 /// - a hidden prompt (``hidePrompt(after:epoch:)``) adds no row; every other
 ///   `.userPrompt` row starts a visible turn (``ZenTranscriptItem/startsTurn``),
 ///   a local one too (the echo of a reply the operator typed);
@@ -535,6 +537,8 @@ private struct LogRows: Sendable {
             content = .notice(notice)
         case let .workflowNotice(notice):
             content = .workflowNotice(notice)
+        case let .contextCompaction(compaction):
+            content = .contextCompaction(compaction)
         default:
             // `.turnPhase` adds no row, nor does a kind a later release adds.
             return false

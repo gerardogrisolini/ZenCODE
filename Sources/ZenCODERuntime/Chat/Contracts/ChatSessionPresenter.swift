@@ -19,6 +19,14 @@ public protocol ChatSessionPresenter: Sendable {
     func presentModelLoaded(_ modelID: String) async
     func presentMetrics(_ metrics: DirectAgentGenerationMetrics) async
     func presentContextWindow(_ status: DirectAgentContextWindowStatus) async
+    /// The runtime compacted the conversation by itself while the turn ran
+    /// (before a request, or to retry after the provider refused one for the
+    /// context limit): the older messages, with the attachments they carried,
+    /// are now a memory summary. Only a channel that draws it implements it;
+    /// it is not a ``ChatSessionNotice``, and a channel that ignores it keeps
+    /// its behavior. The ``ChatSessionStateReducer`` logs it as a
+    /// ``ChatTurnEntry/Kind/contextCompaction(_:)`` entry.
+    func presentContextCompaction(_ compaction: DirectAgentContextCompaction) async
     func presentSubscriptionUsage(_ status: DirectAgentSubscriptionUsageStatus) async
     /// A fragment of a tool call the model is still writing, before its
     /// ``presentToolCallStarted(_:)``. Live presentation only: a channel that
@@ -170,6 +178,7 @@ extension ChatSessionPresenter {
     public func presentModelLoaded(_ modelID: String) async {}
     public func presentMetrics(_ metrics: DirectAgentGenerationMetrics) async {}
     public func presentContextWindow(_ status: DirectAgentContextWindowStatus) async {}
+    public func presentContextCompaction(_ compaction: DirectAgentContextCompaction) async {}
     public func presentSubscriptionUsage(_ status: DirectAgentSubscriptionUsageStatus) async {}
     public func subscriptionAccountDidChange() async {}
     public func presentToolCallPreview(_ preview: DirectAgentToolCallPreview) async {}

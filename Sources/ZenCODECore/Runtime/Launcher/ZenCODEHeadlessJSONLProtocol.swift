@@ -287,8 +287,8 @@ public enum ZenCODEHeadlessJSONLProtocol {
         case let .toolCallCompleted(toolCall, result):
             return toolCompleted(runID: runID, toolCall: toolCall, result: result)
         case .status, .engineStarting, .diagnostic, .thought, .modelLoaded, .metrics,
-             .contextWindow, .subscriptionUsage, .content, .toolCallPreview,
-             .sessionSnapshot:
+             .contextWindow, .contextCompacted, .subscriptionUsage, .content,
+             .toolCallPreview, .sessionSnapshot:
             return nil
         case .turnEnded:
             // A successful turn is emitted by `runCompleted(runID:)` only after

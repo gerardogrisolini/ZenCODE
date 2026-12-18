@@ -89,9 +89,7 @@ extension RemoteGenerationClient {
                        attempts: &preflightCompactionAttempts
                    ) {
                     expectsPromptCache = false
-                    await onEvent(.diagnostic(
-                        SubscriptionCompactionSupport.compactionDiagnostic(from: result)
-                    ))
+                    await onEvent(SubscriptionCompactionSupport.compactionEvent(from: result))
                 }
                 guard let activeSession = currentSession(for: lease) else {
                     throw RemoteGenerationClientError.missingSession
@@ -196,12 +194,7 @@ extension RemoteGenerationClient {
                         }
                         expectsPromptCache = false
                         await outputRelay.beginRetry()
-                        await onEvent(.diagnostic(
-                            SubscriptionCompactionSupport.contextLimitRetryDiagnostic(
-                                provider: provider.displayTitle,
-                                from: result
-                            )
-                        ))
+                        await onEvent(SubscriptionCompactionSupport.contextLimitRetryEvent(from: result))
                         continue
                     }
                     throw error

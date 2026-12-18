@@ -242,6 +242,14 @@ public final class ChatSessionStateReducer: ChatSessionObserver {
         commit()
     }
 
+    public func presentContextCompaction(_ compaction: DirectAgentContextCompaction) async {
+        // Log only, like a notice but in none of the projections: the
+        // compaction is not a session notice, and the session transcript does
+        // not record it.
+        append(.contextCompaction(compaction))
+        commit()
+    }
+
     public func presentSubscriptionUsage(_ status: DirectAgentSubscriptionUsageStatus) async {
         guard status != snapshot.turn.subscriptionUsage else { return }
         snapshot.turn.subscriptionUsage = status

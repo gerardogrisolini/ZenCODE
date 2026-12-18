@@ -295,6 +295,36 @@ struct ChatPublicAPITests {
         }
     }
 
+    @Test("A host app reads the compaction of the conversation from the reducer's log")
+    func aHostAppReadsAContextCompactionFromTheLog() async {
+        // The payload of the compaction, as a host app builds or receives it.
+        let compaction = DirectAgentContextCompaction(
+            trigger: .automatic,
+            originalEstimatedTokenCount: 182_400,
+            estimatedTokenCount: 41_200,
+            contextWindowTokens: 200_000,
+            summarizedMessageCount: 38,
+            keptRecentMessageCount: 6,
+            removedImageCount: 1
+        )
+        let reducer = ChatSessionStateReducer(
+            sessionID: "public-api-compaction",
+            workingDirectory: FileManager.default.temporaryDirectory,
+            defaultOrigin: .app
+        )
+
+        // The reducer is a presenter: the controller calls this when the
+        // runtime compacts by itself.
+        await reducer.presentContextCompaction(compaction)
+
+        let snapshot = await reducer.snapshot
+        #expect(snapshot.log.compactMap(Self.contextCompaction(of:)) == [compaction])
+        #expect(StatusMetricsFormatting.contextTokenCountText(compaction.originalEstimatedTokenCount) == "182.4k")
+        // It is in the log alone: a client that renders the projections does
+        // not draw it.
+        #expect(snapshot.transcript.isEmpty && snapshot.activity.isEmpty && snapshot.notices.isEmpty)
+    }
+
     // MARK: - Helpers
 
     /// A client's switch over a log entry, with a `default` for the kinds a
@@ -305,6 +335,16 @@ struct ChatPublicAPITests {
             return text
         case let .assistantText(text):
             return text
+        default:
+            return nil
+        }
+    }
+
+    /// The compaction a log entry records, if it is one.
+    private static func contextCompaction(of entry: ChatTurnEntry) -> DirectAgentContextCompaction? {
+        switch entry.kind {
+        case let .contextCompaction(compaction):
+            return compaction
         default:
             return nil
         }

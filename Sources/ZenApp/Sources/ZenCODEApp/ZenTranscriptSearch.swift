@@ -121,6 +121,8 @@ struct ZenTranscriptSearchState: Equatable {
             return ChatSessionNoticeText.text(for: notice)
         case let .workflowNotice(notice):
             return ChatSessionNoticeText.text(for: notice)
+        case let .contextCompaction(compaction):
+            return ZenContextCompactionFormatting.searchText(for: compaction)
         case let .fileChangeSummary(summary):
             return summary.entries.map(\.path).joined(separator: "\n")
         case let .local(text, _):

@@ -152,6 +152,10 @@ public enum AgentConversationCompactionSupport {
             return unchangedResult(for: messages, budget: budget, rawTokenCount: rawTokenCount)
         }
 
+        let summarized = summarizedContent(
+            of: messages,
+            keptRecentMessageCount: candidate.keptRecentMessageCount
+        )
         return AgentConversationCompactionResult(
             messages: candidate.messages,
             wasCompacted: true,
@@ -159,9 +163,58 @@ public enum AgentConversationCompactionSupport {
             estimatedTokenCount: candidate.estimatedTokenCount,
             maxTokens: budget.contextWindowTokens,
             compactedSystemPrompt: candidate.compactedSystemPrompt,
-            keptRecentMessageCount: candidate.keptRecentMessageCount
+            keptRecentMessageCount: candidate.keptRecentMessageCount,
+            summarizedMessageCount: summarized.messageCount,
+            removedImageCount: summarized.imageCount,
+            removedFileCount: summarized.fileCount
         )
     }
+
+    /// What a compaction that keeps `keptRecentMessageCount` messages folds
+    /// into the memory summary: the conversation messages before that recent
+    /// window and the attachments they carry, which the summary reduces to a
+    /// count ("1 image(s)") and the model no longer receives. The system
+    /// prompt and the protected dynamic context are not conversation messages
+    /// and are never summarized.
+    private static func summarizedContent(
+        of messages: [AgentRuntimeMessage],
+        keptRecentMessageCount: Int
+    ) -> (messageCount: Int, imageCount: Int, fileCount: Int) {
+        let conversationMessages = splitSystemPrompt(from: messages).conversationMessages
+        let summarized = conversationMessages.dropLast(max(keptRecentMessageCount, 0))
+        var imageCount = 0
+        var fileCount = 0
+        for attachment in summarized.lazy.flatMap(\.attachments) {
+            switch attachment.kind {
+            case .image: imageCount += 1
+            case .video: fileCount += 1
+            }
+        }
+        return (summarized.count, imageCount, fileCount)
+    }
+
+    /// What one inline image costs the provider, in tokens: the only image
+    /// cost of every compaction estimate, the shared estimator (which counts
+    /// it as `estimatedImageTokenCount * 4` characters, the unit of four
+    /// characters per token) and the serialized-payload estimates of the
+    /// subscription clients (which count it in place of its base64) alike.
+    /// One value on both sides keeps the provider/estimator inflation factor
+    /// near one for a conversation with images.
+    ///
+    /// Providers charge an image by its pixels, never by its encoded bytes,
+    /// and ZenCODE sends images at their size, without a `detail` parameter:
+    /// - Anthropic: Claude 4.7 and later models downscale an image to at most
+    ///   2,576 px on the long edge and 4,784 visual tokens (earlier models to
+    ///   1,568 tokens), so a full-screen screenshot costs the ceiling.
+    /// - OpenAI: `detail` defaults to `auto`, which is `original` on gpt-5.5
+    ///   and later models: a Retina screenshot of 2880×1800 px is 90×57 patches
+    ///   of 32 px, times 1.2: 6,156 tokens (gpt-5.4, `auto` = `high`, at
+    ///   most 3,000).
+    ///
+    /// Larger images on OpenAI `original` (up to 12,000 tokens on gpt-5.5, and
+    /// more on later models) are underestimated; the single compaction retry
+    /// after a context-limit rejection covers them.
+    static let estimatedImageTokenCount = 4_800
 
     public static func estimatedTokenCount(
         for messages: [AgentRuntimeMessage]
@@ -485,7 +538,8 @@ public enum AgentConversationCompactionSupport {
             toolCallCount += toolCall.argumentsJSON.count
         }
         count += message.attachments.reduce(into: 0) { attachmentCount, attachment in
-            attachmentCount += (attachment.kind == .image ? 512 : 1_024) + attachment.originalFilename.count
+            attachmentCount += (attachment.kind == .image ? estimatedImageTokenCount * 4 : 1_024)
+                + attachment.originalFilename.count
         }
         return count
     }

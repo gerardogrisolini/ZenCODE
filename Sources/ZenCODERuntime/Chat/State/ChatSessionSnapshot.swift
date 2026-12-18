@@ -85,7 +85,9 @@ public struct ChatSessionSummary: Sendable, Equatable {
 /// The ``log`` is the truth: every entry has a strictly increasing
 /// ``ChatTurnEntry/sequence``, and ``transcript``, ``activity``, ``notices``,
 /// and ``ChatFileChangesState/artifactHistory`` are projections of it, in log
-/// order. The other members are independent sub-states. A client that keeps
+/// order. The other members are independent sub-states. A kind of entry may be
+/// in the log alone: a ``ChatTurnEntry/Kind/contextCompaction(_:)`` entry, for
+/// one, is in none of the projections. A client that keeps
 /// the last sequence it saw catches up with
 /// `log.filter { $0.sequence > lastSeen }` while ``epoch`` is unchanged and
 /// `lastSeen + 1 >= firstRetainedSequence`; otherwise it rebuilds its view

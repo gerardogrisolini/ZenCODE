@@ -131,6 +131,31 @@ struct SubscriptionConversationMeasurementTests {
         ]
     }
 
+    /// `remoteHistory(turns: 50, fillerRepeats: 20)` whose last ten turns are
+    /// text only: its images (ten of them) all lie in the older turns.
+    ///
+    /// An image costs `AgentConversationCompactionSupport.estimatedImageTokenCount`
+    /// (4,800 tokens). One in the minimum recent window of the small targets
+    /// below leaves the memory summary almost no room, and `bestCandidate` then
+    /// lowers the summary budget one character at a time (its known worst case,
+    /// O(summary budget × feasible suffixes)): about 6 s per compaction, 27 s
+    /// for this suite. The suite checks measurement reuse and the turn-memory
+    /// rewrites, not that search, so the recent turns carry no image.
+    private static var largeHistory: [[String: Any]] {
+        var turn = -1
+        return AnthropicRequestFixtures.remoteHistory(turns: 50, fillerRepeats: 20).map { message in
+            if (message["role"] as? String) == "user" {
+                turn += 1
+            }
+            guard turn >= 40, let items = message["content"] as? [[String: Any]] else {
+                return message
+            }
+            var textOnly = message
+            textOnly["content"] = items.filter { ($0["type"] as? String) != "image_url" }
+            return textOnly
+        }
+    }
+
     @Test func measurementMatchesTheSharedEstimator() {
         for history in Self.histories {
             let runtimeMessages = RemoteGenerationClient.agentRuntimeMessages(from: history)
@@ -270,7 +295,7 @@ struct SubscriptionConversationMeasurementTests {
 
     private static var preflightScenarios: [PreflightScenario] {
         let small = AnthropicRequestFixtures.remoteHistory(turns: 4)
-        let large = AnthropicRequestFixtures.remoteHistory(turns: 50, fillerRepeats: 20)
+        let large = largeHistory
         let largeTokens = Measurement(messages: large).tokenCount
         let measured = SubscriptionCompactionSupport.RequestEstimate(
             totalTokens: Int(Double(largeTokens) * 1.3) + 4_000,
@@ -345,7 +370,7 @@ struct SubscriptionConversationMeasurementTests {
     /// The round-start compaction check decides on a measurement exactly as
     /// it did on the messages.
     @Test func roundStartCompactionMatchesTheUnmeasuredPath() {
-        let large = AnthropicRequestFixtures.remoteHistory(turns: 50, fillerRepeats: 20)
+        let large = Self.largeHistory
         let largeTokens = Measurement(messages: large).tokenCount
         let overheads: [SubscriptionCompactionSupport.RequestOverhead] = [
             .none,
@@ -393,7 +418,9 @@ struct SubscriptionConversationMeasurementTests {
 
     /// ChatGPT shares the serialized estimate: it must be unchanged.
     @Test func chatGPTEstimateMatchesTheLegacySerializedEstimate() {
-        let input: [Any] = AnthropicRequestFixtures.remoteHistory(turns: 8)
+        let input: [Any] = SubscriptionImageTokenEstimateTests.removingImages(
+            from: AnthropicRequestFixtures.remoteHistory(turns: 8)
+        )
         let tools = AnthropicRequestFixtures.handWrittenTools
         let cases: [(String?, [Any], [[String: Any]])] = [
             (nil, [], []),

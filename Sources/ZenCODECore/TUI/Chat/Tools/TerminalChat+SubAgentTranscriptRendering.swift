@@ -240,7 +240,7 @@ extension TerminalChat {
                 } else {
                     entries.append(.toolCall(call, result: result, elapsed: elapsed))
                 }
-            case .fileArtifacts, .notice, .workflowNotice, .turnPhase:
+            case .fileArtifacts, .notice, .workflowNotice, .contextCompaction, .turnPhase:
                 continue
             }
         }

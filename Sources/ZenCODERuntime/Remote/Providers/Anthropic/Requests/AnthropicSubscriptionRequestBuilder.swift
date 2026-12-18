@@ -37,7 +37,8 @@ public enum AnthropicSubscriptionRequestBuilder {
         let body: Result<Data, any Error>
         /// The length of `{system?, messages?, tools?}` serialized as
         /// ``estimatedContextTokenCount(system:messages:tools:)`` does, `nil`
-        /// when the payload is empty or was measured apart.
+        /// when the payload is empty or was measured apart. Inline image data
+        /// included: the estimate charges it a fixed cost instead.
         let estimatedContextByteCount: Int?
         /// Exactly ``estimatedContextTokenCount(system:messages:tools:)`` of
         /// the same system blocks, messages, and tools.
@@ -64,6 +65,8 @@ public enum AnthropicSubscriptionRequestBuilder {
     ///
     /// The other pairs (model, limits, thinking options, an empty system or
     /// message list) are small, so the history is serialized once, not twice.
+    /// The inline images of the estimated pairs are found by walking the same
+    /// converted value, so their base64 is not serialized again either.
     static func encodedMessagesRequest(
         body base: [String: Any],
         system: [[String: Any]],
@@ -105,7 +108,11 @@ public enum AnthropicSubscriptionRequestBuilder {
                   ) {
             estimatedContextByteCount = byteCount
             estimatedContextTokens = SubscriptionCompactionSupport.tokenEstimate(
-                serializedByteCount: byteCount
+                serializedByteCount: byteCount,
+                inlineImages: SubscriptionCompactionSupport.InlineImages(
+                    in: .object(fields.filter { estimatedKeys.contains($0.key) }),
+                    outputFormatting: requestOutputFormatting
+                )
             )
         } else {
             // Not reached in practice (a converted JSON value always encodes);

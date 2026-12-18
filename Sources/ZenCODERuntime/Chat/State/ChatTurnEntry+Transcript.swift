@@ -145,7 +145,8 @@ extension ChatTurnEntry {
     ///   message without content.
     /// - A ``Kind/toolCallCompleted(_:result:)`` is the tool message of its
     ///   call, with the result's output and error flag.
-    /// - Every other kind (artifacts, notices, phases) has no message.
+    /// - Every other kind (artifacts, notices, context compactions, phases)
+    ///   has no message.
     package static func transcriptMessages(from entries: [ChatTurnEntry]) -> [AgentRuntimeMessage] {
         var messages: [AgentRuntimeMessage] = []
         var pendingReasoning: String?
@@ -197,7 +198,7 @@ extension ChatTurnEntry {
                     toolName: call.name,
                     toolResultIsError: result.status == .failed ? true : nil
                 ))
-            case .fileArtifacts, .notice, .workflowNotice, .turnPhase:
+            case .fileArtifacts, .notice, .workflowNotice, .contextCompaction, .turnPhase:
                 continue
             }
         }
@@ -266,6 +267,9 @@ extension ChatTurnEntry {
                 ChatSessionController.addRetainedBytes(graphID, to: &total)
                 ChatSessionController.addRetainedBytes(message, to: &total)
             }
+        case .contextCompaction:
+            // A handful of integers and no text: a small fixed cost.
+            total = ChatSessionController.saturatingSum(total, Self.contextCompactionRetainedBytes)
         case let .turnPhase(phase):
             if case let .ended(outcome) = phase {
                 ChatSessionController.addRetainedBytes(outcome.message, to: &total)
@@ -273,6 +277,10 @@ extension ChatTurnEntry {
         }
         return total
     }
+
+    /// What a ``Kind/contextCompaction(_:)`` entry adds to the fixed overhead
+    /// of every entry: its payload is made of counts only.
+    static let contextCompactionRetainedBytes = 64
 
     private static func retainedByteCount(_ call: DirectAgentToolCall) -> Int {
         var total = ChatSessionController.transcriptRetainedToolCallByteCount(

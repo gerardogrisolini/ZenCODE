@@ -90,6 +90,7 @@ actor AgentCorePromptTurnRecorder {
              .modelLoaded,
              .metrics,
              .contextWindow,
+             .contextCompacted,
              .subscriptionUsage,
              .sessionSnapshot,
              .toolCallPreview,

@@ -431,6 +431,9 @@ public enum DirectAgentEvent: Sendable {
     case modelLoaded(String)
     case metrics(DirectAgentGenerationMetrics)
     case contextWindow(DirectAgentContextWindowStatus)
+    /// The runtime compacted the conversation by itself (before a request, or
+    /// to retry after the provider refused one for the context limit).
+    case contextCompacted(DirectAgentContextCompaction)
     case subscriptionUsage(DirectAgentSubscriptionUsageStatus)
     case content(String)
     case toolCallPreview(DirectAgentToolCallPreview)

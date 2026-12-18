@@ -10,6 +10,49 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Added
+
+- **Context compaction notice:** when ZenCODE compacts the conversation by
+  itself, before a request or to retry once after the provider refused one for
+  the context limit, the terminal now writes a framed block into the chat and
+  the macOS app shows a card in the transcript (`Context compacted · automatic`,
+  or `· retry after context limit`) with the estimated tokens before and after
+  (and the context window), the messages summarized and kept, and, when there
+  were any, the images and files that went into the summary and that the model
+  no longer receives. The terminal block never exceeds the terminal width,
+  drops its detail on a narrow terminal, and has no color when the output is
+  not a terminal; the transcript search of the app finds the card. Before, the
+  only trace was a diagnostic text that no channel showed. Runtime API:
+  `DirectAgentEvent.contextCompacted(DirectAgentContextCompaction)` replaces
+  the `.diagnostic` text of both compactions; the new
+  `ChatSessionPresenter.presentContextCompaction(_:)` has a no-op default so
+  Telegram, ACP and headless mode do not change; `ChatSessionStateReducer`
+  logs it as the new `ChatTurnEntry.Kind.contextCompaction(_:)`, which is in
+  the log only (in no projection of the snapshot, and never saved with the
+  session), so a host app that switches over `ChatTurnEntry.Kind` exhaustively
+  needs a `default` case; and `AgentConversationCompactionResult` reports
+  `summarizedMessageCount`, `removedImageCount` and `removedFileCount`
+  (additive; the compaction, the saved sessions and the wire formats are
+  unchanged).
+
+### Fixed
+
+- Attaching a screenshot no longer makes ZenCODE compact a short conversation
+  with a Claude or ChatGPT subscription. The context estimate counted an
+  image's base64 data as text, so one screenshot of about 1 MB weighed some
+  250,000 tokens; every image now counts a fixed 4,800 tokens (what a
+  full-screen screenshot costs on Claude 4.7 and later, and about what a
+  Retina screenshot costs on recent OpenAI models) in every compaction
+  estimate. The requests sent are unchanged.
+
+- Terminal: a Markdown table stays within the terminal width when it sits in a
+  list item or a quote: its columns leave room for the indent and the bar those
+  blocks add, so the terminal no longer folds its rows and breaks the borders.
+  A table with many columns that does not fit at three columns per column
+  shrinks them further, down to one (`…`), and a shrunk table keeps whole the
+  values that already fit their column (`#`, `1`, `✓`) instead of turning them
+  into `…`.
+
 ## [10.0.0] - 2026-12-17
 
 ### Added

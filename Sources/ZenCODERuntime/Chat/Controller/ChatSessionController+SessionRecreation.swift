@@ -82,6 +82,8 @@ extension ChatSessionController {
             await presenter.presentSessionNotice(.engineStarting(command: command))
         case let .diagnostic(diagnostic):
             await presenter.presentDiagnostic(diagnostic)
+        case let .contextCompacted(compaction):
+            await presenter.presentContextCompaction(compaction)
         case .thought,
              .metrics,
              .contextWindow,

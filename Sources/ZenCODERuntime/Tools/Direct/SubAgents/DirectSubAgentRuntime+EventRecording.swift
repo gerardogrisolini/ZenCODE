@@ -161,6 +161,7 @@ extension DirectSubAgentRuntime {
                 update: metrics
             )
         case .contextWindow,
+             .contextCompacted,
              .subscriptionUsage,
              .toolCallPreview,
              .turnEnded:

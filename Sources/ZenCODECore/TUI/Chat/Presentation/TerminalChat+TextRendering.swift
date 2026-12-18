@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import ZenCODERuntime
 
 extension TerminalChat {
     public func writeThought(_ delta: String) async {
@@ -61,5 +62,11 @@ extension TerminalChat {
 
     func writeOperationalMessage(_ text: String) async {
         await renderCoordinator.writeOperationalMessage(text)
+    }
+
+    /// Writes the notice of an automatic compaction of the conversation
+    /// (``TerminalContextCompactionBlock``).
+    func writeContextCompaction(_ compaction: DirectAgentContextCompaction) async {
+        await renderCoordinator.writeContextCompaction(compaction)
     }
 }

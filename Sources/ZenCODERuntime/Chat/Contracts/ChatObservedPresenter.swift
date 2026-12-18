@@ -75,6 +75,10 @@ struct ChatObservedPresenter: ChatSessionPresenter {
         await present { await $0.presentContextWindow(status) }
     }
 
+    func presentContextCompaction(_ compaction: DirectAgentContextCompaction) async {
+        await present { await $0.presentContextCompaction(compaction) }
+    }
+
     func presentSubscriptionUsage(_ status: DirectAgentSubscriptionUsageStatus) async {
         await present { await $0.presentSubscriptionUsage(status) }
     }

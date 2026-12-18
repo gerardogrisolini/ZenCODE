@@ -468,18 +468,24 @@ struct AnthropicSubscriptionRequestEncodingTests {
             messages: parts.messages,
             tools: parts.tools
         )
+        // An inline image is a base64 block in the serialized legacy body. The
+        // estimate charges it its fixed cost instead of its base64, so it
+        // equals the legacy one only for the goldens without inline images.
+        let hasInlineImages = String(decoding: legacyBody, as: UTF8.self).contains("\"base64\"")
 
         #expect(try encoded.body.get() == legacyBody)
         #expect(encoded.estimatedContextByteCount == legacyByteCount)
-        #expect(encoded.estimatedContextTokens == legacyEstimate)
+        if !hasInlineImages {
+            #expect(encoded.estimatedContextTokens == legacyEstimate)
+        }
         // The public estimator, which now takes the sanitizer's identity path,
-        // still gives the legacy value too.
+        // still gives that value too.
         #expect(
             AnthropicSubscriptionRequestBuilder.estimatedContextTokenCount(
                 system: parts.system,
                 messages: parts.messages,
                 tools: parts.tools
-            ) == legacyEstimate
+            ) == encoded.estimatedContextTokens
         )
 
         // The request estimate built on it, with the static overhead of the
@@ -501,19 +507,25 @@ struct AnthropicSubscriptionRequestEncodingTests {
             )
         )
         #expect(newToolSet.staticOverheadTokens == legacyToolSet.staticOverheadTokens)
-        #expect(
-            AnthropicSubscriptionGenerationClient.requestEstimate(
-                estimatedContextTokens: encoded.estimatedContextTokens,
-                toolSet: newToolSet
-            ) == AnthropicSubscriptionGenerationClient.requestEstimate(
-                estimatedContextTokens: legacyEstimate,
-                toolSet: legacyToolSet
+        if !hasInlineImages {
+            #expect(
+                AnthropicSubscriptionGenerationClient.requestEstimate(
+                    estimatedContextTokens: encoded.estimatedContextTokens,
+                    toolSet: newToolSet
+                ) == AnthropicSubscriptionGenerationClient.requestEstimate(
+                    estimatedContextTokens: legacyEstimate,
+                    toolSet: legacyToolSet
+                )
             )
-        )
+        }
 
         switch golden {
         case .allEmpty:
             #expect(encoded.estimatedContextTokens == nil)
+        case .thinkingImagesAndTools, .handWrittenBlocks:
+            // Histories with inline images, charged their fixed cost.
+            #expect(hasInlineImages)
+            #expect(encoded.estimatedContextTokens != nil)
         case .largeHistory:
             #expect(legacyBody.count > 1_000_000)
         case .bareBody:

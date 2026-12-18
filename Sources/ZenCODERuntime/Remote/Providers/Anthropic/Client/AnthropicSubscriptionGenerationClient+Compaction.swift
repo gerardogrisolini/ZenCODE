@@ -280,21 +280,6 @@ extension AnthropicSubscriptionGenerationClient {
         )
     }
 
-    static func compactionDiagnostic(
-        from result: AgentConversationCompactionResult
-    ) -> String {
-        SubscriptionCompactionSupport.compactionDiagnostic(from: result)
-    }
-
-    static func contextLimitRetryDiagnostic(
-        from result: AgentConversationCompactionResult
-    ) -> String {
-        SubscriptionCompactionSupport.contextLimitRetryDiagnostic(
-            provider: "Anthropic Subscription",
-            from: result
-        )
-    }
-
     static func contextLimitRetryUnavailableDiagnostic() -> String {
         SubscriptionCompactionSupport.contextLimitRetryUnavailableDiagnostic(
             provider: "Anthropic Subscription"

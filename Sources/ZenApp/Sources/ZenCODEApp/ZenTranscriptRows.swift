@@ -275,6 +275,8 @@ struct ZenTranscriptItemView: View {
             ZenNoticeView(notice: notice)
         case let .workflowNotice(notice):
             ZenWorkflowNoticeView(notice: notice)
+        case let .contextCompaction(compaction):
+            ZenContextCompactionView(compaction: compaction)
         case let .fileChangeSummary(summary):
             ZenFileChangeSummaryView(summary: summary, includesDiff: false)
         case let .local(text, isFailure):

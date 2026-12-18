@@ -286,6 +286,8 @@ extension ChatSessionController {
             await turn.presenter.presentMetrics(metrics)
         case let .contextWindow(status):
             await turn.presenter.presentContextWindow(status)
+        case let .contextCompacted(compaction):
+            await turn.presenter.presentContextCompaction(compaction)
         case let .subscriptionUsage(status):
             await turn.presenter.presentSubscriptionUsage(status)
         case let .content(delta):

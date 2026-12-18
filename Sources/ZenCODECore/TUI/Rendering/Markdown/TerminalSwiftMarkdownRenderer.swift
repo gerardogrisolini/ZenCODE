@@ -81,6 +81,18 @@ struct TerminalSwiftMarkdownRenderer: MarkupVisitor {
 
     private var listDepth = 0
 
+    /// A block that prefixes the lines of its content once they are laid out:
+    /// a list item (its marker, then the continuation indent), a nested list
+    /// (its indent), or a quote (its bar).
+    private enum EnclosingBlock {
+        case listItem(contentIndent: Int)
+        case nestedList
+        case blockQuote
+    }
+
+    /// The blocks enclosing the one being rendered, outermost first.
+    private var enclosingBlocks: [EnclosingBlock] = []
+
     init(
         supportsHyperlinks: Bool = false,
         renderWidth: Int = 0,
@@ -166,7 +178,9 @@ struct TerminalSwiftMarkdownRenderer: MarkupVisitor {
     }
 
     mutating func visitBlockQuote(_ blockQuote: BlockQuote) -> String {
+        enclosingBlocks.append(.blockQuote)
         let body = renderChildren(of: blockQuote, separator: "\n")
+        enclosingBlocks.removeLast()
         // Each line gets a quote bar prefix. Continuation lines from nested
         // blocks (lists, code blocks) are indented to align with the text
         // column after the bar, keeping the quote visually coherent.
@@ -195,9 +209,11 @@ struct TerminalSwiftMarkdownRenderer: MarkupVisitor {
         let glyphs = MarkdownPresentation.bulletGlyphs
         let glyph = glyphs[(listDepth - 1) % glyphs.count]
         var renderedItems: [String] = []
+        enterNestedList()
         for item in unorderedList.listItems {
             renderedItems.append(renderListItem(item, marker: glyph))
         }
+        exitNestedList()
         let rendered = indentNestedList(renderedItems.joined(separator: "\n"))
         return listDepth > 1 ? markNestedListLines(rendered) : rendered
     }
@@ -207,10 +223,12 @@ struct TerminalSwiftMarkdownRenderer: MarkupVisitor {
         defer { listDepth -= 1 }
         var number = Int(orderedList.startIndex)
         var renderedItems: [String] = []
+        enterNestedList()
         for item in orderedList.listItems {
             renderedItems.append(renderListItem(item, marker: "\(number)."))
             number += 1
         }
+        exitNestedList()
         let rendered = indentNestedList(renderedItems.joined(separator: "\n"))
         return listDepth > 1 ? markNestedListLines(rendered) : rendered
     }
@@ -344,6 +362,53 @@ struct TerminalSwiftMarkdownRenderer: MarkupVisitor {
         return "\(style)\(restyled)\(Self.reset)"
     }
 
+    /// Records the indent `indentNestedList` will give the items of the list
+    /// being rendered, when it is nested. Balanced by `exitNestedList`.
+    private mutating func enterNestedList() {
+        if listDepth > 1 {
+            enclosingBlocks.append(.nestedList)
+        }
+    }
+
+    private mutating func exitNestedList() {
+        if listDepth > 1 {
+            enclosingBlocks.removeLast()
+        }
+    }
+
+    /// Visible columns that the enclosing blocks prepend to a line of the block
+    /// being rendered. It replays, from the innermost block outward, the
+    /// prefixes of `renderListItem`, `indentNestedList`, and `visitBlockQuote`:
+    /// a list item does not indent the lines of a nested list, which carry
+    /// their own indent, and a quote aligns an indented line two columns
+    /// further. A first item line takes a marker as wide as the continuation
+    /// indent, so the result holds for every line of the block.
+    private var enclosingIndentWidth: Int {
+        var width = 0
+        var startsWithWhitespace = false
+        var isNestedListLine = false
+        for block in enclosingBlocks.reversed() {
+            switch block {
+            case let .listItem(contentIndent):
+                if isNestedListLine {
+                    isNestedListLine = false
+                } else {
+                    width += contentIndent
+                    startsWithWhitespace = true
+                }
+            case .nestedList:
+                width += Self.nestedIndent.count
+                startsWithWhitespace = true
+                isNestedListLine = true
+            case .blockQuote:
+                width += startsWithWhitespace && !isNestedListLine ? 4 : 2
+                startsWithWhitespace = false
+                isNestedListLine = false
+            }
+        }
+        return width
+    }
+
     /// Indents the rendered content of a nested list one level deeper than its
     /// parent so the hierarchy is visible. Top-level lists stay flush left.
     private func indentNestedList(_ content: String) -> String {
@@ -386,7 +451,9 @@ struct TerminalSwiftMarkdownRenderer: MarkupVisitor {
             }
         } ?? ""
         let checkboxWidth = listItem.checkbox == nil ? 0 : Self.checkboxMarkerWidth
+        enclosingBlocks.append(.listItem(contentIndent: marker.count + checkboxWidth + 1))
         let content = renderChildren(of: listItem, separator: "\n")
+        enclosingBlocks.removeLast()
         let lines = content
             .split(separator: "\n", omittingEmptySubsequences: false)
             .map(String.init)
@@ -455,34 +522,40 @@ struct TerminalSwiftMarkdownRenderer: MarkupVisitor {
 
         // When the terminal width is known, shrink columns so the table fits.
         // Account for borders: each column has 1 space of padding on each side
-        // plus a border character, plus the leftmost border.
-        if renderWidth > 0 {
+        // plus a border character, plus the leftmost border. The columns that
+        // enclosing lists and quotes prepend to every line are not available.
+        let terminalWidth = renderWidth
+        let tableWidth = terminalWidth > 0 ? max(1, terminalWidth - enclosingIndentWidth) : 0
+        if tableWidth > 0 {
             let overhead = columnCount * 3 + 1
-            let available = max(renderWidth - overhead, columnCount)
-            let total = widths.reduce(0, +)
-            if total > available {
-                let minColumnWidth = 3
+            let available = max(tableWidth - overhead, columnCount)
+            var currentTotal = widths.reduce(0, +)
+            if currentTotal > available {
                 // Preserve narrow categorical columns while reducing the widest
                 // prose columns first. Proportional scaling would shrink a
                 // `Status` column to `St…` merely because a neighboring plan
-                // description is long.
-                let minimumWidths = widths.map { min($0, minColumnWidth) }
-                var currentTotal = widths.reduce(0, +)
-                while currentTotal > available,
-                      let widest = widths.indices
-                        .filter({ widths[$0] > minimumWidths[$0] })
-                        .max(by: { widths[$0] < widths[$1] }) {
-                    widths[widest] -= 1
-                    currentTotal -= 1
+                // description is long. Only a table that still does not fit
+                // shrinks its columns further, down to a single column (`…`).
+                for minColumnWidth in [3, 1] {
+                    let minimumWidths = widths.map { min($0, minColumnWidth) }
+                    while currentTotal > available,
+                          let widest = widths.indices
+                            .filter({ widths[$0] > minimumWidths[$0] })
+                            .max(by: { widths[$0] < widths[$1] }) {
+                        widths[widest] -= 1
+                        currentTotal -= 1
+                    }
                 }
-                // Truncate cell content to the new widths.
+                // Truncate cell content to the new widths. A cell that already
+                // fits stays whole: truncating it to a one-column width would
+                // replace even a one-character value with `…`.
                 headerCells = headerCells.enumerated().map { index, cell in
-                    TerminalANSIText.truncate(cell, to: widths[index])
+                    Self.fitted(cell, to: widths[index])
                 }
                 bodyRows = bodyRows.enumerated().map { rowIndex, row in
                     guard !separatorRowIndices.contains(rowIndex) else { return row }
                     return row.enumerated().map { index, cell in
-                        TerminalANSIText.truncate(cell, to: widths[index])
+                        Self.fitted(cell, to: widths[index])
                     }
                 }
             }
@@ -503,6 +576,12 @@ struct TerminalSwiftMarkdownRenderer: MarkupVisitor {
         }
         lines.append(renderTableBorder(widths: widths, kind: .bottom))
         return lines.joined(separator: "\n")
+    }
+
+    private static func fitted(_ cell: String, to width: Int) -> String {
+        TerminalANSIText.visibleWidth(cell) <= width
+            ? cell
+            : TerminalANSIText.truncate(cell, to: width)
     }
 
     private func isTableSeparatorRow(_ cells: [String]) -> Bool {

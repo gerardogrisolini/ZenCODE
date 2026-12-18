@@ -103,6 +103,13 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
         await chat?.writeContextWindowStatus(status)
     }
 
+    /// The block is a notice of the transcript (``TerminalContextCompactionBlock``);
+    /// the status bar's context window is updated by the `.contextWindow`
+    /// event the provider sends, not from here.
+    func presentContextCompaction(_ compaction: DirectAgentContextCompaction) async {
+        await chat?.writeContextCompaction(compaction)
+    }
+
     func presentSubscriptionUsage(_ status: DirectAgentSubscriptionUsageStatus) async {
         await chat?.writeSubscriptionUsageStatus(status)
     }

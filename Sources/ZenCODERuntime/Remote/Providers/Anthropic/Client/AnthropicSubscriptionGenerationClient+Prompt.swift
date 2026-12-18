@@ -93,7 +93,7 @@ extension AnthropicSubscriptionGenerationClient {
                 guard mutateSession(for: lease, { $0.messages = session.messages }) else {
                     throw RemoteGenerationClientError.missingSession
                 }
-                await onEvent(.diagnostic(Self.compactionDiagnostic(from: result)))
+                await onEvent(SubscriptionCompactionSupport.compactionEvent(from: result))
             }
 
             while true {
@@ -166,7 +166,7 @@ extension AnthropicSubscriptionGenerationClient {
                     guard mutateSession(for: lease, { $0.messages = currentSession.messages }) else {
                         throw RemoteGenerationClientError.missingSession
                     }
-                    await onEvent(.diagnostic(Self.contextLimitRetryDiagnostic(from: result)))
+                    await onEvent(SubscriptionCompactionSupport.contextLimitRetryEvent(from: result))
                     continue
                 }
 

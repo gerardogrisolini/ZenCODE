@@ -149,7 +149,7 @@ extension AnthropicSubscriptionGenerationClient {
                 conversation: conversation
             ) {
             case let .compacted(result):
-                await onEvent(.diagnostic(Self.compactionDiagnostic(from: result)))
+                await onEvent(SubscriptionCompactionSupport.compactionEvent(from: result))
                 return try await streamAnthropicMessages(
                     lease: lease,
                     modelID: modelID,
