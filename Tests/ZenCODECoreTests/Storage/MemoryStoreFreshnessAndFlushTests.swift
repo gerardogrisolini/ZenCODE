@@ -50,6 +50,35 @@ struct MemoryStoreFreshnessTests {
     }
 
     @Test
+    func updateFindsAnEntryAnotherStoreCreatedAfterThisOneWasOpened() async throws {
+        try await MemoryEmbedding.withProvider(nil) {
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("memory-update-freshness-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let file = directory.appendingPathComponent("memory.graph.json")
+
+            // Two stores on one file stand for two zen processes; B is opened
+            // before A writes, so its live graph never contains the entry.
+            let storeA = try await MemoryGraphStore.open(graphURL: file)
+            let storeB = try await MemoryGraphStore.open(graphURL: file)
+            let created = try await storeA.writeDetailed(content: "Summary: created by A", category: .fact, tags: []).entry
+
+            let updated = try await storeB.update(
+                id: created.id,
+                content: "Summary: updated by B",
+                tags: nil,
+                updatedAt: Date(),
+                timeZone: .current
+            )
+
+            #expect(updated.id == created.id)
+            #expect(updated.content.contains("updated by B"))
+            #expect(try await storeA.entry(id: created.id)?.content == updated.content)
+            #expect(try await JSONMemoryPersistence(url: file).load().memories[created.id]?.content == updated.content)
+        }
+    }
+
+    @Test
     func ordinaryReloadFailureFallsBackToLocalGraph() async throws {
         var seeded = MemoryGraph()
         seeded.addMemory(EngineMemoryEntry(id: "local", category: .fact, content: "local fact survives"))

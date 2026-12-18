@@ -95,6 +95,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
   one cell (`…`), keeping values that already fit (`#`, `1`, `✓`); if even
   that is too wide, the terminal shows the columns in groups, each with its
   own headers.
+- `memory.update` no longer answers "not found" for an entry another zen
+  session on the same project has just created: the existence check now reads
+  the graph from disk instead of the one the process holds in memory.
 
 ## [10.0.0] - 2026-12-17
 

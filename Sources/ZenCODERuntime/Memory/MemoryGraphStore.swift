@@ -392,7 +392,7 @@ package actor MemoryGraphStore {
         guard !normalizedContent.isEmpty else {
             throw MemoryServiceError.missingField("content")
         }
-        guard let current = await engine.snapshot().memories[id],
+        guard let current = try await engine.freshSnapshotForReadOnly().memories[id],
               visibility?.allows(current) ?? true else {
             throw MemoryServiceError.entryNotFound(rawIdentifier)
         }
