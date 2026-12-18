@@ -697,9 +697,10 @@ are sub-states of their own: `turn` (phase, the text still streaming in
 log in blocks, closed where the session transcript closes them. The log also
 holds entries that no projection does: a `contextCompaction` entry records
 that the runtime compacted the conversation by itself while a turn ran (the
-`DirectAgentContextCompaction` payload says how much was folded into the memory
-summary, attachments included), and an app that draws it reads it from the
-`log`. A client that switches over `ChatTurnEntry.Kind` has a `default` case
+`DirectAgentContextCompaction` payload counts messages and attachments removed
+from the recent window, not how many are represented in the summary), and an
+app that draws it reads it from the `log`. A client that switches over
+`ChatTurnEntry.Kind` has a `default` case
 for the kinds a minor release adds.
 
 `ChatPendingRequestHost` is a host that publishes every interaction the

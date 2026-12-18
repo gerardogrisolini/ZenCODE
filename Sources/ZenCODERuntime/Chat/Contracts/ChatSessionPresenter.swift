@@ -21,8 +21,8 @@ public protocol ChatSessionPresenter: Sendable {
     func presentContextWindow(_ status: DirectAgentContextWindowStatus) async
     /// The runtime compacted the conversation by itself while the turn ran
     /// (before a request, or to retry after the provider refused one for the
-    /// context limit): the older messages, with the attachments they carried,
-    /// are now a memory summary. Only a channel that draws it implements it;
+    /// context limit): older messages and their attachments have left the
+    /// recent window. Only a channel that draws it implements it;
     /// it is not a ``ChatSessionNotice``, and a channel that ignores it keeps
     /// its behavior. The ``ChatSessionStateReducer`` logs it as a
     /// ``ChatTurnEntry/Kind/contextCompaction(_:)`` entry.

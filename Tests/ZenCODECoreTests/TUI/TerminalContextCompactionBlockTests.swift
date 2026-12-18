@@ -58,10 +58,27 @@ struct TerminalContextCompactionBlockTests {
         #expect(rows == [
             "╭─ Context compacted · automatic ───────────────╮",
             "│ Tokens    182.4k → 41.2k est. (window 200.0k) │",
-            "│ Messages  38 summarized · 6 recent kept       │",
+            "│ Messages  38 removed · 6 recent kept          │",
             "│ Removed   1 image                             │",
             "╰───────────────────────────────────────────────╯"
         ])
+    }
+
+    @Test
+    func removedMessagesAreNotPromisedAsSummarized() {
+        let history = (0..<16).map { index in
+            AgentRuntimeMessage(role: index.isMultiple(of: 2) ? .user : .assistant,
+                                content: String(repeating: "Word ", count: 196))
+        }
+        let result = AgentConversationCompactionSupport.compactedMessagesIfNeeded(
+            history, budget: .init(contextWindowTokens: 3_334)
+        )
+        #expect(result.compactedSystemPrompt == "")
+        let notice = DirectAgentContextCompaction(trigger: .automatic, result: result)
+        let rows = Self.rows(notice, width: 78)
+        #expect(rows.contains { $0.contains("12 removed · 4 recent kept") })
+        let search = ContextCompactionFormatting.searchText(for: notice)
+        #expect(search.contains("Messages 12 removed · 4 recent kept"))
     }
 
     // MARK: - Width

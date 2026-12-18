@@ -38,6 +38,8 @@ extension TerminalMarkdownStreamFormatter {
             return trimmed.hasPrefix(">")
         case .table:
             return isPotentialTableRow(trimmed)
+        case .quotedTable:
+            return trimmed.hasPrefix(">") && isPotentialTableRow(trimmed)
         }
     }
 
@@ -65,7 +67,7 @@ extension TerminalMarkdownStreamFormatter {
             // inline `**` span is still open across lines (see the balance guard
             // in handleCompleteLine), in which case the block keeps buffering.
             return trimmed.hasPrefix(">")
-        case .tableCandidate, .table, .none:
+        case .tableCandidate, .table, .quotedTable, .none:
             return false
         }
     }
@@ -103,6 +105,15 @@ extension TerminalMarkdownStreamFormatter {
         // delimiter row. This one-line candidate state avoids buffering ordinary
         // prose or shell pipelines that happen to contain pipe characters.
         pipeCountOutsideInlineCode(in: trimmed) > 0
+    }
+
+    /// Keep the original quote markers for Markdown parsing. Only a header
+    /// followed by a delimiter should delay incremental quote rendering.
+    func confirmsQuotedTable(_ trimmed: String) -> Bool {
+        guard trimmed.first == ">", blockLines.count == 1, let header = blockLines.first,
+              isPotentialTableRow(header) else { return false }
+        let delimiter = trimmed.drop(while: { $0 == ">" || $0.isWhitespace })
+        return isTableDelimiterRow(String(delimiter))
     }
 
     func isTableDelimiterRow(_ trimmed: String) -> Bool {

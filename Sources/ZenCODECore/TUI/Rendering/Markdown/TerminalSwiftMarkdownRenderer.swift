@@ -509,10 +509,44 @@ struct TerminalSwiftMarkdownRenderer: MarkupVisitor {
             bodyRows.indices.filter { isTableSeparatorRow(bodyRows[$0]) }
         )
 
-        var widths = [Int](repeating: 0, count: columnCount)
-        for (index, cell) in headerCells.enumerated() {
-            widths[index] = max(widths[index], TerminalANSIText.visibleWidth(cell))
+        let alignments = columnAlignments(for: table, columnCount: columnCount)
+        let terminalWidth = renderWidth
+        let width = terminalWidth > 0 ? max(1, terminalWidth - enclosingIndentWidth) : 0
+        // Even a one-cell column needs two spaces and a border. Split only
+        // when that minimum cannot fit, keeping each column with its header.
+        if width > 0, columnCount * 4 + 1 > width {
+            // Leave room for short labels rather than filling the first
+            // grid with one-cell ellipses and leaving the last nearly empty.
+            let groupSize = max(1, (width - 1) / 6)
+            return stride(from: 0, to: columnCount, by: groupSize).map { start in
+                let columns = start..<min(start + groupSize, columnCount)
+                return renderGrid(
+                    header: Array(headerCells[columns]), rows: bodyRows.map { Array($0[columns]) },
+                    alignments: Array(alignments[columns]), separators: separatorRowIndices, width: width
+                )
+            }.joined(separator: "\n")
         }
+        return renderGrid(
+            header: headerCells, rows: bodyRows, alignments: alignments,
+            separators: separatorRowIndices, width: width
+        )
+    }
+
+    private func renderGrid(
+        header headerCells: [String],
+        rows bodyRows: [[String]],
+        alignments: [Table.ColumnAlignment?],
+        separators separatorRowIndices: Set<Int>,
+        width: Int
+    ) -> String {
+        if width > 0, width < 5 {
+            // Not even a single framed column fits.
+            let values = [headerCells[0]] + bodyRows.enumerated().compactMap { index, row in
+                separatorRowIndices.contains(index) ? nil : row[0]
+            }
+            return values.map { Self.fitted($0, to: width) }.joined(separator: "\n")
+        }
+        var widths = headerCells.map(TerminalANSIText.visibleWidth)
         for (rowIndex, row) in bodyRows.enumerated() {
             guard !separatorRowIndices.contains(rowIndex) else { continue }
             for (index, cell) in row.enumerated() {
@@ -520,48 +554,16 @@ struct TerminalSwiftMarkdownRenderer: MarkupVisitor {
             }
         }
 
-        // When the terminal width is known, shrink columns so the table fits.
-        // Account for borders: each column has 1 space of padding on each side
-        // plus a border character, plus the leftmost border. The columns that
-        // enclosing lists and quotes prepend to every line are not available.
-        let terminalWidth = renderWidth
-        let tableWidth = terminalWidth > 0 ? max(1, terminalWidth - enclosingIndentWidth) : 0
-        if tableWidth > 0 {
-            let overhead = columnCount * 3 + 1
-            let available = max(tableWidth - overhead, columnCount)
-            var currentTotal = widths.reduce(0, +)
-            if currentTotal > available {
-                // Preserve narrow categorical columns while reducing the widest
-                // prose columns first. Proportional scaling would shrink a
-                // `Status` column to `St…` merely because a neighboring plan
-                // description is long. Only a table that still does not fit
-                // shrinks its columns further, down to a single column (`…`).
-                for minColumnWidth in [3, 1] {
-                    let minimumWidths = widths.map { min($0, minColumnWidth) }
-                    while currentTotal > available,
-                          let widest = widths.indices
-                            .filter({ widths[$0] > minimumWidths[$0] })
-                            .max(by: { widths[$0] < widths[$1] }) {
-                        widths[widest] -= 1
-                        currentTotal -= 1
-                    }
-                }
-                // Truncate cell content to the new widths. A cell that already
-                // fits stays whole: truncating it to a one-column width would
-                // replace even a one-character value with `…`.
-                headerCells = headerCells.enumerated().map { index, cell in
-                    Self.fitted(cell, to: widths[index])
-                }
-                bodyRows = bodyRows.enumerated().map { rowIndex, row in
-                    guard !separatorRowIndices.contains(rowIndex) else { return row }
-                    return row.enumerated().map { index, cell in
-                        Self.fitted(cell, to: widths[index])
-                    }
-                }
+        // Shrinking the widest column first preserves narrow labels. The
+        // grid already fits at one cell per column, so no second pass is needed.
+        if width > 0 {
+            let available = width - widths.count * 3 - 1
+            var total = widths.reduce(0, +)
+            while total > available, let widest = widths.indices.max(by: { widths[$0] < widths[$1] }) {
+                widths[widest] -= 1
+                total -= 1
             }
         }
-
-        let alignments = columnAlignments(for: table, columnCount: columnCount)
 
         var lines: [String] = []
         lines.append(renderTableBorder(widths: widths, kind: .top))
@@ -638,7 +640,7 @@ struct TerminalSwiftMarkdownRenderer: MarkupVisitor {
         for (index, cell) in cells.enumerated() {
             let width = widths[index]
             let alignment = alignments.indices.contains(index) ? alignments[index] : nil
-            let padded = padCell(cell, to: width, alignment: alignment)
+            let padded = padCell(Self.fitted(cell, to: width), to: width, alignment: alignment)
             let styled = isHeader ? styleTableHeaderCell(padded) : padded
             rendered.append(" \(styled) ")
         }

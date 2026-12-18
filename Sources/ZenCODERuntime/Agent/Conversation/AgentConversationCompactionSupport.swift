@@ -170,12 +170,9 @@ public enum AgentConversationCompactionSupport {
         )
     }
 
-    /// What a compaction that keeps `keptRecentMessageCount` messages folds
-    /// into the memory summary: the conversation messages before that recent
-    /// window and the attachments they carry, which the summary reduces to a
-    /// count ("1 image(s)") and the model no longer receives. The system
-    /// prompt and the protected dynamic context are not conversation messages
-    /// and are never summarized.
+    /// The messages removed from the recent window and their attachments.
+    /// A summary can represent only a sample of them. The system prompt and
+    /// protected dynamic context are never part of this count.
     private static func summarizedContent(
         of messages: [AgentRuntimeMessage],
         keptRecentMessageCount: Int
@@ -276,6 +273,7 @@ public enum AgentConversationCompactionSupport {
             AgentConversationCompactionPolicy.minimumRecentMessageCount,
             maximumRecentMessageCount
         )
+        let priorEntries = normalizedPriorSummary(split.priorSummary).map(priorSummaryEntries(from:)) ?? []
         let entrySource = SummaryEntrySource(conversationMessages: conversationMessages)
         var summaryCharacterLimit = AgentConversationCompactionPolicy.summaryCharacterBudget(
             forTargetTokenCount: targetTokenCount
@@ -304,9 +302,9 @@ public enum AgentConversationCompactionSupport {
         }
         // The estimator sums characters then rounds ONCE, so omitting the summary
         // is an additive lower bound independent of the summary renderer.
-        let feasibleCounts = Set(recentCounts.filter { count in
-            Int((Double(fixedCharacters + suffixCharacters[count]) / 4.0).rounded(.up)) <= targetTokenCount
-        })
+        let feasibleCounts = recentCounts.filter { count in
+            estimatedTokenCount(forCharacterCount: fixedCharacters + suffixCharacters[count]) <= targetTokenCount
+        }
 
         func makeCandidate(recentMessageCount: Int, summaryLimit: Int) -> Candidate? {
             guard recentMessageCount >= 1,
@@ -318,9 +316,8 @@ public enum AgentConversationCompactionSupport {
             guard splitIndex > 0 else {
                 return nil
             }
-            let recentMessages = Array(conversationMessages.suffix(recentMessageCount))
             let summary = conversationMemorySummary(
-                priorSummary: split.priorSummary,
+                priorEntries: priorEntries,
                 entries: entrySource.entries(forOlderMessageCount: splitIndex),
                 maxCharacters: summaryLimit
             )
@@ -335,11 +332,14 @@ public enum AgentConversationCompactionSupport {
             if let dynamicContextMessage = split.dynamicContextMessage {
                 candidateMessages.append(dynamicContextMessage)
             }
-            candidateMessages.append(contentsOf: recentMessages)
+            // Only the system prompt changes. Reuse the measured suffix and
+            // round once, exactly as if we had measured the whole array.
+            let characters = estimatedCharacterCount(for: candidateMessages) + suffixCharacters[recentMessageCount]
+            candidateMessages.append(contentsOf: conversationMessages.suffix(recentMessageCount))
 
             return Candidate(
                 messages: candidateMessages,
-                estimatedTokenCount: estimatedTokenCount(for: candidateMessages),
+                estimatedTokenCount: estimatedTokenCount(forCharacterCount: characters),
                 compactedSystemPrompt: systemPrompt,
                 keptRecentMessageCount: recentMessageCount
             )
@@ -349,7 +349,7 @@ public enum AgentConversationCompactionSupport {
         // feasible ones are rendered here: a low target on a long history would
         // otherwise pay one full render per suffix it is about to discard.
         while true {
-            for count in recentCounts where feasibleCounts.contains(count) {
+            for count in feasibleCounts {
                 guard let candidate = makeCandidate(
                     recentMessageCount: count, summaryLimit: summaryCharacterLimit
                 ) else { continue }

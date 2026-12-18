@@ -17,9 +17,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
   the context limit, the terminal now writes a framed block into the chat and
   the macOS app shows a card in the transcript (`Context compacted · automatic`,
   or `· retry after context limit`) with the estimated tokens before and after
-  (and the context window), the messages summarized and kept, and, when there
-  were any, the images and files that went into the summary and that the model
-  no longer receives. The terminal block never exceeds the terminal width,
+  (and the context window), the messages removed from the recent window and
+  kept, and any images and files the model no longer receives. The removed
+  count does not imply that every message made it into the summary.
+  The terminal block never exceeds the terminal width,
   drops its detail on a narrow terminal, and has no color when the output is
   not a terminal; the transcript search of the app finds the card. Before, the
   only trace was a diagnostic text that no channel showed. Runtime API:
@@ -43,15 +44,19 @@ Release tags follow the strict `vX.Y.Z` contract described in
   250,000 tokens; every image now counts a fixed 4,800 tokens (what a
   full-screen screenshot costs on Claude 4.7 and later, and about what a
   Retina screenshot costs on recent OpenAI models) in every compaction
-  estimate. The requests sent are unchanged.
+  estimate. Image examples in tool schemas and arguments still count as text.
+  The requests sent are unchanged.
+- Compaction reuses prepared summary text and measured message lengths when
+  recent images leave little room for a summary, without changing which
+  messages are kept.
 
 - Terminal: a Markdown table stays within the terminal width when it sits in a
   list item or a quote: its columns leave room for the indent and the bar those
   blocks add, so the terminal no longer folds its rows and breaks the borders.
-  A table with many columns that does not fit at three columns per column
-  shrinks them further, down to one (`…`), and a shrunk table keeps whole the
-  values that already fit their column (`#`, `1`, `✓`) instead of turning them
-  into `…`.
+  Tables in streamed quotes keep their rows together. Columns shrink down to
+  one cell (`…`), keeping values that already fit (`#`, `1`, `✓`); if even
+  that is too wide, the terminal shows the columns in groups, each with its
+  own headers.
 
 ## [10.0.0] - 2026-12-17
 

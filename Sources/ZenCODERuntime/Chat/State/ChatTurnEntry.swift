@@ -63,10 +63,9 @@ public struct ChatTurnEntry: Sendable, Equatable, Identifiable {
         /// A `/goal` workflow changed state.
         case workflowNotice(ChatWorkflowNotice)
         /// The runtime compacted the conversation by itself while the turn
-        /// ran (``ChatSessionPresenter/presentContextCompaction(_:)``): the
-        /// older messages are now a memory summary, and the payload says how
-        /// much was folded away, notably the attachments the model no longer
-        /// receives. It is in the log only: no projection of the snapshot
+        /// ran (``ChatSessionPresenter/presentContextCompaction(_:)``). The
+        /// payload counts messages and attachments removed from the recent
+        /// window. It is in the log only: no projection of the snapshot
         /// holds it (it is not a ``ChatSessionSnapshot/notices`` entry), the
         /// session transcript does not record it, so a restored log never
         /// has it and ``ChatTurnEntry/transcriptMessages(from:)`` skips it.

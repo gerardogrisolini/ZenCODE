@@ -47,7 +47,7 @@ public enum AnthropicSubscriptionRequestBuilder {
 
     /// The output formatting of the request body; `JSONValue.jsonData` adds
     /// `.sortedKeys`, as it does for the estimate.
-    static let requestOutputFormatting: JSONEncoder.OutputFormatting = [.withoutEscapingSlashes]
+    static let requestOutputFormatting = SubscriptionCompactionSupport.serializedPayloadOutputFormatting
 
     /// Builds `body` with `messages`, `system`, and the non-empty `tools`, then
     /// sanitizes, converts, and encodes it once.
@@ -109,10 +109,7 @@ public enum AnthropicSubscriptionRequestBuilder {
             estimatedContextByteCount = byteCount
             estimatedContextTokens = SubscriptionCompactionSupport.tokenEstimate(
                 serializedByteCount: byteCount,
-                inlineImages: SubscriptionCompactionSupport.InlineImages(
-                    in: .object(fields.filter { estimatedKeys.contains($0.key) }),
-                    outputFormatting: requestOutputFormatting
-                )
+                messages: fields["messages"]?.arrayValue ?? []
             )
         } else {
             // Not reached in practice (a converted JSON value always encodes);

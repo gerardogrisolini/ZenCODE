@@ -42,8 +42,8 @@ public struct ZenTranscriptItem: Identifiable, Equatable, Sendable {
         /// A `/goal` workflow changed state.
         case workflowNotice(ChatWorkflowNotice)
         /// The runtime compacted the conversation by itself while a turn ran
-        /// (`ChatTurnEntry.Kind.contextCompaction`): the card of what was
-        /// folded into the memory summary.
+        /// (`ChatTurnEntry.Kind.contextCompaction`): the card reports what
+        /// left the recent window.
         case contextCompaction(DirectAgentContextCompaction)
         /// The reconciled file changes of a turn, after its last row.
         case fileChangeSummary(TurnFileChangeSummary)

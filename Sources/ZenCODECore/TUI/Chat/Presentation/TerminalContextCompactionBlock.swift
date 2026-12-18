@@ -14,7 +14,7 @@ import ZenCODERuntime
 /// ```
 /// ╭─ Context compacted · automatic ───────────────╮
 /// │ Tokens    182.4k → 41.2k est. (window 200.0k) │
-/// │ Messages  38 summarized · 6 recent kept       │
+/// │ Messages  38 removed · 6 recent kept          │
 /// │ Removed   1 image                             │
 /// ╰───────────────────────────────────────────────╯
 /// ```
@@ -32,14 +32,7 @@ enum TerminalContextCompactionBlock {
     /// The two cells of chrome on each side of a row: `│ ` and ` │`.
     private static let sideChromeWidth = 2
 
-    /// One line of the body: a label and the text that says it, written in
-    /// several forms from the most to the least detailed.
-    private struct Row {
-        let label: String
-        let values: [String]
-        /// A row of what the model no longer receives, drawn in the accent.
-        let isLoss: Bool
-    }
+    private typealias Row = ContextCompactionFormatting.Row
 
     /// A row that fits: the label with the gap that follows it, and the value.
     private struct FittedRow {
@@ -59,8 +52,8 @@ enum TerminalContextCompactionBlock {
         isStyled: Bool
     ) -> [String] {
         let width = max(width, 1)
-        let bodyRows = bodyRows(for: compaction)
-        let titles = titleForms(for: compaction.trigger)
+        let bodyRows = ContextCompactionFormatting.rows(for: compaction)
+        let titles = ContextCompactionFormatting.titleForms(for: compaction.trigger)
         guard width >= minimumFramedWidth else {
             return unframedRows(titles: titles, bodyRows: bodyRows, width: width, isStyled: isStyled)
         }
@@ -125,64 +118,6 @@ enum TerminalContextCompactionBlock {
         return rows
     }
 
-    // MARK: - Content
-
-    private static func titleForms(for trigger: DirectAgentContextCompaction.Trigger) -> [String] {
-        switch trigger {
-        case .automatic:
-            return ["Context compacted · automatic", "Context compacted", "Compacted"]
-        case .contextLimitRetry:
-            return [
-                "Context compacted · retry after context limit",
-                "Context compacted · retry",
-                "Context compacted",
-                "Compacted"
-            ]
-        }
-    }
-
-    private static func bodyRows(for compaction: DirectAgentContextCompaction) -> [Row] {
-        let before = StatusMetricsFormatting.contextTokenCountText(compaction.originalEstimatedTokenCount)
-        let after = StatusMetricsFormatting.contextTokenCountText(compaction.estimatedTokenCount)
-        var tokenForms = ["\(before) → \(after) est.", "\(before) → \(after)"]
-        if let window = compaction.contextWindowTokens, window > 0 {
-            let windowText = StatusMetricsFormatting.contextTokenCountText(window)
-            tokenForms.insert("\(before) → \(after) est. (window \(windowText))", at: 0)
-        }
-
-        let summarized = compaction.summarizedMessageCount
-        let kept = compaction.keptRecentMessageCount
-        var rows = [
-            Row(label: "Tokens", values: tokenForms, isLoss: false),
-            Row(
-                label: "Messages",
-                values: [
-                    "\(summarized) summarized · \(kept) recent kept",
-                    "\(summarized) summarized · \(kept) kept",
-                    "\(summarized) old · \(kept) kept"
-                ],
-                isLoss: false
-            )
-        ]
-
-        var removed: [String] = []
-        if compaction.removedImageCount > 0 {
-            removed.append(counted(compaction.removedImageCount, "image"))
-        }
-        if compaction.removedFileCount > 0 {
-            removed.append(counted(compaction.removedFileCount, "file"))
-        }
-        if !removed.isEmpty {
-            rows.append(Row(label: "Removed", values: [removed.joined(separator: " · ")], isLoss: true))
-        }
-        return rows
-    }
-
-    /// `1 image`, `2 images`.
-    private static func counted(_ count: Int, _ noun: String) -> String {
-        "\(count) \(noun)\(count == 1 ? "" : "s")"
-    }
-
     // MARK: - Fitting
 
     /// The first form of `row` that fits `width`, with its label aligned to
@@ -191,19 +126,18 @@ enum TerminalContextCompactionBlock {
     /// label and a single space; else its shortest form cut to the space the
     /// label leaves.
     private static func fitted(_ row: Row, labelWidth: Int?, width: Int) -> FittedRow {
-        if let labelWidth {
-            let labelCells = TerminalANSIText.visibleWidth(row.label)
-            let aligned = row.label
-                + String(repeating: " ", count: max(labelWidth - labelCells, 0)) + "  "
-            for value in row.values
-            where TerminalANSIText.visibleWidth(aligned) + TerminalANSIText.visibleWidth(value) <= width {
-                return FittedRow(label: aligned, value: value, isLoss: row.isLoss)
-            }
-        }
+        let values = [row.value] + row.shorterValues
         let compact = row.label + " "
-        for value in row.values
-        where TerminalANSIText.visibleWidth(compact) + TerminalANSIText.visibleWidth(value) <= width {
-            return FittedRow(label: compact, value: value, isLoss: row.isLoss)
+        var labels = [compact]
+        if let labelWidth {
+            let gap = max(labelWidth - TerminalANSIText.visibleWidth(row.label), 0) + 2
+            labels.insert(row.label + String(repeating: " ", count: gap), at: 0)
+        }
+        for label in labels {
+            let room = width - TerminalANSIText.visibleWidth(label)
+            if let value = values.first(where: { TerminalANSIText.visibleWidth($0) <= room }) {
+                return FittedRow(label: label, value: value, isLoss: row.isLoss)
+            }
         }
         let room = max(width - TerminalANSIText.visibleWidth(compact), 0)
         guard room > 0 else {
@@ -215,7 +149,7 @@ enum TerminalContextCompactionBlock {
         }
         return FittedRow(
             label: compact,
-            value: TerminalANSIText.truncate(row.values[row.values.count - 1], to: room),
+            value: TerminalANSIText.truncate(values.last ?? row.value, to: room),
             isLoss: row.isLoss
         )
     }

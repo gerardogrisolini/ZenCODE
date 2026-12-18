@@ -76,7 +76,7 @@ public struct TerminalMarkdownStreamFormatter {
     private var streamingOrderedStart: Int?
     private var nextOrderedNumber = 0
     // Set once the active table block has hit its cap and emitted its
-    // truncation marker. While true the block stays open (blockKind == .table)
+    // truncation marker. While true the table (quoted or not) stays open
     // so further table rows are routed here and discarded instead of being
     // flushed as new prose, keeping buffering bounded. A following non-table
     // line ends the block normally and resets this flag (see `flushBlock`).
@@ -421,6 +421,9 @@ public struct TerminalMarkdownStreamFormatter {
             return flushed + handleCompleteLine(line, appendsNewline: appendsNewline)
         }
 
+        if blockKind == .blockQuote, confirmsQuotedTable(trimmed) {
+            blockKind = .quotedTable
+        }
         if blockKind != nil {
             // Lists and blockquotes stream incrementally: when a new top-level
             // item or quote line begins, the buffered content is already a
@@ -525,7 +528,7 @@ public struct TerminalMarkdownStreamFormatter {
         // its one-line candidate (an arbitrarily long header awaiting a
         // delimiter) use the dedicated cap; a partial table never takes the
         // generic flush, which would yield an incoherent layout.
-        if blockKind == .table || blockKind == .tableCandidate {
+        if blockKind == .table || blockKind == .quotedTable || blockKind == .tableCandidate {
             return exceedsBufferCap(
                 lineCount: Self.maxBufferedTableLineCount,
                 characterCount: Self.maxBufferedTableCharacterCount
@@ -551,7 +554,7 @@ public struct TerminalMarkdownStreamFormatter {
         // append an explicit dim truncation marker, then mark the block as
         // truncated so subsequent rows are discarded. This never flushes a
         // half-table as raw markdown, which would corrupt the column layout.
-        if blockKind == .table {
+        if blockKind == .table || blockKind == .quotedTable {
             return flushTruncatedTable()
         }
         if blockKind == .list {
@@ -573,7 +576,7 @@ public struct TerminalMarkdownStreamFormatter {
 
     /// Explicit degradation for a table past its buffering cap: the buffered rows
     /// render as one coherent table followed by a dim truncation marker. The
-    /// block stays `.table` so further rows are discarded (bounded memory),
+    /// block stays open so further rows are discarded (bounded memory),
     /// while a following non-table line ends it normally and is never lost.
     private mutating func flushTruncatedTable() -> String {
         let lines = blockLines

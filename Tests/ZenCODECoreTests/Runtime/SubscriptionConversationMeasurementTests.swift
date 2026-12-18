@@ -131,29 +131,10 @@ struct SubscriptionConversationMeasurementTests {
         ]
     }
 
-    /// `remoteHistory(turns: 50, fillerRepeats: 20)` whose last ten turns are
-    /// text only: its images (ten of them) all lie in the older turns.
-    ///
-    /// An image costs `AgentConversationCompactionSupport.estimatedImageTokenCount`
-    /// (4,800 tokens). One in the minimum recent window of the small targets
-    /// below leaves the memory summary almost no room, and `bestCandidate` then
-    /// lowers the summary budget one character at a time (its known worst case,
-    /// O(summary budget × feasible suffixes)): about 6 s per compaction, 27 s
-    /// for this suite. The suite checks measurement reuse and the turn-memory
-    /// rewrites, not that search, so the recent turns carry no image.
+    /// Keep the images in recent turns too: on a tight budget this exercises
+    /// repeated summary fits against the same measured conversation.
     private static var largeHistory: [[String: Any]] {
-        var turn = -1
-        return AnthropicRequestFixtures.remoteHistory(turns: 50, fillerRepeats: 20).map { message in
-            if (message["role"] as? String) == "user" {
-                turn += 1
-            }
-            guard turn >= 40, let items = message["content"] as? [[String: Any]] else {
-                return message
-            }
-            var textOnly = message
-            textOnly["content"] = items.filter { ($0["type"] as? String) != "image_url" }
-            return textOnly
-        }
+        AnthropicRequestFixtures.remoteHistory(turns: 50, fillerRepeats: 20)
     }
 
     @Test func measurementMatchesTheSharedEstimator() {

@@ -15,163 +15,73 @@ import Foundation
 import ToolCore
 
 enum SubscriptionCompactionSupport {
-    /// The output formatting of ``serializedPayloadTokenEstimate(_:)``;
-    /// `JSONValue.jsonData` adds `.sortedKeys`.
+    /// Both estimates and the Anthropic body leave base64 slashes unescaped.
     static let serializedPayloadOutputFormatting: JSONEncoder.OutputFormatting = [.withoutEscapingSlashes]
 
-    /// Coarse request estimate used only to decide whether compaction is needed.
-    ///
-    /// Inline images are charged their fixed cost instead of their encoded
-    /// bytes: see ``tokenEstimate(serializedByteCount:inlineImages:)``.
     static func serializedPayloadTokenEstimate(_ payload: [String: Any]) -> Int? {
-        guard !payload.isEmpty else {
-            return nil
-        }
+        guard !payload.isEmpty else { return nil }
         let value = JSONValue(jsonObject: payload)
-        guard let data = try? value.jsonData(outputFormatting: serializedPayloadOutputFormatting) else {
-            return nil
-        }
+        guard let data = try? value.jsonData(outputFormatting: serializedPayloadOutputFormatting),
+              let fields = value.objectValue else { return nil }
         return tokenEstimate(
             serializedByteCount: data.count,
-            inlineImages: InlineImages(
-                in: value,
-                outputFormatting: serializedPayloadOutputFormatting
-            )
+            messages: (fields["messages"] ?? fields["input"])?.arrayValue ?? []
         )
     }
 
-    /// ``serializedPayloadTokenEstimate(_:)`` of a payload whose serialization
-    /// is `serializedByteCount` bytes long and holds `inlineImages`: a quarter
-    /// token per byte that is not image data, rounded up, plus
-    /// `AgentConversationCompactionSupport.estimatedImageTokenCount` per
-    /// image; at least 1, and `nil` without bytes.
-    ///
-    /// A provider charges an image by its pixels, not by its base64: counted
-    /// as bytes, one screenshot of 1 MB weighed about 250,000 tokens, made the
-    /// inflation factor over the shared estimator (which counts the same
-    /// fixed cost) explode, and compacted a short conversation. Without
-    /// images the value is the plain quarter token per byte.
-    static func tokenEstimate(
-        serializedByteCount: Int,
-        inlineImages: InlineImages = .none
-    ) -> Int? {
-        guard serializedByteCount > 0 else {
+    /// Only message content can carry images. Schemas, tool arguments and
+    /// reasoning are JSON text even if they contain an example image object.
+    static func tokenEstimate(serializedByteCount: Int, messages: [JSONValue] = []) -> Int? {
+        guard serializedByteCount > 0 else { return nil }
+        var textBytes = serializedByteCount
+        var imageTokens = 0
+        func chargeImage(_ block: JSONValue) {
+            guard let data = inlineImageData(in: block) else { return }
+            textBytes -= imageStringByteCount(data)
+            imageTokens += AgentConversationCompactionSupport.estimatedImageTokenCount
+        }
+        for message in messages {
+            guard let fields = message.objectValue,
+                  fields["role"] == .string("user") || fields["role"] == .string("tool"),
+                  let content = fields["content"]?.arrayValue else { continue }
+            for block in content {
+                if let result = block.objectValue, result["type"] == .string("tool_result") {
+                    // Anthropic keeps tool images in the result. Responses
+                    // sends them as a separate user message.
+                    result["content"]?.arrayValue?.forEach(chargeImage)
+                } else {
+                    chargeImage(block)
+                }
+            }
+        }
+        let textTokens = Int((Double(max(0, textBytes)) / 4).rounded(.up))
+        return max(textTokens + imageTokens, 1)
+    }
+
+    private static func inlineImageData(in block: JSONValue) -> String? {
+        guard let fields = block.objectValue else { return nil }
+        switch fields["type"]?.stringValue {
+        case "image":
+            guard let source = fields["source"]?.objectValue, source["type"] == .string("base64") else {
+                return nil
+            }
+            return source["data"]?.stringValue
+        case "input_image", "image_url":
+            let image = fields["image_url"]
+            let url = image?.stringValue ?? image?.objectValue?["url"]?.stringValue
+            return url?.hasPrefix("data:") == true ? url : nil
+        default:
             return nil
         }
-        let textByteCount = max(serializedByteCount - inlineImages.serializedByteCount, 0)
-        let imageTokens = inlineImages.count * AgentConversationCompactionSupport.estimatedImageTokenCount
-        return max(Int((Double(textByteCount) / 4.0).rounded(.up)) + imageTokens, 1)
     }
 
-    /// The images a payload inlines as data: Anthropic `image` blocks with a
-    /// `base64` source, and `input_image` or `image_url` items whose URL is a
-    /// `data:` URL. Measured by walking the payload, so the request body is
-    /// not serialized a second time.
-    ///
-    /// Images by reference (an `http` URL, a file id) carry no data and are
-    /// not counted: the shared estimator does not count them either, since
-    /// only data URLs become runtime attachments.
-    struct InlineImages: Sendable, Equatable {
-        /// How many inline images the payload holds.
-        private(set) var count = 0
-        /// The bytes their data strings take in the serialization, quotes
-        /// and escape sequences included.
-        private(set) var serializedByteCount = 0
+    private static let jsonEscapes = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "\"\\"))
 
-        static let none = InlineImages()
-
-        private init() {}
-
-        /// The inline images of `value` serialized with `outputFormatting`,
-        /// which decides whether `/`, frequent in base64, is escaped.
-        init(in value: JSONValue, outputFormatting: JSONEncoder.OutputFormatting) {
-            self.init()
-            add(value, escapesSlashes: !outputFormatting.contains(.withoutEscapingSlashes))
-        }
-
-        private mutating func add(_ value: JSONValue, escapesSlashes: Bool) {
-            switch value {
-            case let .object(fields):
-                if let data = Self.inlineImageData(in: fields) {
-                    count += 1
-                    serializedByteCount += SubscriptionCompactionSupport.serializedJSONStringByteCount(
-                        data,
-                        escapesSlashes: escapesSlashes
-                    )
-                    return
-                }
-                for child in fields.values {
-                    add(child, escapesSlashes: escapesSlashes)
-                }
-            case let .array(items):
-                for item in items {
-                    add(item, escapesSlashes: escapesSlashes)
-                }
-            case .string, .number, .bool, .null:
-                return
-            }
-        }
-
-        /// The data string of `fields` when they are an inline image.
-        private static func inlineImageData(in fields: [String: JSONValue]) -> String? {
-            guard case let .string(type)? = fields["type"] else {
-                return nil
-            }
-            switch type {
-            case "image":
-                // Anthropic: {"type":"image","source":{"type":"base64","data":…}}
-                guard case let .object(source)? = fields["source"],
-                      case .string("base64")? = source["type"],
-                      case let .string(data)? = source["data"] else {
-                    return nil
-                }
-                return data
-            case "input_image", "image_url":
-                // Responses: {"type":"input_image","image_url":"data:…"};
-                // Chat Completions: {"type":"image_url","image_url":{"url":"data:…"}}.
-                let url: String
-                switch fields["image_url"] {
-                case let .string(string)?:
-                    url = string
-                case let .object(object)?:
-                    guard case let .string(string)? = object["url"] else {
-                        return nil
-                    }
-                    url = string
-                default:
-                    return nil
-                }
-                return url.hasPrefix("data:") ? url : nil
-            default:
-                return nil
-            }
-        }
-    }
-
-    /// The length of `string` serialized by `JSONEncoder` as a JSON string,
-    /// quotes included: `"` and `\` take two bytes, `/` two when
-    /// `escapesSlashes`, the control characters two (`\b \t \n \f \r`) or six
-    /// (`\u00XX`), and every other UTF-8 byte one.
-    static func serializedJSONStringByteCount(_ string: String, escapesSlashes: Bool) -> Int {
-        func measure(_ bytes: some Sequence<UInt8>) -> Int {
-            var count = 2
-            for byte in bytes {
-                switch byte {
-                case UInt8(ascii: "\""), UInt8(ascii: "\\"):
-                    count += 2
-                case UInt8(ascii: "/"):
-                    count += escapesSlashes ? 2 : 1
-                case 0x08, 0x09, 0x0A, 0x0C, 0x0D:
-                    count += 2
-                case 0x00..<0x20:
-                    count += 6
-                default:
-                    count += 1
-                }
-            }
-            return count
-        }
-        return string.utf8.withContiguousStorageIfAvailable { measure($0) } ?? measure(string.utf8)
+    private static func imageStringByteCount(_ data: String) -> Int {
+        // Generated base64 and data URLs require only the enclosing quotes.
+        // Leave escaping of non-standard input to the same encoder as the body.
+        guard data.rangeOfCharacter(from: jsonEscapes) != nil else { return data.utf8.count + 2 }
+        return (try? JSONValue.string(data).jsonData(outputFormatting: serializedPayloadOutputFormatting).count) ?? 0
     }
 
     /// The shared-estimator view of one exact remote-format message array:

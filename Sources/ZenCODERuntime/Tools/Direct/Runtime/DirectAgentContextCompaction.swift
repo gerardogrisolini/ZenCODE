@@ -7,10 +7,9 @@
 
 import Foundation
 
-/// The conversation was compacted while a turn ran: the older messages were
-/// replaced by a memory summary, so the model no longer receives them as they
-/// were. A channel that draws it tells the user what was folded away, notably
-/// the attachments, which the summary reduces to a count.
+/// The conversation was compacted while a turn ran. Older messages are no
+/// longer sent as they were. A summary may preserve some of their text, but
+/// the model no longer receives their attachments.
 ///
 /// Emitted as ``DirectAgentEvent/contextCompacted(_:)`` where the runtime
 /// compacts by itself. The manual `/sessions compact` does not emit it: it
@@ -34,15 +33,13 @@ public struct DirectAgentContextCompaction: Sendable, Equatable {
     public let estimatedTokenCount: Int
     /// The context window the compaction aimed at, when it is known.
     public let contextWindowTokens: Int?
-    /// The messages folded into the memory summary.
+    /// Messages removed from the recent window, not a count of summary entries.
     public let summarizedMessageCount: Int
     /// The recent messages kept as they were.
     public let keptRecentMessageCount: Int
-    /// The images of the summarized messages: the model no longer receives
-    /// them.
+    /// Images removed with the older messages.
     public let removedImageCount: Int
-    /// The other attachments of the summarized messages (videos), dropped for
-    /// the same reason.
+    /// Other attachments (videos) removed with the older messages.
     public let removedFileCount: Int
 
     public init(

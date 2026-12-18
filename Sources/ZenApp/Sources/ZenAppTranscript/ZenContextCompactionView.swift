@@ -14,15 +14,14 @@ import ZenAppTheme
 import ZenCODECore
 
 /// The card the app draws when the runtime compacts the conversation by
-/// itself while a turn runs: the older messages became a memory summary, and
-/// the card says how much was folded away.
+/// itself while a turn runs. The card reports what left the recent window.
 ///
 /// The header has the compress icon and the title in the accent color, then
 /// the reason (`automatic`, or `retry after context limit`) in the muted
 /// color. The rows below it are the ones of ``ZenContextCompactionFormatting``:
 /// `Tokens` (before → after, estimated, with the context window when it is
-/// known), `Messages` (summarized and recent kept), and, only when the summary
-/// dropped attachments, `Removed`, in the accent color because it is what the
+/// known), `Messages` (removed and kept), and, only when attachments were
+/// removed, `Removed`, in the accent color because it is what the
 /// model no longer receives. Labels are muted and values primary, in the
 /// monospaced font of the other data rows, as in the terminal.
 public struct ZenContextCompactionView: View {

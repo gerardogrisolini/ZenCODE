@@ -73,6 +73,26 @@ struct AgentConversationCompactionCountsTests {
         #expect(keptAttachments.map(\.originalFilename).contains("recent.mp4"))
     }
 
+    @Test func tightBudgetWithARecentImagePreservesTheMeasuredCandidate() {
+        let messages = (0..<80).map { index in
+            AgentRuntimeMessage(
+                role: index.isMultiple(of: 2) ? .user : .assistant,
+                content: String(repeating: "Word ", count: 200),
+                attachments: index == 78 ? [Self.image("a.png")] : []
+            )
+        }
+        let result = AgentConversationCompactionSupport.compactedMessagesIfNeeded(
+            messages, budget: .init(contextWindowTokens: 32_000, maxOutputTokens: 12_000)
+        )
+        // Characterization of the exhaustive search with only a little
+        // room left for the summary after reserving the last four messages.
+        #expect(result.keptRecentMessageCount == 4)
+        #expect(result.compactedSystemPrompt?.count == 703)
+        #expect(result.estimatedTokenCount == 6_000)
+        #expect(result.estimatedTokenCount == AgentConversationCompactionSupport.estimatedTokenCount(for: result.messages))
+        #expect(result.removedImageCount == 0)
+    }
+
     @Test func providerPreflightReportsAnAutomaticCompaction() throws {
         let result = Self.compact(Self.conversation(count: 24))
 

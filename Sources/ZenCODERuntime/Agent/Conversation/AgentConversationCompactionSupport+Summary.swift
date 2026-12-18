@@ -13,16 +13,23 @@ extension AgentConversationCompactionSupport {
     /// `tailPreservationCharacters` both the head and the tail are kept, so a
     /// fact stated at the end of a long message is not systematically lost.
     public static func compactSummaryText(_ text: String, limit: Int) -> String {
-        let normalized = text
+        let normalized = normalizedSummaryText(text)
+        return truncateSummaryText(normalized, count: normalized.count, limit: limit)
+    }
+
+    private static func normalizedSummaryText(_ text: String) -> String {
+        text
             .replacingOccurrences(of: "\n", with: " ")
             .replacingOccurrences(of: "  ", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
+    private static func truncateSummaryText(_ normalized: String, count: Int, limit: Int) -> String {
         guard !normalized.isEmpty, limit > 0 else {
             return ""
         }
 
-        guard normalized.count > limit else {
+        guard count > limit else {
             return normalized
         }
 
@@ -51,10 +58,26 @@ extension AgentConversationCompactionSupport {
         return "\(head) \(marker) \(tail)"
     }
 
+    /// Reused for every candidate in one search. Budget allocation uses the
+    /// original length, while truncation operates on normalized text.
     struct SummaryEntry {
-        var prefix: String
-        var text: String
-        var weight: Double
+        let prefix: String
+        let weight: Double
+        let textCount: Int
+        private let normalized: String
+        private let normalizedCount: Int
+
+        init(prefix: String, text: String, weight: Double) {
+            self.prefix = prefix
+            self.weight = weight
+            textCount = text.count
+            normalized = normalizedSummaryText(text)
+            normalizedCount = normalized.count
+        }
+
+        func compacted(limit: Int) -> String {
+            truncateSummaryText(normalized, count: normalizedCount, limit: limit)
+        }
     }
 
     /// Pre-flattened summary entries with per-message prefix offsets, so every
@@ -181,7 +204,7 @@ extension AgentConversationCompactionSupport {
     }
 
     static func naturalCharacterCost(of entries: [SummaryEntry]) -> Int {
-        entries.reduce(into: 0) { $0 += $1.prefix.count + $1.text.count + 1 }
+        entries.reduce(into: 0) { $0 += $1.prefix.count + $1.textCount + 1 }
     }
 
     /// Renders the summary within `maxCharacters`.
@@ -189,7 +212,7 @@ extension AgentConversationCompactionSupport {
     /// No floor is applied here: `bestCandidate` honours the budget it was
     /// given, however small.
     static func conversationMemorySummary(
-        priorSummary: String?,
+        priorEntries: [SummaryEntry],
         entries: [SummaryEntry],
         maxCharacters: Int
     ) -> String {
@@ -214,8 +237,6 @@ extension AgentConversationCompactionSupport {
         }
 
         guard header == fullHeader else { return header }
-        let priorEntries = normalizedPriorSummary(priorSummary)
-            .map(priorSummaryEntries(from:)) ?? []
         let hasPrior = !priorEntries.isEmpty
         let hasNewFacts = !entries.isEmpty
         guard hasPrior || hasNewFacts else {
@@ -228,11 +249,7 @@ extension AgentConversationCompactionSupport {
             return header
         }
 
-        let priorLabelCost = priorEntries.isEmpty ? 0 : priorMemoryLabel.count + 1
-        let priorNaturalCost = priorEntries.isEmpty
-            ? 0
-            : naturalCharacterCost(of: priorEntries) + priorLabelCost
-        let newNaturalCost = naturalCharacterCost(of: entries)
+        let priorLabelCost = priorMemoryLabel.count + 1
 
         func priorBlock(withBudget sectionBudget: Int) -> String {
             guard hasPrior, sectionBudget > priorLabelCost else {
@@ -256,6 +273,9 @@ extension AgentConversationCompactionSupport {
 
         let body: String
         if hasPrior && hasNewFacts {
+            // Only a split budget needs the full cost of both sections.
+            let priorNaturalCost = naturalCharacterCost(of: priorEntries) + priorLabelCost
+            let newNaturalCost = naturalCharacterCost(of: entries)
             // Reserve separator, label and first provenance prefix BEFORE sharing
             // the content allowance, so prior facts aren't penalised for their label.
             let sectionsBudget = max(bodyBudget - 1, 0)
@@ -348,7 +368,7 @@ extension AgentConversationCompactionSupport {
             }
             let textBudget = budget - structuralCost
             if textBudget >= selected.count {
-                var limits = selected.map { min($0.text.count, 1) }
+                var limits = selected.map { min($0.textCount, 1) }
                 var remainingBudget = textBudget - limits.reduce(0, +)
                 var remainingWeight = selected.reduce(into: 0.0) { total, entry in
                     total += entry.weight
@@ -356,7 +376,7 @@ extension AgentConversationCompactionSupport {
 
                 for index in selected.indices {
                     let entry = selected[index]
-                    let capacity = max(entry.text.count - limits[index], 0)
+                    let capacity = max(entry.textCount - limits[index], 0)
                     let share = remainingWeight > 0
                         ? Int((Double(remainingBudget) * entry.weight / remainingWeight).rounded(.down))
                         : remainingBudget
@@ -368,14 +388,14 @@ extension AgentConversationCompactionSupport {
 
                 // Give budget left by capacity-limited early entries to later ones.
                 for index in selected.indices.reversed() where remainingBudget > 0 {
-                    let capacity = max(selected[index].text.count - limits[index], 0)
+                    let capacity = max(selected[index].textCount - limits[index], 0)
                     let additional = min(capacity, remainingBudget)
                     limits[index] += additional
                     remainingBudget -= additional
                 }
 
                 return selected.enumerated().compactMap { index, entry in
-                    let text = compactSummaryText(entry.text, limit: limits[index])
+                    let text = entry.compacted(limit: limits[index])
                     guard !text.isEmpty else {
                         return nil
                     }

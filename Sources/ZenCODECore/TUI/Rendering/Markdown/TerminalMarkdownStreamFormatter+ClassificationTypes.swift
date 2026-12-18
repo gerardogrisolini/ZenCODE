@@ -28,6 +28,7 @@ extension TerminalMarkdownStreamFormatter {
         case blockQuote
         case tableCandidate
         case table
+        case quotedTable
     }
 
     /// The exact marker that opened a fenced code block. CommonMark requires a
