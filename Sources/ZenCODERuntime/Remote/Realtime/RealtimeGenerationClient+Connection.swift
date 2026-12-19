@@ -69,7 +69,6 @@ extension RealtimeGenerationClient {
 
     static let voiceStyleInstruction = """
     Speak in short sentences. Do not use Markdown or read out code or URLs. \
-    Before using a tool, briefly announce the tool you are about to use. \
     Follow the requested response language.
     """
 

@@ -12,6 +12,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- **Live voice:** ZenCODE no longer asks live models to announce every tool
+  before using it. The general guidance to explain non-trivial actions remains.
+
 - **The model can offer to have an existing tool changed:** besides offering a
   missing tool, a coordinator that can delegate to a Builder now also offers to
   have a Builder sub-agent change an existing tool of a generated feature when

@@ -50,8 +50,9 @@ mono at 24 kHz. The API key goes in the headers, never in the URL.
 
 These models are not supported as live models:
 
-- **OpenAI GPT-Live** runs tools on a server-side backend, so it cannot use
-  ZenCODE's local tools.
+- **OpenAI GPT-Live** uses the separate Live API (`/v1/live/sessions`), not
+  the Realtime API, and hands its tools to a second, delegated backend model;
+  its live video arrives only over WebRTC, which ZenCODE does not use.
 - **Qwen-Omni-Realtime** has a workspace-dependent endpoint that cannot be
   derived from the base URL, and accepts only audio from the user.
 - **GLM-Realtime** is documented only on `open.bigmodel.cn`, while ZenCODE's
