@@ -134,12 +134,15 @@ struct RemoteTransportConnectionReuseTests {
 
         try await withFixture(configuration) { server, transport in
             _ = try await transport.sendRequest(server.request("/length"))
-            elapsed.withLock { $0 = .seconds(19) }
+            // Well inside the timeout: the real time between the two requests
+            // adds to these 10 seconds, and a loaded runner can stretch it far
+            // beyond a margin of one.
+            elapsed.withLock { $0 = .seconds(10) }
             _ = try await transport.sendRequest(server.request("/length"))
             #expect(server.acceptedConnectionCount == 1)
 
-            // 21 seconds after the second response.
-            elapsed.withLock { $0 = .seconds(40) }
+            // 21 seconds after the second response: real time only adds to it.
+            elapsed.withLock { $0 = .seconds(31) }
             let third = try await transport.sendRequest(server.request("/length"))
             #expect(third.body == Data("hello".utf8))
             #expect(server.acceptedConnectionCount == 2)
@@ -212,7 +215,7 @@ struct RemoteTransportConnectionReuseTests {
     }
 
     @Test func idleConnectionsPerEndpointAreLimited() async throws {
-        var configuration = RemoteHTTPConnectionPoolConfiguration()
+        var configuration = Self.neverExpiring
         configuration.maximumIdleConnectionsPerEndpoint = 2
 
         try await withFixture(configuration) { server, transport in
@@ -324,7 +327,7 @@ struct RemoteTransportConnectionReuseTests {
     }
 
     @Test func idleConnectionsOfAllEndpointsAreLimited() async throws {
-        var configuration = RemoteHTTPConnectionPoolConfiguration()
+        var configuration = Self.neverExpiring
         configuration.maximumIdleConnections = 2
 
         try await withFixture(configuration, serverCount: 3) { servers, transport in
@@ -546,7 +549,10 @@ struct RemoteTransportConnectionReuseTests {
 
     // MARK: - Fixture
 
-    /// Idle connections that only a release or a shutdown can close.
+    /// Idle connections that only a release, a shutdown or the end of the test
+    /// can close. The fixtures use it unless a test verifies the expiry: the 20
+    /// seconds of the default pool would also run out while a stalled runner
+    /// holds a test between the parking of a connection and its reuse.
     private static var neverExpiring: RemoteHTTPConnectionPoolConfiguration {
         var configuration = RemoteHTTPConnectionPoolConfiguration()
         configuration.idleTimeout = .seconds(3_600)
@@ -554,7 +560,7 @@ struct RemoteTransportConnectionReuseTests {
     }
 
     private func withFixture(
-        _ configuration: RemoteHTTPConnectionPoolConfiguration = .default,
+        _ configuration: RemoteHTTPConnectionPoolConfiguration = Self.neverExpiring,
         _ body: (LocalKeepAliveHTTPServer, RemoteTransportCore) async throws -> Void
     ) async throws {
         try await withFixture(configuration, serverCount: 1) { servers, transport in
@@ -565,7 +571,7 @@ struct RemoteTransportConnectionReuseTests {
     /// `serverCount` servers, one endpoint each, and a transport with its own
     /// event-loop thread.
     private func withFixture(
-        _ configuration: RemoteHTTPConnectionPoolConfiguration = .default,
+        _ configuration: RemoteHTTPConnectionPoolConfiguration = Self.neverExpiring,
         serverCount: Int,
         _ body: ([LocalKeepAliveHTTPServer], RemoteTransportCore) async throws -> Void
     ) async throws {

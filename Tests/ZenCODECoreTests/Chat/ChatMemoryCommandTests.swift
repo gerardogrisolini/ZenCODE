@@ -479,7 +479,13 @@ struct ChatMemoryCommandTests {
                 AgentRuntimeMessage(role: .assistant, content: "Done."),
             ])
             let controller = try fixture.makeController(backendFactory: { _, _ in backend })
-            try await Self.runTurn(controller)
+            // The history is scripted, so the turn needs no recall of its own. A recall would leave its maintenance
+            // pending in the process-wide store registry, and any session a test beside this one closes flushes every
+            // open store, writing it into this graph after `before` is taken. The commands below run with recall on,
+            // so one that recalled again would show the candidate.
+            try await MemoryAutomationSettings.withEnvironment(
+                [MemoryAutomationSettings.environmentAutoRecallKey: "0"]
+            ) { try await Self.runTurn(controller) }
             let before = try Self.fileStates(in: fixture.support)
 
             let expected = ChatCommandOutcome(notices: [.turnMemoryBlock(Self.block)])

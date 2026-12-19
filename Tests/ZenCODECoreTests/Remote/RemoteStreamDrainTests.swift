@@ -180,7 +180,9 @@ struct RemoteStreamDrainTests {
         try await withFixture { server, transport, _ in
             var ending = try await openEvents(server, transport, "/done-end")
             try await readThroughDone(&ending)
-            #expect(await ending.drainToEnd(budget: .seconds(5), maximumBytes: 1_024))
+            #expect(
+                await ending.drainToEnd(budget: Self.unexhaustibleDrainBudget, maximumBytes: 1_024)
+            )
             #expect(transport.idleHTTPConnectionCount == 1)
 
             var open = try await openEvents(server, transport, "/done-open")
@@ -245,8 +247,28 @@ struct RemoteStreamDrainTests {
 
     // MARK: - Fixture
 
+    /// The default budget of the drains that must end with the connection back
+    /// in the pool. A budget is read against the wall clock, which keeps running
+    /// while a loaded runner leaves the test, its event loops and the server
+    /// without a thread (in CI every test of a parallel run lasted about 27
+    /// seconds): the bytes the drain waits for are already there, but the budget
+    /// expires first and the connection is closed instead of parked. This one no
+    /// stall can exhaust, and costs nothing on a healthy run, because the drain
+    /// ends when the body does (the chunked terminator, or the byte cap). Only
+    /// the tests that verify the expiry pass a small budget of their own.
+    private static let unexhaustibleDrainBudget: Duration = .seconds(600)
+
+    /// Idle connections that only the end of the test closes: the 20 seconds of
+    /// the default pool would also run out while a stalled runner holds the test
+    /// between the parking of a connection and its reuse.
+    private static var neverExpiring: RemoteHTTPConnectionPoolConfiguration {
+        var configuration = RemoteHTTPConnectionPoolConfiguration()
+        configuration.idleTimeout = .seconds(3_600)
+        return configuration
+    }
+
     private func withFixture(
-        drainBudget: Duration = .milliseconds(200),
+        drainBudget: Duration = Self.unexhaustibleDrainBudget,
         drainMaximumBytes: Int = 64 * 1_024,
         kimi: Bool = false,
         _ body: (LocalSSEServer, RemoteTransportCore, RemoteGenerationClient) async throws -> Void
@@ -254,7 +276,7 @@ struct RemoteStreamDrainTests {
         let server = try await LocalSSEServer()
         let transport = RemoteTransportCore(
             owningEventLoopThreads: 1,
-            httpPoolConfiguration: .default
+            httpPoolConfiguration: Self.neverExpiring
         )
         let client = makeClient(
             server: server,
