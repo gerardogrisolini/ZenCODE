@@ -52,7 +52,9 @@ public enum StatusLineVoiceIndicator: Equatable, Sendable {
     case listening
     /// Voice mode is on but neither listens nor plays an answer.
     case paused
-    /// Voice mode plays the live model's spoken answer.
+    /// Local speech is enabled but not currently playing an answer.
+    case textToSpeech(paused: Bool)
+    /// Voice mode plays a spoken answer.
     case readingAloud
     /// Voice mode is on but does not hear the microphone yet: its live
     /// controller is still starting.
@@ -64,6 +66,8 @@ public enum StatusLineVoiceIndicator: Equatable, Sendable {
         guard state.isOn else { return nil }
         if state.isSpeaking {
             self = .readingAloud
+        } else if state.isTextToSpeech {
+            self = .textToSpeech(paused: state.isPaused)
         } else if state.isPaused {
             self = .paused
         } else if state.isStarting {
@@ -77,6 +81,7 @@ public enum StatusLineVoiceIndicator: Equatable, Sendable {
     /// works, the inactive one while it is paused or starting.
     public var style: StatusLineRun.Style {
         switch self {
+        case let .textToSpeech(paused): paused ? .voicePaused : .voiceActive
         case .listening, .readingAloud: .voiceActive
         case .paused, .starting: .voicePaused
         }

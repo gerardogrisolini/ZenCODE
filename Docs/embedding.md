@@ -1180,10 +1180,8 @@ The host, `VoiceModeSessionHost`, is the window. Its isolated requirements
 run on the chat actor and return quickly: the texts (`Voice: off.` and the
 others, each ending with a newline), shown with
 `voiceModeShowSystemMessage(_:)` for a notice and
-`voiceModeShowFailureMessage(_:)` for a failure, such as the
-`ZenCODE: /voice needs a live voice model. …` that `/voice` answers while the
-model of the window is not live (an app shows it as an error row of the
-window); the lifecycle, `voiceModeDidStart()` and `voiceModeDidStop()`; and the
+`voiceModeShowFailureMessage(_:)` for a failure; the lifecycle,
+`voiceModeDidStart()` and `voiceModeDidStop()`; and the
 three live voice requirements (see [Live voice](#live-voice)). Its one
 `nonisolated` requirement, `voiceModeDeliverSpeakingChanged(_:)`, is called from
 the controller's context, also while the window awaits the session: it puts the
@@ -1204,12 +1202,13 @@ Nothing of live voice is persisted.
 
 On a model that runs on a live voice provider (see
 [Docs/voice.md](voice.md#live-voice)), the provider hears the microphone and
-speaks by itself, and the session runs the live voice controller. With any other
-model `/voice` says that a live voice model is needed (the terminal and the app
-hide `/voice` then, and answer a typed one with
-`VoiceModeSession.liveModelRequiredMessage`, which is public for a host that does
-the same with the `availability` and `hiddenMessage` of its own
-`ChatCommandDescriptor`). The window tells the
+speaks by itself, and the session runs the live voice controller. On other
+models `/voice on` enables local text-to-speech (`state.isTextToSpeech`).
+Call `await session.readAnswerAloud(text)` once for each completed assistant
+block from the active host, intermediate or final. Avoid replaying an aggregate
+response after streaming. The call does nothing while off, paused or in live mode.
+`VoiceModeSession.liveModelRequiredMessage` remains available to hosts that
+restrict the command to live models. The window tells the
 session about its model with three requirements of `VoiceModeSessionHost`, each
 with a default for a window without live voice, and the window's
 `ChatSessionController` answers them:

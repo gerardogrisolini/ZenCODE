@@ -588,25 +588,13 @@ reader.
 
 ## Voice
 
-Live voice (`/voice`) works in the app as in the terminal (see
-[voice.md](voice.md#live-voice)): with a live voice model, you speak to the
-model and hear its answers. The commands and their texts are the terminal's:
-`/voice on` starts live voice, `/voice off` stops it, `/voice pause` closes the
-microphone and stops the spoken answer, `/voice resume` listens again, and
-`/voice` alone pauses or resumes. The app offers `/voice` (in the command menu
-and in `/help`) only while the window's model is a live voice model, and the
-menu follows the model as you change it. With a model that is not live, every
-`/voice` line you type, whatever its subcommand, and the **Voice Mode** menu
-item show an error row in the window:
-
-```text
-ZenCODE: /voice needs a live voice model. Select one with /models: live voice then starts by itself.
-```
-
-Nothing else happens: with a model that is not live, `/voice off` does not say
-`Voice: already off.` and `/voice on` does not end an earlier `/voice off`. The
-texts of live voice, such as `Voice: listening (…)`, show as message rows in the
-window it follows.
+`/voice` works as in the [terminal](voice.md#commands). With a live model,
+you speak to the model and hear its answers. On other models, `/voice on`
+reads intermediate messages and final answers aloud in the active window
+using the macOS system voice,
+without opening the microphone. Changing windows stops local speech.
+`/voice off` stops voice, `/voice pause` suspends it, `/voice resume` resumes
+it, and `/voice` alone toggles pause/resume. Esc stops the current answer.
 
 ### One live voice for the app
 
@@ -677,14 +665,10 @@ composer names `Esc stop reading` (see [Composer](#composer)).
 
 ### Menu and status bar
 
-**Session > Voice Mode**, checked while live voice is on, runs `/voice on` or
-`/voice off`. **Pause Voice** (**Resume Voice** while live voice is paused),
-enabled while live voice is on, runs `/voice pause` or `/voice resume`. Like
-the other items that run a command, they run in the key window, which becomes
-the one live voice follows, and select its Chat tab first; they have no
-shortcut. With a model that is not live, **Voice Mode** shows the error row
-above. While live voice is on, the status bar of every window shows its state
-after the full-access dot (see [Status bar](#status-bar)).
+**Session > Voice Mode** runs `/voice on` or `/voice off`. **Pause Voice**
+(**Resume Voice** while paused) runs `/voice pause` or `/voice resume`.
+The commands select the key window's Chat tab first. The status bar shows
+a speaker for local text-to-speech instead of a microphone.
 
 While Telegram drives a window's session, the window refuses `/voice` with the
 dormant text (see [Telegram](#while-telegram-drives-the-session)).
@@ -1023,7 +1007,7 @@ terminal's `/feature` and `/cron`:
 | `/tasks`, `/plan`, `/goal` | Task graph, planning, and goals |
 | `/cron` | Prompts scheduled in your crontab, as in the terminal; see [Scheduled prompts](#scheduled-prompts) |
 | `/telegram` | Status, `on`, `off` of the Telegram remote control; offered once Telegram is set up; `/telegram` and `/telegram off` run while a turn runs; see [Telegram](#telegram) |
-| `/voice` | `on`, `off`, `pause`, `resume`, and alone to pause or resume live voice, one for the whole app; offered only while the window's model is a live voice model (typed with another model, any subcommand says that a live voice model is needed); runs while a turn runs; see [Voice](#voice) |
+| `/voice` | `on`, `off`, `pause`, `resume`, and alone to pause or resume live voice or local text-to-speech; runs while a turn runs; see [Voice](#voice) |
 | `/exit` | Closes the window; refused while a turn runs |
 
 ### Features

@@ -73,12 +73,16 @@ enum ZenWindowSteps {
         fileMutation: @escaping @Sendable () -> Void,
         statusFacts: @escaping @Sendable () -> Void,
         savedSessionLoadStep: @escaping @Sendable (ZenSavedSessionLoadStep) -> Void,
-        voiceModel: @escaping @Sendable () -> Void
+        voiceHost: ZenWindowVoiceHost
     ) {
+        presenter.voiceHost = voiceHost
         presenter.fileMutationHandler = fileMutation
         hooks.statusFactsHandler = statusFacts
         hooks.savedSessionLoadStepHandler = savedSessionLoadStep
-        hooks.voiceModelHandler = voiceModel
+        hooks.voiceModelHandler = { [weak voiceHost] in
+            guard let voiceHost else { return }
+            voiceHost.post(.followModel(host: voiceHost))
+        }
     }
 
     /// The last log entry of the current reducer, for a local row.

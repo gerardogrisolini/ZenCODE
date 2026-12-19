@@ -1242,8 +1242,8 @@ Commands start with `/`:
 - `/undo` — revert the most recent agent-tracked changes.
 
 **Voice:**
-- `/voice on` / `/voice off` — start or stop live voice in the interactive terminal, with any agent. Live voice runs while the session model is a live voice model (Gemini Live, OpenAI or xAI realtime, or a custom realtime endpoint): the provider hears the microphone and speaks its answers. It starts by itself on a live model; `/voice off` stops it and `/voice on` starts it again. `/voice` is shown (in the command menu, in `/help` and in the startup `Commands:` line) only while the session model is a live voice model; typed with any other model, whatever the subcommand, it says `ZenCODE: /voice needs a live voice model. Select one with /models: live voice then starts by itself.` Live voice lasts only for this TUI session.
-- `/voice pause` / `/voice resume` — close the microphone and stop the spoken answer, or listen again; a bare `/voice` toggles between them. `Esc` stops the spoken answer. Available while a prompt runs. See [voice.md](voice.md#live-voice).
+- `/voice on` / `/voice off` — start or stop voice for this interactive session. Live models listen and speak automatically. With other models, `/voice on` reads intermediate messages and final answers aloud locally without using the microphone (`say` on macOS, `espeak-ng` or `espeak` on Linux/WSL).
+- `/voice pause` / `/voice resume` — suspend or resume voice; a bare `/voice` toggles between them. `Esc` stops the spoken answer. Available while a prompt runs. See [voice.md](voice.md#commands).
 
 **Scheduling:**
 - `/cron` / `/cron list` — show the `MAILTO` recipient and the scheduled prompts, each with its number, schedule, agent, working directory, output kind (`text` or `JSONL`), and prompt. See [Scheduled Prompts (crontab)](#scheduled-prompts-crontab).

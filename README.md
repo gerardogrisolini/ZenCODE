@@ -192,7 +192,7 @@ swift build -c release --product zen
 /feature     Manage Swift features with the Builder agent
 /cron        Schedule headless prompts in your crontab (list/add/remove/run/mailto)
 /telegram    Turn Telegram remote control on/off when paired in setup
-/voice       Live voice with a live model (on/off/pause/resume)
+/voice       Live voice or local text-to-speech (on/off/pause/resume)
 /exit        Close the session
 ```
 
@@ -211,9 +211,9 @@ describes the complete handoff flow.
 Live voice starts by itself when the session model is a live voice model: the
 provider hears the microphone and speaks its answers. `/voice off` stops it,
 `/voice pause` and `/voice resume` close the microphone and listen again,
-`/voice` toggles them, and `Esc` stops the spoken answer. `/voice` is shown only
-while the session model is a live voice model; typed with any other model, it
-says that a live voice model is needed. On Linux, the files that
+`/voice` toggles them, and `Esc` stops the spoken answer. With other models,
+`/voice on` reads assistant messages aloud locally without using the microphone
+(`say` on macOS, `espeak-ng` or `espeak` on Linux/WSL). On Linux, the files that
 transcribe Telegram voice messages (about 516 MB) are downloaded from
 `zen --setup` > **Telegram remote control**. The [voice guide](Docs/voice.md)
 covers live models, languages, Telegram voice messages, privacy, and

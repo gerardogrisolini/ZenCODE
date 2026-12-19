@@ -26,6 +26,8 @@ enum ZenVoiceRequest: Sendable {
 
     /// Esc in the window, while an answer is spoken or a line runs.
     case interruptPlayback(host: ZenWindowVoiceHost)
+    /// A completed assistant block, read only for the active window in text-to-speech mode.
+    case readAnswer(String, host: ZenWindowVoiceHost)
     /// The window shows another session: the spoken answer stops.
     case targetDidChange(host: ZenWindowVoiceHost)
     /// The model of the session the window runs was loaded again, or the
@@ -169,6 +171,9 @@ final class ZenAppVoice {
         case let .interruptPlayback(host):
             guard isActive(host) else { return }
             await session.interruptPlayback()
+        case let .readAnswer(text, host):
+            guard isActive(host) else { return }
+            await session.readAnswerAloud(text)
         case let .targetDidChange(host):
             guard isActive(host) else { return }
             await session.targetDidChange()

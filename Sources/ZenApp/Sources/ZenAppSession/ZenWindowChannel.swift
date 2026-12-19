@@ -192,6 +192,10 @@ final class ZenWindowPresenter: ChatSessionPresenter {
     /// Called after a file-mutation tool settled, or a delegated agent's
     /// completed.
     var fileMutationHandler: (@Sendable () -> Void)?
+    weak var voiceHost: ZenWindowVoiceHost?
+    // nil until the first delta. Once streamed, even an empty last block wins
+    // over response.text, which can include the preceding commentary.
+    private var assistantBlock: String?
     /// The task graphs `/tasks` published (explicit overviews), oldest first,
     /// until the window takes them (``takeExplicitTaskGraphs()``).
     private(set) var explicitTaskGraphs: [ZenExplicitTaskGraph] = []
@@ -205,7 +209,34 @@ final class ZenWindowPresenter: ChatSessionPresenter {
         return sessionHost.incarnation(in: slotID)?.controller
     }
 
+    func turnWillStart(_ request: ChatTurnRequest) async {
+        assistantBlock = nil
+    }
+
+    func presentAssistantContent(_ content: String) async {
+        guard !content.isEmpty else { return }
+        if assistantBlock == nil { assistantBlock = "" }
+        assistantBlock?.append(content)
+    }
+
+    private func readAssistantBlock() {
+        guard let text = assistantBlock, !text.isEmpty else { return }
+        assistantBlock = ""
+        guard let voiceHost else { return }
+        voiceHost.post(.readAnswer(text, host: voiceHost))
+    }
+
+    func turnWillContinueAutomatically() async {
+        readAssistantBlock()
+    }
+
+    func presentFinalResponse(_ response: DirectAgentResponse) async {
+        if assistantBlock == nil { assistantBlock = response.text }
+        readAssistantBlock()
+    }
+
     func presentToolCallStarted(_ toolCall: DirectAgentToolCall) async {
+        readAssistantBlock()
         guard let controller else { return }
         await controller.publishSubAgentOverviewIfChanged(relatedToolName: toolCall.name)
         if DirectSubAgentRuntime.isSubAgentToolName(toolCall.name) {
@@ -229,6 +260,7 @@ final class ZenWindowPresenter: ChatSessionPresenter {
     /// so the window shows the sub-agents as the turn leaves them, also one
     /// that ended after the last `agent.*` call.
     func turnWillFinish() async {
+        assistantBlock = nil
         guard let controller else { return }
         await controller.stopSubAgentOverviewRefresh()
     }
@@ -324,8 +356,7 @@ struct ZenControllerFacts: Sendable {
             thinking: configuration.thinkingSelection ?? selection.thinkingOverride,
             agentName: selection.agent?.name,
             // Read at every refresh, as the terminal and ACP read it at each
-            // use: `/telegram` shows once the settings enable Telegram,
-            // `/voice` while the session model is a live voice model, and
+            // use: `/telegram` shows once the settings enable Telegram, and
             // `/subscriptions` while it runs on a subscription with several
             // accounts.
             commandContext: ZenAppCommands.context(

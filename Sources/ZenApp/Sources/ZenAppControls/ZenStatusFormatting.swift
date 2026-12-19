@@ -35,6 +35,7 @@ extension StatusLineVoiceIndicator {
         switch self {
         case .listening: "mic.fill"
         case .paused: "mic.slash"
+        case let .textToSpeech(paused): paused ? "speaker.slash" : "speaker.fill"
         case .readingAloud: "waveform"
         case .starting: "mic"
         }
@@ -45,6 +46,7 @@ extension StatusLineVoiceIndicator {
         switch self {
         case .listening: "Voice mode: listening"
         case .paused: "Voice mode: paused"
+        case let .textToSpeech(paused): paused ? "Text-to-speech: paused" : "Text-to-speech: on"
         case .readingAloud: "Voice mode: reading aloud"
         case .starting: "Voice mode: starting"
         }

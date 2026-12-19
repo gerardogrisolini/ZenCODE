@@ -14,19 +14,12 @@ import ZenCODERuntime
 extension ChatCommandContext {
     /// Telegram is configured (`/telegram`).
     static let telegramEnabled = ChatCommandContext(rawValue: 1 << 16)
-    /// The session model is a live voice model (`/voice`).
-    static let liveVoiceModel = ChatCommandContext(rawValue: 1 << 17)
 }
 
 struct TerminalOptionalCommandAvailability: Sendable, Equatable {
     var telegramEnabled: Bool
-    /// The session model runs live voice. Unlike Telegram it is not read from
-    /// the settings: it follows the model (``TerminalChat/followVoiceModel(sessionChanged:)``),
-    /// so it starts `false` until the chat has read the model.
-    var liveVoiceModel = false
     /// The session model runs on a subscription with accounts to switch
-    /// (``ChatSessionController/hasSwitchableSubscriptionAccounts()``). Like
-    /// ``liveVoiceModel`` it follows the model and starts `false`.
+    /// (``ChatSessionController/hasSwitchableSubscriptionAccounts()``).
     var subscriptionAccounts = false
 
     static func load() -> Self {
@@ -93,7 +86,6 @@ extension TerminalChat {
         Self.commandContext(
             builderAgentEnabled: AgentProfileStore.isBuilderAgent(selectedAgent),
             telegramEnabled: optionalCommandAvailability.telegramEnabled,
-            liveVoiceModel: optionalCommandAvailability.liveVoiceModel,
             subscriptionAccounts: optionalCommandAvailability.subscriptionAccounts
         )
     }
@@ -101,7 +93,6 @@ extension TerminalChat {
     nonisolated static func commandContext(
         builderAgentEnabled: Bool,
         telegramEnabled: Bool,
-        liveVoiceModel: Bool,
         subscriptionAccounts: Bool
     ) -> ChatCommandContext {
         var context: ChatCommandContext = []
@@ -110,9 +101,6 @@ extension TerminalChat {
         }
         if telegramEnabled {
             context.insert(.telegramEnabled)
-        }
-        if liveVoiceModel {
-            context.insert(.liveVoiceModel)
         }
         if subscriptionAccounts {
             context.insert(.subscriptionAccounts)
@@ -171,12 +159,10 @@ extension TerminalChat {
                 ),
                 ChatCommandDescriptor(
                     command: "/voice",
-                    summary: "live voice on/off/pause/resume",
-                    help: "/voice controls live voice, which runs while the session model is a live voice model (Gemini Live, OpenAI or xAI realtime, or a custom realtime endpoint): the provider hears the microphone and speaks its answers. Live voice starts by itself on a live model; /voice off stops it and /voice on starts it again. /voice pause closes the microphone and stops the spoken answer, /voice resume listens again, and /voice alone toggles pause/resume. Esc stops the spoken answer. /voice is shown only while the session model is a live voice model; typed with any other model it says that a live voice model is needed. Live voice lasts only for this TUI session.",
+                    summary: "live voice or text-to-speech",
+                    help: "/voice on reads intermediate messages and final answers aloud using local text-to-speech, without the microphone. On live models the provider listens and speaks instead, starting automatically. /voice off stops voice, /voice pause and /voice resume suspend and resume it, and /voice alone toggles pause/resume. Esc stops the current answer. Voice settings last only for this TUI session.",
                     scope: .channel,
-                    availability: .liveVoiceModel,
-                    availableDuringGeneration: true,
-                    hiddenMessage: VoiceModeSession.liveModelRequiredMessage
+                    availableDuringGeneration: true
                 ),
                 ChatCommandDescriptor(
                     command: "/exit",

@@ -307,8 +307,8 @@ Sharing alone does not authorize an action.
   while it is produced. Live voice starts by itself when the session model is a
   live voice model (Gemini Live, OpenAI or xAI realtime, or a custom realtime
   endpoint) and is controlled with `/voice` (see
-  [Live voice](voice.md#live-voice)); `/voice` is shown only while such a model
-  is selected, so choose one with `/models` first.
+  [Live voice](voice.md#live-voice)). With a text model, `/voice on` reads
+  the assistant's messages aloud locally without using the microphone.
 
 ```text
 /agents Assistant                  # switch to the Assistant profile

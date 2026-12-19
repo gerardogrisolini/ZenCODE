@@ -605,6 +605,7 @@ extension TerminalStatusBar {
     /// voice mode's state as a glyph in the indicator's color.
     static func voiceStatusFragment(_ indicator: StatusLineVoiceIndicator) -> String {
         let glyph = switch indicator {
+        case let .textToSpeech(paused): paused ? "🔇" : "🔈"
         case .readingAloud: "🔊"
         case .paused: Self.pausedVoiceGlyph
         case .starting: "🎙️"

@@ -93,6 +93,8 @@ public struct VoiceModeSessionState: Sendable, Equatable {
     /// A controller runs: `/voice on` started it and it neither stopped nor
     /// failed.
     public var isOn: Bool
+    /// Reads assistant messages only; no microphone is open.
+    public internal(set) var isTextToSpeech = false
     /// Live voice is on but neither listens nor plays answers.
     public var isPaused: Bool
     /// A spoken answer is playing, as the controller reported it through

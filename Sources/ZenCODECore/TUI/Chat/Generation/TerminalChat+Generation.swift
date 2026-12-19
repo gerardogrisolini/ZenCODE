@@ -105,6 +105,7 @@ extension TerminalChat {
             }
             await finishStreamingOutput()
             await writeChatOutput("\n")
+            await voiceSession.readAnswerAloud(responseText)
             // Quiesce the debounced task-graph observer and publish the
             // latest known section once at the turn boundary; then restart
             // the observer for the next turn, and snapshot once more so

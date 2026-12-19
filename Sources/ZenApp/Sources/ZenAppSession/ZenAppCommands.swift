@@ -19,7 +19,7 @@ public enum ZenAppCommands {
     /// 16 up, as ``ChatCommandContext`` asks of a channel's facts.
     public static let telegramEnabled = ChatCommandContext(rawValue: 1 << 16)
 
-    /// The session model is a live voice model: the operator sees ``voice``.
+    /// The session model is a live voice model.
     /// A fact of the app, from bit 16 up, as ``telegramEnabled``.
     public static let liveVoiceModel = ChatCommandContext(rawValue: 1 << 17)
 
@@ -96,18 +96,13 @@ public enum ZenAppCommands {
     /// the terminal runs it: `on`, `off`, `pause`, `resume`, and bare
     /// `/voice`, which pauses or resumes. Live voice is one for the whole
     /// app and follows the active window; the window that runs the command
-    /// becomes that window first. Visible only while the session model is a
-    /// live voice model (``liveVoiceModel``); hidden, it answers that a live
-    /// voice model is needed, whatever the subcommand. It runs while a prompt
-    /// is generating.
+    /// becomes that window first. On other models `on` enables local speech.
     public static let voice = ChatCommandDescriptor(
         command: "/voice",
-        summary: "live voice on/off/pause/resume",
-        help: "/voice controls live voice, which runs while the session model is a live voice model (Gemini Live, OpenAI or xAI realtime, or a custom realtime endpoint): the provider hears the microphone and speaks its answers. Live voice starts by itself on a live model; /voice off stops it and /voice on starts it again. /voice pause closes the microphone and stops the spoken answer, /voice resume listens again, and /voice alone toggles pause/resume. Esc stops the spoken answer. /voice is shown only while the session model is a live voice model; typed with any other model it says that a live voice model is needed. Live voice is one for the whole app and lasts until the app quits.",
+        summary: "live voice or text-to-speech",
+        help: "/voice on reads intermediate messages and final answers aloud using local text-to-speech, without the microphone. On live models the provider listens and speaks instead, starting automatically. /voice off stops voice, /voice pause and /voice resume suspend and resume it, and /voice alone toggles pause/resume. Esc stops the current answer. Voice follows the active window.",
         scope: .channel,
-        availability: liveVoiceModel,
-        availableDuringGeneration: true,
-        hiddenMessage: VoiceModeSession.liveModelRequiredMessage
+        availableDuringGeneration: true
     )
 
     /// The shared commands of a window, in their order, with the shared

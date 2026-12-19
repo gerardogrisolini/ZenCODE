@@ -209,6 +209,9 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
     private func closeAssistantBlock(of chat: TerminalChat) async {
         guard let block = await currentAssistantOutput?.closeBlock() else { return }
         await chat.writeAssistantContent(block.unwrittenText)
+        if liveVoiceTurn == nil, !block.text.isEmpty {
+            await chat.voiceSession.readAnswerAloud(block.text)
+        }
     }
 
     /// The final answer of a live voice turn: the text after its last tool

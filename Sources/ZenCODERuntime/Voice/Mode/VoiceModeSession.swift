@@ -23,8 +23,7 @@ import Synchronization
 /// never against the user: `/voice off`, or live voice that stopped on its own
 /// (an error), is remembered, and the microphone stays off until `/voice on`
 /// or until the host selects another live model. With any other model
-/// `/voice` says that a live voice model is needed (the terminal and the app
-/// hide `/voice` then, and answer a typed one with that same message).
+/// `/voice on` enables local text-to-speech for assistant messages, without a microphone.
 ///
 /// A live voice that stays quiet pauses itself after 5 minutes (see
 /// ``VoiceModeCallbacks/autoPaused``): live voice stays on, only the audio is
@@ -49,11 +48,7 @@ public final class VoiceModeSession {
     public typealias RealtimeControllerFactory = @Sendable (RealtimeVoiceLink, VoiceModeCallbacks) -> VoiceModeControllerCreation
 
     static let offMessage = "ZenCODE: voice mode is off. Run /voice on to start it.\n"
-    /// What `/voice` shows while the selected model is not a live voice model
-    /// and live voice is off. It is also the answer of the channels that hide
-    /// `/voice` with a model that is not live
-    /// (``ChatCommandDescriptor/hiddenMessage``): the terminal's and the app's
-    /// descriptors use this very text.
+    /// For hosts that restrict `/voice` to live models.
     public nonisolated static let liveModelRequiredMessage = "ZenCODE: /voice needs a live voice model. Select one with /models: live voice then starts by itself.\n"
     /// What `/voice on` shows when the live voice of the selected model cannot
     /// start, before the reason.
@@ -69,6 +64,7 @@ public final class VoiceModeSession {
     public private(set) var state = VoiceModeSessionState.off
 
     private let makeRealtimeController: RealtimeControllerFactory
+    var makeTextToSpeechController: @Sendable (VoiceModeCallbacks) -> VoiceModeControllerCreation = TextToSpeechController.creation
     nonisolated let relay = VoiceModeSessionRelay()
     private var stateStreams: [UUID: AsyncStream<VoiceModeSessionState>.Continuation] = [:]
     /// What the session knows of its current controller; ``state`` is
@@ -203,7 +199,15 @@ public final class VoiceModeSession {
         // on the model it ran on: `lastModelIdentifier` still names that one.
         let active = await activeController()
         lastModelIdentifier = modelIdentifier
-        guard active != nil else {
+        if active is TextToSpeechController {
+            guard usesRealtime else {
+                if sessionChanged { await interruptPlayback() }
+                return
+            }
+            // Stop the reader before following the live model, respecting any live opt-out.
+            await stop()
+        }
+        guard controller != nil else {
             // Live voice is off: a live model starts it, unless the user
             // switched it off, or it stopped by itself, on that very model.
             guard usesRealtime else { return }
@@ -295,14 +299,15 @@ public final class VoiceModeSession {
     /// `facts`, so `isStarting` always agrees with the pause and the spoken
     /// answer. Every change reaches ``stateUpdates()``.
     func publishState() {
-        let newState: VoiceModeSessionState
-        if controller != nil {
+        var newState: VoiceModeSessionState
+        if let controller {
             newState = VoiceModeSessionState(
                 isOn: true,
                 isPaused: facts.isPaused,
                 isSpeaking: facts.isSpeaking,
                 isStarting: !facts.isPaused && !facts.isSpeaking && facts.isStarting
             )
+            newState.isTextToSpeech = controller is TextToSpeechController
         } else {
             newState = .off
         }
@@ -352,7 +357,9 @@ public final class VoiceModeSession {
         guard controller === failed else { return }
         controller = nil
         facts = ControllerFacts()
-        optOut = OptOut(modelIdentifier: lastModelIdentifier)
+        if !(failed is TextToSpeechController) {
+            optOut = OptOut(modelIdentifier: lastModelIdentifier)
+        }
         publishState()
         await host?.voiceModeDidStop()
     }
@@ -405,6 +412,11 @@ public final class VoiceModeSession {
 
     // MARK: Playback
 
+    /// Queues a completed assistant block (intermediate or final). Live models supply their own audio.
+    public func readAnswerAloud(_ text: String) async {
+        await (controller as? TextToSpeechController)?.read(text)
+    }
+
     /// Stops the answer being spoken, e.g. after `Esc`.
     public func interruptPlayback() async {
         await controller?.interruptPlayback()
@@ -431,9 +443,8 @@ public final class VoiceModeSession {
     /// outcome is shown through the host, with the terminal's texts.
     /// `/voice off` is remembered: following the model starts live voice
     /// again only after `/voice on`, or on another live model (see
-    /// ``followSessionModel(sessionChanged:)``). While live voice is off and
-    /// the selected model is not a live one, every subcommand but `off` says
-    /// that a live voice model is needed.
+    /// ``followSessionModel(sessionChanged:)``). On other models `/voice on`
+    /// enables text-to-speech without changing the live voice opt-out.
     public func handleCommand(_ line: String) async {
         switch Self.commandAction(for: line) {
         case .turnOn:
@@ -455,28 +466,20 @@ public final class VoiceModeSession {
         }
     }
 
-    /// Starts the live voice of the host's model. `requestedByUser` is
-    /// `/voice on`, which ends an opt-out; following the model is not, and
-    /// starts nothing once live voice was switched off meanwhile. A model that
-    /// is not a live one starts nothing: `/voice on` then says that a live
-    /// voice model is needed.
+    /// Following a model can start live voice, but never text-to-speech.
     private func turnOn(requestedByUser: Bool) async {
         if let controller = await activeController() {
             let state = await controller.isPaused ? " (paused). /voice resume resumes it" : ""
             await showSystemMessage("Voice: already on\(state).\n")
             return
         }
-        // After the check above, which is where a controller that stopped on
-        // its own is noticed and opts live voice out.
-        if requestedByUser {
-            optOut = nil
-        } else if optOut != nil {
-            return
-        }
-        guard let host, await host.voiceModeUsesRealtimeModel() else {
-            if requestedByUser {
-                await showFailureMessage(Self.liveModelRequiredMessage)
-            }
+        guard let host else { return }
+        let usesRealtime = await host.voiceModeUsesRealtimeModel()
+        if usesRealtime {
+            if requestedByUser { optOut = nil }
+            guard optOut == nil else { return }
+            lastModelIdentifier = await host.voiceModeModelIdentifier()
+        } else if !requestedByUser {
             return
         }
         // A failed controller is replaced.
@@ -484,11 +487,11 @@ public final class VoiceModeSession {
         controllerGeneration &+= 1
         let generation = controllerGeneration
         let callbacks = makeCallbacks(generation: generation)
-        // A live model speaks through its provider: its controller runs on
-        // the link the host attaches for it.
-        lastModelIdentifier = await host.voiceModeModelIdentifier()
+        let creation = usesRealtime
+            ? await liveVoiceCreation(host: host, callbacks: callbacks)
+            : makeTextToSpeechController(callbacks)
         let controller: any VoiceModeController
-        switch await liveVoiceCreation(host: host, callbacks: callbacks) {
+        switch creation {
         case let .ready(ready):
             controller = ready
         case let .unavailable(message):
@@ -502,7 +505,7 @@ public final class VoiceModeSession {
         }
         self.controller = controller
         // On, and starting until `start()` returns.
-        facts = ControllerFacts(isStartPending: true)
+        facts = ControllerFacts(isStartPending: usesRealtime)
         publishState()
         await self.host?.voiceModeDidStart()
         // Starting may wait on the system permission prompts or on the
@@ -549,11 +552,12 @@ public final class VoiceModeSession {
     /// runs now, so that following the model does not start it again. Also
     /// when live voice was off already, e.g. stopped by itself.
     private func turnOff() async {
-        let modelIdentifier = await host?.voiceModeModelIdentifier()
         let wasOn = await activeController() != nil
-        // Before the first suspension that can run a follower.
-        optOut = OptOut(modelIdentifier: modelIdentifier)
-        lastModelIdentifier = modelIdentifier
+        if await host?.voiceModeUsesRealtimeModel() == true {
+            let modelIdentifier = await host?.voiceModeModelIdentifier()
+            optOut = OptOut(modelIdentifier: modelIdentifier)
+            lastModelIdentifier = modelIdentifier
+        }
         await stop()
         await showSystemMessage(wasOn ? "Voice: off.\n" : "Voice: already off.\n")
     }
@@ -585,7 +589,7 @@ public final class VoiceModeSession {
         case (false, true):
             await showSystemMessage("Voice: resumed.\n")
         case (false, false):
-            await showSystemMessage("Voice: already listening.\n")
+            await showSystemMessage(state.isTextToSpeech ? "Voice: already on.\n" : "Voice: already listening.\n")
         }
     }
 
@@ -643,12 +647,8 @@ public final class VoiceModeSession {
         )
     }
 
-    /// What `/voice`, `/voice pause` and `/voice resume` show while live voice
-    /// is off: how to start it on a live model, otherwise that a live voice
-    /// model is needed.
     private func showOffMessage() async {
-        let usesRealtime = await host?.voiceModeUsesRealtimeModel() == true
-        await showFailureMessage(usesRealtime ? Self.offMessage : Self.liveModelRequiredMessage)
+        await showFailureMessage(Self.offMessage)
     }
 
     private func showSystemMessage(_ text: String) async {

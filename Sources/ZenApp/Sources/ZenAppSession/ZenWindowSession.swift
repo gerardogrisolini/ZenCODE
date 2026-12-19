@@ -613,7 +613,6 @@ public final class ZenWindowSession: Identifiable {
     }
 
     private func start() async {
-        let voiceHost = voiceHost
         await ZenWindowSteps.setHandlers(
             presenter: presenter,
             hooks: hooks,
@@ -626,12 +625,7 @@ public final class ZenWindowSession: Identifiable {
             savedSessionLoadStep: { [weak self] step in
                 Task { @MainActor in self?.savedSessionLoadDidReach(step) }
             },
-            voiceModel: { [weak voiceHost] in
-                // The model of the session the window runs decides whether
-                // live voice runs, while the window is the active one.
-                guard let voiceHost else { return }
-                voiceHost.post(.followModel(host: voiceHost))
-            }
+            voiceHost: voiceHost
         )
         observeSnapshots(of: current)
         startSharedChat()

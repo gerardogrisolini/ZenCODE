@@ -39,7 +39,7 @@ struct SubscriptionsCommandTests {
         #expect(!subscriptions.availableDuringGeneration)
 
         let facts = TerminalChat.commandContext(
-            builderAgentEnabled: false, telegramEnabled: false, liveVoiceModel: false, subscriptionAccounts: true
+            builderAgentEnabled: false, telegramEnabled: false, subscriptionAccounts: true
         )
         #expect(facts == .subscriptionAccounts)
         for registry in [ChatCommandRegistry(shared: commands), TerminalChat.commandRegistry] {

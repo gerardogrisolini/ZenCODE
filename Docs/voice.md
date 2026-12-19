@@ -1,7 +1,9 @@
 # Voice
 
-ZenCODE has two voice features, both on macOS and Linux:
+ZenCODE supports voice on macOS and Linux:
 
+- **Text-to-speech** (`/voice on`) reads assistant messages from non-live models
+  locally, without opening the microphone.
 - **Live voice** (`/voice`) in the interactive terminal and in the macOS app
   (see [app.md](app.md#voice)): with a live voice model, you speak to the model
   and hear its answers.
@@ -62,11 +64,11 @@ These models are not supported as live models:
 
 | Command | Effect |
 | --- | --- |
-| `/voice on` | Starts live voice. |
-| `/voice off` | Stops live voice. |
-| `/voice pause` | Closes the microphone and stops the spoken answer; live voice stays on. |
-| `/voice resume` | Listens again. |
-| `/voice` | Pauses a listening live voice, or resumes a paused one. |
+| `/voice on` | Starts live voice on a live model, or local text-to-speech otherwise. |
+| `/voice off` | Stops voice. |
+| `/voice pause` | Stops the spoken answer and suspends speech; also closes the microphone on live models. |
+| `/voice resume` | Resumes voice for subsequent answers. |
+| `/voice` | Toggles pause/resume. |
 
 `/voice` works with every agent profile and is available while a prompt is
 running. It exists only in the interactive terminal and in the macOS app, where
@@ -76,22 +78,13 @@ interactive terminal, `/voice on` says
 `ZenCODE: /voice is available only in the interactive terminal.` `Esc` stops the
 spoken answer.
 
-With a model that is not live, `/voice` is not offered: it is missing from the
-command menu, from `/help` and from the `Commands:` line of the startup summary,
-and it appears when the session model becomes a live one (after `/models`, a
-change of agent or `/tools`, `/sessions new`, or loading a saved session).
-Typed by hand anyway, every `/voice` line, whatever its subcommand (`/voice on`,
-`/voice off`, `/voice pause`, `/voice resume` or a bare `/voice`), says:
-
-```text
-ZenCODE: /voice needs a live voice model. Select one with /models: live voice then starts by itself.
-```
-
-and does nothing else: it is not an unknown command, `/voice off` does not say
-`Voice: already off.`, and `/voice on` remembers nothing. With a live model and
-live voice off, `/voice`, `/voice pause` and `/voice resume` say
-`ZenCODE: voice mode is off. Run /voice on to start it.` In the app, these
-texts are an error row in the window.
+On a non-live model, `/voice on` reads intermediate messages as each block
+closes before a tool call or automatic continuation, then the final answer.
+Messages play in order, not token by token. Thinking and tool output are not
+read. `Esc` stops playback and clears the queue. ZenCODE uses the system voice (`say`) on macOS
+or `espeak-ng` / `espeak` on Linux and WSL. The terminal shows 🔈 when ready,
+🔊 while reading and 🔇 when paused. Switching to a live model stops local
+speech. It never starts automatically and the choice is not saved.
 
 ### Starting and stopping
 
@@ -119,8 +112,7 @@ does not start again by itself: not after `/sessions new` or
 loading a saved session, `/tools`, a change of agent or a model preload, nor, in
 the app, when a window becomes active on the same model. It starts again with
 `/voice on`, or when you select another live model; a text model selected in
-between starts nothing and does not cancel the choice (nor can `/voice on` cancel
-it there, since `/voice` answers only that a live voice model is needed). A live
+between does not cancel the choice, even if you enable text-to-speech. A live
 voice that paused itself is not stopped: it is still on and `/voice resume` is
 enough.
 
@@ -613,8 +605,8 @@ normally absent).
 
 | Message or symptom | What to do |
 | --- | --- |
-| `ZenCODE: /voice needs a live voice model. …` | The session model is not live. Select a live voice model with `/models` (see [Live voice](#live-voice)): live voice then starts by itself. |
-| `ZenCODE: voice mode is off. Run /voice on to start it.` | Live voice is off: run `/voice on`. |
+| `ZenCODE: text-to-speech needs espeak-ng or espeak. …` | Install `espeak-ng` or `espeak` with your Linux package manager, then run `/voice on`. |
+| `ZenCODE: voice mode is off. Run /voice on to start it.` | Run `/voice on`. |
 | `ZenCODE: /voice is available only in the interactive terminal.` | Run `/voice` from the `zen` terminal UI, or from the macOS app (see [app.md](app.md#voice)). |
 | `Microphone access is not granted for live voice.` | macOS: allow the terminal app under *Privacy & Security > Microphone*, then `/voice on`. |
 | `live voice audio could not restart after the audio device changed` | macOS: run `/voice on` again once the audio device you want is connected. |
