@@ -247,17 +247,32 @@ enum DesktopController {
             return DesktopRunOutput(action: action, summary: summary, window: axWindowInfo(selection))
 
         case .closeWindow:
+            let timeout = try boundedDouble(
+                input.timeout ?? DesktopCloseWindowPolicy.defaultTimeout, name: "timeout", range: DesktopCloseWindowPolicy.timeoutRange
+            )
             let selection = try selectedAXWindow(input)
             // Closing a window of the host could end this zen session.
             try enforceHostPolicy(targetPID: selection.pid, input: input, kind: .closeWindow)
             let before = axWindowInfo(selection)
             let closeButton = try copyAXElement(selection.element, attribute: kAXCloseButtonAttribute as CFString, operation: "read close button")
             let result = AXUIElementPerformAction(closeButton, kAXPressAction as CFString)
-            guard result == .success else {
+            // A slow app, or one that opens a dialog, answers the press after the
+            // Accessibility timeout (.cannotComplete) although it is closing the
+            // window: not an error, the window itself says whether it closed.
+            switch result {
+            case .success, .cannotComplete:
+                break
+            default:
                 throw DesktopControlError.accessibilityFailed("close window", result)
             }
-            try await waitForWindowClosed(selection)
-            return DesktopRunOutput(action: action, summary: "Closed the selected window.", window: before)
+            let pressConfirmed = result == .success
+            try await waitForWindowClosed(selection, timeout: timeout, pressConfirmed: pressConfirmed, windowID: before.window_id)
+            return DesktopRunOutput(
+                action: action,
+                summary: "Closed the selected window.",
+                window: before,
+                note: pressConfirmed ? nil : DesktopCloseWindowPolicy.unconfirmedPressNote
+            )
 
         case .readClipboard:
             let value = NSPasteboard.general.string(forType: .string)

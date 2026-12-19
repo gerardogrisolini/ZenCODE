@@ -178,6 +178,24 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- **Desktop control with a shared screen:** after a `macos.run` action that
+  may change the screen, the next request of a turn-based model waits up to
+  1.5 s for a newer `macos.screen` frame instead of showing the model a frame
+  captured before the action. The frame label now says whether the frame
+  arrived after the last action. When no newer frame arrives, the label says
+  the screen has not visibly changed since, and asks the model to check the
+  real state with `wait_for`, `list_windows`, or `list_elements` before
+  repeating or forcing the action. Read-only actions (lists, `read_text`,
+  screenshots, the clipboard, `wait`, `wait_for`) do not trigger the wait;
+  live models are unchanged.
+- **`macos.run` `close_window`:** a press on the close button that the app does
+  not confirm within the Accessibility timeout is no longer reported as a
+  failure while the window is closing: the result now depends only on whether
+  the window disappears. The wait is configurable with `timeout` (0-30 s,
+  default 5; it used to be a fixed 2 s), and a batch counts it in its time
+  budget. When the window stays open, the error says whether a sheet or a
+  dialog of the app is open, and points to `wait_for` with
+  `condition=window_absent` or to `list_windows` before trying again.
 - **Local memory embeddings:** when the last client exits while its own
   `llama-server` is still loading the model, it now stops the server without
   waiting for the model to load. A pending start cannot restart it after exit.

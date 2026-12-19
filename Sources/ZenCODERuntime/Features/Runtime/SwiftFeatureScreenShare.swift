@@ -85,6 +85,16 @@ import Synchronization
 /// (a new model may take images; reopening a share that is still live is not a
 /// new share) or the executor is forgotten (``forget(executorID:)``), and
 /// survives the end of the share.
+///
+/// # Desktop actions
+///
+/// The feature sends a frame only when the screen changes, at most one per
+/// second, so the latest frame may predate a `macos.run` action that just
+/// ended. The executor records the end of each action that may change the
+/// screen on the owner's confirmed share (``markDesktopAction(for:at:)``):
+/// the sequence of the latest frame at that moment and the instant. The mark
+/// belongs to the share: a later action replaces it, a new share starts
+/// without one, and only the owner reads it (``desktopActionMarker(for:)``).
 package final class SwiftFeatureScreenShare: Sendable {
     /// The ID of the only feature whose events ``SwiftFeatureRuntime`` routes
     /// here.
@@ -150,11 +160,27 @@ package final class SwiftFeatureScreenShare: Sendable {
         let id = UUID()
     }
 
+    /// The end of the owner's last desktop action that may change the screen.
+    package struct DesktopActionMarker: Sendable, Equatable {
+        /// The sequence of the latest frame of the share when the action ended,
+        /// `0` when the share had none: the feature numbers the frames of each
+        /// capture from 1, so any frame received later has a greater one.
+        package let frameSequence: UInt64
+        /// When the action ended.
+        package let endedAt: ContinuousClock.Instant
+
+        package init(frameSequence: UInt64, endedAt: ContinuousClock.Instant) {
+            self.frameSequence = frameSequence
+            self.endedAt = endedAt
+        }
+    }
+
     private struct Share {
         let capture: Capture
         var awaitingStart: Bool
         var lastSequence: UInt64?
         var latestFrame: Frame?
+        var desktopActionMarker: DesktopActionMarker?
     }
 
     private struct State {
@@ -318,6 +344,56 @@ package final class SwiftFeatureScreenShare: Sendable {
     func currentFrame(for owner: Owner) -> (captureID: UUID, frame: Frame)? {
         guard let capture = streamingCapture(for: owner), let frame = capture.frame else { return nil }
         return (capture.id, frame)
+    }
+
+    // MARK: - Desktop actions
+
+    /// Records that a desktop action of `owner` that may change the screen
+    /// ended at `instant`, replacing the previous mark of the share. Nothing
+    /// for another owner, a share still awaiting its start, or no share.
+    /// Returns whether the mark was recorded.
+    @discardableResult
+    package func markDesktopAction(
+        for owner: Owner,
+        at instant: ContinuousClock.Instant = .now
+    ) -> Bool {
+        state.withLock { state in
+            guard var share = state.share, share.capture.owner == owner, !share.awaitingStart else {
+                return false
+            }
+            share.desktopActionMarker = DesktopActionMarker(
+                frameSequence: share.latestFrame?.sequence ?? 0,
+                endedAt: instant
+            )
+            state.share = share
+            return true
+        }
+    }
+
+    /// The mark of the last desktop action on the confirmed share of `owner`,
+    /// or `nil` for another owner, a share awaiting its start, no share, or no
+    /// action since the share opened.
+    package func desktopActionMarker(for owner: Owner) -> DesktopActionMarker? {
+        state.withLock { state in
+            guard let share = state.share, share.capture.owner == owner, !share.awaitingStart else {
+                return nil
+            }
+            return share.desktopActionMarker
+        }
+    }
+
+    /// The latest frame of the confirmed share of `owner` and the mark of its
+    /// last desktop action, read together; `nil` like ``currentFrame(for:)``.
+    func currentFrameAndDesktopActionMarker(
+        for owner: Owner
+    ) -> (frame: Frame, marker: DesktopActionMarker?)? {
+        state.withLock { state in
+            guard let share = state.share, share.capture.owner == owner, !share.awaitingStart,
+                  let frame = share.latestFrame else {
+                return nil
+            }
+            return (frame, share.desktopActionMarker)
+        }
     }
 
     // MARK: - Images

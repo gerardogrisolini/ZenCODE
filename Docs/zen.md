@@ -948,7 +948,7 @@ or error, note, and payloads (elements, windows, apps, element, focused
 element, app, window, permissions, system information, clipboard text, count,
 `next_offset`). A batch has a
 60-second time budget: before each step, a step whose estimated duration
-(typing, `wait`, `wait_for`, `activate_app`, pointer movement) does not fit in the time left
+(typing, `wait`, `wait_for`, `activate_app`, `close_window`, pointer movement) does not fit in the time left
 is skipped with the following ones, and a step estimated over 60 seconds is
 refused. The steps share the 8,000-character budget of the lists: when they
 exceed it, the lists of the earlier steps go first, then those of the last
@@ -987,8 +987,22 @@ incomplete (node or time budget, nodes that did not respond), and `window_absent
 by `title` keeps polling without Screen Recording, which hides the titles of
 other apps' windows; the error says why. `wait_for` only reads the desktop, so it
 is allowed in a `batch`, estimated at its `timeout` (default 5 s) against the
-batch's time budget; an `activate_app` step is likewise estimated at its
-activation timeout.
+batch's time budget; an `activate_app` or `close_window` step is likewise
+estimated at its own `timeout`.
+
+`close_window` presses the close button of a window and reports success only
+when the window is gone, within `timeout` seconds (0-30, default 5; 0 observes
+once and does not wait). A press that the app does not answer before the
+Accessibility timeout (1 s) is not an error: the app may be slow or opening a
+dialog while it closes the window, so the check goes on, and a window that is
+gone then succeeds with a `note` that says the press was not confirmed. Any other
+Accessibility error fails as before. When the window is still open at the end,
+the error says what it saw: a sheet on the window, a dialog of the app (another
+window of the same app with subrole `AXDialog` or `AXSystemDialog`, with its
+title when it has one), or nothing that explains it. If the press was not
+confirmed it adds that the request may still be in progress. In every case it
+points to `wait_for` with `condition=window_absent` (with the `window_id` when
+known) or `list_windows` to check the real state before repeating `close_window`.
 
 The app that hosts the zen session is the nearest ancestor of zen that is a
 regular app (Terminal, iTerm, ZenApp, an editor running ACP); when no ancestor

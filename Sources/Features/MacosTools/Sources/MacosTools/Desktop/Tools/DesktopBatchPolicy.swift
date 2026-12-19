@@ -154,11 +154,11 @@ enum DesktopBatchPolicy {
 
     /// The seconds a step takes at least, from its own arguments: the typing
     /// of type_text (characters times interval, default 0.01, plus the cost
-    /// of a key event), the duration of wait, the timeout of wait_for and
-    /// activate_app (default 5), and the pointer movement of move_mouse,
-    /// click, drag, and scroll (duration, default 0.2). No allowed action uses
-    /// `delay`. A value that is not a finite positive number counts as zero:
-    /// the step then fails on its own validation when it runs.
+    /// of a key event), the duration of wait, the timeout of wait_for,
+    /// activate_app, and close_window (default 5), and the pointer movement of
+    /// move_mouse, click, drag, and scroll (duration, default 0.2). No allowed
+    /// action uses `delay`. A value that is not a finite positive number counts
+    /// as zero: the step then fails on its own validation when it runs.
     static func estimatedDuration(_ step: DesktopRunInput) -> Double {
         func positive(_ value: Double?, default fallback: Double) -> Double {
             let value = value ?? fallback
@@ -173,6 +173,8 @@ enum DesktopBatchPolicy {
             return positive(step.timeout, default: DesktopWaitPolicy.defaultTimeout)
         case .activateApp:
             return positive(step.timeout, default: DesktopActivationPolicy.defaultTimeout)
+        case .closeWindow:
+            return positive(step.timeout, default: DesktopCloseWindowPolicy.defaultTimeout)
         case .moveMouse, .click, .drag, .scroll:
             return positive(step.duration, default: 0.2)
         default:

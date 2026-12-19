@@ -443,20 +443,44 @@ extension DesktopController {
         return false
     }
 
-    static func waitForWindowClosed(_ selection: AXWindowSelection, budget: TimeInterval = 2) async throws {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(budget))
-        while !isWindowGone(selection) {
-            guard clock.now < deadline else {
-                let children = copyAXRaw(selection.element, attribute: kAXChildrenAttribute as CFString) as? [AXUIElement] ?? []
-                let hasSheet = children.contains { copyAXString($0, attribute: kAXRoleAttribute as CFString) == kAXSheetRole }
-                throw DesktopControlError.operationFailed(
-                    hasSheet
-                        ? "The close request opened a sheet on the window (for example to save changes); the window is still open. Inspect it with a screenshot and resolve the sheet."
-                        : "The window is still open after the close request."
+    /// Waits up to `timeout` seconds (0: one observation) until the window is
+    /// gone, and otherwise fails with what stands in the way. `pressConfirmed`
+    /// is false when the press on the close button timed out; `windowID` is the
+    /// window's Quartz id when it is known.
+    static func waitForWindowClosed(
+        _ selection: AXWindowSelection, timeout: TimeInterval, pressConfirmed: Bool, windowID: UInt32?
+    ) async throws {
+        let closed = try await DesktopCloseWindowPolicy.waitUntilClosed(
+            timeout: timeout, isClosed: { isWindowGone(selection) }
+        )
+        guard closed else {
+            throw DesktopControlError.operationFailed(
+                DesktopCloseWindowPolicy.stillOpenMessage(
+                    blocker: closeWindowBlocker(selection), pressConfirmed: pressConfirmed,
+                    timeout: timeout, windowID: windowID
+                )
+            )
+        }
+    }
+
+    /// Reads what stands in the way of a window that is still open: a sheet
+    /// among its children, or else a dialog window (AXDialog, AXSystemDialog)
+    /// of the same app other than the window itself. What cannot be read
+    /// counts as nothing.
+    static func closeWindowBlocker(_ selection: AXWindowSelection) -> DesktopCloseWindowPolicy.Blocker {
+        let children = copyAXRaw(selection.element, attribute: kAXChildrenAttribute as CFString) as? [AXUIElement] ?? []
+        let hasSheet = children.contains { copyAXString($0, attribute: kAXRoleAttribute as CFString) == kAXSheetRole }
+        var others: [DesktopCloseWindowPolicy.AppWindow] = []
+        if !hasSheet {
+            let application = AXUIElementCreateApplication(selection.pid)
+            let windows = copyAXRaw(application, attribute: kAXWindowsAttribute as CFString) as? [AXUIElement] ?? []
+            others = windows.filter { !CFEqual($0, selection.element) }.map {
+                DesktopCloseWindowPolicy.AppWindow(
+                    subrole: copyAXString($0, attribute: kAXSubroleAttribute as CFString),
+                    title: copyAXString($0, attribute: kAXTitleAttribute as CFString)
                 )
             }
-            try await Task.sleep(for: .milliseconds(100))
         }
+        return DesktopCloseWindowPolicy.blocker(hasSheet: hasSheet, otherWindows: others)
     }
 }

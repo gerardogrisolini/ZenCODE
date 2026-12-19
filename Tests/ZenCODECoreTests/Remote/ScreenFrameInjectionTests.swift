@@ -702,6 +702,51 @@ struct ScreenFrameInjectionTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func aRequestAfterADesktopActionSaysWhetherItsFrameIsNewer(anthropicSubscription: Bool) async throws {
+        try await withRemoteClients(
+            kind: anthropicSubscription ? .anthropicMessages : .chatCompletions,
+            responder: RecordingHTTPServer.textResponder
+        ) { fixture in
+            let sessionID = "session-\(UUID().uuidString)"
+            let client: any ScreenShareBackend = anthropicSubscription
+                ? try await fixture.makeAnthropicSubscriptionClient()
+                : fixture.makeClient()
+            let owner = try await fixture.openShare(on: client, sessionID: sessionID)
+            let share = fixture.runtime(of: client).screenShare
+            share.receiveForCapture(frameEvent(sequence: 1))
+            // An action that ended a minute ago with no frame since: the
+            // request does not wait, and says that its frame is older.
+            #expect(share.markDesktopAction(for: owner, at: ContinuousClock.now.advanced(by: .seconds(-60))))
+            _ = try await fixture.turn(client, sessionID: sessionID, prompt: "Chiusa?")
+            share.receiveForCapture(frameEvent(sequence: 2))
+            _ = try await fixture.turn(client, sessionID: sessionID, prompt: "E ora?")
+
+            let requests = fixture.server.requests
+            try #require(requests.count == 2)
+            let older = text(requests[0].body)
+            let newer = text(requests[1].body)
+            #expect(older.contains("frame 1 captured"))
+            #expect(older.contains(RemoteGenerationClient.screenFrameOlderThanActionNote))
+            #expect(newer.contains("frame 2 captured"))
+            #expect(newer.contains(RemoteGenerationClient.screenFrameNewerThanActionNote))
+            #expect(!newer.contains(RemoteGenerationClient.screenFrameOlderThanActionNote))
+
+            // Only the requests carry it, never the history.
+            let history: [String]
+            switch client {
+            case let client as RemoteGenerationClient:
+                history = try #require(await client.snapshotSession(id: sessionID)).history.map(\.content)
+            case let client as AnthropicSubscriptionGenerationClient:
+                history = try #require(await client.snapshotSession(id: sessionID)).history.map(\.content)
+            default:
+                history = []
+            }
+            #expect(!history.isEmpty)
+            #expect(!history.contains { $0.contains("macos.run action ended") })
+        }
+    }
+
     // MARK: - Anthropic Subscription end to end
 
     @Test

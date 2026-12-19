@@ -7,7 +7,9 @@
 //  The shared screen on the requests of the turn-based models: the latest
 //  frame of the share, or a short note once the model refused images, is
 //  added to the outgoing copy of each request only, after the conversion to
-//  the provider format.
+//  the provider format. After a `macos.run` action that may change the
+//  screen, the request first waits briefly for a frame newer than the action,
+//  and the label says whether the frame it carries is.
 //
 
 import Foundation
@@ -20,16 +22,34 @@ import Foundation
 package enum RemoteScreenAttachment: Sendable, Equatable {
     /// The latest frame of the share, sent as a labelled image.
     case frame(SwiftFeatureScreenShare.Frame)
+    /// The latest frame of a share on which the owner ran a desktop action that
+    /// may change the screen, sent as an image whose label also says when the
+    /// frame arrived relative to the end of that action.
+    case frameAfterDesktopAction(SwiftFeatureScreenShare.Frame, RemoteScreenFrameActionTiming)
     /// A text note sent instead of the frame, for a model that refused images.
     case notice(String)
 
     /// Whether the attachment carries an image.
     package var isFrame: Bool {
-        if case .frame = self {
+        switch self {
+        case .frame, .frameAfterDesktopAction:
             return true
+        case .notice:
+            return false
         }
-        return false
     }
+}
+
+/// When the frame a request carries reached ZenCODE, relative to the end of
+/// the owner's last `macos.run` action that may change the screen
+/// (``SwiftFeatureScreenShare/DesktopActionMarker``).
+package enum RemoteScreenFrameActionTiming: Sendable, Equatable {
+    /// The frame arrived after the action ended.
+    case newerThanAction
+    /// The frame arrived before the action ended, and no newer one arrived
+    /// within ``RemoteGenerationClient/screenFrameActionSettleLimit`` of its
+    /// end: the screen has not visibly changed since.
+    case olderThanAction
 }
 
 extension RemoteGenerationClient {
@@ -53,11 +73,43 @@ extension RemoteGenerationClient {
 
     /// The text that introduces the frame in the request.
     package static func screenFrameLabel(for frame: SwiftFeatureScreenShare.Frame) -> String {
-        "Shared screen (main display), frame \(frame.sequence) captured "
-            + frame.capturedAt.formatted(.iso8601)
-            + ". ZenCODE attaches the latest frame to each request while sharing is active; "
+        screenFrameLabel(for: frame, actionTiming: nil)
+    }
+
+    /// The text that introduces the frame in the request, with what
+    /// `actionTiming` says about the last desktop action; without it, the text
+    /// of ``screenFrameLabel(for:)``.
+    package static func screenFrameLabel(
+        for frame: SwiftFeatureScreenShare.Frame,
+        actionTiming: RemoteScreenFrameActionTiming?
+    ) -> String {
+        var label = "Shared screen (main display), frame \(frame.sequence) captured "
+            + frame.capturedAt.formatted(.iso8601) + "."
+        switch actionTiming {
+        case .newerThanAction?:
+            label += " " + screenFrameNewerThanActionNote
+        case .olderThanAction?:
+            label += " " + screenFrameOlderThanActionNote
+        case nil:
+            break
+        }
+        return label
+            + " ZenCODE attaches the latest frame to each request while sharing is active; "
             + "it is not kept in the conversation.\n\n" + screenGuidance
     }
+
+    /// What the label adds for a frame that arrived after the last desktop
+    /// action ended.
+    package static let screenFrameNewerThanActionNote =
+        "It arrived after the last macos.run action ended."
+
+    /// What the label adds for a frame that arrived before the last desktop
+    /// action ended, when no newer one arrived within the settle limit.
+    package static let screenFrameOlderThanActionNote =
+        "It was captured before the last macos.run action ended, and the screen has not visibly changed since: "
+        + "the action may still be in progress or may have had no visible effect. "
+        + "Verify the real state with macos.run (wait_for, list_windows, list_elements) "
+        + "before repeating or forcing it."
 
     /// The frame as a `data:` URL, the form Chat Completions and Responses take.
     package static func screenFrameDataURL(for frame: SwiftFeatureScreenShare.Frame) -> String {
@@ -69,7 +121,9 @@ extension RemoteGenerationClient {
     /// What the next request of `owner` carries: `nil` while the owner has no
     /// open share with a frame or its executor did not declare
     /// ``SwiftFeatureScreenShare/Delivery/imagePerRequest``; the note once the
-    /// owner's model refused images; the latest frame otherwise.
+    /// owner's model refused images; the latest frame otherwise. It neither
+    /// waits nor reads the mark of a desktop action; the requests use
+    /// ``settledScreenAttachment(in:for:settleLimit:pollInterval:)``.
     package static func screenAttachment(
         in screenShare: SwiftFeatureScreenShare,
         for owner: SwiftFeatureScreenShare.Owner
@@ -106,6 +160,76 @@ extension RemoteGenerationClient {
             return nil
         }
         return screenAttachment(
+            in: toolExecutor.swiftFeatureRuntime.screenShare,
+            for: screenShareOwner(of: toolExecutor, sessionID: sessionID)
+        )
+    }
+
+    // MARK: - Settling after a desktop action
+
+    /// The longest a request waits, from the end of the last desktop action of
+    /// the owner, for a frame newer than that action.
+    package static let screenFrameActionSettleLimit: Duration = .milliseconds(1_500)
+
+    /// How often that wait reads the share again.
+    package static let screenFrameActionPollInterval: Duration = .milliseconds(75)
+
+    /// What the next request of `owner` carries, like
+    /// ``screenAttachment(in:for:)``, once the screen had a chance to show the
+    /// last desktop action of the owner
+    /// (``SwiftFeatureScreenShare/markDesktopAction(for:at:)``).
+    ///
+    /// Without a mark the answer is the one of ``screenAttachment(in:for:)``,
+    /// at once; the note for a model that refused images never waits either.
+    /// With a mark, a frame newer than the action is sent at once as
+    /// ``RemoteScreenFrameActionTiming/newerThanAction``; otherwise the share is
+    /// read again every `pollInterval` until such a frame arrives or until
+    /// `settleLimit` from the end of the action passed (no wait when it already
+    /// passed), and then the latest frame goes as
+    /// ``RemoteScreenFrameActionTiming/olderThanAction``. Every read checks the
+    /// share again, so one that closes meanwhile ends the wait with `nil`.
+    /// Throws `CancellationError` when the task is cancelled while waiting.
+    package static func settledScreenAttachment(
+        in screenShare: SwiftFeatureScreenShare,
+        for owner: SwiftFeatureScreenShare.Owner,
+        settleLimit: Duration = screenFrameActionSettleLimit,
+        pollInterval: Duration = screenFrameActionPollInterval
+    ) async throws -> RemoteScreenAttachment? {
+        let pollInterval = max(pollInterval, .milliseconds(1))
+        while true {
+            guard let (frame, marker) = screenShare.currentFrameAndDesktopActionMarker(for: owner),
+                  screenShare.delivery(executorID: owner.executorID) == .imagePerRequest else {
+                return nil
+            }
+            if screenShare.imagesUnsupported(owner) {
+                return .notice(screenFrameUnsupportedNotice)
+            }
+            guard let marker else {
+                return .frame(frame)
+            }
+            if frame.sequence > marker.frameSequence {
+                return .frameAfterDesktopAction(frame, .newerThanAction)
+            }
+            let remaining = ContinuousClock.now.duration(to: marker.endedAt.advanced(by: settleLimit))
+            guard remaining > .zero else {
+                return .frameAfterDesktopAction(frame, .olderThanAction)
+            }
+            try await Task.sleep(for: min(pollInterval, remaining))
+        }
+    }
+
+    /// What the next request of the session carries; see
+    /// ``settledScreenAttachment(in:for:settleLimit:pollInterval:)``. Nothing,
+    /// and no wait, for a request isolated for the memory
+    /// (`MemoryConsolidationContext`): the screen never reaches it.
+    static func settledScreenAttachment(
+        toolExecutor: DirectToolExecutor,
+        sessionID: String
+    ) async throws -> RemoteScreenAttachment? {
+        guard !MemoryConsolidationContext.isIsolated else {
+            return nil
+        }
+        return try await settledScreenAttachment(
             in: toolExecutor.swiftFeatureRuntime.screenShare,
             for: screenShareOwner(of: toolExecutor, sessionID: sessionID)
         )
@@ -165,6 +289,23 @@ extension RemoteGenerationClient {
         return ["image", "vision", "multimodal"].contains { lowercased.contains($0) }
     }
 
+    // MARK: - Parts
+
+    /// The text `attachment` adds to a request (the label of a frame, or the
+    /// note) and, for a frame, the image that follows it.
+    private static func screenAttachmentParts(
+        _ attachment: RemoteScreenAttachment
+    ) -> (text: String, frame: SwiftFeatureScreenShare.Frame?) {
+        switch attachment {
+        case let .frame(frame):
+            return (screenFrameLabel(for: frame), frame)
+        case let .frameAfterDesktopAction(frame, timing):
+            return (screenFrameLabel(for: frame, actionTiming: timing), frame)
+        case let .notice(text):
+            return (text, nil)
+        }
+    }
+
     // MARK: - Chat Completions
 
     /// `messages` (Chat Completions wire messages, after the tool images were
@@ -186,27 +327,23 @@ extension RemoteGenerationClient {
             return updated
         }
         let content: Any
-        switch attachment {
-        case .frame:
+        if attachment.isFrame {
             content = chatCompletionsItems(for: attachment)
-        case let .notice(text):
+        } else {
             // Text alone stays a string: it is what every server takes.
-            content = text
+            content = screenAttachmentParts(attachment).text
         }
         updated.append(["role": "user", "content": content])
         return updated
     }
 
     private static func chatCompletionsItems(for attachment: RemoteScreenAttachment) -> [[String: Any]] {
-        switch attachment {
-        case let .frame(frame):
-            return [
-                ["type": "text", "text": screenFrameLabel(for: frame)],
-                ["type": "image_url", "image_url": ["url": screenFrameDataURL(for: frame)]]
-            ]
-        case let .notice(text):
-            return [["type": "text", "text": text]]
+        let (text, frame) = screenAttachmentParts(attachment)
+        var items: [[String: Any]] = [["type": "text", "text": text]]
+        if let frame {
+            items.append(["type": "image_url", "image_url": ["url": screenFrameDataURL(for: frame)]])
         }
+        return items
     }
 
     /// `message` with the attachment added to its content, or `nil` when the
@@ -217,14 +354,14 @@ extension RemoteGenerationClient {
     ) -> [String: Any]? {
         var message = message
         if let text = message["content"] as? String {
-            switch attachment {
-            case .frame:
+            if attachment.isFrame {
                 var items: [[String: Any]] = []
                 if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     items.append(["type": "text", "text": text])
                 }
                 message["content"] = items + chatCompletionsItems(for: attachment)
-            case let .notice(notice):
+            } else {
+                let notice = screenAttachmentParts(attachment).text
                 message["content"] = text.isEmpty ? notice : "\(text)\n\n\(notice)"
             }
         } else if let items = message["content"] as? [[String: Any]] {
@@ -253,15 +390,10 @@ extension RemoteGenerationClient {
         guard let attachment else {
             return input
         }
-        let items: [[String: Any]]
-        switch attachment {
-        case let .frame(frame):
-            items = [
-                ["type": "input_text", "text": screenFrameLabel(for: frame)],
-                ["type": "input_image", "image_url": screenFrameDataURL(for: frame)]
-            ]
-        case let .notice(text):
-            items = [["type": "input_text", "text": text]]
+        let (text, frame) = screenAttachmentParts(attachment)
+        var items: [[String: Any]] = [["type": "input_text", "text": text]]
+        if let frame {
+            items.append(["type": "input_image", "image_url": screenFrameDataURL(for: frame)])
         }
         return input + [responsesMessagePayload(role: "user", contentItems: items)]
     }
@@ -282,22 +414,17 @@ extension RemoteGenerationClient {
         guard let attachment else {
             return messages
         }
-        let blocks: [[String: Any]]
-        switch attachment {
-        case let .frame(frame):
-            blocks = [
-                ["type": "text", "text": screenFrameLabel(for: frame)],
-                [
-                    "type": "image",
-                    "source": [
-                        "type": "base64",
-                        "media_type": SwiftFeatureScreenShare.jpegContentType,
-                        "data": frame.jpeg.base64EncodedString()
-                    ]
+        let (text, frame) = screenAttachmentParts(attachment)
+        var blocks: [[String: Any]] = [["type": "text", "text": text]]
+        if let frame {
+            blocks.append([
+                "type": "image",
+                "source": [
+                    "type": "base64",
+                    "media_type": SwiftFeatureScreenShare.jpegContentType,
+                    "data": frame.jpeg.base64EncodedString()
                 ]
-            ]
-        case let .notice(text):
-            blocks = [["type": "text", "text": text]]
+            ])
         }
 
         var updated = messages

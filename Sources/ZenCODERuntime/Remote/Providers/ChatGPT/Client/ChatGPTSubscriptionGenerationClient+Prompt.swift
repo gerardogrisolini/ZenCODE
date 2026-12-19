@@ -173,6 +173,16 @@ extension ChatGPTSubscriptionGenerationClient {
                         sessionID: session.id
                     )
                 )
+                // The latest frame of the share, read again for every request.
+                // A request that carries it replays the whole conversation
+                // and adds it to the input it sends only; `nil` without an
+                // active share leaves the request, and its continuation,
+                // unchanged. After a desktop action it may first wait briefly
+                // for a newer frame, so the session is read after it.
+                let screenAttachment = try await RemoteGenerationClient.settledScreenAttachment(
+                    toolExecutor: toolExecutor,
+                    sessionID: lease.id
+                )
                 guard let latestSession = currentSession(for: lease) else {
                     throw ChatGPTSubscriptionGenerationError.missingSession
                 }
@@ -185,15 +195,6 @@ extension ChatGPTSubscriptionGenerationClient {
                 // cache key.
                 let outgoingMessages = RemoteGenerationClient.applyingCurrentTurnMemory(
                     to: session.messages
-                )
-                // The latest frame of the share, read again for every request.
-                // A request that carries it replays the whole conversation
-                // and adds it to the input it sends only; `nil` without an
-                // active share leaves the request, and its continuation,
-                // unchanged.
-                let screenAttachment = RemoteGenerationClient.screenAttachment(
-                    toolExecutor: toolExecutor,
-                    sessionID: lease.id
                 )
                 let (requestPayload, outgoingInput) = Self.screenAwareRequestPayload(
                     from: toolCatalog.wireMessages(from: outgoingMessages),

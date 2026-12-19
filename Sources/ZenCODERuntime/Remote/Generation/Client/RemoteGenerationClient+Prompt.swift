@@ -92,17 +92,25 @@ extension RemoteGenerationClient {
                     expectsPromptCache = false
                     await onEvent(SubscriptionCompactionSupport.compactionEvent(from: result))
                 }
+                // The latest frame of the share, read again for every request
+                // and added only to the provider payload built from this copy;
+                // `nil` without an active share leaves the request unchanged.
+                // After a desktop action it may first wait briefly for a newer
+                // frame, so the session is read after it.
+                // The DS4 path renders its own prompt and takes none.
+                let screenAttachment: RemoteScreenAttachment?
+                if ds4Generation == nil {
+                    screenAttachment = try await Self.settledScreenAttachment(
+                        toolExecutor: toolExecutor,
+                        sessionID: session.id
+                    )
+                } else {
+                    screenAttachment = nil
+                }
                 guard let activeSession = currentSession(for: lease) else {
                     throw RemoteGenerationClientError.missingSession
                 }
                 let outgoingMessages = Self.applyingCurrentTurnMemory(to: activeSession.messages)
-                // The latest frame of the share, read again for every request
-                // and added only to the provider payload built from this copy;
-                // `nil` without an active share leaves the request unchanged.
-                // The DS4 path renders its own prompt and takes none.
-                let screenAttachment = ds4Generation == nil
-                    ? Self.screenAttachment(toolExecutor: toolExecutor, sessionID: session.id)
-                    : nil
                 do {
                     if let ds4Generation {
                         // The DS4 path renders its own prompt from the

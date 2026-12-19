@@ -45,6 +45,12 @@
 //  ``SwiftFeatureScreenShare/forget(executorID:)`` say whether they closed the
 //  share), not a check made before it.
 //
+//  A `macos.run` call that may change the screen
+//  (``desktopActionMayChangeScreen(arguments:)``) marks the confirmed share of
+//  its owner when it ends, whatever its outcome
+//  (``SwiftFeatureScreenShare/markDesktopAction(for:at:)``): the next request
+//  of a turn-based model waits briefly for a frame newer than the action.
+//
 
 import Foundation
 import ToolCore
@@ -172,15 +178,83 @@ extension DirectToolExecutor {
 
     /// A batch specifies the coordinate space on each step, not the batch.
     private static func usesSharedScreenCoordinates(_ call: DirectAgentToolCall) -> Bool {
-        guard call.name == "macos.run" else { return false }
+        guard call.name == desktopRunToolName else { return false }
         let arguments = call.argumentsObject
         if arguments["coordinate_space"] as? String == "screen_normalized" { return true }
         let steps = arguments["steps"] as? [[String: Any]]
         return steps?.contains { $0["coordinate_space"] as? String == "screen_normalized" } == true
     }
 
+    // MARK: - Desktop actions
+
+    /// The tool that acts on the desktop.
+    static let desktopRunToolName = "macos.run"
+
+    /// The `macos.run` actions that only read, wait, or use the clipboard:
+    /// they never change what the screen shows, so they leave no mark.
+    static let readOnlyDesktopActions: Set<String> = [
+        "permissions", "system_info", "list_apps", "list_windows", "list_elements",
+        "read_text", "screenshot", "zoom", "read_clipboard", "write_clipboard",
+        "wait", "wait_for"
+    ]
+
+    /// Whether a `macos.run` call with `arguments` may change what the screen
+    /// shows. The action is read trimmed and in lowercase. A `batch` may when
+    /// one of its `steps` may (a step that is not an object, or a batch with no
+    /// `steps` array, counts as one that may); a missing or unknown action may
+    /// too, the conservative answer.
+    static func desktopActionMayChangeScreen(arguments: [String: Any]) -> Bool {
+        guard let action = (arguments["action"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        else {
+            return true
+        }
+        guard action == "batch" else {
+            return !readOnlyDesktopActions.contains(action)
+        }
+        guard let steps = arguments["steps"] as? [Any] else {
+            return true
+        }
+        return steps.contains { step in
+            guard let step = step as? [String: Any] else {
+                return true
+            }
+            return desktopActionMayChangeScreen(arguments: step)
+        }
+    }
+
+    /// Records on the confirmed share of the owner of `sessionID` that a
+    /// `macos.run` call that may change the screen ended
+    /// (``SwiftFeatureScreenShare/markDesktopAction(for:at:)``). Nothing for
+    /// another tool, an action that only reads, or a call with no session.
+    private func markDesktopActionIfNeeded(sessionID: String?, toolCall: DirectAgentToolCall) {
+        guard toolCall.name == Self.desktopRunToolName,
+              Self.desktopActionMayChangeScreen(arguments: toolCall.argumentsObject),
+              let owner = screenShareOwner(sessionID: sessionID)
+        else {
+            return
+        }
+        swiftFeatureRuntime.screenShare.markDesktopAction(for: owner)
+    }
+
+    /// Invokes a call that is not a `macos.screen` one and, when it ends
+    /// (returning or throwing), marks the share for a desktop action
+    /// (``markDesktopActionIfNeeded(sessionID:toolCall:)``).
+    private func invokingMarkingDesktopAction(
+        sessionID: String?,
+        toolCall: DirectAgentToolCall,
+        eventStreamID: UUID?,
+        invoke: @Sendable (UUID?) async throws -> SwiftFeatureInvocationResult?
+    ) async throws -> SwiftFeatureInvocationResult? {
+        defer { markDesktopActionIfNeeded(sessionID: sessionID, toolCall: toolCall) }
+        return try await invoke(eventStreamID)
+    }
+
     /// Runs `invoke` around a `macos.screen` call or binds a normalized
     /// `macos.run` call to its owner's capture. Other calls are unchanged.
+    /// A `macos.run` call that may change the screen marks the owner's
+    /// confirmed share once it ends, whether it succeeded or failed.
     ///
     /// `start` opens the share for the owner immediately before `invoke`, and
     /// closes it when `invoke` throws, returns nothing, or does not answer
@@ -204,10 +278,14 @@ extension DirectToolExecutor {
                     "screen_normalized requires an active macos.screen share with an image in this session. Use Accessibility elements when possible."
                 )
             }
-            return try await invoke(id)
+            return try await invokingMarkingDesktopAction(
+                sessionID: sessionID, toolCall: toolCall, eventStreamID: id, invoke: invoke
+            )
         }
         guard let action = Self.screenShareAction(of: toolCall) else {
-            return try await invoke(nil)
+            return try await invokingMarkingDesktopAction(
+                sessionID: sessionID, toolCall: toolCall, eventStreamID: nil, invoke: invoke
+            )
         }
         let screenShare = swiftFeatureRuntime.screenShare
         let owner = screenShareOwner(sessionID: sessionID)
