@@ -393,8 +393,9 @@ extension ZenCODESetupRunner {
 
     /// The questions of one model, starting from the values of `previousModel`
     /// (the standard defaults without one): the API id (only when nothing else
-    /// gives it), the backend, the tuning, the optional vision projector and,
-    /// for a DeepSeek model, the DSpark support model, which turns DSpark on.
+    /// gives it), the backend, the tuning, the optional vision projector (not
+    /// for a Mistral model, whose GGUF holds the encoder) and, for a DeepSeek
+    /// model, the DSpark support model, which turns DSpark on.
     /// Returns `nil` when the file is not a GGUF.
     private static func promptDS4Model(
         _ candidate: DS4SetupModelCandidate,
@@ -417,13 +418,18 @@ extension ZenCODESetupRunner {
 
         // Optional paired GGUFs: vision projector and DSpark support model.
         let pairable = stage.auxiliaryCandidates.filter { $0.relativePath != candidate.relativePath }
-        let visionRelativePath = try selectDS4AuxiliaryFile(
-            kind: .vision,
-            model: candidate,
-            pairable: pairable,
-            saved: previousRuntime?.visionRelativePath,
-            select: prompts.auxiliaryFile
-        )
+        // A Mistral GGUF holds its own vision encoder, which ds4 uses when no
+        // projector is given: nothing is asked and nothing is saved.
+        var visionRelativePath: String?
+        if !ds4IsMistral(apiModelID: apiModelID) {
+            visionRelativePath = try selectDS4AuxiliaryFile(
+                kind: .vision,
+                model: candidate,
+                pairable: pairable,
+                saved: previousRuntime?.visionRelativePath,
+                select: prompts.auxiliaryFile
+            )
+        }
         var dsparkRelativePath: String?
         if usesDSpark {
             // Only a support model that DSpark used is proposed again.

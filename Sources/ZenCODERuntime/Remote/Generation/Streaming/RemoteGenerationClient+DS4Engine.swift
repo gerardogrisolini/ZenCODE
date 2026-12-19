@@ -32,13 +32,14 @@
 //     prefills the new suffix.
 //
 //  Images. With a vision encoder (`engine_has_vision` and a configured
-//  `visionRelativePath`) the images of user messages and tool results stay in
-//  the session and are rendered as multimodal messages: `DS4ImageStaging`
-//  decodes each one into a temporary file under `<support>/ds4/tmp` for the
-//  engine to encode, and the files are deleted as soon as the sync ends (or
-//  fails, or is cancelled). An image that cannot be read or encoded is
-//  reported and removed from the session. Without a vision encoder the images
-//  are removed from the session and reported.
+//  `visionRelativePath`, or a Mistral 5 GGUF, which carries its encoder) the
+//  images of user messages and tool results stay in the session and are
+//  rendered as multimodal messages: `DS4ImageStaging` decodes each one into a
+//  temporary file under `<support>/ds4/tmp` for the engine to encode, and the
+//  files are deleted as soon as the sync ends (or fails, or is cancelled). An
+//  image that cannot be read or encoded is reported and removed from the
+//  session. Without a vision encoder the images are removed from the session
+//  and reported.
 //
 
 import Foundation
@@ -115,10 +116,12 @@ final class DS4GenerationBridge: Sendable {
         }
     }
 
-    /// Finishes the parser and yields the deltas it held back.
-    func finish() -> DS4ParsedOutput {
+    /// Finishes the parser and yields the deltas it held back. `endOfTurn`:
+    /// the generation ended on the model's stop token
+    /// (`DS4GeneratedOutputParser.finish(endOfTurn:)`).
+    func finish(endOfTurn: Bool) -> DS4ParsedOutput {
         state.withLock { state in
-            let output = state.parser.finish()
+            let output = state.parser.finish(endOfTurn: endOfTurn)
             for delta in output.finalDeltas {
                 continuation.yield(Self.event(for: delta))
             }
@@ -345,7 +348,7 @@ extension RemoteGenerationClient {
             await consumer.value
             throw error
         }
-        let parsed = bridge.finish()
+        let parsed = bridge.finish(endOfTurn: leaseResult.generated.outcome == .stop)
         continuation.finish()
         await consumer.value
 
@@ -450,16 +453,29 @@ extension RemoteGenerationClient {
     /// sampling draws up to three times per draft, which cancels most of the
     /// `--mtp` speedup.
     static let ds4Qwen4_35BDefaultTopK: Int32 = 20
+    /// Mistral 5 defaults (ds4 docs/MODELS.md, `ds4_apply_qwen4_sampling_defaults`).
+    static let ds4Mistral5DefaultTemperature = 1.0
+    static let ds4Mistral5DefaultTopP = 1.0
+    static let ds4Mistral5DefaultMinP = 0.005
 
     /// Sampling of a round: the model's generation overrides when set,
     /// otherwise temperature 0.6, top-p 0.95, min-p 0, top-k off (GLM:
     /// temperature 1.0, top-p 0.95, min-p 0, as ds4-agent; Qwen4-35B: top-k 20,
-    /// as ds4-agent).
+    /// as ds4-agent; Mistral 5: temperature 1.0, top-p 1.0, min-p 0.005, top-k
+    /// off, as ds4).
     static func ds4Sampling(
         overrides: AgentGenerationParameterOverrides,
         syntax: DS4ToolSyntax,
         modelID: Int32
     ) -> DS4SamplingParameters {
+        if syntax == .mistral5 {
+            return DS4SamplingParameters(
+                temperature: overrides.temperature ?? ds4Mistral5DefaultTemperature,
+                topK: overrides.topK.map { Int32(clamping: $0) } ?? 0,
+                topP: overrides.topP ?? ds4Mistral5DefaultTopP,
+                minP: overrides.minP ?? ds4Mistral5DefaultMinP
+            )
+        }
         let defaultTemperature = syntax == .glm ? ds4GLMDefaultTemperature : ds4DefaultTemperature
         let defaultTopK: Int32 = modelID == ds4Qwen4_35BModelID ? ds4Qwen4_35BDefaultTopK : 0
         return DS4SamplingParameters(

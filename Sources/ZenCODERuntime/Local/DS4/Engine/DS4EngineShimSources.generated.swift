@@ -70,8 +70,10 @@ extern "C" {
  * 3 - removes zencode_ds4_session_set_power,
  *     zencode_ds4_session_set_directional_steering_ffn and the power_percent
  *     and directional_steering_* engine options.
- * 4 - removes the session_count engine option. */
-#define ZENCODE_DS4_ABI_VERSION 4
+ * 4 - removes the session_count engine option.
+ * 5 - adds ZENCODE_DS4_TOOL_SYNTAX_MISTRAL5 and zencode_ds4_tokenize_text
+ *     (plain text tokenization, control markers stay ordinary text). */
+#define ZENCODE_DS4_ABI_VERSION 5
 
 #if defined(__GNUC__) || defined(__clang__)
 #define ZENCODE_DS4_EXPORT __attribute__((visibility("default")))
@@ -141,6 +143,7 @@ extern "C" {
 #define ZENCODE_DS4_TOOL_SYNTAX_DSML41 1 /* DeepSeek V4.1 DSML */
 #define ZENCODE_DS4_TOOL_SYNTAX_GLM 2    /* GLM <tool_call> */
 #define ZENCODE_DS4_TOOL_SYNTAX_QWEN 3   /* Qwen <tool_call> */
+#define ZENCODE_DS4_TOOL_SYNTAX_MISTRAL5 4 /* Mistral 5 [TOOL_CALLS]name[ARGS]{json} */
 
 /* ------------------------------------------------------------------------
  * Session statistics, read with zencode_ds4_stat().  Values are updated by
@@ -386,6 +389,12 @@ ZENCODE_DS4_EXPORT int32_t zencode_ds4_chat_append_assistant_prefix(void *engine
 ZENCODE_DS4_EXPORT int32_t zencode_ds4_tokenize_rendered_chat(void *engine, void *tokens,
                                                               const char *text);
 
+/* Appends the tokenization of plain text (ds4_tokenize_text): unlike
+ * tokenize_rendered_chat, chat markers and control tokens in `text` are
+ * tokenized as ordinary text, never as special tokens. */
+ZENCODE_DS4_EXPORT int32_t zencode_ds4_tokenize_text(void *engine, void *tokens,
+                                                     const char *text);
+
 /* Appends the EOS / end-of-turn token (ds4_token_eos). */
 ZENCODE_DS4_EXPORT int32_t zencode_ds4_tokens_push_eos(void *engine, void *tokens);
 
@@ -477,7 +486,10 @@ ZENCODE_DS4_EXPORT int32_t zencode_ds4_session_ctx(void *session);
  *   speculative overshoot (ds4_session_rewind);
  * - every committed token is appended to the session transcript and passed
  *   to `emit` (optional); EMIT_STOP rewinds the rest of the speculative
- *   block; with exact MTP sampling, temperature > 0 and a greedy-mode change
+ *   block.  Mistral 5 cannot rewind without losing the whole checkpoint, so
+ *   when the only token to rewind is EOS it stays in the KV (not in the
+ *   transcript): the next prompt closes the turn with EOS anyway;
+ * - with exact MTP sampling, temperature > 0 and a greedy-mode change
  *   inside a speculative block the session rewinds to the token, re-evaluates
  *   it and samples again under the new mode (a rewind that needs a full
  *   rebuild of an image-conditioned session fails with
@@ -1566,7 +1578,14 @@ int32_t zencode_ds4_engine_tool_syntax(void *engine) {
     int32_t rc = 0;
     zds4_engine *ze = zds4_engine_arg(engine, &rc);
     if (!ze) return rc;
-    /* agent_tool_syntax_for_engine (ds4_agent.c). */
+    /* agent_tool_syntax_for_engine (ds4_agent.c).  Mistral 5 is checked first;
+     * the guard keeps the shim compiling against older DS4 checkouts.  The
+     * build script defines ZENCODE_DS4_HAVE_MISTRAL5 only when ds4.h declares
+     * ds4_mistral5_settings (ds4 e87db23 or later): earlier Mistral 5 commits
+     * lack the Tekken chat template and the native tool calls. */
+#ifdef ZENCODE_DS4_HAVE_MISTRAL5
+    if (ds4_engine_is_mistral5(ze->engine)) return ZENCODE_DS4_TOOL_SYNTAX_MISTRAL5;
+#endif
     if (ds4_engine_is_qwen4(ze->engine)) return ZENCODE_DS4_TOOL_SYNTAX_QWEN;
     if (ds4_engine_is_glm_dsa(ze->engine)) return ZENCODE_DS4_TOOL_SYNTAX_GLM;
     if (ds4_engine_is_deepseek41(ze->engine)) return ZENCODE_DS4_TOOL_SYNTAX_DSML41;
@@ -1739,6 +1758,16 @@ int32_t zencode_ds4_tokenize_rendered_chat(void *engine, void *tokens, const cha
     if (rc != 0) return rc;
     if (!text) return zds4_fail(ze, ZENCODE_DS4_ERR_INVALID_ARGUMENT, "text is NULL");
     ds4_tokenize_rendered_chat(ze->engine, text, &t->tokens);
+    return 0;
+}
+
+int32_t zencode_ds4_tokenize_text(void *engine, void *tokens, const char *text) {
+    zds4_engine *ze = NULL;
+    zds4_tokens *t = NULL;
+    const int32_t rc = zds4_engine_tokens_args(engine, tokens, &ze, &t);
+    if (rc != 0) return rc;
+    if (!text) return zds4_fail(ze, ZENCODE_DS4_ERR_INVALID_ARGUMENT, "text is NULL");
+    ds4_tokenize_text(ze->engine, text, &t->tokens);
     return 0;
 }
 
@@ -2085,6 +2114,26 @@ static int32_t zds4_rewind_live(zds4_session *s, int pos) {
     return rc;
 }
 
+/* Rewinds the speculative tokens evaluated past `pos` once generation stops
+ * (ds4_agent.c does the same with ds4_session_rewind).  Mistral 5 keeps no
+ * state it can roll back: ds4_session_rewind invalidates its whole checkpoint
+ * and the next sync prefills the prompt from scratch.  When the only token
+ * past `pos` is EOS it stays evaluated instead: the transcript closes the
+ * assistant turn with EOS right after the committed tokens
+ * (zencode_ds4_tokens_push_eos), so the checkpoint remains a prefix of the
+ * next prompt.  Every other model rewinds as before. */
+static void zds4_rewind_after_stop(ds4_engine *e, ds4_session *ss, int pos) {
+#ifdef ZENCODE_DS4_HAVE_MISTRAL5
+    if (ds4_engine_is_mistral5(e)) {
+        const ds4_tokens *live = ds4_session_tokens(ss);
+        if (live && pos >= 0 && live->len == pos + 1 && live->v[pos] == ds4_token_eos(e)) return;
+    }
+#else
+    (void)e;
+#endif
+    ds4_session_rewind(ss, pos);
+}
+
 static void zds4_update_generation_stats(zds4_session *s, int generated, double t0) {
     const double dt = zds4_now() - t0;
     s->stats[ZENCODE_DS4_STAT_GENERATED_TOKENS] = (double)generated;
@@ -2190,7 +2239,7 @@ int32_t zencode_ds4_session_generate(void *session, int32_t max_tokens, int32_t 
         for (int ti = 0; ti < ntok && generated < limit; ti++) {
             token = toks[ti];
             if (ds4_token_is_stop_for_think_mode(e, token, mode)) {
-                ds4_session_rewind(ss, block_start + ti);
+                zds4_rewind_after_stop(e, ss, block_start + ti);
                 outcome = ZENCODE_DS4_GENERATE_STOP;
                 stop_block = true;
                 break;
@@ -2212,7 +2261,7 @@ int32_t zencode_ds4_session_generate(void *session, int32_t max_tokens, int32_t 
             const bool next_greedy = (flags & ZENCODE_DS4_EMIT_GREEDY) != 0;
             greedy_next = next_greedy;
             if (flags & ZENCODE_DS4_EMIT_STOP) {
-                if (ti + 1 < ntok) ds4_session_rewind(ss, block_start + ti + 1);
+                if (ti + 1 < ntok) zds4_rewind_after_stop(e, ss, block_start + ti + 1);
                 outcome = ZENCODE_DS4_GENERATE_CALLER_STOP;
                 stop_block = true;
                 break;
@@ -2934,6 +2983,14 @@ case "$BACKEND" in
         SHIM_CFLAGS+=(-D_GNU_SOURCE -fPIC -DDS4_ROCM_BUILD)
         ;;
 esac
+
+# The shim only calls ds4_engine_is_mistral5 when ds4.h declares the complete
+# Mistral 5 API (ds4_mistral5_settings, ds4 e87db23 or later: Tekken chat
+# template, reasoning, native tool calls and built-in vision), so it still
+# builds against older DS4 checkouts.  Same flag for every backend.
+if grep -q 'ds4_mistral5_settings' "$ROOT/ds4.h"; then
+    SHIM_CFLAGS+=(-DZENCODE_DS4_HAVE_MISTRAL5)
+fi
 
 # Prints the value of a Makefile variable as make expands it with the same
 # overrides used for the build (lazy references such as $(NVCC_ARCH_FLAGS) in

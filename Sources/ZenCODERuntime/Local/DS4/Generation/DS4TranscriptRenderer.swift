@@ -13,7 +13,11 @@
 //    `agent_append_system_prompt` (1548-1572): DSML/DSML 4.1 tokenize the
 //    tools prompt as rendered chat (4.1 after an empty system message),
 //    GLM/Qwen send it as a system message; then the ZenCODE system prompt as
-//    a system message prefixed by "\n\n";
+//    a system message prefixed by "\n\n". Mistral 5 (5550-5564, 1636-1652):
+//    one system message with the tools prompt, the system prompt and the
+//    system note joined by "\n\n", then `[AVAILABLE_TOOLS]` with the tool
+//    schemas tokenized as plain text (`agent_mistral_tools`, 1479-1503), then
+//    `chat_append_think_prefix(mode)`, after the tools;
 //  - user messages, preceded by the system note recorded with
 //    `DS4MessageKeys.hintsNote` at that boundary (see `DS4HintsNote.swift`);
 //    tool results of one round as a single `tool` observation
@@ -39,7 +43,8 @@
 //    other turns are synthesized from content, reasoning (only with
 //    `preserveThinking`) and `DS4ToolCallRenderer`;
 //  - the system prompt reminder (1536-1546, 1598-1625) after the messages
-//    flagged with `DS4MessageKeys.systemReminder`;
+//    flagged with `DS4MessageKeys.systemReminder` (a system message for
+//    GLM, Qwen and Mistral, rendered chat for DSML);
 //  - `chat_append_assistant_prefix(mode)` (10369).
 //  Rendering is a pure function of the messages, so the turns already sent
 //  produce the same operations and the engine reuses their KV.
@@ -79,6 +84,9 @@ enum DS4TranscriptRenderer {
         var thinkMode: Int32
         /// `DS4ToolsPrompt.toolsPrompt`, empty without tools.
         var toolsPrompt: String
+        /// Mistral only: `DS4ToolsPrompt.availableToolsJSON`, the schemas of
+        /// `[AVAILABLE_TOOLS]`; empty without tools.
+        var availableToolsJSON: String
         /// Replay the reasoning of synthesized assistant turns.
         var preserveThinking: Bool
         /// Extra system text after the system prompt. Not used for the hints
@@ -98,6 +106,7 @@ enum DS4TranscriptRenderer {
             syntax: DS4ToolSyntax,
             thinkMode: Int32,
             toolsPrompt: String,
+            availableToolsJSON: String = "",
             preserveThinking: Bool,
             systemNote: String? = nil,
             imageFiles: (any DS4ImageFileResolving)? = nil,
@@ -106,6 +115,7 @@ enum DS4TranscriptRenderer {
             self.syntax = syntax
             self.thinkMode = thinkMode
             self.toolsPrompt = toolsPrompt
+            self.availableToolsJSON = availableToolsJSON
             self.preserveThinking = preserveThinking
             self.systemNote = systemNote
             self.imageFiles = imageFiles
@@ -189,6 +199,9 @@ enum DS4TranscriptRenderer {
 
     /// `agent_worker_build_system_tokens` + `agent_append_system_prompt`.
     static func systemOperations(systemPrompt: String?, context: Context) -> [DS4TranscriptOperation] {
+        if context.syntax == .mistral5 {
+            return mistralSystemOperations(systemPrompt: systemPrompt, context: context)
+        }
         var operations: [DS4TranscriptOperation] = [.begin]
         if context.syntax == .qwen {
             if let effort = DS4ThinkModeMapping.qwenReasoningEffortText(for: context.thinkMode) {
@@ -216,12 +229,35 @@ enum DS4TranscriptRenderer {
         return operations
     }
 
+    /// Mistral 5: `agent_worker_build_system_tokens` with
+    /// `agent_append_system_prompt` and `agent_mistral_tools`. The system
+    /// message holds the non-empty tools prompt, system prompt and system note
+    /// joined by "\n\n"; the schemas follow in `[AVAILABLE_TOOLS]` as plain
+    /// text (only the delimiters are control tokens); the think prefix
+    /// (`[MODEL_SETTINGS]`) comes last.
+    static func mistralSystemOperations(systemPrompt: String?, context: Context) -> [DS4TranscriptOperation] {
+        var operations: [DS4TranscriptOperation] = [.begin]
+        let system = [context.toolsPrompt, systemPrompt ?? "", context.systemNote ?? ""]
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n\n")
+        if !system.isEmpty {
+            operations.append(.message(role: "system", content: system))
+        }
+        if !context.availableToolsJSON.isEmpty {
+            operations.append(.renderedChat("[AVAILABLE_TOOLS]"))
+            operations.append(.text(context.availableToolsJSON))
+            operations.append(.renderedChat("[/AVAILABLE_TOOLS]"))
+        }
+        operations.append(.thinkPrefix(mode: context.thinkMode))
+        return operations
+    }
+
     /// `agent_build_system_prompt_reminder` as appended by
     /// `agent_worker_maybe_append_system_prompt_reminder`.
     static func reminderOperations(systemPrompt: String?, context: Context) -> [DS4TranscriptOperation] {
         let reminder = "\n\n[System prompt reminder follows.]\n" + context.toolsPrompt
             + "[End system prompt reminder.]\n\n"
-        var operations: [DS4TranscriptOperation] = context.syntax.usesXMLToolCall
+        var operations: [DS4TranscriptOperation] = context.syntax.usesXMLToolCall || context.syntax == .mistral5
             ? [.message(role: "system", content: reminder)]
             : [.renderedChat(reminder)]
         if let systemPrompt, !systemPrompt.isEmpty {
@@ -410,13 +446,16 @@ enum DS4TranscriptRenderer {
     }
 
     /// Reasoning followed by the close of the think block opened by the
-    /// assistant prefix (Qwen: trimmed, "\n</think>\n\n", as ds4_server.c).
+    /// assistant prefix (Qwen: trimmed, "\n</think>\n\n", as ds4_server.c;
+    /// Mistral: "[/THINK]", as append_mistral_conversation).
     static func closedReasoning(_ reasoning: String, syntax: DS4ToolSyntax) -> String {
         switch syntax {
         case .qwen:
             reasoning.trimmingCharacters(in: .whitespacesAndNewlines) + "\n</think>\n\n"
         case .dsml, .dsml41, .glm:
             reasoning + "</think>"
+        case .mistral5:
+            reasoning + "[/THINK]"
         }
     }
 }

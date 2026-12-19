@@ -350,10 +350,15 @@ extension ZenCODESetupRunner {
     /// distinct think modes are offered: DeepSeek V4.1 has explicit effort levels
     /// for all of them, while the other families (DeepSeek V4, GLM, Qwen) have
     /// the named modes LOW, MEDIUM, HIGH and MAX only (`minimal` is `low`,
-    /// `xhigh` is `high`, `ultra` is `max`).
+    /// `xhigh` is `high`, `ultra` is `max`). Mistral 5 has no MEDIUM either:
+    /// `ds4_mistral5_settings` writes `high` for MEDIUM and HIGH alike (it knows
+    /// only `low`, `high` and `max`), so it offers OFF, LOW, HIGH and MAX.
     static func ds4ThinkingOptions(forAPIModelID apiModelID: String) -> [AgentThinkingSelection] {
         if apiModelID == ds4DeepSeek41APIModelID {
             return [.off, .minimal, .low, .medium, .high, .xhigh, .max]
+        }
+        if ds4IsMistral(apiModelID: apiModelID) {
+            return [.off, .low, .high, .max]
         }
         return [.off, .low, .medium, .high, .max]
     }
@@ -429,8 +434,9 @@ extension ZenCODESetupRunner {
 
     /// Launch settings of one DS4 model that setup asks, for the setup menus:
     /// backend, context window, SSD streaming, MTP or DSpark (with its support
-    /// model) and the vision projector.
-    static func ds4RuntimeSummary(_ runtime: AgentDS4RuntimeManifest) -> [String] {
+    /// model) and the vision projector. A Mistral model (`apiModelID`) without a
+    /// projector uses the encoder built into its GGUF (`vision built-in`).
+    static func ds4RuntimeSummary(_ runtime: AgentDS4RuntimeManifest, apiModelID: String? = nil) -> [String] {
         var settings = [runtime.backend.rawValue, "ctx \(runtime.contextWindow)"]
         if runtime.ssdStreaming {
             settings.append("SSD streaming")
@@ -441,14 +447,18 @@ extension ZenCODESetupRunner {
         if runtime.dspark {
             settings.append("DSpark \(ds4FileName(runtime.mtpRelativePath))")
         }
-        settings.append("vision \(ds4FileName(runtime.visionRelativePath))")
+        if runtime.visionRelativePath == nil, let apiModelID, ds4IsMistral(apiModelID: apiModelID) {
+            settings.append("vision built-in")
+        } else {
+            settings.append("vision \(ds4FileName(runtime.visionRelativePath))")
+        }
         return settings
     }
 
     /// ``ds4RuntimeSummary(_:)`` of a model, joined for a menu detail.
     static func ds4ModelSummary(_ model: AgentSettingsModelManifest) -> String? {
         (model.ds4Runtime ?? model.provider?.ds4Runtime).map {
-            ds4RuntimeSummary($0).joined(separator: ", ")
+            ds4RuntimeSummary($0, apiModelID: model.modelID).joined(separator: ", ")
         }
     }
 
@@ -469,7 +479,7 @@ extension ZenCODESetupRunner {
             guard let modelRuntime = model.ds4Runtime ?? model.provider?.ds4Runtime else {
                 continue
             }
-            var settings = ds4RuntimeSummary(modelRuntime)
+            var settings = ds4RuntimeSummary(modelRuntime, apiModelID: model.modelID)
             let target = DS4EngineTarget(runtime: modelRuntime)
             let engineState: String
             if let known = engineStates[target] {

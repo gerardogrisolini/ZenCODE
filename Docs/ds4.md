@@ -12,7 +12,7 @@ The architecture and persistence contract behind this guide is in
 
 | Part | What it is | Where |
 | --- | --- | --- |
-| Engine library | `libzencode-ds4.dylib` (macOS) or `libzencode-ds4.so` (Linux): a ZenCODE C shim (ABI v4) compiled against the `ds4.h` of your checkout and linked with the objects of the DS4 Makefile | `<support>/ds4/engines/<backend>-<hash16>/` |
+| Engine library | `libzencode-ds4.dylib` (macOS) or `libzencode-ds4.so` (Linux): a ZenCODE C shim (ABI v5) compiled against the `ds4.h` of your checkout and linked with the objects of the DS4 Makefile | `<support>/ds4/engines/<backend>-<hash16>/` |
 | Build | `Scripts/build-ds4-engine.sh`, run by `zen --setup` or by hand | Writes the library and `build.json` next to it |
 | Runtime | Loaded at runtime with `dlopen` (`RTLD_NOW` and `RTLD_LOCAL`); every engine call runs on one dedicated thread | One engine per `zen` process |
 | Provider | The DS4 provider, with a `ds4Runtime` on each of its models | `settings.json` |
@@ -143,11 +143,11 @@ generates the embedded copy (`DS4EngineShimSources.generated.swift`). Run it wit
      model's previous backend, otherwise `metal` on macOS and `cpu` elsewhere);
    - set the runtime tuning (listed below);
    - optionally choose a vision projector from the other GGUF files of the
-     folder;
+     folder. A Mistral 5 model is not asked: its GGUF holds the vision encoder;
    - for a DeepSeek model, choose its DSpark support GGUF to turn DSpark on, or
      **Off**. Only a support model that DSpark already used is proposed again.
-     The other families (GLM and Qwen) use their built-in MTP instead, asked in
-     the tuning;
+     The other families (GLM, Qwen, and Mistral 5) use their built-in MTP
+     instead, asked in the tuning;
    - the API model id is never typed. Setup takes it from the catalog of known
      models, then from the file name, then from the id already saved for the
      model when it is a served id. Only when none of the three identifies it,
@@ -186,7 +186,8 @@ model starts from the defaults and never inherits the settings of another model.
 ### Manage the DS4 models
 
 The **DS4 models** menu lists the configured models with their backend,
-context, SSD streaming, MTP or DSpark, and vision projector.
+context, SSD streaming, MTP or DSpark, and vision projector (a Mistral 5
+model shows `vision built-in`).
 
 - Select a model, then **Configure** to answer its questions again (step 4) or
   **Delete** to remove it. The other models are not asked anything.
@@ -241,13 +242,14 @@ you return to the menu, otherwise the settings stay unchanged.
 | --- | --- | --- |
 | Context window | `--ctx` (`contextWindow`) | 1 to 1,048,576 tokens; 65,536 |
 | SSD streaming | `--ssd-streaming` | Off |
-| MTP | `--mtp` (multi-token prediction built into the GGUF) | GLM and Qwen only; off. DeepSeek models use DSpark instead and always get MTP off |
+| MTP | `--mtp` (multi-token prediction built into the GGUF) | GLM, Qwen, and Mistral 5 only; off. DeepSeek models use DSpark instead and always get MTP off |
 | CUDA or ROCm architecture | `cudaArch` or `rocmArch` | Asked for `cuda` or `rocm` only |
 
 The vision projector and, for DeepSeek, the DSpark support model are chosen
-from the GGUF files of the folder (step 4). Choosing a DSpark support model
-sets `dspark` and stores the file as `mtpRelativePath`; the other families get
-`dspark` off and no `mtpRelativePath`.
+from the GGUF files of the folder (step 4). A Mistral 5 model asks for no
+projector, because its GGUF holds the vision encoder. Choosing a DSpark support
+model sets `dspark` and stores the file as `mtpRelativePath`; the other families
+get `dspark` off and no `mtpRelativePath`.
 
 Setup does not ask quality mode, warm weights, CPU threads, prefill chunk, MTP
 draft tokens and margin, extra engine arguments, or the SSD cache, preload,
@@ -267,8 +269,8 @@ unchanged.
 | `backend` | `metal`, `cuda`, `rocm`, or `cpu` |
 | `contextWindow` | Context window (`--ctx`) and the context size ZenCODE uses for the model |
 | `ssdStreaming`, `ssdStreamingCacheExperts`, `ssdStreamingCacheBytes`, `ssdStreamingPreloadExperts`, `ssdStreamingCold` | SSD streaming and its cache, preload, and cold options |
-| `mtp` | Built-in MTP of the GLM and Qwen GGUFs |
-| `visionRelativePath` | Vision projector GGUF, relative to the checkout |
+| `mtp` | Built-in MTP of the GLM, Qwen, and Mistral 5 GGUFs |
+| `visionRelativePath` | Vision projector GGUF, relative to the checkout; setup does not set it for Mistral 5 |
 | `mtpRelativePath` | MTP/DSpark support GGUF, relative to the checkout; setup stores the DSpark support model of a DeepSeek model here |
 | `dspark`, `mtpDraftTokens`, `mtpMargin` | DSpark, draft tokens (1 to 16), and MTP margin (0 to 1000) |
 | `quality`, `threads`, `prefillChunk`, `warmWeights` | Engine options |
@@ -342,6 +344,7 @@ the default level, so `/think` and the model picker offer them:
 | API model id | Levels |
 | --- | --- |
 | `deepseek-v4.1-flash` (DeepSeek V4.1) | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
+| `mistral-5-nano`, `mistral-5-flash` (Mistral 5) | `off`, `low`, `high`, `max` |
 | Every other id (DeepSeek V4, GLM, Qwen) | `off`, `low`, `medium`, `high`, `max` |
 
 Only the levels that select a different DS4 mode are offered: for the other
@@ -349,6 +352,11 @@ families `minimal` is the same as `low`, `xhigh` the same as `high`, and `ultra`
 the same as `max`. Levels already saved for a model are kept as they are. A
 model configured before setup assigned the levels gets them when the DS4 setup
 is run again.
+
+Mistral 5 has no `medium`: ds4 maps it to `high`, because its settings know
+only `low`, `high`, and `max`. So `minimal`, `xhigh`, and `ultra` are the same as
+`low`, `high`, and `max`, and Mistral 5 writes its reasoning between `[THINK]`
+and `[/THINK]`.
 
 The selected level maps to the DS4 think mode as follows:
 
@@ -371,19 +379,21 @@ below the minimum of the model.
 ### Sampling
 
 Without overrides, a round samples with temperature 0.6, top-p 0.95, min-p 0,
-and top-k off. GLM uses temperature 1.0 with the same other values. Qwen4-35B
-uses top-k 20, as ds4-agent does: without top-k every draw goes through the
+and top-k off. GLM uses temperature 1.0 with the same other values. Mistral 5
+uses temperature 1.0, top-p 1.0, min-p 0.005, and top-k off. Qwen4-35B uses
+top-k 20, as ds4-agent does: without top-k every draw goes through the
 whole vocabulary on the CPU, and exact MTP sampling (`mtp`) makes up to three
 draws per draft, which cancels most of the speedup. The generation parameters
-of the model in ZenCODE take precedence. These defaults differ from the
-defaults of ds4-agent.
+of the model in ZenCODE take precedence. Except for GLM and Mistral 5, which
+use the ds4 values, these defaults differ from the defaults of ds4-agent.
 
 ### Transcript and tools
 
 - Prompts are rendered in tokens with the native chat template and tool syntax
-  of the model family: DSML for DeepSeek V4, DSML41 for DeepSeek V4.1, and the
-  GLM and Qwen syntaxes. The KV cache of the common prefix is reused, and only
-  the new suffix is prefilled.
+  of the model family: DSML for DeepSeek V4, DSML41 for DeepSeek V4.1, the GLM
+  and Qwen syntaxes, and the Mistral 5 syntax (`[TOOL_CALLS]name[ARGS]{json}`).
+  The KV cache of the common prefix is reused, and only the new suffix is
+  prefilled.
 - Turns that were already sent are reproduced exactly, from private `ds4_*` keys
   on the in-memory messages. A turn the engine generated is replayed with the
   exact token ids it sampled (`ds4_raw_tokens`), not with a new tokenization of
@@ -395,11 +405,20 @@ defaults of ds4-agent.
   are replayed only by that model; with another model, or for turns without ids,
   the raw text is tokenized instead. Those keys are never saved in snapshots and
   are never sent to other providers.
+- With MTP, the end-of-turn token can arrive as an accepted draft, already
+  evaluated. The other families rewind it and keep their KV. Mistral 5 cannot
+  rewind its state without losing the whole KV, so the engine keeps that token
+  in the cache: the next prompt closes the turn with the same token, and only
+  the new suffix is prefilled.
 - The system prompt is repeated every 50,000 tokens.
 - A malformed tool call is returned to the model with a reminder of the syntax.
   Sampling is greedy on the structural parts of a tool block (the opening, the
   tags between the parameters, and the end of a value), as in ds4-agent. The
   content of the parameter values is sampled normally.
+- Mistral 5 tool calls are not sampled greedily: the tool syntax is sampled like
+  any other text. Its calls are confirmed only by the end-of-turn token: a
+  complete block that ends without it fails with
+  `missing end of turn after tool call`.
 - While the model writes a call to `local.write`, `local.append`,
   `local.edit`, `local.replace`, `local.multiEdit`, or `local.applyPatch`,
   the terminal draws it live, as ds4-agent does, with one difference in the
@@ -485,13 +504,15 @@ defaults of ds4-agent.
 
 ### Vision
 
-- With `visionRelativePath` set, images in user messages and tool results are
-  encoded for the model. The temporary files are written to `<support>/ds4/tmp`
+- With `visionRelativePath` set, or for a Mistral 5 model (its GGUF holds the
+  vision encoder), images in user messages and tool results are encoded for the
+  model. The temporary files are written to `<support>/ds4/tmp`
   and removed right after use. Image observations from tools are sent in the
   user role.
-- Without a vision projector, images are removed from the session and the
-  diagnostic `DS4 model has no vision encoder configured; images were ignored`
-  is shown. Each removed image is replaced by a text notice in the message or
+- Without a vision projector, and for a model other than Mistral 5, images are
+  removed from the session and the diagnostic
+  `DS4 model has no vision encoder configured; images were ignored` is shown.
+  Each removed image is replaced by a text notice in the message or
   tool result that carried it, saying that the image was removed and must not
   be guessed, so the model does not believe it saw it. The notice stays in the
   session history.

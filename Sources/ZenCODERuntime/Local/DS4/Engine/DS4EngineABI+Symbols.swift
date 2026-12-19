@@ -138,6 +138,10 @@ extension DS4EngineABI {
     typealias TokenizeRenderedChatFunction = @convention(c) (
         UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, UnsafePointer<CChar>?
     ) -> Int32
+    /// `zencode_ds4_tokenize_text(void *engine, void *tokens, const char *text)`.
+    typealias TokenizeTextFunction = @convention(c) (
+        UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, UnsafePointer<CChar>?
+    ) -> Int32
     typealias RenderTokensTextFunction = @convention(c) (
         UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, UnsafeMutablePointer<Int>?
     ) -> UnsafeMutablePointer<CChar>?
@@ -184,8 +188,8 @@ extension DS4EngineABI {
         UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?, UnsafeMutablePointer<Int>?
     ) -> Int32
 
-    /// Every function exported by ABI v3, in header order. `DS4EngineSymbols`
-    /// resolves exactly this list.
+    /// Every function exported by the current ABI version, in header order.
+    /// `DS4EngineSymbols` resolves exactly this list.
     static let symbolNames: [String] = [
         "zencode_ds4_abi_version",
         "zencode_ds4_last_error",
@@ -214,6 +218,7 @@ extension DS4EngineABI {
         "zencode_ds4_chat_append_think_prefix",
         "zencode_ds4_chat_append_assistant_prefix",
         "zencode_ds4_tokenize_rendered_chat",
+        "zencode_ds4_tokenize_text",
         "zencode_ds4_tokens_push_eos",
         "zencode_ds4_render_tokens_text",
         "zencode_ds4_engine_vision_encode_file",

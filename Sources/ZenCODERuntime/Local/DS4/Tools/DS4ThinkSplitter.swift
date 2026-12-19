@@ -9,8 +9,9 @@
 //  Sources/zen/Shared/TranscriptThinkSplitter.swift) and adapted for DS4:
 //  - it works on UTF-8 bytes, like ds4-agent's agent_stream_text, so a tag is
 //    matched byte-exactly and never merged into a grapheme cluster;
-//  - the tags are configurable (DS4 models use `<think>`/`</think>` only, the
-//    `<|channel>thought`/`<channel|>` pair of the original is opt-in);
+//  - the tags are configurable (DS4 models use `<think>`/`</think>`, Mistral 5
+//    `[THINK]`/`[/THINK]`; the `<|channel>thought`/`<channel|>` pair of the
+//    original is opt-in);
 //  - after a closing tag it drops leading ASCII whitespace (space, tab, CR,
 //    LF), like ds4-agent's post-think gap, instead of newlines only;
 //  - its byte-level events report consumed tags so DS4GeneratedOutputParser

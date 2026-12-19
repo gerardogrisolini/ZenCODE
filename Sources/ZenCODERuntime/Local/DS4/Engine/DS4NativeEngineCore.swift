@@ -188,6 +188,8 @@ final class DS4NativeEngineCore: @unchecked Sendable {
             try check(symbols.chatAppendAssistantPrefix(engine, tokens, mode))
         case .renderedChat(let text):
             try check(text.withCString { symbols.tokenizeRenderedChat(engine, tokens, $0) })
+        case .text(let text):
+            try check(text.withCString { symbols.tokenizeText(engine, tokens, $0) })
         case .endOfSequence:
             try check(symbols.tokensPushEOS(engine, tokens))
         case .tokens(let ids):

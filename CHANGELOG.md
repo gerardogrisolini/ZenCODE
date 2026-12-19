@@ -118,6 +118,25 @@ Release tags follow the strict `vX.Y.Z` contract described in
   (the write already computed the vector), the automatic writer, the ranking of
   recall, the persisted graph, its vectors and `graph_version` do not change.
   See [Docs/memory.md](Docs/memory.md).
+- **Mistral 5 models of DS4:** the NemoChonk Nano and Flash models that ds4
+  serves as `mistral-5-nano` and `mistral-5-flash` are in the DS4 model catalog
+  (seven entries), so setup recognizes them from the catalog or the file name.
+  Their GGUFs hold the vision encoder and the MTP block: setup asks for no
+  vision projector, its summary shows `vision built-in`, and MTP is asked as it
+  is for GLM and Qwen, with no DSpark. Thinking offers `off`, `low`, `high`, and
+  `max`. Tool calls use the native syntax `[TOOL_CALLS]name[ARGS]{json}`, and the
+  end-of-turn token confirms them: a complete block that ends without it fails
+  with `missing end of turn after tool call`. Without overrides, a round samples
+  with temperature 1.0, top-p 1.0, min-p 0.005, and top-k off. With MTP, the next
+  turn reuses the KV even when the end-of-turn token arrives as an accepted MTP
+  draft: the engine keeps that token in the cache instead of rewinding it, which
+  for Mistral 5 would discard the whole KV and prefill the full context again.
+  The engine shim
+  moves to ABI v5, so rebuild the DS4 engine library once (`zen --setup` >
+  **DS4 local runtime (in-process engine)** > **Rebuild the DS4 engine**, or the
+  command shown when the model loads). Mistral 5 needs a DS4 checkout at commit
+  `e87db23` or later. With an older checkout the shim still compiles, but DS4
+  does not recognize Mistral 5 models.
 
 ### Fixed
 

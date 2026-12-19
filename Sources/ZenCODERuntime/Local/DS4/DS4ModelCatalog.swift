@@ -71,7 +71,9 @@ public struct DS4ModelCatalog: Codable, Equatable, Sendable {
         "qwen3.8-flash-next",
         "qwen4-35b-a3b",
         "glm-5.2",
-        "glm-5.3-flash"
+        "glm-5.3-flash",
+        "mistral-5-nano",
+        "mistral-5-flash"
     ]
 
     /// Maps a catalog/download identity to the canonical id emitted by the
@@ -95,6 +97,10 @@ public struct DS4ModelCatalog: Codable, Equatable, Sendable {
             return "qwen3.8-flash-next"
         case "qwen4-35b-q4k":
             return "qwen4-35b-a3b"
+        case "mistral5-nano-best", "mistral5-nano-balanced", "mistral5-nano-compact", "mistral5-nano-smallest":
+            return "mistral-5-nano"
+        case "mistral5-flash-best", "mistral5-flash-balanced", "mistral5-flash-smallest":
+            return "mistral-5-flash"
         default:
             return id.trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -113,6 +119,8 @@ public struct DS4ModelCatalog: Codable, Equatable, Sendable {
         if has("qwen4-35b") { return "qwen4-35b-a3b" }
         if has("glm-5.3") { return "glm-5.3-flash" }
         if has("glm-5.2") { return "glm-5.2" }
+        if has("nemochonk-nano") || has("mistral-5-nano") { return "mistral-5-nano" }
+        if has("nemochonk-flash") || has("mistral-5-flash") { return "mistral-5-flash" }
         return nil
     }
 
@@ -225,6 +233,43 @@ public struct DS4ModelCatalog: Codable, Equatable, Sendable {
                 id: "qwen4-35b-q4k",
                 displayName: "Qwen4 35B A3B Q4",
                 artifacts: [DS4ModelArtifact(relativePath: "gguf/Qwen4-35B-A3B-Q4_K-Routed-BF16.gguf")]
+            ),
+            // Mistral 5 (NemoChonk previews). Ids are the `download_model.sh`
+            // targets; the GGUFs carry their own vision encoder and MTP.
+            DS4ModelCatalogEntry(
+                id: "mistral5-nano-best",
+                displayName: "Mistral 5 Nano MXFP4",
+                artifacts: [DS4ModelArtifact(relativePath: "gguf/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf")]
+            ),
+            DS4ModelCatalogEntry(
+                id: "mistral5-nano-balanced",
+                displayName: "Mistral 5 Nano MXFP4/Q2",
+                artifacts: [DS4ModelArtifact(relativePath: "gguf/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4-Q2_K.gguf")]
+            ),
+            DS4ModelCatalogEntry(
+                id: "mistral5-nano-compact",
+                displayName: "Mistral 5 Nano Q2",
+                artifacts: [DS4ModelArtifact(relativePath: "gguf/NemoChonk-Nano-95B-A7B-Preview-Q8_0-Q2_K.gguf")]
+            ),
+            DS4ModelCatalogEntry(
+                id: "mistral5-nano-smallest",
+                displayName: "Mistral 5 Nano IQ2 XXS/Q2",
+                artifacts: [DS4ModelArtifact(relativePath: "gguf/NemoChonk-Nano-95B-A7B-Preview-Q8_0-IQ2_XXS-Q2_K.gguf")]
+            ),
+            DS4ModelCatalogEntry(
+                id: "mistral5-flash-best",
+                displayName: "Mistral 5 Flash MXFP4",
+                artifacts: [DS4ModelArtifact(relativePath: "gguf/NemoChonk-Flash-422B-A24B-Preview-Q8_0-MXFP4.gguf")]
+            ),
+            DS4ModelCatalogEntry(
+                id: "mistral5-flash-balanced",
+                displayName: "Mistral 5 Flash Q2",
+                artifacts: [DS4ModelArtifact(relativePath: "gguf/NemoChonk-Flash-422B-A24B-Preview-Q8_0-Q2_K.gguf")]
+            ),
+            DS4ModelCatalogEntry(
+                id: "mistral5-flash-smallest",
+                displayName: "Mistral 5 Flash IQ2 XXS/Q2",
+                artifacts: [DS4ModelArtifact(relativePath: "gguf/NemoChonk-Flash-422B-A24B-Preview-Q8_0-IQ2_XXS-Q2_K.gguf")]
             )
         ]
     }

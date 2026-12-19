@@ -7,10 +7,11 @@
 //  The tools section of the system prompt in each model's native tool syntax.
 //  Its structure follows ds4-agent (ds4_agent.c agent_tools_prompt_intro,
 //  agent_build_dsml_tools_prompt, agent_build_glm_tools_prompt,
-//  agent_build_qwen_tools_prompt and agent_dsml41_tools_prompt) with ZenCODE's
-//  tools in place of ds4-agent's built-in schemas. ds4-agent's persona sentence,
-//  its tool-specific contracts (read/more/bash/edit/web) and its rules about
-//  those tools are intentionally omitted.
+//  agent_build_qwen_tools_prompt, agent_dsml41_tools_prompt and, for Mistral 5,
+//  agent_model_tools_prompt and agent_mistral_tools) with ZenCODE's tools in
+//  place of ds4-agent's built-in schemas. ds4-agent's persona sentence, its
+//  tool-specific contracts (read/more/bash/edit/web) and its rules about those
+//  tools are intentionally omitted.
 //
 
 import Foundation
@@ -28,6 +29,10 @@ enum DS4ToolsPrompt {
     /// tokenize them as rendered chat text (`ds4_tokenize_rendered_chat`) so the
     /// markers become the model's control tokens, as ds4-agent does.
     ///
+    /// Mistral knows its tool syntax natively: its prompt is one sentence, sent
+    /// in the system message, and the schemas go in `[AVAILABLE_TOOLS]`
+    /// (`availableToolsJSON`).
+    ///
     /// - Parameter hasVision: currently has no effect. ds4-agent adds its
     ///   `view_image` tool schema for vision models, but ZenCODE has no such
     ///   tool; the flag is kept for when one exists.
@@ -44,6 +49,8 @@ enum DS4ToolsPrompt {
             return glmPrompt(schemas: schemas)
         case .qwen:
             return qwenPrompt(schemas: schemas)
+        case .mistral5:
+            return mistralPrompt
         }
     }
 
@@ -61,6 +68,28 @@ enum DS4ToolsPrompt {
     }
 
     private static let prompts = ToolCatalogMemo<PromptKey, String>()
+
+    /// The JSON array of Mistral's `[AVAILABLE_TOOLS]` (`agent_mistral_tools`):
+    /// every schema of `functionSchemas` wrapped in
+    /// `{"type": "function", "function": …}`, joined by `, `. Empty without
+    /// tools. Tokenize it as plain text (`DS4TranscriptOperation.text`): only
+    /// the delimiters are control tokens.
+    static func availableToolsJSON(descriptors: [DirectToolDescriptor]) -> String {
+        let schemas = functionSchemas(descriptors)
+        guard !schemas.isEmpty else {
+            return ""
+        }
+        return "[" + schemas.map { #"{"type": "function", "function": "# + $0 + "}" }.joined(separator: ", ") + "]"
+    }
+
+    /// `availableToolsJSON`, built once per tool set.
+    static func cachedAvailableToolsJSON(descriptors: [DirectToolDescriptor]) -> String {
+        availableTools.value(for: descriptors) {
+            availableToolsJSON(descriptors: descriptors)
+        }
+    }
+
+    private static let availableTools = ToolCatalogMemo<[DirectToolDescriptor], String>()
 
     /// One `{"name":…,"description":…,"parameters":…}` line per tool, in a
     /// stable order.
@@ -157,4 +186,11 @@ enum DS4ToolsPrompt {
         ]
         return lines.joined()
     }
+
+    // MARK: - Mistral (agent_model_tools_prompt)
+
+    /// ds4-agent's Mistral prompt without its persona ("You are a coding
+    /// agent.") and its rules about its own tools: the syntax is not
+    /// described, the model knows it.
+    static let mistralPrompt = "Use the available tools to complete the task.\n"
 }

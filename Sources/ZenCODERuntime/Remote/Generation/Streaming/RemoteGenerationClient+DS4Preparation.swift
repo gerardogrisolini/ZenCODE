@@ -41,7 +41,9 @@ extension RemoteGenerationClient {
         let info = engine.info
         let syntax = DS4ToolSyntax(rawValue: info.toolSyntaxID) ?? .dsml
         let contextSize = info.contextSize > 0 ? info.contextSize : configuration.contextSize
-        let visionConfigured = info.hasVision && ds4.manifest.visionRelativePath != nil
+        // Mistral 5 GGUFs carry their image encoder: no projector is configured.
+        let visionConfigured = info.hasVision
+            && (ds4.manifest.visionRelativePath != nil || syntax == .mistral5)
 
         try await prepareDS4Images(lease: lease, visionConfigured: visionConfigured, onEvent: onEvent)
         try freezeDS4UserContent(lease: lease)
@@ -61,6 +63,9 @@ extension RemoteGenerationClient {
             syntax: syntax,
             hasVision: info.hasVision
         )
+        let availableToolsJSON = syntax == .mistral5
+            ? DS4ToolsPrompt.cachedAvailableToolsJSON(descriptors: descriptors)
+            : ""
         let thinkMode = await DS4ThinkModeMapping.effectiveMode(
             for: session.thinkingSelection,
             syntax: syntax,
@@ -79,6 +84,7 @@ extension RemoteGenerationClient {
                     syntax: syntax,
                     thinkMode: thinkMode,
                     toolsPrompt: toolsPrompt,
+                    availableToolsJSON: availableToolsJSON,
                     preserveThinking: session.preserveThinking,
                     imageFiles: visionConfigured ? staging : nil,
                     tokenIdentity: info.tokenIdentity

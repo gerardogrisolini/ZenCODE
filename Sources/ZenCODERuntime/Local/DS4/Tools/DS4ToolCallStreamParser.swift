@@ -6,17 +6,20 @@
 //
 //  Port of ds4-agent's streaming tool-call parser (`agent_dsml_parser`,
 //  ds4_agent.c agent_dsml_feed/agent_dsml_parse/agent_glm_tool_parse/
-//  agent_qwen_tool_parse/agent_dsml_finish). It is fed one byte at a time:
-//  incomplete input leaves the state unchanged until enough bytes arrive,
-//  malformed completed input switches to `.error` so the model gets a retryable
-//  tool error. Argument values are kept raw; DS4GeneratedOutputParser turns them
-//  into JSON.
+//  agent_qwen_tool_parse/agent_dsml_finish/agent_mistral_finish). It is fed one
+//  byte at a time: incomplete input leaves the state unchanged until enough
+//  bytes arrive, malformed completed input switches to `.error` so the model
+//  gets a retryable tool error. Argument values are kept raw;
+//  DS4GeneratedOutputParser turns them into JSON. A Mistral block is only
+//  collected while it streams and parsed once by `finish()`: its calls are
+//  committed by the end-of-turn token (DS4MistralToolCalls.swift).
 //
-//  Live preview (`agent_stream_tool_events`/`agent_tool_viz_param_value_byte`):
-//  the parser also records the tool name, each parameter and the value bytes
-//  as soon as they are known, holding back only a possible closing tag of the
-//  value (and, for Qwen, a possible trailing newline). Read them with
-//  `drainPreviews(blockEnded:)`; they never change the parse.
+//  Live preview (`agent_stream_tool_events`/`agent_tool_viz_param_value_byte`,
+//  `agent_mistral_preview` for Mistral): the parser also records the tool
+//  name, each parameter and the value bytes as soon as they are known,
+//  holding back only a possible closing tag of the value (and, for Qwen, a
+//  possible trailing newline). Read them with `drainPreviews(blockEnded:)`;
+//  they never change the parse.
 //
 
 import Foundation
@@ -36,9 +39,11 @@ struct DS4ToolCallStreamParser: Sendable {
         /// Parameter name (GLM keys are already trimmed and unescaped).
         let name: String
         /// Raw value text. Qwen values have one leading and one trailing
-        /// newline removed; nothing is unescaped yet.
+        /// newline removed; nothing is unescaped yet. Mistral string values
+        /// are already decoded, the others are raw JSON text.
         let rawValue: String
-        /// DSML `string="true"`. Always false for GLM and Qwen.
+        /// DSML `string="true"`, or a Mistral JSON string. Always false for
+        /// GLM and Qwen.
         let markedString: Bool
     }
 
@@ -79,6 +84,8 @@ struct DS4ToolCallStreamParser: Sendable {
     /// The `<` that may start the open value's closing tag, if any.
     var previewCloseStart: Int?
     var previewCloseMatcher: CloseTagMatcher
+    /// Live preview of a Mistral block (`agent_mistral_preview`).
+    private var mistralPreview = DS4MistralToolPreview()
 
     private let startMarker: [UInt8]
     private let dsmlCallsName: [UInt8]
@@ -136,6 +143,12 @@ struct DS4ToolCallStreamParser: Sendable {
             break
         }
         raw.append(byte)
+        if syntax == .mistral5 {
+            // Collected only: the block is parsed once, at `finish()`.
+            parameterClosePrefix = false
+            advanceMistralPreview()
+            return
+        }
         if state == .parameterValue, byte == DS4Bytes.lessThan {
             lastValueLessThan = raw.count - 1
         }
@@ -149,15 +162,58 @@ struct DS4ToolCallStreamParser: Sendable {
     }
 
     /// `agent_dsml_finish`: GLM/Qwen blocks end after the last `</tool_call>`
-    /// once only whitespace follows.
+    /// once only whitespace follows; a Mistral block is parsed
+    /// (`agent_mistral_finish`).
     mutating func finish() {
-        guard state != .done, state != .error, syntax.usesXMLToolCall, afterCall else {
+        guard state != .done, state != .error else {
+            return
+        }
+        if syntax == .mistral5 {
+            if state != .search {
+                finishMistral()
+            }
+            return
+        }
+        guard syntax.usesXMLToolCall, afterCall else {
             return
         }
         parsePosition = DS4Bytes.skipWhitespace(raw, from: parsePosition)
         if parsePosition >= raw.count {
             afterCall = false
             state = .done
+        }
+    }
+
+    /// `agent_mistral_finish`: every call of the block, or an error and no
+    /// call at all.
+    private mutating func finishMistral() {
+        guard let parsed = DS4MistralToolCalls.parseCalls(raw) else {
+            calls.removeAll()
+            fail(DS4MistralToolCalls.malformedDetail)
+            return
+        }
+        calls = parsed
+        state = .done
+    }
+
+    /// Turns the Mistral preview fragments into live-preview events.
+    private mutating func advanceMistralPreview() {
+        mistralPreview.advance(raw)
+        for output in mistralPreview.takeOutput() {
+            switch output {
+            case let .toolStarted(name):
+                flushPreviewBytes(keepingIncompleteScalar: false)
+                previews.append(.toolStarted(name: name))
+                previewedTool = true
+            case let .parameterStarted(name):
+                flushPreviewBytes(keepingIncompleteScalar: false)
+                previews.append(.parameterStarted(name: name))
+            case let .valueBytes(bytes):
+                previewBytes.append(contentsOf: bytes)
+            case .parameterEnded:
+                flushPreviewBytes(keepingIncompleteScalar: false)
+                previews.append(.parameterEnded)
+            }
         }
     }
 
@@ -235,6 +291,9 @@ struct DS4ToolCallStreamParser: Sendable {
             parseGLM()
         case .qwen:
             parseQwen()
+        case .mistral5:
+            // Parsed once, at `finish()`.
+            break
         }
     }
 

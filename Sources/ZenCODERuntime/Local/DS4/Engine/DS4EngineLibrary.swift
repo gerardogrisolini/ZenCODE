@@ -51,6 +51,7 @@ struct DS4EngineSymbols: @unchecked Sendable {
     let chatAppendThinkPrefix: DS4EngineABI.ChatAppendThinkModeFunction
     let chatAppendAssistantPrefix: DS4EngineABI.ChatAppendThinkModeFunction
     let tokenizeRenderedChat: DS4EngineABI.TokenizeRenderedChatFunction
+    let tokenizeText: DS4EngineABI.TokenizeTextFunction
     let tokensPushEOS: DS4EngineABI.EngineTokensFunction
     /// Part of the ABI mirror (the header's exports and `symbolNames` match
     /// one to one), resolved with the rest; ZenCODE does not call it.
@@ -103,6 +104,7 @@ struct DS4EngineSymbols: @unchecked Sendable {
         chatAppendThinkPrefix = try symbol("zencode_ds4_chat_append_think_prefix")
         chatAppendAssistantPrefix = try symbol("zencode_ds4_chat_append_assistant_prefix")
         tokenizeRenderedChat = try symbol("zencode_ds4_tokenize_rendered_chat")
+        tokenizeText = try symbol("zencode_ds4_tokenize_text")
         tokensPushEOS = try symbol("zencode_ds4_tokens_push_eos")
         renderTokensText = try symbol("zencode_ds4_render_tokens_text")
         engineVisionEncodeFile = try symbol("zencode_ds4_engine_vision_encode_file")

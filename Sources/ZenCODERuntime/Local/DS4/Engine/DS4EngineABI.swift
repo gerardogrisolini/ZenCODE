@@ -17,8 +17,10 @@ enum DS4EngineABI {
     /// reporting a different value is treated as stale and must be rebuilt.
     /// Version 2 added `zencode_ds4_tokens_push` (exact token replay); version
     /// 3 removed the power and directional-steering functions and options;
-    /// version 4 removed the session-count engine option.
-    static let expectedVersion: Int32 = 4
+    /// version 4 removed the session-count engine option; version 5 added
+    /// `zencode_ds4_tokenize_text` and the Mistral 5 tool syntax
+    /// (`ZENCODE_DS4_TOOL_SYNTAX_MISTRAL5`).
+    static let expectedVersion: Int32 = 5
 
     /// Base name of the dynamic library produced by `Scripts/build-ds4-engine.sh`.
     static let libraryBaseName = "libzencode-ds4"

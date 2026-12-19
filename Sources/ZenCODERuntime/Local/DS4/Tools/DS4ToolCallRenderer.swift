@@ -7,8 +7,8 @@
 //  Renders assistant tool calls in the model's native markup for transcript
 //  replay, byte-compatible with the model's chat template as reproduced by
 //  ds4_server.c (append_dsml_tool_calls_text, append_glm_tool_calls_text,
-//  append_qwen_tool_calls_text). DS4GeneratedOutputParser parses the result
-//  back to the same names and arguments.
+//  append_qwen_tool_calls_text, append_mistral_calls). DS4GeneratedOutputParser
+//  parses the result back to the same names and arguments.
 //
 
 import Foundation
@@ -23,12 +23,16 @@ enum DS4ToolCallRenderer {
     /// - GLM: inline, with no separator before or after the block.
     /// - Qwen: `\n\n` before the first call only when the turn has visible
     ///   content (`hasContent`), `\n` between calls.
+    /// - Mistral: `[TOOL_CALLS]name[ARGS]{json}` per call, adjacent, with no
+    ///   separator before the block; the arguments use the separators of
+    ///   Python's `json.dumps` (`qwen4_json`), `{}` when empty.
     ///
     /// Arguments keep the top-level key order of `argumentsJSON`. String values
     /// use `string="true"` (DSML) or raw text; other values are minified JSON.
     /// Only the value's own closing delimiter is escaped (ds4_tool_text.h). An
     /// `argumentsJSON` that is not a JSON object is replayed as a single
-    /// `arguments` string parameter, like ds4_server.c.
+    /// `arguments` string parameter, like ds4_server.c (for Mistral, which
+    /// ds4_server.c replays as is, this keeps the replay parseable).
     static func renderToolCalls(
         _ calls: [DS4ToolCallReplay],
         syntax: DS4ToolSyntax,
@@ -44,6 +48,8 @@ enum DS4ToolCallRenderer {
             return renderGLM(calls)
         case .qwen:
             return renderQwen(calls, hasContent: hasContent)
+        case .mistral5:
+            return renderMistral(calls)
         }
     }
 
@@ -145,5 +151,29 @@ enum DS4ToolCallRenderer {
             return text
         }
         return member.minifiedJSON
+    }
+
+    // MARK: - Mistral (append_mistral_calls)
+
+    private static func renderMistral(_ calls: [DS4ToolCallReplay]) -> String {
+        var output = ""
+        for call in calls {
+            output += "[TOOL_CALLS]" + call.name + "[ARGS]" + mistralArguments(call.argumentsJSON)
+        }
+        return output
+    }
+
+    /// The arguments object with Python's separators; `{}` without
+    /// arguments.
+    private static func mistralArguments(_ json: String) -> String {
+        if json.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "{}"
+        }
+        guard DS4JSONText.orderedMembers(json) != nil else {
+            return DS4MistralToolCalls.spacedJSON(
+                DS4JSONText.object([(key: "arguments", value: .string(json))])
+            )
+        }
+        return DS4MistralToolCalls.spacedJSON(json)
     }
 }

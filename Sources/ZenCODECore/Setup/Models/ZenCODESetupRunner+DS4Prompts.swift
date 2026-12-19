@@ -43,8 +43,9 @@ enum DS4SetupModelMenuChoice: Hashable, Sendable {
 
 /// Every question the DS4 setup asks: the folder, then the "DS4 models" menu
 /// when models are already configured, the model files to add, and for each
-/// model its backend, the tuning, the optional vision projector and, for a
-/// DeepSeek model, the DSpark support model.
+/// model its backend, the tuning, the optional vision projector (not for a
+/// Mistral model, whose GGUF holds its own encoder) and, for a DeepSeek model,
+/// the DSpark support model.
 ///
 /// The API model id is asked only when nothing else gives it: neither the
 /// catalog, nor the name of the GGUF, nor the model already saved for that
@@ -66,10 +67,10 @@ struct DS4SetupPrompts {
     /// Receives the model and the backend to propose (the saved one, else the
     /// default of the platform); returns the backend chosen for the model.
     let backend: (DS4SetupModelCandidate, AgentDS4RuntimeBackend) throws -> AgentDS4RuntimeBackend
-    /// Asked for each model for the vision projector and, for a DeepSeek
-    /// model, for the DSpark support model, unless the folder holds no other
-    /// GGUF to pair. See ``DS4SetupAuxiliaryFileSelector`` for what it
-    /// receives and returns.
+    /// Asked for each model for the vision projector (not for a Mistral model)
+    /// and, for a DeepSeek model, for the DSpark support model, unless the
+    /// folder holds no other GGUF to pair. See ``DS4SetupAuxiliaryFileSelector``
+    /// for what it receives and returns.
     let auxiliaryFile: DS4SetupAuxiliaryFileSelector
     /// Receives the model, the tuning to propose (from the runtime saved for
     /// that model) and the context of the flow; returns the tuning chosen.

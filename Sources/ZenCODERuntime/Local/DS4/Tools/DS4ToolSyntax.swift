@@ -6,8 +6,9 @@
 //
 //  Native tool-call syntaxes spoken by the model families served by the
 //  in-process DS4 engine. Markers mirror ds4_agent.c (agent_tool_start,
-//  agent_dsml_tag_name, agent_dsml_param_close and the syntax reminders) and the
-//  replay format mirrors ds4_server.c (append_*_tool_calls_text).
+//  agent_dsml_tag_name, agent_dsml_param_close, the syntax reminders and the
+//  think tags of agent_stream_text) and the replay format mirrors ds4_server.c
+//  (append_*_tool_calls_text, append_mistral_calls).
 //
 
 import Foundation
@@ -25,6 +26,9 @@ enum DS4ToolSyntax: Int32, Sendable, CaseIterable {
     case glm = 2
     /// Qwen: `<tool_call>\n<function=name>\n<parameter=k>\nv\n</parameter>\n</function>\n</tool_call>`.
     case qwen = 3
+    /// Mistral 5 (Tekken v15): one or more adjacent `[TOOL_CALLS]name[ARGS]{json}`
+    /// calls, committed together by the end-of-turn token.
+    case mistral5 = 4
 }
 
 extension DS4ToolSyntax {
@@ -43,7 +47,7 @@ extension DS4ToolSyntax {
 
     /// DeepSeek DSML family (`dsml` and `dsml41`).
     var usesDSML: Bool {
-        !usesXMLToolCall
+        self == .dsml || self == .dsml41
     }
 
     /// The canonical marker that opens a tool-call block (`agent_tool_start`).
@@ -55,14 +59,22 @@ extension DS4ToolSyntax {
             "<｜DSML｜ calls>"
         case .glm, .qwen:
             "<tool_call>"
+        case .mistral5:
+            "[TOOL_CALLS]"
         }
     }
 
     /// The marker that closes one string argument value; the only delimiter
     /// escaped inside argument bodies (`ds4_tool_text.h`).
+    ///
+    /// Mistral arguments are a JSON object whose strings end at an unescaped
+    /// quote, so no text escape applies and the marker is never used for it.
+    /// It is the DSML spelling only to keep the property total, as
+    /// ds4-agent's `agent_dsml_param_close` returns for every syntax but
+    /// DSML 4.1.
     var parameterCloseMarker: String {
         switch self {
-        case .dsml:
+        case .dsml, .mistral5:
             "</｜DSML｜parameter>"
         case .dsml41:
             "</｜DSML｜ parameter>"
@@ -83,7 +95,19 @@ extension DS4ToolSyntax {
             "GLM"
         case .qwen:
             "Qwen"
+        case .mistral5:
+            "Mistral"
         }
+    }
+
+    /// The tag that opens a reasoning span (`agent_stream_text`).
+    var thinkOpenTag: String {
+        self == .mistral5 ? "[THINK]" : "<think>"
+    }
+
+    /// The tag that closes a reasoning span (`agent_stream_text`).
+    var thinkCloseTag: String {
+        self == .mistral5 ? "[/THINK]" : "</think>"
     }
 
     /// The syntax reminder ds4-agent appends to a malformed-tool-call error
@@ -128,6 +152,11 @@ extension DS4ToolSyntax {
             </tool_call>
 
             """
+        case .mistral5:
+            """
+            [TOOL_CALLS]name[ARGS]{"argument": "value"}
+
+            """
         }
     }
 
@@ -140,7 +169,8 @@ extension DS4ToolSyntax {
     /// - `glm`: `<|assistant|><think>` with thinking enabled,
     ///   `<|assistant|><think></think>` otherwise;
     /// - `qwen`: `<|im_start|>assistant\n<think>\n` with thinking enabled,
-    ///   `<|im_start|>assistant\n<think>\n\n</think>\n\n` otherwise.
+    ///   `<|im_start|>assistant\n<think>\n\n</think>\n\n` otherwise;
+    /// - `mistral5`: `[THINK]` with thinking enabled, nothing otherwise.
     ///
     /// ds4-agent initializes its stream renderer the same way
     /// (`in_think = ds4_think_mode_enabled(think_mode)`). Pass the result as

@@ -1004,7 +1004,14 @@ int32_t zencode_ds4_engine_tool_syntax(void *engine) {
     int32_t rc = 0;
     zds4_engine *ze = zds4_engine_arg(engine, &rc);
     if (!ze) return rc;
-    /* agent_tool_syntax_for_engine (ds4_agent.c). */
+    /* agent_tool_syntax_for_engine (ds4_agent.c).  Mistral 5 is checked first;
+     * the guard keeps the shim compiling against older DS4 checkouts.  The
+     * build script defines ZENCODE_DS4_HAVE_MISTRAL5 only when ds4.h declares
+     * ds4_mistral5_settings (ds4 e87db23 or later): earlier Mistral 5 commits
+     * lack the Tekken chat template and the native tool calls. */
+#ifdef ZENCODE_DS4_HAVE_MISTRAL5
+    if (ds4_engine_is_mistral5(ze->engine)) return ZENCODE_DS4_TOOL_SYNTAX_MISTRAL5;
+#endif
     if (ds4_engine_is_qwen4(ze->engine)) return ZENCODE_DS4_TOOL_SYNTAX_QWEN;
     if (ds4_engine_is_glm_dsa(ze->engine)) return ZENCODE_DS4_TOOL_SYNTAX_GLM;
     if (ds4_engine_is_deepseek41(ze->engine)) return ZENCODE_DS4_TOOL_SYNTAX_DSML41;
@@ -1177,6 +1184,16 @@ int32_t zencode_ds4_tokenize_rendered_chat(void *engine, void *tokens, const cha
     if (rc != 0) return rc;
     if (!text) return zds4_fail(ze, ZENCODE_DS4_ERR_INVALID_ARGUMENT, "text is NULL");
     ds4_tokenize_rendered_chat(ze->engine, text, &t->tokens);
+    return 0;
+}
+
+int32_t zencode_ds4_tokenize_text(void *engine, void *tokens, const char *text) {
+    zds4_engine *ze = NULL;
+    zds4_tokens *t = NULL;
+    const int32_t rc = zds4_engine_tokens_args(engine, tokens, &ze, &t);
+    if (rc != 0) return rc;
+    if (!text) return zds4_fail(ze, ZENCODE_DS4_ERR_INVALID_ARGUMENT, "text is NULL");
+    ds4_tokenize_text(ze->engine, text, &t->tokens);
     return 0;
 }
 
@@ -1523,6 +1540,26 @@ static int32_t zds4_rewind_live(zds4_session *s, int pos) {
     return rc;
 }
 
+/* Rewinds the speculative tokens evaluated past `pos` once generation stops
+ * (ds4_agent.c does the same with ds4_session_rewind).  Mistral 5 keeps no
+ * state it can roll back: ds4_session_rewind invalidates its whole checkpoint
+ * and the next sync prefills the prompt from scratch.  When the only token
+ * past `pos` is EOS it stays evaluated instead: the transcript closes the
+ * assistant turn with EOS right after the committed tokens
+ * (zencode_ds4_tokens_push_eos), so the checkpoint remains a prefix of the
+ * next prompt.  Every other model rewinds as before. */
+static void zds4_rewind_after_stop(ds4_engine *e, ds4_session *ss, int pos) {
+#ifdef ZENCODE_DS4_HAVE_MISTRAL5
+    if (ds4_engine_is_mistral5(e)) {
+        const ds4_tokens *live = ds4_session_tokens(ss);
+        if (live && pos >= 0 && live->len == pos + 1 && live->v[pos] == ds4_token_eos(e)) return;
+    }
+#else
+    (void)e;
+#endif
+    ds4_session_rewind(ss, pos);
+}
+
 static void zds4_update_generation_stats(zds4_session *s, int generated, double t0) {
     const double dt = zds4_now() - t0;
     s->stats[ZENCODE_DS4_STAT_GENERATED_TOKENS] = (double)generated;
@@ -1628,7 +1665,7 @@ int32_t zencode_ds4_session_generate(void *session, int32_t max_tokens, int32_t 
         for (int ti = 0; ti < ntok && generated < limit; ti++) {
             token = toks[ti];
             if (ds4_token_is_stop_for_think_mode(e, token, mode)) {
-                ds4_session_rewind(ss, block_start + ti);
+                zds4_rewind_after_stop(e, ss, block_start + ti);
                 outcome = ZENCODE_DS4_GENERATE_STOP;
                 stop_block = true;
                 break;
@@ -1650,7 +1687,7 @@ int32_t zencode_ds4_session_generate(void *session, int32_t max_tokens, int32_t 
             const bool next_greedy = (flags & ZENCODE_DS4_EMIT_GREEDY) != 0;
             greedy_next = next_greedy;
             if (flags & ZENCODE_DS4_EMIT_STOP) {
-                if (ti + 1 < ntok) ds4_session_rewind(ss, block_start + ti + 1);
+                if (ti + 1 < ntok) zds4_rewind_after_stop(e, ss, block_start + ti + 1);
                 outcome = ZENCODE_DS4_GENERATE_CALLER_STOP;
                 stop_block = true;
                 break;

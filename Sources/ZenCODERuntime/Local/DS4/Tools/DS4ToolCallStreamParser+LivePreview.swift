@@ -34,6 +34,9 @@ extension DS4ToolCallStreamParser {
             return Self.literalCloseTail(tail, Self.qwenParameterClose)
         case .dsml, .dsml41:
             return dsmlParameterCloseTail(tail)
+        case .mistral5:
+            // Never streamed as a parameter value (see `feed(byte:)`).
+            return (false, false)
         }
     }
 
@@ -168,6 +171,11 @@ extension DS4ToolCallStreamParser {
             case .dsml, .dsml41:
                 prefix = Array(syntax.dsmlCloseTag(.parameter).utf8.dropLast())
                 tolerant = true
+            case .mistral5:
+                // Unused: a Mistral block has its own preview
+                // (DS4MistralToolPreview); this matcher never matches.
+                prefix = []
+                tolerant = false
             }
         }
 

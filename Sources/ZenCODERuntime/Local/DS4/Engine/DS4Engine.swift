@@ -138,6 +138,9 @@ enum DS4TranscriptOperation: Sendable, Hashable {
     case assistantPrefix(mode: Int32)
     /// `zencode_ds4_tokenize_rendered_chat`: already rendered chat text, special tokens included.
     case renderedChat(String)
+    /// `zencode_ds4_tokenize_text`: plain text, without control tokens. Unlike
+    /// `renderedChat`, chat markers in the string stay ordinary text.
+    case text(String)
     /// `zencode_ds4_tokens_push_eos`: EOS / end-of-turn token.
     case endOfSequence
     /// `zencode_ds4_tokens_push` for every id, in order: exact token ids

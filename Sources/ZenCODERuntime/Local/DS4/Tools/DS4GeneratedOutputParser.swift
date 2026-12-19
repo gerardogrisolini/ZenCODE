@@ -18,11 +18,11 @@ import ToolCore
 /// Feed every committed token's text to `consume(_:)` (an empty string is
 /// valid, e.g. while a UTF-8 decoder holds an incomplete scalar) and read
 /// `shouldStopGeneration`/`wantsGreedySampling` right after: both are updated
-/// synchronously. Call `finish()` once generation ends.
+/// synchronously. Call `finish(endOfTurn:)` once generation ends.
 ///
 /// Behaviour mirrors ds4-agent:
-/// - `<think>`/`</think>` are recognized only outside a tool block; tags inside
-///   argument values are literal data;
+/// - `<think>`/`</think>` (Mistral: `[THINK]`/`[/THINK]`) are recognized only
+///   outside a tool block; tags inside argument values are literal data;
 /// - the visible stream never shows tool markup, not even partially: suffixes
 ///   that may start a marker are held back and released once they cannot;
 /// - the tool block is recognized with ds4-agent's tolerated openers (DSML:
@@ -31,7 +31,9 @@ import ToolCore
 /// - generation must stop once the block completes (DSML at the closing
 ///   `tool_calls` tag; GLM/Qwen after the last `</tool_call>` at the first
 ///   byte that does not start another `<tool_call>`, or at end of generation):
-///   later text is dropped, like ds4-agent which stops sampling there;
+///   later text is dropped, like ds4-agent which stops sampling there. A
+///   Mistral block runs to the end-of-turn token, which commits all its calls;
+///   it is parsed by `finish(endOfTurn:)`;
 /// - a tool call inside a reasoning span, DSML markup outside a valid block
 ///   (DSML syntaxes only), malformed or incomplete blocks set `parseError` and
 ///   request a stop.
@@ -71,7 +73,12 @@ struct DS4GeneratedOutputParser: Sendable {
         }
     }
 
-    static let thinkingToolCallDetail = "tool calling is not allowed inside <think></think>"
+    /// `tool calling is not allowed inside <think></think>`, with the
+    /// reasoning tags of the family (`[THINK][/THINK]` for Mistral).
+    static func thinkingToolCallDetail(for syntax: DS4ToolSyntax) -> String {
+        "tool calling is not allowed inside " + syntax.thinkOpenTag + syntax.thinkCloseTag
+    }
+
     static let strayDSMLDetail = "DSML markup outside a valid tool_calls block"
 
     let syntax: DS4ToolSyntax
@@ -100,6 +107,9 @@ struct DS4GeneratedOutputParser: Sendable {
     private var finishedOutput: DS4ParsedOutput?
 
     private let startForms: [(bytes: [UInt8], implicitInvoke: Bool)]
+    /// The first byte of every opener (`agent_tool_start(syntax)[0]`): `<`,
+    /// or `[` for Mistral.
+    private let startTrigger: UInt8
     private let canonicalInvoke: [UInt8]
 
     /// - Parameters:
@@ -114,13 +124,20 @@ struct DS4GeneratedOutputParser: Sendable {
     ) {
         self.syntax = syntax
         self.parameterTypes = parameterTypes
-        self.splitter = DS4ThinkSplitter(startsInThinking: startsInsideThinking)
+        self.splitter = DS4ThinkSplitter(
+            startsInThinking: startsInsideThinking,
+            openTags: [syntax.thinkOpenTag],
+            closeTags: [syntax.thinkCloseTag]
+        )
         self.tool = DS4ToolCallStreamParser(syntax: syntax)
         self.isInsideThinking = startsInsideThinking
         self.canonicalInvoke = Array(syntax.dsmlOpenTag(.invoke).utf8)
+        self.startTrigger = Array(syntax.toolCallOpenMarker.utf8)[0]
         switch syntax {
         case .glm, .qwen:
             self.startForms = [(Array("<tool_call>".utf8), false)]
+        case .mistral5:
+            self.startForms = [(Array(syntax.toolCallOpenMarker.utf8), false)]
         case .dsml, .dsml41:
             // agent_stream_dsml_start_match
             let calls = syntax.dsmlTagName(.toolCalls)
@@ -143,9 +160,10 @@ struct DS4GeneratedOutputParser: Sendable {
     /// The next token should be sampled greedily
     /// (`agent_stream_wants_greedy_sampling`): a DSML-shaped opener is being
     /// held, the block is between structural tags, or a value's closing tag is
-    /// being streamed.
+    /// being streamed. Never for Mistral, whose tool syntax is sampled like
+    /// any other text (`sample_tool_syntax` in ds4_agent.c worker_run_turn).
     var wantsGreedySampling: Bool {
-        guard terminal == nil else {
+        guard terminal == nil, syntax != .mistral5 else {
             return false
         }
         if startTail.count > 1 {
@@ -189,7 +207,13 @@ struct DS4GeneratedOutputParser: Sendable {
         return drainDeltas(flushingIncompleteUTF8: false)
     }
 
-    mutating func finish() -> DS4ParsedOutput {
+    /// Ends the parse. `endOfTurn`: generation ended on the model's stop
+    /// token (not on the token limit, a cancellation or a stop requested by
+    /// this parser). Mistral commits its calls with that token, so a
+    /// complete Mistral block without it is an error (`missing end of turn
+    /// after tool call`, ds4_agent.c worker_run_turn); the other families
+    /// ignore it.
+    mutating func finish(endOfTurn: Bool = true) -> DS4ParsedOutput {
         if let finishedOutput {
             return finishedOutput
         }
@@ -203,7 +227,11 @@ struct DS4GeneratedOutputParser: Sendable {
             tool.finish()
             switch tool.state {
             case .done:
-                terminal = .completed
+                if syntax == .mistral5, !endOfTurn {
+                    terminal = .failed(DS4MistralToolCalls.missingEndOfTurnDetail)
+                } else {
+                    terminal = .completed
+                }
             case .error:
                 terminal = .failed(tool.errorDetail)
             case .search, .structural, .parameterValue:
@@ -310,11 +338,11 @@ struct DS4GeneratedOutputParser: Sendable {
             // call attempted too early. Hide the marker that was written so far.
             dropTrailingThought(Array(marker.dropLast()))
             release(thought: true, keepingPossibleMarker: false)
-            fail(Self.thinkingToolCallDetail)
+            fail(Self.thinkingToolCallDetail(for: syntax))
             return
         }
 
-        if !startTail.isEmpty || byte == DS4Bytes.lessThan {
+        if !startTail.isEmpty || byte == startTrigger {
             if startTail.count < 64 {
                 startTail.append(byte)
             }
@@ -324,7 +352,7 @@ struct DS4GeneratedOutputParser: Sendable {
                 }
                 return
             }
-            if startTail.count > 1, startTail.last == DS4Bytes.lessThan {
+            if startTail.count > 1, startTail.last == startTrigger {
                 let flushed = startTail.dropLast()
                 startTail.removeAll()
                 for heldByte in flushed {
@@ -333,7 +361,7 @@ struct DS4GeneratedOutputParser: Sendable {
                         return
                     }
                 }
-                startTail = [DS4Bytes.lessThan]
+                startTail = [startTrigger]
                 return
             }
             flushStartTail()
@@ -358,7 +386,7 @@ struct DS4GeneratedOutputParser: Sendable {
     private mutating func startTool(implicitInvoke: Bool) {
         startTail.removeAll()
         if isInsideThinking {
-            fail(Self.thinkingToolCallDetail)
+            fail(Self.thinkingToolCallDetail(for: syntax))
             return
         }
         // No visible byte follows the opener: the text held back because it
@@ -564,9 +592,24 @@ struct DS4GeneratedOutputParser: Sendable {
     ///   (number, boolean, null, object, array) and the parameter is not
     ///   declared `string` (ds4_server.c qwen_param_value_is_json and
     ///   qwen_param_declared_string). Text has the closing-tag escape undone.
+    /// - Mistral: a JSON string is its decoded text; any other value is its
+    ///   decoded JSON (the raw text when Foundation rejects it), handled like
+    ///   DSML `string="false"` for a parameter declared `string`.
     private func argumentValue(_ argument: DS4ToolCallStreamParser.Argument, toolName: String) -> JSONValue {
         let declared = parameterTypes[toolName]?[argument.name]
         switch syntax {
+        case .mistral5:
+            if argument.markedString {
+                return .string(argument.rawValue)
+            }
+            let decoded = DS4JSONText.decodeValue(argument.rawValue)
+            if declared == .string {
+                if case let .string(text) = decoded {
+                    return .string(text)
+                }
+                return .string(argument.rawValue)
+            }
+            return decoded ?? .string(argument.rawValue)
         case .dsml, .dsml41:
             if argument.markedString {
                 return .string(DS4ToolTextEscaping.unescape(argument.rawValue, closingTag: syntax.parameterCloseMarker))

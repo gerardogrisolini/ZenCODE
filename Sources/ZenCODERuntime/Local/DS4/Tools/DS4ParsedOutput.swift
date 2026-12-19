@@ -21,7 +21,8 @@ enum DS4ParsedOutputDelta: Sendable, Equatable {
 struct DS4ParsedOutput: Sendable {
     /// Visible answer text, without reasoning and without any tool markup.
     let visibleText: String
-    /// Reasoning text from `<think>…</think>` spans.
+    /// Reasoning text from `<think>…</think>` spans (`[THINK]…[/THINK]` for
+    /// Mistral).
     let reasoningText: String
     /// Executable tool calls. Empty whenever `parseError` is set: like
     /// ds4-agent, a malformed block executes nothing.

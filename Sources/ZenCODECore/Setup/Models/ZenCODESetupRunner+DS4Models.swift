@@ -44,6 +44,14 @@ extension ZenCODESetupRunner {
         apiModelID.lowercased().hasPrefix("deepseek-")
     }
 
+    /// Whether a model is a Mistral 5 model (`mistral-5-nano`, `mistral-5-flash`).
+    /// Its GGUF already holds the vision encoder and the MTP block: ds4 uses the
+    /// built-in encoder when no vision projector is given, so setup asks for no
+    /// separate one.
+    static func ds4IsMistral(apiModelID: String) -> Bool {
+        apiModelID.lowercased().hasPrefix("mistral-")
+    }
+
     /// Runtime of one model: the answers of the setup plus, from the previous
     /// runtime of the same GGUF, the SSD streaming cache values that setup
     /// does not ask. Throws when a value is not valid for the manifest.

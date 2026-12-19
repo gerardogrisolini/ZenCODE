@@ -276,6 +276,14 @@ case "$BACKEND" in
         ;;
 esac
 
+# The shim only calls ds4_engine_is_mistral5 when ds4.h declares the complete
+# Mistral 5 API (ds4_mistral5_settings, ds4 e87db23 or later: Tekken chat
+# template, reasoning, native tool calls and built-in vision), so it still
+# builds against older DS4 checkouts.  Same flag for every backend.
+if grep -q 'ds4_mistral5_settings' "$ROOT/ds4.h"; then
+    SHIM_CFLAGS+=(-DZENCODE_DS4_HAVE_MISTRAL5)
+fi
+
 # Prints the value of a Makefile variable as make expands it with the same
 # overrides used for the build (lazy references such as $(NVCC_ARCH_FLAGS) in
 # the overrides are resolved by the DS4 Makefile itself).

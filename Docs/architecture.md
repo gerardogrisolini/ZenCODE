@@ -2276,9 +2276,10 @@ guide is [ds4.md](ds4.md).
 ### Components
 
 1. **Engine library.** `DS4EngineLibrary` resolves the symbols of the ABI version
-   `DS4EngineABI.expectedVersion` (4; version 2 added `zencode_ds4_tokens_push`,
+   `DS4EngineABI.expectedVersion` (5; version 2 added `zencode_ds4_tokens_push`,
    version 3 removed the power and directional-steering functions and options,
-   and version 4 removed the session-count engine option, so a library built
+   version 4 removed the session-count engine option, and version 5 added
+   `zencode_ds4_tokenize_text` and the Mistral 5 tool syntax, so a library built
    for an older version is obsolete). A version mismatch or a missing symbol is
    reported as a stale or foreign build. `DS4EngineLibraryLocator` finds the
    library at `<support>/ds4/engines/<backend>-<hash16>/libzencode-ds4.{dylib,so}`.

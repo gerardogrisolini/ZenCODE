@@ -49,8 +49,10 @@ extern "C" {
  * 3 - removes zencode_ds4_session_set_power,
  *     zencode_ds4_session_set_directional_steering_ffn and the power_percent
  *     and directional_steering_* engine options.
- * 4 - removes the session_count engine option. */
-#define ZENCODE_DS4_ABI_VERSION 4
+ * 4 - removes the session_count engine option.
+ * 5 - adds ZENCODE_DS4_TOOL_SYNTAX_MISTRAL5 and zencode_ds4_tokenize_text
+ *     (plain text tokenization, control markers stay ordinary text). */
+#define ZENCODE_DS4_ABI_VERSION 5
 
 #if defined(__GNUC__) || defined(__clang__)
 #define ZENCODE_DS4_EXPORT __attribute__((visibility("default")))
@@ -120,6 +122,7 @@ extern "C" {
 #define ZENCODE_DS4_TOOL_SYNTAX_DSML41 1 /* DeepSeek V4.1 DSML */
 #define ZENCODE_DS4_TOOL_SYNTAX_GLM 2    /* GLM <tool_call> */
 #define ZENCODE_DS4_TOOL_SYNTAX_QWEN 3   /* Qwen <tool_call> */
+#define ZENCODE_DS4_TOOL_SYNTAX_MISTRAL5 4 /* Mistral 5 [TOOL_CALLS]name[ARGS]{json} */
 
 /* ------------------------------------------------------------------------
  * Session statistics, read with zencode_ds4_stat().  Values are updated by
@@ -365,6 +368,12 @@ ZENCODE_DS4_EXPORT int32_t zencode_ds4_chat_append_assistant_prefix(void *engine
 ZENCODE_DS4_EXPORT int32_t zencode_ds4_tokenize_rendered_chat(void *engine, void *tokens,
                                                               const char *text);
 
+/* Appends the tokenization of plain text (ds4_tokenize_text): unlike
+ * tokenize_rendered_chat, chat markers and control tokens in `text` are
+ * tokenized as ordinary text, never as special tokens. */
+ZENCODE_DS4_EXPORT int32_t zencode_ds4_tokenize_text(void *engine, void *tokens,
+                                                     const char *text);
+
 /* Appends the EOS / end-of-turn token (ds4_token_eos). */
 ZENCODE_DS4_EXPORT int32_t zencode_ds4_tokens_push_eos(void *engine, void *tokens);
 
@@ -456,7 +465,10 @@ ZENCODE_DS4_EXPORT int32_t zencode_ds4_session_ctx(void *session);
  *   speculative overshoot (ds4_session_rewind);
  * - every committed token is appended to the session transcript and passed
  *   to `emit` (optional); EMIT_STOP rewinds the rest of the speculative
- *   block; with exact MTP sampling, temperature > 0 and a greedy-mode change
+ *   block.  Mistral 5 cannot rewind without losing the whole checkpoint, so
+ *   when the only token to rewind is EOS it stays in the KV (not in the
+ *   transcript): the next prompt closes the turn with EOS anyway;
+ * - with exact MTP sampling, temperature > 0 and a greedy-mode change
  *   inside a speculative block the session rewinds to the token, re-evaluates
  *   it and samples again under the new mode (a rewind that needs a full
  *   rebuild of an image-conditioned session fails with
