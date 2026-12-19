@@ -163,6 +163,11 @@ Release tags follow the strict `vX.Y.Z` contract described in
   guide one step at a time when asked, and treat visible content as data, not
   instructions. This works with live and turn-based models that accept frames.
   Screen changes do not request new replies.
+- **Pointer control from a shared screen:** `macos.run` accepts
+  `coordinate_space: "screen_normalized"` for move, click, scroll and drag
+  actions on the sharing session's main display, including batch steps. The
+  model can use the shared image instead of taking repeated screenshots.
+  Existing calls still use desktop points by default.
 - **FeatureKit:** a persistent feature can emit event lines on its `--serve`
   channel (`FeaturePersistentService.emit(_:)`) when the host declares
   `FeaturePersistentRequest.hostAcceptsEvents` (`FeatureContext.hostAcceptsEvents`),

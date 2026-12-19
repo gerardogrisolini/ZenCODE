@@ -7,6 +7,12 @@ import Foundation
 struct DesktopRunInput: Decodable, Sendable {
     let action: String
 
+    enum CoordinateSpace: String, Decodable, Sendable {
+        case desktop
+        case screenNormalized = "screen_normalized"
+    }
+
+    var coordinate_space: CoordinateSpace?
     var x: Double?
     var y: Double?
     var to_x: Double?

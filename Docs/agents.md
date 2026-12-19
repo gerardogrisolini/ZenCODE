@@ -243,6 +243,17 @@ user explicitly accepts the offer. Where those tools are not in its
 tool list (another platform, or the feature is not installed or not selected),
 it says so and does not imitate them with other tools.
 
+For requested desktop control, prefer Accessibility elements. If a target is
+only visible in the shared image, `macos.run` can address it without another
+screenshot. For example, `{"action":"click","coordinate_space":"screen_normalized","x":0.5,"y":0.5}`
+targets the center of the shared main display. Fractions run from 0 to 1 from
+the top left. Use both `x` and `y` for `move_mouse`, `click`, `scroll` and
+`drag`, plus `to_x` and `to_y` for the drag destination. In a batch set the
+space on each relevant step. Scroll amounts are unchanged. Without this option,
+coordinates are global desktop points. Check the result with `wait_for` or a
+newer frame; reserve a targeted screenshot or zoom for details the frame lacks.
+Sharing alone does not authorize an action.
+
 - **Tools.** The `macOS` feature (on macOS only), `web-tools`, `memory`, and
   `sub-agents`: `AgentProfileStore.genericToolNames`. It has no `files`,
   `shell`, `search`, or `text` access and no Git, so it never changes a project

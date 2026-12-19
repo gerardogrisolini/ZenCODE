@@ -236,6 +236,17 @@ package final class SwiftFeatureScreenShare: Sendable {
         }
     }
 
+    /// Pointer input is meaningful only for a confirmed capture with a frame
+    /// usable by this owner. Check the generation and eligibility together.
+    func pointerCaptureID(for owner: Owner) -> UUID? {
+        state.withLock { state in
+            guard let share = state.share, share.capture.owner == owner, !share.awaitingStart,
+                  share.latestFrame != nil, !state.imagesUnsupportedOwners.contains(owner),
+                  let delivery = state.deliveryByExecutorID[owner.executorID], delivery != .unsupported else { return nil }
+            return share.capture.id
+        }
+    }
+
     /// A session release closes its current share. A tool response must also
     /// match the capture it was sent for, which may have since been replaced.
     @discardableResult

@@ -26,6 +26,9 @@ enum DesktopController {
             throw DesktopControlError.invalidArgument("steps", "is used only by action batch.")
         }
 
+        let input = try resolvingPointerCoordinates(input, action: parsedAction) {
+            try ScreenController.shared.pointerBounds(captureID: context.eventStreamID)
+        }
         switch parsedAction {
         case .permissions:
             return DesktopRunOutput(action: action, summary: "Read macOS automation permissions.", permissions: permissions())

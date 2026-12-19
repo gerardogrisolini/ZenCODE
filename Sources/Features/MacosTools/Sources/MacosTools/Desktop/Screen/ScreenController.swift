@@ -17,6 +17,8 @@ final class ScreenController {
 
     private struct Session {
         let id: UUID
+        let displayID: CGDirectDisplayID
+        let bounds: CGRect
         let stream: SCStream
         let frames: ScreenFrames // The stream's delegate is weak.
         /// Set once capture runs; nil while the session is still starting.
@@ -76,7 +78,10 @@ final class ScreenController {
         let filter = SCContentFilter(display: display, excludingWindows: [])
         let stream = SCStream(filter: filter, configuration: config, delegate: frames)
         try stream.addStreamOutput(frames, type: .screen, sampleHandlerQueue: frames.queue)
-        session = Session(id: id, stream: stream, frames: frames)
+        session = Session(
+            id: id, displayID: display.displayID, bounds: CGDisplayBounds(display.displayID),
+            stream: stream, frames: frames
+        )
         lastProblem = nil
         do {
             try await stream.startCapture()
@@ -106,6 +111,20 @@ final class ScreenController {
             streaming: true,
             expires_at: ScreenTimestamp.string(expiresAt)
         )
+    }
+
+    /// A queued step must not use a replacement capture or a new main display.
+    /// Quartz bounds are desktop points, not Retina backing pixels or JPEG pixels.
+    func pointerBounds(captureID: UUID?) throws -> CGRect {
+        guard let captureID, let session, session.id == captureID,
+              let expiresAt = session.expiresAt, expiresAt > Date() else {
+            throw DesktopControlError.operationFailed("No active screen share for this session's normalized coordinates.")
+        }
+        guard session.displayID == CGMainDisplayID(), CGDisplayIsActive(session.displayID) != 0,
+              CGDisplayBounds(session.displayID) == session.bounds else {
+            throw DesktopControlError.operationFailed("The shared display changed. Do not use coordinates from the previous screen.")
+        }
+        return session.bounds
     }
 
     func status(captureID: UUID?) -> ScreenStreamOutput {

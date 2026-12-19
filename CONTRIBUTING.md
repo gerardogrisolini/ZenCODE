@@ -55,7 +55,7 @@ graph; it builds the root package through a path dependency. It has no test
 target. The CI job `macos` builds it, on macOS only, because the app requires
 macOS 26 and SwiftUI.
 
-The feature packages (`Sources/Features/*`) have no test target either. The CI
+The feature packages (`Sources/Features/*`) build separately. The CI
 job `standalone-features` builds each of them on Linux, one job per feature,
 and checks its `--list-tools` output. The job `standalone-features-macos` does
 the same on macOS for every feature, one after the other in a single job. A CI
@@ -66,9 +66,10 @@ runner within 15 minutes. Both feature jobs use
 path and the product name. If a package gains a test target, the script runs its
 tests too.
 
-`Scripts/test-all.sh` runs `swift test` for the root package and ZenCRON, and
-skips the packages that declare no test target (ZenApp and the feature
-packages). Test cases run in parallel inside each package, and up to `--jobs`
+`Scripts/test-all.sh` runs `swift test` for the root package, ZenCRON and
+features with test targets (ConfluenceTools and, on macOS, MacosTools). It
+skips packages that declare no test target or are unavailable on the platform.
+Test cases run in parallel inside each package, and up to `--jobs`
 packages (default 2) run at a time. `--only` selects packages,
 `--scratch-root` gives each package its own build directory, and `--serial`
 adds `--no-parallel` for diagnosis.
@@ -110,9 +111,9 @@ validation gate moves.
 
 - Tests use [Swift Testing](https://github.com/swiftlang/swift-testing)
   (`import Testing`, `@Suite`, `@Test`, `#expect`, `#require`), not XCTest.
-- The tests cover only the core areas: persisted and wire formats, the task
-  graph, memory, the feature catalog, and the public API. ZenApp and the feature
-  packages have none.
+- Root tests cover the core areas: persisted and wire formats, the task
+  graph, memory, the feature catalog, and the public API. Feature-specific
+  tests belong in the standalone package.
 - Use UUID-named temporary directories for filesystem tests.
 - Mark suites that mutate process-wide environment or shared state with
   `@Suite(.serialized)`. Suites always run concurrently with one another:

@@ -170,8 +170,17 @@ extension DirectToolExecutor {
         return SwiftFeatureScreenShare.Owner(executorID: screenShareOwnerID, sessionID: sessionID)
     }
 
-    /// Runs `invoke`, the invocation of the feature, around the share of a
-    /// `macos.screen` call; any other call just runs it.
+    /// A batch specifies the coordinate space on each step, not the batch.
+    private static func usesSharedScreenCoordinates(_ call: DirectAgentToolCall) -> Bool {
+        guard call.name == "macos.run" else { return false }
+        let arguments = call.argumentsObject
+        if arguments["coordinate_space"] as? String == "screen_normalized" { return true }
+        let steps = arguments["steps"] as? [[String: Any]]
+        return steps?.contains { $0["coordinate_space"] as? String == "screen_normalized" } == true
+    }
+
+    /// Runs `invoke` around a `macos.screen` call or binds a normalized
+    /// `macos.run` call to its owner's capture. Other calls are unchanged.
     ///
     /// `start` opens the share for the owner immediately before `invoke`, and
     /// closes it when `invoke` throws, returns nothing, or does not answer
@@ -188,6 +197,15 @@ extension DirectToolExecutor {
         toolCall: DirectAgentToolCall,
         invoke: @Sendable (UUID?) async throws -> SwiftFeatureInvocationResult?
     ) async throws -> SwiftFeatureInvocationResult? {
+        if Self.usesSharedScreenCoordinates(toolCall) {
+            guard let owner = screenShareOwner(sessionID: sessionID),
+                  let id = swiftFeatureRuntime.screenShare.pointerCaptureID(for: owner) else {
+                throw DirectToolError.toolFailed(
+                    "screen_normalized requires an active macos.screen share with an image in this session. Use Accessibility elements when possible."
+                )
+            }
+            return try await invoke(id)
+        }
         guard let action = Self.screenShareAction(of: toolCall) else {
             return try await invoke(nil)
         }
