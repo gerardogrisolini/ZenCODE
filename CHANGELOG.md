@@ -10,6 +10,20 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+## [10.1.1] - 2026-12-19
+
+### Fixed
+
+- **Release 10.1.0 was tagged but never published:** its release gate failed
+  on macOS and Linux arm64 because of tests that depended on timing, so no
+  GitHub Release and no archives were published for `v10.1.0`. 10.1.1 ships
+  the changes listed under 10.1.0 and makes those tests independent of how
+  loaded the runner is: the stream-drain and connection-reuse tests no longer
+  expect a 200 ms budget or the 20-second idle timeout to survive a stalled
+  runner, and the `/memory context` test no longer races with a memory flush
+  started by a test running beside it. No user-visible behavior changes;
+  install `v10.1.1` instead of `v10.1.0`.
+
 ## [10.1.0] - 2026-12-19
 
 ### Added
@@ -9102,7 +9116,8 @@ First stable release.
 - Removed local inference in favor of remote providers.
 - Removed the dedicated Xcode agent profile.
 
-[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v10.1.0...HEAD
+[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v10.1.1...HEAD
+[10.1.1]: https://github.com/gerardogrisolini/ZenCODE/compare/v10.1.0...v10.1.1
 [10.1.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v10.0.0...v10.1.0
 [10.0.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v9.1.1...v10.0.0
 [9.1.1]: https://github.com/gerardogrisolini/ZenCODE/compare/v9.1.0...v9.1.1
