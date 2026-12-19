@@ -139,6 +139,8 @@ let targets: [Target] = [
             "ZenPackageMetadata",
             "ToolCore"
         ],
+        // The shell script that the screen-share tests link to, not a source file.
+        exclude: ["Fixtures"],
         swiftSettings: memberImportVisibilitySettings
     ),
     .testTarget(
@@ -149,6 +151,7 @@ let targets: [Target] = [
     .testTarget(
         name: "FeatureKitTests",
         dependencies: ["FeatureKit", "ToolCore"],
+        exclude: ["Fixtures"],
         swiftSettings: memberImportVisibilitySettings
     ),
     .testTarget(

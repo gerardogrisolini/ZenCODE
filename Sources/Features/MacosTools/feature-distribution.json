@@ -6,7 +6,7 @@
     "product" : "macos-tools-feature",
     "system" : "swiftpm"
   },
-  "description" : "Personal macOS apps, desktop control, and private live screen streaming under macos.*.",
+  "description" : "Personal macOS apps, desktop control, and screen sharing with the model under macos.*.",
   "discoversToolsAtRuntime" : true,
   "displayName" : "macOS Tools",
   "distributionSchemaVersion" : 1,

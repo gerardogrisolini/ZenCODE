@@ -209,6 +209,9 @@ package enum RealtimeServerEvent: Sendable, Equatable {
     case utteranceComplete
     /// The model finished its turn.
     case turnComplete
+    /// The provider refused a screen frame: its model takes no images. The
+    /// session goes on; no frame is sent on the connection any more.
+    case screenFrameRejected
     /// The provider reported a failure.
     case failure(RealtimeFailure)
     /// An event with no effect on the session.
@@ -266,12 +269,53 @@ package protocol RealtimeDialect: Sendable {
     /// context holds nothing that was never played. `nil` when the dialect
     /// cannot truncate an answer.
     func truncation(_ item: RealtimeAudioItem, audioEndMilliseconds: Int) -> [String: Any]?
+    /// The messages that put one JPEG frame of the screen share in front of
+    /// the model, without asking for a response. `itemID` names the frame
+    /// where the dialect keeps it as a conversation item, and
+    /// `previousItemID` the item of the frame it replaces, which the messages
+    /// remove, so that the context holds at most one screen image. Empty when
+    /// the provider takes no images.
+    func screenFrameMessages(jpeg: Data, itemID: String, replacing previousItemID: String?) -> [[String: Any]]
+    /// The message that removes the screen image `itemID` from the context
+    /// when the share ends, or `nil` when the dialect keeps no image items.
+    func screenFrameRemoval(itemID: String) -> [String: Any]?
 }
 
 extension RealtimeDialect {
     /// A dialect configures no thinking unless it says otherwise.
     package func thinkingLevel(for selection: AgentThinkingSelection?) -> String? {
         nil
+    }
+
+    /// A dialect takes no screen frames unless it says otherwise.
+    package func screenFrameMessages(
+        jpeg: Data,
+        itemID: String,
+        replacing previousItemID: String?
+    ) -> [[String: Any]] {
+        []
+    }
+
+    /// A dialect keeps no screen image items unless it says otherwise.
+    package func screenFrameRemoval(itemID: String) -> [String: Any]? {
+        nil
+    }
+}
+
+// MARK: - Screen frames
+
+/// The names of the screen images a live client puts in the context.
+package enum RealtimeScreenFrameItemID {
+    /// The prefix of every screen image item.
+    package static let prefix = "zscr_"
+    /// The longest item ID a provider accepts (OpenAI Realtime: 32).
+    package static let maximumLength = 32
+
+    /// A new item ID: the prefix and 24 lowercase hexadecimal digits, 29
+    /// characters in all.
+    package static func make() -> String {
+        let digits = UUID().uuidString.lowercased().filter(\.isHexDigit)
+        return prefix + String(digits.prefix(24))
     }
 }
 

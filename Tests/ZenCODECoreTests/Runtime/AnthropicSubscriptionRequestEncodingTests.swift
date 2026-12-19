@@ -546,6 +546,141 @@ struct AnthropicSubscriptionRequestEncodingTests {
         }
     }
 
+    // MARK: - Shared screen frame
+
+    static let screenFrame = SwiftFeatureScreenShare.Frame(
+        sequence: 12,
+        jpeg: Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0xFF, 0xD9]),
+        width: 768,
+        height: 432,
+        capturedAt: Date(timeIntervalSinceReferenceDate: 0)
+    )
+
+    /// Without an attachment the bytes sent are the encoded body, which is the
+    /// legacy pipeline's, byte for byte.
+    @Test(arguments: GoldenCase.allCases)
+    func bodySentWithoutScreenAttachmentIsTheEncodedBody(_ golden: GoldenCase) throws {
+        let parts = golden.parts
+        let encoded = AnthropicSubscriptionRequestBuilder.encodedMessagesRequest(
+            body: parts.base,
+            system: parts.system,
+            messages: parts.messages,
+            tools: parts.tools
+        )
+        let sent = try AnthropicSubscriptionGenerationClient.outgoingRequestBody(
+            encoded,
+            body: parts.base,
+            system: parts.system,
+            cacheMarkedMessages: parts.messages,
+            tools: parts.tools,
+            screenAttachment: nil
+        )
+        #expect(sent == (try encoded.body.get()))
+        #expect(sent == (try LegacyAnthropicRequestPipeline.requestBody(
+            base: parts.base,
+            system: parts.system,
+            messages: parts.messages,
+            tools: parts.tools
+        )))
+    }
+
+    /// The frame goes after the message breakpoint, which stays on the last
+    /// block of the conversation, and the estimate keeps describing the
+    /// conversation alone.
+    @Test(arguments: [
+        GoldenCase.emptyTools, .thinkingImagesAndTools, .withoutThinkingReplay,
+        .unicodeAdaptiveThinking, .bareBody
+    ])
+    func screenFrameFollowsTheCacheBreakpoint(_ golden: GoldenCase) throws {
+        let parts = golden.parts
+        let encoded = AnthropicSubscriptionRequestBuilder.encodedMessagesRequest(
+            body: parts.base,
+            system: parts.system,
+            messages: parts.messages,
+            tools: parts.tools
+        )
+        let attachment = RemoteScreenAttachment.frame(Self.screenFrame)
+        let sent = try AnthropicSubscriptionGenerationClient.outgoingRequestBody(
+            encoded,
+            body: parts.base,
+            system: parts.system,
+            cacheMarkedMessages: parts.messages,
+            tools: parts.tools,
+            screenAttachment: attachment
+        )
+        let framedMessages = RemoteGenerationClient.anthropicMessages(
+            parts.messages,
+            appendingScreenAttachment: attachment
+        )
+        // The same pipeline, on the conversation followed by the frame.
+        #expect(sent == (try LegacyAnthropicRequestPipeline.requestBody(
+            base: parts.base,
+            system: parts.system,
+            messages: framedMessages,
+            tools: parts.tools
+        )))
+
+        let object = try #require(JSONSerialization.jsonObject(with: sent) as? [String: Any])
+        let messages = try #require(object["messages"] as? [[String: Any]])
+        #expect(messages.count == parts.messages.count)
+        let last = try #require(messages.last)
+        #expect(last["role"] as? String == "user")
+        let blocks = try #require(last["content"] as? [[String: Any]])
+        let originalBlocks = try #require(parts.messages.last?["content"] as? [[String: Any]])
+        #expect(blocks.count == originalBlocks.count + 2)
+        // The breakpoint is still on the last block of the conversation...
+        #expect(blocks[originalBlocks.count - 1]["cache_control"] != nil)
+        // ...and the two frame blocks after it carry none.
+        let frameBlocks = Array(blocks.suffix(2))
+        #expect(frameBlocks.allSatisfy { $0["cache_control"] == nil })
+        #expect(frameBlocks[0]["type"] as? String == "text")
+        #expect(frameBlocks[0]["text"] as? String
+            == RemoteGenerationClient.screenFrameLabel(for: Self.screenFrame))
+        #expect(frameBlocks[1]["type"] as? String == "image")
+        let source = try #require(frameBlocks[1]["source"] as? [String: Any])
+        #expect(source["media_type"] as? String == "image/jpeg")
+        #expect(source["data"] as? String == Self.screenFrame.jpeg.base64EncodedString())
+        // As many breakpoints as without the frame.
+        let sentText = String(decoding: sent, as: UTF8.self)
+        let plainText = String(decoding: try encoded.body.get(), as: UTF8.self)
+        #expect(sentText.components(separatedBy: "cache_control").count
+            == plainText.components(separatedBy: "cache_control").count)
+        // The request differs from the plain one only by the frame.
+        var withoutFrame = object
+        var plainMessages = messages
+        plainMessages[plainMessages.count - 1]["content"] = Array(blocks.dropLast(2))
+        withoutFrame["messages"] = plainMessages
+        #expect(try JSONValue(jsonObject: withoutFrame).jsonData(outputFormatting: [.withoutEscapingSlashes])
+            == JSONValue(jsonObject: try #require(
+                JSONSerialization.jsonObject(with: try encoded.body.get()) as? [String: Any]
+            )).jsonData(outputFormatting: [.withoutEscapingSlashes]))
+    }
+
+    /// The note of a model that refused images is text after the breakpoint.
+    @Test func screenNoticeFollowsTheCacheBreakpoint() throws {
+        let parts = GoldenCase.withoutThinkingReplay.parts
+        let encoded = AnthropicSubscriptionRequestBuilder.encodedMessagesRequest(
+            body: parts.base,
+            system: parts.system,
+            messages: parts.messages,
+            tools: parts.tools
+        )
+        let sent = try AnthropicSubscriptionGenerationClient.outgoingRequestBody(
+            encoded,
+            body: parts.base,
+            system: parts.system,
+            cacheMarkedMessages: parts.messages,
+            tools: parts.tools,
+            screenAttachment: .notice(RemoteGenerationClient.screenFrameUnsupportedNotice)
+        )
+        let object = try #require(JSONSerialization.jsonObject(with: sent) as? [String: Any])
+        let blocks = try #require((object["messages"] as? [[String: Any]])?.last?["content"] as? [[String: Any]])
+        #expect(blocks.last?["text"] as? String == RemoteGenerationClient.screenFrameUnsupportedNotice)
+        #expect(blocks.last?["cache_control"] == nil)
+        #expect(blocks[blocks.count - 2]["cache_control"] != nil)
+        #expect(!String(decoding: sent, as: UTF8.self).contains("image/jpeg"))
+    }
+
     @Test func cachedToolSetOverheadMatchesTheLegacyEstimate() {
         let catalog = RemoteToolWireCatalog.cached(descriptors: AnthropicRequestFixtures.descriptors)
         let toolSet = AnthropicSubscriptionGenerationClient.toolSet(

@@ -481,6 +481,7 @@ extension SwiftFeatureRuntime {
         runtimeDiscoveredToolsByFeatureID.removeAll()
         persistentProcessReloadCount += 1
         acceptsPersistentProcessRequests = false
+        screenShare.endAll()
         let processes = Array(persistentProcessesByFeatureID.values)
         persistentProcessesByFeatureID.removeAll()
         for process in processes {

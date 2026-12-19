@@ -182,6 +182,62 @@ package struct OpenAIRealtimeDialect: RealtimeDialect {
             "audio_end_ms": max(0, audioEndMilliseconds)
         ]
     }
+
+    // MARK: - Screen frames
+
+    /// The `event_id` of the message that adds a screen image, so that the
+    /// error it causes is recognized: the model takes no images, which ends
+    /// the screen frames but never the session.
+    static let screenFrameEventID = "zencode_screen_frame"
+    /// The `event_id` of the removal of a screen image. Removing is best
+    /// effort: its error never ends the session.
+    static let screenFrameRemovalEventID = "zencode_screen_frame_delete"
+
+    /// A frame is a user message item with one `input_image` (a JPEG data
+    /// URL) named `itemID`, followed by the removal of the item of the frame
+    /// it replaces, so that the context holds at most one screen image. No
+    /// response is asked for. xAI takes no images: nothing is sent.
+    package func screenFrameMessages(
+        jpeg: Data,
+        itemID: String,
+        replacing previousItemID: String?
+    ) -> [[String: Any]] {
+        guard style == .openAI, !jpeg.isEmpty else {
+            return []
+        }
+        let image: [String: Any] = [
+            "type": "input_image",
+            "image_url": "data:image/jpeg;base64," + jpeg.base64EncodedString()
+        ]
+        let item: [String: Any] = [
+            "id": itemID,
+            "type": "message",
+            "role": "user",
+            "content": [image]
+        ]
+        var messages: [[String: Any]] = [
+            [
+                "type": "conversation.item.create",
+                "event_id": Self.screenFrameEventID,
+                "item": item
+            ]
+        ]
+        if let previousItemID, let removal = screenFrameRemoval(itemID: previousItemID) {
+            messages.append(removal)
+        }
+        return messages
+    }
+
+    package func screenFrameRemoval(itemID: String) -> [String: Any]? {
+        guard style == .openAI else {
+            return nil
+        }
+        return [
+            "type": "conversation.item.delete",
+            "event_id": Self.screenFrameRemovalEventID,
+            "item_id": itemID
+        ]
+    }
 }
 
 // MARK: - Parser
@@ -250,6 +306,9 @@ private struct OpenAIRealtimeEventParser: RealtimeEventParser {
             return responseDoneEvents(object)
         case "error":
             let error = object["error"] as? [String: Any]
+            if Self.eventID(of: error) == OpenAIRealtimeDialect.screenFrameEventID {
+                return [.screenFrameRejected]
+            }
             if Self.isBenign(error) {
                 return [.ignored]
             }
@@ -355,13 +414,26 @@ private struct OpenAIRealtimeEventParser: RealtimeEventParser {
 
     // MARK: - Failures
 
-    /// A cancellation that arrived after the response ended, or a failed
-    /// truncation: neither ends the session.
+    /// The `event_id` of the client message that caused `error`.
+    private static func eventID(of error: [String: Any]?) -> String? {
+        error?["event_id"] as? String
+    }
+
+    /// The `event_id`s of the client messages that are best effort: a failed
+    /// truncation and a failed removal of a screen image.
+    private static let benignEventIDs: Set<String> = [
+        OpenAIRealtimeDialect.truncationEventID,
+        OpenAIRealtimeDialect.screenFrameRemovalEventID
+    ]
+
+    /// A cancellation that arrived after the response ended, a failed
+    /// truncation, or a failed removal of a screen image: none ends the
+    /// session.
     private static func isBenign(_ error: [String: Any]?) -> Bool {
         if let code = (error?["code"] as? String)?.lowercased(), benignErrorCodes.contains(code) {
             return true
         }
-        return error?["event_id"] as? String == OpenAIRealtimeDialect.truncationEventID
+        return eventID(of: error).map(benignEventIDs.contains) == true
     }
 
     /// The failure of a provider error: the cause comes from the first of

@@ -138,6 +138,38 @@ extension AnthropicSubscriptionGenerationClient {
         return messages
     }
 
+    /// The bytes one request sends.
+    ///
+    /// Without a screen attachment they are the body `encoded` already holds,
+    /// byte for byte. With one, the attachment is appended after the cache
+    /// breakpoint `cacheMarkedMessages` carries
+    /// (``RemoteGenerationClient/anthropicMessages(_:appendingScreenAttachment:)``)
+    /// and the body is encoded again from the same parts: the breakpoint stays
+    /// on the last block of the conversation, and `encoded` keeps describing
+    /// the conversation alone, which is what the estimate and the compaction
+    /// measure.
+    static func outgoingRequestBody(
+        _ encoded: AnthropicSubscriptionRequestBuilder.EncodedMessagesRequest,
+        body: [String: Any],
+        system: [[String: Any]],
+        cacheMarkedMessages: [[String: Any]],
+        tools: [[String: Any]],
+        screenAttachment: RemoteScreenAttachment?
+    ) throws -> Data {
+        guard let screenAttachment else {
+            return try encoded.body.get()
+        }
+        return try AnthropicSubscriptionRequestBuilder.encodedMessagesRequest(
+            body: body,
+            system: system,
+            messages: RemoteGenerationClient.anthropicMessages(
+                cacheMarkedMessages,
+                appendingScreenAttachment: screenAttachment
+            ),
+            tools: tools
+        ).body.get()
+    }
+
     /// Adds a cache breakpoint to the last cacheable block of the message.
     /// Thinking blocks are never marked: cache_control on a thinking block
     /// interferes with Anthropic's signature validation.

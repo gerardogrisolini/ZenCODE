@@ -63,6 +63,7 @@ extension AnthropicSubscriptionGenerationClient {
         var generationStats: [RemoteGenerationStats] = []
         var didRetryAfterContextLimit = false
         var didRetryAfterThinkingReplayRejection = false
+        var didRetryWithoutScreenFrame = false
 
         for round in 0..<configuration.maxToolRounds {
             // An agentic turn can outlive the access token. Reloading is cheap
@@ -98,6 +99,13 @@ extension AnthropicSubscriptionGenerationClient {
 
             while true {
                 let streamResult: RemoteStreamResult
+                // The latest frame of the share, read again for every request
+                // and added after the cache breakpoint of this request only;
+                // `nil` without an active share leaves the request unchanged.
+                let screenAttachment = RemoteGenerationClient.screenAttachment(
+                    toolExecutor: toolExecutor,
+                    sessionID: lease.id
+                )
                 do {
                     streamResult = try await streamAnthropicMessages(
                         lease: lease,
@@ -112,6 +120,7 @@ extension AnthropicSubscriptionGenerationClient {
                         // once per request.
                         applyTurnMemory: true,
                         roundConversation: roundConversation,
+                        screenAttachment: screenAttachment,
                         onEvent: onEvent
                     )
                 } catch {
@@ -150,6 +159,24 @@ extension AnthropicSubscriptionGenerationClient {
                                 "Anthropic rejected saved thinking blocks; retrying without replaying prior thinking blocks."
                             )
                         )
+                        continue
+                    }
+                    if !didRetryWithoutScreenFrame,
+                       screenAttachment?.isFrame == true,
+                       RemoteGenerationClient.isScreenFrameRejectedError(error) {
+                        // An image is refused when the request is opened,
+                        // before any output: one retry per turn, and from now
+                        // on the share sends this model a text note instead.
+                        didRetryWithoutScreenFrame = true
+                        RemoteGenerationClient.markScreenImagesUnsupported(
+                            toolExecutor: toolExecutor,
+                            sessionID: lease.id
+                        )
+                        await onEvent(.diagnostic(
+                            RemoteGenerationClient.screenFrameRejectedDiagnostic(
+                                provider: AgentRemoteProvider.anthropicSubscriptionDisplayTitle
+                            )
+                        ))
                         continue
                     }
                     guard Self.isContextLimitError(error), !didRetryAfterContextLimit else {

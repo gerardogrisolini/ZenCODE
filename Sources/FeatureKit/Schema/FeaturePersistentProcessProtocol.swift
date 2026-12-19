@@ -17,6 +17,13 @@ public struct FeaturePersistentRequest: Codable, Sendable {
     public let workingDirectoryPath: String?
     /// Host metadata outside the tool arguments. Absent on legacy frames and one-shot calls.
     public let hostGatedToolName: String?
+    /// Whether the host consumes `FeaturePersistentEvent` lines. Host metadata
+    /// outside the tool arguments; absent (nil, not encoded) on legacy frames and
+    /// on hosts that do not handle events.
+    public let hostAcceptsEvents: Bool?
+    /// Host-assigned identity shared by the requests of one event stream.
+    /// Independent of the request ID and never part of the tool arguments.
+    public let eventStreamID: UUID?
     public let inputData: Data?
 
     public init(
@@ -26,7 +33,15 @@ public struct FeaturePersistentRequest: Codable, Sendable {
         workingDirectoryPath: String? = nil,
         inputData: Data? = nil
     ) {
-        self.init(id: id, operation: operation, toolName: toolName, workingDirectoryPath: workingDirectoryPath, inputData: inputData, hostGatedToolName: nil)
+        self.init(
+            id: id,
+            operation: operation,
+            toolName: toolName,
+            workingDirectoryPath: workingDirectoryPath,
+            inputData: inputData,
+            hostGatedToolName: nil,
+            hostAcceptsEvents: nil
+        )
     }
 
     public init(
@@ -37,12 +52,35 @@ public struct FeaturePersistentRequest: Codable, Sendable {
         inputData: Data? = nil,
         hostGatedToolName: String?
     ) {
+        self.init(
+            id: id,
+            operation: operation,
+            toolName: toolName,
+            workingDirectoryPath: workingDirectoryPath,
+            inputData: inputData,
+            hostGatedToolName: hostGatedToolName,
+            hostAcceptsEvents: nil
+        )
+    }
+
+    public init(
+        id: UUID = UUID(),
+        operation: Operation,
+        toolName: String? = nil,
+        workingDirectoryPath: String? = nil,
+        inputData: Data? = nil,
+        hostGatedToolName: String?,
+        hostAcceptsEvents: Bool?,
+        eventStreamID: UUID? = nil
+    ) {
         self.id = id
         self.operation = operation
         self.toolName = toolName
         self.workingDirectoryPath = workingDirectoryPath
         self.inputData = inputData
         self.hostGatedToolName = hostGatedToolName
+        self.hostAcceptsEvents = hostAcceptsEvents
+        self.eventStreamID = eventStreamID
     }
 }
 

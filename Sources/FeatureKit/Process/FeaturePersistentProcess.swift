@@ -15,12 +15,17 @@ import Musl
 /// only this session so the next request can start a clean child. There is no
 /// global registry or on-disk state.
 public actor FeaturePersistentProcess {
-    private static let maximumResponseFrameBytes = 32 * 1024 * 1024
+    private static let maximumResponseFrameBytes = FeaturePersistentWire.maximumResponseFrameBytes
     private static let maximumDiagnosticBytes = 65_536
+    /// When the exit of the child is observed before its stdout reached EOF, how
+    /// long the reader may still deliver the child's last events before
+    /// `.processEnded` is reported anyway (a grandchild can keep the pipe open).
+    private static let exitDrainGrace: Duration = .seconds(2)
 
     private let executableURL: URL
     private let workingDirectory: URL?
     private let environment: [String: String]?
+    private let eventHandler: (@Sendable (FeaturePersistentProcessEvent) -> Void)?
 
     private var process: Process?
     private var inputHandle: FileHandle?
@@ -33,6 +38,10 @@ public actor FeaturePersistentProcess {
     private var stderrTail = Data()
 
     private var pendingResponse: PendingResponse?
+    /// The child (generation) whose end the `eventHandler` has not been told yet.
+    /// Cleared when `.processEnded` is delivered, which also stops further events
+    /// of that child, so `.processEnded` is the last thing it reports.
+    private var pendingEndNotice: UUID?
     private var isPerformingRequest = false
     private var requestWaiters: [CheckedContinuation<Void, Never>] = []
     private var isClosing = false
@@ -53,10 +62,24 @@ public actor FeaturePersistentProcess {
         }
     }
 
-    public init(executableURL: URL, workingDirectory: URL? = nil, environment: [String: String]? = nil) {
+    /// Creates a client for the `--serve` executable at `executableURL`.
+    ///
+    /// `eventHandler`, when set, receives every `FeaturePersistentEvent` the
+    /// child emits, in order, and `.processEnded` once per child when it exits,
+    /// closes stdout, or is closed by this session. It runs synchronously on this
+    /// actor's executor, so it must return quickly and hand the work off. Without
+    /// a handler event lines are skipped, exactly as a host that predates events
+    /// skips them; events never affect the request in flight.
+    public init(
+        executableURL: URL,
+        workingDirectory: URL? = nil,
+        environment: [String: String]? = nil,
+        eventHandler: (@Sendable (FeaturePersistentProcessEvent) -> Void)? = nil
+    ) {
         self.executableURL = executableURL.standardizedFileURL
         self.workingDirectory = workingDirectory?.standardizedFileURL
         self.environment = environment
+        self.eventHandler = eventHandler
     }
 
     deinit {
@@ -67,6 +90,9 @@ public actor FeaturePersistentProcess {
         FeatureProcessDescriptors.closeQuietly(errorHandle)
         if let process, process.isRunning {
             FeatureProcessTreeSupervisor.terminateImmediately(process)
+        }
+        if pendingEndNotice != nil {
+            eventHandler?(.processEnded)
         }
     }
 
@@ -82,6 +108,20 @@ public actor FeaturePersistentProcess {
     /// Sends one request and returns the exact response bytes from the
     /// equivalent one-shot feature command.
     public func response(to request: FeaturePersistentRequest, timeout: TimeInterval? = nil) async throws -> Data {
+        try await response(to: request, timeout: timeout, startingProcess: true)
+    }
+
+    /// Sends one request like ``response(to:timeout:)``, and, when
+    /// `startingProcess` is `false`, only if the child is already running: a
+    /// session whose child never started, or exited, fails with a `.closed`
+    /// transport error instead of starting a new one. For a request that is
+    /// meaningful only to the child that is there (to stop what it is doing, say)
+    /// and not worth a start; `startingProcess: true` is the other overload.
+    public func response(
+        to request: FeaturePersistentRequest,
+        timeout: TimeInterval? = nil,
+        startingProcess: Bool
+    ) async throws -> Data {
         guard !isClosing else {
             throw transportError(kind: .closed, message: "Feature persistent session is closing.")
         }
@@ -94,7 +134,7 @@ public actor FeaturePersistentProcess {
         try Task.checkCancellation()
 
         do {
-            return try await exchange(request, timeout: timeout)
+            return try await exchange(request, timeout: timeout, canStartProcess: startingProcess)
         } catch {
             if shouldInvalidate(after: error) {
                 await closeCurrentProcess(
@@ -262,6 +302,7 @@ public actor FeaturePersistentProcess {
         self.outputHandle = outputHandle
         self.errorHandle = errorHandle
         self.generation = newGeneration
+        self.pendingEndNotice = newGeneration
         self.stdoutBuffer.removeAll(keepingCapacity: true)
         self.stderrTail.removeAll(keepingCapacity: true)
 
@@ -455,11 +496,23 @@ public actor FeaturePersistentProcess {
             guard !frame.isEmpty else {
                 continue
             }
-            guard let response = try? JSONDecoder().decode(FeaturePersistentResponse.self, from: frame) else {
+            guard let decodedFrame = try? JSONDecoder().decode(FeaturePersistentFrame.self, from: frame) else {
                 failCurrentRequest(
                     transportError(kind: .malformedResponse, message: "Feature persistent process returned an invalid response frame.")
                 )
                 return
+            }
+            let response: FeaturePersistentResponse
+            switch decodedFrame {
+            case let .event(event):
+                // An event belongs to no request: it neither completes nor fails
+                // the one in flight. Events after `.processEnded` are dropped.
+                if pendingEndNotice == generation {
+                    eventHandler?(.event(event))
+                }
+                continue
+            case let .response(decodedResponse):
+                response = decodedResponse
             }
             guard response.id == pendingResponse?.id else {
                 continue
@@ -489,6 +542,9 @@ public actor FeaturePersistentProcess {
         failCurrentRequest(
             transportError(kind: .closed, message: "Feature persistent process closed stdout unexpectedly.")
         )
+        // EOF comes after every byte the child wrote, so every event it emitted
+        // has been delivered by now.
+        deliverProcessEnded(generation: generation)
     }
 
     private func streamFailed(_ stream: Stream, message: String, generation: UUID) {
@@ -502,6 +558,7 @@ public actor FeaturePersistentProcess {
         failCurrentRequest(
             transportError(kind: .closed, message: "Feature persistent stdout reader failed: \(message)")
         )
+        deliverProcessEnded(generation: generation)
     }
 
     private func processExited(exitCode: Int32, generation: UUID) {
@@ -514,6 +571,29 @@ public actor FeaturePersistentProcess {
                 message: "Feature persistent process exited unexpectedly with status \(exitCode)."
             )
         )
+        scheduleProcessEndedNotice(generation: generation)
+    }
+
+    /// The exit can be observed while the child's last output is still unread. The
+    /// stdout EOF that follows is the ordered end signal (`streamClosed`); this
+    /// only bounds the wait for it.
+    private func scheduleProcessEndedNotice(generation: UUID) {
+        guard pendingEndNotice == generation, eventHandler != nil else {
+            return
+        }
+        Task(name: "Persistent feature end notice") { [weak self] in
+            try? await Task.sleep(for: Self.exitDrainGrace)
+            await self?.deliverProcessEnded(generation: generation)
+        }
+    }
+
+    /// Reports `.processEnded` for `generation` at most once.
+    private func deliverProcessEnded(generation: UUID) {
+        guard pendingEndNotice == generation else {
+            return
+        }
+        pendingEndNotice = nil
+        eventHandler?(.processEnded)
     }
 
     private func failPendingRequest(id: UUID, error: Error) {
@@ -549,6 +629,7 @@ public actor FeaturePersistentProcess {
     }
 
     private func closeCurrentProcess(failure: FeaturePersistentProcessError) async {
+        let endedGeneration = pendingEndNotice
         let pending = pendingResponse
         pendingResponse = nil
         pending?.continuation.resume(throwing: failure)
@@ -589,5 +670,8 @@ public actor FeaturePersistentProcess {
         FeatureProcessDescriptors.closeQuietly(errorHandle)
 
         stdoutBuffer.removeAll(keepingCapacity: true)
+        if let endedGeneration {
+            deliverProcessEnded(generation: endedGeneration)
+        }
     }
 }

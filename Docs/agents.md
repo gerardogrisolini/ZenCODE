@@ -236,10 +236,11 @@ installed (`zen --install-features macOS`) and enabled (`/tools`), it also
 manages the day through the `macos.*` tools (calendar, reminders, contacts, mail,
 messages, notes, photos, permissions), writing drafts in the user's voice. It
 uses desktop control (`macos.run`) only when no app tool covers the request or
-the user asks it to operate an app's interface, and screen streaming
-(`macos.screen`) only on explicit request. Where those tools are not in its tool
-list (another platform, or the feature is not installed or not selected), it says
-so and does not imitate them with other tools.
+the user asks it to operate an app's interface, and screen sharing
+(`macos.screen`) only when the user asks it to watch or follow their screen,
+which ZenCODE then shares with the model. Where those tools are not in its
+tool list (another platform, or the feature is not installed or not selected),
+it says so and does not imitate them with other tools.
 
 - **Tools.** The `macOS` feature (on macOS only), `web-tools`, `memory`, and
   `sub-agents`: `AgentProfileStore.genericToolNames`. It has no `files`,

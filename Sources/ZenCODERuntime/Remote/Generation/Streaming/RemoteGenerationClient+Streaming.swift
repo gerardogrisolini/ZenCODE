@@ -283,6 +283,29 @@ extension RemoteGenerationClient {
         thinkingSelection: AgentThinkingSelection?,
         onEvent: @escaping @Sendable (DirectAgentEvent) async -> Void
     ) async throws -> RemoteStreamResult {
+        try await streamChatCompletions(
+            messages: messages,
+            sessionID: sessionID,
+            allowedToolNames: allowedToolNames,
+            preferredWorkspaceRootURL: preferredWorkspaceRootURL,
+            thinkingSelection: thinkingSelection,
+            screenAttachment: nil,
+            onEvent: onEvent
+        )
+    }
+
+    /// `screenAttachment` is added to the wire messages of this request only
+    /// (``chatCompletionsMessages(_:appendingScreenAttachment:)``); `nil`
+    /// sends the request unchanged.
+    package func streamChatCompletions(
+        messages: [[String: Any]],
+        sessionID: String,
+        allowedToolNames: Set<String>?,
+        preferredWorkspaceRootURL: URL?,
+        thinkingSelection: AgentThinkingSelection?,
+        screenAttachment: RemoteScreenAttachment?,
+        onEvent: @escaping @Sendable (DirectAgentEvent) async -> Void
+    ) async throws -> RemoteStreamResult {
         let toolCatalog = await remoteToolCatalog(
             allowedToolNames: allowedToolNames,
             preferredWorkspaceRootURL: preferredWorkspaceRootURL,
@@ -292,8 +315,11 @@ extension RemoteGenerationClient {
             from: messages,
             replayPolicy: chatCompletionsReplayPolicy
         )
-        let wireMessages = Self.chatCompletionsMessagesExpandingToolImages(
-            from: toolCatalog.wireMessages(from: sanitizedMessages)
+        let wireMessages = Self.chatCompletionsMessages(
+            Self.chatCompletionsMessagesExpandingToolImages(
+                from: toolCatalog.wireMessages(from: sanitizedMessages)
+            ),
+            appendingScreenAttachment: screenAttachment
         )
         var body: [String: Any] = [
             "model": provider.modelID,
@@ -349,6 +375,29 @@ extension RemoteGenerationClient {
         thinkingSelection: AgentThinkingSelection?,
         onEvent: @escaping @Sendable (DirectAgentEvent) async -> Void
     ) async throws -> RemoteStreamResult {
+        try await streamResponses(
+            messages: messages,
+            sessionID: sessionID,
+            allowedToolNames: allowedToolNames,
+            preferredWorkspaceRootURL: preferredWorkspaceRootURL,
+            thinkingSelection: thinkingSelection,
+            screenAttachment: nil,
+            onEvent: onEvent
+        )
+    }
+
+    /// `screenAttachment` is added to the input of this request only
+    /// (``responsesInput(_:appendingScreenAttachment:)``); `nil` sends the
+    /// request unchanged.
+    package func streamResponses(
+        messages: [[String: Any]],
+        sessionID: String,
+        allowedToolNames: Set<String>?,
+        preferredWorkspaceRootURL: URL?,
+        thinkingSelection: AgentThinkingSelection?,
+        screenAttachment: RemoteScreenAttachment?,
+        onEvent: @escaping @Sendable (DirectAgentEvent) async -> Void
+    ) async throws -> RemoteStreamResult {
         let toolCatalog = await remoteToolCatalog(
             allowedToolNames: allowedToolNames,
             preferredWorkspaceRootURL: preferredWorkspaceRootURL,
@@ -359,7 +408,10 @@ extension RemoteGenerationClient {
         )
         var body: [String: Any] = [
             "model": provider.modelID,
-            "input": normalizedInput.input,
+            "input": Self.responsesInput(
+                normalizedInput.input,
+                appendingScreenAttachment: screenAttachment
+            ),
             "stream": true
         ]
         if shouldSendResponsesReplayMetadata {

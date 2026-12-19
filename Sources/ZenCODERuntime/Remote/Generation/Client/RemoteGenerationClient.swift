@@ -143,6 +143,12 @@ public actor RemoteGenerationClient: LeasedSessionRuntimeBackend {
             subAgentContextualBackendFactory: subAgentContextualBackendFactory
                 ?? DirectSubAgentRuntime.unavailableContextualBackendFactory
         )
+        // The in-process DS4 engine renders its own prompt and takes no frame;
+        // every HTTP request can carry the latest one.
+        Self.declareScreenDelivery(
+            ds4Generation == nil ? .imagePerRequest : .unsupported,
+            toolExecutor: toolExecutor
+        )
     }
 
     public func createSession(

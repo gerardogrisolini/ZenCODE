@@ -32,6 +32,12 @@ extension AnthropicSubscriptionGenerationClient {
     ///
     /// `roundConversation` is the measurement the round took of the history
     /// when it started; it is reused only while no session has changed since.
+    ///
+    /// `screenAttachment` goes into the bytes sent only, after the cache
+    /// breakpoint (``RemoteGenerationClient/anthropicMessages(_:appendingScreenAttachment:)``):
+    /// the estimate, the overhead record, and the preflight measure the request
+    /// without it, so the frame never takes part in compaction and never moves
+    /// the breakpoint. Like `applyTurnMemory`, the recursion below forwards it.
     func streamAnthropicMessages(
         lease: SessionLease,
         modelID: String,
@@ -40,6 +46,7 @@ extension AnthropicSubscriptionGenerationClient {
         applyTurnMemory: Bool,
         preflightCompactionAttempt: Int = 0,
         roundConversation: RevisionedConversationMeasurement? = nil,
+        screenAttachment: RemoteScreenAttachment? = nil,
         onEvent: @escaping @Sendable (DirectAgentEvent) async -> Void
     ) async throws -> RemoteStreamResult {
         guard let initialSession = currentSession(for: lease) else {
@@ -157,6 +164,7 @@ extension AnthropicSubscriptionGenerationClient {
                     includeThinkingBlocks: includeThinkingBlocks,
                     applyTurnMemory: applyTurnMemory,
                     preflightCompactionAttempt: preflightCompactionAttempt + 1,
+                    screenAttachment: screenAttachment,
                     onEvent: onEvent
                 )
             case let .unsatisfiableBudget(
@@ -185,7 +193,14 @@ extension AnthropicSubscriptionGenerationClient {
             }
         }
 
-        let requestBody = try encodedRequest.body.get()
+        let requestBody = try Self.outgoingRequestBody(
+            encodedRequest,
+            body: body,
+            system: systemBlocks,
+            cacheMarkedMessages: requestMessages,
+            tools: toolSet.tools,
+            screenAttachment: screenAttachment
+        )
         let request = RemoteHTTPStreamingRequest(
             url: messagesEndpointURLOverride
                 ?? Self.apiBaseURL.appendingPathComponent("messages"),

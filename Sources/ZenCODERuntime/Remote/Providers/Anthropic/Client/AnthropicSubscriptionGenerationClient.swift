@@ -129,6 +129,8 @@ public actor AnthropicSubscriptionGenerationClient: LeasedSessionRuntimeBackend 
             subAgentContextualBackendFactory: subAgentContextualBackendFactory
                 ?? DirectSubAgentRuntime.unavailableContextualBackendFactory
         )
+        // Every request can carry the latest frame of the screen share.
+        RemoteGenerationClient.declareScreenDelivery(.imagePerRequest, toolExecutor: toolExecutor)
     }
 
     func installSession(_ session: AgentSession, id: String) {

@@ -35,6 +35,21 @@ extension RealtimeGenerationClient {
         var goAway = false
         var retiring = false
         var drainDeadline: Task<Void, Never>?
+        /// The generation, sequence and capture time of the screen frame last
+        /// queued on this connection. Sequences restart with each capture.
+        var lastScreenCaptureID: UUID?
+        var lastScreenFrameSequence: UInt64?
+        var lastScreenFrameCapturedAt: Date?
+        /// When the last screen frame was queued, for the one-second spacing.
+        var lastScreenFrameSentAt: ContinuousClock.Instant?
+        /// The conversation item of the screen image this connection keeps in
+        /// the context (OpenAI Realtime), removed by the next frame or when
+        /// the share ends.
+        var screenFrameItemID: String?
+        /// The provider refused a screen image: no frame is sent any more.
+        var screenFramesRejected = false
+        /// A screen frame, or its removal, is being queued.
+        var isSendingScreenFrame = false
 
         init(
             generation: UInt64,
@@ -215,6 +230,7 @@ extension RealtimeGenerationClient {
                 // consecutive-failure budget by ending this retry loop.
                 voiceConnectionBecameReady(live, sessionID: lease.id)
                 startPump(for: live, lease: lease)
+                startScreenFramesIfNeeded()
                 return live
             } catch {
                 await closeConnection(live, sessionID: lease.id)
@@ -314,6 +330,11 @@ extension RealtimeGenerationClient {
         generation: UInt64
     ) async {
         guard let live = liveConnections[lease.id], live.generation == generation, !live.retiring else { return }
+        if case .event(.screenFrameRejected) = event {
+            // Neither a turn nor the voice sees it, and the session goes on.
+            screenFramesWereRejected(on: live, sessionID: lease.id)
+            return
+        }
         let eager = shouldReopenEagerly(sessionID: lease.id)
         let turn = textTurns[lease.id].flatMap {
             $0.connectionGeneration == generation && $0.terminal == nil ? $0 : nil

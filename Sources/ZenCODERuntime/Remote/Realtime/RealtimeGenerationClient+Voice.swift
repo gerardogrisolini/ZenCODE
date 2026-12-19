@@ -33,6 +33,10 @@ extension RealtimeGenerationClient {
         fileprivate var audioItem: DeliveredAudioItem?
         /// Audio was delivered and the link has not ended its turn yet.
         fileprivate var isPlaybackTurnOpen = false
+        /// The microphone streams to the provider: audio was sent and its
+        /// stream did not end since (a pause, or a device without echo
+        /// cancellation while an answer plays, ends it).
+        fileprivate(set) var isStreamingAudio = false
 
         fileprivate init(
             link: RealtimeVoiceLink,
@@ -213,8 +217,10 @@ extension RealtimeGenerationClient {
               let live = liveConnections[lease.id], !live.retiring, live.generation == message.generation else { return }
         switch message.payload {
         case let .audio(data):
+            attachment.isStreamingAudio = true
             await live.connection.sendAudio(data)
         case .end:
+            attachment.isStreamingAudio = false
             if let end = dialect.audioStreamEnd() {
                 // The pump handles socket failures, including queue overflow.
                 try? await live.connection.send(end)
@@ -402,7 +408,7 @@ extension RealtimeGenerationClient {
                     try await executeVoiceTool(call, session: session, attachment: attachment, turn: turn, live: live, lease: lease)
                 }
             case .roundComplete:
-                try await continueAfterToolRound(on: live.connection)
+                try await continueAfterToolRound(sessionID: lease.id, live: live)
             }
         } catch {
             // A failed control send closes the connection; the pump owns recovery.

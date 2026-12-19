@@ -376,8 +376,8 @@ package enum RealtimeConnectionEvent: Sendable, Equatable {
 /// 1. Create the connection and start reading ``events``.
 /// 2. `try await open(configuration:)` connects and runs the handshake. It
 ///    returns when the server reports the session ready.
-/// 3. Send control messages with ``send(_:)`` and microphone audio with
-///    ``sendAudio(_:)``.
+/// 3. Send control messages with ``send(_:)``, microphone audio with
+///    ``sendAudio(_:)``, and screen frames with ``sendScreenFrame(_:)``.
 /// 4. ``events`` delivers the server events and ends with exactly one
 ///    `.closed`. Call ``close()`` when done: a connection that is dropped
 ///    without being closed stays alive until the peer closes it.
@@ -631,6 +631,39 @@ package actor RealtimeConnection {
             return
         }
         _ = yield(text, to: outgoing)
+    }
+
+    /// Queues the messages of one screen frame (or of the removal of one),
+    /// best effort like the microphone audio: they are queued only when the
+    /// connection is ready and the messages waiting to be written, these
+    /// included, stay within the half of the outgoing capacity that audio may
+    /// use. Otherwise nothing is queued, no error is raised, and the
+    /// connection stays open: the caller tries again later with the latest
+    /// frame. Returns whether the messages were queued; an empty list, or a
+    /// message that is not valid JSON, queues nothing.
+    ///
+    /// The parameter is `sending` for the reason given in ``send(_:)``.
+    package func sendScreenFrame(_ messages: sending [[String: Any]]) -> Bool {
+        guard phase == .ready, let outgoing, !messages.isEmpty,
+              pendingOutgoing + messages.count <= audioQueueLimit else {
+            return false
+        }
+        var texts: [String] = []
+        for message in messages {
+            guard let text = try? RealtimeWireJSON.encode(message) else {
+                return false
+            }
+            texts.append(text)
+        }
+        // The queued messages are at most the ones waiting to be written, which
+        // stay within the audio limit and so within the capacity: every
+        // message is accepted.
+        for text in texts {
+            guard case .enqueued = yield(text, to: outgoing) else {
+                return false
+            }
+        }
+        return true
     }
 
     // MARK: - Closing

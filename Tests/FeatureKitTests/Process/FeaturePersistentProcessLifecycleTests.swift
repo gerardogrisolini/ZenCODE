@@ -7,33 +7,244 @@
 
 import FeatureKit
 import Foundation
+import Synchronization
 import Testing
 
 // Serialized: each case spawns a real child through Foundation.Process, whose exit servicing is process-global.
 @Suite(.serialized, .timeLimit(.minutes(1)))
 struct FeaturePersistentProcessLifecycleTests {
-    /// Echo fixture: answers every framed request with the same response id.
-    private static func makeFixture() throws -> (root: URL, executable: URL) {
-        let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent(
-            "feature-persistent-lifecycle-\(UUID().uuidString)",
-            isDirectory: true
-        )
-        try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
-        let executableURL = rootURL.appendingPathComponent("fixture-feature")
-        try """
-        #!/bin/sh
-        while IFS= read -r line; do
-          request_id=$(printf '%s' "$line" | sed -n 's/.*"id":"\\([^"\\]*\\)".*/\\1/p')
-          printf '{"id":"%s","responseData":"b2s="}\n' "$request_id"
-        done
-        """.write(to: executableURL, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o755],
-            ofItemAtPath: executableURL.path
-        )
-        return (rootURL, executableURL)
+    /// Execute a link to the checked-in script, never a file just written by
+    /// this test: a sibling fork can otherwise keep it open for writing on Linux.
+    private static func makeEventFixture() throws -> (root: URL, executable: URL) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let executable = root.appendingPathComponent("fixture-feature")
+        let script = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/persistent-events.sh")
+        try FileManager.default.createSymbolicLink(at: executable, withDestinationURL: script)
+        return (root, executable)
     }
 
+    private static let tick = FeaturePersistentEvent(
+        id: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!,
+        event: "fixture.tick",
+        attributes: ["n": "1"],
+        data: Data([0x01, 0x02, 0x03])
+    )
+    private static let tock = FeaturePersistentEvent(
+        id: UUID(uuidString: "22222222-2222-2222-2222-222222222222")!,
+        event: "fixture.tock"
+    )
+    private static let late = FeaturePersistentEvent(
+        id: UUID(uuidString: "33333333-3333-3333-3333-333333333333")!,
+        event: "fixture.late",
+        attributes: ["after": "response"]
+    )
+
+    private static func invokeRequest(_ toolName: String = "sample.run") -> FeaturePersistentRequest {
+        FeaturePersistentRequest(
+            operation: .invoke,
+            toolName: toolName,
+            inputData: Data("{}".utf8),
+            hostGatedToolName: nil,
+            hostAcceptsEvents: true
+        )
+    }
+
+    /// Polls until `condition` holds; a timeout only bounds a failure.
+    private static func waitUntil(_ condition: () -> Bool) async throws -> Bool {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(30))
+        while !condition() {
+            guard ContinuousClock.now < deadline else {
+                return false
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        return true
+    }
+
+    /// Expects `body` to fail with a transport error of kind `.closed`.
+    private static func expectClosed(
+        _ body: () async throws -> Void,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) async {
+        do {
+            try await body()
+            Issue.record("The request was answered.", sourceLocation: sourceLocation)
+        } catch let error as FeaturePersistentProcessError {
+            #expect(error.kind == .closed, sourceLocation: sourceLocation)
+        } catch {
+            Issue.record("Unexpected error: \(error)", sourceLocation: sourceLocation)
+        }
+    }
+
+    @Test
+    func eventsReachTheHandlerInOrderWithoutTouchingThePendingRequest() async throws {
+        let fixture = try Self.makeEventFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let log = EventLog()
+        let process = FeaturePersistentProcess(
+            executableURL: fixture.executable,
+            workingDirectory: fixture.root,
+            eventHandler: { log.append($0) }
+        )
+
+        let first = try await process.response(to: Self.invokeRequest(), timeout: 30)
+        #expect(first == Data("ok".utf8))
+        // The two events precede the response on the wire, so the handler has them
+        // by the time the request completes.
+        #expect(Array(log.events.prefix(2)) == [.event(Self.tick), .event(Self.tock)])
+
+        // The third arrives while no request is pending and must not disturb the
+        // next one.
+        #expect(try await Self.waitUntil { log.events.count >= 3 })
+        #expect(log.events[2] == .event(Self.late))
+        let second = try await process.response(to: Self.invokeRequest(), timeout: 30)
+        #expect(second == Data("ok".utf8))
+        #expect(try await Self.waitUntil { log.events.count >= 6 })
+        #expect(Array(log.events[3 ... 5]) == [.event(Self.tick), .event(Self.tock), .event(Self.late)])
+        #expect(log.endedCount == 0)
+
+        await process.shutdown()
+    }
+
+    @Test
+    func hostWithoutHandlerSkipsEventLinesAndStillGetsResponses() async throws {
+        let fixture = try Self.makeEventFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let process = FeaturePersistentProcess(executableURL: fixture.executable, workingDirectory: fixture.root)
+
+        for _ in 0 ..< 3 {
+            let response = try await process.response(to: Self.invokeRequest(), timeout: 30)
+            #expect(response == Data("ok".utf8))
+        }
+        await process.shutdown()
+    }
+
+    @Test
+    func closingTheSessionReportsProcessEndedOnceAndLast() async throws {
+        let fixture = try Self.makeEventFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let log = EventLog()
+        let process = FeaturePersistentProcess(
+            executableURL: fixture.executable,
+            workingDirectory: fixture.root,
+            eventHandler: { log.append($0) }
+        )
+        _ = try await process.response(to: Self.invokeRequest(), timeout: 30)
+
+        await process.shutdown()
+        await process.shutdown()
+
+        #expect(log.endedCount == 1)
+        #expect(log.events.last == .processEnded)
+    }
+
+    @Test
+    func aChildThatExitsReportsProcessEndedOncePerChild() async throws {
+        let fixture = try Self.makeEventFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let log = EventLog()
+        let process = FeaturePersistentProcess(
+            executableURL: fixture.executable,
+            workingDirectory: fixture.root,
+            eventHandler: { log.append($0) }
+        )
+        _ = try await process.response(to: Self.invokeRequest(), timeout: 30)
+        let firstChild = try #require(await process.processIdentifier)
+
+        // The child exits without answering: the request fails, the handler hears
+        // that the child is gone, and the events it had sent are all before that.
+        await #expect(throws: (any Error).self) {
+            _ = try await process.response(to: Self.invokeRequest("exit"), timeout: 30)
+        }
+        #expect(try await Self.waitUntil { log.endedCount >= 1 })
+        #expect(log.endedCount == 1)
+        let endedIndex = try #require(log.events.firstIndex(of: .processEnded))
+        #expect(endedIndex == log.events.count - 1)
+        #expect(log.events[..<endedIndex].allSatisfy { $0 != .processEnded })
+
+        // The next request starts a new child; its events are delivered and its
+        // own end is reported once more, not before.
+        let response = try await process.response(to: Self.invokeRequest(), timeout: 30)
+        #expect(response == Data("ok".utf8))
+        #expect(await process.processIdentifier != firstChild)
+        #expect(log.events.last != .processEnded)
+        #expect(log.events.filter { $0 == .event(Self.tick) }.count == 2)
+        #expect(log.endedCount == 1)
+
+        await process.shutdown()
+        #expect(log.endedCount == 2)
+        #expect(log.events.last == .processEnded)
+    }
+
+    @Test
+    func releasingTheClientReportsProcessEnded() async throws {
+        let fixture = try Self.makeEventFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let log = EventLog()
+        var process: FeaturePersistentProcess? = FeaturePersistentProcess(
+            executableURL: fixture.executable,
+            workingDirectory: fixture.root,
+            eventHandler: { log.append($0) }
+        )
+        _ = try await process?.response(to: Self.invokeRequest(), timeout: 30)
+
+        process = nil
+
+        #expect(try await Self.waitUntil { log.endedCount >= 1 })
+        #expect(log.endedCount == 1)
+    }
+
+    @Test
+    func aRequestThatMayNotStartTheChildNeverStartsOne() async throws {
+        let fixture = try Self.makeEventFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let log = EventLog()
+        let process = FeaturePersistentProcess(
+            executableURL: fixture.executable,
+            workingDirectory: fixture.root,
+            eventHandler: { log.append($0) }
+        )
+
+        // Never started: the request fails and nothing is spawned.
+        await Self.expectClosed {
+            _ = try await process.response(to: Self.invokeRequest(), timeout: 30, startingProcess: false)
+        }
+        #expect(await process.processIdentifier == nil)
+        #expect(log.events.isEmpty)
+
+        // Running: the same request is answered by the child that is there.
+        _ = try await process.response(to: Self.invokeRequest(), timeout: 30)
+        let child = try #require(await process.processIdentifier)
+        let answered = try await process.response(to: Self.invokeRequest(), timeout: 30, startingProcess: false)
+        #expect(answered == Data("ok".utf8))
+        #expect(await process.processIdentifier == child)
+
+        // Exited: the request fails, and neither a new child nor a new event
+        // appears; a request that may start one still does.
+        await #expect(throws: (any Error).self) {
+            _ = try await process.response(to: Self.invokeRequest("exit"), timeout: 30)
+        }
+        #expect(try await Self.waitUntil { log.endedCount >= 1 })
+        let eventsBefore = log.events
+        await Self.expectClosed {
+            _ = try await process.response(to: Self.invokeRequest(), timeout: 30, startingProcess: false)
+        }
+        #expect(await process.processIdentifier == nil)
+        #expect(log.events == eventsBefore)
+
+        let restarted = try await process.response(to: Self.invokeRequest(), timeout: 30)
+        #expect(restarted == Data("ok".utf8))
+        #expect(await process.processIdentifier != child)
+
+        await process.shutdown()
+        // A closed session has nothing to answer either.
+        await Self.expectClosed {
+            _ = try await process.response(to: Self.invokeRequest(), timeout: 30, startingProcess: false)
+        }
+    }
 
     @Test
     func startupFailureIsReportedAsATransportError() async throws {
@@ -54,31 +265,11 @@ struct FeaturePersistentProcessLifecycleTests {
 
     @Test
     func releasingClientClosesPersistentProcessWithoutExplicitShutdown() async throws {
-        let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent(
-            "feature-persistent-lifecycle-\(UUID().uuidString)",
-            isDirectory: true
-        )
-        defer {
-            try? FileManager.default.removeItem(at: rootURL)
-        }
-        try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
-
-        let executableURL = rootURL.appendingPathComponent("fixture-feature")
-        try """
-        #!/bin/sh
-        while IFS= read -r line; do
-          request_id=$(printf '%s' "$line" | sed -n 's/.*"id":"\\([^"\\]*\\)".*/\\1/p')
-          printf '{"id":"%s","responseData":"b2s="}\n' "$request_id"
-        done
-        """.write(to: executableURL, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o755],
-            ofItemAtPath: executableURL.path
-        )
-
+        let fixture = try Self.makeEventFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
         var process: FeaturePersistentProcess? = FeaturePersistentProcess(
-            executableURL: executableURL,
-            workingDirectory: rootURL
+            executableURL: fixture.executable,
+            workingDirectory: fixture.root
         )
         let response = try await process?.response(
             to: FeaturePersistentRequest(operation: .listTools),
@@ -106,5 +297,22 @@ private final class WeakPersistentProcess: @unchecked Sendable {
 
     init(_ value: FeaturePersistentProcess?) {
         self.value = value
+    }
+}
+
+/// What a `FeaturePersistentProcess` event handler saw, in order.
+private final class EventLog: Sendable {
+    private let storage = Mutex([FeaturePersistentProcessEvent]())
+
+    func append(_ event: FeaturePersistentProcessEvent) {
+        storage.withLock { $0.append(event) }
+    }
+
+    var events: [FeaturePersistentProcessEvent] {
+        storage.withLock { $0 }
+    }
+
+    var endedCount: Int {
+        events.filter { $0 == .processEnded }.count
     }
 }

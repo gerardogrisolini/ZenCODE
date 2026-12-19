@@ -247,6 +247,46 @@ If the connection drops and reconnects in the middle of an answer, the audio
 already queued finishes playing, the microphone listens again, and the 5-minute
 idle timeout counts again. What was already said stays in the conversation.
 
+### Screen sharing
+
+A live model that takes frames can watch your screen. The Assistant is
+instructed to start a share with `macos.screen` only when you ask it to watch or
+follow the screen; like any other tool, it goes through the session's usual tool
+admission. The share sends the main display, video only and with no audio,
+notifications included, for up to 5 minutes. It needs the `macOS` feature and
+the Screen Recording permission of the app that runs ZenCODE (the terminal, or
+the macOS app), and an older `zen` refuses the start until ZenCODE is updated.
+
+One share runs per `zen` process, and it belongs to the session that started it:
+
+- A `start` from another session while the share lasts is refused, and so is a
+  `stop` from another session: only the session that shares can stop it, and
+  otherwise it ends by itself. A `status` from another session is answered
+  without asking the feature: the screen is shared by another session, and this
+  one receives no frames (not streaming).
+- A repeated `start` from the session that shares changes nothing: it does not
+  extend the 5 minutes, and the last image stays.
+- A `start` that is interrupted while it starts (the feature ends, or the share
+  is closed before the feature answers) fails with an error and shares nothing,
+  instead of reporting a share that does not exist.
+- The share ends when the model stops it, after the 5 minutes, when the session
+  closes, when you change the model or the agent (the capture is stopped), when
+  features reload, or when ZenCODE quits.
+
+Frames are JPEG images of at most 768 pixels on the long side, at most one per
+second, and only when the screen changes. Each provider takes them differently:
+
+- **Gemini Live** receives them as a video stream, at most one frame per second,
+  only while the connection is in use: while the microphone sends audio, while
+  an answer plays, or during a written turn. A new frame goes out just before a
+  written prompt, and after a reconnection the last frame is sent once more.
+- **OpenAI Realtime** (`gpt-realtime` models) receives one image at a time in the
+  conversation. Each new frame replaces the previous one, and the last one is
+  removed when the share ends. If the provider rejects images, the voice session
+  goes on without frames.
+- **xAI Grok Voice** and **custom** Realtime endpoints take no frames: a start is
+  refused with `The selected model cannot receive the shared screen`.
+
 ### macOS
 
 The first live voice asks macOS to let your terminal app use the

@@ -58,6 +58,9 @@ package struct RealtimeProviderEntry: Sendable, Equatable {
     /// Whether the input transcription model is a setting: only for endpoints
     /// that run a local or self-hosted server.
     package let inputTranscriptionModelIsConfigurable: Bool
+    /// How the provider takes the frames of a screen share: a video stream,
+    /// image items of the conversation, or none.
+    package let screenFrameDelivery: SwiftFeatureScreenShare.Delivery
 
     package init(
         id: String,
@@ -68,7 +71,8 @@ package struct RealtimeProviderEntry: Sendable, Equatable {
         sampleRate: Int = 24_000,
         voices: [RealtimeVoiceOption] = [],
         voicesPreviewURL: URL? = nil,
-        inputTranscriptionModelIsConfigurable: Bool = false
+        inputTranscriptionModelIsConfigurable: Bool = false,
+        screenFrameDelivery: SwiftFeatureScreenShare.Delivery = .unsupported
     ) {
         self.id = id
         self.displayName = displayName
@@ -79,6 +83,7 @@ package struct RealtimeProviderEntry: Sendable, Equatable {
         self.voices = voices
         self.voicesPreviewURL = voicesPreviewURL
         self.inputTranscriptionModelIsConfigurable = inputTranscriptionModelIsConfigurable
+        self.screenFrameDelivery = screenFrameDelivery
     }
 }
 
@@ -123,7 +128,8 @@ package struct RealtimeModelMatch: Sendable, Equatable {
             sampleRate: entry.sampleRate,
             voices: entry.voices,
             voicesPreviewURL: entry.voicesPreviewURL,
-            inputTranscriptionModelIsConfigurable: entry.inputTranscriptionModelIsConfigurable
+            inputTranscriptionModelIsConfigurable: entry.inputTranscriptionModelIsConfigurable,
+            screenFrameDelivery: entry.screenFrameDelivery
         )
         return RealtimeModelMatch(
             entry: adjustedEntry,
@@ -145,7 +151,9 @@ package enum RealtimeModelRegistry {
         inputTranscriptionModel: nil,
         voices: geminiVoices,
         // The Google AI Studio gallery asks for a Google account.
-        voicesPreviewURL: URL(string: "https://aistudio.google.com/generate-speech")
+        voicesPreviewURL: URL(string: "https://aistudio.google.com/generate-speech"),
+        // `realtimeInput.video`, at most one frame per second.
+        screenFrameDelivery: .videoStream
     )
     private static let openAI = RealtimeProviderEntry(
         id: "openai",
@@ -154,7 +162,9 @@ package enum RealtimeModelRegistry {
         voice: "marin",
         inputTranscriptionModel: "gpt-4o-mini-transcribe",
         voices: openAIVoices,
-        voicesPreviewURL: URL(string: "https://www.openai.fm")
+        voicesPreviewURL: URL(string: "https://www.openai.fm"),
+        // `input_image` conversation items, one at a time.
+        screenFrameDelivery: .imageItems
     )
     private static let xAI = RealtimeProviderEntry(
         id: "xai",
@@ -164,7 +174,9 @@ package enum RealtimeModelRegistry {
         voice: "eve",
         inputTranscriptionModel: nil,
         voices: xAIVoices,
-        voicesPreviewURL: URL(string: "https://docs.grok.com/developers/model-capabilities/audio/text-to-speech#voices")
+        voicesPreviewURL: URL(string: "https://docs.grok.com/developers/model-capabilities/audio/text-to-speech#voices"),
+        // The Grok Voice Agent API takes no images.
+        screenFrameDelivery: .unsupported
     )
     private static let custom = RealtimeProviderEntry(
         id: "custom",
@@ -173,7 +185,9 @@ package enum RealtimeModelRegistry {
         voice: nil,
         inputTranscriptionModel: nil,
         voices: [],
-        inputTranscriptionModelIsConfigurable: true
+        inputTranscriptionModelIsConfigurable: true,
+        // Whether a compatible server takes images is unknown.
+        screenFrameDelivery: .unsupported
     )
 
     package static let entries: [RealtimeProviderEntry] = [gemini, openAI, xAI, custom]

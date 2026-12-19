@@ -10,6 +10,7 @@ extension RemoteGenerationClient {
         allowedToolNames: Set<String>?,
         preferredWorkspaceRootURL: URL?,
         thinkingSelection: AgentThinkingSelection?,
+        screenAttachment: RemoteScreenAttachment? = nil,
         onEvent: @escaping @Sendable (DirectAgentEvent) async -> Void
     ) async throws -> RemoteStreamResult {
         let catalog = await remoteToolCatalog(
@@ -25,7 +26,8 @@ extension RemoteGenerationClient {
             maxTokens: configuration.maxOutputTokens ?? 64_000,
             thinkingSelection: thinkingSelection,
             thinkingMode: configuration.generationParameterOverrides.subscriptionThinkingMode,
-            thinkingOptions: thinkingOptions
+            thinkingOptions: thinkingOptions,
+            screenAttachment: screenAttachment
         )
         let request = try RemoteStreamTransport.buildHTTPStreamingRequest(
             path: "/messages", body: body, provider: provider, apiKey: apiKey,
@@ -64,6 +66,9 @@ extension RemoteGenerationClient {
         )
     }
 
+    /// `screenAttachment` is added to the converted messages of this request
+    /// only (``anthropicMessages(_:appendingScreenAttachment:)``); `nil` builds
+    /// the body unchanged.
     static func anthropicMessagesRequestBody(
         modelID: String,
         messages: [[String: Any]],
@@ -71,13 +76,17 @@ extension RemoteGenerationClient {
         maxTokens: Int,
         thinkingSelection: AgentThinkingSelection?,
         thinkingMode: String? = nil,
-        thinkingOptions: [AgentThinkingSelection] = []
+        thinkingOptions: [AgentThinkingSelection] = [],
+        screenAttachment: RemoteScreenAttachment? = nil
     ) throws -> [String: Any] {
         let converted = AnthropicMessagesWireCodec.payload(from: messages)
         let effectiveMaxTokens = max(maxTokens, 1)
         var body: [String: Any] = [
             "model": modelID,
-            "messages": converted.messages,
+            "messages": anthropicMessages(
+                converted.messages,
+                appendingScreenAttachment: screenAttachment
+            ),
             "max_tokens": effectiveMaxTokens,
             "stream": true
         ]

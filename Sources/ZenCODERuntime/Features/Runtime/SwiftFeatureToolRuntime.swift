@@ -66,6 +66,20 @@ public actor SwiftFeatureRuntime {
     var announcedExposedFeatureIDsBySessionID: [String: Set<String>] = [:]
     /// Counts the reloads of the feature bundles (``catalogRevision``).
     private nonisolated let catalogRevisionCounter = Mutex<UInt64>(0)
+    /// The screen share the `macos-tools` feature sends its frames to. Only the
+    /// persistent process of that feature reports its events here
+    /// (``persistentProcess(for:)``), and ``shutdown()`` closes the share. Read
+    /// by the tool executors and the backends that share this runtime, so it is
+    /// not isolated to the actor.
+    package nonisolated let screenShare = SwiftFeatureScreenShare()
+    /// How many times the host asked the feature to stop the capture
+    /// (``stopScreenCaptureIfRunning(_:)``), counted when the request is made,
+    /// whether or not the feature is running. Internal seam: a test that has no
+    /// feature process to run reads it to know the host asked.
+    nonisolated let screenCaptureStopRequestCounter = Mutex<Int>(0)
+    nonisolated var screenCaptureStopRequestCount: Int {
+        screenCaptureStopRequestCounter.withLock { $0 }
+    }
     /// Runs the `swift build` (and `strip`) of a feature package once
     /// ``buildFeature(manifestURL:arguments:)`` has validated it; `nil` runs
     /// the real build. Internal seam: tests inject a build that does not run
@@ -119,11 +133,20 @@ public actor SwiftFeatureRuntime {
     public func shutdown() async {
         persistentProcessesWereShutDown = true
         acceptsPersistentProcessRequests = false
+        screenShare.endAll()
         let processes = Array(persistentProcessesByFeatureID.values)
         persistentProcessesByFeatureID.removeAll()
         for process in processes {
             await process.shutdown()
         }
+    }
+
+    /// Whether ``persistentProcess(for:)`` hands the events of `feature` to the
+    /// host, which is also what a request tells the feature
+    /// (`hostAcceptsEvents`): only `macos-tools` sends events, to
+    /// ``screenShare``.
+    func consumesPersistentEvents(of feature: SwiftFeatureBundle) -> Bool {
+        feature.id == SwiftFeatureScreenShare.sourceFeatureID
     }
 
     func persistentProcess(for feature: SwiftFeatureBundle) throws -> FeaturePersistentProcess {
@@ -136,10 +159,18 @@ public actor SwiftFeatureRuntime {
         if let existing = persistentProcessesByFeatureID[feature.id] {
             return existing
         }
+        // The handler runs synchronously on the process actor: it only hands
+        // the event to the share, which returns at once.
+        let screenShare = screenShare
+        var eventHandler: (@Sendable (FeaturePersistentProcessEvent) -> Void)?
+        if consumesPersistentEvents(of: feature) {
+            eventHandler = { screenShare.receive($0) }
+        }
         let process = FeaturePersistentProcess(
             executableURL: feature.executableURL,
             workingDirectory: feature.executableURL.deletingLastPathComponent(),
-            environment: DeveloperToolEnvironment.processEnvironment()
+            environment: DeveloperToolEnvironment.processEnvironment(),
+            eventHandler: eventHandler
         )
         persistentProcessesByFeatureID[feature.id] = process
         return process

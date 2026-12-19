@@ -254,6 +254,8 @@ public actor ChatGPTSubscriptionGenerationClient: LeasedSessionRuntimeBackend {
             subAgentContextualBackendFactory: subAgentContextualBackendFactory
                 ?? DirectSubAgentRuntime.unavailableContextualBackendFactory
         )
+        // Every request can carry the latest frame of the screen share.
+        RemoteGenerationClient.declareScreenDelivery(.imagePerRequest, toolExecutor: toolExecutor)
     }
 
     /// Fences transport fallback state to one installed incarnation of a

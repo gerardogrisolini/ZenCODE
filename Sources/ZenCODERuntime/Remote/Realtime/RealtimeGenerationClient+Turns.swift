@@ -107,6 +107,8 @@ extension RealtimeGenerationClient {
                 let live = try await startTextTurn(turn, lease: lease)
                 let watchdog = startTurnWatchdog(turnID: turnID, lease: lease)
                 defer { watchdog.cancel() }
+                // The model sees the screen as it is when the prompt arrives.
+                try await updateScreenFrameBeforePrompt(sessionID: lease.id, live: live)
                 for message in dialect.textInput(text) {
                     try Task.checkCancellation()
                     try await live.connection.send(encoded: RealtimeWireJSON.encode(message))
@@ -219,7 +221,7 @@ extension RealtimeGenerationClient {
             case .event(.toolRoundComplete):
                 // FIFO delivery means all preceding calls have either queued
                 // their results or been cancelled by the server.
-                if turn.terminal == nil { try await continueAfterToolRound(on: live.connection) }
+                if turn.terminal == nil { try await continueAfterToolRound(sessionID: lease.id, live: live) }
             case .event(.turnComplete), .event(.interrupted):
                 return DirectAgentResponse(
                     text: text,
@@ -276,9 +278,13 @@ extension RealtimeGenerationClient {
         )
     }
 
-    func continueAfterToolRound(on connection: RealtimeConnection) async throws {
+    func continueAfterToolRound(sessionID: String, live: LiveConnection) async throws {
         if dialect.continuesAfterToolResults, let continuation = dialect.continuation() {
-            try await connection.send(continuation)
+            // A stop can complete between timer ticks. Queue the deletion on
+            // this same connection before asking the model for another answer.
+            try await removeEndedScreenImageBeforeResponse(sessionID: sessionID, live: live)
+            guard liveConnections[sessionID] === live, !live.retiring else { return }
+            try await live.connection.send(continuation)
         }
     }
 

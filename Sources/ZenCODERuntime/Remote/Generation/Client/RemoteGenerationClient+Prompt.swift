@@ -57,6 +57,7 @@ extension RemoteGenerationClient {
         var accumulatedText = ""
         var generationStats: [RemoteGenerationStats] = []
         var didRetryWithoutImages = false
+        var didRetryWithoutScreenFrame = false
         var didRetryInvalidToolArguments = false
         var didRetryAfterContextLimit = false
         for round in 0..<configuration.maxToolRounds {
@@ -95,6 +96,13 @@ extension RemoteGenerationClient {
                     throw RemoteGenerationClientError.missingSession
                 }
                 let outgoingMessages = Self.applyingCurrentTurnMemory(to: activeSession.messages)
+                // The latest frame of the share, read again for every request
+                // and added only to the provider payload built from this copy;
+                // `nil` without an active share leaves the request unchanged.
+                // The DS4 path renders its own prompt and takes none.
+                let screenAttachment = ds4Generation == nil
+                    ? Self.screenAttachment(toolExecutor: toolExecutor, sessionID: session.id)
+                    : nil
                 do {
                     if let ds4Generation {
                         // The DS4 path renders its own prompt from the
@@ -112,6 +120,7 @@ extension RemoteGenerationClient {
                             allowedToolNames: session.allowedToolNames,
                             preferredWorkspaceRootURL: session.cwd,
                             thinkingSelection: session.thinkingSelection,
+                            screenAttachment: screenAttachment,
                             onEvent: roundEvents
                         )
                     } else {
@@ -123,6 +132,7 @@ extension RemoteGenerationClient {
                                 allowedToolNames: session.allowedToolNames,
                                 preferredWorkspaceRootURL: session.cwd,
                                 thinkingSelection: session.thinkingSelection,
+                                screenAttachment: screenAttachment,
                                 onEvent: roundEvents
                             )
                         case .responses:
@@ -132,12 +142,14 @@ extension RemoteGenerationClient {
                                 allowedToolNames: session.allowedToolNames,
                                 preferredWorkspaceRootURL: session.cwd,
                                 thinkingSelection: session.thinkingSelection,
+                                screenAttachment: screenAttachment,
                                 onEvent: roundEvents
                             )
                         }
                     }
                     // Calibrated against the session array this request was
-                    // built from; the outgoing copy also carries the turn memory.
+                    // built from; the outgoing copy also carries the turn
+                    // memory and, while the screen is shared, its frame.
                     recordContextCalibration(
                         for: lease,
                         messages: activeSession.messages,
@@ -155,6 +167,21 @@ extension RemoteGenerationClient {
                         await outputRelay.beginRetry()
                         await onEvent(.diagnostic(
                             "Invalid tool arguments received. Retrying this generation round once."
+                        ))
+                        continue
+                    }
+                    if !didRetryWithoutScreenFrame,
+                       screenAttachment?.isFrame == true,
+                       Self.isScreenFrameRejectedError(error) {
+                        // One retry per turn: from now on the share sends
+                        // this model a text note instead of its frames.
+                        didRetryWithoutScreenFrame = true
+                        Self.markScreenImagesUnsupported(
+                            toolExecutor: toolExecutor,
+                            sessionID: session.id
+                        )
+                        await onEvent(.diagnostic(
+                            Self.screenFrameRejectedDiagnostic(provider: provider.displayTitle)
                         ))
                         continue
                     }

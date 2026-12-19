@@ -7,7 +7,6 @@ enum ScreenStreamAction: String, Codable, Sendable {
 
 struct ScreenStreamInput: Decodable, Sendable {
     let action: ScreenStreamAction
-    let confirm: Bool?
 }
 
 struct ScreenStreamOutput: Encodable, Sendable {
@@ -15,19 +14,18 @@ struct ScreenStreamOutput: Encodable, Sendable {
     let action: ScreenStreamAction
     let summary: String
     let streaming: Bool
-    var stream_url: String?
+    var expires_at: String?
     var hint: String?
 }
 
 struct DesktopScreenTool: FeatureTool {
     static let name = "macos.screen"
-    static let description = "Start or stop a video-only live stream of the main display. Before start, ask for explicit approval to share the screen and set confirm=true only after approval. Requires macOS Screen Recording access (check with macos.run action=permissions). Open the private stream_url in a browser or MJPEG player on this Mac; do not share the URL. No recording is written to disk. Stops after five minutes, on stop, or when the feature process exits."
+    static let description = "Share the main display with the model of this ZenCODE session (video only, no audio). ZenCODE sends the screen to the model provider: as a live video stream (about one frame per second) to live models that accept video, otherwise as the latest screen image with each request. No URL is created and nothing is written to disk. Requires Screen Recording access (check with macos.run action=permissions). Stops after five minutes, on stop, or when the session ends. For a detailed still image use macos.run action=screenshot."
     static let inputSchema = #"""
     {
       "type": "object", "additionalProperties": false, "required": ["action"],
       "properties": {
-        "action": { "type": "string", "enum": ["start", "status", "stop"], "description": "start returns the local URL; status checks capture; stop disconnects viewers and ends capture." },
-        "confirm": { "type": "boolean", "description": "Required and true for start only after explicit user approval to share the screen." }
+        "action": { "type": "string", "enum": ["start", "status", "stop"], "description": "start shares the main display with the model; status tells whether sharing is active; stop ends it." }
       }
     }
     """#
@@ -38,7 +36,7 @@ struct DesktopScreenTool: FeatureTool {
         "ok": { "type": "boolean", "const": true },
         "action": { "type": "string", "enum": ["start", "status", "stop"] },
         "summary": { "type": "string" }, "streaming": { "type": "boolean" },
-        "stream_url": { "type": "string", "format": "uri", "description": "Private loopback MJPEG URL, returned only by start." },
+        "expires_at": { "type": "string", "format": "date-time", "description": "ISO 8601 time at which sharing stops by itself; present only while sharing is active." },
         "hint": { "type": "string" }
       }
     }
@@ -52,12 +50,11 @@ struct DesktopScreenTool: FeatureTool {
     func run(_ input: ScreenStreamInput, context: FeatureContext) async throws -> ScreenStreamOutput {
         switch input.action {
         case .start:
-            guard input.confirm == true else {
-                throw DesktopControlError.invalidArgument("confirm", "Start requires explicit approval to share the screen. Ask the user before setting confirm=true.")
-            }
-            return try await ScreenController.shared.start()
-        case .status: return await ScreenController.shared.status()
-        case .stop: return try await ScreenController.shared.stop()
+            return try await ScreenController.shared.start(
+                hostAcceptsEvents: context.hostAcceptsEvents, captureID: context.eventStreamID
+            )
+        case .status: return await ScreenController.shared.status(captureID: context.eventStreamID)
+        case .stop: return await ScreenController.shared.stop(captureID: context.eventStreamID)
         }
     }
 }

@@ -157,7 +157,7 @@ enum SwiftBundledFeatureCatalog {
             SwiftFeatureRuntime.BundledFeatureDefinition(
                 id: macOS.id,
                 executableName: macOS.productName,
-                description: "Personal macOS apps, desktop control, and private live screen streaming under macos.*.",
+                description: "Personal macOS apps, desktop control, and screen sharing with the model under macos.*.",
                 sourceRelativePath: macOS.sourceRelativePath,
                 tools: [],
                 toolNamePrefixes: ["macos."],

@@ -7,6 +7,7 @@
 
 import FeatureKit
 import Foundation
+import Synchronization
 import ToolCore
 
 extension SwiftFeatureRuntime {
@@ -205,7 +206,8 @@ extension SwiftFeatureRuntime {
     func executeResultIfAvailable(
         toolCall: DirectAgentToolCall,
         workingDirectory: URL,
-        hostGatedToolName: String? = nil
+        hostGatedToolName: String? = nil,
+        eventStreamID: UUID? = nil
     ) async throws -> SwiftFeatureInvocationResult? {
         guard let feature = features.first(where: { $0.contains(toolName: toolCall.name) }) else {
             return nil
@@ -221,7 +223,9 @@ extension SwiftFeatureRuntime {
                         toolName: toolCall.name,
                         workingDirectoryPath: workingDirectory.path,
                         inputData: Data(toolCall.argumentsJSON.utf8),
-                        hostGatedToolName: hostGatedToolName
+                        hostGatedToolName: hostGatedToolName,
+                        hostAcceptsEvents: consumesPersistentEvents(of: feature) ? true : nil,
+                        eventStreamID: consumesPersistentEvents(of: feature) ? eventStreamID : nil
                     ),
                     timeout: feature.invocationTimeoutSeconds ?? 60
                 )
@@ -247,6 +251,46 @@ extension SwiftFeatureRuntime {
             timeout: feature.invocationTimeoutSeconds ?? 60
         )
         return try Self.invocationResult(result, feature: feature)
+    }
+
+    /// Asks the feature that serves `macos.screen` to stop capturing the screen,
+    /// for a share the host has just closed (the session ended, the executor
+    /// shut down, or a start failed): the capture would otherwise run to its own
+    /// deadline with nobody reading it.
+    ///
+    /// It never starts the feature: the request is sent only to a persistent
+    /// process that is running at that moment
+    /// (``FeaturePersistentProcess/response(to:timeout:startingProcess:)`` with
+    /// `startingProcess: false`, so a child that exited between the check of the
+    /// runtime and the request is not started again either). A process that was
+    /// never started, or already exited, has no capture to stop. A delayed stop
+    /// targets only the retired capture, even if a new share is already open.
+    /// The feature ignores a mismatched ID. Errors are ignored: the feature
+    /// ends the capture on its deadline anyway.
+    func stopScreenCaptureIfRunning(_ captureID: UUID) async {
+        screenCaptureStopRequestCounter.withLock { $0 += 1 }
+        guard let feature = features.first(where: {
+            $0.contains(toolName: DirectToolExecutor.screenShareToolName)
+        }),
+            feature.supportsPersistentSession,
+            consumesPersistentEvents(of: feature),
+            acceptsPersistentProcessRequests,
+            let process = persistentProcessesByFeatureID[feature.id]
+        else {
+            return
+        }
+        _ = try? await process.response(
+            to: FeaturePersistentRequest(
+                operation: .invoke,
+                toolName: DirectToolExecutor.screenShareToolName,
+                inputData: Data(#"{"action":"stop"}"#.utf8),
+                hostGatedToolName: nil,
+                hostAcceptsEvents: true,
+                eventStreamID: captureID
+            ),
+            timeout: 10,
+            startingProcess: false
+        )
     }
 
     public func featureStatuses(

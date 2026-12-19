@@ -38,6 +38,11 @@ public actor DirectToolExecutor {
     public let subAgentRuntime: DirectSubAgentRuntime
     public let mcpRuntime: DirectMCPToolRuntime
     public let swiftFeatureRuntime: SwiftFeatureRuntime
+    /// The identity of this executor in the screen share of its
+    /// ``swiftFeatureRuntime`` (``SwiftFeatureScreenShare/Owner/executorID`` and
+    /// the key of ``SwiftFeatureScreenShare/declare(_:executorID:)``): new for
+    /// every executor, so two executors that share a runtime never share an owner.
+    package nonisolated let screenShareOwnerID = UUID()
     /// The transient coordinator/agent bus; never part of session snapshots.
     public let sharedChat: AgentSharedChat
     public let sharedChatSenderID: String?
@@ -307,6 +312,9 @@ public actor DirectToolExecutor {
 
     public func removeToolProviders(sessionID: String) {
         toolProviderRegistriesBySessionID.removeValue(forKey: sessionID)
+        // The session that owns the screen share ends it: the clients pass the
+        // same session ID they run their tool calls with.
+        releaseScreenShare(sessionID: sessionID)
     }
 
     func toolProviderRegistry(forSessionID sessionID: String?) -> AgentToolProviderRegistry {
@@ -317,6 +325,9 @@ public actor DirectToolExecutor {
     }
 
     public func shutdown() async {
+        // The backend this executor served is gone, because the runtime closed
+        // or because the model or the agent changed: its screen share goes too.
+        releaseAllScreenShares()
         toolProviderRegistriesBySessionID.removeAll()
         await subAgentRuntime.shutdown()
         await execJobRuntime.shutdown()

@@ -5,27 +5,43 @@ import FeatureKit
 import Foundation
 import ScreenCaptureKit
 
+/// Shares the main display with the model of the ZenCODE session: frames travel to
+/// `zen` as `screen.frame` events on the persistent feature channel, and every end
+/// sends `screen.ended`. There is no URL, no listener, and nothing on disk.
 @MainActor
 final class ScreenController {
     static let shared = ScreenController()
+
+    /// The sharing window; a start on an active sharing does not extend it.
+    static let lifetime: TimeInterval = 300
 
     private struct Session {
         let id: UUID
         let stream: SCStream
         let frames: ScreenFrames // The stream's delegate is weak.
-        let server: MJPEGServer
-        var url: String?
+        /// Set once capture runs; nil while the session is still starting.
+        var expiresAt: Date?
     }
 
     private var session: Session?
     private var expiration: Task<Void, Never>?
     private var lastProblem: String?
 
-    func start() async throws -> ScreenStreamOutput {
+    func start(hostAcceptsEvents: Bool, captureID: UUID?) async throws -> ScreenStreamOutput {
         guard FeatureProcessProtocol.isPersistentService(arguments: Array(CommandLine.arguments.dropFirst())) else {
-            throw DesktopControlError.operationFailed("Live capture requires a persistent ZenCODE feature session; a one-shot invocation cannot keep a stream alive.")
+            throw DesktopControlError.operationFailed("Screen sharing requires a persistent ZenCODE feature session; a one-shot invocation cannot keep it alive.")
         }
-        if let url = session?.url { return started(url) } // Do not extend the consent window.
+        guard hostAcceptsEvents, let id = captureID else {
+            throw DesktopControlError.operationFailed("This ZenCODE version cannot receive the shared screen; update ZenCODE.")
+        }
+        if let session {
+            // A new owner's start can overtake the old owner's asynchronous stop.
+            // Never hand the existing stream or its deadline to the new owner.
+            guard session.id == id, let expiresAt = session.expiresAt else {
+                throw DesktopControlError.operationFailed("The previous screen share is still ending. Try again.")
+            }
+            return started(expiresAt)
+        }
         let content: SCShareableContent
         do {
             content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -37,72 +53,85 @@ final class ScreenController {
         }
         guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }),
               display.width > 0, display.height > 0 else {
-            throw DesktopControlError.operationFailed("No main display is available. Start the stream from a logged-in graphical session.")
+            throw DesktopControlError.operationFailed("No main display is available. Start sharing from a logged-in graphical session.")
         }
-        let id = UUID()
-        let failed: @Sendable (String) -> Void = { [weak self] reason in
+        let ended: @Sendable (ScreenEndReason, String?) -> Void = { [weak self] reason, detail in
             Task { @MainActor in
                 guard let self, self.session?.id == id else { return }
-                self.lastProblem = reason
-                try? await self.endSession()
+                self.lastProblem = detail ?? reason.hint
+                await self.endSession(reason: reason)
             }
         }
-        let server = try MJPEGServer(didFail: failed)
-        let frames = ScreenFrames(server: server, stopped: failed)
+        let frames = ScreenFrames(captureID: id, ended: ended)
         let config = SCStreamConfiguration()
-        let scale = min(1.0, 1280.0 / Double(max(display.width, display.height)))
-        config.width = max(1, Int(Double(display.width) * scale))
-        config.height = max(1, Int(Double(display.height) * scale))
-        config.minimumFrameInterval = CMTime(value: 1, timescale: 10)
+        let longSide = ScreenFrames.maximumLongSide
+        let scale = min(1.0, Double(longSide) / Double(max(display.width, display.height)))
+        config.width = max(1, min(longSide, Int((Double(display.width) * scale).rounded())))
+        config.height = max(1, min(longSide, Int((Double(display.height) * scale).rounded())))
+        config.minimumFrameInterval = CMTime(value: 1, timescale: 1)
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.capturesAudio = false
         config.captureMicrophone = false
         config.showsCursor = true
         let filter = SCContentFilter(display: display, excludingWindows: [])
         let stream = SCStream(filter: filter, configuration: config, delegate: frames)
-        try stream.addStreamOutput(frames, type: .screen, sampleHandlerQueue: server.queue)
-        session = Session(id: id, stream: stream, frames: frames, server: server)
+        try stream.addStreamOutput(frames, type: .screen, sampleHandlerQueue: frames.queue)
+        session = Session(id: id, stream: stream, frames: frames)
         lastProblem = nil
         do {
-            let url = try await server.start()
             try await stream.startCapture()
             guard session?.id == id else {
                 try? await stream.stopCapture()
                 throw DesktopControlError.operationFailed(lastProblem ?? "Capture was interrupted during startup.")
             }
-            session?.url = url
+            let expiresAt = Date().addingTimeInterval(Self.lifetime)
+            session?.expiresAt = expiresAt
             expiration = Task { [weak self] in
-                do { try await Task.sleep(for: .seconds(300)) } catch { return }
+                do { try await Task.sleep(for: .seconds(Self.lifetime)) } catch { return }
                 guard let self, self.session?.id == id else { return }
-                try? await self.endSession()
+                self.lastProblem = ScreenEndReason.expired.hint
+                await self.endSession(reason: .expired)
             }
-            return started(url)
+            return started(expiresAt)
         } catch {
-            if session?.id == id { try? await endSession() }
+            if session?.id == id { await endSession(reason: .captureFailed) }
             throw error
         }
     }
 
-    private func started(_ url: String) -> ScreenStreamOutput {
-        ScreenStreamOutput(action: .start, summary: "Live stream of the main display (no audio); open stream_url on this Mac.", streaming: true, stream_url: url)
+    private func started(_ expiresAt: Date) -> ScreenStreamOutput {
+        ScreenStreamOutput(
+            action: .start,
+            summary: "Sharing the main display with the model (no audio, about one frame per second, only when the screen changes). Sharing stops at expires_at unless stopped earlier.",
+            streaming: true,
+            expires_at: ScreenTimestamp.string(expiresAt)
+        )
     }
 
-    func status() -> ScreenStreamOutput {
-        let active = session?.url != nil
-        return ScreenStreamOutput(action: .status, summary: active ? "Screen stream is active." : "No active screen stream.", streaming: active, hint: lastProblem)
+    func status(captureID: UUID?) -> ScreenStreamOutput {
+        if session?.id == captureID, let expiresAt = session?.expiresAt {
+            return ScreenStreamOutput(action: .status, summary: "Screen sharing is active.", streaming: true, expires_at: ScreenTimestamp.string(expiresAt))
+        }
+        return ScreenStreamOutput(action: .status, summary: "No active screen sharing.", streaming: false, hint: lastProblem)
     }
 
-    func stop() async throws -> ScreenStreamOutput {
-        try await endSession()
-        return ScreenStreamOutput(action: .stop, summary: "No active screen stream.", streaming: false)
+    func stop(captureID: UUID?) async -> ScreenStreamOutput {
+        if let captureID, session?.id == captureID {
+            await endSession(reason: .stopped)
+            lastProblem = nil
+        }
+        return ScreenStreamOutput(action: .stop, summary: "No active screen sharing.", streaming: false)
     }
 
-    private func endSession() async throws {
+    /// Ends the session: no more frames are sent, `screen.ended` follows the last
+    /// one (unless the model never saw a frame and start failed), and capture stops.
+    private func endSession(reason: ScreenEndReason) async {
         guard let current = session else { return }
         session = nil
         expiration?.cancel()
         expiration = nil
-        current.server.close()
-        try await current.stream.stopCapture()
+        current.frames.close(reason: reason, announcingWithoutFrames: current.expiresAt != nil)
+        try? await current.stream.stopCapture() // A stream that already stopped itself reports an error here.
+        await current.frames.drained()
     }
 }

@@ -43,7 +43,9 @@ public enum FeatureRunner {
         workingDirectory: URL?,
         inputData: Data,
         environment: [String: String],
-        hostGatedToolName: String? = nil
+        hostGatedToolName: String? = nil,
+        hostAcceptsEvents: Bool = false,
+        eventStreamID: UUID? = nil
     ) async throws -> Data {
         guard let tool = tools.first(where: { $0.descriptor.name == toolName }) else {
             throw FeatureRunnerError.unknownTool(toolName)
@@ -52,7 +54,9 @@ public enum FeatureRunner {
             workingDirectory: workingDirectory
                 ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath),
             environment: environment,
-            hostGatedToolName: hostGatedToolName
+            hostGatedToolName: hostGatedToolName,
+            hostAcceptsEvents: hostAcceptsEvents,
+            eventStreamID: eventStreamID
         )
         let invocationResult = try await tool.invokeResult(inputData: inputData, context: context)
         return try FeatureProcessProtocol.renderSuccess(
@@ -63,26 +67,39 @@ public enum FeatureRunner {
 
     private static func runPersistentService(tools: [AnyFeatureTool], environment: [String: String]) async {
         await FeaturePersistentService.run { request in
-            switch request.operation {
-            case .listTools:
-                return try FeatureProcessProtocol.renderJSON(
-                    FeatureListToolsResponse(tools: FeatureToolDescriptor.canonicalized(tools.map(\.descriptor)))
-                )
-            case .invoke:
-                guard let toolName = request.toolName else {
-                    throw FeatureRunnerError.unknownTool("")
-                }
-                return try await invokeResponse(
-                    tools: tools,
-                    toolName: toolName,
-                    workingDirectory: request.workingDirectoryPath.map(URL.init(fileURLWithPath:)),
-                    inputData: request.inputData ?? Data(),
-                    environment: environment,
-                    hostGatedToolName: request.hostGatedToolName
-                )
-            case .shutdown:
-                return Data()
+            try await persistentResponse(to: request, tools: tools, environment: environment)
+        }
+    }
+
+    /// The response payload for one `--serve` request. Unlike a one-shot call,
+    /// an invocation here learns from the request whether its host consumes
+    /// events (`FeatureContext.hostAcceptsEvents`).
+    package static func persistentResponse(
+        to request: FeaturePersistentRequest,
+        tools: [AnyFeatureTool],
+        environment: [String: String]
+    ) async throws -> Data {
+        switch request.operation {
+        case .listTools:
+            return try FeatureProcessProtocol.renderJSON(
+                FeatureListToolsResponse(tools: FeatureToolDescriptor.canonicalized(tools.map(\.descriptor)))
+            )
+        case .invoke:
+            guard let toolName = request.toolName else {
+                throw FeatureRunnerError.unknownTool("")
             }
+            return try await invokeResponse(
+                tools: tools,
+                toolName: toolName,
+                workingDirectory: request.workingDirectoryPath.map(URL.init(fileURLWithPath:)),
+                inputData: request.inputData ?? Data(),
+                environment: environment,
+                hostGatedToolName: request.hostGatedToolName,
+                hostAcceptsEvents: request.hostAcceptsEvents == true,
+                eventStreamID: request.eventStreamID
+            )
+        case .shutdown:
+            return Data()
         }
     }
 }

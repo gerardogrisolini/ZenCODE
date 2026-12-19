@@ -15,15 +15,21 @@ package struct RealtimeClientTiming: Sendable {
     package let readyTimeout: Duration
     package let activeResponseTimeout: Duration
     package let turnIdleTimeout: Duration
+    /// How often the client looks for a new screen frame, and the shortest
+    /// time between two frames on one connection: one second, the most
+    /// Gemini Live takes.
+    package let screenFrameInterval: Duration
 
     package init(
         readyTimeout: Duration = .seconds(20),
         activeResponseTimeout: Duration = .seconds(30),
-        turnIdleTimeout: Duration = .seconds(120)
+        turnIdleTimeout: Duration = .seconds(120),
+        screenFrameInterval: Duration = .seconds(1)
     ) {
         self.readyTimeout = readyTimeout
         self.activeResponseTimeout = activeResponseTimeout
         self.turnIdleTimeout = turnIdleTimeout
+        self.screenFrameInterval = screenFrameInterval
     }
 
     package static let production = Self()
@@ -74,7 +80,7 @@ public actor RealtimeGenerationClient: LeasedSessionRuntimeBackend {
     private let transport: RemoteTransportCore
     private let ownsTransport: Bool
     private var didEmitLoadedModel = false
-    private var didShutDown = false
+    private(set) var didShutDown = false
 
     var sessions: [String: Session] = [:]
     private(set) var sessionGenerations: [String: UInt64] = [:]
@@ -87,6 +93,12 @@ public actor RealtimeGenerationClient: LeasedSessionRuntimeBackend {
     var textTurns: [String: TextTurn] = [:]
     var voiceLinks: [String: VoiceAttachment] = [:]
     var voiceToolQueues: [String: VoiceToolQueue] = [:]
+    /// Looks for new screen frames every ``RealtimeClientTiming/screenFrameInterval``
+    /// (see `RealtimeGenerationClient+ScreenFrames.swift`).
+    var screenFrameTimer: Task<Void, Never>?
+    /// How many times the screen frame timer looked for frames: a test knows
+    /// from it that the timer ran.
+    var screenFrameTicks = 0
 
     package init(
         configuration: AgentRuntimeConfiguration,
@@ -109,7 +121,7 @@ public actor RealtimeGenerationClient: LeasedSessionRuntimeBackend {
         self.socketFactory = socketFactory ?? RealtimeSockets.production(transport: resolvedTransport, match: match)
         self.timing = timing
         dialect = RealtimeDialects.make(match.entry.dialect, sampleRate: match.entry.sampleRate)
-        toolExecutor = DirectToolExecutor(
+        let executor = DirectToolExecutor(
             authorizationHandler: configuration.toolAuthorizationHandler,
             mcpRuntime: mcpRuntime,
             swiftFeatureRuntime: swiftFeatureRuntime ?? SwiftFeatureRuntime(),
@@ -124,6 +136,13 @@ public actor RealtimeGenerationClient: LeasedSessionRuntimeBackend {
             ),
             subAgentContextualBackendFactory: subAgentContextualBackendFactory
                 ?? DirectSubAgentRuntime.unavailableContextualBackendFactory
+        )
+        toolExecutor = executor
+        // The tools that open a screen share learn from it how this model
+        // takes the frames; `shutdown()` forgets it.
+        executor.swiftFeatureRuntime.screenShare.declare(
+            match.entry.screenFrameDelivery,
+            executorID: executor.screenShareOwnerID
         )
     }
 
@@ -210,6 +229,7 @@ public actor RealtimeGenerationClient: LeasedSessionRuntimeBackend {
     public func shutdown() async {
         guard !didShutDown else { return }
         didShutDown = true
+        stopScreenFrames()
         for id in Array(voiceLinks.keys) { finishVoiceLink(sessionID: id, reason: .sessionEnded) }
         for queue in voiceToolQueues.values { queue.stop() }
         voiceToolQueues.removeAll()

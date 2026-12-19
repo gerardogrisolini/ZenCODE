@@ -43,6 +43,15 @@ extension DirectToolExecutor {
             sessionID: featureExposureSessionID(for: sessionID)
         )
 
+        // A start of the screen share that the host can refuse without the
+        // feature (a model that takes no frames, no session, another share) is
+        // refused before any step. Only for a session that has the tool: any
+        // other gets the ordinary answer of a tool it does not have, and no
+        // message about sharing.
+        if featureAllowed {
+            try refuseScreenShareStartIfNeeded(sessionID: sessionID, toolCall: toolCall)
+        }
+
         // Only predicates over immutable inputs select the admissible steps.
         // Each step evaluates the rest of its original condition, with its
         // effects and awaits, when the chain reaches it, so the steps keep
@@ -87,6 +96,7 @@ extension DirectToolExecutor {
                 outcome = try await dispatchFeatureManagement(toolCall: toolCall)
             case .feature:
                 outcome = try await dispatchFeature(
+                    sessionID: sessionID,
                     toolCall: toolCall,
                     workingDirectory: workingDirectory,
                     hostGatedToolName: hostGatedToolName
@@ -229,14 +239,25 @@ extension DirectToolExecutor {
     }
 
     private func dispatchFeature(
+        sessionID: String?,
         toolCall: DirectAgentToolCall,
         workingDirectory: URL,
         hostGatedToolName: String?
     ) async throws -> DirectToolDispatchOutcome {
-        guard let result = try await swiftFeatureRuntime.executeResultIfAvailable(
+        // `macos.screen` opens the share of its owner right before the feature
+        // is invoked and closes it when the call says it is not running.
+        let swiftFeatureRuntime = swiftFeatureRuntime
+        guard let result = try await trackingScreenShare(
+            sessionID: sessionID,
             toolCall: toolCall,
-            workingDirectory: workingDirectory,
-            hostGatedToolName: hostGatedToolName
+            invoke: { eventStreamID in
+                try await swiftFeatureRuntime.executeResultIfAvailable(
+                    toolCall: toolCall,
+                    workingDirectory: workingDirectory,
+                    hostGatedToolName: hostGatedToolName,
+                    eventStreamID: eventStreamID
+                )
+            }
         ) else {
             return .notHandled
         }

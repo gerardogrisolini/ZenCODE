@@ -138,6 +138,32 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `e87db23` or later. With an older checkout the shim still compiles, but DS4
   does not recognize Mistral 5 models.
 
+### Changed
+
+- **`macos.screen` shares the screen with the model:** the local MJPEG server
+  and `stream_url` are gone: no URL is served, and nothing is written to disk.
+  `start` sends the main display to the model, video only and with no
+  audio, as JPEG frames of at most 768 px on the long side, at most one a second
+  and only when the screen changes, for up to five minutes, and no longer takes
+  `confirm`. Gemini Live receives the frames as video, OpenAI Realtime keeps
+  only the latest image, and the other models get the latest frame with each
+  request, never in the saved history. xAI Grok Voice, custom live endpoints,
+  and DS4 refuse the share, and an older `zen` refuses it until ZenCODE is
+  updated. One share runs per `zen` process and belongs to the session that
+  started it: another session cannot start or stop it, a repeated `start` does
+  not extend the five minutes, a `start` interrupted while starting fails with
+  an error, and a change of model or agent stops the capture. Late frames and
+  stop notifications cannot reach a new share. OpenAI Realtime queues the
+  image removal before continuing a tool round after `stop`. Screen Recording
+  permission is still needed.
+- **FeatureKit:** a persistent feature can emit event lines on its `--serve`
+  channel (`FeaturePersistentService.emit(_:)`) when the host declares
+  `FeaturePersistentRequest.hostAcceptsEvents` (`FeatureContext.hostAcceptsEvents`),
+  through the new `FeaturePersistentEvent` and `FeaturePersistentProcessEvent`
+  types and the `eventHandler` of `FeaturePersistentProcess`. The optional
+  `eventStreamID` in the request and context identifies related invocations;
+  legacy request and response formats are unchanged.
+
 ### Fixed
 
 - **Local memory embeddings:** when the last client exits while its own

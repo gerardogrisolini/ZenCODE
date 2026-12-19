@@ -137,6 +137,26 @@ package struct GeminiLiveDialect: RealtimeDialect {
         nil
     }
 
+    /// A frame is one image of the realtime video stream, which the server
+    /// takes at one frame per second at most; it keeps no item to remove, so
+    /// the item IDs are ignored and there is no removal message.
+    package func screenFrameMessages(
+        jpeg: Data,
+        itemID: String,
+        replacing previousItemID: String?
+    ) -> [[String: Any]] {
+        guard !jpeg.isEmpty else {
+            return []
+        }
+        let video: [String: Any] = [
+            "data": jpeg.base64EncodedString(),
+            "mimeType": Self.screenFrameMIMEType
+        ]
+        return [["realtimeInput": ["video": video]]]
+    }
+
+    private static let screenFrameMIMEType = "image/jpeg"
+
     // MARK: - Configuration helpers
 
     /// The model resource name: the configured ID with the `models/` prefix,

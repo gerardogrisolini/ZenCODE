@@ -186,9 +186,19 @@ extension ChatGPTSubscriptionGenerationClient {
                 let outgoingMessages = RemoteGenerationClient.applyingCurrentTurnMemory(
                     to: session.messages
                 )
-                let requestPayload = ChatGPTSubscriptionRequestBuilder.requestInputPayload(
+                // The latest frame of the share, read again for every request.
+                // A request that carries it replays the whole conversation
+                // and adds it to the input it sends only; `nil` without an
+                // active share leaves the request, and its continuation,
+                // unchanged.
+                let screenAttachment = RemoteGenerationClient.screenAttachment(
+                    toolExecutor: toolExecutor,
+                    sessionID: lease.id
+                )
+                let (requestPayload, outgoingInput) = Self.screenAwareRequestPayload(
                     from: toolCatalog.wireMessages(from: outgoingMessages),
-                    continuation: session.continuation
+                    continuation: session.continuation,
+                    screenAttachment: screenAttachment
                 )
                 let hasContinuationReplay = requestPayload.previousResponseID?.nilIfBlank != nil
                     && requestPayload.cachedWebSocketInput != nil
@@ -231,7 +241,7 @@ extension ChatGPTSubscriptionGenerationClient {
 
                 do {
                     completion = try await client.streamEvents(
-                        input: JSONValue.acpValue(from: requestPayload.input),
+                        input: JSONValue.acpValue(from: outgoingInput),
                         model: modelID,
                         instructions: instructions,
                         reasoningEffort: reasoningEffort,
@@ -256,6 +266,23 @@ extension ChatGPTSubscriptionGenerationClient {
                         }
                     }
                 } catch {
+                    if !retryState.didRetryWithoutScreenFrame,
+                       screenAttachment?.isFrame == true,
+                       Self.isScreenFrameRejectedError(error, isCancelled: Task.isCancelled) {
+                        // One retry per turn, and from now on the share sends
+                        // this model a text note instead of its frames.
+                        retryState.didRetryWithoutScreenFrame = true
+                        RemoteGenerationClient.markScreenImagesUnsupported(
+                            toolExecutor: toolExecutor,
+                            sessionID: lease.id
+                        )
+                        await onEvent(.diagnostic(
+                            RemoteGenerationClient.screenFrameRejectedDiagnostic(
+                                provider: AgentRemoteProvider.chatGPTSubscriptionDisplayTitle
+                            )
+                        ))
+                        continue
+                    }
                     switch Self.streamFailureDecision(
                         for: error,
                         isCancelled: Task.isCancelled,
@@ -405,7 +432,12 @@ extension ChatGPTSubscriptionGenerationClient {
                 }
 
                 try Task.checkCancellation()
-                try commitAssistantRound(streamResult, instructions: instructions, lease: lease)
+                try commitAssistantRound(
+                    streamResult,
+                    instructions: instructions,
+                    carriedScreenAttachment: screenAttachment != nil,
+                    lease: lease
+                )
 
                 if let metrics = RemoteGenerationClient.generationMetrics(generationStats) {
                     await Self.publishChatGPTSubscriptionMetrics(
@@ -473,6 +505,7 @@ extension ChatGPTSubscriptionGenerationClient {
         var didReportUnsatisfiableBudget = false
         var streamInterruptionRetries = 0
         var didRetryInvalidToolArguments = false
+        var didRetryWithoutScreenFrame = false
         var lastRequestEstimate = SubscriptionCompactionSupport.RequestEstimate.unmeasured
     }
 
@@ -533,22 +566,29 @@ extension ChatGPTSubscriptionGenerationClient {
     }
 
     /// Commits a completed round's assistant message together with the
-    /// continuation it establishes for the next request.
+    /// continuation it establishes for the next request. A round whose request
+    /// carried the shared screen establishes none
+    /// (``continuationResponseID(_:carriedScreenAttachment:)``).
     private func commitAssistantRound(
         _ streamResult: StreamAccumulatorResult,
         instructions: String,
+        carriedScreenAttachment: Bool,
         lease: SessionLease
     ) throws {
+        let responseID = Self.continuationResponseID(
+            streamResult.latestResponseID,
+            carriedScreenAttachment: carriedScreenAttachment
+        )
         guard mutateSession(for: lease, { session in
             Self.appendAssistantMessage(
                 text: streamResult.text,
                 reasoningText: streamResult.reasoningText,
                 toolCalls: streamResult.toolCalls,
                 reasoningItemsJSON: streamResult.reasoningItemsJSON,
-                responseID: streamResult.latestResponseID,
+                responseID: responseID,
                 to: &session.messages
             )
-            if let responseID = streamResult.latestResponseID?.nilIfBlank {
+            if let responseID {
                 session.continuation = ChatGPTSubscriptionContinuationState(
                     responseID: responseID,
                     messageCount: session.messages.count,

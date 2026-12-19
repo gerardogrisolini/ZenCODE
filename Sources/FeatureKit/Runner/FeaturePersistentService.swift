@@ -14,7 +14,36 @@ import Musl
 /// commands remain one-shot and keep their existing wire formats for manual
 /// callers and every feature that does not opt in to persistence.
 public enum FeaturePersistentService {
+    /// The one writer of this process' stdout while serving. Responses, the
+    /// shutdown acknowledgement, and events all go through it, one whole line at
+    /// a time. It is closed outside `run`, so `emit` fails there.
+    private static let standardOutput = FeaturePersistentOutput(
+        descriptor: FileHandle.standardOutput.fileDescriptor
+    )
     private static let maximumRequestFrameBytes = 16 * 1024 * 1024
+
+    /// Sends an event to the host over the persistent channel.
+    ///
+    /// Safe to call from any task or thread while `run` is serving; lines never
+    /// interleave with responses or with other events. Returns false, writing
+    /// nothing, outside `--serve` (and after `run` returned), when the host
+    /// stopped reading, and when the encoded line would exceed the frame limit a
+    /// host accepts. A feature should emit only while
+    /// `FeatureContext.hostAcceptsEvents` is true: a host that does not handle
+    /// events skips the line, so it is wasted work.
+    @discardableResult
+    public static func emit(_ event: FeaturePersistentEvent) -> Bool {
+        emit(event, to: standardOutput)
+    }
+
+    package static func emit(_ event: FeaturePersistentEvent, to output: FeaturePersistentOutput) -> Bool {
+        guard output.isOpen,
+              let json = try? FeatureProcessProtocol.renderJSON(event),
+              json.count + 1 <= FeaturePersistentWire.maximumResponseFrameBytes else {
+            return false
+        }
+        return output.writeLine(json)
+    }
 
     /// Serves requests serially from standard input until EOF or a shutdown
     /// frame. Serial execution protects stateful feature integrations (notably
@@ -24,7 +53,12 @@ public enum FeaturePersistentService {
         shutdown: @escaping () async -> Void = {}
     ) async {
         #if canImport(Darwin) || canImport(Glibc) || canImport(Musl)
+        // A host that stopped reading must surface as a failed write (so `emit`
+        // can say false), not kill the process before it can run `shutdown`.
+        FeatureProcessDescriptors.ignoreSIGPIPEOnce()
         setNonBlocking(FileHandle.standardInput.fileDescriptor)
+        standardOutput.open()
+        defer { standardOutput.close() }
 
         var lineBuffer = Data()
         var scratch = [UInt8](repeating: 0, count: 16_384)
@@ -51,7 +85,7 @@ public enum FeaturePersistentService {
                     guard !frame.isEmpty else {
                         continue
                     }
-                    await handle(frame: frame, handler: handler, shutdown: shutdown)
+                    await handle(frame: frame, output: standardOutput, handler: handler, shutdown: shutdown)
                     // A shutdown request is acknowledged by `handle`, then the
                     // protocol has no more useful work to do on this connection.
                     if let request = try? JSONDecoder().decode(
@@ -98,8 +132,11 @@ public enum FeaturePersistentService {
     }
 
     #if canImport(Darwin) || canImport(Glibc) || canImport(Musl)
-    private static func handle(
+    /// Handles one request frame and writes its response (or the shutdown
+    /// acknowledgement) through `output`.
+    package static func handle(
         frame: Data,
+        output: FeaturePersistentOutput,
         handler: @escaping (FeaturePersistentRequest) async throws -> Data,
         shutdown: @escaping () async -> Void
     ) async {
@@ -113,18 +150,29 @@ public enum FeaturePersistentService {
             // bridge) before acknowledging shutdown. Once the parent receives
             // the acknowledgement it may terminate this process immediately.
             await shutdown()
-            try? FeatureProcessProtocol.emitJSON(FeaturePersistentResponse(id: request.id, responseData: Data()))
+            respond(FeaturePersistentResponse(id: request.id, responseData: Data()), to: output)
             return
         }
 
         do {
             let responseData = try await handler(request)
-            try FeatureProcessProtocol.emitJSON(FeaturePersistentResponse(id: request.id, responseData: responseData))
+            try writeResponse(FeaturePersistentResponse(id: request.id, responseData: responseData), to: output)
         } catch {
-            try? FeatureProcessProtocol.emitJSON(
-                FeaturePersistentResponse(id: request.id, responseData: nil, error: error.localizedDescription)
+            respond(
+                FeaturePersistentResponse(id: request.id, responseData: nil, error: error.localizedDescription),
+                to: output
             )
         }
+    }
+
+    /// Writes one response line; a host that is gone is not an error the feature
+    /// can act on, so a failed write is dropped.
+    private static func respond(_ response: FeaturePersistentResponse, to output: FeaturePersistentOutput) {
+        try? writeResponse(response, to: output)
+    }
+
+    private static func writeResponse(_ response: FeaturePersistentResponse, to output: FeaturePersistentOutput) throws {
+        output.writeLine(try FeatureProcessProtocol.renderJSON(response))
     }
 
     private static func setNonBlocking(_ descriptor: Int32) {
