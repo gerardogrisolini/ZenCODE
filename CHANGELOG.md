@@ -176,6 +176,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
   the turn's file changes and the status bar now use `--no-optional-locks`, so
   they no longer hold `.git/index.lock` while another agent runs `git add` or
   `git commit` in the same repository.
+- **Live preview of file edits (DS4):** in the terminal, an empty line of the
+  old or new text of `local.edit`, `local.replace`, or `local.multiEdit` keeps
+  its `-` or `+` marker in the column of the other rows. It was drawn one
+  column to the right.
 
 ## [10.0.0] - 2026-12-17
 

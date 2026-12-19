@@ -36,9 +36,12 @@ import ZenCODERuntime
 /// whole row that the file artifacts show, from its marker to the right edge;
 /// the `ESC[K` that fills that blank tail is the only thing the repaint erases.
 /// An empty row of an addition or a removal carries the same tint, from its
-/// marker alone. The rows of a source text are highlighted in order with what
-/// the rows before them left open, so a block comment or a multi-line string
-/// that spans rows is colored as in a code block (``syntaxState``).
+/// marker alone: nothing of it is on screen before, so its colored copy is
+/// written once, without a carriage return, and the writer places the chat
+/// margin before its marker as on every other row. The rows of a source text
+/// are highlighted in order with what the rows before them left open, so a
+/// block comment or a multi-line string that spans rows is colored as in a
+/// code block (``syntaxState``).
 /// There is no row limit, no elision, and no line number.
 ///
 /// Other output interrupts a call without ending it (``interrupt(columns:)``):
@@ -856,8 +859,14 @@ struct TerminalToolCallPreviewFormatter: Sendable {
             return ""
         }
         let content = markerText(marker) + highlighted
+        // A row with text was written plain first: its copy goes back to the
+        // first cell and rewrites the margin. An empty row has nothing on
+        // screen yet, so its copy is its first write, and the writer places
+        // the margin before its marker; a carriage return and a margin of its
+        // own would put a second margin before the marker.
+        let start = row.isEmpty ? "" : "\r\(lineInset)"
         guard let background else {
-            return "\r\(lineInset)\(content)\(TerminalStyle.reset)"
+            return "\(start)\(content)\(TerminalStyle.reset)"
         }
         // The tint covers the whole row, as the background of an artifact row
         // does: every style reset of the row restores it, and `ESC[K` reaches
@@ -866,7 +875,7 @@ struct TerminalToolCallPreviewFormatter: Sendable {
             of: TerminalStyle.reset,
             with: "\(TerminalStyle.reset)\(background)"
         )
-        return "\r\(lineInset)\(background)\(tinted)\u{1B}[K\(TerminalStyle.reset)"
+        return "\(start)\(background)\(tinted)\u{1B}[K\(TerminalStyle.reset)"
     }
 
     /// The tint of a whole row of an edit's old or new text: the one the
