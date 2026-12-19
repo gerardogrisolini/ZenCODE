@@ -10,6 +10,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+## [10.1.0] - 2026-12-19
+
 ### Added
 
 - **Context compaction notice:** when ZenCODE compacts the conversation by
@@ -9100,7 +9102,8 @@ First stable release.
 - Removed local inference in favor of remote providers.
 - Removed the dedicated Xcode agent profile.
 
-[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v10.0.0...HEAD
+[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v10.1.0...HEAD
+[10.1.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v10.0.0...v10.1.0
 [10.0.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v9.1.1...v10.0.0
 [9.1.1]: https://github.com/gerardogrisolini/ZenCODE/compare/v9.1.0...v9.1.1
 [9.1.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v9.0.0...v9.1.0
