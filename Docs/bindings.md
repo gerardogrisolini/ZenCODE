@@ -153,8 +153,10 @@ roster, and no roster lists it: a *Delegation through a delegated coordinator*
 section asks it to hand each request to a delegated coordinator, by role. When
 a delegatable profile has the `builder` role, the roster ends with a
 *Developing a missing tool* paragraph that asks the model to offer you the
-development of a new feature when no tool can do the work, and to have that
-profile build it once you agree, or at once when you already asked for it (see
+development of a new feature when no tool can do the work, or the change of an
+existing tool of a generated feature when it lacks something or could be
+improved, and to have that profile build or change it once you agree, or at
+once when you already asked for it (see
 [Autonomous Feature Development](builder.md#autonomous-feature-development)).
 
 The `binding:<id>` token is the only reference advertised for `model`. Its

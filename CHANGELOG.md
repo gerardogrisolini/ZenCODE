@@ -10,6 +10,16 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Changed
+
+- **The model can offer to have an existing tool changed:** besides offering a
+  missing tool, a coordinator that can delegate to a Builder now also offers to
+  have a Builder sub-agent change an existing tool of a generated feature when
+  that tool lacks something or could be improved. It still asks you first with
+  one short question, or delegates at once when you already asked for the
+  change. A core tool and a tool of a bundled or optional feature are never
+  changed this way: the Builder changes nothing and reports it.
+
 ## [10.1.1] - 2026-12-19
 
 ### Fixed

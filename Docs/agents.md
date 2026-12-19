@@ -574,14 +574,17 @@ Write authority normally comes from the selected profile's configured tools. A c
 - **A child with the `builder` role** is the one case in which tools reach the
   delegating session after `agent.create`. A coordinator whose session has
   `sub-agents`, and whose project sees a delegatable `builder` profile, can have
-  a missing tool built. When a request needs a capability that none of its
+  a missing tool built, or an existing tool of a generated feature changed. When
+  a request needs a capability that none of its
   tools provides, the system prompt (a *Developing a missing tool* paragraph at
   the end of the roster) asks it not to
   answer just that it cannot, but to offer the operator a new feature with one
-  short question, and to delegate after the operator agrees, or at once when the
-  operator already asked for it; a sub-agent asks its coordinator with
-  `agent.message` instead. It delegates with `agent.create` and the Builder's
-  `profile`. The Builder
+  short question, and to offer in the same way to have an existing tool changed
+  when it lacks something or could be improved (never a core tool or a tool of a
+  bundled or optional feature). It delegates after the operator agrees, or at
+  once when the operator already asked for it; a sub-agent asks its coordinator
+  with `agent.message` instead. It delegates with `agent.create` and the
+  Builder's `profile`. The Builder
   receives a *Delegated feature development* section (whatever its profile
   instructions say, an existing `agents.json` included) and runs `feature.list`,
   `feature.scaffold` (disabled), the implementation, `feature.validate`,
@@ -589,7 +592,9 @@ Write authority normally comes from the selected profile's configured tools. A c
   provides the capability is rebuilt (`feature.validate`, `feature.build`) and
   enabled rather than duplicated, and when a bundled or optional feature
   provides it the Builder rebuilds nothing and reports that the operator has to
-  select it with `/tools`. A delegated Builder gets a refusal from
+  select it with `/tools`; a request to change a core tool or a tool of a
+  catalog feature changes nothing and is reported. A delegated Builder gets a
+  refusal from
   `feature.scaffold`, `feature.build`, `feature.install`, and `feature.enable`,
   before anything is written, built, or enabled, for a feature whose tool names,
   aliases, or prefixes start with the namespace of a core tool or collide with
