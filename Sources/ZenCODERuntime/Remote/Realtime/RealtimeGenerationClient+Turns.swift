@@ -262,7 +262,7 @@ extension RealtimeGenerationClient {
         if let failure = textTurnFailure(turn) { throw failure }
         guard turn.terminal == nil else { return }
         turn.tools.pendingCalls[call.id] = nil
-        try await sendToolResult(call, output: result.modelOutput, to: live.connection)
+        try await sendExecutedToolResult(call, local: local, result: result, sessionID: lease.id, live: live)
     }
 
     func executeRealtimeTool(

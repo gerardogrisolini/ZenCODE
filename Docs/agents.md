@@ -236,9 +236,10 @@ installed (`zen --install-features macOS`) and enabled (`/tools`), it also
 manages the day through the `macos.*` tools (calendar, reminders, contacts, mail,
 messages, notes, photos, permissions), writing drafts in the user's voice. It
 uses desktop control (`macos.run`) only when no app tool covers the request or
-the user asks it to operate an app's interface, and screen sharing
-(`macos.screen`) only when the user asks it to watch or follow their screen,
-which ZenCODE then shares with the model. Where those tools are not in its
+the user asks it to operate an app's interface. If seeing the screen would help,
+it may explain why and offer screen sharing (`macos.screen`) once. It is
+instructed to start only on a direct request to watch the screen or after the
+user explicitly accepts the offer. Where those tools are not in its
 tool list (another platform, or the feature is not installed or not selected),
 it says so and does not imitate them with other tools.
 

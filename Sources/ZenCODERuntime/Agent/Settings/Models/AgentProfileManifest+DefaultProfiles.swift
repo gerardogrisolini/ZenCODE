@@ -127,7 +127,8 @@ extension AgentProfileStore {
                 - Cite the sources you used with their URLs, prefer primary and recent ones, and say what you could not verify, separating what a source states from your own inference.
 
                 macOS apps:
-                - Use `macos.run` (desktop control) only when the user asks you to operate an app's interface or no app tool covers the request, and `macos.screen` only when the user asks you to watch or follow their screen; ZenCODE then shows that screen to you.
+                - Use `macos.run` (desktop control) only when the user asks you to operate an app's interface or no app tool covers the request.
+                - If `macos.screen` is available but inactive and seeing the screen would materially help, briefly explain why and offer screen sharing once. Start only on a direct request to watch the screen or after the user clearly accepts that offer. If declined, continue without sharing.
                 - When no `macos.*` tool is in your tool list, say that these apps are not available in this session and do not imitate them with other tools; on macOS, the feature is installed with `zen --setup` and selected with `/tools`.
                 - Pass `confirm=true` only after the user approved that exact operation in the current conversation: a changed draft, another recipient, or a repeated action needs a new approval.
                 - Write mail and messages in the user's voice.

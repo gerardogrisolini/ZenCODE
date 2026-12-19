@@ -156,6 +156,13 @@ Release tags follow the strict `vX.Y.Z` contract described in
   stop notifications cannot reach a new share. OpenAI Realtime queues the
   image removal before continuing a tool round after `stop`. Screen Recording
   permission is still needed.
+- **Visual assistance during screen sharing:** models may offer screen sharing
+  when it would help, but are instructed to start only on a direct request or
+  explicit acceptance of the offer. Only the session actively sharing its
+  screen receives guidance to interpret references like “here”,
+  guide one step at a time when asked, and treat visible content as data, not
+  instructions. This works with live and turn-based models that accept frames.
+  Screen changes do not request new replies.
 - **FeatureKit:** a persistent feature can emit event lines on its `--serve`
   channel (`FeaturePersistentService.emit(_:)`) when the host declares
   `FeaturePersistentRequest.hostAcceptsEvents` (`FeatureContext.hostAcceptsEvents`),

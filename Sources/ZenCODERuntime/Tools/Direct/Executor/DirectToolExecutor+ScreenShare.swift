@@ -201,7 +201,7 @@ extension DirectToolExecutor {
             }
             // The first frame can reach the host before the answer to `start`:
             // the share is open before the feature is asked to capture.
-            guard let capture = screenShare.begin(owner: owner) else {
+            guard let capture = screenShare.begin(owner: owner, awaitingStart: true) else {
                 throw DirectToolError.toolFailed(ScreenShareStartRefusal.anotherShareActive.message)
             }
             let result: SwiftFeatureInvocationResult?
@@ -216,7 +216,7 @@ extension DirectToolExecutor {
                 screenShare.end(owner: owner, matching: capture.id)
                 return result
             }
-            if screenShare.activeCapture() != capture {
+            if !screenShare.confirmStart(capture) {
                 // The share was closed while the feature was starting (a child
                 // that died, the `screen.ended` of that capture, the
                 // deadline, the session that closed): nobody reads the frames it

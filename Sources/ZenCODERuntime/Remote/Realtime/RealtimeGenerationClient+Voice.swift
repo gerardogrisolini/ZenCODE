@@ -38,6 +38,8 @@ extension RealtimeGenerationClient {
         /// cancellation while an answer plays, ends it).
         fileprivate(set) var isStreamingAudio = false
 
+        var hasActiveTurn: Bool { turn.hasStarted || !turn.tools.pendingCalls.isEmpty }
+
         fileprivate init(
             link: RealtimeVoiceLink,
             input: VoiceInput,
@@ -451,7 +453,7 @@ extension RealtimeGenerationClient {
         attachment.link.yieldConversation(.toolCompleted(local, result))
         guard canSendVoiceTool(attachment, turn: turn, live: live, lease: lease) else { return }
         turn.tools.pendingCalls[call.id] = nil
-        try await sendToolResult(call, output: result.modelOutput, to: live.connection)
+        try await sendExecutedToolResult(call, local: local, result: result, sessionID: lease.id, live: live)
     }
 }
 

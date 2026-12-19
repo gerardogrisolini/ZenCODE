@@ -28,6 +28,45 @@ extension RealtimeGenerationClient {
         match.entry.screenFrameDelivery != .unsupported
     }
 
+    // MARK: - Guidance
+
+    /// Only a confirmed video stream owned by this session needs instructions
+    /// on the connection itself. OpenAI keeps them in the removable image item.
+    func videoCaptureID(sessionID: String) -> UUID? {
+        guard match.entry.screenFrameDelivery == .videoStream else { return nil }
+        return screenShare.streamingCapture(for: screenFrameOwner(sessionID: sessionID))?.id
+    }
+
+    /// On an already open Gemini socket the result of `start` is the only
+    /// opportunity to supply guidance without interrupting the turn or asking
+    /// for a new one. Only the outgoing copy changes, not the recorded result.
+    func sendExecutedToolResult(
+        _ call: RealtimeToolCall, local: DirectAgentToolCall, result: DirectAgentToolResult,
+        sessionID: String, live: LiveConnection
+    ) async throws {
+        guard DirectToolExecutor.screenShareAction(of: local) == .start,
+              result.status == .completed, DirectToolExecutor.screenShareIsStreaming(in: result.output) == true,
+              let capture = screenShare.streamingCapture(for: screenFrameOwner(sessionID: sessionID)) else {
+            try await sendToolResult(call, output: result.modelOutput, to: live.connection)
+            return
+        }
+
+        // Don't wait for the next timer tick if the first frame is ready.
+        await updateScreenFrame(sessionID: sessionID, live: live)
+        var output = result.modelOutput
+        if videoCaptureID(sessionID: sessionID) == capture.id, live.fingerprint.videoCaptureID != capture.id {
+            if var reply = try? RealtimeWireJSON.decodeObject(output) {
+                reply["screen_guidance"] = RemoteGenerationClient.screenGuidance
+                output = try RealtimeWireJSON.encode(reply)
+            } else {
+                output = RemoteGenerationClient.screenGuidance + "\n\n" + output
+            }
+            live.fingerprint.videoCaptureID = capture.id
+            resumptionHandles[sessionID] = nil
+        }
+        try await sendToolResult(call, output: output, to: live.connection)
+    }
+
     // MARK: - Timer
 
     /// Starts the timer at the first connection, when the provider takes
@@ -57,6 +96,15 @@ extension RealtimeGenerationClient {
     private func deliverScreenFrames() async {
         screenFrameTicks += 1
         for (sessionID, live) in liveConnections {
+            // A Gemini setup or tool result cannot be retracted. On stop or
+            // expiry, retire that context between turns, never mid-answer.
+            // `ensureConnection` also checks the capture before each prompt.
+            if live.pump != nil, let id = live.fingerprint.videoCaptureID, videoCaptureID(sessionID: sessionID) != id,
+               !live.responseActive, textTurns[sessionID] == nil, voiceLinks[sessionID]?.hasActiveTurn != true,
+               let lease = sessionLease(for: sessionID) {
+                retireConnection(live, lease: lease, reopen: false)
+                continue
+            }
             await updateScreenFrame(sessionID: sessionID, live: live)
         }
     }

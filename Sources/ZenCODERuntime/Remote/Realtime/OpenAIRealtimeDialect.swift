@@ -213,7 +213,8 @@ package struct OpenAIRealtimeDialect: RealtimeDialect {
             "id": itemID,
             "type": "message",
             "role": "user",
-            "content": [image]
+            // Deleting this item removes the guidance together with the image.
+            "content": [image, ["type": "input_text", "text": RemoteGenerationClient.screenGuidance]]
         ]
         var messages: [[String: Any]] = [
             [

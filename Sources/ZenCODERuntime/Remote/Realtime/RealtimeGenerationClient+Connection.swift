@@ -16,6 +16,9 @@ extension RealtimeGenerationClient {
         let tools: [RealtimeToolDeclaration]
         /// The dialect's wire thinking level: a change opens a new session.
         let thinkingLevel: String?
+        /// Gemini cannot delete a tool response or change its setup in place.
+        /// Never reuse its context or resumption handle for another capture.
+        var videoCaptureID: UUID?
     }
 
     struct Resumption {
@@ -28,7 +31,7 @@ extension RealtimeGenerationClient {
     final class LiveConnection {
         let generation: UInt64
         let connection: RealtimeConnection
-        let fingerprint: ConnectionFingerprint
+        var fingerprint: ConnectionFingerprint
         let catalog: RemoteToolWireCatalog
         var pump: Task<Void, Never>?
         var responseActive = false
@@ -138,7 +141,8 @@ extension RealtimeGenerationClient {
                 fingerprint: ConnectionFingerprint(
                     instructions: instructions,
                     tools: catalog.bindings.map { RealtimeToolDeclaration(binding: $0) },
-                    thinkingLevel: dialect.thinkingLevel(for: current.thinkingSelection)
+                    thinkingLevel: dialect.thinkingLevel(for: current.thinkingSelection),
+                    videoCaptureID: videoCaptureID(sessionID: lease.id)
                 ),
                 catalog: catalog
             )
@@ -191,22 +195,24 @@ extension RealtimeGenerationClient {
         setup: ConnectionSetup,
         recovering: Bool
     ) async throws -> LiveConnection {
-        let fingerprint = setup.fingerprint
-        var handle: String?
-        if dialect.supportsResumption, resumptionHandles[lease.id]?.fingerprint == fingerprint {
-            handle = resumptionHandles[lease.id]?.handle
-        } else {
-            resumptionHandles[lease.id] = nil
-        }
-
         let attemptLimit = recovering ? Self.recoveryAttempts : 2
         for attempt in 1...attemptLimit {
             try Task.checkCancellation()
             guard let session = currentSession(for: lease) else { throw RealtimeGenerationClientError.missingSession }
+            // Closing the previous socket or retrying setup can outlive a capture.
+            var fingerprint = setup.fingerprint
+            fingerprint.videoCaptureID = videoCaptureID(sessionID: lease.id)
+            var handle: String?
+            if dialect.supportsResumption, resumptionHandles[lease.id]?.fingerprint == fingerprint {
+                handle = resumptionHandles[lease.id]?.handle
+            } else {
+                resumptionHandles[lease.id] = nil
+            }
             let summary = handle == nil ? Self.historySummary(session.history) : nil
+            let guidance = fingerprint.videoCaptureID == nil ? nil : RemoteGenerationClient.screenGuidance
             let configuration = RealtimeSessionConfiguration(
                 modelID: modelID,
-                instructions: [fingerprint.instructions, summary].compactMap { $0 }.joined(separator: "\n\n"),
+                instructions: [fingerprint.instructions, guidance, summary].compactMap { $0 }.joined(separator: "\n\n"),
                 tools: fingerprint.tools,
                 voice: match.entry.voice,
                 inputTranscriptionModel: match.entry.inputTranscriptionModel,
@@ -226,6 +232,12 @@ extension RealtimeGenerationClient {
                 try await live.connection.open(configuration: configuration)
                 try Task.checkCancellation()
                 guard currentSession(for: lease) != nil else { throw RealtimeGenerationClientError.missingSession }
+                guard fingerprint.videoCaptureID == videoCaptureID(sessionID: lease.id) else {
+                    // The handshake raced stop, expiry or a new capture. No
+                    // microphone input or prompt may enter the stale context.
+                    await closeConnection(live, sessionID: lease.id)
+                    continue
+                }
                 // The connection consumes `ready`; a successful open resets the
                 // consecutive-failure budget by ending this retry loop.
                 voiceConnectionBecameReady(live, sessionID: lease.id)
@@ -238,10 +250,7 @@ extension RealtimeGenerationClient {
                 guard currentSession(for: lease) != nil else { throw RealtimeGenerationClientError.missingSession }
                 let failure = attributedFailure(error)
                 let rejectedHandle = handle != nil && !failure.isRecoverableDrop && failure.cause != .offline
-                if rejectedHandle {
-                    handle = nil
-                    resumptionHandles[lease.id] = nil
-                }
+                if rejectedHandle { resumptionHandles[lease.id] = nil }
                 guard attempt < attemptLimit, rejectedHandle || (recovering && failure.isRecoverableDrop) else {
                     throw failure
                 }

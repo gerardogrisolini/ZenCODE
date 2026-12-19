@@ -34,10 +34,10 @@ import Synchronization
 /// # Ownership
 ///
 /// At most one share is open. It belongs to an ``Owner``, the pair of the
-/// executor that opened it and the session it runs for. ``begin(owner:)`` opens
+/// executor that opened it and the session it runs for. ``begin(owner:awaitingStart:)`` opens
 /// it only when no other owner has one, and only the owner can read its frame
 /// (``latestFrame(for:)``) or close it (``end(owner:matching:)``). The owner of the same
-/// pair may call ``begin(owner:)`` again while its share is open, and that
+/// pair may call ``begin(owner:awaitingStart:)`` again while its share is open, and that
 /// changes nothing: the latest frame and the sequence stay, since the feature
 /// does not restart the capture on a second start.
 ///
@@ -54,7 +54,7 @@ import Synchronization
 ///
 /// The events of one feature process reach ``receive(_:)`` in the order that
 /// process wrote them, and `.processEnded` is always the last one of a child.
-/// The share must be opened with ``begin(owner:)`` before the request
+/// The share must be opened with ``begin(owner:awaitingStart:)`` before the request
 /// that starts the capture is sent to the feature: a frame that arrives while no
 /// share is open belongs to nobody and is dropped. A fresh capture ID identifies
 /// each opening, even for the same owner. Events must carry that ID: a late frame
@@ -152,6 +152,7 @@ package final class SwiftFeatureScreenShare: Sendable {
 
     private struct Share {
         let capture: Capture
+        var awaitingStart: Bool
         var lastSequence: UInt64?
         var latestFrame: Frame?
     }
@@ -203,15 +204,35 @@ package final class SwiftFeatureScreenShare: Sendable {
 
     /// A repeated start keeps the original ID, frame and sequence. A different
     /// owner cannot claim an active share.
-    package func begin(owner: Owner) -> Capture? {
+    /// When reserving a capture before invoking the feature, buffer frames
+    /// but do not expose them to the model until `start` confirms streaming.
+    package func begin(owner: Owner, awaitingStart: Bool = false) -> Capture? {
         state.withLock { state in
             if let capture = state.share?.capture {
                 return capture.owner == owner ? capture : nil
             }
             let capture = Capture(owner: owner)
-            state.share = Share(capture: capture)
+            state.share = Share(capture: capture, awaitingStart: awaitingStart)
             state.imagesUnsupportedOwners.remove(owner)
             return capture
+        }
+    }
+
+    /// A delayed reply cannot activate a share that ended or was replaced.
+    func confirmStart(_ capture: Capture) -> Bool {
+        state.withLock { state in
+            guard state.share?.capture == capture else { return false }
+            state.share?.awaitingStart = false
+            return true
+        }
+    }
+
+    /// The model-facing snapshot. Unlike ownership, streaming starts only
+    /// after a successful reply, even if a frame arrived before that reply.
+    func streamingCapture(for owner: Owner) -> (id: UUID, frame: Frame?)? {
+        state.withLock { state in
+            guard let share = state.share, share.capture.owner == owner, !share.awaitingStart else { return nil }
+            return (share.capture.id, share.latestFrame)
         }
     }
 
@@ -275,17 +296,17 @@ package final class SwiftFeatureScreenShare: Sendable {
     /// owner, once the share closed, and before its first frame. Reading does not
     /// consume the frame; compare ``Frame/sequence`` to tell a new one.
     package func latestFrame(for owner: Owner) -> Frame? {
-        currentFrame(for: owner)?.frame
+        state.withLock { state in
+            guard let share = state.share, share.capture.owner == owner else { return nil }
+            return share.latestFrame
+        }
     }
 
     /// The frame and its generation are read together. A rapid restart can
     /// reuse both the sequence and the capture timestamp on a live connection.
     func currentFrame(for owner: Owner) -> (captureID: UUID, frame: Frame)? {
-        state.withLock { state in
-            guard let share = state.share, share.capture.owner == owner,
-                  let frame = share.latestFrame else { return nil }
-            return (share.capture.id, frame)
-        }
+        guard let capture = streamingCapture(for: owner), let frame = capture.frame else { return nil }
+        return (capture.id, frame)
     }
 
     // MARK: - Images
@@ -296,7 +317,7 @@ package final class SwiftFeatureScreenShare: Sendable {
     }
 
     /// Whether ``markImagesUnsupported(_:)`` was called for `owner` since its
-    /// last new share (``begin(owner:)``).
+    /// last new share (``begin(owner:awaitingStart:)``).
     package func imagesUnsupported(_ owner: Owner) -> Bool {
         state.withLock { $0.imagesUnsupportedOwners.contains(owner) }
     }

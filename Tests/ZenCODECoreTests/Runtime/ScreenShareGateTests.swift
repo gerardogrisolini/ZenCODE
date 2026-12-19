@@ -433,6 +433,9 @@ struct ScreenShareGateTests {
                 // The feature sends its first frame before it answers `start`.
                 probe.record(activeOwner: share.activeOwner())
                 share.receiveForCapture(frameEvent(sequence: 1))
+                // The early frame is buffered, not yet usable for visual assistance.
+                #expect(share.streamingCapture(for: owner) == nil)
+                #expect(share.currentFrame(for: owner) == nil)
                 probe.record(
                     activeOwner: share.activeOwner(),
                     latestSequence: share.latestFrame(for: owner)?.sequence
@@ -446,6 +449,7 @@ struct ScreenShareGateTests {
             // A start that streams keeps the share, and the first frame.
             #expect(share.activeOwner() == owner)
             #expect(share.latestFrame(for: owner)?.sequence == 1)
+            #expect(share.currentFrame(for: owner)?.frame.sequence == 1)
         }
     }
 
@@ -461,13 +465,18 @@ struct ScreenShareGateTests {
             ]
             for output in outputs {
                 let fixture = makeFixture()
+                let share = fixture.share
+                let owner = fixture.owner("session-1")
                 let result = try await fixture.executor.trackingScreenShare(
                     sessionID: "session-1",
                     toolCall: screenCall("start")
                 ) { _ in
-                    SwiftFeatureInvocationResult(output: output, attachments: [])
+                    share.receiveForCapture(frameEvent(sequence: 1))
+                    #expect(share.currentFrame(for: owner) == nil)
+                    return SwiftFeatureInvocationResult(output: output, attachments: [])
                 }
 
+                #expect(share.latestFrame(for: owner) == nil)
                 #expect(result?.output == output)
                 #expect(fixture.share.activeOwner() == nil, "\(output.debugDescription) is not streaming")
             }

@@ -102,7 +102,7 @@ final class ScreenController {
     private func started(_ expiresAt: Date) -> ScreenStreamOutput {
         ScreenStreamOutput(
             action: .start,
-            summary: "Sharing the main display with the model (no audio, about one frame per second, only when the screen changes). Sharing stops at expires_at unless stopped earlier.",
+            summary: "Sharing the main display with the model (no audio, about one frame per second, only when the screen changes). This confirms capture, not receipt of an image. Sharing stops at expires_at unless stopped earlier.",
             streaming: true,
             expires_at: ScreenTimestamp.string(expiresAt)
         )

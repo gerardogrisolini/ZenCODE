@@ -245,6 +245,7 @@ private final class FakeRealtimeServer: Sendable {
     private struct State {
         var sockets: [FakeRealtimeSocket] = []
         var holdsAnswers = false
+        var holdsInitialSetup = false
         var heldAnswers: [FakeRealtimeSocket] = []
         var rejectsImages = false
     }
@@ -281,6 +282,10 @@ private final class FakeRealtimeServer: Sendable {
         return sockets[index].sent.map(decoded)
     }
 
+    func holdInitialSetup() {
+        state.withLock { $0.holdsInitialSetup = true }
+    }
+
     func setHoldsAnswers(_ holds: Bool) {
         state.withLock { $0.holdsAnswers = holds }
     }
@@ -304,6 +309,7 @@ private final class FakeRealtimeServer: Sendable {
         switch kind {
         case .gemini:
             if message["setup"] != nil {
+                if state.withLock({ $0.holdsInitialSetup && $0.sockets.first === socket }) { return }
                 socket.post(#"{"setupComplete":{}}"#)
             } else if let input = message["realtimeInput"] as? [String: Any], input["text"] != nil {
                 prompted(on: socket)
@@ -565,8 +571,10 @@ struct RealtimeScreenFrameTests {
         #expect(item["type"] as? String == "message")
         #expect(item["role"] as? String == "user")
         let content = try #require(item["content"] as? [[String: Any]])
-        #expect(content.count == 1)
+        #expect(content.count == 2)
         #expect(content.first?["type"] as? String == "input_image")
+        #expect(content.last?["type"] as? String == "input_text")
+        #expect(content.last?["text"] as? String == RemoteGenerationClient.screenGuidance)
         #expect(content.first?["image_url"] as? String == "data:image/jpeg;base64," + firstJPEG.base64EncodedString())
 
         let second = dialect.screenFrameMessages(jpeg: secondJPEG, itemID: "zscr_second", replacing: "zscr_first")
@@ -712,6 +720,96 @@ struct RealtimeScreenFrameTests {
         await harness.finish()
     }
 
+    /// Simulate the tool result on a connection that was already open when
+    /// the feature started. Exercise the same send path as text and voice.
+    private func sendStartReply(_ client: isolated RealtimeGenerationClient, sessionID: String) async throws {
+        let live = try #require(client.liveConnections[sessionID])
+        let call = RealtimeToolCall(id: UUID().uuidString, wireName: "macos.screen", argumentsJSON: #"{"action":"start"}"#)
+        let result = DirectAgentToolResult(output: #"{"ok":true,"streaming":true}"#, summary: "Started")
+        try await client.sendExecutedToolResult(call, local: call.directToolCall, result: result, sessionID: sessionID, live: live)
+    }
+
+    @Test
+    func geminiGuidanceIsScopedToTheConfirmedCapture() async throws {
+        let harness = try await Harness(match: try geminiMatch(), kind: .gemini)
+        let server = harness.server
+        harness.share.end(owner: harness.owner)
+        _ = try await harness.prompt("Hello")
+        let socket = try #require(server.sockets.first)
+        #expect(!socket.sent.contains { $0.contains("Visual assistance") })
+
+        let capture = try #require(harness.share.begin(owner: harness.owner, awaitingStart: true))
+        try await sendStartReply(harness.client, sessionID: harness.sessionID)
+        try #require(harness.share.confirmStart(capture))
+        try await sendStartReply(harness.client, sessionID: harness.sessionID)
+        try await sendStartReply(harness.client, sessionID: harness.sessionID)
+        try await waitUntil("the three tool responses arrive") {
+            server.sent(on: 0).filter { $0["toolResponse"] != nil }.count == 3
+        }
+        let replies = socket.sent.filter { $0.contains("toolResponse") }
+        try #require(replies.count == 3)
+        #expect(!replies[0].contains("Visual assistance"))
+        #expect(replies[1].contains("Visual assistance"))
+        #expect(!replies[2].contains("Visual assistance"))
+        #expect(server.sent(on: 0).filter(isGeminiText).count == 1)
+        _ = try await harness.prompt()
+        #expect(server.sockets.count == 1)
+
+        // The next prompt must not reuse the socket, even before a timer tick.
+        await harness.client.stopScreenFrames()
+        harness.share.end(owner: harness.owner)
+        _ = try await harness.prompt("Done")
+        try #require(server.sockets.count == 2)
+        #expect(!server.sockets[1].sent.contains { $0.contains("Visual assistance") })
+        await harness.finish()
+    }
+
+    @Test
+    func geminiNeverSendsAPromptToASetupWhoseCaptureEnded() async throws {
+        let harness = try await Harness(match: try geminiMatch(), kind: .gemini)
+        let server = harness.server
+        server.holdInitialSetup()
+        let prompt = Task { try await harness.prompt() }
+        try await waitUntil("the initial setup is in flight") {
+            server.sockets.first?.sent.contains { $0.contains("Visual assistance") } == true
+        }
+        harness.share.end(owner: harness.owner)
+        let stale = try #require(server.sockets.first)
+        stale.post(#"{"setupComplete":{}}"#)
+        #expect(try await prompt.value == "ok")
+        #expect(!server.sent(on: 0).contains(where: isGeminiText))
+        try #require(server.sockets.count == 2)
+        #expect(!server.sockets[1].sent.contains { $0.contains("Visual assistance") })
+        #expect(server.sent(on: 1).filter(isGeminiText).count == 1)
+        await harness.finish()
+    }
+
+    @Test
+    func geminiVoiceDropsGuidanceAndResumptionOnExpiry() async throws {
+        let harness = try await Harness(match: try geminiMatch(), kind: .gemini)
+        let server = harness.server
+        let link = try await harness.client.attachVoice(sessionID: harness.sessionID, authorizationTurnID: UUID())
+        try await waitUntil("voice setup with screen guidance") {
+            server.sockets.first?.sent.contains { $0.contains("Visual assistance") } == true
+        }
+        let socket = try #require(server.sockets.first)
+        socket.post(#"{"sessionResumptionUpdate":{"resumable":true,"newHandle":"active-handle"}}"#)
+        try await waitUntil("the live session can resume") {
+            await harness.client.resumptionHandles[harness.sessionID]?.handle == "active-handle"
+        }
+        harness.share.receiveForCapture(.event(FeaturePersistentEvent(
+            event: SwiftFeatureScreenShare.endedEventName, attributes: ["reason": "expired"]
+        )))
+        try await waitUntil("voice reconnects without the expired capture") {
+            server.sent(on: 1).contains { $0["setup"] != nil }
+        }
+        let fresh = server.sockets[1].sent
+        #expect(!fresh.contains { $0.contains("Visual assistance") || $0.contains("active-handle") })
+        #expect(!server.sent(on: 1).contains(where: isGeminiText))
+        await link.close()
+        await harness.finish()
+    }
+
     @Test
     func geminiSendsTheLatestFrameOnceOnANewConnection() async throws {
         let harness = try await Harness(match: try geminiMatch(), kind: .gemini)
@@ -728,6 +826,7 @@ struct RealtimeScreenFrameTests {
         }
         #expect(try await harness.prompt() == "ok")
         #expect(server.sockets.count == 2)
+        #expect(server.sockets[1].sent.contains { $0.contains("Visual assistance") })
         let messages = server.sent(on: 1)
         #expect(messages.compactMap(geminiVideo) == [firstJPEG])
         let videoIndex = try #require(messages.firstIndex { geminiVideo($0) != nil })

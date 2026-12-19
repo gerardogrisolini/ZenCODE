@@ -20,7 +20,15 @@ struct ScreenStreamOutput: Encodable, Sendable {
 
 struct DesktopScreenTool: FeatureTool {
     static let name = "macos.screen"
-    static let description = "Share the main display with the model of this ZenCODE session (video only, no audio). ZenCODE sends the screen to the model provider: as a live video stream (about one frame per second) to live models that accept video, otherwise as the latest screen image with each request. No URL is created and nothing is written to disk. Requires Screen Recording access (check with macos.run action=permissions). Stops after five minutes, on stop, or when the session ends. For a detailed still image use macos.run action=screenshot."
+    static let description = """
+    Start only if the user explicitly asks you to watch or follow their screen or clearly accepts your offer to share it. \
+    If sharing is off and seeing the screen would materially help, briefly offer once, explain why, and wait for an explicit yes before calling start. \
+    A request for help alone is not consent. If declined, continue without sharing. \
+    Share the main display with the model of this ZenCODE session (video only, no audio). \
+    ZenCODE sends the screen to the model provider: as a live video stream (about one frame per second) to live models that accept video, otherwise as the latest screen image with each request. \
+    No URL is created and nothing is written to disk. Requires Screen Recording access (check with macos.run action=permissions). \
+    Stops after five minutes, on stop, or when the session ends. For a detailed still image use macos.run action=screenshot.
+    """
     static let inputSchema = #"""
     {
       "type": "object", "additionalProperties": false, "required": ["action"],

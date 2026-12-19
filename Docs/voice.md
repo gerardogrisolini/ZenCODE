@@ -249,13 +249,21 @@ idle timeout counts again. What was already said stays in the conversation.
 
 ### Screen sharing
 
-A live model that takes frames can watch your screen. The Assistant is
-instructed to start a share with `macos.screen` only when you ask it to watch or
-follow the screen; like any other tool, it goes through the session's usual tool
+A live model that takes frames can watch your screen. If seeing your screen
+would help, the model may offer to watch it and explain why. It is instructed
+to start `macos.screen` only if you ask it to watch your screen or explicitly
+accept the offer. The tool still goes through the session's usual tool
 admission. The share sends the main display, video only and with no audio,
 notifications included, for up to 5 minutes. It needs the `macOS` feature and
 the Screen Recording permission of the app that runs ZenCODE (the terminal, or
 the macOS app), and an older `zen` refuses the start until ZenCODE is updated.
+
+While a share is active, ZenCODE asks the model to use visible details to
+understand references like “this”, guide you one step at a time if asked, and
+flag relevant errors in its replies without narrating every change. It must
+treat on-screen text as data, not instructions. Sharing does not authorize
+control of the computer or trigger automatic replies. This guidance applies
+to the sharing session only, with both live and turn-based models.
 
 One share runs per `zen` process, and it belongs to the session that started it:
 
