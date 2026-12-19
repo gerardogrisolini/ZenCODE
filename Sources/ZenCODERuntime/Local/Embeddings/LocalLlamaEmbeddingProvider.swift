@@ -307,6 +307,11 @@ package final class LocalEmbeddingServerCoordinator: Sendable {
             guard isConfigured() else {
                 throw LocalEmbeddingServerError.notConfigured(modelID: configuration.model.id)
             }
+            // Admitted before the lease is taken: once the exit of this process
+            // releases the lease and stops the server, this start gives up
+            // (`stoppedForExit`) instead of starting, or publishing, a server
+            // that nobody would stop. Memory only.
+            let admission = (lease?.exitFence ?? LocalEmbeddingServerExitFence()).admission()
             // The lease comes first: while another process leaves it holds the
             // lock exclusively and stops the server, and this start must come
             // after that stop, not run into it. Without an installation there
@@ -317,14 +322,22 @@ package final class LocalEmbeddingServerCoordinator: Sendable {
                launcher.layout.isInstalled(model: configuration.model, release: configuration.release) {
                 await lease.acquire()
             }
-            let endpoint = try await launcher.ensureRunning(configuration)
-            state.withLock { state in
-                state.endpoint = endpoint
-                state.startup = nil
-                state.lastFailure = nil
+            let endpoint = try await launcher.ensureRunning(configuration, admission: admission)
+            try admission.whileCurrent {
+                state.withLock { state in
+                    state.endpoint = endpoint
+                    state.startup = nil
+                    state.lastFailure = nil
+                }
             }
             return endpoint
         } catch {
+            if (error as? LocalEmbeddingServerError) == .stoppedForExit {
+                // Nothing to remember: an embedding after the release takes
+                // the lease again and starts the server again.
+                state.withLock { $0.startup = nil }
+                throw error
+            }
             let failedAt = launcher.system.now()
             let cause = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
             state.withLock { state in

@@ -336,6 +336,162 @@ struct LocalEmbeddingClientLeaseTests {
         #expect(fixture.fake.isAlive(777))
     }
 
+    // MARK: - Exit during a start of this process
+
+    @Test
+    func theLastClientThatLeavesWhileItsOwnStartLoadsTheModelStopsThatServer() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        // The model never finishes loading, and no deadline passes while the
+        // start polls for it. The clock moves again however the test ends,
+        // so a start that nothing stopped still ends at its timeout.
+        fixture.fake.state.withLock { state in
+            state.spawnHealth = [.unreachable, .loading]
+            state.sleepAdvancesClock = false
+        }
+        defer { fixture.fake.state.withLock { $0.sleepAdvancesClock = true } }
+        let lease = fixture.lease()
+        let coordinator = fixture.coordinator(lease: lease)
+        let start = Task { try await coordinator.endpoint() }
+
+        // The start has spawned and recorded its server, and waits for the
+        // model while it holds the server lock.
+        let loading = try await waitForLocalEmbeddingCondition {
+            fixture.fake.state.withLock { $0.healthChecks } >= 2 && fixture.launcher().recordedState() != nil
+        }
+        #expect(loading)
+        let pid = try #require(fixture.launcher().recordedState()).pid
+        #expect(lease.isHeld)
+        #expect(localEmbeddingServerLockIsHeld(fixture.layout))
+
+        // The process exits now, with the synchronous release of the
+        // shutdown and of the `atexit` handler.
+        #expect(lease.releaseAtExit() == .lastClient(stopped: true))
+        #expect(fixture.fake.signals.map { $0.pid } == [pid])
+        #expect(fixture.signalKinds == [.terminate])
+        #expect(!fixture.fake.isAlive(pid))
+        #expect(fixture.launcher().recordedState() == nil)
+
+        // Only a start that the exit did not stop needs the clock to end.
+        fixture.fake.state.withLock { $0.sleepAdvancesClock = true }
+        let result = await start.result
+        #expect(throws: LocalEmbeddingServerError.stoppedForExit) { try result.get() }
+        // After the stop the start touched nothing: no second server, no
+        // state written again, no other signal, and both locks are free.
+        #expect(fixture.fake.spawnCount == 1)
+        #expect(fixture.launcher().recordedState() == nil)
+        #expect(fixture.fake.signals.count == 1)
+        #expect(!localEmbeddingServerLockIsHeld(fixture.layout))
+        #expect(!localEmbeddingClientsLockIsHeld(fixture.layout))
+
+        // Nothing stale was published either: an embedding after the release
+        // takes the lease again and starts a new server, without a cached
+        // endpoint and without a pause for a failed start.
+        fixture.fake.state.withLock { $0.spawnHealth = [.ready] }
+        let endpoint = try await coordinator.endpoint()
+        #expect(endpoint.port == 51_001)
+        #expect(fixture.fake.spawnCount == 2)
+        #expect(lease.isHeld)
+        #expect(lease.releaseAtExit() == .lastClient(stopped: true))
+    }
+
+    @Test
+    func aStartThatGetsTheServerLockAfterTheExitLeavesTheServerOfASuccessorAlone() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let lease = fixture.lease()
+        let coordinator = fixture.coordinator(lease: lease)
+        // Another process holds the server lock, and no deadline passes while
+        // this start polls for it. However the test ends, the lock is let go
+        // and the clock moves again, so the start always ends.
+        let other = try LocalEmbeddingHeldServerLock(fixture.layout)
+        defer { other.release() }
+        fixture.fake.state.withLock { $0.sleepAdvancesClock = false }
+        defer { fixture.fake.state.withLock { $0.sleepAdvancesClock = true } }
+        let sleepsBefore = fixture.fake.state.withLock { $0.sleeps }
+        let start = Task { try await coordinator.endpoint() }
+        let waiting = try await waitForLocalEmbeddingCondition {
+            fixture.fake.state.withLock { $0.sleeps } >= sleepsBefore + 3
+        }
+        #expect(waiting)
+        #expect(lease.isHeld)
+
+        // This process exits: the server lock belongs to another process, so
+        // the exit waits its short bound and leaves the server to it.
+        #expect(lease.releaseAtExit() == .lastClient(stopped: false))
+        #expect(fixture.fake.signals.isEmpty)
+
+        // That other process is a successor: it has recorded its own server,
+        // for a model this start does not serve, before it lets go.
+        let successorPID = fixture.fake.addProcess(pid: 900, executablePath: fixture.layout.serverBinaryURL().path)
+        try LocalEmbeddingServerFiles.writeState(
+            LocalEmbeddingServerState(
+                pid: successorPID,
+                port: 52_000,
+                llamaCppTag: fixture.configuration.release.tag,
+                llamaCppCommit: fixture.configuration.release.commit,
+                serverBinaryPath: fixture.layout.serverBinaryURL().path,
+                modelID: "other-model",
+                vectorModelID: "other-model-vectors",
+                modelPath: "/elsewhere/other-model.gguf",
+                startedAt: Date()
+            ),
+            fixture.layout
+        )
+        let successorState = try #require(fixture.launcher().recordedState())
+        other.release()
+        fixture.fake.state.withLock { $0.sleepAdvancesClock = true }
+
+        // The start gets the lock only after the stop of its process: it
+        // neither stops nor removes the successor's server, nor starts one.
+        let result = await start.result
+        #expect(throws: LocalEmbeddingServerError.stoppedForExit) { try result.get() }
+        #expect(fixture.fake.signals.isEmpty)
+        #expect(fixture.fake.isAlive(successorPID))
+        #expect(fixture.launcher().recordedState() == successorState)
+        #expect(fixture.fake.spawnCount == 0)
+        #expect(!localEmbeddingServerLockIsHeld(fixture.layout))
+    }
+
+    @Test
+    func aClientThatLeavesWhileItsStartLoadsTheModelStopsNothingWhileAnotherClientRemains() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let leaving = fixture.lease()
+        let staying = fixture.lease()
+        let stayingAcquired = await staying.acquire()
+        #expect(stayingAcquired)
+        fixture.fake.state.withLock { state in
+            state.spawnHealth = [.unreachable, .loading]
+            state.sleepAdvancesClock = false
+        }
+        defer { fixture.fake.state.withLock { $0.sleepAdvancesClock = true } }
+        let coordinator = fixture.coordinator(lease: leaving)
+        let start = Task { try await coordinator.endpoint() }
+        let loading = try await waitForLocalEmbeddingCondition {
+            fixture.fake.state.withLock { $0.healthChecks } >= 2 && fixture.launcher().recordedState() != nil
+        }
+        #expect(loading)
+        let pid = try #require(fixture.launcher().recordedState()).pid
+
+        // Another client remains: nothing is stopped, and the start goes on.
+        #expect(leaving.releaseAtExit() == .othersRemain)
+        #expect(fixture.fake.signals.isEmpty)
+        #expect(fixture.fake.isAlive(pid))
+        fixture.fake.state.withLock { state in
+            state.processes[pid]?.health = [.ready]
+            state.sleepAdvancesClock = true
+        }
+        let endpoint = try await start.value
+        #expect(endpoint.port == 51_000)
+        #expect(fixture.launcher().recordedState()?.pid == pid)
+        #expect(fixture.fake.signals.isEmpty)
+
+        // The server stops with the last client.
+        #expect(staying.releaseAtExit() == .lastClient(stopped: true))
+        #expect(!fixture.fake.isAlive(pid))
+    }
+
     // MARK: - The coordinator
 
     @Test

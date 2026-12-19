@@ -150,23 +150,36 @@ package struct LocalEmbeddingServerLauncher: Sendable {
     package func ensureRunning(
         _ configuration: LocalEmbeddingServerConfiguration
     ) async throws -> LocalEmbeddingServerEndpoint {
+        try await ensureRunning(configuration, admission: LocalEmbeddingServerExitFence().admission())
+    }
+
+    func ensureRunning(
+        _ configuration: LocalEmbeddingServerConfiguration,
+        admission: LocalEmbeddingServerExitFence.Admission
+    ) async throws -> LocalEmbeddingServerEndpoint {
         guard layout.isInstalled(model: configuration.model, release: configuration.release) else {
             throw LocalEmbeddingServerError.notInstalled(modelID: configuration.model.id)
         }
         try layout.createRuntimeDirectories()
-        return try await withServerLock {
-            guard layout.isInstalled(model: configuration.model, release: configuration.release) else {
-                throw LocalEmbeddingServerError.notInstalled(modelID: configuration.model.id)
-            }
-            if let state = LocalEmbeddingServerFiles.readState(layout) {
-                if let endpoint = try await reusableEndpoint(state, for: configuration) {
-                    return endpoint
-                }
-                await terminate(pid: state.pid, executablePath: state.serverBinaryPath)
-                LocalEmbeddingServerFiles.removeState(layout)
-            }
-            return try await start(configuration)
+        var descriptor: Int32? = try await acquireLock()
+        defer {
+            // A nil descriptor was taken over by the exit during a health wait.
+            if let descriptor { Self.releaseLock(descriptor) }
         }
+        try admission.whileCurrent()
+        guard layout.isInstalled(model: configuration.model, release: configuration.release) else {
+            throw LocalEmbeddingServerError.notInstalled(modelID: configuration.model.id)
+        }
+        if let state = LocalEmbeddingServerFiles.readState(layout) {
+            let endpoint = try await admission.waiting(with: &descriptor) {
+                try await reusableEndpoint(state, for: configuration)
+            }
+            if let endpoint { return endpoint }
+            await terminate(pid: state.pid, executablePath: state.serverBinaryPath)
+            LocalEmbeddingServerFiles.removeState(layout)
+        }
+        try admission.whileCurrent()
+        return try await start(configuration, admission: admission, descriptor: &descriptor)
     }
 
     /// Stops the recorded server: SIGTERM, then SIGKILL after `stopTimeout`,
@@ -247,6 +260,18 @@ package struct LocalEmbeddingServerLauncher: Sendable {
     /// Returns `true` when a server process was signalled.
     @discardableResult
     package func stopForExit() -> Bool {
+        stopForExit(fence: nil)
+    }
+
+    func stopForExit(fence: LocalEmbeddingServerExitFence?) -> Bool {
+        // A second open conflicts even with this process's own flock. During a
+        // health wait the start can hand its exclusive lock to the exit instead.
+        if let descriptor = fence?.closeForExit() {
+            defer { Self.releaseLock(descriptor) }
+            if LocalEmbeddingServerPOSIX.isFile(descriptor, at: layout.lockFileURL.path) {
+                return stopRecordedServerForExit()
+            }
+        }
         guard let descriptor = try? Self.openLockFile(layout.lockFileURL, create: false) else {
             return false
         }
@@ -259,6 +284,10 @@ package struct LocalEmbeddingServerLauncher: Sendable {
             }
             system.pause(exitPollInterval)
         }
+        return stopRecordedServerForExit()
+    }
+
+    private func stopRecordedServerForExit() -> Bool {
         guard let state = LocalEmbeddingServerFiles.readState(layout) else {
             return false
         }
@@ -326,7 +355,9 @@ package struct LocalEmbeddingServerLauncher: Sendable {
     // MARK: Start
 
     private func start(
-        _ configuration: LocalEmbeddingServerConfiguration
+        _ configuration: LocalEmbeddingServerConfiguration,
+        admission: LocalEmbeddingServerExitFence.Admission,
+        descriptor: inout Int32?
     ) async throws -> LocalEmbeddingServerEndpoint {
         let binary = layout.serverBinaryURL(for: configuration.release)
         let modelPath = layout.modelFileURL(for: configuration.model).path
@@ -382,12 +413,14 @@ package struct LocalEmbeddingServerLauncher: Sendable {
         }
 
         let endpoint = LocalEmbeddingServerEndpoint(port: port, apiKey: key)
-        let readiness = try await waitUntilReady(
-            pid: pid,
-            executablePath: binary.path,
-            endpoint: endpoint,
-            modelPath: modelPath
-        )
+        let readiness = try await admission.waiting(with: &descriptor) {
+            try await waitUntilReady(
+                pid: pid,
+                executablePath: binary.path,
+                endpoint: endpoint,
+                modelPath: modelPath
+            )
+        }
         switch readiness {
         case .ready:
             return endpoint

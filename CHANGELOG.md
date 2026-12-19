@@ -121,6 +121,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- **Local memory embeddings:** when the last client exits while its own
+  `llama-server` is still loading the model, it now stops the server without
+  waiting for the model to load. A pending start cannot restart it after exit.
 - Attaching a screenshot no longer makes ZenCODE compact a short conversation
   with a Claude or ChatGPT subscription. The context estimate counted an
   image's base64 data as text, so one screenshot of about 1 MB weighed some

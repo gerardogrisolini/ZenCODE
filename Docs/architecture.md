@@ -2799,8 +2799,12 @@ without one). At its exit a process releases the shared lock and tries
 `LOCK_EX | LOCK_NB`; if it gets it, it is the last client and stops the server
 through `LocalEmbeddingServerLauncher.stopForExit()` (the checks and the signals
 of any stop, with a wait of at most 1 second for `server.lock` and 2 seconds
-before SIGKILL), then lets go; if not, nothing happens. A new client waits (at
-most 10 seconds) for an exiting one to finish its stop and then starts a new
+before SIGKILL), then lets go; if not, nothing happens. The lease's in-memory
+`LocalEmbeddingServerExitFence` invalidates pending starts on last-client exit.
+While a start in this process waits for server health, the exit can take over
+its locked descriptor and stop the recorded server without waiting for model
+loading. The interrupted start neither cleans up nor publishes an endpoint.
+A new client waits (at most 10 seconds) for an exiting one to finish its stop and then starts a new
 server. `clients.lock` is always taken before `server.lock`, and the exit never
 waits for a lease, so no two processes wait for each other. The release is
 synchronous, idempotent and bounded, so that it can run from several places:

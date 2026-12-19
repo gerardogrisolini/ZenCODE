@@ -1208,6 +1208,9 @@ gets the exclusive lock, no other process uses the server: it stops it under
 `llama-server`; SIGTERM, then SIGKILL after 2 seconds; the state file removed),
 waiting at most 1 second for that lock, and only then lets go of the exclusive
 lock. If it does not get it, another process holds a lease and nothing happens.
+If the last client's own startup is waiting for the model to load, it hands
+`server.lock` to the exit handler so the server can stop immediately. A start
+still waiting for the lock cannot restart the server after that exit.
 A process that starts to embed while another is leaving waits, at most 10
 seconds, until the stop is over, and then starts a new server, so an exit and a
 start never race. `clients.lock` is always taken before `server.lock`, and the

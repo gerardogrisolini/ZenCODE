@@ -15,7 +15,10 @@
 //  2. when it gets it, no other client is alive: it stops the server with the
 //     logic of `LocalEmbeddingServerLauncher.stopForExit()` (verified pid and
 //     binary, SIGTERM then SIGKILL after a short bound, state removed), and
-//     only then releases the exclusive lock;
+//     only then releases the exclusive lock. A start of this process that
+//     runs under the lease is fenced off first (`LocalEmbeddingServerExitFence`):
+//     when it holds `server.lock` (the model is loading), the stop runs under
+//     that lock instead of waiting for it, and the start touches nothing more;
 //  3. when it does not, another client holds the lease and the server stays.
 //
 //  A process that wants the lease while the leaving one holds `LOCK_EX` waits
@@ -113,6 +116,12 @@ package struct LocalEmbeddingClientLeaseFiles: Sendable {
 
     /// The real files of `launcher`'s layout.
     package static func live(for launcher: LocalEmbeddingServerLauncher) -> Self {
+        live(for: launcher, exitFence: nil)
+    }
+
+    /// The real files of `launcher`'s layout; the stop fences off, first, the
+    /// starts that run under `exitFence`'s lease.
+    static func live(for launcher: LocalEmbeddingServerLauncher, exitFence: LocalEmbeddingServerExitFence?) -> Self {
         let layout = launcher.layout
         let path = layout.clientsLockFileURL.path
         return Self(
@@ -122,7 +131,7 @@ package struct LocalEmbeddingClientLeaseFiles: Sendable {
             unlock: { LocalEmbeddingClientLeasePOSIX.unlock($0) },
             close: { LocalEmbeddingClientLeasePOSIX.closeDescriptor($0) },
             isCurrent: { LocalEmbeddingClientLeasePOSIX.isFile($0, at: path) },
-            stopServer: { launcher.stopForExit() }
+            stopServer: { launcher.stopForExit(fence: exitFence) }
         )
     }
 }
@@ -186,6 +195,9 @@ package final class LocalEmbeddingClientLease: Sendable {
 
     package let launcher: LocalEmbeddingServerLauncher
     let files: LocalEmbeddingClientLeaseFiles
+    /// Fences the starts that run under this lease off the stop at its release
+    /// (memory only); the coordinator admits its starts with it.
+    let exitFence: LocalEmbeddingServerExitFence
     let acquireTimeout: Duration
     /// Interval between attempts while another process holds the lock.
     let pollInterval: Duration
@@ -206,7 +218,9 @@ package final class LocalEmbeddingClientLease: Sendable {
         onHeld: @escaping @Sendable () -> Void = {}
     ) {
         self.launcher = launcher
-        self.files = files ?? .live(for: launcher)
+        let exitFence = LocalEmbeddingServerExitFence()
+        self.exitFence = exitFence
+        self.files = files ?? .live(for: launcher, exitFence: exitFence)
         self.acquireTimeout = acquireTimeout
         self.pollInterval = pollInterval
         self.onHeld = onHeld

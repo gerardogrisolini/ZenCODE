@@ -120,6 +120,8 @@ package enum LocalEmbeddingServerError: Error, Equatable, Sendable, LocalizedErr
     /// The caller stopped waiting for a start that is still in progress after
     /// `waitLimit`; the start goes on (see `LocalLlamaEmbeddingProvider.startupWaitLimit`).
     case startupStillInProgress(waitLimit: Duration)
+    /// This start was invalidated by last-client shutdown, not a startup failure.
+    case stoppedForExit
     /// The server returned a vector of the wrong length.
     case unexpectedDimensions(expected: Int, actual: Int)
 
@@ -133,7 +135,7 @@ package enum LocalEmbeddingServerError: Error, Equatable, Sendable, LocalizedErr
             return false
         case .notInstalled, .notConfigured, .unsafePath, .lockFailed, .lockTimedOut,
              .portUnavailable, .spawnFailed, .exitedDuringStartup, .startupTimedOut,
-             .unexpectedServer, .recentStartupFailure, .startupStillInProgress:
+             .unexpectedServer, .recentStartupFailure, .startupStillInProgress, .stoppedForExit:
             return true
         }
     }
@@ -167,6 +169,8 @@ package enum LocalEmbeddingServerError: Error, Equatable, Sendable, LocalizedErr
                 + (cause.isEmpty ? "" : " \(cause)")
         case let .startupStillInProgress(waitLimit):
             return "The local embedding server is still starting after \(waitLimit.components.seconds) seconds; the start goes on in the background."
+        case .stoppedForExit:
+            return "The local embedding server startup was interrupted because the last client is exiting."
         case let .unexpectedDimensions(expected, actual):
             return "The local embedding server returned \(actual) dimensions instead of \(expected)."
         }

@@ -46,8 +46,11 @@ func localEmbeddingServerLockIsHeld(_ layout: LocalEmbeddingLayout) -> Bool {
 
 /// Holds the server lock of `layout` from a separate open file description
 /// until `release()`, as another process starting or stopping the server.
+/// `release()` may be called more than once (a test also calls it in a
+/// `defer`).
 final class LocalEmbeddingHeldServerLock: Sendable {
     private let descriptor: Int32
+    private let released = Mutex(false)
 
     init(_ layout: LocalEmbeddingLayout) throws {
         try layout.createRuntimeDirectories()
@@ -59,6 +62,13 @@ final class LocalEmbeddingHeldServerLock: Sendable {
     }
 
     func release() {
+        let first = released.withLock { released in
+            defer { released = true }
+            return !released
+        }
+        guard first else {
+            return
+        }
         _ = flock(descriptor, LOCK_UN)
         _ = close(descriptor)
     }
@@ -194,6 +204,8 @@ final class FakeLocalEmbeddingSystem: Sendable {
         var sleepAdvancesClock = true
         /// Calls of `sleep` (lock polls, health polls, stop polls).
         var sleeps = 0
+        /// Answers of `/v1/models` that a server spawned from now on gives.
+        var spawnHealth: [LocalEmbeddingServerHealth] = [.unreachable, .loading, .ready]
         /// Calls of `pause`, the blocking wait of the exit of a process; each
         /// one advances the clock.
         var pauses = 0
@@ -315,7 +327,7 @@ final class FakeLocalEmbeddingSystem: Sendable {
                 port: Self.argument(after: "--port", in: request.arguments).flatMap(Int.init),
                 apiKey: key,
                 modelPath: Self.argument(after: "-m", in: request.arguments),
-                health: [.unreachable, .loading, .ready]
+                health: state.spawnHealth
             )
             return pid
         }
