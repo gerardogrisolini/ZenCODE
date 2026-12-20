@@ -712,9 +712,32 @@ otherwise untouched), and the payload is truncated to the recall character
 budget on entry boundaries, in ranking order: a bullet and its continuation
 lines are one unit, so a journal entry is never cut between its `Summary`,
 `State` and `Next`, and a notice reports how many entries were omitted. When
-not even the first entry fits, it is clipped rather than dropped and the
-notice says so. The fixed header, the tags and the notice are constant
-overhead on top of the budgeted payload.
+at least one whole entry fits, the notice also lists the omitted entries as
+pointers, one line each, so the model can load one with `memory.get`:
+
+```
+[…] 3 more entries omitted. Load one with memory.get:
+- [id: <UUID>] <title>
+- [id: <UUID>] <title>
+- [id: <UUID>] <title>
+```
+
+The id is the one of the `- [id: …]` prefix of the omitted bullet; a bullet
+without a readable id gets no pointer and stays in the count only. The title is
+the `Summary:` of the entry when it has one, otherwise its first line that is
+not a `Timestamp:` or `Updated:` annotation (an entry with no such line is
+listed by its id alone), on one line with the runs of whitespace reduced to one
+space. Two limits bound the pointers: at most 8 are
+listed, in ranking order, and a title is cut to 100 characters, a closing `…`
+included. When more entries were omitted than pointers are listed, the count in
+the notice stays the total and the notice says so
+(`… Load one with memory.get (first 8 listed):`); when no pointer can be built,
+the notice is the bare count. The pointers are built from the escaped text, so
+they carry no `project-memory` delimiter, and they are constant overhead like the
+notice: they never take room from the whole entries kept. When not even the
+first entry fits, it is clipped rather than dropped, the notice says so, and no
+pointer is listed. The fixed header, the tags, the notice and the pointers are
+constant overhead on top of the budgeted payload.
 
 On a workspace graph, a bullet whose entry cites repository paths that no
 longer exist in the current checkout carries one more indented continuation

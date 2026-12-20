@@ -409,9 +409,71 @@ actor MemoryTurnCoordinator {
     /// distinguish a partial block from a complete retrieval result.
     static let truncationNotice = "[…] truncated to fit the per-turn memory budget."
 
-    /// Appended when whole entries were left out to fit the budget.
-    static func omittedEntriesNotice(count: Int) -> String {
-        "[…] \(count) more \(count == 1 ? "entry" : "entries") omitted to fit the per-turn memory budget."
+    /// The most pointers the omitted-entries notice lists: the rest of the
+    /// omitted entries are only counted.
+    static let maximumOmittedEntryPointers = 8
+
+    /// The longest title of a pointer, the closing `…` of a cut title included.
+    static let maximumPointerTitleCharacters = 100
+
+    /// Appended when whole entries were left out to fit the budget. `pointers`
+    /// are the lines ``omittedEntryPointer(for:)`` built for the omitted
+    /// entries, in ranking order, at most ``maximumOmittedEntryPointers``: each
+    /// follows the notice on a line of its own, so the model can load the entry
+    /// with `memory.get`. `count` stays the number of all the omitted entries,
+    /// and the notice says how many are listed when they are fewer. Without
+    /// pointers the notice is the bare count.
+    static func omittedEntriesNotice(count: Int, pointers: [String] = []) -> String {
+        let counted = "[…] \(count) more \(count == 1 ? "entry" : "entries") omitted."
+        guard !pointers.isEmpty else {
+            return counted
+        }
+        let listed = count > pointers.count ? " (first \(pointers.count) listed)" : ""
+        return (["\(counted) Load one with memory.get\(listed):"] + pointers).joined(separator: "\n")
+    }
+
+    private static let bulletIDPrefix = "- [id: "
+
+    /// The pointer line `- [id: <UUID>] <title>` for one omitted unit, or
+    /// `nil` when the unit is not a bullet with a readable id (it stays in the
+    /// count only). The id is the one of the `- [id: …]` prefix of the first
+    /// line. The title is the line ``MemoryEntryMetadata/titleLine(of:)`` picks
+    /// from the rest of the first line and the continuation lines (their
+    /// `Summary:`, otherwise the first line that is not a `Timestamp:` or
+    /// `Updated:` annotation), on one line, with the runs of whitespace
+    /// reduced to one space and cut to ``maximumPointerTitleCharacters`` with a
+    /// closing `…`. An entry without such a line is listed by its id alone.
+    ///
+    /// The unit comes from text that ``containerSafe(_:)`` already went
+    /// through, and the title is only a reduced and cut part of it (a run of
+    /// whitespace becomes one space, never nothing), so it cannot form a
+    /// delimiter the escaping had removed.
+    static func omittedEntryPointer(for unit: String) -> String? {
+        let lines = unit.split(separator: "\n", omittingEmptySubsequences: false)
+        guard let first = lines.first, first.hasPrefix(bulletIDPrefix) else {
+            return nil
+        }
+        let afterPrefix = first.dropFirst(bulletIDPrefix.count)
+        guard let close = afterPrefix.firstIndex(of: "]") else {
+            return nil
+        }
+        let id = afterPrefix[..<close].trimmingCharacters(in: .whitespaces)
+        guard !id.isEmpty, !id.contains(where: \.isWhitespace) else {
+            return nil
+        }
+
+        var contentLines = [afterPrefix[afterPrefix.index(after: close)...]]
+        contentLines.append(contentsOf: lines.dropFirst())
+        guard let line = MemoryEntryMetadata.titleLine(of: contentLines.joined(separator: "\n")) else {
+            return "- [id: \(id)]"
+        }
+        let title = line.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard title.count > maximumPointerTitleCharacters else {
+            return title.isEmpty ? "- [id: \(id)]" : "- [id: \(id)] \(title)"
+        }
+        let cut = String(title.prefix(maximumPointerTitleCharacters - 1))
+            .trimmingCharacters(in: .whitespaces)
+        return "- [id: \(id)] \(cut)…"
     }
 
     /// Neutralizes only project-memory delimiters inside recalled content. Code
@@ -438,6 +500,13 @@ actor MemoryTurnCoordinator {
     /// counted in the notice. When not even the first entry fits, it is
     /// clipped rather than dropped so a nonempty relevant result is still
     /// useful.
+    ///
+    /// When at least one whole entry fits, the notice is followed by one
+    /// pointer line (id and title, see ``omittedEntryPointer(for:)``) for each
+    /// of the first ``maximumOmittedEntryPointers`` omitted entries whose id is
+    /// readable, so the model can load them with `memory.get`. The pointers are
+    /// constant overhead, like the notice: they never take room from the whole
+    /// entries kept.
     static func budgeted(_ text: String, characters: Int) -> String {
         let budget = max(characters, 0)
         guard text.count > budget else {
@@ -445,12 +514,12 @@ actor MemoryTurnCoordinator {
         }
         var kept: [String] = []
         var used = 0
-        var omitted = 0
+        var omittedUnits: ArraySlice<String> = []
         let units = entryUnits(of: text)
         for (index, unit) in units.enumerated() {
             let cost = unit.count + (kept.isEmpty ? 0 : 1)
             guard used + cost <= budget else {
-                omitted = units.count - index
+                omittedUnits = units[index...]
                 break
             }
             kept.append(unit)
@@ -458,8 +527,19 @@ actor MemoryTurnCoordinator {
         }
 
         if kept.contains(where: { $0.hasPrefix("- ") }) {
-            // At least one whole entry fits; the rest are reported by count.
-            return "\(kept.joined(separator: "\n"))\n\(omittedEntriesNotice(count: omitted))"
+            // At least one whole entry fits; the rest are reported by count,
+            // and the first ones by a pointer.
+            var pointers: [String] = []
+            for unit in omittedUnits {
+                guard pointers.count < maximumOmittedEntryPointers else {
+                    break
+                }
+                if let pointer = omittedEntryPointer(for: unit) {
+                    pointers.append(pointer)
+                }
+            }
+            let notice = omittedEntriesNotice(count: omittedUnits.count, pointers: pointers)
+            return "\(kept.joined(separator: "\n"))\n\(notice)"
         }
         // Nothing but non-entry lines fit (or nothing at all): clip the text
         // itself to the budget so the strongest match is still delivered.

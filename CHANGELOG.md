@@ -43,6 +43,18 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- **Recall lists the entries left out of the budget:** when the memory block of a
+  turn keeps at least one whole entry and leaves others out to fit the per-turn
+  budget, the notice now also lists them, one line each with the entry id and its
+  title (its `Summary:`, otherwise its first line that is not a `Timestamp:` or
+  `Updated:` annotation), so the model can load one with `memory.get` instead of
+  only knowing that some exist. At most 8 entries are listed, in ranking order,
+  with titles cut to 100 characters; when more were left out, the count in the
+  notice stays the total and the notice says how many are listed. The pointers
+  do not reduce the whole entries kept, and an entry without a readable id is
+  only counted. A block whose first entry does not fit is still clipped, with no
+  pointers. See [Docs/memory.md](Docs/memory.md).
+
 - **Voice:** `/voice on` now reads intermediate messages and final answers
   aloud on non-live models in the interactive terminal and macOS app, without
   using the microphone. While one sub-agent's detail is open, it reads that
