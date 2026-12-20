@@ -20,6 +20,12 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - **Live voice:** ZenCODE no longer asks live models to announce every tool
   before using it. The general guidance to explain non-trivial actions remains.
 
+- **Global AGENTS.md:** the `~/.zencode/AGENTS.md` created when missing no
+  longer ends with "Use available tools when needed, and ask before
+  destructive or irreversible actions.": the system prompt already governs tool
+  use, and destructive tools already ask for your approval. An existing file is
+  never rewritten: remove the line by hand if you want it gone.
+
 - **The model can offer to have an existing tool changed:** besides offering a
   missing tool, a coordinator that can delegate to a Builder now also offers to
   have a Builder sub-agent change an existing tool of a generated feature when

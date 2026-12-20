@@ -36,7 +36,6 @@ public final class AgentsContextService {
         - Prefer live evidence from files, Git state, build output, tests, and tool results over assumptions or stale context.
         - Preserve unrelated user changes and do not revert work you did not make.
         - Keep edits scoped to the user's request and follow existing project patterns.
-        - Use available tools when needed, and ask before destructive or irreversible actions.
 
         """
     }
