@@ -57,8 +57,8 @@ import ZenCODERuntime
 /// going back to it does not update it.
 ///
 /// After ``stop()`` the controller never calls ``Environment/present``,
-/// ``Environment/onClosed`` or ``Environment/modeDidChange`` again, not even
-/// from a read still in flight.
+/// ``Environment/onClosed``, ``Environment/modeDidChange`` or
+/// ``Environment/readAloud`` again, not even from a read still in flight.
 @ChatSessionActor
 final class TerminalSubAgentDetailController {
     /// Why the panel closed.
@@ -115,6 +115,11 @@ final class TerminalSubAgentDetailController {
     /// that answers after a later one was applied is stale.
     private var startedReadCount: UInt64 = 0
     private var appliedRead: UInt64 = 0
+    /// The answer blocks of the agent shown that were already handed to
+    /// ``Environment/readAloud``: the first read applied after a selection
+    /// only sets where it starts, each later one hands over the blocks it
+    /// adds. A new selection, the agent list included, starts it again.
+    private var readAloudCursor = ChatSubAgentReadAloudCursor()
     /// Changes whenever the following ends: the work of an earlier agent is
     /// stale.
     private var following: UInt64 = 0
@@ -248,6 +253,7 @@ final class TerminalSubAgentDetailController {
         kinds = nil
         toolDurations = [:]
         transcriptRows = nil
+        readAloudCursor = ChatSubAgentReadAloudCursor()
         let choices = Self.choiceEntries(choiceSnapshots, modelTitleResolver: environment.modelTitleResolver)
         panel = TerminalSubAgentDetailPanel(
             mode: .choosing(
@@ -268,6 +274,7 @@ final class TerminalSubAgentDetailController {
         kinds = nil
         toolDurations = [:]
         transcriptRows = nil
+        readAloudCursor = ChatSubAgentReadAloudCursor()
         panel = TerminalSubAgentDetailPanel(mode: .showing)
         render()
 
@@ -346,6 +353,11 @@ final class TerminalSubAgentDetailController {
     /// kinds or the tool durations changed: the backend records a tool result
     /// before the runtime records the call's duration, so a later read can add
     /// only the duration of a call already shown completed.
+    ///
+    /// After the frame, the answer blocks the applied read added
+    /// (``readAloudCursor``) go to ``Environment/readAloud`` one at a time, in
+    /// order, while the agent is still the one followed: a stale read, or one
+    /// of an agent no longer shown, reads nothing.
     private func reloadTranscript(following: UInt64) async {
         guard isFollowing(following), let agentID else { return }
         startedReadCount &+= 1
@@ -353,9 +365,11 @@ final class TerminalSubAgentDetailController {
         transcriptReadCount += 1
         let transcript = await environment.transcript(agentID)
         guard isFollowing(following), !Task.isCancelled else { return }
+        var answers: [String] = []
         if let transcript {
             guard read > appliedRead else { return }
             appliedRead = read
+            answers = readAloudCursor.newAssistantTexts(in: transcript)
             if kinds != transcript.kinds || toolDurations != transcript.toolDurations {
                 kinds = transcript.kinds
                 toolDurations = transcript.toolDurations
@@ -366,6 +380,10 @@ final class TerminalSubAgentDetailController {
             panel.availability = .unavailable
         }
         render()
+        for answer in answers {
+            guard isFollowing(following) else { return }
+            await environment.readAloud(agentID, answer)
+        }
     }
 
     // MARK: - Viewport

@@ -133,6 +133,10 @@ public final class TerminalChat {
         session.attachHost(voiceModeHost)
         return session
     }()
+    /// What ``voiceSession`` reads aloud on a model without live voice: the
+    /// main chat, or the sub-agent whose `/subagent` detail is open.
+    /// Transient, like the voice session.
+    lazy var voiceReadingFocus = TerminalVoiceReadingFocus(session: voiceSession)
     /// Keys of sub-agent completions already reflected in the statusbar git
     /// summary (agent ID + status + output revision). A sub-agent re-run via
     /// `agent.message` produces a new revision and triggers a fresh refresh.

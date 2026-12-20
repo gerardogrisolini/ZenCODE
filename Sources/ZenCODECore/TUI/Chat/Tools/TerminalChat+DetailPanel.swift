@@ -220,12 +220,19 @@ extension TerminalChat {
     /// Routes the panel keys and shows the panel mode of the list or of the
     /// detail, while the panel opened in `session` is still the one open. The
     /// detail of a panel that opened on its list shows that `Esc` goes back to
-    /// it.
+    /// it. In the `/subagent` panel `/voice` first follows the move: the agent
+    /// shown is read instead of the main chat, and the list, which is not an
+    /// agent, reads the main chat again (``TerminalVoiceReadingFocus``).
     func detailPanelModeDidChange(
         isChoosing: Bool,
         session: TerminalModalSession
     ) async {
         guard let panel = detailPanel, panel.session === session else { return }
+        if case let .subAgent(controller) = panel.content {
+            await voiceReadingFocus.focus(on: isChoosing ? nil : controller.agentID)
+            // A close meanwhile already gave the keys and the voice back.
+            guard detailPanel?.session === session else { return }
+        }
         await setDetailPanelMode(
             isChoosing ? .list : .detail,
             kind: panel.kind,
@@ -234,7 +241,8 @@ extension TerminalChat {
     }
 
     /// Closes the open panel, if any, and gives the terminal back: it stops
-    /// the controller, closes the modal session, gives the keys back to the
+    /// the controller, closes the modal session, gives `/voice` back to the
+    /// main chat (``TerminalVoiceReadingFocus``), gives the keys back to the
     /// draft, clears the panel mode, shows the bottom layout again (the
     /// dock, the input panel with the draft as it was left, and the status
     /// bar, drawn whole for the geometry of the moment), writes why it closed
@@ -275,6 +283,9 @@ extension TerminalChat {
             controller.stop()
         }
         panel.session.close()
+        // Whatever closed the panel, `/voice` reads the main chat again and
+        // stops what it read of the agent shown; nothing when it showed none.
+        await voiceReadingFocus.focus(on: nil)
         // The input panel loses the panel's mode while it is still hidden, so
         // the layout comes back in one frame, already without it.
         await setDetailPanelMode(.closed, kind: panel.kind)

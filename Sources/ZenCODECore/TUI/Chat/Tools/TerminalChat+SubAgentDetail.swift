@@ -187,6 +187,9 @@ extension TerminalChat {
             modeDidChange: { [weak self] isChoosing in
                 await self?.detailPanelModeDidChange(isChoosing: isChoosing, session: session)
             },
+            readAloud: { [weak self] agentID, text in
+                await self?.voiceReadingFocus.readSubAgentBlock(text, agentID: agentID)
+            },
             sharedChatUnreadCount: { [weak self] in self?.sharedChatUnreadCount ?? 0 },
             modelTitleResolver: subAgentModelTitleResolver(),
             standardErrorIsTerminal: AgentOutput.standardErrorIsTerminal
@@ -196,6 +199,10 @@ extension TerminalChat {
         switch target {
         case let .agent(snapshot):
             await setDetailPanelMode(.detail, kind: .subAgent)
+            guard detailPanel?.session === session else { return }
+            // `/voice` reads the agent instead of the main chat before the
+            // agent is followed; a close meanwhile reads the main chat again.
+            await voiceReadingFocus.focus(on: snapshot.id)
             guard detailPanel?.session === session else { return }
             controller.open(agentID: snapshot.id, snapshot: snapshot)
         case let .choosing(snapshots):

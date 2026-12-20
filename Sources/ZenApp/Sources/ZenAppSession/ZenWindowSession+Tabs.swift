@@ -30,10 +30,16 @@ extension ZenWindowSession {
             selectTab(.subAgent(agentID))
             return
         }
+        let voiceHost = voiceHost
         let model = ZenSubAgentTranscriptModel(
             agentID: agentID,
             snapshot: subAgents.snapshots.first { $0.id == agentID },
-            source: .incarnation(epoch: current.epoch, agentID: agentID, in: sessionHost, slotID: slotID)
+            source: .incarnation(epoch: current.epoch, agentID: agentID, in: sessionHost, slotID: slotID),
+            readAloud: { text in
+                // Read only while this tab is the selected one of the active
+                // window (``ZenAppVoice``).
+                voiceHost.post(.readSubAgentAnswer(text, agentID: agentID, host: voiceHost))
+            }
         )
         subAgentTabs.append(model)
         selectTab(.subAgent(agentID))
@@ -59,16 +65,18 @@ extension ZenWindowSession {
     }
 
     /// Selects `tab` and tells every sub-agent model whether its tab is the
-    /// selected one (``ZenSubAgentTranscriptModel/isSelected``).
+    /// selected one (``ZenSubAgentTranscriptModel/select(_:isTextToSpeech:)``),
+    /// and whether `/voice on` reads aloud. The answers read aloud follow the
+    /// selected tab (``ZenVoiceRequest/readingSourceChanged(agentID:host:)``).
     private func setSelectedTab(_ tab: ZenWindowTab) {
         if selectedTab != tab {
             selectedTab = tab
+            let agentID: String? = if case let .subAgent(id) = tab { id } else { nil }
+            voiceHost.post(.readingSourceChanged(agentID: agentID, host: voiceHost))
         }
+        let isTextToSpeech = voiceState.isTextToSpeech
         for model in subAgentTabs {
-            let isSelected = tab == .subAgent(model.agentID)
-            if model.isSelected != isSelected {
-                model.isSelected = isSelected
-            }
+            model.select(tab == .subAgent(model.agentID), isTextToSpeech: isTextToSpeech)
         }
     }
 

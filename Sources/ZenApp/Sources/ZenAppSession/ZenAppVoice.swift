@@ -26,8 +26,17 @@ enum ZenVoiceRequest: Sendable {
 
     /// Esc in the window, while an answer is spoken or a line runs.
     case interruptPlayback(host: ZenWindowVoiceHost)
-    /// A completed assistant block, read only for the active window in text-to-speech mode.
+    /// A completed assistant block, read only for the active window in text-to-speech mode,
+    /// while the window shows its conversation.
     case readAnswer(String, host: ZenWindowVoiceHost)
+    /// A completed assistant block of the sub-agent `agentID`, read only for
+    /// the active window in text-to-speech mode, while the window shows that
+    /// agent's tab.
+    case readSubAgentAnswer(String, agentID: String, host: ZenWindowVoiceHost)
+    /// The window shows another tab: the answers read aloud are the
+    /// sub-agent `agentID`'s from now on, or the conversation's when `nil`.
+    /// The local reading of the previous tab stops; live voice does not.
+    case readingSourceChanged(agentID: String?, host: ZenWindowVoiceHost)
     /// The window shows another session: the spoken answer stops.
     case targetDidChange(host: ZenWindowVoiceHost)
     /// The model of the session the window runs was loaded again, or the
@@ -125,7 +134,11 @@ final class ZenVoiceRequestSink: Sendable {
 /// model was loaded before or after. Live voice switched off with
 /// `/voice off`, or stopped by itself, stays off for every window until
 /// `/voice on` or a window with another live model, as in the terminal. A
-/// change of the tab a window shows is not live voice's concern.
+/// change of the tab a window shows is not live voice's concern: it only
+/// chooses whose answers `/voice on` reads aloud on a model that is not live
+/// (``ZenVoiceRequest/readingSourceChanged(agentID:host:)``), the
+/// conversation's or those of the sub-agent whose tab is selected, and stops
+/// the reading of the previous tab.
 @ChatSessionActor
 final class ZenAppVoice {
     let session: VoiceModeSession
@@ -172,8 +185,18 @@ final class ZenAppVoice {
             guard isActive(host) else { return }
             await session.interruptPlayback()
         case let .readAnswer(text, host):
-            guard isActive(host) else { return }
+            guard isActive(host), host.readingAgentID == nil else { return }
             await session.readAnswerAloud(text)
+        case let .readSubAgentAnswer(text, agentID, host):
+            guard isActive(host), host.readingAgentID == agentID else { return }
+            await session.readAnswerAloud(text)
+        case let .readingSourceChanged(agentID, host):
+            guard host.readingAgentID != agentID else { return }
+            host.readingAgentID = agentID
+            // Only the active window is read aloud. The reading stops, live
+            // voice, its pause and its state do not change.
+            guard isActive(host) else { return }
+            await session.interruptReading()
         case let .targetDidChange(host):
             guard isActive(host) else { return }
             await session.targetDidChange()
@@ -238,6 +261,12 @@ final class ZenWindowVoiceHost: VoiceModeSessionHost {
 
     private(set) var modelStub: ModelStub?
     private(set) var stubbedAttachRequests = 0
+    /// The sub-agent whose tab the window shows, whose answers are read aloud
+    /// instead of the conversation's; `nil` while it shows the conversation.
+    /// Set only by the app's voice context
+    /// (``ZenVoiceRequest/readingSourceChanged(agentID:host:)``), in order
+    /// with the reads.
+    var readingAgentID: String?
 
     /// Sets ``modelStub`` from outside the voice context, for tests.
     func setModelStub(_ stub: ModelStub?) {

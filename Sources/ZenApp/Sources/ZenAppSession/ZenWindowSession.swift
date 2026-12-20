@@ -109,8 +109,10 @@ import ZenCODECore
 /// (``ZenAppRuntime/activeVoiceWindowID``); the window is its host there
 /// (``ZenWindowVoiceHost``). While it is the active one and its model is a
 /// live voice model, the provider hears the microphone and speaks its
-/// answers. Esc (``handleEscape()``) stops the spoken answer and leaves the
-/// draft alone.
+/// answers. On a model that is not live, `/voice on` reads aloud the new
+/// answers of the tab the window shows: the conversation's, or those of the
+/// sub-agent whose tab is selected (``ZenSubAgentTranscriptModel``). Esc
+/// (``handleEscape()``) stops the spoken answer and leaves the draft alone.
 ///
 /// Every action returns at once; the work runs in tasks that hop to the chat
 /// actor.

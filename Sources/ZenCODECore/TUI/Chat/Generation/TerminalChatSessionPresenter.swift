@@ -205,12 +205,14 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
     }
 
     /// Closes the assistant block at a tool boundary. A streamed block is on
-    /// screen already; a held one (a live voice turn's) is written now.
+    /// screen already; a held one (a live voice turn's) is written now. The
+    /// block is read aloud unless a sub-agent's detail is read instead
+    /// (``TerminalVoiceReadingFocus``).
     private func closeAssistantBlock(of chat: TerminalChat) async {
         guard let block = await currentAssistantOutput?.closeBlock() else { return }
         await chat.writeAssistantContent(block.unwrittenText)
         if liveVoiceTurn == nil, !block.text.isEmpty {
-            await chat.voiceSession.readAnswerAloud(block.text)
+            await chat.voiceReadingFocus.readMainChatBlock(block.text)
         }
     }
 

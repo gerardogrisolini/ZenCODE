@@ -62,6 +62,16 @@ import ZenCODECore
 ///
 /// Every observed property is assigned only when it changes. When the agent
 /// leaves the snapshots, the model keeps the snapshot it showed last.
+///
+/// The same reads give the answers `/voice on` reads aloud on a model that is
+/// not live (``readAloud``): a ``ChatSubAgentReadAloudCursor`` follows every
+/// transcript applied, and the assistant blocks the agent completed since the
+/// previous one are handed on only by a read started while the tab is
+/// selected, and applied while it still is. The first read, the reads of a
+/// hidden tab, and the read that a selection starts or finds running read
+/// nothing aloud: selecting the tab never repeats what came before. That
+/// includes what the agent wrote while the tab was hidden but its snapshot did
+/// not reach the model yet (``select(_:isTextToSpeech:)``).
 @MainActor
 @Observable
 public final class ZenSubAgentTranscriptModel: Identifiable {
@@ -114,22 +124,40 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
     // MARK: Selection
 
     /// Whether the tab of the model is the selected tab of its window. The
-    /// window sets it whenever its selection changes, the opening of the tab
-    /// included. Selecting a tab with a read due reads the transcript at
-    /// once.
-    @ObservationIgnored var isSelected = false {
-        didSet {
-            guard isSelected, !oldValue, isReloadDue, !isStopped else { return }
-            selectionReloadTask?.cancel()
-            selectionReloadTask = Task { [weak self] in
-                await self?.reloadTranscript()
-            }
+    /// window sets it with ``select(_:isTextToSpeech:)`` whenever its
+    /// selection changes, the opening of the tab included.
+    @ObservationIgnored private(set) var isSelected = false
+
+    /// Sets ``isSelected``; a call that does not change it does nothing.
+    /// Selecting a tab with a read due reads the transcript at once. So does
+    /// selecting a tab that already started while `/voice on` reads aloud
+    /// (`isTextToSpeech`), due or not: the agent may have answered while the
+    /// tab was hidden before the update interval let its snapshot through, and
+    /// that read makes what it wrote the silent base, so the answer is not
+    /// read at the next update. The opening of the tab selects it before
+    /// ``start()``, which reads anyway. A read started before a change of
+    /// selection reads nothing aloud.
+    func select(_ isSelected: Bool, isTextToSpeech: Bool) {
+        guard isSelected != self.isSelected else { return }
+        self.isSelected = isSelected
+        readAloudStart = startedReadCount + 1
+        guard isSelected, !isStopped, isReloadDue || (isTextToSpeech && task != nil) else { return }
+        // What the agent completed while the tab was hidden is not read
+        // aloud: the cursor starts again from the first read applied from
+        // now on.
+        readAloudCursor = ChatSubAgentReadAloudCursor()
+        readAloudCursorStart = readAloudStart
+        selectionReloadTask?.cancel()
+        selectionReloadTask = Task { [weak self] in
+            await self?.reloadTranscript()
         }
     }
 
     // MARK: Composition
 
     @ObservationIgnored private let source: ZenSubAgentTranscriptSource
+    /// Takes each answer to read aloud (see the type's documentation).
+    @ObservationIgnored private let readAloud: (String) -> Void
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
     @ObservationIgnored private let updateInterval: Duration
     @ObservationIgnored private let resubscribeInterval: Duration
@@ -155,6 +183,13 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
     /// that answers after a later one was applied is stale.
     @ObservationIgnored private var startedReadCount: UInt64 = 0
     @ObservationIgnored private var appliedRead: UInt64 = 0
+    /// The assistant blocks of the transcripts applied, already seen.
+    @ObservationIgnored private var readAloudCursor = ChatSubAgentReadAloudCursor()
+    /// The first read whose transcript ``readAloudCursor`` follows.
+    @ObservationIgnored private var readAloudCursorStart: UInt64 = 0
+    /// The first read that may read aloud: the first one started after the
+    /// latest change of selection.
+    @ObservationIgnored private var readAloudStart: UInt64 = 0
     /// The updates applied (a batch of snapshots each), for tests.
     @ObservationIgnored private(set) var updateCount = 0
     /// The transcript reads, for tests.
@@ -165,6 +200,7 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
     ///   - snapshot: The agent's snapshot as the window knows it, shown until
     ///     the first update, and the reload key the reads start from.
     ///   - source: Where the snapshots and the transcript are read.
+    ///   - readAloud: Takes each new answer of the agent to read aloud.
     ///   - updateInterval: The shortest time between two applied updates
     ///     that do not change the agent's lifecycle.
     ///   - resubscribeInterval: The wait before a finished stream is
@@ -174,6 +210,7 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
         agentID: String,
         snapshot: DirectSubAgentRuntime.AgentSnapshot?,
         source: ZenSubAgentTranscriptSource,
+        readAloud: @escaping (String) -> Void = { _ in },
         updateInterval: Duration = ZenSubAgentTranscriptModel.defaultUpdateInterval,
         resubscribeInterval: Duration = ZenSubAgentTranscriptModel.defaultResubscribeInterval,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
@@ -184,6 +221,7 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
         // stream's first value, which repeats it, reads nothing more.
         reloadKey = snapshot.map(TerminalSubAgentReloadKey.init)
         self.source = source
+        self.readAloud = readAloud
         self.updateInterval = updateInterval
         self.resubscribeInterval = resubscribeInterval
         self.sleep = sleep
@@ -283,6 +321,7 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
         }
         guard read > appliedRead else { return }
         appliedRead = read
+        readAnswersAloud(of: transcript, read: read)
         // The rows keep the metadata of a call, and its output only when the
         // call failed (``ZenToolCallPayload``). The kinds the model keeps are
         // the reduced ones, so those are what the next read is compared with.
@@ -307,6 +346,18 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
         }
         if availability != .available {
             availability = .available
+        }
+    }
+
+    /// Moves the read-aloud cursor to the transcript of the read `read`, and
+    /// hands on the answers it finds new when the read may read aloud (see
+    /// the type's documentation).
+    private func readAnswersAloud(of transcript: ChatSubAgentTranscript, read: UInt64) {
+        guard read >= readAloudCursorStart else { return }
+        let answers = readAloudCursor.newAssistantTexts(in: transcript)
+        guard isSelected, read >= readAloudStart else { return }
+        for answer in answers {
+            readAloud(answer)
         }
     }
 

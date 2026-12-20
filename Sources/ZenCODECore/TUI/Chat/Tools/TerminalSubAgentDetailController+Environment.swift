@@ -36,6 +36,10 @@ extension TerminalSubAgentDetailController {
         /// Called when the panel moves between the agent list
         /// (`isChoosing`) and an agent's detail.
         var modeDidChange: @ChatSessionActor (_ isChoosing: Bool) async -> Void
+        /// Reads aloud a completed answer block of the agent `agentID` that a
+        /// transcript read added since the previous one, oldest first; called
+        /// only while that agent is the one shown.
+        var readAloud: @ChatSessionActor (_ agentID: String, _ text: String) async -> Void
         /// The shared-chat messages not read yet, read at every frame for the
         /// badge of the bottom border
         /// (``TerminalSubAgentDetailPanel/BorderStatus/unreadSharedChatCount``).
@@ -64,6 +68,7 @@ extension TerminalSubAgentDetailController {
             isCancelled: @escaping @ChatSessionActor () -> Bool,
             onClosed: @escaping @ChatSessionActor (CloseReason) async -> Void,
             modeDidChange: @escaping @ChatSessionActor (_ isChoosing: Bool) async -> Void = { _ in },
+            readAloud: @escaping @ChatSessionActor (_ agentID: String, _ text: String) async -> Void = { _, _ in },
             sharedChatUnreadCount: @escaping @ChatSessionActor () -> Int = { 0 },
             modelTitleResolver: @escaping (String) -> String = { $0 },
             standardErrorIsTerminal: Bool,
@@ -82,6 +87,7 @@ extension TerminalSubAgentDetailController {
             self.isCancelled = isCancelled
             self.onClosed = onClosed
             self.modeDidChange = modeDidChange
+            self.readAloud = readAloud
             self.sharedChatUnreadCount = sharedChatUnreadCount
             self.modelTitleResolver = modelTitleResolver
             self.standardErrorIsTerminal = standardErrorIsTerminal

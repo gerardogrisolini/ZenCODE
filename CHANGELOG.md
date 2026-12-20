@@ -41,8 +41,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 - **Voice:** `/voice on` now reads intermediate messages and final answers
   aloud on non-live models in the interactive terminal and macOS app, without
-  using the microphone. It uses
-  `say` on macOS and `espeak-ng` or `espeak` on Linux/WSL.
+  using the microphone. While one sub-agent's detail is open, it reads that
+  sub-agent's new replies instead of the main chat; switching sub-agents or
+  leaving the detail stops the reading, without replaying earlier messages. It
+  uses `say` on macOS and `espeak-ng` or `espeak` on Linux/WSL.
 
 - **Live voice:** ZenCODE no longer asks live models to announce every tool
   before using it. The general guidance to explain non-trivial actions remains.

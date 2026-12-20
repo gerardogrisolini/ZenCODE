@@ -86,6 +86,12 @@ or `espeak-ng` / `espeak` on Linux and WSL. The terminal shows 🔈 when ready,
 🔊 while reading and 🔇 when paused. Switching to a live model stops local
 speech. It never starts automatically and the choice is not saved.
 
+While the detail of one sub-agent is open, the reading follows that sub-agent
+instead of the main chat, in the `/subagent` detail of the interactive terminal
+or in the sub-agent's tab in the macOS app. Switching to another sub-agent stops
+the current reading. Leaving the detail stops it too, and the main chat is read
+again from its new messages, without replaying earlier ones.
+
 ### Starting and stopping
 
 Live voice starts automatically when the session model is live: at startup,

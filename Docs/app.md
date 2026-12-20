@@ -592,7 +592,9 @@ reader.
 you speak to the model and hear its answers. On other models, `/voice on`
 reads intermediate messages and final answers aloud in the active window
 using the macOS system voice,
-without opening the microphone. Changing windows stops local speech.
+without opening the microphone. Changing windows stops local speech. Select a
+sub-agent's tab to hear its new replies instead of the chat. Switching tabs
+stops the current reading without replaying earlier messages.
 `/voice off` stops voice, `/voice pause` suspends it, `/voice resume` resumes
 it, and `/voice` alone toggles pause/resume. Esc stops the current answer.
 

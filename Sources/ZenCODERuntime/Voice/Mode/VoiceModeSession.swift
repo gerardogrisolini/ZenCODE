@@ -422,6 +422,14 @@ public final class VoiceModeSession {
         await controller?.interruptPlayback()
     }
 
+    /// Stops the local reading of a model that is not live and drops the
+    /// blocks queued after it, e.g. when a sub-agent detail that reads aloud
+    /// closes or shows another agent. Voice stays on, and live voice is never
+    /// interrupted.
+    public func interruptReading() async {
+        await (controller as? TextToSpeechController)?.interruptPlayback()
+    }
+
     /// The controller reported that it started (`true`) or stopped
     /// (`false`) speaking an answer. A late report of a stopped controller
     /// changes nothing.
