@@ -4,12 +4,14 @@
 //
 
 import Foundation
-// `stat` and its `st_mode` and `st_dev` come from CoreFoundation's module on
-// Linux, so MemberImportVisibility needs it imported explicitly there.
-import CoreFoundation
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
+// MemberImportVisibility credits the C struct `stat` (`stat()`, `st_mode`,
+// `st_dev`, `st_ino`) to CoreFoundation or to CDispatch, whichever the compiler
+// reaches first, and that changes with the build configuration: import both.
+import CoreFoundation
+import CDispatch
 import Glibc
 #endif
 
