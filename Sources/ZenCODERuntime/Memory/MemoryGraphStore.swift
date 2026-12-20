@@ -441,8 +441,9 @@ package actor MemoryGraphStore {
     }
 
     /// The lexical rule alone: see ``similarActiveEntries(to:in:threshold:limit:semanticThreshold:semanticLimit:)``.
-    /// Only the engine's lexical scoring is used.
-    private static func lexicallySimilarActiveEntries(
+    /// Only the engine's lexical scoring is used. `/memory verify` reuses it
+    /// for the detail of one entry, without the vectors.
+    static func lexicallySimilarActiveEntries(
         to entry: GraphEntry,
         in graph: MemoryGraph,
         threshold: Float,
@@ -803,7 +804,7 @@ package actor MemoryGraphStore {
     }
 
     /// Journal order: newest first, with a stable tie-break.
-    private static func ordered(
+    static func ordered(
         _ entries: some Sequence<GraphEntry>
     ) -> [GraphEntry] {
         entries.sorted { lhs, rhs in

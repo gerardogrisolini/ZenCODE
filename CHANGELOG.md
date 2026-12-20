@@ -10,6 +10,22 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Added
+
+- **`/memory verify`:** `/memory verify` checks the active entries of the selected
+  profile in the project's graph against the checkout and against each other, and
+  `/memory verify <id>` checks one of them, with the entries to consolidate it
+  with and those in possible conflict with it. It is a manual, read-only check
+  that changes nothing and never runs by itself. It looks up the paths an entry
+  cites (file metadata only, no file read, no symbolic link followed) and flags a
+  missing path or a regular file whose modification time is later than the
+  entry's last change, which is only a hint to inspect. It pairs entries by
+  explicit `supersedes` or `contradicts` edges, equal titles, and opposite values
+  such as `true`/`false`, as candidates to review and not as a verdict on what is
+  true. Decisions and observations are told by their `decision`/`decisione` and
+  `observation`/`osservazione` tags. The Assistant's global graph is not checked.
+  See [Verifying project memory](Docs/memory.md#verifying-project-memory-with-memory-verify).
+
 ### Changed
 
 - **Voice:** `/voice on` now reads intermediate messages and final answers

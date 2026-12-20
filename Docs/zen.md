@@ -1227,6 +1227,8 @@ Commands start with `/`:
 - `/sessions restore [entry-id]` — restore in-place from a checkpoint, branching from that point; without an argument an interactive picker over the checkpoint entries opens.
 - `/memory` — browse the project memory of the current agent in a panel: its entries in the graph of the working directory, active and archived, newest first. Where the agent's memory tools allow it, the panel also archives, restores, and deletes the entry shown. `/` searches the entries in the panel, and the macOS app's memory sidebar has a search field for them; both use one rule of word matching. The panel needs the interactive terminal layout; without it, `/memory` prints a read-only index instead. Every `/memory` line also runs while a prompt is generating, as `/artifacts` does: the bare command, `/memory context`, and a wrong argument, which answers with the usage. In the macOS app the bare `/memory` shows or hides the memory sidebar instead, also while a prompt is generating, and `/memory context` and any other argument run there too. See [Browsing Project Memory](#browsing-project-memory).
 - `/memory context` — print the `<project-memory>` block that was sent to the model with the last prompt of the current session, as it was sent, followed by one line with its size in characters and an estimate of the tokens it takes (four characters per token: an estimate, not the model tokenizer's count); or say that the last prompt had none (also when the session has no prompt yet).
+- `/memory verify` — a manual, read-only check of the active entries of the selected agent in the project's graph, against the checkout and against each other. It flags a cited path that is missing or a file changed since the entry, and lists pairs to consolidate or in possible conflict. Its hints are not verdicts, and nothing is changed. See [Verifying project memory](memory.md#verifying-project-memory-with-memory-verify).
+- `/memory verify <id>` — the same check for one entry, with the entries to consolidate it with and those in possible conflict with it.
 
 **Attachments:**
 - `/attach` — open the terminal picker at the user's home directory to navigate and attach one or more image/video files to the next prompt. Press Space (or X) to tick or untick a file, `A` to tick every file of the folder and `N` to untick them; ticks are kept while you move between folders. Enter opens the folder (or `..`) under the cursor, or, on a file, attaches the ticked files; with nothing ticked, Enter on a file attaches that file. Press Esc or Q to cancel without changing pending attachments.
@@ -2472,8 +2474,9 @@ Without the interactive layout, `/memory` prints the same entries as a
 read-only text index and opens nothing: the newest 50, archived ones included and
 marked `[Archived]`, each with its category, title, ID, tags, and dates, and
 `More entries exist than the 50 shown.` when there are more; never an entry's
-content or vector. `/memory context` opens no panel in any channel, and any other
-argument answers `usage: /memory [context]`.
+content or vector. `/memory context` opens no panel in any channel, `/memory verify` and
+`/memory verify <id>` answer the check described below, and any other argument
+answers the usage.
 
 In the macOS app the bare `/memory`, and the **Memory** button of the toolbar,
 show and hide a memory sidebar instead, also while a prompt is generating: the
@@ -2485,6 +2488,8 @@ restore, and delete as the panel's keys, by the same grant. `/memory context`
 and any other argument run the shared command there too, and are refused
 while a prompt is generating. See
 [app.md](app.md#memory-sidebar).
+
+`/memory verify` and `/memory verify <id>` run a read-only check of the entries against the checkout and against each other. It only reports hints to inspect and changes nothing; see [Verifying project memory](memory.md#verifying-project-memory-with-memory-verify).
 
 ## ACP Mode
 

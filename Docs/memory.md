@@ -951,6 +951,71 @@ thresholds, graph hygiene, deduplication, re-embedding of a graph), it covers on
 entry at a time on an explicit key or button, and it never reaches another
 project's graph or another profile's entries.
 
+## Verifying project memory with `/memory verify`
+
+`/memory verify` is a manual, read-only check of the active entries that the
+selected profile owns in the workspace graph of the working directory. It runs
+only when you type it, locally, and reports hints to inspect, never a verdict.
+`/memory verify <id>` checks one of those entries and also lists the entries to
+consolidate it with and those in possible conflict with it. Both are commands of
+the shared `/memory` command, not `memory.*` tools, so the model does not call
+them.
+
+- **Scope.** Only the visible active entries of the selected profile (its name as
+  author, `Developer` without one; see [Ownership](#ownership)). Archived
+  entries, other profiles' entries, and the Assistant's global graph, which is
+  tied to no checkout, are neither checked nor paired. An id that no active entry
+  of the profile has (unknown, archived, or another profile's) gets the same
+  answer, not found; a malformed id is an error.
+- **Nothing is written.** No graph file, vector, embedding, or recall maintenance
+  is touched, nothing is sent to a provider, and no entry is archived, updated,
+  merged, or deleted. Changes stay with you: use `/memory` or the agent's
+  `memory.*` tools.
+- **Cited paths.** The paths an entry cites are read with the same rule as the
+  note on cited paths in the `<project-memory>` section above. Each one is looked
+  up under the workspace root, one component at a time, with `attributesOfItem`:
+  this reads file metadata only, opens no file, and follows no symbolic link,
+  inside or outside the workspace. A path is:
+  - **missing** only when its directory can be listed and does not hold the name
+    (the prose rules of that note apply);
+  - **changed** when it is a regular file whose modification time (mtime) is later
+    than the last change of the entry, `max(createdAt, updatedAt)`. The mtime is
+    only a hint: a checkout, a pull, a Git operation, or an editor can move it
+    without changing the content, and an older mtime proves nothing about the
+    content either;
+  - **unchanged** when it is a regular file not modified after the entry;
+  - **other** when it is a directory or another non-regular item: not compared;
+  - **excluded** when a symbolic link is on the way or a directory cannot be read:
+    never reported as missing.
+
+  An entry's status is *signals* (a missing or changed path), *no signal* (every
+  looked-up path is there and none changed), *no checkable source* (none could be
+  looked up), or *not checked* (the time budget ran out first).
+- **Kind.** The tags `decision` or `decisione` mark a decision, and `observation`
+  or `osservazione` an observation. Tags match whole, ignoring case and
+  surrounding spaces. With both families or neither, the entry is ordinary. The
+  content is never read to decide the kind.
+- **Consolidation candidates.** An explicit `supersedes` edge, or the same title
+  of at least three words (ignoring case and punctuation). The detail of an entry
+  also applies the lexical-similarity rule of `memory.write`, without vectors. A
+  candidate is for review: nothing is merged, and two entries in possible conflict
+  are never offered as candidates of each other.
+- **Possible conflicts.** An explicit `contradicts` edge, or two lines identical
+  except for one opposite value: `true`/`false`, `enabled`/`disabled`, or
+  `on`/`off`. A line counts only when it is significant: at least twelve letters
+  besides the value, or a code-like key before it (`cache.enabled=true`,
+  `publishesState: false`). `Enabled: true`, `yes`, and `no` are not compared. A
+  conflict is a pair to inspect: the check does not decide which side is right.
+- **Limits.** The check allows 5 seconds for path lookups across entries and
+  checks up to 30 paths per entry. Entries skipped when time runs out are
+  marked as not checked. The summary shows up to 6 flagged entries, newest
+  first, 2 paths per signal and 4 pairs per list. The detail shows up to
+  6 paths per category and 5 pairs per list. The report counts omitted items
+  and shortens evidence lines and paths to 100 characters.
+
+The check does not say whether an entry is true, valid, or current. It points to
+what to inspect.
+
 ## Memory cleanup
 
 Bulk cleanup of a graph runs only from `zen --setup` › Data management ›

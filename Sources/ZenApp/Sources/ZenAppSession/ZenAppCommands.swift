@@ -58,6 +58,7 @@ public enum ZenAppCommands {
         help: """
         /memory                      Show or hide the memory sidebar: the project memory of the current agent in this folder, newest first, archived entries included, loaded as you scroll; an entry opens to its content and metadata, and archives, restores, or deletes where the agent's memory tools allow it
         /memory context              Show the memory block of the last prompt
+        /memory verify [id]          Check the memory entries against the checkout and each other, or one entry by its ID (read-only)
         """,
         scope: .shared,
         availableDuringGeneration: true

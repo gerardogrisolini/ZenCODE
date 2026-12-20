@@ -81,8 +81,8 @@ struct ChatMemoryCommandTests {
         #expect(TerminalChat.shouldSuspendPanelInput(for: "/memory"))
 
         let memory = ChannelCommandCompletion.argumentSuggestions(for: "/memory", includingTerminalOnly: true)
-        #expect(memory.map(\.command) == ["context"])
-        #expect(memory.first?.requiresArgument == false)
+        #expect(memory.map(\.command) == ["context", "verify"])
+        #expect(memory.allSatisfy { !$0.requiresArgument && !$0.isGuide })
         // The alias is not advertised, and `tree`, `branches`, `checkpoint` stay the terminal's.
         let sessions = ChannelCommandCompletion.argumentSuggestions(for: "/sessions", includingTerminalOnly: true)
             .map(\.command)
@@ -97,7 +97,7 @@ struct ChatMemoryCommandTests {
         }
         #expect(completions("/mem") == ["/memory"])
         #expect(completions("/memory c") == ["context"])
-        #expect(completions("/memory ") == ["context"])
+        #expect(completions("/memory ") == ["context", "verify"])
         #expect(completions("/sessions mem") == [])
     }
 
@@ -109,6 +109,7 @@ struct ChatMemoryCommandTests {
         for line in [
             "/memory context", "/memory   context", "/memory\tcontext", "/memory\ncontext", "/memory CONTEXT",
             "/memory context now", "/memory x", "/memory --all", "/memoryx", "/memory-context", "/memor",
+            "/memory verify", "/memory VERIFY", "/memory verify 3F2504E0-4F89-11D3-9A0C-0305E82C3301",
             "/sessions memory", "memory", "", "  ",
         ] {
             #expect(!TerminalChat.memoryCommandOpensPanel(line), "\(line.debugDescription)")
@@ -196,7 +197,7 @@ struct ChatMemoryCommandTests {
                 #expect(outcome.action == .none)
             }
             let usage = ChatSessionNoticeText.text(for: .memoryUsage)
-            #expect(usage.hasPrefix("ZenCODE: usage: /memory [context]. "))
+            #expect(usage.hasPrefix("ZenCODE: usage: /memory [context|verify [id]]. "))
             #expect(usage.hasSuffix("\n"))
             #expect(ChatSessionNotice.memoryUsage.channel == .failure)
 

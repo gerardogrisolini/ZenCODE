@@ -19,7 +19,8 @@ extension TerminalChat {
     /// as `/memory   context` or `/memory<TAB>context`) and a wrong argument
     /// never do: they go to the shared command
     /// (``ChatSessionController/runMemoryCommand(line:)``), which answers the
-    /// block of the last prompt or the usage line `/memory [context]`.
+    /// block of the last prompt, the read-only report of `/memory verify [id]`,
+    /// or the usage line `/memory [context|verify [id]]`.
     nonisolated static func memoryCommandOpensPanel(_ command: String) -> Bool {
         let line = command.trimmingCharacters(in: .whitespacesAndNewlines)
         guard commandToken(from: line) == "/memory" else { return false }
@@ -55,7 +56,8 @@ extension TerminalChat {
     ///
     /// `/memory context` and every other argument are not the panel's: they
     /// run the shared command, which writes the memory block of the last
-    /// prompt or the usage line `/memory [context]`, and open nothing
+    /// prompt, the report of `/memory verify [id]`, or the usage line
+    /// `/memory [context|verify [id]]`, and open nothing
     /// (``memoryCommandOpensPanel(_:)``); like the bare command they run while
     /// a prompt is generating, and write their answer in the transcript.
     /// Without the interactive layout

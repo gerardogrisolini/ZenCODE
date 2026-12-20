@@ -190,18 +190,21 @@ extension TerminalChat {
     /// command opens the panel of the project memory of the current agent
     /// instead of writing the text index in the transcript (the panel archives,
     /// restores and deletes an entry where the agent's tools allow it),
-    /// `/memory context` and any other argument run the shared command. Like
+    /// `/memory context`, `/memory verify [id]`, and any other argument run the
+    /// shared command. Like
     /// `/artifacts`, every form of `/memory` runs while a prompt is generating
     /// (`generationActions` is `nil`, so the first word after the command does
     /// not matter): the bare command only opens the panel, `/memory context`
-    /// shows the memory block of the last prompt, and a wrong argument answers
-    /// with the usage, all of it without waiting for the turn in progress.
+    /// shows the memory block of the last prompt, `/memory verify [id]` writes
+    /// its read-only report (it never reaches the model), and a wrong argument
+    /// answers with the usage, all of it without waiting for the turn in progress.
     nonisolated static let memoryCommandDescriptor = ChatCommandDescriptor(
         command: "/memory",
         summary: "browse project memory",
         help: """
         /memory                      Browse the project memory of the current agent in a panel (↑↓ choose, Enter opens an entry, Esc or q closes the list; ↑↓ PgUp PgDn Home End scroll an entry, A archives, R restores, D deletes it after a Y confirmation, only the keys the agent's memory tools allow, Esc goes back); without the interactive terminal layout it prints the read-only index
         /memory context              Show the memory block of the last prompt
+        /memory verify [id]          Check the memory entries against the checkout and each other, or one entry by its ID (read-only)
         """,
         scope: .channel,
         availableDuringGeneration: true

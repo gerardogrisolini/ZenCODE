@@ -246,6 +246,76 @@ public final class MemoryService: @unchecked Sendable {
         Self.notifyMemoryEntriesChanged()
     }
 
+    // MARK: - Verification
+
+    /// `/memory verify`: the read-only check of every active entry `author`
+    /// owns in the workspace graph addressed by `target`, against the
+    /// checkout of that workspace and against each other (see
+    /// ``MemoryVerification``). The Assistant's global graph is not verified
+    /// and not opened (``MemoryVerification/Outcome/globalGraphNotVerified``).
+    /// Nothing is written: no graph file, no recall maintenance, no vector.
+    /// A cancelled call throws `CancellationError`.
+    package func verifyEntries(
+        target: MemoryGraphTarget?,
+        author: String? = nil,
+        limits: MemoryVerification.Limits = .default
+    ) async throws -> MemoryVerification.Outcome {
+        guard let snapshot = try await verificationSnapshot(target, author: author) else {
+            return .globalGraphNotVerified
+        }
+        let summary = MemoryVerification.summary(
+            of: snapshot.graph,
+            workspaceRoot: snapshot.workspaceRoot,
+            limits: limits,
+            fileManager: fileManager
+        )
+        try Task.checkCancellation()
+        return .summary(summary)
+    }
+
+    /// `/memory verify <id>`: the check of one entry, as
+    /// ``verifyEntries(target:author:limits:)``, with the entries to
+    /// consolidate it with and those in possible conflict with it. An id no
+    /// active entry of `author` has (unknown, archived, or another profile's)
+    /// is ``MemoryVerification/Outcome/notFound``, whichever it is; a malformed
+    /// id throws, as ``entry(id:target:author:)`` does.
+    package func verifyEntry(
+        id: String,
+        target: MemoryGraphTarget?,
+        author: String? = nil,
+        limits: MemoryVerification.Limits = .default
+    ) async throws -> MemoryVerification.Outcome {
+        let identifier = try MemoryIdentifier.validated(id)
+        guard let snapshot = try await verificationSnapshot(target, author: author) else {
+            return .globalGraphNotVerified
+        }
+        let entry = MemoryVerification.entry(
+            id: identifier,
+            in: snapshot.graph,
+            workspaceRoot: snapshot.workspaceRoot,
+            limits: limits,
+            fileManager: fileManager
+        )
+        try Task.checkCancellation()
+        return entry.map { .entry($0) } ?? .notFound
+    }
+
+    /// The snapshot `author` sees of the workspace graph of `target`, and the
+    /// root of that workspace; `nil` for the global graph, which is not opened.
+    private func verificationSnapshot(
+        _ target: MemoryGraphTarget?,
+        author: String?
+    ) async throws -> (graph: MemoryGraph, workspaceRoot: URL)? {
+        guard case .workspace(let workspaceRoot)? = target else {
+            guard target != nil else {
+                throw MemoryServiceError.scopeUnavailable("project")
+            }
+            return nil
+        }
+        let (store, visibility) = try await scoped(target, author: author)
+        return (try await store.verificationSnapshot(visibility: visibility), workspaceRoot)
+    }
+
     // MARK: - Store resolution
 
     /// The store of `target` and the scope `author` works in there.

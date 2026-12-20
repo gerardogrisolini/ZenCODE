@@ -188,10 +188,23 @@ public enum ChatSessionNotice: Sendable, Equatable {
     /// vectors (`ChatSessionController.runMemoryCommand(line:)`). An empty index
     /// says the agent has no entry.
     case memoryIndex(ChatMemoryIndex)
-    /// `/memory` with an argument other than `context`: the usage line
-    /// `/memory [context]`. Nothing is read or opened, so an interactive
-    /// channel shows no browser for it (`ChatSessionController.runMemoryCommand(line:)`).
-    /// Failure channel.
+    /// `/memory verify [id]`: the read-only check of the active entries of the
+    /// selected agent in its project memory (against the checkout they cite
+    /// and against each other), or of one entry by its ID, as the text the
+    /// operator reads (`ChatSessionController.runMemoryCommand(line:)`): the
+    /// counts, the entries with signals to check, the possible conflicts, the
+    /// consolidation proposal and the IDs that open the detail; or, for the
+    /// global memory of the Assistant, the statement that it is not verified.
+    /// The text carries titles, IDs, cited paths, dates, reasons and short
+    /// evidence lines, never the full content of an entry or a vector, and it
+    /// is already terminal-safe and bounded. It is an answer to the operator
+    /// only: the command starts no turn and adds nothing to the conversation or
+    /// to the memory block of a prompt. System channel.
+    case memoryVerification(String)
+    /// `/memory` with an argument that is none of `context`, `verify`, or
+    /// `verify <id>`: the usage line `/memory [context|verify [id]]`. Nothing
+    /// is read or opened, so an interactive channel shows no browser for it
+    /// (`ChatSessionController.runMemoryCommand(line:)`). Failure channel.
     case memoryUsage
     /// A saved session was loaded (`loadSavedSession`).
     case sessionLoaded(name: String, messageCount: Int)

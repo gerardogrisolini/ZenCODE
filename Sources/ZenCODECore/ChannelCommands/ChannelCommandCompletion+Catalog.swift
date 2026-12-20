@@ -83,7 +83,8 @@ extension ChannelCommandCompletion {
             argument("restore", "restore from a checkpoint")
         ],
         "/memory": [
-            argument("context", "show the memory block of the last prompt")
+            argument("context", "show the memory block of the last prompt"),
+            argument("verify", "check memory entries against the checkout")
         ],
         "/tasks": [
             argument("status", "show the task graph"),

@@ -178,7 +178,7 @@ swift build -c release --product zen
 /tools       Select tool groups (`/tools logs` browses this session's recent tool calls, kept in memory)
 /skills      Select, install, or uninstall prompt skills (`/skills uninstall`)
 /sessions    Manage sessions and checkpoint trees
-/memory      Browse the project memory of the current agent (`/memory context` shows the memory block of the last prompt)
+/memory      Browse the project memory of the current agent (`/memory verify [id]` checks its entries read-only against the checkout; `/memory context` shows the memory block of the last prompt)
 /attach      Attach image or video files to the next prompt
 /open        Open a referenced file, URL, or attachment
 /artifacts   Browse the files changed in the session and their diffs

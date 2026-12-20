@@ -94,6 +94,7 @@ extension ChatSessionNotice {
              .turnMemoryBlock,
              .noTurnMemoryBlock,
              .memoryIndex,
+             .memoryVerification,
              .sessionCompacted,
              .sessionLoaded,
              .checkpointRestored,

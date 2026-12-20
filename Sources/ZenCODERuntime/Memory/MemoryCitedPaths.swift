@@ -95,6 +95,62 @@ enum MemoryCitedPaths {
         return existing
     }
 
+    /// The workspace root read once, for a caller that reads many entries
+    /// (`/memory verify`). Its entries are asked what they are with
+    /// `attributesOfItem`, which does not follow a link, and a token with more
+    /// than one component is anchored on a directory or a symbolic link, never
+    /// through `fileExists` (which follows it): the caller can then refuse the
+    /// link instead of looking through it.
+    struct Root {
+        fileprivate let lookup: Lookup
+
+        init(_ workspaceRoot: URL, fileManager: FileManager = .default) {
+            let rootPath = workspaceRoot.standardizedFileURL.path
+            let rootPrefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+            let names = (try? fileManager.contentsOfDirectory(atPath: rootPath)) ?? []
+            let anchors = names.filter { name in
+                let type = (try? fileManager.attributesOfItem(atPath: rootPrefix + name))?[.type] as? FileAttributeType
+                return type == .typeDirectory || type == .typeSymbolicLink
+            }
+            lookup = Lookup(
+                rootPath: rootPath,
+                rootPrefix: rootPrefix,
+                rootEntries: Set(names),
+                fileManager: fileManager,
+                anchorDirectories: Set(anchors)
+            )
+        }
+
+        /// The standardized path of the root.
+        var path: String { lookup.rootPath }
+        /// Exact names of the entries directly under the root.
+        var entries: Set<String> { lookup.rootEntries }
+    }
+
+    /// Every path `text` cites under `root`, existing or not, read with the
+    /// rules of ``missing(in:workspaceRoot:fileManager:)``, relative to the
+    /// root, deduplicated and in order of first appearance. Nothing is looked
+    /// up: the caller decides how.
+    static func cited(in text: String, root: Root) -> [String] {
+        guard text.contains("/") else {
+            return []
+        }
+        let prefix = root.lookup.rootPrefix
+        var seen = Set<String>()
+        return candidates(in: text, lookup: root.lookup).compactMap { candidate in
+            guard candidate.path.hasPrefix(prefix) else { return nil }
+            let relative = String(candidate.path.dropFirst(prefix.count))
+            return !relative.isEmpty && seen.insert(relative).inserted ? relative : nil
+        }
+    }
+
+    /// Whether `name`, the last component of a missing path, has no extension
+    /// while one of `names` is named like it before its extension: the rule
+    /// that keeps prose about `Docs/architecture.md` from being reported.
+    static func isNamedLike(_ name: String, oneOf names: some Sequence<String>) -> Bool {
+        !name.isEmpty && !name.contains(".") && names.contains { nameWithoutExtension($0) == name }
+    }
+
     /// The one-line note for `paths`, or `nil` when none is missing. At most
     /// `limit` paths are named; the remainder is only counted.
     static func note(forMissing paths: [String], limit: Int = 5) -> String? {
@@ -148,13 +204,16 @@ enum MemoryCitedPaths {
     // MARK: - Token interpretation
 
     /// The workspace root as the heuristic sees it.
-    private struct Lookup {
+    fileprivate struct Lookup {
         let rootPath: String
         /// `rootPath` with a trailing `/`, to build paths and test containment.
         let rootPrefix: String
         /// Exact names of the entries directly under the root.
         let rootEntries: Set<String>
         let fileManager: FileManager
+        /// Entries of the root a multi-component token may start with, read
+        /// once without following links (``Root``); `nil`: ask `fileExists`.
+        var anchorDirectories: Set<String>? = nil
     }
 
     /// A token accepted as a path of this workspace.
@@ -231,12 +290,19 @@ enum MemoryCitedPaths {
         }
         if components.count > 1 {
             // `Package.swift/Package.resolved`: a file cannot hold a path.
-            var isDirectory: ObjCBool = false
-            guard lookup.fileManager.fileExists(
-                atPath: lookup.rootPrefix + String(anchor),
-                isDirectory: &isDirectory
-            ), isDirectory.boolValue else {
-                return nil
+            let anchor = String(anchor)
+            if let directories = lookup.anchorDirectories {
+                guard directories.contains(anchor) else {
+                    return nil
+                }
+            } else {
+                var isDirectory: ObjCBool = false
+                guard lookup.fileManager.fileExists(
+                    atPath: lookup.rootPrefix + anchor,
+                    isDirectory: &isDirectory
+                ), isDirectory.boolValue else {
+                    return nil
+                }
             }
         }
         let relative = components.joined(separator: "/")
@@ -249,10 +315,7 @@ enum MemoryCitedPaths {
     private static func isNamedLikeExistingEntry(_ path: String, lookup: Lookup) -> Bool {
         let url = URL(fileURLWithPath: path)
         let name = url.lastPathComponent
-        guard !name.isEmpty, !name.contains(".") else {
-            return false
-        }
-        if lookup.rootEntries.contains(where: { nameWithoutExtension($0) == name }) {
+        if isNamedLike(name, oneOf: lookup.rootEntries) {
             return true
         }
         let parent = url.deletingLastPathComponent().path
@@ -260,7 +323,7 @@ enum MemoryCitedPaths {
               let siblings = try? lookup.fileManager.contentsOfDirectory(atPath: parent) else {
             return false
         }
-        return siblings.contains { nameWithoutExtension($0) == name }
+        return isNamedLike(name, oneOf: siblings)
     }
 
     /// `architecture.md` → `architecture`; a leading dot (`.github`) is part of

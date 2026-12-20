@@ -221,8 +221,9 @@ Assistant), read through `MemoryService` as `memory.read` does (the
 author scope of [memory.md](memory.md#ownership)): the newest 50, archived
 entries included and marked, with the title and the metadata of each, never the
 content or the vector. `/memory context` answers the memory block of the last
-prompt (`turnMemoryBlock`, or `noTurnMemoryBlock`), and any other argument
-`memoryUsage`. The terminal declares its own `.channel`-scoped
+prompt (`turnMemoryBlock`, or `noTurnMemoryBlock`), `/memory verify` and `/memory verify <id>` answer the
+read-only check of [Memory Ownership and Persistence](#memory-ownership-and-persistence),
+and any other argument `memoryUsage`. The terminal declares its own `.channel`-scoped
 `memoryCommandDescriptor` in place of the shared one: the exact bare token opens
 a modal panel (`TerminalMemoryPanelController`) on the layout and keys of
 `/subagent`, `/artifacts`, and `/tools logs`, which lists every entry of the agent,
@@ -2722,6 +2723,15 @@ graph `<support>/memory/global/memory.graph.json` (`MemoryGraphTarget.global`,
 same format and registry) in every folder. Their format changes only through an
 explicit migration. Every `memory.*` tool refuses a `project` argument
 (`MemoryTool.ProjectArgumentError`), before anything is read or written.
+
+`/memory verify` and `/memory verify <id>` are a read-only check owned by
+`ZenCODERuntime`, in `Sources/ZenCODERuntime/Memory/MemoryVerification.swift`.
+They run on the workspace graph of the caller's profile, through the same
+read-only snapshot that `memory.read` takes (`MemoryService.verifyEntries(target:author:limits:)`
+and `verifyEntry(id:target:author:limits:)`); the Assistant's global graph is
+not opened. They read file metadata of the cited paths only, follow no symbolic
+link, write nothing, and are not `memory.*` tools. Their behavior and limits are
+in [memory.md](memory.md#verifying-project-memory-with-memory-verify).
 
 **Announced migration: memory graph version 4.** A graph is now two files:
 `memory.graph.json`, whose entries no longer carry `embedding`, and the binary
