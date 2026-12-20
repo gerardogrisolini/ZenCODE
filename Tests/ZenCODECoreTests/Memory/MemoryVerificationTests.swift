@@ -126,9 +126,15 @@ struct MemoryVerificationTests {
             workspaceRoot: checkout.root
         )).sources
 
-        #expect(sources.missing.isEmpty)
-        // A superuser reads the directory anyway; anyone else cannot.
-        if !FileManager.default.isReadableFile(atPath: directory) {
+        // A superuser (the Linux CI containers run as root) reads the directory
+        // anyway, so it is looked up as any other; anyone else cannot read it,
+        // and nothing under it is reported missing.
+        if FileManager.default.isReadableFile(atPath: directory) {
+            #expect(sources.changed.map(\.path) == ["Private/notes.md"])
+            #expect(sources.missing == ["Private/other.md"])
+            #expect(sources.excluded.isEmpty)
+        } else {
+            #expect(sources.missing.isEmpty)
             #expect(sources.excluded == ["Private/notes.md", "Private/other.md"])
         }
     }
