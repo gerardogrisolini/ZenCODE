@@ -46,11 +46,12 @@ extension ChannelCommandCompletion {
 
     /// Whether `command` also completes the slots after its first argument.
     ///
-    /// Only `/cron` does: its operands (schedule, cron fields, entry number,
+    /// `/cron` does: its operands (schedule, cron fields, entry number,
     /// mail recipient) form a small static grammar, whereas the later operands
-    /// of every other command are free-form ids, paths or text.
+    /// of most other commands are free-form ids, paths or text. `/review` does
+    /// for its free-form focus, whose every word keeps the `<focus>` guide.
     static func completesLaterArguments(of command: String) -> Bool {
-        command == "/cron"
+        command == "/cron" || command == "/review"
     }
 
     /// Rows for a slot after the first argument.
@@ -59,16 +60,22 @@ extension ChannelCommandCompletion {
     /// the cursor (the subcommand first) and `prefix` is that token up to the
     /// cursor. The result is final: already matched against `prefix` and
     /// ordered, because its guide rows are placeholders the prefix must not
-    /// filter out. Every command other than `/cron` yields nothing.
+    /// filter out. Every command other than `/cron` and `/review` yields
+    /// nothing.
     static func laterArgumentSuggestions(
         for command: String,
         precedingArguments: [String],
         prefix: String
     ) -> [ChannelCommandSuggestion] {
-        guard completesLaterArguments(of: command) else {
+        switch command {
+        case "/cron":
+            return cronLaterArgumentSuggestions(precedingArguments: precedingArguments, prefix: prefix)
+        case "/review":
+            // The focus is free-form text: every word of it keeps its guide.
+            return argumentSuggestions(for: command, includingTerminalOnly: true)
+        default:
             return []
         }
-        return cronLaterArgumentSuggestions(precedingArguments: precedingArguments, prefix: prefix)
     }
 
     static let argumentsByCommand: [String: [Argument]] = [
@@ -157,6 +164,9 @@ extension ChannelCommandCompletion {
             argument("on", "start Telegram control"),
             argument("off", "stop Telegram control")
         ],
+        "/review": [
+            guide("<focus>", "optional: what the review stresses, e.g. security or a path")
+        ],
         "/cron": [
             argument("list", "show scheduled prompts with their numbers"),
             argument(
@@ -196,6 +206,15 @@ extension ChannelCommandCompletion {
                 requiresArgument: requiresArgument
             ),
             isTerminalOnly: terminalOnly
+        )
+    }
+
+    /// A guide row of the catalog: it names what a free-form slot expects and
+    /// is never inserted.
+    private static func guide(_ command: String, _ summary: String) -> Argument {
+        Argument(
+            suggestion: ChannelCommandSuggestion(command: command, summary: summary, isGuide: true),
+            isTerminalOnly: false
         )
     }
 }

@@ -50,8 +50,9 @@ public struct ChannelCommandSuggestion: Sendable, Equatable {
 ///   and the command's first argument after it, from a static catalog
 ///   (``argumentSuggestions(for:includingTerminalOnly:)``), for commands the
 ///   operator can run only. Later slots are completed only for `/cron`, whose
-///   operands form a small static grammar; the later operands of every other
-///   command are free-form ids, paths or text.
+///   operands form a small static grammar, and for the free-form focus of
+///   `/review`, whose every word keeps its `<focus>` guide; the later operands
+///   of every other command are free-form ids, paths or text.
 /// - The leading `@name` token completes a mention, which mirrors the
 ///   shared-chat router grammar exactly.
 /// - Matching is case-sensitive, with the exact match first.
@@ -63,9 +64,9 @@ public enum ChannelCommandCompletion {
         /// The first argument of `command`, i.e. its subcommand slot.
         case argument(command: String)
         /// A slot after the first argument of a command with a static later
-        /// vocabulary (only `/cron`). The arguments already typed before the
-        /// token under the cursor travel with it, because what a slot means
-        /// depends on them.
+        /// vocabulary (`/cron`, and the focus guide of `/review`). The arguments
+        /// already typed before the token under the cursor travel with it,
+        /// because what a slot means depends on them.
         case laterArgument(command: String, precedingArguments: [String])
         /// The leading `@name` token of the draft.
         case mention
@@ -182,11 +183,12 @@ public enum ChannelCommandCompletion {
             guard commands.contains(where: { $0.command == command }) else {
                 return []
             }
-            return ordered(
-                argumentSuggestions(for: command, includingTerminalOnly: includingTerminalOnly),
-                prefix: token.prefix,
-                command: \.command
-            )
+            // A guide row is a placeholder such as `<focus>` that the typed
+            // prefix must not filter out. It follows the matching values, so
+            // Enter still accepts a value the prefix matches.
+            let arguments = argumentSuggestions(for: command, includingTerminalOnly: includingTerminalOnly)
+            return ordered(arguments.filter { !$0.isGuide }, prefix: token.prefix, command: \.command)
+                + arguments.filter(\.isGuide)
         case let .laterArgument(command, precedingArguments):
             // Same guard as above. The catalog matches the prefix itself and
             // returns the final list: its guide rows are placeholders such as

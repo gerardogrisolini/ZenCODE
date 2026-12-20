@@ -5,8 +5,9 @@
 //  Created by Gerardo Grisolini on 12/12/26.
 //
 //  Slash-command and `@mention` completion: the token under the cursor, the
-//  order of the matches, how a row is accepted with Tab and Enter, and the
-//  `/cron` schedule examples the completion offers.
+//  order of the matches, how a row is accepted with Tab and Enter, the
+//  `/cron` schedule examples the completion offers, and the `/review` focus
+//  guide.
 //
 
 import Testing
@@ -21,6 +22,7 @@ struct ChannelCommandCompletionTests {
         TerminalCommandSuggestion(command: "/stats", summary: ""),
         TerminalCommandSuggestion(command: "/tasks", summary: ""),
         TerminalCommandSuggestion(command: "/cron", summary: ""),
+        TerminalCommandSuggestion(command: "/review", summary: ""),
         TerminalCommandSuggestion(command: "@coordinator ", summary: "")
     ]
 
@@ -96,5 +98,37 @@ struct ChannelCommandCompletionTests {
         for example in ChannelCommandCompletion.cronScheduleExamples {
             _ = try ZenCronSchedule(parsing: example.command)
         }
+    }
+
+    @Test("/review shows the guide of its optional focus on every word, and Enter sends the line as typed")
+    func reviewFocusGuide() throws {
+        let rows = ChannelCommandCompletion.argumentSuggestions(for: "/review", includingTerminalOnly: false)
+        #expect(rows.map(\.command) == ["<focus>"])
+        #expect(rows.allSatisfy { $0.isGuide && !$0.requiresArgument })
+
+        // The typed focus never filters the guide out, a path or several words included.
+        for draft in ["/review ", "/review sec", "/review security and ", "/review Sources/A.swift conc"] {
+            #expect(Self.matches(draft) == ["<focus>"])
+        }
+        // The command itself completes as before, and a hidden /review leaks no guide.
+        #expect(Self.matches("/rev") == ["/review"])
+        let token = try #require(ChannelCommandCompletion.token(in: Array("/review "), cursor: nil))
+        #expect(ChannelCommandCompletion.matches(for: token, in: [], includingTerminalOnly: true).isEmpty)
+        // The app's composer asks without the terminal-only arguments and gets the same guide.
+        let review = [ChannelCommandSuggestion(command: "/review", summary: "")]
+        for draft in ["/review ", "/review sec", "/review security and "] {
+            let token = try #require(ChannelCommandCompletion.token(in: Array(draft), cursor: nil))
+            let rows = ChannelCommandCompletion.matches(for: token, in: review, includingTerminalOnly: false)
+            #expect(rows.map(\.command) == ["<focus>"])
+            #expect(rows.allSatisfy { $0.isGuide })
+        }
+
+        let context = TerminalPromptEditorContext(suggestions: Self.commands)
+        var editor = TerminalPromptEditor()
+        editor.buffer = Array("/review security")
+        editor.cursorIndex = editor.buffer.count
+        #expect(editor.apply(.tab, context: context) == .ignored)
+        #expect(String(editor.buffer) == "/review security")
+        #expect(editor.apply(.enter, context: context) == .submitted("/review security"))
     }
 }

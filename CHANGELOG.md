@@ -36,6 +36,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
   without operation evidence are left out and listed. The undo history keeps the
   last 20 turns and about 32 MiB in memory, and a new, loaded, or restored session
   starts it over. See [Terminal TUI Commands](Docs/zen.md#terminal-tui-commands).
+- **`/review` focus guide:** in the macOS app's composer and in the terminal
+  editor, completion now shows a `<focus>` guide after `/review`, on every word
+  of the optional focus. Like the `/cron` guides it is never inserted: Tab does
+  nothing and Return sends the line as typed.
 
 ### Changed
 
