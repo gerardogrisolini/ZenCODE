@@ -342,7 +342,7 @@ public struct ChatCommandRegistry: Sendable {
         ChatCommandDescriptor(
             command: "/undo",
             summary: "revert tracked file changes",
-            help: "/undo reverts the remaining tracked file changes of the last turn that changed files. /undo file <path>, /undo turn <n> (the turn number /artifacts shows), and /undo task <id> preview a selective undo without changing anything; /undo confirm <token> applies that preview."
+            help: "/undo reverts the remaining tracked file changes of the last turn that changed files. /undo file <path>, /undo turn <n> (the turn number /artifacts shows), and /undo task <id> revert the latest change of a file, the changes of a turn, or the changes of a delegated task; every form reverts at once, and only while each file is still as the change left it."
         ),
         ChatCommandDescriptor(
             command: "/tasks",

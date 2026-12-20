@@ -149,10 +149,9 @@ extension ChannelCommandCompletion {
             argument("--diff", "include patches")
         ],
         "/undo": [
-            argument("file", "preview undoing the last change of a file", requiresArgument: true),
-            argument("turn", "preview undoing a turn by its /artifacts number", requiresArgument: true),
-            argument("task", "preview undoing a delegated task's changes", requiresArgument: true),
-            argument("confirm", "apply the previewed undo with its token", requiresArgument: true)
+            argument("file", "undo the last change of a file", requiresArgument: true),
+            argument("turn", "undo a turn by its /artifacts number", requiresArgument: true),
+            argument("task", "undo a delegated task's changes", requiresArgument: true)
         ],
         "/stats": [
             argument("today", "today"),

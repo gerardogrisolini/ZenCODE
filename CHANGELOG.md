@@ -27,15 +27,15 @@ Release tags follow the strict `vX.Y.Z` contract described in
   See [Verifying project memory](Docs/memory.md#verifying-project-memory-with-memory-verify).
 - **Selective `/undo`:** `/undo file <path>` (the rest of the line is the path,
   spaces included), `/undo turn <n>` (the number `/artifacts` shows), and
-  `/undo task <id>` preview which tracked changes they would revert, and write
-  nothing. `/undo confirm <token>` applies a preview once, only while the session
-  and the tracked changes are unchanged. A preview of more than 50 files gets no
-  token, so narrow it instead. A task undo reverts only the changes its delegated
-  operations account for exactly: it is refused for a task ID that belongs to
-  several task graphs or for a file another agent also changed, and changes
-  without operation evidence are left out and listed. The undo history keeps the
-  last 20 turns and about 32 MiB in memory, and a new, loaded, or restored session
-  starts it over. See [Terminal TUI Commands](Docs/zen.md#terminal-tui-commands).
+  `/undo task <id>` revert the tracked changes they name at once, like `/undo`
+  alone, and only while each file is still exactly as the change left it; if one
+  is not, nothing is written. A task undo reverts only the changes its
+  delegated operations account for exactly: it is refused for a task ID that
+  belongs to several task graphs or for a file another agent also changed, and
+  the files changed without operation evidence are left out and not touched, and
+  listed after the result. The undo history keeps the last 20 turns and about
+  32 MiB in memory, and a new, loaded, or restored session starts it over. See
+  [Terminal TUI Commands](Docs/zen.md#terminal-tui-commands).
 - **`/review` focus guide:** in the macOS app's composer and in the terminal
   editor, completion now shows a `<focus>` guide after `/review`, on every word
   of the optional focus. Like the `/cron` guides it is never inserted: Tab does

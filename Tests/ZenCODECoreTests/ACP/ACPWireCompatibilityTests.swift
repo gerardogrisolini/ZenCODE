@@ -454,13 +454,12 @@ extension ACPCompatibilityTests {
     }
 
     /// `/undo` with arguments in an ACP session, answered at once under the
-    /// prompt's command fence: a preview is the shared text, with no patch on
-    /// the wire, and writes nothing; only `/undo confirm <token>` applies it;
-    /// a usage failure changes nothing; no form reaches the model; the
-    /// advertised command names the forms; and while Telegram drives the slot
-    /// every form is refused.
+    /// prompt's command fence: a selective undo applies at once and answers the
+    /// shared text, with no patch on the wire; a usage failure changes nothing;
+    /// no form reaches the model; the advertised command names the forms; and
+    /// while Telegram drives the slot every form is refused.
     @Test
-    func undoPreviewAndConfirmationAreAnsweredWithoutPatchesOrModel() async throws {
+    func selectiveUndoIsAppliedAtOnceWithoutPatchesOrModel() async throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("acp-wire-undo-\(UUID().uuidString)", isDirectory: true)
         let workspace = root.appendingPathComponent("workspace", isDirectory: true)
@@ -512,27 +511,15 @@ extension ACPCompatibilityTests {
                     .compactMap { ($0["content"] as? [String: Any])?["text"] as? String }
             }
 
-            let preview = try await prompt("/undo turn 1").joined()
-            #expect(preview.hasPrefix("Undo preview for turn 1: nothing has changed yet.\n"))
-            #expect(preview.contains("\n- restore a.txt (turn 1)\n"))
-            #expect(!preview.contains("```"))
-            #expect(!preview.contains("secret"))
-            #expect(try String(contentsOf: file, encoding: .utf8) == "secret a1\n")
-            let marker = try #require(preview.range(of: "Apply it with /undo confirm "))
-            let token = String(preview[marker.upperBound...].prefix(8))
-            #expect(token.count == 8)
-            #expect(token.allSatisfy { $0.isHexDigit })
-
+            let usage = "Use /undo, /undo file <path>, /undo turn <n>, or /undo task <id>."
             #expect(try await prompt("/undo turn") == [
-                "ZenCODE: /undo turn needs a turn number from /artifacts. "
-                    + "Use /undo, /undo file <path>, /undo turn <n>, /undo task <id>, or /undo confirm <token>.",
+                "ZenCODE: /undo turn needs a turn number from /artifacts. \(usage)",
             ])
             #expect(try String(contentsOf: file, encoding: .utf8) == "secret a1\n")
-            #expect(try await prompt("/undo confirm \(token)") == ["File changes reverted."])
+
+            #expect(try await prompt("/undo turn 1") == ["File changes reverted."])
             #expect(try String(contentsOf: file, encoding: .utf8) == "a0\n")
-            #expect(try await prompt("/undo confirm \(token)") == [
-                "This undo preview is no longer valid: preview the undo again.",
-            ])
+            #expect(try await prompt("/undo turn 1") == ["The file changes of turn 1 were already undone."])
             #expect(await backend.prompts().isEmpty)
 
             let epoch = await bridge.sessionEpochForTesting(sessionID: sessionID)
@@ -542,12 +529,12 @@ extension ACPCompatibilityTests {
             let undo = (advertised?["availableCommands"] as? [[String: Any]])?
                 .first { $0["name"] as? String == "undo" }
             #expect((undo?["input"] as? [String: Any])?["hint"] as? String
-                == "file <path>, turn <n>, task <id>, or confirm <token>")
+                == "file <path>, turn <n>, or task <id>")
 
             // Telegram drives the slot: every form of /undo is refused.
             #expect(await bridge.setTelegramDrivingForTesting(true, sessionID: sessionID))
             let refusal = ZenCODEACPBridge.acpImmediateText(ChatSlotAdmission.dormantRefusalText)
-            for line in ["/undo", "/undo turn 1", "/undo file a.txt", "/undo confirm \(token)"] {
+            for line in ["/undo", "/undo turn 1", "/undo file a.txt", "/undo task t1"] {
                 #expect(try await prompt(line) == [refusal], "\(line.debugDescription)")
             }
             #expect(await backend.prompts().isEmpty)

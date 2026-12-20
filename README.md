@@ -188,7 +188,7 @@ swift build -c release --product zen
 /artifacts   Browse the files changed in the session and their diffs
 /changes     Review the latest tracked file changes
 /stats       Show response times and token usage by date, provider, and model
-/undo        Revert the latest tracked agent changes, or preview and confirm a selective undo
+/undo        Revert the latest tracked agent changes, or those of a file, a turn, or a delegated task
 /tasks       Inspect, retry, cancel, or clear the session task graph
 /plan        Create, save, load, approve, inspect, or clear a delegated session plan
 /goal        Work until complete or genuinely blocked; delegate when useful

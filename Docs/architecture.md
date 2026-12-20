@@ -3239,31 +3239,30 @@ the session ID: each finished turn keeps its summary entries with their exact
 before and after images, the final image of each file, and the operations of its
 tool calls with the agent, task, and task-graph identity. It holds the last 20
 turns and about 32 MiB of evidence, always keeping the newest turn.
-`resetFileArtifactState()` replaces it, with any pending preview, at a new,
-loaded, or restored session, even one that reuses the session ID.
+`resetFileArtifactState()` replaces it at a new, loaded, or restored session,
+even one that reuses the session ID.
 
 A selection is planned from this history alone (`ChatSessionController+FileUndo.swift`)
 and then checked on disk (`TurnFileChangeUndoFileSystem.swift`): each file must be
 a regular file or absent, inside the working directory, reached without a
 symbolic link and outside `.git`, and hold exactly the image the newest reverted
-change left. The check runs for the preview, again when the undo is applied, and
-once more right before each write. A file whose selected changes do not chain
-exactly, with nothing untracked between them, or that changed in a later turn,
-refuses the selection. A task
-selection also refuses a task ID bound to several graphs and changes shared with
-another agent, and leaves out changes without operation evidence. Writes are not
-a transaction: a failure stops the undo, keeps what was restored, and reports the
+change left. The check runs when the selection is planned, again when the undo is
+applied, and once more right before each write. A file whose selected changes do
+not chain exactly, with nothing untracked between them, or that changed in a
+later turn, refuses the selection. A task selection also refuses a task ID bound
+to several graphs and changes shared with another agent, and leaves out, without
+touching them, changes without operation evidence. Writes are not a
+transaction: a failure stops the undo, keeps what was restored, and reports the
 restored and kept paths. A removed file is recreated with mode `0600`, since its
 mode is not tracked; a restored file keeps its current mode.
 
-A preview is a `ChatPendingFileUndo` bound to the session ID, the history
-`epoch`, and the plan's `revision`. An undo, a turn, or a session change
-invalidates it, and its confirmation consumes it either way. A preview of more
-than `ChatFileUndoPreviewPresentation.maximumConfirmableFiles` (50) files gets no
-token. After an applied undo, `lastFileChangeSummary` becomes the residue of the
-last turn, which `/changes` and `/review` read. ACP answers `/undo` itself, and
-its preview carries no patch; the TUI shows the reverted changes as they were
-applied, up to 32 KiB of diff.
+`/undo`, `/undo file <path>`, `/undo turn <n>`, and `/undo task <id>` all go
+through `ChatSessionController.undoFileChanges(_:)`: the selection is planned,
+checked, and applied at once. A task undo that was applied also reports the plan's
+`unattributedPaths`, the changes it left out, in a second `fileChangesNotUndone`
+notice after `fileChangesReverted`. After an applied undo, `lastFileChangeSummary`
+becomes the residue of the last turn, which `/changes` and `/review` read. ACP
+answers `/undo` itself, with the same text and no patch.
 
 The review prompt builds its tracked-change section with
 `PlanningCommandKernel.reviewChangeSummarySection(_:focus:)`

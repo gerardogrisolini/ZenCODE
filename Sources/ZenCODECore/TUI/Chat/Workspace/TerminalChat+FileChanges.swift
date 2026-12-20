@@ -189,33 +189,4 @@ extension TerminalChat {
             includeHistoryHeadings: false
         )
     }
-
-    /// The diff evidence an undo preview shows, shared by its files in order:
-    /// past it a file shows the leading part of its patch, or the byte-limit
-    /// explanation (``FileChangeArtifactMapper/truncatedPatchExplanation(shown:total:)``).
-    nonisolated static let fileUndoPreviewDiffByteLimit = 32 * 1024
-
-    /// Writes an undo preview (``ChatSessionNotice/fileUndoPreview(_:)``): the
-    /// shared text of its files; then, for a preview that can be confirmed,
-    /// the tracked changes it reverts, under a heading that says they are
-    /// shown as they were applied (the renderer of `/changes diff`, bounded by
-    /// ``fileUndoPreviewDiffByteLimit``, never an inverted patch); then the
-    /// closing line, so the confirmation follows the diffs. Nothing is read
-    /// from the worktree.
-    func writeFileUndoPreview(_ preview: ChatFileUndoPreviewPresentation) async {
-        await writeSystemMessage(ChatSessionNoticeText.fileUndoPreviewBody(preview))
-        if preview.confirmationToken != nil, !preview.trackedChanges.entries.isEmpty {
-            await writeSystemMessage(ChatSessionNoticeText.fileUndoTrackedChangesHeading + "\n")
-            let artifacts = FileChangeArtifactMapper.artifacts(
-                from: preview.trackedChanges,
-                workingDirectory: configuration.workingDirectory,
-                turnByteLimit: Self.fileUndoPreviewDiffByteLimit
-            )
-            await writeFileArtifacts(
-                [.init(number: 1, artifacts: artifacts)],
-                includeHistoryHeadings: false
-            )
-        }
-        await writeSystemMessage(ChatSessionNoticeText.fileUndoPreviewClosing(preview))
-    }
 }

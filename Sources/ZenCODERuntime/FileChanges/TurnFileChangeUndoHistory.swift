@@ -126,8 +126,6 @@ package struct TurnFileChangeUndoRefusal: Error, Sendable, Equatable, LocalizedE
         case unsafePath
         /// No exact snapshot of a file before or after its change.
         case unavailable
-        /// The confirmation does not match the current preview.
-        case staleConfirmation
     }
 
     package let reason: Reason
@@ -164,8 +162,6 @@ package struct TurnFileChangeUndoRefusal: Error, Sendable, Equatable, LocalizedE
             "Undo refuses these paths, so nothing was undone:"
         case .unavailable:
             "Undo is not available for these file changes:"
-        case .staleConfirmation:
-            "This undo preview is no longer valid: preview the undo again."
         }
     }
 
@@ -193,10 +189,6 @@ package struct TurnFileChangeUndoPlan: Sendable, Equatable {
         /// The path as the summary shows it.
         package let path: String
         package let action: Action
-        /// The `/artifacts` numbers of the reverted turns, newest first.
-        package let turnNumbers: [UInt64]
-        /// The reverted summary entries, newest first: one per turn.
-        package let entries: [TurnFileChangeSummary.Entry]
         let absolutePath: String
         /// The image the newest reverted change left, which the file must have.
         let expectedImage: TurnFileChangeImage
@@ -209,17 +201,9 @@ package struct TurnFileChangeUndoPlan: Sendable, Equatable {
     /// Sorted by path.
     package let files: [File]
     /// For a task: the remaining changes of the task's turns that no recorded
-    /// operation covers (a shell command, an MCP tool, a manual edit), shown
+    /// operation covers (a shell command, an MCP tool, a manual edit), reported
     /// as left out. Never attributed to the task, never reverted by the plan.
     package let unattributedPaths: [String]
-    /// The history revision the plan was made from.
-    let revision: UInt64
-
-    /// The reverted entries as one summary, for presentation: a file that
-    /// several turns changed appears once per turn, newest first.
-    package var summary: TurnFileChangeSummary {
-        TurnFileChangeSummary(entries: files.flatMap(\.entries))
-    }
 }
 
 /// The tracked file changes of the session's turns that undo can still
@@ -271,13 +255,9 @@ struct TurnFileChangeUndoHistory: Sendable {
     static let defaultMaximumBytes = 32 * 1024 * 1024
 
     let sessionID: String?
-    /// The identity of this history: a preview confirms only against it.
-    let epoch = UUID()
     let maximumTurns: Int
     let maximumBytes: Int
     private(set) var records: [Record] = []
-    /// Advances at every change, so a preview confirms only against the data it saw.
-    private(set) var revision: UInt64 = 0
     private var nextSequence: UInt64 = 1
 
     init(
@@ -331,7 +311,6 @@ struct TurnFileChangeUndoHistory: Sendable {
         while records.count > 1, records.count > maximumTurns || byteCount > maximumBytes {
             records.removeFirst()
         }
-        revision &+= 1
     }
 
     mutating func markUndone(_ keys: [EntryKey]) {
@@ -340,7 +319,6 @@ struct TurnFileChangeUndoHistory: Sendable {
                   records[recordIndex].entries.indices.contains(key.index) else { continue }
             records[recordIndex].entries[key.index].isUndone = true
         }
-        revision &+= 1
     }
 
     static func beforeImage(of entry: TurnFileChangeSummary.Entry) -> TurnFileChangeImage? {
@@ -481,8 +459,6 @@ struct TurnFileChangeUndoHistory: Sendable {
             files.append(TurnFileChangeUndoPlan.File(
                 path: newest.entry.path,
                 action: action,
-                turnNumbers: ordered.compactMap { record(of: $0)?.turnNumber },
-                entries: ordered.compactMap { entry($0)?.entry },
                 absolutePath: path,
                 expectedImage: expectedImage,
                 restoredData: restoredData,
@@ -499,8 +475,7 @@ struct TurnFileChangeUndoHistory: Sendable {
         guard !files.isEmpty else { return .failure(.init(.noTrackedChanges)) }
         files.sort { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
         return .success(TurnFileChangeUndoPlan(
-            selection: selection, files: files,
-            unattributedPaths: unattributedPaths, revision: revision
+            selection: selection, files: files, unattributedPaths: unattributedPaths
         ))
     }
 

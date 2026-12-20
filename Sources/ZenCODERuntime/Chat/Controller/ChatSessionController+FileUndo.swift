@@ -5,33 +5,11 @@
 
 import Foundation
 
-/// The plan of the last undo preview, bound to the session and to the undo
-/// history it was made from (its identity and, in the plan, its revision).
-struct ChatPendingFileUndo: Sendable {
-    let token: String
-    let sessionID: String
-    let historyEpoch: UUID
-    let plan: TurnFileChangeUndoPlan
-}
-
-/// An undo preview: the files ``ChatSessionController/confirmFileUndo(token:)``
-/// restores when it receives ``token``.
-package struct ChatFileUndoPreview: Sendable, Equatable {
-    /// Confirms this preview only, while the session and the tracked changes
-    /// are the ones it was made from.
-    package let token: String
-    package let plan: TurnFileChangeUndoPlan
-}
-
 /// What the arguments of a `/undo` line ask for
 /// (``ChatSessionController/fileUndoRequest(fromArguments:)``).
 enum ChatFileUndoRequest: Sendable, Equatable {
-    /// `/undo` alone: the last turn, at once.
-    case latestTurn
-    /// `/undo file|turn|task`: a preview of `selection`, named `label`.
-    case preview(TurnFileChangeUndoSelection, label: String)
-    /// `/undo confirm <token>`.
-    case confirm(token: String)
+    /// `/undo` alone, or `/undo file|turn|task`: the undo of `selection`, at once.
+    case selection(TurnFileChangeUndoSelection)
     /// Arguments `/undo` does not read; `problem` is terminal-safe.
     case invalid(problem: String)
 }
@@ -48,7 +26,7 @@ enum ChatFileUndoRequest: Sendable, Equatable {
 /// right before each write. Nothing runs Git, so the index is untouched.
 ///
 /// The history is runtime-only and bounded; it is replaced at a new, loaded
-/// or restored session, which also invalidates a pending preview.
+/// or restored session.
 extension ChatSessionController {
     /// `true` while a turn runs or records file changes: undo neither plans
     /// nor writes then, since its writes would become the turn's changes.
@@ -56,99 +34,11 @@ extension ChatSessionController {
         activeFileArtifactTurn != nil || runningTurnPresenter != nil || realtimeVoiceTurn != nil
     }
 
-    /// Plans `selection` and checks every file of it, writing nothing. The
-    /// preview replaces the previous one, and ``confirmFileUndo(token:)``
-    /// applies it with its token while nothing changed meanwhile.
-    package func previewFileUndo(
-        _ selection: TurnFileChangeUndoSelection
-    ) -> Result<ChatFileUndoPreview, TurnFileChangeUndoRefusal> {
-        pendingFileUndo = nil
+    /// Plans `selection`, checks every file of it, and applies it at once: the
+    /// remaining changes of the last turn that changed files for `/undo`
+    /// alone, or what `/undo file|turn|task` names. A refusal writes nothing.
+    package func undoFileChanges(_ selection: TurnFileChangeUndoSelection) -> TurnFileChangeUndoResult {
         switch verifiedFileUndoPlan(selection) {
-        case let .failure(refusal):
-            return .failure(refusal)
-        case let .success(plan):
-            let token = String(UUID().uuidString.lowercased().prefix(8))
-            pendingFileUndo = ChatPendingFileUndo(
-                token: token, sessionID: sessionID,
-                historyEpoch: fileUndoHistory.epoch, plan: plan
-            )
-            return .success(ChatFileUndoPreview(token: token, plan: plan))
-        }
-    }
-
-    /// Applies the pending preview whose token is `token`: refused, writing
-    /// nothing, when there is none, when the session or the tracked changes
-    /// changed since the preview (a turn, another undo, a session change), or
-    /// while a turn runs. A matching preview is consumed either way.
-    package func confirmFileUndo(token: String) -> TurnFileChangeUndoResult {
-        let token = token.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard let pending = pendingFileUndo, !token.isEmpty, pending.token == token else {
-            return .refused(.init(.staleConfirmation))
-        }
-        pendingFileUndo = nil
-        guard pending.sessionID == sessionID,
-              pending.historyEpoch == fileUndoHistory.epoch,
-              pending.plan.revision == fileUndoHistory.revision else {
-            return .refused(.init(.staleConfirmation))
-        }
-        guard !isRecordingFileChanges else { return .refused(.init(.turnInProgress)) }
-        return applyFileUndo(pending.plan)
-    }
-
-    /// Forgets the pending preview, if any.
-    package func discardFileUndoPreview() {
-        pendingFileUndo = nil
-    }
-
-    /// `/undo file|turn|task`: the preview of `selection`, named `label`, as
-    /// the notice the channels present, or the refusal of the selection, with
-    /// its paths terminal-safe. Nothing is written. A selection of more files
-    /// than ``ChatFileUndoPreviewPresentation/maximumConfirmableFiles`` gets no
-    /// token and its preview is discarded, so it cannot be confirmed blindly.
-    func fileUndoPreviewNotice(
-        _ selection: TurnFileChangeUndoSelection,
-        label: String
-    ) -> ChatSessionNotice {
-        switch previewFileUndo(selection) {
-        case let .failure(refusal):
-            return .fileChangesNotUndone(description: ChatSessionNoticeText.fileUndoRefusalText(refusal))
-        case let .success(preview):
-            let plan = preview.plan
-            let isConfirmable = plan.files.count <= ChatFileUndoPreviewPresentation.maximumConfirmableFiles
-            if !isConfirmable {
-                discardFileUndoPreview()
-            }
-            return .fileUndoPreview(ChatFileUndoPreviewPresentation(
-                selection: label,
-                files: plan.files.map { file in
-                    ChatFileUndoPreviewPresentation.File(
-                        path: file.path,
-                        action: Self.previewAction(file.action),
-                        turnNumbers: file.turnNumbers
-                    )
-                },
-                excludedPaths: plan.unattributedPaths,
-                confirmationToken: isConfirmable ? preview.token : nil,
-                trackedChanges: plan.summary
-            ))
-        }
-    }
-
-    private static func previewAction(
-        _ action: TurnFileChangeUndoPlan.File.Action
-    ) -> ChatFileUndoPreviewPresentation.Action {
-        switch action {
-        case .restore: .restore
-        case .remove: .remove
-        case .recreate: .recreate
-        case .none: .none
-        }
-    }
-
-    /// `/undo` alone: the remaining changes of the last turn that changed
-    /// files, planned, checked and applied at once.
-    package func undoLatestFileChanges() -> TurnFileChangeUndoResult {
-        switch verifiedFileUndoPlan(.latestTurn) {
         case let .failure(refusal):
             return .refused(refusal)
         case let .success(plan):
@@ -179,7 +69,6 @@ extension ChatSessionController {
         if !revertedKeys.isEmpty {
             fileUndoHistory.markUndone(revertedKeys)
             lastFileChangeSummary = fileUndoHistory.latestResidualSummary
-            pendingFileUndo = nil
         }
         return result
     }

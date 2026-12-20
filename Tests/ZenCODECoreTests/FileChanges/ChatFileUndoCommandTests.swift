@@ -5,27 +5,27 @@
 
 import Foundation
 import Testing
+import ToolCore
 @testable import ZenCODECore
 @testable import ZenCODERuntime
 
 /// `/undo` with arguments through the real command dispatcher, on synthetic
 /// workspaces recorded by the real tool executor: the forms it reads, the
-/// previews that write nothing, the single-use confirmation, the conflicts,
-/// the selections too large to confirm, and terminal-safe texts.
+/// selective undo that applies at once, the conflicts that refuse it, the
+/// files a task undo leaves out, and terminal-safe texts.
 @Suite
 struct ChatFileUndoCommandTests {
     // MARK: - Syntax
 
     @Test("Each form of /undo reads its operand as typed, the action in any case", arguments: [
-        ("", ChatFileUndoRequest.latestTurn),
-        ("   ", .latestTurn),
-        ("file a.txt", .preview(.file("a.txt"), label: "file a.txt")),
-        ("FILE   my  file.txt  ", .preview(.file("my  file.txt"), label: "file my  file.txt")),
-        ("file sub dir/a b.txt", .preview(.file("sub dir/a b.txt"), label: "file sub dir/a b.txt")),
-        ("turn 3", .preview(.turn(3), label: "turn 3")),
-        ("Turn 007", .preview(.turn(7), label: "turn 7")),
-        ("task review-1", .preview(.task("review-1"), label: "task review-1")),
-        ("confirm 1a2b3c4d", .confirm(token: "1a2b3c4d")),
+        ("", ChatFileUndoRequest.selection(.latestTurn)),
+        ("   ", .selection(.latestTurn)),
+        ("file a.txt", .selection(.file("a.txt"))),
+        ("FILE   my  file.txt  ", .selection(.file("my  file.txt"))),
+        ("file sub dir/a b.txt", .selection(.file("sub dir/a b.txt"))),
+        ("turn 3", .selection(.turn(3))),
+        ("Turn 007", .selection(.turn(7))),
+        ("task review-1", .selection(.task("review-1"))),
     ])
     func eachFormReadsItsOperand(arguments: String, expected: ChatFileUndoRequest) {
         #expect(ChatSessionController.fileUndoRequest(fromArguments: arguments) == expected)
@@ -33,7 +33,7 @@ struct ChatFileUndoCommandTests {
 
     @Test("Incomplete, ambiguous or unknown arguments are refused, never read as the bare /undo", arguments: [
         "file", "file   ", "turn", "turn 1 2", "turn abc", "turn -1", "turn +1", "turn 1.5", "turn ٣",
-        "turn 99999999999999999999999", "task", "task a b", "confirm", "confirm a b", "files a.txt",
+        "turn 99999999999999999999999", "task", "task a b", "confirm", "confirm x", "files a.txt",
         "latest", "all", "--force", "\u{1B}[2J",
     ])
     func incompleteOrAmbiguousArgumentsAreRefused(arguments: String) {
@@ -56,7 +56,7 @@ struct ChatFileUndoCommandTests {
 
             for line in [
                 "/undo file", "/undo turn", "/undo turn x", "/undo turn 1 2", "/undo task", "/undo task a b",
-                "/undo confirm", "/undo everything", "/undo latest", "/undo \u{1B}[2Jwipe",
+                "/undo everything", "/undo latest", "/undo \u{1B}[2Jwipe",
             ] {
                 let outcome = await controller.handleCommandLine(line, context: [])
                 guard outcome.notices.count == 1, case let .fileUndoUsage(problem) = outcome.notices[0] else {
@@ -64,9 +64,15 @@ struct ChatFileUndoCommandTests {
                     continue
                 }
                 #expect(!problem.contains("\u{1B}"), "\(line.debugDescription)")
-                #expect(ChatSessionNoticeText.text(for: outcome.notices[0]).contains("/undo confirm <token>"))
+                let text = ChatSessionNoticeText.text(for: outcome.notices[0])
+                #expect(text.contains(ChatSessionNoticeText.fileUndoUsageLine))
+                #expect(!text.contains("<token>"))
                 #expect(outcome.notices[0].channel == .failure)
             }
+            // The former action of the preview is unknown now, like any other word.
+            #expect(await controller.handleCommandLine("/undo confirm x", context: []).notices == [
+                .fileUndoUsage(problem: "Unknown /undo action 'confirm'."),
+            ])
             // A selection the history does not hold is refused, not widened.
             #expect(await controller.handleCommandLine("/undo file other.txt", context: []).notices == [
                 .fileChangesNotUndone(description: "No tracked change of other.txt to undo."),
@@ -84,10 +90,10 @@ struct ChatFileUndoCommandTests {
         }
     }
 
-    // MARK: - Preview and confirmation
+    // MARK: - Immediate undo
 
-    @Test("A preview writes nothing, and only its token applies it, once")
-    func aPreviewWritesNothingAndItsTokenAppliesItOnce() async throws {
+    @Test("A selective undo applies at once, restores exactly what it selects, and leaves the rest")
+    func aSelectiveUndoAppliesAtOnce() async throws {
         try await ChatFixture.run { fixture in
             let controller = try fixture.makeController()
             let workspace = fixture.workspace
@@ -100,72 +106,34 @@ struct ChatFileUndoCommandTests {
             _ = try await ChatFileUndoControllerTests.recordTurn(on: controller, in: workspace) { turn in
                 try await turn.ownWrite("b.txt", "b1")
             }
-            let recorded = files.snapshot("a.txt", "my file.txt", "b.txt")
 
             // A path with spaces, from the first turn.
-            let outcome = await controller.handleCommandLine("/undo file my file.txt", context: [])
-            let preview = try #require(Self.preview(in: outcome))
-            #expect(preview.selection == "file my file.txt")
-            #expect(preview.files == [.init(path: "my file.txt", action: .remove, turnNumbers: [1])])
-            #expect(preview.excludedPaths.isEmpty)
-            #expect(preview.trackedChanges.entries.map(\.path) == ["my file.txt"])
-            let token = try #require(preview.confirmationToken)
-            let text = ChatSessionNoticeText.text(for: outcome.notices[0])
-            #expect(text.hasPrefix("Undo preview for file my file.txt: nothing has changed yet.\n"))
-            #expect(text.contains("\n- delete my file.txt (turn 1, created by the changes)\n"))
-            #expect(text.hasSuffix(
-                "Apply it with /undo confirm \(token). A new turn, another undo or preview, or a session change cancels this preview.\n"
-            ))
-            #expect(outcome.notices[0].channel == .system)
-            #expect(files.snapshot("a.txt", "my file.txt", "b.txt") == recorded)
-            #expect(await controller.lastFileChangeSummary?.entries.map(\.path) == ["b.txt"])
-
-            // A wrong token applies nothing and leaves the preview pending.
-            #expect(await controller.handleCommandLine("/undo confirm 00000000", context: []).notices == [
-                .fileChangesNotUndone(description: "This undo preview is no longer valid: preview the undo again."),
-            ])
-            #expect(files.snapshot("a.txt", "my file.txt", "b.txt") == recorded)
-
-            #expect(await controller.handleCommandLine("/undo confirm \(token)", context: []).notices == [
+            #expect(await controller.handleCommandLine("/undo file my file.txt", context: []).notices == [
                 .fileChangesReverted,
             ])
             #expect(files.read("my file.txt") == nil)
             #expect(files.read("a.txt") == "a1")
             #expect(files.read("b.txt") == "b1")
-            // The token is used up.
-            #expect(await controller.handleCommandLine("/undo confirm \(token)", context: []).notices == [
-                .fileChangesNotUndone(description: "This undo preview is no longer valid: preview the undo again."),
-            ])
+            #expect(await controller.lastFileChangeSummary?.entries.map(\.path) == ["b.txt"])
 
-            // What remains of the first turn, then of the last one. A new
-            // preview replaces the pending one: its token no longer applies.
-            let replaced = try #require(Self.preview(in: await controller.handleCommandLine("/undo turn 1", context: [])))
-            let replacedToken = try #require(replaced.confirmationToken)
-            let turn = try #require(Self.preview(in: await controller.handleCommandLine("/undo turn 1", context: [])))
-            #expect(turn.files == [.init(path: "a.txt", action: .restore, turnNumbers: [1])])
-            #expect(files.read("a.txt") == "a1")
-            let turnToken = try #require(turn.confirmationToken)
-            if replacedToken != turnToken {
-                #expect(await controller.handleCommandLine("/undo confirm \(replacedToken)", context: []).notices == [
-                    .fileChangesNotUndone(description: "This undo preview is no longer valid: preview the undo again."),
-                ])
-                #expect(files.read("a.txt") == "a1")
-            }
-            #expect(await controller.handleCommandLine("/undo confirm \(turnToken)", context: []).notices == [
-                .fileChangesReverted,
-            ])
+            // What remains of the first turn; the last turn keeps its summary.
+            #expect(await controller.handleCommandLine("/undo turn 1", context: []).notices == [.fileChangesReverted])
             #expect(files.read("a.txt") == "a0")
             #expect(files.read("b.txt") == "b1")
             #expect(await controller.lastFileChangeSummary?.entries.map(\.path) == ["b.txt"])
-            // The bare /undo still applies at once.
+            #expect(await controller.handleCommandLine("/undo turn 1", context: []).notices == [
+                .fileChangesNotUndone(description: "The file changes of turn 1 were already undone."),
+            ])
+
+            // The bare /undo applies the last turn, as before.
             #expect(await controller.handleCommandLine("/undo", context: []).notices == [.fileChangesReverted])
             #expect(files.read("b.txt") == nil)
             #expect(await controller.lastFileChangeSummary == nil)
         }
     }
 
-    @Test("A file changed after the preview refuses the confirmation, writes nothing, and uses up the token")
-    func aConflictRefusesTheConfirmation() async throws {
+    @Test("A file changed since the turn refuses the whole undo and writes nothing; the same line applies once it is back")
+    func aConflictRefusesTheUndoAndWritesNothing() async throws {
         try await ChatFixture.run { fixture in
             let controller = try fixture.makeController()
             let files = Files(fixture.workspace)
@@ -174,12 +142,9 @@ struct ChatFileUndoCommandTests {
                 try await turn.ownWrite("a.txt", "a1")
                 try await turn.ownWrite("b.txt", "b1")
             }
-            let preview = try #require(Self.preview(in: await controller.handleCommandLine("/undo turn 1", context: [])))
-            let token = try #require(preview.confirmationToken)
-            #expect(preview.files.map(\.action) == [.restore, .remove])
             try files.write("b1 by hand", "b.txt")
 
-            let refused = await controller.handleCommandLine("/undo confirm \(token)", context: [])
+            let refused = await controller.handleCommandLine("/undo turn 1", context: [])
             guard case let .fileChangesNotUndone(description)? = refused.notices.first else {
                 Issue.record("Expected a refusal, got \(refused.notices)")
                 return
@@ -187,44 +152,59 @@ struct ChatFileUndoCommandTests {
             #expect(description.hasPrefix("Files changed after the tracked changes, so nothing was undone:\n- b.txt: "))
             #expect(files.read("a.txt") == "a1")
             #expect(files.read("b.txt") == "b1 by hand")
+            #expect(await controller.lastFileChangeSummary?.fileCount == 2)
 
             try files.write("b1", "b.txt")
-            #expect(await controller.handleCommandLine("/undo confirm \(token)", context: []).notices == [
-                .fileChangesNotUndone(description: "This undo preview is no longer valid: preview the undo again."),
-            ])
-            #expect(files.read("a.txt") == "a1")
-            #expect(await controller.lastFileChangeSummary?.fileCount == 2)
+            #expect(await controller.handleCommandLine("/undo turn 1", context: []).notices == [.fileChangesReverted])
+            #expect(files.read("a.txt") == "a0")
+            #expect(files.read("b.txt") == nil)
         }
     }
 
-    @Test("A selection too large to list reliably gets no token and cannot be confirmed")
-    func aSelectionTooLargeCannotBeConfirmed() async throws {
+    @Test("A task undo lists, after its outcome, the files it left out for lack of operation evidence")
+    func aTaskUndoListsTheFilesItLeftOut() async throws {
         try await ChatFixture.run { fixture in
             let controller = try fixture.makeController()
-            let files = Files(fixture.workspace)
-            let count = ChatFileUndoPreviewPresentation.maximumConfirmableFiles + 1
-            let names = (0..<count).map { String(format: "f%02d.txt", $0) }
-            _ = try await ChatFileUndoControllerTests.recordTurn(on: controller, in: fixture.workspace) { turn in
-                for name in names {
-                    try await turn.ownWrite(name, name)
-                }
+            let workspace = fixture.workspace
+            let files = Files(workspace)
+            func absolute(_ path: String) -> String { workspace.appendingPathComponent(path).standardizedFileURL.path }
+            var finalImages: [String: TurnFileChangeFinalImage] = [:]
+            for (path, content) in [("a.txt", "a1"), ("h.txt", "h1"), ("s.txt", "s1")] {
+                try files.write(content, path)
+                finalImages[path] = TurnFileChangeFinalImage(
+                    absolutePath: absolute(path), image: .content(Data(content.utf8))
+                )
             }
+            // The task's operation changed a.txt; h.txt and s.txt changed in
+            // the same turn with no operation behind them, as a shell does.
+            await controller.recordFileUndoTurn(
+                TurnFileChangeSummary(entries: [
+                    UndoSandbox.entry("a.txt", "a0", "a1"),
+                    UndoSandbox.entry("h.txt", "h0", "h1"),
+                    UndoSandbox.entry("s.txt", "s0", "s1"),
+                ]),
+                turnNumber: 1,
+                finalImages: finalImages,
+                operations: [TurnFileChangeUndoOperation(
+                    agentID: "agent-1", taskID: "task-1", taskGraphID: "graph-1", callID: "call-1",
+                    fileChanges: [OperationFileChange(path: absolute("a.txt"), oldText: "a0", newText: "a1")],
+                    workingDirectory: workspace
+                )]
+            )
 
-            let outcome = await controller.handleCommandLine("/undo turn 1", context: [])
-            let preview = try #require(Self.preview(in: outcome))
-            #expect(preview.files.count == count)
-            #expect(preview.confirmationToken == nil)
-            #expect(await controller.pendingFileUndo == nil)
-            let text = ChatSessionNoticeText.text(for: outcome.notices[0])
-            #expect(text.contains("\(count) files would change: more than 50 cannot be listed reliably, so this undo cannot be confirmed."))
-            #expect(text.hasSuffix("Narrow the selection with /undo file <path> or /undo turn <n>.\n"))
-            #expect(!text.contains("/undo confirm "))
-            #expect(!text.contains("f00.txt"))
-            #expect(names.allSatisfy { files.read($0) == $0 })
+            let outcome = await controller.handleCommandLine("/undo task task-1", context: [])
 
-            // The bare /undo keeps applying at once.
-            #expect(await controller.handleCommandLine("/undo", context: []).notices == [.fileChangesReverted])
-            #expect(names.allSatisfy { files.read($0) == nil })
+            #expect(outcome.notices == [
+                .fileChangesReverted,
+                .fileChangesNotUndone(
+                    description: "Left out and not touched: changed in the task's turns without operation evidence:\n"
+                        + "- h.txt\n- s.txt"
+                ),
+            ])
+            #expect(files.read("a.txt") == "a0")
+            #expect(files.read("h.txt") == "h1")
+            #expect(files.read("s.txt") == "s1")
+            #expect(await controller.lastFileChangeSummary?.entries.map(\.path) == ["h.txt", "s.txt"])
         }
     }
 
@@ -233,20 +213,10 @@ struct ChatFileUndoCommandTests {
     @Test("Paths, details and echoed arguments cannot steer the terminal or forge a line")
     func textsAreTerminalSafe() async throws {
         let evil = "x\u{1B}]0;pwned\u{07}\n- restore forged.txt\u{202E}"
-        let preview = ChatFileUndoPreviewPresentation(
-            selection: "file \(evil)",
-            files: [.init(path: evil, action: .recreate, turnNumbers: [4, 2])],
-            excludedPaths: [evil],
-            confirmationToken: "1a2b3c4d",
-            trackedChanges: TurnFileChangeSummary(entries: [])
-        )
-        let text = ChatSessionNoticeText.text(for: .fileUndoPreview(preview))
-        #expect(!text.unicodeScalars.contains { [0x1B, 0x07, 0x202E].contains($0.value) })
-        #expect(!text.split(separator: "\n").contains { $0.hasPrefix("- restore") })
-        #expect(text.contains(
-            "\n- recreate x<U+001B>]0;pwned<U+0007><U+000A>- restore forged.txt<U+202E> (turns 4, 2, deleted by the changes)\n"
-        ))
-        #expect(text.contains("Left out and not touched: changed in the task's turns without operation evidence:\n- x<U+001B>"))
+        let leftOut = ChatSessionNoticeText.fileUndoLeftOutText([evil])
+        #expect(!leftOut.unicodeScalars.contains { [0x1B, 0x07, 0x202E].contains($0.value) })
+        #expect(leftOut == "Left out and not touched: changed in the task's turns without operation evidence:\n"
+            + "- x<U+001B>]0;pwned<U+0007><U+000A>- restore forged.txt<U+202E>")
 
         let refusal = TurnFileChangeUndoRefusal(.conflict, details: ["a\nb.txt: its content changed"])
         #expect(ChatSessionNoticeText.fileUndoRefusalText(refusal)
@@ -271,38 +241,7 @@ struct ChatFileUndoCommandTests {
         }
     }
 
-    @Test("A long list of files left out is bounded, and every file to restore is listed")
-    func excludedPathsAreBounded() {
-        let excluded = (0..<52).map { "log\($0).txt" }
-        let preview = ChatFileUndoPreviewPresentation(
-            selection: "task t1",
-            files: [
-                .init(path: "a.txt", action: .restore, turnNumbers: [3]),
-                .init(path: "gone.txt", action: .none, turnNumbers: []),
-            ],
-            excludedPaths: excluded,
-            confirmationToken: "1a2b3c4d",
-            trackedChanges: TurnFileChangeSummary(entries: [])
-        )
-        let text = ChatSessionNoticeText.text(for: .fileUndoPreview(preview))
-        #expect(text.contains("2 files would go back to the content before the tracked changes:\n"
-            + "- restore a.txt (turn 3)\n"
-            + "- leave absent gone.txt (an unnumbered turn, created and deleted by the changes)\n"))
-        #expect(text.contains("- log49.txt\n- … and 2 more\n"))
-        #expect(!text.contains("log50.txt"))
-        #expect(ChatSessionNoticeText.fileUndoPreviewBody(preview) + ChatSessionNoticeText.fileUndoPreviewClosing(preview)
-            == text)
-    }
-
     // MARK: - Support
-
-    private static func preview(in outcome: ChatCommandOutcome) -> ChatFileUndoPreviewPresentation? {
-        guard outcome.notices.count == 1, case let .fileUndoPreview(preview) = outcome.notices[0] else {
-            Issue.record("Expected one preview, got \(outcome.notices)")
-            return nil
-        }
-        return preview
-    }
 
     /// The files of a fixture workspace.
     struct Files {
@@ -330,14 +269,14 @@ struct ChatFileUndoCommandTests {
 
 /// The channels of `/undo` with arguments: the completion catalog the terminal
 /// and the app share, the registry, Telegram, which never runs an undo, and
-/// ACP, which publishes no patch for a preview.
+/// ACP, which answers the notices of an undo as one message.
 @Suite
 struct ChatFileUndoChannelTests {
     @Test("The terminal and the app complete the forms the dispatcher reads")
     func theCatalogCompletesTheFormsTheDispatcherReads() throws {
         for includingTerminalOnly in [true, false] {
             let rows = ChannelCommandCompletion.argumentSuggestions(for: "/undo", includingTerminalOnly: includingTerminalOnly)
-            #expect(rows.map(\.command) == ["file", "turn", "task", "confirm"])
+            #expect(rows.map(\.command) == ["file", "turn", "task"])
             #expect(rows.allSatisfy { $0.requiresArgument })
             for row in rows {
                 let request = ChatSessionController.fileUndoRequest(fromArguments: "\(row.command) 1")
@@ -355,13 +294,13 @@ struct ChatFileUndoChannelTests {
     @Test("Every form of /undo is the shared command, unavailable while a prompt runs")
     func theRegistryNamesEveryForm() throws {
         let registry = ChatCommandRegistry(shared: ChatCommandRegistry.sharedDescriptors)
-        let descriptor = try #require(registry.descriptor(forLine: "/undo confirm 1a2b3c4d"))
+        let descriptor = try #require(registry.descriptor(forLine: "/undo task t1"))
         #expect(descriptor.command == "/undo")
         #expect(descriptor.scope == .shared)
-        for form in ["/undo file <path>", "/undo turn <n>", "/undo task <id>", "/undo confirm <token>"] {
+        for form in ["/undo file <path>", "/undo turn <n>", "/undo task <id>"] {
             #expect(descriptor.help.contains(form))
         }
-        for line in ["/undo", "/undo turn 1", "/undo confirm 1a2b3c4d"] {
+        for line in ["/undo", "/undo turn 1", "/undo task t1"] {
             #expect(!registry.isAvailableDuringGeneration(line))
         }
     }
@@ -373,39 +312,27 @@ struct ChatFileUndoChannelTests {
         #expect(TelegramChannel.remoteCommandRefusesArgument(.changes))
         #expect(TelegramChannel.remoteCommandRefusesArgument(.status))
         for line in [
-            "/undo", "/undo file my file.txt", "/undo turn 3", "/undo task t1", "/undo confirm 1a2b3c4d",
-            "/undo@zen_bot confirm 1a2b3c4d", "/UNDO TURN 3",
+            "/undo", "/undo file my file.txt", "/undo turn 3", "/undo task t1",
+            "/undo@zen_bot task t1", "/UNDO TURN 3",
         ] {
             let command = TelegramChannel.commandWithoutBotMention(line)
             #expect(TerminalTelegramRemoteCommand.invocation(text: command)?.command == .undo, "\(line)")
         }
     }
 
-    @Test("ACP answers a preview with the shared text, without patches")
-    func acpPublishesNoPatchForAPreview() {
-        let patch = "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-secret old line\n+secret new line\n"
-        let entry = TurnFileChangeSummary.Entry(
-            path: "a.txt", additions: 1, deletions: 1, status: .modified, isBinary: false,
-            existedBefore: true, beforeDataBase64: Data("secret old line\n".utf8).base64EncodedString(), patch: patch
-        )
-        let preview = ChatFileUndoPreviewPresentation(
-            selection: "turn 1",
-            files: [.init(path: "a.txt", action: .restore, turnNumbers: [1])],
-            excludedPaths: [],
-            confirmationToken: "1a2b3c4d",
-            trackedChanges: TurnFileChangeSummary(entries: [entry])
-        )
-        let text = ZenCODEACPBridge.workspaceText(
-            for: ChatCommandOutcome(notices: [.fileUndoPreview(preview)]),
-            workingDirectory: FileManager.default.temporaryDirectory
-        )
-        #expect(text == ChatSessionNoticeText.text(for: .fileUndoPreview(preview))
-            .trimmingCharacters(in: .whitespacesAndNewlines))
-        #expect(!text.contains("```"))
-        #expect(!text.contains("secret"))
-        #expect(text.contains("/undo confirm 1a2b3c4d"))
-        for line in ["/undo", "/undo file a b.txt", "/undo turn 1", "/undo task t1", "/undo confirm 1a2b3c4d"] {
+    @Test("ACP routes every form of /undo and answers a task undo and the files it left out as one message")
+    func acpAnswersATaskUndoWithTheFilesItLeftOut() {
+        for line in ["/undo", "/undo file a b.txt", "/undo turn 1", "/undo task t1"] {
             #expect(ZenCODEACPBridge.isWorkspaceCommand(line))
         }
+        let text = ZenCODEACPBridge.workspaceText(
+            for: ChatCommandOutcome(notices: [
+                .fileChangesReverted,
+                .fileChangesNotUndone(description: ChatSessionNoticeText.fileUndoLeftOutText(["h.txt"])),
+            ]),
+            workingDirectory: FileManager.default.temporaryDirectory
+        )
+        #expect(text == "File changes reverted.\n"
+            + "Left out and not touched: changed in the task's turns without operation evidence:\n- h.txt")
     }
 }

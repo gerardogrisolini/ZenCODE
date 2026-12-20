@@ -15,7 +15,7 @@ import ToolCore
 /// overwrites them; it accepts paths outside the working directory, follows
 /// symbolic links, and does not refuse `.git`. No chat command uses it:
 /// `/undo` goes through the verified selective undo
-/// (`ChatSessionController.undoLatestFileChanges()`, ``TurnFileChangeUndoHistory``).
+/// (`ChatSessionController.undoFileChanges(_:)`, ``TurnFileChangeUndoHistory``).
 public enum TurnFileChangeUndoService {
     @discardableResult
     public static func undoLatest(

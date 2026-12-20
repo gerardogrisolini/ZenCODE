@@ -320,8 +320,7 @@ extension TerminalChat {
     /// notice names, as the terminal wrote it before it presented notices.
     /// The file-change summary and the file artifacts are drawn with the
     /// terminal's own renderers instead (`/changes` with its patches,
-    /// `/artifacts` with its diffs), exactly as the commands drew them, and an
-    /// undo preview with its tracked diffs (``writeFileUndoPreview(_:)``). The
+    /// `/artifacts` with its diffs), exactly as the commands drew them. The
     /// active tools of a new agent's session precede the agent switch, as
     /// `/agents` printed them.
     func writeSessionNotice(_ notice: ChatSessionNotice) async {
@@ -331,9 +330,6 @@ extension TerminalChat {
             return
         case let .fileArtifacts(turns):
             await writeFileArtifacts(turns, includeHistoryHeadings: true)
-            return
-        case let .fileUndoPreview(preview):
-            await writeFileUndoPreview(preview)
             return
         case .agentSwitched:
             await printActiveToolsIfNeeded()

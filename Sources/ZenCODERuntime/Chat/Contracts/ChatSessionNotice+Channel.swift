@@ -126,7 +126,6 @@ extension ChatSessionNotice {
              .fileChangeSummary,
              .fileChangesReverted,
              .fileChangesNotUndone,
-             .fileUndoPreview,
              .noFileArtifacts,
              .noOpenCandidates,
              .nothingOpened,

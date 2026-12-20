@@ -251,7 +251,6 @@ struct TurnFileChangeUndoTests {
 
         let plan = try history.plan(.task("T"), workingDirectory: sandbox.workspace).get()
         #expect(plan.files.map(\.path) == ["f.txt"])
-        #expect(plan.files.first?.turnNumbers == [2, 1])
         #expect(plan.unattributedPaths == ["h.txt"])
         #expect(sandbox.undo(.task("T"), &history).isReverted)
         #expect(sandbox.read("f.txt") == "a")
@@ -318,7 +317,7 @@ struct TurnFileChangeUndoTests {
 // MARK: - Controller
 
 /// Selective undo through the chat controller: the recording of a real turn
-/// with a delegated task, the bare `/undo`, and the confirmation of a preview.
+/// with a delegated task, the bare `/undo`, and the selective forms.
 @Suite
 struct ChatFileUndoControllerTests {
     @Test("A delegated task's real write is attributed to its task and undone alone, and /changes keeps the rest")
@@ -337,15 +336,9 @@ struct ChatFileUndoControllerTests {
             }
             #expect(summary?.entries.map(\.path) == ["a.txt", "b.txt"])
 
-            let preview = try await controller.previewFileUndo(.task("task-1")).get()
-            #expect(preview.plan.files.map(\.path) == ["a.txt"])
-            #expect(preview.plan.unattributedPaths.isEmpty)
-            #expect(preview.plan.files.first?.turnNumbers == [1])
-            #expect(preview.plan.files.first?.action == .restore)
             #expect(try String(contentsOf: workspace.appendingPathComponent("a.txt"), encoding: .utf8) == "two\n")
 
-            let result = await controller.confirmFileUndo(token: preview.token)
-            #expect(result.isReverted)
+            #expect(await controller.runUndoCommand(line: "/undo task task-1").notices == [.fileChangesReverted])
             #expect(try String(contentsOf: workspace.appendingPathComponent("a.txt"), encoding: .utf8) == "one\n")
             #expect(try String(contentsOf: workspace.appendingPathComponent("b.txt"), encoding: .utf8) == "mine\n")
             #expect(await controller.lastFileChangeSummary?.entries.map(\.path) == ["b.txt"])
@@ -355,9 +348,11 @@ struct ChatFileUndoControllerTests {
                 return
             }
             #expect(remaining.entries.map(\.path) == ["b.txt"])
-            #expect(await controller.previewFileUndo(.task("task-1")).refusal?.reason == .noTaskChanges("task-1"))
-            // The coordinator's own change is no task's.
-            #expect(await controller.previewFileUndo(.turn(1)).refusal == nil)
+            #expect(await controller.undoFileChanges(.task("task-1")).refusal?.reason == .noTaskChanges("task-1"))
+            // The coordinator's own change is no task's, and the turn still holds it.
+            #expect(await controller.runUndoCommand(line: "/undo turn 1").notices == [.fileChangesReverted])
+            #expect(try String(contentsOf: workspace.appendingPathComponent("b.txt"), encoding: .utf8) == "base\n")
+            #expect(await controller.lastFileChangeSummary == nil)
         }
     }
 
@@ -373,7 +368,7 @@ struct ChatFileUndoControllerTests {
                 try await turn.ownWrite("a.txt", "three\n")
             }
 
-            let refusal = try #require(await controller.previewFileUndo(.task("task-1")).refusal)
+            let refusal = try #require(await controller.undoFileChanges(.task("task-1")).refusal)
             #expect(refusal.reason == .uncertainTaskAttribution("task-1"))
             #expect(try String(contentsOf: workspace.appendingPathComponent("a.txt"), encoding: .utf8) == "three\n")
         }
@@ -414,8 +409,8 @@ struct ChatFileUndoControllerTests {
         }
     }
 
-    @Test("A confirmation is bound to its preview, the session and the tracked data")
-    func aConfirmationIsBoundToItsPreview() async throws {
+    @Test("A session change drops the tracked changes undo can revert")
+    func aSessionChangeDropsTheUndoHistory() async throws {
         try await ChatFixture.run { fixture in
             let controller = try fixture.makeController()
             let workspace = fixture.workspace
@@ -425,35 +420,12 @@ struct ChatFileUndoControllerTests {
                 try await turn.ownWrite("a.txt", "a1")
             }
 
-            // A wrong token leaves the preview pending.
-            let first = try await controller.previewFileUndo(.file("a.txt")).get()
-            #expect(await controller.confirmFileUndo(token: "wrong").refusal?.reason == .staleConfirmation)
-            // Another turn changes the tracked data: the preview is stale.
-            _ = try await Self.recordTurn(on: controller, in: workspace) { turn in
-                try await turn.ownWrite("c.txt", "c1")
-            }
-            #expect(await controller.confirmFileUndo(token: first.token).refusal?.reason == .staleConfirmation)
-            #expect(try String(contentsOf: a, encoding: .utf8) == "a1")
-
-            // Even a read-only turn invalidates the preview without changing the history.
-            let beforeRead = try await controller.previewFileUndo(.file("a.txt")).get()
-            let noChanges = try await Self.recordTurn(on: controller, in: workspace) { _ in }
-            #expect(noChanges == nil)
-            #expect(await controller.confirmFileUndo(token: beforeRead.token).refusal?.reason == .staleConfirmation)
-            #expect(try String(contentsOf: a, encoding: .utf8) == "a1")
-
-            // A change of the file after the preview: refused at the confirmation.
-            let second = try await controller.previewFileUndo(.turn(1)).get()
-            try "a1 by hand".write(to: a, atomically: true, encoding: .utf8)
-            #expect(await controller.confirmFileUndo(token: second.token).refusal?.reason == .conflict)
-            #expect(try String(contentsOf: a, encoding: .utf8) == "a1 by hand")
-
-            // A session change drops the history and the preview.
-            try "a1".write(to: a, atomically: true, encoding: .utf8)
-            let third = try await controller.previewFileUndo(.turn(1)).get()
             await controller.resetFileArtifactState()
-            #expect(await controller.confirmFileUndo(token: third.token).refusal?.reason == .staleConfirmation)
-            #expect(await controller.previewFileUndo(.turn(1)).refusal?.reason == .unknownTurn(1))
+
+            #expect(await controller.undoFileChanges(.turn(1)).refusal?.reason == .unknownTurn(1))
+            #expect(await controller.runUndoCommand(line: "/undo").notices == [
+                .fileChangesNotUndone(description: "No tracked file changes to undo."),
+            ])
             #expect(try String(contentsOf: a, encoding: .utf8) == "a1")
         }
     }
@@ -469,13 +441,14 @@ struct ChatFileUndoControllerTests {
             }
             let coordinator = TurnFileChangeCoordinator(baseDirectoryURL: workspace)
             let running = await controller.beginFileArtifactTurn(coordinator: coordinator)
-            #expect(await controller.previewFileUndo(.turn(1)).refusal?.reason == .turnInProgress)
+            #expect(await controller.undoFileChanges(.turn(1)).refusal?.reason == .turnInProgress)
             #expect(await controller.runUndoCommand(line: "/undo").notices == [
                 .fileChangesNotUndone(description: "A turn is running: undo once it ends."),
             ])
             #expect(try String(contentsOf: workspace.appendingPathComponent("a.txt"), encoding: .utf8) == "a1")
             _ = await controller.collectFileChangeSummaryIfNeeded(from: coordinator, turnID: running?.id)
-            #expect(await controller.previewFileUndo(.turn(1)).refusal == nil)
+            #expect(await controller.undoFileChanges(.turn(1)).isReverted)
+            #expect(try String(contentsOf: workspace.appendingPathComponent("a.txt"), encoding: .utf8) == "a0")
         }
     }
 

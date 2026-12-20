@@ -74,8 +74,7 @@ extension TelegramChannel {
     /// Whether the remote `command` answers a slash line with an argument
     /// "does not accept arguments". `/start` reads its payload, and `/undo`
     /// keeps its answer (``undoText``) for every form, `/undo file`, `/undo
-    /// turn`, `/undo task` and `/undo confirm` included: Telegram never runs
-    /// an undo, nor previews or confirms one.
+    /// turn` and `/undo task` included: Telegram never runs an undo.
     nonisolated static func remoteCommandRefusesArgument(_ command: TerminalTelegramRemoteCommand) -> Bool {
         command != .start && command != .undo
     }

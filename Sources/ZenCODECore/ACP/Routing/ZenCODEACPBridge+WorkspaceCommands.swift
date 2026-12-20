@@ -23,11 +23,9 @@ import ZenCODERuntime
 /// per file, in a Markdown `diff` fence, built from the same bounded artifacts
 /// the terminal shows (``FileChangeArtifactMapper``) and the neutral unified
 /// diff (``FileChangeArtifactDiff``). Every other argument of `/changes` is
-/// ignored. `/undo` reads the forms of the shared command: alone it applies
-/// at once, `/undo file|turn|task` answers the shared text of the preview
-/// (files, actions, turns, the files left out, the confirmation line), which
-/// carries no patch, and `/undo confirm <token>` applies that preview; any
-/// other argument is refused.
+/// ignored. `/undo` reads the forms of the shared command: alone, and as
+/// `/undo file|turn|task`, it applies at once and answers the shared text of
+/// the outcome, which carries no patch; any other argument is refused.
 ///
 /// `/undo` is the only one of the two that changes something, so every form
 /// of it respects the command fence on both sides: a prompt that no longer

@@ -88,8 +88,6 @@ extension ChatSessionController {
         coordinator: TurnFileChangeCoordinator? = nil,
         presenter: (any ChatSessionPresenter)? = nil
     ) async -> ChatFileArtifactTurn? {
-        // A new turn invalidates a preview even if it leaves no file changes.
-        discardFileUndoPreview()
         let observedSessionID = sessionID
         let history = fileArtifactHistory
         guard let id = await history.beginTurn(sessionID: observedSessionID),
@@ -251,13 +249,12 @@ extension ChatSessionController {
     }
 
     /// Replacing the actor also fences restores that reuse the same session ID.
-    /// The undo history and its pending preview go with it.
+    /// The undo history goes with it.
     package func resetFileArtifactState() {
         lastFileChangeSummary = nil
         activeFileArtifactTurn = nil
         fileArtifactHistory = SessionFileArtifactHistory(sessionID: sessionID)
         fileUndoHistory = TurnFileChangeUndoHistory(sessionID: sessionID)
-        pendingFileUndo = nil
     }
 
     /// Seals the turn's live artifacts, reconciles the worktree, and records
