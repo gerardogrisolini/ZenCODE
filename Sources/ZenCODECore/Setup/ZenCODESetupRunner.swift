@@ -85,6 +85,7 @@ public enum ZenCODESetupRunner {
 
         var session = SetupSession(originalManifest: manifest)
         var shouldOpenSetupMenu = true
+        var quickSetupOutcome: QuickSetupOutcome?
 
         if session.manifest?.models.isEmpty != false {
             modeMenu: while true {
@@ -98,7 +99,9 @@ public enum ZenCODESetupRunner {
                 guard useQuickSetup else {
                     break modeMenu
                 }
-                switch try await runQuickSetup(session: &session) {
+                let outcome = try await runQuickSetup(session: &session)
+                quickSetupOutcome = outcome
+                switch outcome {
                 case .completed:
                     shouldOpenSetupMenu = false
                     break modeMenu
@@ -183,13 +186,22 @@ public enum ZenCODESetupRunner {
                 originalSettings: session.originalManifest?.memoryEmbedding,
                 finalManifest: finalManifest
             )
-            printCompletion()
+            printCompletion(after: quickSetupOutcome)
             return .configured
         }
     }
 
-    static func printCompletion() {
-        AgentOutput.standardError.writeString("\nSetup completed.\n\n")
+    /// What closes a completed setup: `Setup completed.`, and after a Quick
+    /// setup that ran every step (`quickSetup` is `.completed`) the next
+    /// step. A Custom setup, a Quick setup that stopped, a reset and an
+    /// imported backup (`nil` or another outcome) get `Setup completed.` alone.
+    static func completionText(after quickSetup: QuickSetupOutcome? = nil) -> String {
+        "\nSetup completed.\n"
+            + (quickSetup == .completed ? quickSetupNextStepNotice : "\n")
+    }
+
+    static func printCompletion(after quickSetup: QuickSetupOutcome? = nil) {
+        AgentOutput.standardError.writeString(completionText(after: quickSetup))
     }
 
     static func printSetupNotSaved() {
@@ -282,26 +294,49 @@ public enum ZenCODESetupRunner {
     static let quickSetupIncompleteNotice =
         "Quick setup stopped: the completed steps are kept. Continue from the setup menu, then choose Finish setup.\n\n"
 
+    /// What Quick setup tells where it chooses for the operator, each with the
+    /// place to change it. The agents note is
+    /// ``ZenCODEAgentProfileSetupRunner/quickSetupAgentsNotice(count:)``.
+    static let quickSetupModelListNotice =
+        "Loading the model list from the server /models endpoint; change models later in zen --setup › Providers and models.\n"
+
+    /// The response language Quick setup took from the system, with where to
+    /// change it.
+    static func quickSetupLanguageNotice(_ languageName: String) -> String {
+        "\nResponse language: \(languageName), from the system language. Change it in zen --setup › Response language.\n\n"
+    }
+
+    /// Printed after `Setup completed.` when Quick setup ran every step.
+    static let quickSetupNextStepNotice =
+        "Next: run zen to start. Run zen --setup to open the full configuration again.\n\n"
+
     /// Quick setup: providers and models, then the response language, then
     /// the agents. Each step is staged in `session` as soon as it completes,
     /// so Esc (or an error) in a step discards only that step: in Providers
     /// and models nothing is staged and the mode menu opens again; in a
     /// later step the completed ones are kept and the main menu opens. A
-    /// `CancellationError` propagates. The step closures replace the prompts
-    /// in tests.
+    /// `CancellationError` propagates. It asks only what the operator must
+    /// decide: one provider with its authentication and models, and the
+    /// response language when the system's is not one of the offered; the
+    /// agents are created without asking unless some are already saved. The
+    /// step closures replace the prompts in tests.
     static func runQuickSetup(
         session: inout SetupSession,
         write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
         configureProviders: (AgentSettingsManifest?) async throws -> AgentSettingsManifest = {
-            try await configureProvidersAndModels(existingManifest: $0)
+            try await configureProvidersAndModels(existingManifest: $0, quickSetup: true)
         },
         configureLanguage: (AgentSettingsManifest) throws -> AgentSettingsManifest = {
-            try configureResponseLanguage(existingManifest: $0)
+            try configureResponseLanguage(
+                existingManifest: $0,
+                usesSystemLanguageWithoutAsking: true
+            )
         },
         configureAgents: () throws -> [AgentProfile] = {
             try ZenCODEAgentProfileSetupRunner.configureInteractively(
                 currentAgents: nil,
-                persist: false
+                persist: false,
+                createsRecommendedAgentsWithoutAsking: true
             )
         }
     ) async throws -> QuickSetupOutcome {
@@ -310,6 +345,7 @@ public enum ZenCODESetupRunner {
                 """
 
                 Quick setup configures a remote provider and its models.
+                More providers can be added later with zen --setup › Providers and models.
                 Advanced options like Telegram can be enabled later with zen --setup.
 
                 """

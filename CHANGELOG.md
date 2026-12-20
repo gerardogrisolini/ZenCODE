@@ -73,6 +73,16 @@ Release tags follow the strict `vX.Y.Z` contract described in
   session. ACP's `/review` reviews the current workspace changes when the session
   has no tracked summary.
 
+- **Quick setup:** `zen --setup` asks fewer questions on a first run. For a
+  hosted preset with an API key it asks the mode, provider family, preset, API
+  key, and models; the `/models` list loads without asking (Custom still asks,
+  and a failed load still offers manual entry). It configures one provider, so
+  it no longer asks "Add another provider?": add more from Providers and models.
+  The response language comes from the system when it is offered and none is
+  saved, and the recommended agents are created when none are saved. Each
+  automatic choice says where to change it. Custom setup and the rest of setup
+  are unchanged.
+
 ## [10.1.1] - 2026-12-19
 
 ### Fixed

@@ -16,9 +16,11 @@ extension ZenCODESetupRunner {
     /// Reads one new provider. A provider is identified by its stable key and
     /// configured at most once: choosing a provider whose key is already in
     /// `configuredProviderIDs` adds nothing, prints how to reconfigure it and
-    /// returns `nil`.
+    /// returns `nil`. `quickSetup` is Quick setup's: the model list of a
+    /// remote API provider is then loaded from `/models` without asking.
     static func readProvider(
-        configuredProviderIDs: Set<String> = []
+        configuredProviderIDs: Set<String> = [],
+        quickSetup: Bool = false
     ) async throws -> SetupProviderInput? {
         let kind = try promptProviderKind(configuredProviderIDs: configuredProviderIDs)
         if let message = alreadyConfiguredProviderMessage(
@@ -33,7 +35,7 @@ extension ZenCODESetupRunner {
         return try await inSetupFrame(providerKindTitle(kind)) { () async throws -> SetupProviderInput? in
             switch kind {
             case let .remoteAPI(preset):
-                return try await readRemoteAPIProvider(preset: preset)
+                return try await readRemoteAPIProvider(preset: preset, quickSetup: quickSetup)
             case .chatGPTSubscription:
                 return try await readChatGPTSubscriptionProvider()
             case .anthropicSubscription:
@@ -70,11 +72,15 @@ extension ZenCODESetupRunner {
         }
     }
 
+    /// Reads one remote API provider. In Quick setup (`quickSetup`) the model
+    /// list is loaded from `/models` without asking; the Custom preset keeps
+    /// its question, like the rest of its prompts.
     static func readRemoteAPIProvider(
         preset: SetupProviderPreset = .custom,
         existingProvider: AgentSettingsProviderManifest? = nil,
         existingModels: [AgentSettingsModelManifest] = [],
-        existingAPIKey: String? = nil
+        existingAPIKey: String? = nil,
+        quickSetup: Bool = false
     ) async throws -> SetupProviderInput {
         AgentOutput.standardError.writeString("\n\(preset.title)\(preset.isAdvanced ? " (advanced)" : "")\n")
         // The key is stable: a reconfigured provider keeps its own, a new one
@@ -132,7 +138,8 @@ extension ZenCODESetupRunner {
                 providerName: name,
                 baseURL: baseURL,
                 chatEndpoint: chatEndpoint,
-                apiKey: effectiveAPIKey
+                apiKey: effectiveAPIKey,
+                loadsModelListWithoutAsking: quickSetup && !preset.isAdvanced
             )
         } else {
             models = try await reconfigureModels(

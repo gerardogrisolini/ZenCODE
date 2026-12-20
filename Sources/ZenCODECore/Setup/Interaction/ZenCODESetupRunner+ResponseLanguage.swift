@@ -12,11 +12,28 @@ extension ZenCODESetupRunner {
     /// Prompts for the natural-language response language, defaulting to the
     /// currently configured language or — when none is set — the operating
     /// system language. Does not require a configured provider/model.
+    ///
+    /// Quick setup (`usesSystemLanguageWithoutAsking`) does not ask when no
+    /// language is saved yet and the system language is one of the offered
+    /// ones: it uses that one and says so. Otherwise it asks as usual.
+    /// `systemLanguageCode`, `write` and `choose` replace the system and the
+    /// terminal in tests.
     static func configureResponseLanguage(
-        existingManifest manifest: AgentSettingsManifest?
+        existingManifest manifest: AgentSettingsManifest?,
+        usesSystemLanguageWithoutAsking: Bool = false,
+        systemLanguageCode systemCode: String? = ResponseLanguageResolver.systemLanguageCode(),
+        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
+        choose: (String, [TerminalCheckboxMenuItem<Int>], Int) throws -> Int = {
+            try promptMenuChoice(title: $0, items: $1, selected: $2)
+        }
     ) throws -> AgentSettingsManifest {
         let languages = ResponseLanguageResolver.selectableLanguages
-        let systemCode = ResponseLanguageResolver.systemLanguageCode()
+        if usesSystemLanguageWithoutAsking,
+           manifest?.responseLanguage == nil,
+           let language = languages.first(where: { $0.code == systemCode }) {
+            write(quickSetupLanguageNotice(language.displayName))
+            return manifestByUpdatingResponseLanguage(manifest, responseLanguage: language.code)
+        }
         let defaultCode = manifest?.responseLanguage ?? systemCode
         let defaultIndex = defaultCode
             .flatMap { code in languages.firstIndex { $0.code == code } }
@@ -29,11 +46,7 @@ extension ZenCODESetupRunner {
                 detail: language.code == systemCode ? "system" : nil
             )
         }
-        let selectedIndex = try promptMenuChoice(
-            title: "Response language",
-            items: items,
-            selected: defaultIndex
-        )
+        let selectedIndex = try choose("Response language", items, defaultIndex)
         return manifestByUpdatingResponseLanguage(
             manifest,
             responseLanguage: languages[selectedIndex].code

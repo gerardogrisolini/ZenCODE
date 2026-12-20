@@ -38,10 +38,16 @@ public enum ZenCODEAgentProfileSetupRunner {
         case useRecommended
     }
 
+    /// Configures the agent list. In Quick setup
+    /// (`createsRecommendedAgentsWithoutAsking`) the recommended agents are
+    /// created without asking, and without offering to edit them, when no
+    /// agents are saved yet; saved agents are never replaced that way, and the
+    /// usual questions follow.
     @discardableResult
     static func configureInteractively(
         currentAgents: [AgentProfile]?,
-        persist: Bool
+        persist: Bool,
+        createsRecommendedAgentsWithoutAsking: Bool = false
     ) throws -> [AgentProfile] {
         guard TerminalRawInput.supportsInteractiveInput() else {
             throw ZenCODEAgentProfileSetupError.nonInteractiveTerminal
@@ -64,11 +70,10 @@ public enum ZenCODEAgentProfileSetupRunner {
 
         let existingAgents = try currentAgents
             ?? loadExistingAgentsIfPresent(at: manifestURL)
-        var agents = try initialAgents(existingAgents: existingAgents)
-
-        if try promptYesNo("Edit the agent list?", defaultValue: false) {
-            agents = try editAgents(agents)
-        }
+        let agents = try startingAgents(
+            existingAgents: existingAgents,
+            createsRecommendedAgentsWithoutAsking: createsRecommendedAgentsWithoutAsking
+        )
 
         let normalizedAgents = preparedAgentsForSave(agents)
         if persist {
@@ -123,18 +128,48 @@ public enum ZenCODEAgentProfileSetupRunner {
         }
     }
 
-    private static func initialAgents(existingAgents: [AgentProfile]?) throws -> [AgentProfile] {
+    /// The agents the setup pass starts from, edited when the operator asks.
+    /// When none are saved and `createsRecommendedAgentsWithoutAsking` is set
+    /// (Quick setup) they are the recommended ones, with a note and no
+    /// question. `write`, `confirm` and `edit` replace the terminal in tests.
+    static func startingAgents(
+        existingAgents: [AgentProfile]?,
+        createsRecommendedAgentsWithoutAsking: Bool = false,
+        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
+        confirm: (String, Bool) throws -> Bool = { try promptYesNo($0, defaultValue: $1) },
+        edit: ([AgentProfile]) throws -> [AgentProfile] = { try editAgents($0) }
+    ) throws -> [AgentProfile] {
+        if existingAgents == nil, createsRecommendedAgentsWithoutAsking {
+            write(quickSetupAgentsNotice(count: recommendedAgentCount))
+            return AgentProfileStore.defaultProfiles()
+        }
+        var agents = try initialAgents(existingAgents: existingAgents, confirm: confirm)
+        if try confirm("Edit the agent list?", false) {
+            agents = try edit(agents)
+        }
+        return agents
+    }
+
+    /// What Quick setup tells when it creates the recommended agents itself.
+    static func quickSetupAgentsNotice(count: Int) -> String {
+        "Agents: created the \(count) recommended agents. Change them in zen --setup › Agents.\n"
+    }
+
+    private static func initialAgents(
+        existingAgents: [AgentProfile]?,
+        confirm: (String, Bool) throws -> Bool = { try promptYesNo($0, defaultValue: $1) }
+    ) throws -> [AgentProfile] {
         if let existingAgents {
-            let useRecommended = try promptYesNo(
+            let useRecommended = try confirm(
                 "Regenerate the \(recommendedAgentCount) recommended agents?",
-                defaultValue: false
+                false
             )
             return useRecommended ? AgentProfileStore.defaultProfiles() : existingAgents
         }
 
-        let useRecommended = try promptYesNo(
+        let useRecommended = try confirm(
             "Create the \(recommendedAgentCount) recommended agents?",
-            defaultValue: true
+            true
         )
         guard !useRecommended else {
             return AgentProfileStore.defaultProfiles()

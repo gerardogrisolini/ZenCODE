@@ -141,6 +141,10 @@ provider (see [Providers](#providers)) in the interactive setup:
 zen --setup
 ```
 
+When no model is configured, `zen --setup` offers Quick setup first, which
+configures one provider and its models; add more later from **Providers and
+models** (see [First Setup](Docs/zen.md#first-setup)).
+
 Then start the agent with `zen`. To reconfigure ZenCODE later, leave the chat
 and run `zen --setup` again.
 

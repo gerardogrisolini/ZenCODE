@@ -411,29 +411,41 @@ extension ZenCODESetupRunner {
         )
     }
 
+    /// Reads the models of a new provider, from its `/models` endpoint or by
+    /// hand. `loadsModelListWithoutAsking` (Quick setup) skips the question
+    /// whether to load the list and says so; a failed request still offers
+    /// the manual entry. `write`, `confirm` and `fetchModels` replace the
+    /// terminal and the network in tests.
     static func readModels(
         providerID: String,
         providerName: String,
         baseURL: String,
         chatEndpoint: AgentRemoteChatEndpoint,
-        apiKey: String?
+        apiKey: String?,
+        loadsModelListWithoutAsking: Bool = false,
+        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
+        confirm: (String, Bool) throws -> Bool = { try promptYesNo($0, defaultValue: $1) },
+        fetchModels: (String, String?) async throws -> [OpenRouterModelInfo] = {
+            try await RemoteModelCatalogClient().fetchModels(baseURL: $0, apiKey: $1)
+        }
     ) async throws -> [AgentSettingsModelManifest] {
-        if try promptYesNo("Load the model list from the server /models endpoint?", defaultValue: true) {
+        if loadsModelListWithoutAsking {
+            write(quickSetupModelListNotice)
+        }
+        if try loadsModelListWithoutAsking
+            || confirm("Load the model list from the server /models endpoint?", true) {
             // Narrow the recoverable catch to the remote request only: a
             // cancellation or an error raised later (model selection, metadata
             // prompts) must not be swallowed as "could not load models".
             let catalogModels: [OpenRouterModelInfo]
             do {
-                catalogModels = try await RemoteModelCatalogClient()
-                    .fetchModels(baseURL: baseURL, apiKey: apiKey)
+                catalogModels = try await fetchModels(baseURL, apiKey)
                     .sorted(by: remoteModelSort)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                AgentOutput.standardError.writeString(
-                    "Unable to load /models: \(error.localizedDescription)\n"
-                )
-                guard try promptYesNo("Enter models manually?", defaultValue: true) else {
+                write("Unable to load /models: \(error.localizedDescription)\n")
+                guard try confirm("Enter models manually?", true) else {
                     throw error
                 }
                 catalogModels = []
@@ -473,7 +485,7 @@ extension ZenCODESetupRunner {
                     modelIndex: models.count
                 )
             )
-        } while try promptYesNo("Add another model for \(providerName)?", defaultValue: false)
+        } while try confirm("Add another model for \(providerName)?", false)
 
         return models
     }

@@ -168,6 +168,24 @@ cannot be combined.` and exit status 1. `--help`, `--version`, `--doctor`, and
 migrates the provider keys of `settings.json`. `zen --help` lists it as: Open
 the interactive setup and exit.
 
+### Quick Setup and Custom Setup
+
+When no model is configured, setup first asks for a mode:
+
+- **Quick setup** (recommended) configures one remote provider and its models,
+  then the response language and the agents. For a hosted preset (every preset
+  but Custom) it asks five things: the setup mode, the provider family, the
+  preset, the API key, and the models. The model list loads from the provider's
+  `/models` endpoint without asking, except for the Custom preset; if loading
+  fails, you are asked whether to enter the models by hand. Add other providers
+  from **Providers and models**. The response language is taken from the system,
+  without asking, when the system language is offered and none is saved; the
+  recommended agents are created without asking when none are saved. Otherwise
+  those questions are asked. Each automatic choice prints a line that says where
+  to change it. When Quick setup runs every step, setup ends with
+  `Next: run zen to start. Run zen --setup to open the full configuration again.`
+- **Custom setup** opens the main setup menu, where you configure each section.
+
 ### Startup Without a Valid Configuration
 
 Every mode except ACP needs a valid configuration. When the required
@@ -248,8 +266,10 @@ setup). A failed reset of the configuration, or an error after **Finish setup**
   `Changes already applied are kept.` instead: a feature already installed or
   toggled, or ZenCRON already installed, stays.
 - In **Quick setup**, Esc in Providers and models returns to the choice between
-  Quick and Custom setup with nothing staged; Esc in the response language or
-  the agents keeps the steps already completed and opens the main setup menu.
+  Quick and Custom setup with nothing staged. Esc in the response language or
+  the agents, when Quick setup asks those questions (see
+  [Quick Setup and Custom Setup](#quick-setup-and-custom-setup)), keeps the steps
+  already completed and opens the main setup menu.
 - Only Esc on the first menu leaves setup, with nothing saved: the main setup
   menu, the choice between Quick and Custom setup, and the question to rewrite
   an invalid `settings.json`, which is then left untouched.

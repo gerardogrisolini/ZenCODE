@@ -10,18 +10,30 @@ import ToolCore
 import ZenCODERuntime
 
 extension ZenCODESetupRunner {
+    /// Configures the providers and their models. With `quickSetup` it reads
+    /// exactly one new provider (Quick setup does not ask "Add another
+    /// provider?"; more are added later from Providers and models) and
+    /// `readNewProvider` is told so. A manifest that already has providers
+    /// keeps its reconfiguration questions. `readNewProvider` and `confirm`
+    /// replace the terminal in tests.
     static func configureProvidersAndModels(
-        existingManifest: AgentSettingsManifest?
+        existingManifest: AgentSettingsManifest?,
+        quickSetup: Bool = false,
+        readNewProvider: (Set<String>, Bool) async throws -> SetupProviderInput? = {
+            try await readProvider(configuredProviderIDs: $0, quickSetup: $1)
+        },
+        confirm: (String, Bool) throws -> Bool = { try promptYesNo($0, defaultValue: $1) }
     ) async throws -> AgentSettingsManifest {
         var providerInputs = try await reconfigureExistingProviders(existingManifest)
         if providerInputs.isEmpty {
             repeat {
-                if let input = try await readProvider(
-                    configuredProviderIDs: Set(providerInputs.map(\.id))
+                if let input = try await readNewProvider(
+                    Set(providerInputs.map(\.id)),
+                    quickSetup
                 ) {
                     providerInputs.append(input)
                 }
-            } while try promptYesNo("Add another provider?", defaultValue: false)
+            } while try !quickSetup && confirm("Add another provider?", false)
         }
 
 
