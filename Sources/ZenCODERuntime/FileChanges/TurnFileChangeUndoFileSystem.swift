@@ -4,6 +4,9 @@
 //
 
 import Foundation
+// `stat` and its `st_mode` and `st_dev` come from CoreFoundation's module on
+// Linux, so MemberImportVisibility needs it imported explicitly there.
+import CoreFoundation
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
