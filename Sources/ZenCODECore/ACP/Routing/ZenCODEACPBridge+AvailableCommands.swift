@@ -46,7 +46,8 @@ extension ZenCODEACPBridge {
         ]))
         commands.append(.object([
             "name": .string("undo"),
-            "description": .string("Revert the file changes of the last turn")
+            "description": .string("Revert the file changes of the last turn, or preview and confirm a selective undo"),
+            "input": .object(["hint": .string("file <path>, turn <n>, task <id>, or confirm <token>")])
         ]))
         // The client has no skill menu of its own: this is the only way to see
         // and select the session's prompt skills from the editor (see

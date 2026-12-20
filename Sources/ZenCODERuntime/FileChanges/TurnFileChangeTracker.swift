@@ -37,6 +37,10 @@ public actor TurnFileChangeTracker {
     var didFinalizeSummary = false
     /// Transient comparison results, never part of the Codable summary.
     private(set) var matchingLiveArtifactPaths: Set<String> = []
+    /// The image the final summary left in each file of its entries, by entry
+    /// path, from the same read as the entry; a path two snapshots share is
+    /// left out. Transient, for selective undo only.
+    private(set) var finalImagesByDisplayPath: [String: TurnFileChangeFinalImage] = [:]
     /// Last workspace state presented at a tool boundary; never the undo baseline.
     var liveSnapshotsByPath: [String: Snapshot] = [:]
     /// Content of files already dirty (vs. the index/HEAD) when the turn began,
@@ -132,6 +136,7 @@ public actor TurnFileChangeTracker {
             (FileChangeArtifactMapper.absolutePath(for: $0.path, workingDirectory: baseDirectoryURL), $0)
         }, uniquingKeysWith: { _, latest in latest })
         var entries: [TurnFileChangeSummary.Entry] = []
+        var finalImages: [(displayPath: String, image: TurnFileChangeFinalImage)] = []
         for snapshot in snapshotsByPath.values.sorted(by: { $0.displayPath < $1.displayPath }) {
             var isDirectory: ObjCBool = false
             let existsNow = fileManager.fileExists(
@@ -168,9 +173,15 @@ public actor TurnFileChangeTracker {
                 }
             }
 
+            finalImages.append((snapshot.displayPath, TurnFileChangeFinalImage(
+                absolutePath: snapshot.absolutePath,
+                image: afterData.map(TurnFileChangeImage.content) ?? .absent
+            )))
             entries.append(await summaryEntry(for: snapshot, afterData: afterData, existsNow: existsNow))
         }
 
+        finalImagesByDisplayPath = Dictionary(grouping: finalImages, by: \.displayPath)
+            .compactMapValues { $0.count == 1 ? $0[0].image : nil }
         entries = entries
             .sorted { lhs, rhs in
                 lhs.path.localizedStandardCompare(rhs.path) == .orderedAscending

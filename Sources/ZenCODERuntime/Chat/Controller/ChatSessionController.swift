@@ -90,6 +90,14 @@ public final class ChatSessionController {
     /// Runtime-only artifact history. It is never serialized with a session.
     var fileArtifactHistory = SessionFileArtifactHistory()
     var activeFileArtifactTurn: ChatFileArtifactTurn?
+    /// The tracked changes of the session's turns that undo can still revert
+    /// (see ``TurnFileChangeUndoHistory``). Runtime-only, replaced with
+    /// ``fileArtifactHistory``; ``lastFileChangeSummary`` is the remaining
+    /// part of its last turn.
+    var fileUndoHistory = TurnFileChangeUndoHistory()
+    /// The plan of the last undo preview, until it is confirmed or invalidated
+    /// (see ``previewFileUndo(_:)``).
+    var pendingFileUndo: ChatPendingFileUndo?
     /// The presenter of the turn running now, with the turn's token and
     /// session, from the start of ``runTurn(_:)`` to its end: what a delegated
     /// tool event is presented on while the turn is current (see

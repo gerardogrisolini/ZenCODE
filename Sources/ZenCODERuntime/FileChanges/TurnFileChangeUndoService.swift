@@ -8,6 +8,14 @@
 import Foundation
 import ToolCore
 
+/// Legacy whole-summary undo: `git apply --reverse` of every patch, then the
+/// captured snapshots when the patch does not apply. Kept as public API, with
+/// these limits: it never checks that the files are still as the turn left
+/// them, so the patch can merge into later edits and the snapshot fallback
+/// overwrites them; it accepts paths outside the working directory, follows
+/// symbolic links, and does not refuse `.git`. No chat command uses it:
+/// `/undo` goes through the verified selective undo
+/// (`ChatSessionController.undoLatestFileChanges()`, ``TurnFileChangeUndoHistory``).
 public enum TurnFileChangeUndoService {
     @discardableResult
     public static func undoLatest(

@@ -84,6 +84,10 @@ extension DirectSubAgentRuntime {
         public let taskID: String?
         public let taskAttemptID: String?
         public let taskAttemptOrdinal: Int?
+        /// The task graph of ``taskID``, from the claim receipt; `nil` without
+        /// a claimed task. Kept in memory only: it tells apart the same task
+        /// ID in two graphs of one session (selective undo).
+        let taskGraphID: String?
         var tasklessDelegationReservationID: UUID?
         public let name: String
         public let profileID: String?

@@ -120,7 +120,9 @@ extension DirectSubAgentRuntime {
                 toolCall: toolCall,
                 lifecycle: .started,
                 rootSessionID: agent.rootSessionID,
-                commentary: agent.currentActivity
+                commentary: agent.currentActivity,
+                taskID: agent.taskID,
+                taskGraphID: agent.taskGraphID
             )
         case let .toolCallCompleted(toolCall, result):
             // Keep the compatibility snapshot projection until the next model
@@ -143,7 +145,9 @@ extension DirectSubAgentRuntime {
                 agentName: agent.name,
                 toolCall: toolCall,
                 lifecycle: .completed(result),
-                rootSessionID: agent.rootSessionID
+                rootSessionID: agent.rootSessionID,
+                taskID: agent.taskID,
+                taskGraphID: agent.taskGraphID
             )
         case let .sessionSnapshot(snapshot):
             agent.modelID = snapshot.modelID?.nilIfBlank ?? agent.modelID

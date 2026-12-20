@@ -772,6 +772,7 @@ extension DirectSubAgentRuntime {
             taskID: payload.taskID,
             taskAttemptID: receipt?.attemptID,
             taskAttemptOrdinal: receipt?.ordinal,
+            taskGraphID: receipt?.graphID,
             tasklessDelegationReservationID: tasklessDelegationReservationID,
             name: payload.name.nilIfBlank ?? "sub-agent-\(item.offset + 1)",
             profileID: item.profile.id,

@@ -270,7 +270,8 @@ extension ZenCODEACPBridge {
                     scope: request.scope,
                     reviewers: request.reviewers,
                     approvedPlan: request.approvedPlan,
-                    taskGraph: request.taskGraph
+                    taskGraph: request.taskGraph,
+                    changeSummary: request.changeSummary
                 )
             }
         )

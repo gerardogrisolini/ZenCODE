@@ -22,6 +22,12 @@ final class ChatFileArtifactTurn {
     let presenter: any ChatSessionPresenter
     var pendingPublication: Task<Void, Never>?
     var acceptsPublications = true
+    /// The file changes of the turn's completed tool calls, in completion
+    /// order, with who made them: the evidence of task attribution for undo.
+    private(set) var undoOperations: [TurnFileChangeUndoOperation] = []
+    /// The `(agent, call)` pairs of ``undoOperations``, so a call delivered
+    /// twice is recorded once.
+    private var undoOperationIDs: Set<String> = []
 
     init(
         id: UUID,
@@ -35,6 +41,25 @@ final class ChatFileArtifactTurn {
         self.history = history
         self.coordinator = coordinator
         self.presenter = presenter
+    }
+
+    /// Records the file changes of a completed call, once per agent and call ID.
+    func recordUndoOperation(
+        _ fileChanges: [OperationFileChange],
+        agentID: String?,
+        taskID: String?,
+        taskGraphID: String?,
+        callID: String,
+        workingDirectory: URL
+    ) {
+        guard !fileChanges.isEmpty else { return }
+        if !callID.isEmpty {
+            guard undoOperationIDs.insert("\(agentID ?? "")\u{0}\(callID)").inserted else { return }
+        }
+        undoOperations.append(TurnFileChangeUndoOperation(
+            agentID: agentID, taskID: taskID, taskGraphID: taskGraphID, callID: callID,
+            fileChanges: fileChanges, workingDirectory: workingDirectory
+        ))
     }
 }
 
@@ -63,6 +88,8 @@ extension ChatSessionController {
         coordinator: TurnFileChangeCoordinator? = nil,
         presenter: (any ChatSessionPresenter)? = nil
     ) async -> ChatFileArtifactTurn? {
+        // A new turn invalidates a preview even if it leaves no file changes.
+        discardFileUndoPreview()
         let observedSessionID = sessionID
         let history = fileArtifactHistory
         guard let id = await history.beginTurn(sessionID: observedSessionID),
@@ -151,16 +178,26 @@ extension ChatSessionController {
     /// a workspace checkpoint of the turn. `toolName` names the completed
     /// tool: a core tool that only reads and reports no file change takes no
     /// checkpoint (see ``TurnFileChangeLiveCheckpointPolicy``); `nil` takes it.
+    /// `agentID`, `taskID` and `taskGraphID` name the delegated agent that
+    /// made the call, its task and the task's graph, `nil` for the session's
+    /// own agent: with the call's evidence they are what attributes a file
+    /// change to a task for undo.
     func publishLiveFileArtifacts(
         _ result: DirectAgentToolResult,
         callID: String,
         toolName: String? = nil,
         agentID: String? = nil,
+        taskID: String? = nil,
+        taskGraphID: String? = nil,
         context: ChatFileArtifactTurn?
     ) async {
         guard let context, context.acceptsPublications, isActiveFileArtifactTurn(context) else {
             return
         }
+        context.recordUndoOperation(
+            result.fileChanges, agentID: agentID, taskID: taskID, taskGraphID: taskGraphID,
+            callID: callID, workingDirectory: workingDirectory
+        )
         guard !TurnFileChangeLiveCheckpointPolicy.skipsCheckpoint(
             toolName: toolName, fileChanges: result.fileChanges
         ) else {
@@ -214,10 +251,13 @@ extension ChatSessionController {
     }
 
     /// Replacing the actor also fences restores that reuse the same session ID.
+    /// The undo history and its pending preview go with it.
     package func resetFileArtifactState() {
         lastFileChangeSummary = nil
         activeFileArtifactTurn = nil
         fileArtifactHistory = SessionFileArtifactHistory(sessionID: sessionID)
+        fileUndoHistory = TurnFileChangeUndoHistory(sessionID: sessionID)
+        pendingFileUndo = nil
     }
 
     /// Seals the turn's live artifacts, reconciles the worktree, and records
@@ -232,11 +272,13 @@ extension ChatSessionController {
     ) async -> TurnFileChangeSummary? {
         let observedSessionID = expectedSessionID ?? sessionID
         let history = expectedHistory ?? fileArtifactHistory
+        var undoOperations: [TurnFileChangeUndoOperation] = []
         if let turnID, let context = activeFileArtifactTurn, context.id == turnID {
             context.acceptsPublications = false
             await context.pendingPublication?.value
             guard sessionID == observedSessionID, fileArtifactHistory === history else { return nil }
             activeFileArtifactTurn = nil
+            undoOperations = context.undoOperations
         }
         let liveChanges: [OperationFileChange]
         if let turnID {
@@ -245,29 +287,37 @@ extension ChatSessionController {
             liveChanges = []
         }
         let summary = await coordinator.publishSummaryIfNeeded(matching: liveChanges)
+        let finalImages = summary == nil ? [:] : await coordinator.finalImages()
         // A session switch may race the final reconciliation of an old turn.
         // Keep both the latest-summary slot and the runtime artifact history
         // fenced to the session that started the turn.
         guard sessionID == observedSessionID, fileArtifactHistory === history else {
             return nil
         }
+        let turnNumber: UInt64?
         let unseen: SessionFileArtifactHistory.Turn?
         if let turnID {
             let matchingPaths = await coordinator.matchingLiveArtifactPaths()
-            unseen = await history.finishTurn(
+            (turnNumber, unseen) = await history.finishNumberedTurn(
                 turnID, summary: summary, matchingLivePaths: matchingPaths,
                 workingDirectory: workingDirectory
             )
         } else if let summary {
-            unseen = await history.append(
+            (turnNumber, unseen) = await history.appendNumbered(
                 summary: summary, sessionID: observedSessionID,
                 workingDirectory: workingDirectory
             )
         } else {
-            unseen = nil
+            (turnNumber, unseen) = (nil, nil)
         }
         guard sessionID == observedSessionID, fileArtifactHistory === history else { return nil }
-        if let summary { lastFileChangeSummary = summary }
+        if let summary {
+            lastFileChangeSummary = summary
+            recordFileUndoTurn(
+                summary, turnNumber: turnNumber,
+                finalImages: finalImages, operations: undoOperations
+            )
+        }
         if let unseen {
             await (turnPresenter ?? effectivePresenter(for: nil)).presentSealedFileArtifacts(unseen)
         }

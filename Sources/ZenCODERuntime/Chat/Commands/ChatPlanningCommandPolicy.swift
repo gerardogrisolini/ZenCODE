@@ -18,6 +18,8 @@ package struct ChatReviewPromptRequest: Sendable {
     package let approvedPlan: TerminalSessionPlan?
     /// The approved plan's task graph, or the session's current one.
     package let taskGraph: TaskGraphSnapshot?
+    /// The tracked file changes of the session's last turn that changed files.
+    package let changeSummary: TurnFileChangeSummary?
 }
 
 /// Where the planning commands depart from the terminal's sequence.
@@ -54,7 +56,8 @@ package struct ChatPlanningCommandPolicy: Sendable {
         /// ACP's `/review`: it never refuses for lack of changes; a plan
         /// whose text is blank is no approved plan; the focus is the
         /// argument ``CoordinatorCommandParser`` reads; and `prompt` builds
-        /// the prompt (ACP's own, without a change summary).
+        /// the prompt (ACP's own, with the tracked change summary when the
+        /// controller has one).
         case acp(prompt: @Sendable (ChatReviewPromptRequest) -> String)
     }
 

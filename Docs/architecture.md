@@ -1563,8 +1563,9 @@ new/load/restore boundaries and is excluded from saved sessions,
 checkpoint trees, transcripts, snapshots, and ACP wire formats. TUI and ACP may
 render the shared evidence differently, but path normalization, ordering,
 deduplication, byte-budget fallback, and binary/uncertain evidence semantics
-remain shared. The existing `Summary`, `/changes`, `/changes diff`, `/undo`,
-and ACP wire contracts remain unchanged. In TUI, root and delegated tool
+remain shared. The existing `Summary`, `/changes`, `/changes diff`, and ACP wire
+contracts remain unchanged; `/undo` and its undo history are described in
+[Selective undo and review evidence](#selective-undo-and-review-evidence). In TUI, root and delegated tool
 completions record their new operation artifacts and present them only to an
 open `/artifacts` panel (`TerminalArtifactsPanelController`), which reads the
 controller's `fileArtifactSnapshot()` when it opens, on a "Loading… please
@@ -3228,6 +3229,51 @@ binary checks and opaque-operation uncertainty. A successful write with unknown
 or unverifiable content stays successful with explanatory fallback. Timeouts,
 cancellation and expired sessions never enable local fallback; a sent write may
 already have taken effect. Transport shutdown releases outstanding requests.
+
+## Selective undo and review evidence
+
+The undo history is runtime-only, and undo never runs Git.
+`ChatSessionController` keeps it as `TurnFileChangeUndoHistory`
+(`Sources/ZenCODERuntime/FileChanges/TurnFileChangeUndoHistory.swift`), bound to
+the session ID: each finished turn keeps its summary entries with their exact
+before and after images, the final image of each file, and the operations of its
+tool calls with the agent, task, and task-graph identity. It holds the last 20
+turns and about 32 MiB of evidence, always keeping the newest turn.
+`resetFileArtifactState()` replaces it, with any pending preview, at a new,
+loaded, or restored session, even one that reuses the session ID.
+
+A selection is planned from this history alone (`ChatSessionController+FileUndo.swift`)
+and then checked on disk (`TurnFileChangeUndoFileSystem.swift`): each file must be
+a regular file or absent, inside the working directory, reached without a
+symbolic link and outside `.git`, and hold exactly the image the newest reverted
+change left. The check runs for the preview, again when the undo is applied, and
+once more right before each write. A file whose selected changes do not chain
+exactly, with nothing untracked between them, or that changed in a later turn,
+refuses the selection. A task
+selection also refuses a task ID bound to several graphs and changes shared with
+another agent, and leaves out changes without operation evidence. Writes are not
+a transaction: a failure stops the undo, keeps what was restored, and reports the
+restored and kept paths. A removed file is recreated with mode `0600`, since its
+mode is not tracked; a restored file keeps its current mode.
+
+A preview is a `ChatPendingFileUndo` bound to the session ID, the history
+`epoch`, and the plan's `revision`. An undo, a turn, or a session change
+invalidates it, and its confirmation consumes it either way. A preview of more
+than `ChatFileUndoPreviewPresentation.maximumConfirmableFiles` (50) files gets no
+token. After an applied undo, `lastFileChangeSummary` becomes the residue of the
+last turn, which `/changes` and `/review` read. ACP answers `/undo` itself, and
+its preview carries no patch; the TUI shows the reverted changes as they were
+applied, up to 32 KiB of diff.
+
+The review prompt builds its tracked-change section with
+`PlanningCommandKernel.reviewChangeSummarySection(_:focus:)`
+(`Sources/ZenCODERuntime/Agent/Core/Commands/Prompts/ReviewPrompts.swift`): patches
+of at most 12 KiB per file and 48 KiB in total, cut at whole lines, with the files
+the focus names first. The terminal and the shared controller use it, and ACP
+builds its `/review` prompt on the same section, falling back to the current
+workspace changes when the session has no tracked summary. The rules treat
+validation output as evidence only when it was observed as tool output in the
+session, and reports, plan claims, and recollections as claims to verify.
 
 ## Terminal primary-screen ownership
 

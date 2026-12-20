@@ -452,6 +452,107 @@ extension ACPCompatibilityTests {
             #expect(prompts.first?.contains("/exit") == true)
         }
     }
+
+    /// `/undo` with arguments in an ACP session, answered at once under the
+    /// prompt's command fence: a preview is the shared text, with no patch on
+    /// the wire, and writes nothing; only `/undo confirm <token>` applies it;
+    /// a usage failure changes nothing; no form reaches the model; the
+    /// advertised command names the forms; and while Telegram drives the slot
+    /// every form is refused.
+    @Test
+    func undoPreviewAndConfirmationAreAnsweredWithoutPatchesOrModel() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("acp-wire-undo-\(UUID().uuidString)", isDirectory: true)
+        let workspace = root.appendingPathComponent("workspace", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        try await AppStorageDirectory.withSupportDirectoryURL(root.appendingPathComponent("support")) {
+            let transport = ACPWireRecordingTransport()
+            let backend = SingleReplyACPBackend()
+            let bridge = try makeACPWireBridge(transport: transport, backendFactory: { _, _ in backend })
+            let sessionID = "acp-wire-undo-\(UUID().uuidString)"
+            let sessionConfiguration = AgentCoreSessionConfiguration(
+                sessionID: sessionID,
+                modelID: "test-model",
+                workingDirectory: workspace,
+                systemPrompt: "ACP undo baseline",
+                cacheKey: nil,
+                history: [],
+                allowedToolNames: nil
+            )
+            try await bridge.sessionRunner.createSession(configuration: sessionConfiguration)
+            await bridge.installTestSession(sessionConfiguration)
+            let controller = try #require(await bridge.chatSessionControllerForTesting(sessionID: sessionID))
+            let file = workspace.appendingPathComponent("a.txt")
+            try "a0\n".write(to: file, atomically: true, encoding: .utf8)
+            _ = try await ChatFileUndoControllerTests.recordTurn(on: controller, in: workspace) { turn in
+                try await turn.ownWrite("a.txt", "secret a1\n")
+            }
+
+            var nextRequestID = 0
+            /// Sends `line` as a prompt and returns the agent messages it wrote.
+            func prompt(_ line: String) async throws -> [String] {
+                nextRequestID += 1
+                let firstMessage = transport.messageCount
+                await bridge.handleMessage([
+                    "jsonrpc": "2.0",
+                    "id": nextRequestID,
+                    "method": "session/prompt",
+                    "params": [
+                        "sessionId": sessionID,
+                        "prompt": [["type": "text", "text": line]] as [[String: Any]]
+                    ] as [String: Any]
+                ])
+                #expect(transport.errorCode(id: nextRequestID) == nil, "\(line.debugDescription)")
+                let result = try #require(transport.response(id: nextRequestID)?["result"] as? [String: Any])
+                #expect(result["stopReason"] as? String == "end_turn", "\(line.debugDescription)")
+                return transport.sessionUpdates(from: firstMessage)
+                    .filter { $0["sessionUpdate"] as? String == "agent_message_chunk" }
+                    .compactMap { ($0["content"] as? [String: Any])?["text"] as? String }
+            }
+
+            let preview = try await prompt("/undo turn 1").joined()
+            #expect(preview.hasPrefix("Undo preview for turn 1: nothing has changed yet.\n"))
+            #expect(preview.contains("\n- restore a.txt (turn 1)\n"))
+            #expect(!preview.contains("```"))
+            #expect(!preview.contains("secret"))
+            #expect(try String(contentsOf: file, encoding: .utf8) == "secret a1\n")
+            let marker = try #require(preview.range(of: "Apply it with /undo confirm "))
+            let token = String(preview[marker.upperBound...].prefix(8))
+            #expect(token.count == 8)
+            #expect(token.allSatisfy { $0.isHexDigit })
+
+            #expect(try await prompt("/undo turn") == [
+                "ZenCODE: /undo turn needs a turn number from /artifacts. "
+                    + "Use /undo, /undo file <path>, /undo turn <n>, /undo task <id>, or /undo confirm <token>.",
+            ])
+            #expect(try String(contentsOf: file, encoding: .utf8) == "secret a1\n")
+            #expect(try await prompt("/undo confirm \(token)") == ["File changes reverted."])
+            #expect(try String(contentsOf: file, encoding: .utf8) == "a0\n")
+            #expect(try await prompt("/undo confirm \(token)") == [
+                "This undo preview is no longer valid: preview the undo again.",
+            ])
+            #expect(await backend.prompts().isEmpty)
+
+            let epoch = await bridge.sessionEpochForTesting(sessionID: sessionID)
+            await bridge.publishAvailableCommands(sessionID: sessionID, epoch: epoch)
+            let advertised = transport.sessionUpdates()
+                .last { $0["sessionUpdate"] as? String == "available_commands_update" }
+            let undo = (advertised?["availableCommands"] as? [[String: Any]])?
+                .first { $0["name"] as? String == "undo" }
+            #expect((undo?["input"] as? [String: Any])?["hint"] as? String
+                == "file <path>, turn <n>, task <id>, or confirm <token>")
+
+            // Telegram drives the slot: every form of /undo is refused.
+            #expect(await bridge.setTelegramDrivingForTesting(true, sessionID: sessionID))
+            let refusal = ZenCODEACPBridge.acpImmediateText(ChatSlotAdmission.dormantRefusalText)
+            for line in ["/undo", "/undo turn 1", "/undo file a.txt", "/undo confirm \(token)"] {
+                #expect(try await prompt(line) == [refusal], "\(line.debugDescription)")
+            }
+            #expect(await backend.prompts().isEmpty)
+        }
+    }
 }
 
 /// Minimal backend whose model answers every prompt with one content event,

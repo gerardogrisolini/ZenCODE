@@ -18,11 +18,13 @@ import Foundation
 /// texts the channels show for the same situation, without trailing newline
 /// (`/telegram`, a full prompt queue), are in `ChatSessionNoticeText+Channels.swift`.
 ///
-/// Two notices carry what the terminal renders with renderers of its own and
-/// have a plain fallback instead of a byte-for-byte text:
-/// ``ChatSessionNotice/fileChangeSummary(_:includesDiff:)`` (no patches) and
-/// ``ChatSessionNotice/fileArtifacts(_:)`` (no diffs). The terminal draws
-/// them with its renderers and never writes the fallback.
+/// Three notices carry what the terminal renders with renderers of its own
+/// and have a plain fallback instead of a byte-for-byte text:
+/// ``ChatSessionNotice/fileChangeSummary(_:includesDiff:)`` (no patches),
+/// ``ChatSessionNotice/fileArtifacts(_:)`` (no diffs), and
+/// ``ChatSessionNotice/fileUndoPreview(_:)`` (no diffs: the terminal writes
+/// the same text with the tracked diffs between its parts). The terminal draws
+/// the first two with its renderers and never writes the fallback.
 public enum ChatSessionNoticeText {
     /// The text of `notice`, to be written on ``ChatSessionNotice/channel``.
     public static func text(for notice: ChatSessionNotice) -> String {
@@ -251,6 +253,10 @@ public enum ChatSessionNoticeText {
             return "\(description)\n"
         case let .fileChangesUndoFailed(description):
             return failureText("unable to undo file changes: \(description)")
+        case let .fileUndoPreview(preview):
+            return fileUndoPreviewBody(preview) + fileUndoPreviewClosing(preview)
+        case let .fileUndoUsage(problem):
+            return failureText("\(problem) \(fileUndoUsageLine)")
         case .noFileArtifacts:
             return "No file artifacts in the current session.\n"
         case let .fileArtifacts(turns):

@@ -11,16 +11,27 @@ import ToolCore
 import ZenCODERuntime
 
 extension ZenCODEACPBridge {
-    /// ACP's `/review` prompt.
+    /// ACP's `/review` prompt. With the controller's tracked change summary it
+    /// carries the same bounded patches as the terminal's; without one it keeps
+    /// ACP's review of the current workspace changes, with no patch invented.
     nonisolated static func acpReviewPrompt(
         scope: String,
         reviewers: [AgentProfile],
         approvedPlan: TerminalSessionPlan?,
-        taskGraph: TaskGraphSnapshot?
+        taskGraph: TaskGraphSnapshot?,
+        changeSummary: TurnFileChangeSummary? = nil
     ) -> String {
         let focus = scope.nilIfBlank.map {
             "Review focus requested by the user: \($0)"
-        } ?? "Review the current workspace changes for correctness and regressions."
+        } ?? (changeSummary == nil
+            ? "Review the current workspace changes for correctness and regressions."
+            : "Review the tracked session file changes below for correctness and regressions.")
+        let changesBlock = changeSummary.map {
+            """
+            Session change surface:
+            \(PlanningCommandKernel.reviewChangeSummarySection($0, focus: scope))
+            """
+        } ?? "No tracked session patches are available: do not invent or reconstruct patches."
         let planBlock = approvedPlan.map { plan in
             """
             Approved plan under verification:
@@ -40,7 +51,9 @@ extension ZenCODEACPBridge {
             graph=\(graph.id) state=\(graph.state.rawValue) revision=\(graph.revision)
             \(tasks.isEmpty ? "- no tasks" : tasks)
             """
-        } ?? "No task graph is attached; inspect the current workspace changes directly."
+        } ?? (changeSummary == nil
+            ? "No task graph is attached; inspect the current workspace changes directly."
+            : "No task graph is attached.")
         let delegation: String
         if taskGraph?.state == .active {
             delegation = """
@@ -51,12 +64,15 @@ extension ZenCODEACPBridge {
         } else {
             delegation = "Create exactly one taskless Reviewer with agent.create."
         }
+        let patchRules = changeSummary == nil ? "" : "\n" + PlanningCommandKernel.reviewPatchDelegationRules
 
         return """
         You are the coordinator for a read-only review requested through ACP. Delegate the actual \
         review and do not edit files yourself.
 
         \(focus)
+
+        \(changesBlock)
 
         \(planBlock)
 
@@ -66,7 +82,9 @@ extension ZenCODEACPBridge {
         - \(delegation)
         - Use \(AgentProfileStore.delegationProfileClause(reviewers)). The Reviewer must not edit files.
         - Ask it to inspect the relevant current files and validation evidence, not merely trust \
-        task status, attempt output, or plan claims.
+        task status, attempt output, or plan claims.\(patchRules)
+        \(PlanningCommandKernel.reviewUntrustedDataRule)
+        \(PlanningCommandKernel.reviewValidationEvidenceRule)
         - Require concrete findings ordered by severity with file:line references when available, \
         plus missing validation or coverage discrepancies.
 

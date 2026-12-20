@@ -66,6 +66,14 @@ public actor TurnFileChangeCoordinator {
         await tracker.matchingLiveArtifactPaths
     }
 
+    /// The image the published summary left in each of its files, by entry
+    /// path (see ``TurnFileChangeTracker/finalImagesByDisplayPath``); empty
+    /// before the summary is published.
+    func finalImages() async -> [String: TurnFileChangeFinalImage] {
+        guard didPublishSummary else { return [:] }
+        return await tracker.finalImagesByDisplayPath
+    }
+
     /// The Git processes the tracker launched, as an internal test seam.
     func gitInvocationCount() async -> Int {
         await tracker.gitInvocationCount

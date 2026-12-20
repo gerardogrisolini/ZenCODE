@@ -23,14 +23,18 @@ import ZenCODERuntime
 /// per file, in a Markdown `diff` fence, built from the same bounded artifacts
 /// the terminal shows (``FileChangeArtifactMapper``) and the neutral unified
 /// diff (``FileChangeArtifactDiff``). Every other argument of `/changes` is
-/// ignored and `/undo` refuses any, as the shared commands always did.
+/// ignored. `/undo` reads the forms of the shared command: alone it applies
+/// at once, `/undo file|turn|task` answers the shared text of the preview
+/// (files, actions, turns, the files left out, the confirmation line), which
+/// carries no patch, and `/undo confirm <token>` applies that preview; any
+/// other argument is refused.
 ///
-/// `/undo` is the only one of the two that changes something, so it respects
-/// the command fence on both sides of the reversal: a prompt that no longer
+/// `/undo` is the only one of the two that changes something, so every form
+/// of it respects the command fence on both sides: a prompt that no longer
 /// holds the session never starts it, and one that lost the session while the
 /// files were restored ends `cancelled` without presenting the answer. The
 /// reversal itself runs in the controller and is not undone: the files stay
-/// restored and the summary forgotten, as the controller leaves them.
+/// restored and the summary keeps what remains, as the controller leaves them.
 extension ZenCODEACPBridge {
     static let changesCommandToken = "/changes"
     static let undoCommandToken = "/undo"

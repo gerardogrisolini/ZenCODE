@@ -13,9 +13,10 @@ import Foundation
 /// for the next prompt.
 ///
 /// None of them echoes the submitted line or starts a turn: everything they
-/// say is in the outcome's notices. They refuse arguments as the terminal
-/// always did: `/undo` takes none and answers as for an unknown command,
-/// `/artifacts` takes none, and `/changes` reads only `diff` or `--diff`.
+/// say is in the outcome's notices. `/undo` alone applies at once, and reads
+/// only the forms of ``runUndoCommand(line:)`` otherwise, refusing any other
+/// argument; `/artifacts` takes none, and `/changes` reads only `diff` or
+/// `--diff`.
 ///
 /// What needs the operator goes through the host and its capabilities: the
 /// `/open` menu needs ``ChatChannelCapabilities/singleChoice``, opening a file
@@ -44,28 +45,98 @@ extension ChatSessionController {
 
     // MARK: - /undo
 
-    /// `/undo`: restores the files of the last summary in the working
-    /// directory and forgets the summary. A line with arguments names no
-    /// command.
+    /// `/undo` alone restores at once the remaining files of the last turn
+    /// that changed files (``undoLatestFileChanges()``), only when each one is
+    /// still exactly as the turn left it, and keeps in the summary what was not
+    /// restored.
+    ///
+    /// `/undo file <path>` (the rest of the line, spaces included),
+    /// `/undo turn <n>` (the number `/artifacts` shows) and `/undo task <id>`
+    /// only preview a selective undo (``fileUndoPreviewNotice(_:label:)``),
+    /// writing nothing; `/undo confirm <token>` is the one way to apply that
+    /// preview (``confirmFileUndo(token:)``). Any other argument, a missing
+    /// operand, or more than one turn number, task ID or token is refused with
+    /// ``ChatSessionNotice/fileUndoUsage(problem:)``: an argument the command
+    /// does not read never falls back to the bare `/undo`.
     package func runUndoCommand(line: String) async -> ChatCommandOutcome {
-        guard ChatCommandRegistry.arguments(from: line, commandPrefix: "/undo").isEmpty else {
+        let line = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard ChatCommandRegistry.commandToken(from: line) == "/undo" else {
             return ChatCommandOutcome(notices: [.unknownCommand(line: line)])
         }
-        do {
-            try await TurnFileChangeUndoService.undoLatest(
-                summary: lastFileChangeSummary,
-                baseDirectoryURL: workingDirectory
-            )
-            lastFileChangeSummary = nil
+        let arguments = ChatCommandRegistry.arguments(from: line, commandPrefix: "/undo")
+        switch Self.fileUndoRequest(fromArguments: arguments) {
+        case .latestTurn:
+            return Self.fileUndoOutcome(undoLatestFileChanges())
+        case let .preview(selection, label):
+            return ChatCommandOutcome(notices: [fileUndoPreviewNotice(selection, label: label)])
+        case let .confirm(token):
+            return Self.fileUndoOutcome(confirmFileUndo(token: token))
+        case let .invalid(problem):
+            return ChatCommandOutcome(notices: [.fileUndoUsage(problem: problem)])
+        }
+    }
+
+    /// The notices of an undo that was applied, refused, or stopped partway,
+    /// with every path and reason terminal-safe.
+    private static func fileUndoOutcome(_ result: TurnFileChangeUndoResult) -> ChatCommandOutcome {
+        switch result {
+        case .reverted:
             return ChatCommandOutcome(notices: [.fileChangesReverted])
-        } catch let error as TurnFileChangeUndoError {
-            return ChatCommandOutcome(
-                notices: [.fileChangesNotUndone(description: error.localizedDescription)]
-            )
-        } catch {
-            return ChatCommandOutcome(
-                notices: [.fileChangesUndoFailed(description: error.localizedDescription)]
-            )
+        case .refused:
+            return ChatCommandOutcome(notices: [
+                .fileChangesNotUndone(description: ChatSessionNoticeText.fileUndoResultText(result)),
+            ])
+        case .incomplete:
+            return ChatCommandOutcome(notices: [
+                .fileChangesUndoFailed(description: ChatSessionNoticeText.fileUndoResultText(result)),
+            ])
+        }
+    }
+
+    /// Reads the arguments of a `/undo` line (see ``runUndoCommand(line:)``).
+    /// The action is read in any case; the path, task ID and token as typed.
+    nonisolated static func fileUndoRequest(fromArguments arguments: String) -> ChatFileUndoRequest {
+        let arguments = arguments.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !arguments.isEmpty else { return .latestTurn }
+        let actionEnd = arguments.firstIndex(where: \.isWhitespace) ?? arguments.endIndex
+        let action = arguments[..<actionEnd].lowercased()
+        let operand = arguments[actionEnd...].trimmingCharacters(in: .whitespacesAndNewlines)
+        let isOneWord = !operand.isEmpty && !operand.contains(where: \.isWhitespace)
+        let echoedOperand = ChatSessionNoticeText.fileUndoSafeText(operand, maximumCharacters: 64)
+        switch action {
+        case "file":
+            guard !operand.isEmpty else {
+                return .invalid(problem: "/undo file needs the path of a tracked file.")
+            }
+            return .preview(.file(operand), label: "file \(operand)")
+        case "turn":
+            guard !operand.isEmpty else {
+                return .invalid(problem: "/undo turn needs a turn number from /artifacts.")
+            }
+            guard isOneWord, operand.allSatisfy({ $0.isASCII && $0.isWholeNumber }),
+                  let number = UInt64(operand) else {
+                return .invalid(problem: "/undo turn takes one turn number from /artifacts, not '\(echoedOperand)'.")
+            }
+            return .preview(.turn(number), label: "turn \(number)")
+        case "task":
+            guard !operand.isEmpty else {
+                return .invalid(problem: "/undo task needs a task id.")
+            }
+            guard isOneWord else {
+                return .invalid(problem: "/undo task takes one task id, not '\(echoedOperand)'.")
+            }
+            return .preview(.task(operand), label: "task \(operand)")
+        case "confirm":
+            guard !operand.isEmpty else {
+                return .invalid(problem: "/undo confirm needs the token of the undo preview.")
+            }
+            guard isOneWord else {
+                return .invalid(problem: "/undo confirm takes one token.")
+            }
+            return .confirm(token: operand)
+        default:
+            let echoedAction = ChatSessionNoticeText.fileUndoSafeText(action, maximumCharacters: 32)
+            return .invalid(problem: "Unknown /undo action '\(echoedAction)'.")
         }
     }
 

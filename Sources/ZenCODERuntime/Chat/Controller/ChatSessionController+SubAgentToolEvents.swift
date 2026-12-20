@@ -19,7 +19,8 @@ extension ChatSessionController {
     /// the event (``ChatSessionPresenter/presentSubAgentToolEvent(_:)``, on
     /// the presenter of the turn running now, the controller's otherwise), a
     /// completed call's file changes are recorded and presented as live
-    /// artifacts of the turn, attributed to the agent, and the sub-agent
+    /// artifacts of the turn, attributed to the agent (and, as evidence for
+    /// selective undo, to the agent's task), and the sub-agent
     /// overview is published on the presenter the event was presented on.
     ///
     /// The event is taken as an event of the session the controller runs now:
@@ -38,7 +39,8 @@ extension ChatSessionController {
         if case let .completed(result) = event.lifecycle {
             await publishLiveFileArtifacts(
                 result, callID: event.toolCall.id, toolName: event.toolCall.name,
-                agentID: event.agentID, context: artifactTurn
+                agentID: event.agentID, taskID: event.taskID, taskGraphID: event.taskGraphID,
+                context: artifactTurn
             )
         }
         await publishSubAgentOverviewIfChanged(presenter: presenter)

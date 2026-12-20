@@ -122,9 +122,22 @@ public actor SessionFileArtifactHistory {
         matchingLivePaths: Set<String>,
         workingDirectory: URL
     ) -> Turn? {
-        guard let pending = pendingTurns.removeValue(forKey: id), let summary else { return nil }
+        finishNumberedTurn(
+            id, summary: summary, matchingLivePaths: matchingLivePaths, workingDirectory: workingDirectory
+        ).unseen
+    }
+
+    /// ``finishTurn(_:summary:matchingLivePaths:workingDirectory:)``, with the
+    /// number of the turn it stored: `nil` when it stored none.
+    func finishNumberedTurn(
+        _ id: UUID,
+        summary: TurnFileChangeSummary?,
+        matchingLivePaths: Set<String>,
+        workingDirectory: URL
+    ) -> (number: UInt64?, unseen: Turn?) {
+        guard let pending = pendingTurns.removeValue(forKey: id), let summary else { return (nil, nil) }
         let artifacts = FileChangeArtifactMapper.artifacts(from: summary, workingDirectory: workingDirectory)
-        guard !artifacts.isEmpty else { return nil }
+        guard !artifacts.isEmpty else { return (nil, nil) }
         let number = pending.number ?? reserveNumber()
         turns.append(Turn(number: number, artifacts: artifacts))
         turns.sort { $0.number < $1.number }
@@ -135,7 +148,7 @@ public actor SessionFileArtifactHistory {
         )))
         panelTurns.sort { $0.number < $1.number }
         let unseen = artifacts.filter { !matchingLivePaths.contains($0.absolutePath) }
-        return unseen.isEmpty ? nil : Turn(number: number, artifacts: unseen)
+        return (number, unseen.isEmpty ? nil : Turn(number: number, artifacts: unseen))
     }
 
     @discardableResult
@@ -144,8 +157,18 @@ public actor SessionFileArtifactHistory {
         sessionID: String,
         workingDirectory: URL
     ) -> Turn? {
-        guard let id = beginTurn(sessionID: sessionID) else { return nil }
-        return finishTurn(id, summary: summary, matchingLivePaths: [], workingDirectory: workingDirectory)
+        appendNumbered(summary: summary, sessionID: sessionID, workingDirectory: workingDirectory).unseen
+    }
+
+    /// ``append(summary:sessionID:workingDirectory:)``, with the number of the
+    /// turn it stored: `nil` when it stored none.
+    func appendNumbered(
+        summary: TurnFileChangeSummary,
+        sessionID: String,
+        workingDirectory: URL
+    ) -> (number: UInt64?, unseen: Turn?) {
+        guard let id = beginTurn(sessionID: sessionID) else { return (nil, nil) }
+        return finishNumberedTurn(id, summary: summary, matchingLivePaths: [], workingDirectory: workingDirectory)
     }
 
     public func snapshot() -> [Turn] {

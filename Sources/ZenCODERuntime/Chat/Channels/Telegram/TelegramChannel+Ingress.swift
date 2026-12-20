@@ -71,6 +71,15 @@ extension TelegramChannel {
     static let telegramSessionUndoText =
         "/undo is not available in a session started with zen --telegram."
 
+    /// Whether the remote `command` answers a slash line with an argument
+    /// "does not accept arguments". `/start` reads its payload, and `/undo`
+    /// keeps its answer (``undoText``) for every form, `/undo file`, `/undo
+    /// turn`, `/undo task` and `/undo confirm` included: Telegram never runs
+    /// an undo, nor previews or confirms one.
+    nonisolated static func remoteCommandRefusesArgument(_ command: TerminalTelegramRemoteCommand) -> Bool {
+        command != .start && command != .undo
+    }
+
     // MARK: - Driving
 
     /// Starts reading the chat: the control service's ingress, until
@@ -155,7 +164,8 @@ extension TelegramChannel {
     /// linked chat, and `/sessions`, `/models`, `/think` and `/agents` send
     /// their selection menu (`TelegramChannel+SelectionMenus.swift`,
     /// `TelegramChannel+SessionsMenu.swift`); a remote command with an
-    /// argument and an unknown slash command are told so. `/plan`, `/goal`
+    /// argument and an unknown slash command are told so, except `/undo`,
+    /// whose every form answers ``undoText``. `/plan`, `/goal`
     /// and `/review` run through
     /// ``ChatSessionController/handleCommandLine(_:context:)`` with the
     /// context of the slot's primary channel, and a plain line goes first to
@@ -175,8 +185,8 @@ extension TelegramChannel {
         let isSlash = CoordinatorCommandParser.isSlashCommand(prompt)
         let remoteInvocation = TerminalTelegramRemoteCommand.invocation(text: prompt)
         let remoteCommand = remoteInvocation?.command
-        if let remoteInvocation, remoteInvocation.command != .start, isSlash,
-           !remoteInvocation.argument.isEmpty {
+        if let remoteInvocation, isSlash, !remoteInvocation.argument.isEmpty,
+           Self.remoteCommandRefusesArgument(remoteInvocation.command) {
             let name = prompt.split(whereSeparator: \.isWhitespace).first
                 .map { String($0).lowercased() } ?? prompt
             await sendSystemMessageIfLinked(

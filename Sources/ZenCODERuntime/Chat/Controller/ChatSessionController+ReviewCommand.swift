@@ -86,7 +86,8 @@ extension ChatSessionController {
                         scope: scope,
                         reviewers: reviewerProfiles,
                         approvedPlan: approvedPlan,
-                        taskGraph: taskGraph
+                        taskGraph: taskGraph,
+                        changeSummary: lastFileChangeSummary
                     )
                 ),
                 purpose: .review

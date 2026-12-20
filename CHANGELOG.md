@@ -25,6 +25,17 @@ Release tags follow the strict `vX.Y.Z` contract described in
   true. Decisions and observations are told by their `decision`/`decisione` and
   `observation`/`osservazione` tags. The Assistant's global graph is not checked.
   See [Verifying project memory](Docs/memory.md#verifying-project-memory-with-memory-verify).
+- **Selective `/undo`:** `/undo file <path>` (the rest of the line is the path,
+  spaces included), `/undo turn <n>` (the number `/artifacts` shows), and
+  `/undo task <id>` preview which tracked changes they would revert, and write
+  nothing. `/undo confirm <token>` applies a preview once, only while the session
+  and the tracked changes are unchanged. A preview of more than 50 files gets no
+  token, so narrow it instead. A task undo reverts only the changes its delegated
+  operations account for exactly: it is refused for a task ID that belongs to
+  several task graphs or for a file another agent also changed, and changes
+  without operation evidence are left out and listed. The undo history keeps the
+  last 20 turns and about 32 MiB in memory, and a new, loaded, or restored session
+  starts it over. See [Terminal TUI Commands](Docs/zen.md#terminal-tui-commands).
 
 ### Changed
 
@@ -49,6 +60,18 @@ Release tags follow the strict `vX.Y.Z` contract described in
   one short question, or delegates at once when you already asked for the
   change. A core tool and a tool of a bundled or optional feature are never
   changed this way: the Builder changes nothing and reports it.
+
+- **Bare `/undo` is protected:** it checks every file against the state its last
+  change left before writing anything, refuses the whole undo when one changed
+  since, and keeps in `/changes` what it did not restore. It is not a
+  transaction: a failure partway stops it and leaves the files already restored
+  in place. Undo never runs Git, and a removed file is recreated with mode `0600`.
+- **`/review` sends the tracked patches:** the Reviewers receive each changed
+  file's tracked patch, at most 12 KiB per file and 48 KiB in total, with the
+  files named in the focus budgeted first, and read the current files for what a
+  patch does not show. Validation output counts only when it was observed in the
+  session. ACP's `/review` reviews the current workspace changes when the session
+  has no tracked summary.
 
 ## [10.1.1] - 2026-12-19
 

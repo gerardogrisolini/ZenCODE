@@ -462,6 +462,13 @@ public struct DirectSubAgentToolEvent: Sendable {
     public let rootSessionID: String?
     /// Completed assistant commentary immediately preceding a tool call.
     public let commentary: String?
+    /// The task the agent is bound to (its record's task, fixed when the
+    /// agent is created); `nil` for an agent without a task. Runtime only:
+    /// what attributes the call's file changes to a task for selective undo.
+    public let taskID: String?
+    /// The task graph of ``taskID``; `nil` without a claimed task. Runtime
+    /// only: the same task ID in two graphs of one session is not one task.
+    public let taskGraphID: String?
 
     public init(
         agentID: String,
@@ -469,7 +476,9 @@ public struct DirectSubAgentToolEvent: Sendable {
         toolCall: DirectAgentToolCall,
         lifecycle: Lifecycle,
         rootSessionID: String? = nil,
-        commentary: String? = nil
+        commentary: String? = nil,
+        taskID: String? = nil,
+        taskGraphID: String? = nil
     ) {
         self.agentID = agentID
         self.agentName = agentName
@@ -477,6 +486,8 @@ public struct DirectSubAgentToolEvent: Sendable {
         self.lifecycle = lifecycle
         self.rootSessionID = rootSessionID
         self.commentary = commentary
+        self.taskID = taskID
+        self.taskGraphID = taskGraphID
     }
 }
 

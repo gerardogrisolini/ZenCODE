@@ -31,10 +31,11 @@ public enum ChatSessionNoticeChannel: Sendable, Equatable {
 /// the failure lines themselves, are separate notices, in the order the
 /// terminal wrote them.
 ///
-/// Two notices carry what the terminal draws with renderers of its own (the
-/// width, the colors, or the diff of the terminal): ``fileChangeSummary(_:includesDiff:)``
-/// and ``fileArtifacts(_:)``. The terminal intercepts them and draws them
-/// with those renderers, the patches and the diffs included. Any other text
+/// Three notices carry what the terminal draws with renderers of its own (the
+/// width, the colors, or the diff of the terminal): ``fileChangeSummary(_:includesDiff:)``,
+/// ``fileArtifacts(_:)``, and ``fileUndoPreview(_:)``. The terminal intercepts
+/// them and draws them with those renderers, the patches and the diffs
+/// included. Any other text
 /// channel writes ``ChatSessionNoticeText/text(for:)`` for them like for any
 /// other notice: a plain text without the patches or the diffs, documented on
 /// the case. The task-graph and
@@ -428,12 +429,23 @@ public enum ChatSessionNotice: Sendable, Equatable {
     /// (`runUndoCommand(line:)`).
     case fileChangesReverted
     /// `/undo` could not apply: nothing to undo, or a file changed since
-    /// (`runUndoCommand(line:)`, the `TurnFileChangeUndoError` branch).
-    /// `description` is the error's own sentence.
+    /// (`runUndoCommand(line:)`, a refusal of the verified undo, which wrote
+    /// nothing). `description` is the refusal's own text.
     case fileChangesNotUndone(description: String)
-    /// `/undo` failed on something else (`runUndoCommand(line:)`).
-    /// Failure channel.
+    /// `/undo` failed on something else, or stopped partway
+    /// (`runUndoCommand(line:)`). Failure channel.
     case fileChangesUndoFailed(description: String)
+    /// `/undo file <path>`, `/undo turn <n>` or `/undo task <id>`: what the
+    /// undo would restore, with nothing written yet (`runUndoCommand(line:)`).
+    ///
+    /// The text lists the files, their action and turns, the files left out,
+    /// and the `/undo confirm` line, without the diffs of the tracked changes,
+    /// which only the terminal draws (see the type's documentation).
+    case fileUndoPreview(ChatFileUndoPreviewPresentation)
+    /// `/undo` with arguments it does not read: an unknown action, a missing
+    /// or extra operand, a turn that is not a number. Nothing was undone
+    /// (`runUndoCommand(line:)`). `problem` is terminal-safe. Failure channel.
+    case fileUndoUsage(problem: String)
     /// The session recorded no file artifact (`runArtifactsCommand(line:)`).
     case noFileArtifacts
     /// `/artifacts`: the artifacts of every turn of the session
