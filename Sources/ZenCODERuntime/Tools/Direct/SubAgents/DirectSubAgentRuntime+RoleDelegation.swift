@@ -22,21 +22,21 @@ extension DirectSubAgentRuntime {
         (try? AgentProfileStore.loadRequired()) ?? []
     }
 
-    /// Resolves `role` to a profile visible to the project and to one of its
-    /// delegatable model bindings, applying `TaskRecord.agentSelectionPolicy`
-    /// over the union of the candidates' bindings: the lowest capability that
-    /// meets `complexity`, otherwise the highest capability (a capability gap).
-    /// Ties prefer the role's system profile, then manifest order, then the
-    /// order of `delegatableBindings` (the roster order: model ID, then binding
-    /// ID). When no candidate has a delegatable binding, a
-    /// candidate without configured bindings inherits the main session model.
+    /// Resolves `role` to a profile visible to the project and to the model
+    /// that profile opens with, as `zen` chooses it at launch
+    /// (``AgentDelegationCatalogSnapshot/launchModelBinding(for:)``): its
+    /// default binding, otherwise the last used model, otherwise the only
+    /// configured model. It never fails on the model: when none of them can be
+    /// routed, the delegated coordinator inherits the main session model.
+    ///
+    /// Among several profiles of the role, the role's system profile wins,
+    /// then manifest order; the Assistant is never a candidate.
     ///
     /// Pure: every input, including the catalog snapshot, is supplied by the
     /// caller so the result is bound to the batch's authoritative snapshot.
     static func resolvingProfileRole(
         for payload: RequestedAgentPayload,
         role: AgentProfileRole,
-        complexity: Int,
         profiles: [AgentProfile],
         projectSelection: Set<String>?,
         projectPath: String,
@@ -49,58 +49,17 @@ extension DirectSubAgentRuntime {
             in: profiles,
             projectSelection: projectSelection
         ).filter { !$0.isAssistant }
-        guard !candidates.isEmpty else {
+        guard let profile = candidates.first(where: \.isSystemProfile) ?? candidates.first else {
             throw DirectSubAgentRuntimeError.agentProfileRoleNotAvailableForProject(
                 role,
                 projectPath
             )
         }
-
-        struct Pair {
-            let candidateIndex: Int
-            let bindingIndex: Int
-            let profile: AgentProfile
-            let binding: ResolvedAgentModelBinding
-
-            var capability: Int { binding.capability ?? 0 }
-
-            /// Tie-break among equal capabilities.
-            func isPreferred(over other: Pair) -> Bool {
-                if profile.isSystemProfile != other.profile.isSystemProfile {
-                    return profile.isSystemProfile
-                }
-                if candidateIndex != other.candidateIndex {
-                    return candidateIndex < other.candidateIndex
-                }
-                return bindingIndex < other.bindingIndex
-            }
-        }
-
-        let pairs = candidates.enumerated().flatMap { candidateIndex, profile in
-            AgentDelegationCatalog.resolvedBindings(for: profile, snapshot: snapshot)
-                .delegatableBindings
-                .enumerated()
-                .map { bindingIndex, binding in
-                    Pair(
-                        candidateIndex: candidateIndex,
-                        bindingIndex: bindingIndex,
-                        profile: profile,
-                        binding: binding
-                    )
-                }
-        }
         let notePrefix = "Resolved profileRole \"\(role.rawValue)\" for agent "
-            + "\"\(payload.name)\" (complexity \(complexity)) to profile"
+            + "\"\(payload.name)\" to profile \"\(profile.displayName)\""
 
-        guard !pairs.isEmpty else {
-            let unboundCandidates = candidates.filter { $0.modelBindings.isEmpty }
-            guard let profile = unboundCandidates.first(where: \.isSystemProfile)
-                ?? unboundCandidates.first else {
-                throw DirectSubAgentRuntimeError.agentProfileRoleHasNoRoutableBinding(
-                    role,
-                    candidates.map(\.displayName)
-                )
-            }
+        guard let launch = snapshot.launchModelBinding(for: profile),
+              let modelSelection = snapshot.modelSelection(for: launch.binding) else {
             return (
                 payload: payload.applying(
                     profileReference: profile.id,
@@ -108,49 +67,23 @@ extension DirectSubAgentRuntime {
                     modelSelection: nil
                 ),
                 profile: profile,
-                note: "\(notePrefix) \"\(profile.displayName)\" inheriting the main "
-                    + "session model (no configured bindings)."
+                note: "\(notePrefix) inheriting the main session model: neither its default "
+                    + "model nor the last used model can be routed."
             )
         }
 
-        let sufficient = pairs.filter { $0.capability >= complexity }
-        let pool = sufficient.isEmpty ? pairs : sufficient
-        let targetCapability = sufficient.isEmpty
-            ? pool.map(\.capability).max()
-            : pool.map(\.capability).min()
-        guard let chosen = pool
-            .filter({ $0.capability == targetCapability })
-            .min(by: { $0.isPreferred(over: $1) }) else {
-            throw DirectSubAgentRuntimeError.agentProfileRoleHasNoRoutableBinding(
-                role,
-                candidates.map(\.displayName)
-            )
-        }
-
-        guard let modelSelection = snapshot.modelSelection(for: chosen.binding) else {
-            throw DirectSubAgentRuntimeError.modelBindingUnavailable(
-                modelID: chosen.binding.selectionReference,
-                profile: chosen.profile.displayName,
-                reason: "the resolved provider configuration is incomplete"
-            )
-        }
-
-        var note = "\(notePrefix) \"\(chosen.profile.displayName)\" with model "
-            + "\(chosen.binding.selectionReference) (capability \(chosen.capability)/10)."
-        if sufficient.isEmpty, payload.taskID == nil {
-            // Task-bound items are covered by the post-claim advisory, which
-            // compares the task complexity with the selected capability.
-            note += " Warning: capability gap of \(complexity - chosen.capability); "
-                + "no authorized binding with this role meets the complexity in this project."
-        }
+        let model = launch.isProfileDefault
+            ? "its default model \(launch.binding.selectionReference)"
+            : "the last used model \(launch.binding.canonicalModelID)"
+        let capability = launch.binding.capability.map { " (capability \($0)/10)" } ?? ""
         return (
             payload: payload.applying(
-                profileReference: chosen.profile.id,
-                modelBinding: chosen.binding.routingBinding,
+                profileReference: profile.id,
+                modelBinding: launch.binding.routingBinding,
                 modelSelection: modelSelection
             ),
-            profile: chosen.profile,
-            note: note
+            profile: profile,
+            note: "\(notePrefix) with \(model)\(capability)."
         )
     }
 }

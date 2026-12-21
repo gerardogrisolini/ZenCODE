@@ -594,13 +594,9 @@ extension DirectSubAgentRuntime {
                         "agent.create model cannot be combined with profileRole"
                     )
                 }
-                guard let complexity = payload.complexity else {
-                    throw DirectSubAgentRuntimeError.missingArgument("complexity")
-                }
                 let resolution = try Self.resolvingProfileRole(
                     for: payload,
                     role: profileRole,
-                    complexity: complexity,
                     profiles: roleCatalog,
                     projectSelection: projectSelection(of: itemDirectory),
                     projectPath: ProjectAgentSelectionStore.workspacePath(
@@ -854,7 +850,7 @@ extension DirectSubAgentRuntime {
                     throw DirectSubAgentRuntimeError.invalidArgument(
                         "agent.create in this session only creates a delegated coordinator: send one "
                             + "agents item with coordinator true, profileRole (a role whose profile can "
-                            + "create sub-agents, such as developer), complexity, and the "
+                            + "create sub-agents, such as developer) and the "
                             + "whole request as prompt, plus workingDirectory for the destination folder "
                             + "of the request; "
                             + "profile, model, and taskID are not available"

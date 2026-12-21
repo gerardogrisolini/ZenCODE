@@ -23,6 +23,22 @@ Release tags follow the strict `vX.Y.Z` contract described in
   lines outside the changed hunks: an added, deleted, binary, or short file, and
   a file known only by its captured patch, keep the plain diff.
 
+### Changed
+
+- **Breaking:** the Assistant no longer passes a complexity when it creates its
+  delegated coordinator, and the delegate opens the model of the profile the
+  runtime picks for its role (the role's system profile, otherwise the first in
+  manifest order) as `zen` does at launch, never a binding chosen by
+  capability: the profile's default model, or, when the profile has no bindings
+  or its default is not available, the last used model (the model selected in
+  the settings) or the only configured model. Neither case is an error: when no
+  model can be routed, the delegate runs on the main session model. The
+  Assistant's `agent.create` has only `coordinator`, `profileRole`, `prompt`,
+  `name`, and `workingDirectory`; a `complexity` still sent is ignored.
+  `RequestedAgentPayload.complexity`, its initializer parameter, and
+  `DirectSubAgentRuntimeError.agentProfileRoleHasNoRoutableBinding` are
+  removed.
+
 ### Fixed
 
 - **Gemini Live waits for the end of a sentence:** a pause in the middle of a

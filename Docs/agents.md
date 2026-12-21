@@ -291,10 +291,11 @@ Sharing alone does not authorize an action.
 - **Delegated work.** It never coordinates sub-agents or a task graph itself:
   every piece of project work it delegates goes to a
   [delegated coordinator](#delegated-coordinator), which it creates by role
-  (`agent.create` with `coordinator: true`, `profileRole`, and `complexity`,
-  and the whole request as `prompt`) and supervises with `agent.wait` and
+  (`agent.create` with `coordinator: true`, `profileRole`, and the whole
+  request as `prompt`) and supervises with `agent.wait` and
   `agent.message`. It sees no roster and names no profile or model: the runtime
-  picks the profile of that role associated with the project and its binding.
+  picks the profile of that role associated with the project, which runs on
+  its default model, or on the last used model when that one is not available.
   It is the main session's agent, never a sub-agent: no roster lists it and
   `agent.create` refuses it.
   Its coordinator works in its working directory or, with `workingDirectory`, in
@@ -386,16 +387,17 @@ Lifecycle:
      associated with the coordinator's own project, see
      [Project Agents](#project-agents), wherever the item works) and the exact
      `binding:<id>` value shown in the roster as `model`. Its `agent.create`
-     schema has no `coordinator`, `profileRole`, or `complexity`, and the
+     schema has no `coordinator` or `profileRole`, and the
      runtime refuses them.
    - **The [Assistant](#assistant)** (the system profile of the `generic`
      role) creates only its [delegated coordinator](#delegated-coordinator),
      by role: one item with `coordinator: true`, a `profileRole` of any role,
-     `generic` included, `complexity`, and the whole request as `prompt`. Its
+     `generic` included, and the whole request as `prompt`. Its
      `agent.create` schema has no `profile`, `model`, or `taskID`, and the
-     runtime refuses any other form. The role resolves to a profile associated
-     with the coordinator's directory, and the binding is chosen from
-     `complexity`.
+     runtime refuses any other form. It names no complexity either: the role
+     resolves to a profile associated with the coordinator's directory, which
+     runs on its default model, or on the last used model when that one is not
+     available.
 
    The Assistant is never delegated to: no roster lists it, an item that names
    it is refused, and a `generic` role resolves among the custom `generic`
@@ -639,12 +641,14 @@ The [Assistant](#assistant), the system profile of the `generic` role, never
 coordinates sub-agents or a task graph itself: it hands each request to one
 sub-agent, the **delegated coordinator** (the delegate), and supervises it. Its `agent.create` creates only that sub-agent,
 by role: one item with `coordinator: true`, a `profileRole` of any role
-(normally `developer`), `complexity`, the whole request as `prompt`,
+(normally `developer`), the whole request as `prompt`,
 and `workingDirectory`, the destination folder the request targets: not the
 Assistant's current working directory, although the two can coincide, and
 omitted only when the destination is that directory. The runtime picks the profile of
-that role associated with the delegate's directory and its binding, never the
-Assistant itself. Every other session, custom `generic` profiles included,
+that role associated with the delegate's directory, never the
+Assistant itself, and the delegate opens the model of that profile as `zen`
+does at launch: its default model, or the last used model when the profile has
+no bindings or its default is not available. Every other session, custom `generic` profiles included,
 delegates by name and cannot create a delegate: its `agent.create` has no
 `coordinator`. The delegate is created with no task, so it has no attempt of
 its own: it takes over the session's task graph, or creates one, assigns the
@@ -765,9 +769,10 @@ authorized bindings and the task complexity. The prompt lists one exact
 `binding:<id>` reference for each eligible binding; `agent.create` requires that
 explicit reference and carries the resulting provider selection through backend
 creation. The exception is the delegated coordinator of the Assistant, named by
-`profileRole`: the runtime chooses its
-profile and binding together from `complexity` (see
-[Selection Policy](bindings.md#selection-policy)). A profile with no bindings can
+`profileRole`: the runtime chooses its profile, and the delegate opens that
+profile's default model, or the last used model when that one is not
+available, whatever the request (see
+[Role-based delegation](bindings.md#selection-policy)). A profile with no bindings can
 still inherit the parent model through the legacy programmatic input path, but it
 is not model-visible or eligible for capability routing. The resolution table,
 the capability scale, and the ordered

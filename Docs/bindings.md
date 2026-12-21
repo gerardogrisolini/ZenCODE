@@ -94,16 +94,19 @@ coordinator remains responsible for the explicit profile and binding choice.
 **Role-based delegation.** Only the Assistant names a `profileRole`, and only
 for its delegated coordinator (see
 [Delegated Coordinator](agents.md#delegated-coordinator)); that item names no
-profile or binding: the runtime applies these rules to the profiles of that role
-associated with the coordinator's project (see
-[Project Agents](agents.md#project-agents)), choosing the profile and binding
-pair across all their delegatable bindings, with the `complexity` of the item;
-the Assistant itself is never a candidate.
-The lowest capability that meets the complexity wins, or the highest with a
-capability-gap note when none does; ties go to the role's system profile, then
-to manifest order, then to roster order (model ID, then binding ID). When no
-candidate has a delegatable binding, a candidate without configured bindings runs
-on the main session model (system profile first); otherwise the item is rejected.
+profile, binding, or complexity, and these rules do not apply to it. Among the
+profiles of that role associated with the coordinator's project (see
+[Project Agents](agents.md#project-agents)), the runtime picks the role's system
+profile, otherwise the first in manifest order; the Assistant itself is never a
+candidate. The delegate opens the model of that profile as `zen` does at
+launch, with the same resolution (`AgentSettingsStore.resolvedEffectiveModelID`):
+the profile's default model (its `profile default` binding, or its first
+binding when none is marked, with or without a capability) when the model
+catalog can route it; otherwise, for a default that is not available or a
+profile without bindings, the last used model (the model selected in the
+settings, with its thinking level), or the only configured model. None of
+these is an error: when none can be routed, the delegate runs on the main
+session model.
 
 ## Direct Work vs Delegation
 
@@ -168,7 +171,7 @@ call.
 
 The model-visible `agent.create` schema exposes one provider-neutral shape for
 every session but a `generic` one, whose schema creates only its delegated
-coordinator (`coordinator`, `profileRole`, `complexity`, `prompt`):
+coordinator (`coordinator`, `profileRole`, `prompt`):
 
 ```json
 {"agents":[{"profile":"Developer","model":"binding:developer-fast","taskID":"task-a","prompt":"Implement the scoped change"}]}
@@ -185,7 +188,7 @@ authoritative model-catalog snapshot**:
 | No bindings, no explicit model | Compatibility-only programmatic fallback: the child inherits the exact parent provider/model and stays out of the routing roster. |
 | No bindings, explicit model | Rejected — no authorized binding exists. |
 | No profile resolved, explicit model | Rejected — a model reference always requires a profile. |
-| `profileRole`, no `model` | Only the delegated coordinator of the Assistant: the runtime resolves the role to a profile associated with the coordinator's project and selects its binding from the complexity policy (see [Selection Policy](#selection-policy)). Refused in any other session. |
+| `profileRole`, no `model` | Only the delegated coordinator of the Assistant: the runtime resolves the role to a profile associated with the coordinator's project, which opens its default binding, or the last used model when that one is not available, as `zen` does at launch (see [Selection Policy](#selection-policy)). Refused in any other session. |
 | `profileRole`, with `model` | Rejected — a role never names a binding; use `profile` with its `model`. |
 
 Every rejection happens while the complete batch is prepared, before a taskless

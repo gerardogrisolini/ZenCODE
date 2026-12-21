@@ -187,10 +187,6 @@ extension DirectSubAgentRuntime {
         /// instead of an explicit `profileReference`.
         public let profileRole: AgentProfileRole?
 
-        /// Requested complexity (1-10) used to select a model binding for
-        /// role-based delegation. `nil` when the request did not provide one.
-        public let complexity: Int?
-
         /// Whether the request is for the delegated coordinator of the root
         /// session (`coordinator: true` of `agent.create`). It is only the
         /// parsed request: creation validates it later.
@@ -216,7 +212,6 @@ extension DirectSubAgentRuntime {
             modelBinding: AgentModelBinding? = nil,
             workingDirectory: String? = nil,
             profileRole: AgentProfileRole? = nil,
-            complexity: Int? = nil,
             coordinator: Bool = false
         ) {
             self.init(
@@ -229,7 +224,6 @@ extension DirectSubAgentRuntime {
                 modelSelection: nil,
                 workingDirectory: workingDirectory,
                 profileRole: profileRole,
-                complexity: complexity,
                 coordinator: coordinator
             )
         }
@@ -244,7 +238,6 @@ extension DirectSubAgentRuntime {
             modelSelection: AgentModelSelection?,
             workingDirectory: String? = nil,
             profileRole: AgentProfileRole? = nil,
-            complexity: Int? = nil,
             coordinator: Bool = false
         ) {
             self.name = name
@@ -256,7 +249,6 @@ extension DirectSubAgentRuntime {
             self.modelSelection = modelSelection
             self.workingDirectory = workingDirectory?.nilIfBlank
             self.profileRole = profileRole
-            self.complexity = complexity
             self.isCoordinator = coordinator
         }
 
@@ -288,7 +280,6 @@ extension DirectSubAgentRuntime {
                 modelSelection: modelSelection,
                 workingDirectory: workingDirectory,
                 profileRole: profileRole,
-                complexity: complexity,
                 coordinator: isCoordinator
             )
         }

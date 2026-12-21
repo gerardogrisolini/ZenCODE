@@ -16,7 +16,6 @@ private struct RequestedAgentPayloadSignature: Equatable {
     let modelID: String?
     let workingDirectory: String?
     let profileRole: AgentProfileRole?
-    let complexity: Int?
     let isCoordinator: Bool
 
     init(_ payload: DirectSubAgentRuntime.RequestedAgentPayload) {
@@ -27,7 +26,6 @@ private struct RequestedAgentPayloadSignature: Equatable {
         modelID = payload.requestedModelID?.lowercased()
         workingDirectory = payload.workingDirectory
         profileRole = payload.profileRole
-        complexity = payload.complexity
         isCoordinator = payload.isCoordinator
     }
 }
@@ -143,7 +141,6 @@ extension DirectSubAgentRuntime {
                 in: object
             ),
             profileRole: try resolvedAgentProfileRole(in: object),
-            complexity: try resolvedAgentComplexity(in: object),
             coordinator: try resolvedAgentCoordinator(in: object)
         )
     }
@@ -191,30 +188,6 @@ extension DirectSubAgentRuntime {
             )
         }
         return role
-    }
-
-    /// Parses `complexity` as an integer within `TaskRecord.complexityRange`
-    /// (1 to 10). A blank string counts as absent, like the other optional agent
-    /// fields; any other value that is not an integer in range is rejected.
-    private static func resolvedAgentComplexity(
-        in arguments: [String: JSONValue]
-    ) throws -> Int? {
-        guard let rawValue = arguments["complexity"] else {
-            return nil
-        }
-        if case let .string(string) = rawValue, string.nilIfBlank == nil {
-            return nil
-        }
-        let range = TaskRecord.complexityRange
-        guard let number = firstNumber(["complexity"], in: arguments),
-              let complexity = Int(exactly: number),
-              range.contains(complexity) else {
-            throw DirectSubAgentRuntimeError.invalidArgument(
-                "agent.create complexity must be an integer from "
-                    + "\(range.lowerBound) to \(range.upperBound)"
-            )
-        }
-        return complexity
     }
 
     /// Resolves the canonical `agents` batch and its legacy `items` alias
@@ -282,7 +255,6 @@ extension DirectSubAgentRuntime {
             "prompt", "message", "initialPrompt", "initial_prompt",
             "model", "modelID", "model_id",
             "profileRole", "profile_role",
-            "complexity",
             "workingDirectory", "working_directory",
             "coordinator",
         ]

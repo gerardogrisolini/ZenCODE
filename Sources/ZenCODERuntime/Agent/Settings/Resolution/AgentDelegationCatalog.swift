@@ -85,6 +85,49 @@ public enum AgentDelegationCatalogSnapshot: Sendable {
         }
     }
 
+    /// The model a session of `profile` opens with, chosen as `zen` chooses it
+    /// at launch, through the same
+    /// ``AgentSettingsStore/resolvedEffectiveModelID(explicitModelID:agentModelID:manifest:)``:
+    /// the profile's default binding (``AgentProfile/defaultModelBinding``)
+    /// when this snapshot can route it, otherwise the last used model (the
+    /// selected model of the settings, with its thinking level), otherwise the
+    /// only configured model. `isProfileDefault` tells the first case from the
+    /// others; `nil` when none resolves. Routing the result is still the
+    /// caller's job (``modelSelection(for:)``).
+    func launchModelBinding(
+        for profile: AgentProfile
+    ) -> (binding: ResolvedAgentModelBinding, isProfileDefault: Bool)? {
+        guard let manifest else {
+            return nil
+        }
+        let defaultBinding = profile.defaultModelBinding.flatMap { binding in
+            AgentDelegationCatalog.resolvedBindings(for: profile, snapshot: self).bindings.first {
+                AgentDelegationCatalog.lookupKey($0.bindingID)
+                    == AgentDelegationCatalog.lookupKey(binding.id)
+            }
+        }
+        guard let modelID = AgentSettingsStore.resolvedEffectiveModelID(
+            explicitModelID: nil,
+            agentModelID: defaultBinding?.canonicalModelID,
+            manifest: manifest
+        ) else {
+            return nil
+        }
+        if let defaultBinding,
+           AgentDelegationCatalog.lookupKey(modelID)
+            == AgentDelegationCatalog.lookupKey(defaultBinding.canonicalModelID) {
+            return (defaultBinding, true)
+        }
+        guard let model = manifest.models.first(where: { $0.matches(modelID) }) else {
+            return nil
+        }
+        let lastUsedBinding = AgentModelBinding(
+            modelID: model.id,
+            thinkingSelection: manifest.selectedThinkingSelection
+        )
+        return (ResolvedAgentModelBinding(binding: lastUsedBinding, model: model), false)
+    }
+
     fileprivate func routingIssue(
         for binding: ResolvedAgentModelBinding
     ) -> String? {

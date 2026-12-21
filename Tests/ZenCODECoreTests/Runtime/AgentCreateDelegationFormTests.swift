@@ -91,8 +91,8 @@ struct AgentCreateDelegationFormTests {
         #expect(descriptor.presentation == catalog.presentation)
 
         let schema = try Self.itemSchema(descriptor)
-        #expect(schema.properties == ["coordinator", "profileRole", "complexity", "prompt", "name", "workingDirectory"])
-        #expect(schema.required == ["coordinator", "profileRole", "complexity", "prompt"])
+        #expect(schema.properties == ["coordinator", "profileRole", "prompt", "name", "workingDirectory"])
+        #expect(schema.required == ["coordinator", "profileRole", "prompt"])
         let roles = try #require(schema.roles)
         #expect(roles == AgentProfileRole.allCases.map(\.rawValue))
     }
@@ -118,7 +118,6 @@ struct AgentCreateDelegationFormTests {
             modelID: modelID,
             workingDirectory: "Project",
             profileRole: profileRole,
-            complexity: 6,
             coordinator: coordinator
         )
     }
@@ -151,6 +150,24 @@ struct AgentCreateDelegationFormTests {
         }
     }
 
+    @Test func aComplexityStillSentByTheAssistantIsIgnored() throws {
+        let payloads = try DirectSubAgentRuntime.requestedAgentPayloads(from: [
+            "agents": .array([.object([
+                "coordinator": .bool(true),
+                "profileRole": .string("developer"),
+                "complexity": .number(6),
+                "prompt": .string("Do the work."),
+            ])]),
+        ])
+        try DirectSubAgentRuntime.validateDelegationForm(
+            payloads,
+            createsDelegatedCoordinatorOnly: true
+        )
+        #expect(payloads.count == 1)
+        #expect(payloads[0].profileRole == .developer)
+        #expect(payloads[0].isCoordinator)
+    }
+
     @Test func everyOtherSessionAcceptsOnlyItemsByName() throws {
         try DirectSubAgentRuntime.validateDelegationForm(
             [
@@ -166,7 +183,7 @@ struct AgentCreateDelegationFormTests {
         )
 
         let refused: [Payload] = [
-            Payload(name: "dev", profileRole: .developer, complexity: 5),
+            Payload(name: "dev", profileRole: .developer),
             Self.coordinator(),
             Self.coordinator(profileReference: "Developer", profileRole: nil),
         ]
@@ -186,7 +203,6 @@ struct AgentCreateDelegationFormTests {
         let resolution = try DirectSubAgentRuntime.resolvingProfileRole(
             for: Self.coordinator(profileRole: .generic),
             role: .generic,
-            complexity: 6,
             profiles: [assistant, Self.customGeneric],
             projectSelection: selection,
             projectPath: "/tmp/project",
@@ -198,13 +214,111 @@ struct AgentCreateDelegationFormTests {
             try DirectSubAgentRuntime.resolvingProfileRole(
                 for: Self.coordinator(profileRole: .generic),
                 role: .generic,
-                complexity: 6,
                 profiles: [assistant],
                 projectSelection: selection,
                 projectPath: "/tmp/project",
                 snapshot: .available(models: [])
             )
         }
+    }
+
+    @Test func theDelegatedCoordinatorOpensTheModelOfItsProfileAsZenDoesAtLaunch() throws {
+        let models = ["haiku", "opus", "fable"].map {
+            AgentSettingsModelManifest(
+                id: "claude:\($0)",
+                kind: .remoteAPI,
+                modelID: $0,
+                provider: AgentRemoteProvider(id: "claude", modelID: $0)
+            )
+        }
+        let bindings = [
+            AgentModelBinding(id: "dev-haiku", modelID: "claude:haiku", capability: 3),
+            AgentModelBinding(id: "dev-opus", modelID: "claude:opus", capability: 8),
+            AgentModelBinding(id: "dev-fable", modelID: "claude:fable", capability: 10),
+        ]
+        func developer(id: String, defaultBindingID: String) -> AgentProfile {
+            AgentProfile(
+                id: id,
+                name: id,
+                role: .developer,
+                tools: ["sub-agents"],
+                modelBindings: bindings,
+                defaultModelBindingID: defaultBindingID
+            )
+        }
+        let custom = developer(id: "fast-developer", defaultBindingID: "dev-haiku")
+        let system = developer(id: "developer", defaultBindingID: "dev-opus")
+
+        // The role's system profile wins over a custom one listed first, and
+        // runs on its default binding, neither the cheapest nor the strongest.
+        let resolution = try DirectSubAgentRuntime.resolvingProfileRole(
+            for: Self.coordinator(),
+            role: .developer,
+            profiles: [custom, system],
+            projectSelection: ["fast-developer", "developer"],
+            projectPath: "/tmp/project",
+            snapshot: .available(models: models)
+        )
+        #expect(resolution.profile.id == "developer")
+        #expect(resolution.payload.modelBinding?.id == "dev-opus")
+        #expect(resolution.payload.modelSelection?.modelID == "opus")
+        #expect(resolution.note.contains("default model binding:dev-opus"))
+
+        // Without the system profile, the custom one runs on its own default.
+        let customResolution = try DirectSubAgentRuntime.resolvingProfileRole(
+            for: Self.coordinator(),
+            role: .developer,
+            profiles: [custom],
+            projectSelection: ["fast-developer"],
+            projectPath: "/tmp/project",
+            snapshot: .available(models: models)
+        )
+        #expect(customResolution.profile.id == "fast-developer")
+        #expect(customResolution.payload.modelBinding?.id == "dev-haiku")
+
+        // A default binding that no longer resolves falls back to the last used
+        // model, as at launch, never to another binding of the profile.
+        let lastUsed = AgentDelegationCatalogSnapshot.catalogOnly(AgentSettingsManifest(
+            models: models.filter { $0.modelID != "opus" },
+            selectedModelID: "claude:fable"
+        ))
+        let fallback = try DirectSubAgentRuntime.resolvingProfileRole(
+            for: Self.coordinator(),
+            role: .developer,
+            profiles: [system],
+            projectSelection: ["developer"],
+            projectPath: "/tmp/project",
+            snapshot: lastUsed
+        )
+        #expect(fallback.payload.modelBinding?.modelID == "claude:fable")
+        #expect(fallback.payload.modelSelection?.modelID == "fable")
+        #expect(fallback.note.contains("the last used model claude:fable"))
+
+        // A profile without bindings opens the last used model too.
+        let unbound = AgentProfile(id: "developer", name: "developer", role: .developer, tools: ["sub-agents"])
+        let unboundResolution = try DirectSubAgentRuntime.resolvingProfileRole(
+            for: Self.coordinator(),
+            role: .developer,
+            profiles: [unbound],
+            projectSelection: ["developer"],
+            projectPath: "/tmp/project",
+            snapshot: lastUsed
+        )
+        #expect(unboundResolution.payload.modelSelection?.modelID == "fable")
+
+        // With nothing to open, it inherits the main session model, no error.
+        let inherited = try DirectSubAgentRuntime.resolvingProfileRole(
+            for: Self.coordinator(),
+            role: .developer,
+            profiles: [unbound],
+            projectSelection: ["developer"],
+            projectPath: "/tmp/project",
+            snapshot: .available(models: models)
+        )
+        #expect(inherited.profile.id == "developer")
+        #expect(inherited.payload.modelBinding == nil)
+        #expect(inherited.payload.modelSelection == nil)
+        #expect(inherited.note.contains("inheriting the main session model"))
     }
 
     @Test func noSessionDelegatesToTheAssistantByName() async throws {
@@ -295,6 +409,8 @@ struct AgentCreateDelegationFormTests {
             promptFiles: Self.emptyPromptFiles
         ).dynamicContext
         #expect(assistant.contains("Delegation through a delegated coordinator:"))
+        #expect(assistant.contains("runs on its default model, or on the last used model"))
+        #expect(!assistant.contains("`complexity`"))
         #expect(!assistant.contains("Task workflow policy:"))
         #expect(!assistant.contains("Delegatable agent profiles"))
 
