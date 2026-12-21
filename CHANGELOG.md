@@ -10,6 +10,13 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Fixed
+
+- **Gemini Live waits for the end of a sentence:** a pause in the middle of a
+  sentence no longer makes the model answer before you finish. The end of speech
+  is detected with low sensitivity and after 1 second of silence (it was 0.7
+  seconds).
+
 ## [10.2.0] - 2026-12-21
 
 ### Added
