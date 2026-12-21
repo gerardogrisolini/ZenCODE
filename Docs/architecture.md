@@ -1573,6 +1573,15 @@ wait." frame like the `/tools logs` panel, and again at each live or sealed
 artifact and at the end of the turn; nothing is written in the transcript, so an active
 thinking/assistant stream is never interrupted. Without the interactive layout
 `/artifacts` prints the history through the same Markdown renderer.
+The detail of a file of the panel can show the whole file instead of its changed
+lines: `FileChangeArtifactDiff.canShowWholeFile(_:contextLines:lineLimit:)` (shared
+with the app) decides whether it has more to show than its hunks, the controller
+exposes it as `readerMode` (`.artifactDetail(showsWholeFile:)` of
+`SubAgentDetailMode`, the only mode that binds `F` to
+`TerminalSubAgentDetailAction.toggleWholeFile`) and tells the terminal whenever
+a switch or a read changes it, and the diff is the `.fullFile` presentation of
+`FileChangeArtifactDiff` (one hunk with every line); the other panels route
+neither the mode nor the key.
 Whether the operator opened an artifact row (`readed`) is presentation state of
 the session as well, kept by each channel and never by the runtime: the TUI
 keeps the ids of the `/artifacts` rows whose diff was shown

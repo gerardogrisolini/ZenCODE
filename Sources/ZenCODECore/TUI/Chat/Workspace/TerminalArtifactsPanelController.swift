@@ -58,6 +58,17 @@ import ZenCODERuntime
 /// operator reads in place. When a read no longer lists the file shown, the
 /// panel keeps the last rows it drew of it. Nothing is saved.
 ///
+/// A file's diff shows the changed lines with their context. For a file whose
+/// evidence holds its complete old and new texts and that has lines outside
+/// those hunks (``FileChangeArtifactDiff/canShowWholeFile(_:contextLines:lineLimit:)``),
+/// `F` switches it to the whole file with its changes highlighted, and back
+/// (``showsWholeFile``): the choice holds from one file to the next while the
+/// panel is open, the header says `whole file` while it shows it, and the
+/// bottom border offers the key (``TerminalInteractiveLineReader/SubAgentDetailMode/artifactDetail(showsWholeFile:)``,
+/// ``readerMode``) only on a file that can. A read that changes whether the file
+/// can is told to the terminal (``Environment/modeDidChange``), and one that
+/// changes the view the choice gives it draws the other view from its first rows.
+///
 /// Every frame is drawn for the viewport of the moment
 /// (``Environment/viewport``), checked every
 /// ``Environment/viewportPollInterval`` and at every resize signal; the check
@@ -105,7 +116,10 @@ final class TerminalArtifactsPanelController {
         /// Called once when the controller closes itself (``close(reason:)``).
         var onClosed: @ChatSessionActor (CloseReason) async -> Void
         /// Called when the panel moves between the file list (`isChoosing`)
-        /// and a file's diff.
+        /// and a file's diff, and when the keys of a file's diff change while
+        /// it stays shown (the operator switched it to the whole file, or a
+        /// read gave the file its complete texts or took them away): the
+        /// terminal then routes the keys as ``readerMode`` says.
         var modeDidChange: @ChatSessionActor (_ isChoosing: Bool) async -> Void
         /// Called once when the read of ``load()`` ends without files, while
         /// the panel still shows ``loadingRow``: the terminal closes the panel
@@ -225,6 +239,19 @@ final class TerminalArtifactsPanelController {
     private let viewportWatch: TerminalPanelViewportWatch
     private var diffRows: DiffRows?
 
+    /// Whether the operator switched the diff to the whole file (``toggleWholeFile()``,
+    /// `F`). It is a preference of the panel: it holds from one file to the
+    /// next while the panel is open, and takes effect only on a file that can
+    /// show its whole file (``isShowingWholeFile(of:)``).
+    private(set) var showsWholeFile = false
+    /// Whether the file last asked about can show its whole file, so that
+    /// the key routing and every frame do not diff it again.
+    private var wholeFileAvailability: WholeFileAvailability?
+    /// The keys of the reader the terminal was told last
+    /// (``Environment/modeDidChange``), to tell it again only when a read
+    /// changes them.
+    private var reportedReaderMode: TerminalInteractiveLineReader.SubAgentDetailMode?
+
     init(environment: Environment) {
         self.environment = environment
         viewportWatch = TerminalPanelViewportWatch(
@@ -286,7 +313,7 @@ final class TerminalArtifactsPanelController {
         default:
             open(choosing: snapshot)
         }
-        await environment.modeDidChange(loaded.count > 1)
+        await notifyModeDidChange(isChoosing: loaded.count > 1)
         // A change reported while the panel was loading.
         if reloadRequested {
             reload()
@@ -322,8 +349,10 @@ final class TerminalArtifactsPanelController {
     /// stopping at the first and last files (no reading is recorded), Enter
     /// shows the focused file (the reading is recorded) and Esc/`q` close;
     /// in a file's diff the
-    /// scrolling keys scroll and Esc goes back to the list when the panel
-    /// opened on it (``returnsToList``, with the focus on that file, and
+    /// scrolling keys scroll, `F` switches between the changed lines and the
+    /// whole file of a file that can show it (``toggleWholeFile()``, drawn from
+    /// the first rows of the other view) and Esc goes back to the list when the
+    /// panel opened on it (``returnsToList``, with the focus on that file, and
     /// ``Environment/modeDidChange`` told), otherwise, or when no file is
     /// listed any more, it closes (the panel is modal: `q` and Enter never
     /// reach the prompt there, the routing swallows them). The list's `q`
@@ -338,7 +367,7 @@ final class TerminalArtifactsPanelController {
             case .close, .closeList:
                 await close(reason: .dismissed)
             case .scrollUp, .scrollDown, .pageUp, .pageDown, .top, .bottom,
-                 .focusPrevious, .focusNext, .confirm, .memoryEntry, .memorySearch:
+                 .focusPrevious, .focusNext, .confirm, .memoryEntry, .memorySearch, .toggleWholeFile:
                 break
             }
             return
@@ -359,10 +388,10 @@ final class TerminalArtifactsPanelController {
             case .confirm:
                 guard !choices.isEmpty else { return }
                 show(entryID: choices[min(max(0, focusedIndex), choices.count - 1)].id)
-                await environment.modeDidChange(false)
+                await notifyModeDidChange(isChoosing: false)
             case .close, .closeList:
                 await close(reason: .dismissed)
-            case .pageUp, .pageDown, .top, .bottom, .memoryEntry, .memorySearch:
+            case .pageUp, .pageDown, .top, .bottom, .memoryEntry, .memorySearch, .toggleWholeFile:
                 return
             }
         case .showing:
@@ -378,7 +407,9 @@ final class TerminalArtifactsPanelController {
                     return
                 }
                 showList(focusing: entryID)
-                await environment.modeDidChange(true)
+                await notifyModeDidChange(isChoosing: true)
+            case .toggleWholeFile:
+                await toggleWholeFile()
             case .focusPrevious, .focusNext, .confirm, .closeList, .memoryEntry, .memorySearch:
                 return
             }
@@ -474,6 +505,71 @@ final class TerminalArtifactsPanelController {
         render()
     }
 
+    // MARK: - Whole file
+
+    /// Whether `artifact` can show its whole file, with the changes highlighted,
+    /// and that shows more than its changed lines
+    /// (``FileChangeArtifactDiff/canShowWholeFile(_:contextLines:lineLimit:)``).
+    /// Kept for the file shown, so the diff is not computed for every key or
+    /// frame.
+    private func wholeFileIsAvailable(for artifact: FileChangeArtifact) -> Bool {
+        if let wholeFileAvailability, wholeFileAvailability.artifact == artifact {
+            return wholeFileAvailability.isAvailable
+        }
+        let isAvailable = FileChangeArtifactDiff.canShowWholeFile(artifact)
+        wholeFileAvailability = WholeFileAvailability(artifact: artifact, isAvailable: isAvailable)
+        return isAvailable
+    }
+
+    /// Whether the diff of `artifact` is drawn as the whole file: the operator
+    /// asked for it (``showsWholeFile``) and the file can show it.
+    func isShowingWholeFile(of artifact: FileChangeArtifact) -> Bool {
+        showsWholeFile && wholeFileIsAvailable(for: artifact)
+    }
+
+    /// What the keys of the panel do now, as the terminal's reader routes them:
+    /// the list (also while the panel loads), a file's diff that can show its
+    /// whole file, with the view `F` switches to, or the plain diff of a file
+    /// that cannot (``TerminalInteractiveLineReader/SubAgentDetailMode``).
+    var readerMode: TerminalInteractiveLineReader.SubAgentDetailMode {
+        if isLoading { return .list }
+        switch panel.mode {
+        case .choosing:
+            return .list
+        case .showing:
+            guard let entry, wholeFileIsAvailable(for: entry.artifact) else { return .detail }
+            return .artifactDetail(showsWholeFile: showsWholeFile)
+        }
+    }
+
+    /// Switches the file shown between its changed lines and its whole file,
+    /// and draws the other view from its first rows, which never follows the
+    /// scroll position of the one left. Does nothing when no file is shown or
+    /// the file cannot show its whole file.
+    private func toggleWholeFile() async {
+        guard case .showing = panel.mode, let entry, wholeFileIsAvailable(for: entry.artifact) else { return }
+        showsWholeFile.toggle()
+        panel.apply(.top, frameRows: environment.viewport().rows)
+        panel.isFollowing = false
+        render()
+        await notifyModeDidChange(isChoosing: false)
+    }
+
+    /// Tells the terminal that the keys of the panel changed
+    /// (``Environment/modeDidChange``), and remembers which ones it was told.
+    private func notifyModeDidChange(isChoosing: Bool) async {
+        reportedReaderMode = readerMode
+        await environment.modeDidChange(isChoosing)
+    }
+
+    /// Tells the terminal when a read changed the keys of the file's diff: the
+    /// file gained or lost the whole-file view.
+    private func reportReaderModeIfChanged() async {
+        guard !isStopped, !isLoading, case .showing = panel.mode,
+              readerMode != reportedReaderMode else { return }
+        await notifyModeDidChange(isChoosing: false)
+    }
+
     /// Records the reading of the entry `entryID` and flags it read in the
     /// entries, so that the list drawn when the diff is left shows it so. An
     /// id no entry has records nothing.
@@ -505,6 +601,7 @@ final class TerminalArtifactsPanelController {
         guard !isStopped, !Task.isCancelled, read > appliedRead else { return }
         appliedRead = read
         apply(snapshot)
+        await reportReaderModeIfChanged()
     }
 
     /// Replaces the entries with those of `snapshot` and draws them: the list
@@ -522,7 +619,16 @@ final class TerminalArtifactsPanelController {
             panel.title = listTitle
         case .showing:
             if let entryID, let refreshed = entries.first(where: { $0.id == entryID }) {
+                let wasShowingWholeFile = entry.map { isShowingWholeFile(of: $0.artifact) } ?? false
                 entry = refreshed
+                // A read can change the view by itself (the file gained or lost
+                // the whole-file view while the choice was made): the other view
+                // opens from its first rows, as a switch of the operator does,
+                // rather than at the offset of the view left.
+                if isShowingWholeFile(of: refreshed.artifact) != wasShowingWholeFile {
+                    panel.apply(.top, frameRows: environment.viewport().rows)
+                    panel.isFollowing = false
+                }
             }
         }
         render()
@@ -562,12 +668,14 @@ final class TerminalArtifactsPanelController {
         } else if case .showing = panel.mode, let entry {
             // The interior width of `TerminalSubAgentDetailPanel.frameLines`.
             let width = max(1, viewport.columns - 4)
+            let wholeFile = isShowingWholeFile(of: entry.artifact)
             headerRows = Self.headerRows(
                 entry,
                 width: width,
+                showsWholeFile: wholeFile,
                 standardErrorIsTerminal: environment.standardErrorIsTerminal
             )
-            bodyRows = renderedDiff(entry.artifact, width: width)
+            bodyRows = renderedDiff(entry.artifact, width: width, showsWholeFile: wholeFile)
         }
         panel.replace(headerRows: headerRows, bodyRows: bodyRows, frameRows: viewport.rows)
         environment.present(panel.frameLines(rows: viewport.rows, columns: viewport.columns, border: border))
@@ -583,32 +691,29 @@ final class TerminalArtifactsPanelController {
                 help: Self.loadingHelpText
             )
         }
-        let mode: TerminalInteractiveLineReader.SubAgentDetailMode
-        if case .choosing = panel.mode {
-            mode = .list
-        } else {
-            mode = .detail
-        }
         return TerminalSubAgentDetailPanel.BorderStatus(
             unreadSharedChatCount: environment.sharedChatUnreadCount(),
             help: TerminalDetailPanel.Kind.artifacts
-                .panelModeOverride(for: mode, detailReturnsToList: returnsToList)?.helpText
+                .panelModeOverride(for: readerMode, detailReturnsToList: returnsToList)?.helpText
         )
     }
 
-    /// The rows of the diff of `artifact` at `width`, rendered again only when
-    /// the artifact or the width changed.
-    private func renderedDiff(_ artifact: FileChangeArtifact, width: Int) -> [String] {
-        if let diffRows, diffRows.artifact == artifact, diffRows.width == width {
+    /// The rows of the diff of `artifact` at `width`, as its changed lines or,
+    /// with `showsWholeFile`, as the whole file, rendered again only when the
+    /// artifact, the width or the view changed.
+    private func renderedDiff(_ artifact: FileChangeArtifact, width: Int, showsWholeFile: Bool) -> [String] {
+        if let diffRows, diffRows.artifact == artifact, diffRows.width == width,
+           diffRows.showsWholeFile == showsWholeFile {
             return diffRows.rows
         }
         diffRenderCount += 1
         let rows = Self.bodyRows(
             artifact,
             width: width,
+            showsWholeFile: showsWholeFile,
             standardErrorIsTerminal: environment.standardErrorIsTerminal
         )
-        diffRows = DiffRows(artifact: artifact, width: width, rows: rows)
+        diffRows = DiffRows(artifact: artifact, width: width, showsWholeFile: showsWholeFile, rows: rows)
         return rows
     }
 
@@ -724,16 +829,22 @@ final class TerminalArtifactsPanelController {
         return "\(TerminalStyle.Status.active)\(unreadMarker)\(TerminalStyle.reset)"
     }
 
-    /// The header of a file's diff: the file's title, its turn, then its
+    /// The header of a file's diff: the file's title, its turn (followed by
+    /// `whole file` while the diff shows the whole file), then its
     /// explanation, if any, wrapped at `width`.
     nonisolated static func headerRows(
         _ entry: Entry,
         width: Int,
+        showsWholeFile: Bool = false,
         standardErrorIsTerminal: Bool
     ) -> [String] {
+        var turn = turnText(entry, standardErrorIsTerminal: standardErrorIsTerminal)
+        if showsWholeFile {
+            turn += muted(" · whole file", standardErrorIsTerminal: standardErrorIsTerminal)
+        }
         var rows = [
             titleText(entry.artifact, standardErrorIsTerminal: standardErrorIsTerminal),
-            turnText(entry, standardErrorIsTerminal: standardErrorIsTerminal),
+            turn,
         ]
         if let explanation = explanationText(entry.artifact) {
             rows += TerminalChat.wrapInline(explanation, width: max(1, width)).map {
@@ -743,18 +854,23 @@ final class TerminalArtifactsPanelController {
         return rows
     }
 
-    /// The body of a file's diff: the changed lines with their context,
+    /// The body of a file's diff: the changed lines with their context, or
+    /// with `showsWholeFile` the whole file with its changes highlighted,
     /// numbered and rendered as the chat renders a file artifact
     /// (``TerminalChat/fileArtifactDiffMarkdown(_:presentation:)``, drawn with
     /// ``TerminalChat/detailPanelMarkdownRows(_:width:standardErrorIsTerminal:)``);
-    /// ``binaryRow`` for a binary file, ``noDiffRow`` without a diff.
+    /// ``binaryRow`` for a binary file, ``noDiffRow`` without a diff. A file
+    /// whose evidence is a captured patch has no whole file to show, and
+    /// `showsWholeFile` leaves its patch as it is.
     nonisolated static func bodyRows(
         _ artifact: FileChangeArtifact,
         width: Int,
+        showsWholeFile: Bool = false,
         standardErrorIsTerminal: Bool
     ) -> [String] {
         guard !artifact.isBinary else { return [binaryRow] }
-        guard let markdown = TerminalChat.fileArtifactDiffMarkdown(artifact, presentation: .changedLines()) else {
+        let presentation: TerminalChat.FileArtifactDiffPresentation = showsWholeFile ? .fullFile : .changedLines()
+        guard let markdown = TerminalChat.fileArtifactDiffMarkdown(artifact, presentation: presentation) else {
             return [noDiffRow]
         }
         return TerminalChat.detailPanelMarkdownRows(
@@ -843,6 +959,12 @@ final class TerminalArtifactsPanelController {
     private struct DiffRows {
         let artifact: FileChangeArtifact
         let width: Int
+        let showsWholeFile: Bool
         let rows: [String]
+    }
+
+    private struct WholeFileAvailability {
+        let artifact: FileChangeArtifact
+        let isAvailable: Bool
     }
 }

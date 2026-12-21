@@ -198,7 +198,7 @@ final class TerminalSubAgentDetailController {
                 await environment.modeDidChange(false)
             case .close, .closeList:
                 await close(reason: .dismissed)
-            case .pageUp, .pageDown, .top, .bottom, .memoryEntry, .memorySearch:
+            case .pageUp, .pageDown, .top, .bottom, .memoryEntry, .memorySearch, .toggleWholeFile:
                 return
             }
         case .showing:
@@ -213,7 +213,7 @@ final class TerminalSubAgentDetailController {
                 }
                 showList(focusing: agentID)
                 await environment.modeDidChange(true)
-            case .focusPrevious, .focusNext, .confirm, .closeList, .memoryEntry, .memorySearch:
+            case .focusPrevious, .focusNext, .confirm, .closeList, .memoryEntry, .memorySearch, .toggleWholeFile:
                 return
             }
         }

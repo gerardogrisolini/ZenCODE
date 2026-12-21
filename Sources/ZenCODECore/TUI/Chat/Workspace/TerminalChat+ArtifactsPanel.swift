@@ -33,11 +33,26 @@ extension TerminalChat {
         helpText: subAgentListPanelOverride.helpText
     )
 
+    /// The help of the `/artifacts` detail of a file whose whole file can be
+    /// shown: the scrolling keys, then `F` for the view it switches to
+    /// (`showsWholeFile` tells which one is shown now), then `Esc` (back to the
+    /// list when `detailReturnsToList`, else close). The key is written in
+    /// capitals, as the `/memory` detail writes its own.
+    nonisolated static func artifactsWholeFileHelpText(
+        showsWholeFile: Bool,
+        detailReturnsToList: Bool
+    ) -> String {
+        let view = showsWholeFile ? "F changes" : "F whole file"
+        return "↑↓ PgUp PgDn Home End scroll · \(view) · Esc \(detailReturnsToList ? "back" : "close")"
+    }
+
     /// The input panel's mode that goes with each routing of the panel keys
     /// to the `/artifacts` panel: ``artifactsListPanelOverride`` for the file
     /// list, ``artifactsDetailPanelOverride`` for a file's diff (or
     /// ``artifactsListDetailPanelOverride`` when `detailReturnsToList`: the diff
-    /// was opened from the list), none once the panel is closed.
+    /// was opened from the list), the same with the key of the whole file for a
+    /// file that can show it (``artifactsWholeFileHelpText(showsWholeFile:detailReturnsToList:)``),
+    /// none once the panel is closed.
     nonisolated static func artifactsPanelModeOverride(
         for mode: TerminalInteractiveLineReader.SubAgentDetailMode,
         detailReturnsToList: Bool = false
@@ -46,6 +61,14 @@ extension TerminalChat {
         case .closed: nil
         case .list: artifactsListPanelOverride
         case .detail: detailReturnsToList ? artifactsListDetailPanelOverride : artifactsDetailPanelOverride
+        case let .artifactDetail(showsWholeFile):
+            TerminalPanelModeOverride(
+                modeText: "Artifacts",
+                helpText: artifactsWholeFileHelpText(
+                    showsWholeFile: showsWholeFile,
+                    detailReturnsToList: detailReturnsToList
+                )
+            )
         // The keys of a `/memory` list and entry are the memory panel's alone.
         case .memoryList, .memoryDetail, .memoryDeleteConfirmation: nil
         }
@@ -118,8 +141,8 @@ extension TerminalChat {
             onClosed: { [weak self] reason in
                 await self?.closeDetailPanel(reason: reason)
             },
-            modeDidChange: { [weak self] isChoosing in
-                await self?.detailPanelModeDidChange(isChoosing: isChoosing, session: session)
+            modeDidChange: { [weak self] _ in
+                await self?.artifactsPanelModeDidChange(session: session)
             },
             loadFoundNoArtifacts: { [weak self] in
                 await self?.artifactsLoadFoundNothing(session: session)
@@ -140,6 +163,22 @@ extension TerminalChat {
         await setDetailPanelMode(.list, kind: .artifacts)
         guard detailPanel?.session === session else { return }
         controller.load()
+    }
+
+    /// Routes the keys of the `/artifacts` panel opened in `session` as its
+    /// controller says now (``TerminalArtifactsPanelController/readerMode``) and
+    /// shows the help of that mode, while the panel is still the one open. The
+    /// controller tells it when the panel moves between its list and a file's
+    /// diff, and whenever the keys of a diff change: the file can or cannot
+    /// show its whole file any more, or the view switched.
+    func artifactsPanelModeDidChange(session: TerminalModalSession) async {
+        guard let panel = detailPanel, panel.session === session,
+              case let .artifacts(controller) = panel.content else { return }
+        await setDetailPanelMode(
+            controller.readerMode,
+            kind: .artifacts,
+            detailReturnsToList: controller.returnsToList
+        )
     }
 
     /// The read of the panel opened in `session` found no artifact: closes the

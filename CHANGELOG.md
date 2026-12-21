@@ -10,6 +10,19 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Added
+
+- **Whole file in the artifacts detail:** in the detail of a file of the
+  `/artifacts` panel, `F` switches the diff between the changed lines with their
+  context and the whole file with its changes highlighted, and back. The header
+  adds `whole file` while it shows it, the bottom border names the view `F`
+  switches to, and the choice holds from one file to the next while the panel is
+  open. In the macOS app the card of a file in the artifacts sidebar has the
+  same switch, a **Whole file** / **Changes only** button above its diff. Both
+  offer it only for a file whose evidence holds its complete texts and that has
+  lines outside the changed hunks: an added, deleted, binary, or short file, and
+  a file known only by its captured patch, keep the plain diff.
+
 ### Fixed
 
 - **Gemini Live waits for the end of a sentence:** a pause in the middle of a

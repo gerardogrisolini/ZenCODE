@@ -15,8 +15,9 @@ extension TerminalChat {
     public enum FileArtifactDiffPresentation: Sendable {
         /// One hunk covering the whole file, unchanged lines included.
         case fullFile
-        /// Unified-diff hunks limited to changed lines plus surrounding context.
-        case changedLines(contextLines: Int = 3)
+        /// Unified-diff hunks limited to changed lines plus surrounding context
+        /// (``FileChangeArtifactDiff/defaultContextLines`` lines by default).
+        case changedLines(contextLines: Int = FileChangeArtifactDiff.defaultContextLines)
     }
 
     /// Replacing the actor also fences restores that reuse the same session ID.

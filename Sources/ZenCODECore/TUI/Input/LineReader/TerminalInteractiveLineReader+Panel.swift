@@ -404,6 +404,13 @@ extension TerminalInteractiveLineReader {
         /// The detail of a `/memory` entry the operator may act on: the keys
         /// of ``detail``, and the letters of `actions`, in either case.
         case memoryDetail(MemoryEntryActions)
+        /// The detail of an `/artifacts` file whose whole file can be shown
+        /// (``FileChangeArtifactDiff/canShowWholeFile(_:contextLines:lineLimit:)``):
+        /// the keys of ``detail``, and `F`, in either case
+        /// (``TerminalSubAgentDetailAction/toggleWholeFile``). The value only
+        /// chooses the help the border shows, whether `F` switches to the
+        /// whole file or back to the changed lines; it changes no key.
+        case artifactDetail(showsWholeFile: Bool)
         /// The confirmation of deleting a `/memory` entry: only `Y` confirms,
         /// `N` and `Esc` cancel, and every other key, `Enter` included, is
         /// swallowed.
@@ -469,7 +476,8 @@ extension TerminalInteractiveLineReader {
     /// its search (``TerminalSubAgentDetailAction/memorySearch(_:)``, `input`),
     /// and `Backspace` too (`deleteBackward`); its other keys are swallowed.
     /// Only ``SubAgentDetailMode/memoryDetail(_:)`` binds `A`, `R` and `D` (and
-    /// only those its actions allow), and only
+    /// only those its actions allow), only ``SubAgentDetailMode/artifactDetail(showsWholeFile:)``
+    /// binds `F` (the whole file of an `/artifacts` file), and only
     /// ``SubAgentDetailMode/memoryDeleteConfirmation`` binds `Y` (confirm), `N`
     /// and `Esc` (cancel): there every other key, scrolling included, is
     /// swallowed.
@@ -500,6 +508,7 @@ extension TerminalInteractiveLineReader {
         case (.list, .character("q")), (.list, .character("Q")): .closeList
         case let (.memoryDetail(actions), .character(letter)):
             actions.action(forLetter: letter).map(TerminalSubAgentDetailAction.memoryEntry)
+        case (.artifactDetail, .character("f")), (.artifactDetail, .character("F")): .toggleWholeFile
         default: nil
         }
     }

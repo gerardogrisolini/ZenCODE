@@ -11,7 +11,7 @@ import ZenCODERuntime
 /// Keys accepted by the sub-agent detail panel while it owns the input
 /// panel. Public because `TerminalPromptInputEvent` carries it; the panel
 /// model interprets only the navigation cases and leaves `confirm`, `close`,
-/// `closeList`, `memoryEntry` and `memorySearch` to the controller.
+/// `closeList`, `memoryEntry`, `memorySearch` and `toggleWholeFile` to the controller.
 public enum TerminalSubAgentDetailAction: Sendable, Equatable {
     case scrollUp, scrollDown, pageUp, pageDown, top, bottom
     case focusPrevious, focusNext
@@ -37,6 +37,12 @@ public enum TerminalSubAgentDetailAction: Sendable, Equatable {
     /// controllers of the other panels ignore it, and ``TerminalSubAgentDetailPanel``
     /// leaves it alone.
     case memorySearch(MemorySearchAction)
+    /// `F` in the detail of an `/artifacts` file whose whole file can be shown
+    /// (``TerminalInteractiveLineReader/SubAgentDetailMode/artifactDetail(showsWholeFile:)``):
+    /// switches between the changed lines with their context and the whole
+    /// file with its changes highlighted. No other panel routes it, and the
+    /// controllers of the other panels ignore it.
+    case toggleWholeFile
 
     /// What the detail of a `/memory` entry asks of the entry it shows.
     public enum MemoryEntryAction: Sendable, Equatable {
@@ -222,7 +228,7 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
             case .focusNext:
                 mode = .choosing(entries: entries, focusedIndex: min(entries.count - 1, current + 1))
             case .scrollUp, .scrollDown, .pageUp, .pageDown, .top, .bottom, .confirm, .close, .closeList,
-                 .memoryEntry, .memorySearch:
+                 .memoryEntry, .memorySearch, .toggleWholeFile:
                 return
             }
         case .showing:
@@ -239,7 +245,8 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
             case .pageDown: target = current + max(1, capacity)
             case .top: target = 0
             case .bottom: target = maximum
-            case .focusPrevious, .focusNext, .confirm, .close, .closeList, .memoryEntry, .memorySearch:
+            case .focusPrevious, .focusNext, .confirm, .close, .closeList, .memoryEntry, .memorySearch,
+                 .toggleWholeFile:
                 return
             }
             scrollOffset = min(max(0, target), maximum)

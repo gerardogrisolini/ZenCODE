@@ -128,7 +128,7 @@ extension ZenCODEACPBridge {
             if !artifact.isBinary,
                let diff = FileChangeArtifactDiff.unifiedDiff(
                    for: artifact,
-                   scope: .changedLines(contextLines: 3)
+                   scope: .changedLines(contextLines: FileChangeArtifactDiff.defaultContextLines)
                ) {
                 parts.append(
                     FileChangeArtifactDiff.markdownCodeBlock(diff, language: "diff")

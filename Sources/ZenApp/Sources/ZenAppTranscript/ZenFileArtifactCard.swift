@@ -153,6 +153,13 @@ public struct ZenFileArtifactCard: View {
     }
 }
 
+/// A 32-line Swift file for the preview, `line` being its sixteenth line.
+private func previewLongFile(changing line: String) -> String {
+    var lines = (1...29).map { "    var value\($0) = \($0)" }
+    lines.insert(line, at: 14)
+    return (["struct Settings {"] + lines + ["}"]).joined(separator: "\n") + "\n"
+}
+
 #Preview("File artifact cards") {
     VStack(alignment: .leading, spacing: 12) {
         ZenFileArtifactCard(
@@ -165,6 +172,21 @@ public struct ZenFileArtifactCard: View {
                 oldText: "let a = 1\nlet b = 2\nlet c = 3\n",
                 newText: "let a = 1\nlet b = 20\nlet c = 3\n",
                 explanation: "Raised the default."
+            ),
+            agentID: nil
+        )
+        ZenFileArtifactCard(
+            artifact: FileChangeArtifact(
+                absolutePath: "/tmp/project/Sources/App/Settings.swift",
+                displayPath: "Sources/App/Settings.swift",
+                status: .modified,
+                additions: 1,
+                deletions: 1,
+                // A long file with one changed line in the middle: its card
+                // offers the whole-file button.
+                oldText: previewLongFile(changing: "    var retries = 3"),
+                newText: previewLongFile(changing: "    var retries = 5"),
+                explanation: "Raised the retry count."
             ),
             agentID: nil
         )

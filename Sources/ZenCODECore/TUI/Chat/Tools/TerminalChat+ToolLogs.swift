@@ -55,8 +55,8 @@ extension TerminalChat {
         case .closed: nil
         case .list: toolLogsListPanelOverride
         case .detail: detailReturnsToList ? toolLogsListDetailPanelOverride : toolLogsDetailPanelOverride
-        // The keys of a `/memory` list and entry are the memory panel's alone.
-        case .memoryList, .memoryDetail, .memoryDeleteConfirmation: nil
+        // The keys of a `/memory` list and entry, and of an `/artifacts` file's whole file, are those panels' alone.
+        case .memoryList, .memoryDetail, .memoryDeleteConfirmation, .artifactDetail: nil
         }
     }
 

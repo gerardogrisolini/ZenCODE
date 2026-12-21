@@ -139,10 +139,12 @@ public enum ZenToolCallFormatting {
     }
 
     /// The hunks of a diff: the changed rows with up to `context` unchanged
-    /// rows around them, overlapping ranges merged. An unchanged diff has none.
+    /// rows around them (``FileChangeArtifactDiff/defaultContextLines`` by
+    /// default, as the artifacts' diffs keep them), overlapping ranges merged.
+    /// An unchanged diff has none.
     public static func contextHunks(
         _ rows: [ZenTranscriptDiffRow],
-        context: Int = 3
+        context: Int = FileChangeArtifactDiff.defaultContextLines
     ) -> [[ZenTranscriptDiffRow]] {
         FileChangeLineDiff.hunkRanges(of: rows, context: context).map { Array(rows[$0]) }
     }

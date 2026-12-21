@@ -433,6 +433,8 @@ final class TerminalMemoryPanelController {
                 helpText: detailHelpText(actions: actions, detailReturnsToList: detailReturnsToList)
             )
         case .memoryDeleteConfirmation: deleteConfirmationOverride
+        // The whole file of an `/artifacts` file is that panel's alone.
+        case .artifactDetail: nil
         }
     }
 
@@ -706,7 +708,7 @@ final class TerminalMemoryPanelController {
             case .close, .closeList:
                 await close(reason: .dismissed)
             case .scrollUp, .scrollDown, .pageUp, .pageDown, .top, .bottom,
-                 .focusPrevious, .focusNext, .confirm, .memoryEntry, .memorySearch:
+                 .focusPrevious, .focusNext, .confirm, .memoryEntry, .memorySearch, .toggleWholeFile:
                 return
             }
             return
@@ -744,7 +746,7 @@ final class TerminalMemoryPanelController {
                 await close(reason: .dismissed)
             case let .memorySearch(search):
                 await handleSearch(search)
-            case .pageUp, .pageDown, .top, .bottom, .memoryEntry:
+            case .pageUp, .pageDown, .top, .bottom, .memoryEntry, .toggleWholeFile:
                 return
             }
         case .showing:
@@ -769,7 +771,7 @@ final class TerminalMemoryPanelController {
                 await environment.modeDidChange(true)
             case let .memoryEntry(entryAction):
                 await handleEntryAction(entryAction)
-            case .focusPrevious, .focusNext, .confirm, .closeList, .memorySearch:
+            case .focusPrevious, .focusNext, .confirm, .closeList, .memorySearch, .toggleWholeFile:
                 return
             }
         }

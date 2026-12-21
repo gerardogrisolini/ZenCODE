@@ -103,6 +103,47 @@ struct FileChangeDiffTests {
         let patched = Self.artifact(patch: "\n@@ -1 +1 @@\n-a\n+b\n\n")
         #expect(FileChangeArtifactDiff.unifiedDiff(for: patched, scope: .fullFile) == "@@ -1 +1 @@\n-a\n+b")
     }
+
+    @Test
+    func theWholeFileIsOfferedOnlyWhenItRevealsMoreThanTheChangedLines() {
+        let old = (1...20).map { "line \($0)" }.joined(separator: "\n") + "\n"
+        let edited = old.replacingOccurrences(of: "line 10\n", with: "ten\n")
+
+        // Lines outside the hunk of the change are left out of the changed lines.
+        #expect(FileChangeArtifactDiff.canShowWholeFile(Self.artifact(oldText: old, newText: edited)))
+        // A wider context swallows them, and a short file has none to reveal.
+        #expect(!FileChangeArtifactDiff.canShowWholeFile(Self.artifact(oldText: old, newText: edited), contextLines: 20))
+        #expect(!FileChangeArtifactDiff.canShowWholeFile(Self.artifact(oldText: "a\nb\nc\n", newText: "a\nB\nc\n")))
+
+        // An added or a deleted file is all changed lines.
+        #expect(!FileChangeArtifactDiff.canShowWholeFile(Self.artifact(status: .added, newText: old)))
+        #expect(!FileChangeArtifactDiff.canShowWholeFile(Self.artifact(status: .deleted, oldText: old)))
+        // Nothing changed: there is no diff to widen.
+        #expect(!FileChangeArtifactDiff.canShowWholeFile(Self.artifact(oldText: old, newText: old)))
+
+        // A captured patch holds no unchanged lines, and a modification without
+        // its complete texts has only that.
+        #expect(!FileChangeArtifactDiff.canShowWholeFile(Self.artifact(patch: "@@ -1 +1 @@\n-a\n+b\n")))
+        #expect(!FileChangeArtifactDiff.canShowWholeFile(Self.artifact(newText: edited, patch: "@@ -1 +1 @@\n-a\n+b\n")))
+        #expect(!FileChangeArtifactDiff.canShowWholeFile(Self.artifact()))
+
+        let binary = FileChangeArtifact(
+            absolutePath: "/w/f.bin",
+            displayPath: "f.bin",
+            status: .modified,
+            isBinary: true,
+            oldText: old,
+            newText: edited
+        )
+        #expect(!FileChangeArtifactDiff.canShowWholeFile(binary))
+
+        // The line limit of a presentation that cuts the texts decides on what it shows:
+        // cut after line 5, the change at line 2 and its context cover the 6 rows left.
+        let early = old.replacingOccurrences(of: "line 2\n", with: "two\n")
+        #expect(FileChangeArtifactDiff.canShowWholeFile(Self.artifact(oldText: old, newText: early)))
+        #expect(!FileChangeArtifactDiff.canShowWholeFile(Self.artifact(oldText: old, newText: early), lineLimit: 5))
+        #expect(FileChangeArtifactDiff.canShowWholeFile(Self.artifact(oldText: old, newText: early), lineLimit: 6))
+    }
 }
 
 private extension String {

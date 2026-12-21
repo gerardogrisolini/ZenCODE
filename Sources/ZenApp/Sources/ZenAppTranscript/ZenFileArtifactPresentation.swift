@@ -81,17 +81,25 @@ struct ZenFileArtifactStatusIcon: View {
 }
 
 /// What the disclosure of a file artifact reveals: its explanation, then the
-/// diff its evidence establishes (``ZenFileChangeFormatting/artifactDiff(_:)``),
+/// diff its evidence establishes (``ZenFileChangeFormatting/artifactDiffs(_:)``),
 /// computed only while it shows, or, when it has none, the reason
 /// (``ZenFileArtifactPresentation/diffUnavailableMessage(for:)``): every card opens, even
 /// one with nothing else to show. As in the terminal, the diff numbers its
 /// lines in one column and colors the source in the file's language
-/// (``ZenFileChangeFormatting/sourceLanguage(of:)``).
+/// (``ZenFileChangeFormatting/sourceLanguage(of:)``). When the evidence holds
+/// the complete texts and the changes leave lines out of the diff, a button
+/// above it switches between the changed lines with their context and the
+/// whole file with its changes highlighted
+/// (``ZenArtifactDiffs/wholeFile``). The choice is the card's own: it is not
+/// saved, it lasts while the card stays open, and the card opens on the
+/// changed lines.
 struct ZenFileArtifactDetails: View {
     let artifact: FileChangeArtifact
     /// The explanation (``ZenFileArtifactPresentation/explanation(of:)``).
     let explanation: String?
 
+    /// Whether the card shows the whole file rather than the changed lines.
+    @State private var showsWholeFile = false
     @Environment(\.zenPalette) private var palette
 
     var body: some View {
@@ -103,9 +111,19 @@ struct ZenFileArtifactDetails: View {
                     .textSelection(.enabled)
             }
             let language = ZenFileChangeFormatting.sourceLanguage(of: artifact)
-            switch ZenFileChangeFormatting.artifactDiff(artifact) {
+            let diffs = ZenFileChangeFormatting.artifactDiffs(artifact)
+            // The choice counts only while the whole file is on offer: an
+            // artifact that stops offering it goes back to its changed lines.
+            let isWholeFile = diffs.wholeFile != nil && showsWholeFile
+            if diffs.wholeFile != nil {
+                wholeFileToggle
+            }
+            switch isWholeFile ? diffs.wholeFile : diffs.changes {
             case let .hunks(hunks):
                 ZenDiffRowsView(hunks: hunks, language: language, lineNumbers: .source)
+                    // Each view starts at its preview (the rows view keeps its
+                    // own "Show more" state), so the file never opens expanded.
+                    .id(isWholeFile)
             case let .patch(lines):
                 ZenPatchLinesView(lines: lines, language: language)
             case nil:
@@ -114,5 +132,26 @@ struct ZenFileArtifactDetails: View {
                     .foregroundStyle(palette.textMuted)
             }
         }
+    }
+
+    /// The button above the diff that switches between the whole file and
+    /// the changed lines: it names the view it switches to, in the caption
+    /// style of "Show more".
+    private var wholeFileToggle: some View {
+        let title = showsWholeFile ? "Changes only" : "Whole file"
+        let hint = showsWholeFile
+            ? "Show only the changed lines with their context"
+            : "Show the whole file with its changes highlighted"
+        return Button {
+            showsWholeFile.toggle()
+        } label: {
+            Label(title, systemImage: showsWholeFile ? "text.alignleft" : "doc.text")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(palette.accentCount)
+        }
+        .buttonStyle(.plain)
+        .help(hint)
+        .accessibilityLabel(title)
+        .accessibilityHint(hint)
     }
 }

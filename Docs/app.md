@@ -290,7 +290,14 @@ change of the final newline alone included, with the
 `\ No newline at end of file` note under the line that has none, as in the
 terminal), or says that there is no diff to
 show (a binary file, or a change without evidence of a diff), so every card
-opens. A card you have not opened yet shows an orange (accent) border until you
+opens. When the evidence holds the complete texts of a modified file and the
+changes leave lines out of the diff, a **Whole file** button above the diff
+shows the whole file with its changes highlighted, and **Changes only** takes it
+back to the changed lines with their context. The choice belongs to the open
+card: it is not saved, and a card that closes and opens again starts on the
+changed lines. Like any long diff, either view shows its first lines and
+**Show N more lines** reveals the rest, up to 4,000 lines of the file. A card
+you have not opened yet shows an orange (accent) border until you
 open it: showing or scrolling the sidebar does not count, a new card of the same
 file starts unread, and a new or loaded session starts over; the badge of the
 **Artifacts** button counts these cards, also while the sidebar is closed.
