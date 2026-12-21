@@ -39,6 +39,45 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `DirectSubAgentRuntimeError.agentProfileRoleHasNoRoutableBinding` are
   removed.
 
+### Removed
+
+- **Breaking:** the local memory embeddings of 10.1.0. `zen --setup` › **Memory
+  embeddings** no longer offers **Use local embeddings**, and ZenCODE no longer
+  builds `llama-server` from llama.cpp, downloads the Qwen3-Embedding models,
+  runs the server shared by every `zen` and ZenApp process, or keeps the lock
+  that each of them held on it. The menu is **Use BM25 only**, **Use OpenRouter
+  embeddings** (only when OpenRouter is a configured provider), **Add embedding
+  endpoint** or **Change embedding endpoint**, and **Remove embedding
+  configuration** (only with an endpoint configured). BM25, the manual
+  endpoint, the OpenRouter preset, and `ZENCODE_MEMORY_EMBEDDING_ENDPOINT` are
+  unchanged. To compute the vectors on your machine, start an OpenAI-compatible
+  embedding server of your own and configure it with **Add embedding endpoint**.
+  What changes for an installation that used the option:
+  - `settings.json`: the key `memoryEmbedding.local` is no longer read. A value
+    with only `local` counts as `disabled`, as in the versions that predate
+    10.1.0: memory uses BM25 only, without falling back to
+    `ZENCODE_MEMORY_EMBEDDING_ENDPOINT`, and the key leaves the file at the
+    first save. A value with `endpoint` and `local` together keeps the endpoint.
+    The manifest version stays 15.
+  - Vectors: the graph format is unchanged. The vectors that a local model
+    computed stay in the graph files and are no longer compared, so those
+    entries are found by keywords. Data management › **Rebuild memory
+    embeddings** embeds them again once an endpoint is configured, and Clean
+    memory › **Graph hygiene** removes them (it no longer keeps the vectors of a
+    local model that is not available).
+  - Files: `~/.zencode/embeddings/` is no longer read, written, or deleted, and
+    the backup export still leaves it out. It holds the `llama-server` that
+    setup built, the models (2.5 GB for the default one), and the key of the
+    server: delete it by hand.
+  - Server: a `llama-server` that is still running is no longer stopped by
+    ZenCODE. End it with `kill` on the `pid` in `embeddings/runtime/server.json`.
+    **Reset configuration** and **Import backup** stop no server, and the
+    `memory.*` tools no longer wait up to 30 seconds for one to start.
+  - Public API of `ZenCODERuntime`: `AgentMemoryEmbeddingLocalSettingsManifest`,
+    and, of `AgentMemoryEmbeddingSettingsManifest`, the property `local`,
+    `init(local:)`, `isLocal`, and `localModelID`, are removed. See
+    [Docs/memory.md](Docs/memory.md#local-embeddings).
+
 ### Fixed
 
 - **Gemini Live waits for the end of a sentence:** a pause in the middle of a

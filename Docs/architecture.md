@@ -2566,7 +2566,7 @@ editor also runs (the terminal offers the terminal-only arguments too).
 | `Sources/Features/BrowserTools/Sources/browser-tools-feature` | Thin `browser-tools-feature` executable target that delegates to `BrowserToolsFeatureRunner`. |
 | `Sources/Features/DesktopTools` | Standalone macOS-only `desktop-tools-feature` package exposing the single typed tool `desktop.run`: permission/system inspection, app and window enumeration (`list_apps`, `list_windows`, `list_elements`, and `read_text` are paged with `offset`/`next_offset` through the pure `DesktopListPaging`, which also cuts the entries of a response at an 8,000-character budget, `DesktopSafetyPolicy.maximumListPayloadCharacters`, because the runtime truncates a tool output at 12,000; `list_apps` shows regular apps by default and filters by `query`, `DesktopAppListing`; `read_text` visits all elements, including frameless ones, and emits compact, bounded, deduplicated texts through the pure `DesktopTextReading`), Accessibility element actions (`list_elements` returns the compact projection of `DesktopElementPolicy.compact` unless `include_details` is set; projected elements and window titles are bounded by their measured JSON size without changing the integral AX attributes used by queries, selectors, window anchors, refs, and fingerprints (whose reserved control bytes are escaped); `press_element`, `focus_element`, `set_value`, and `click`/`type_text` by `element_ref`, `query`, or exact `identifier`, which work without images; an `element_ref` whose element moved in its window is relocated only on a single role-and-fingerprint match in a complete visit of that same window, `DesktopElementReference.relocation`), a `batch` action that runs up to 20 steps in order through `DesktopController.execute`, so each step keeps its own validation and the host-app protection (pure `DesktopBatchPolicy`: action and batch safety policy validated before any runs, each step's own arguments validated when it runs, selector inheritance, a 60-second time budget including `activate_app` and `wait_for`, and the 8,000-character budget for the step results), a `wait_for` action that polls every 0.25 s until an app is frontmost or a window or element is present or gone (pure `DesktopWaitPolicy`: validation of the condition and selectors, the satisfied / not yet / undecidable decision, in which an absence is never confirmed by an incomplete visit, and the texts of its errors; allowed in a `batch`, estimated at its `timeout`), one read of the frontmost app for every report and default (`DesktopController.currentFrontmost()`: the focused application of Accessibility, else `NSWorkspace`, which can be stale in the one-shot worker, chosen by the pure `DesktopFrontmostPolicy`; `activate_app` waits for it and for the app's windows to be in front, `DesktopActivationPolicy`, and reports a disagreement of the sources in a note instead of an error), PNG screenshots attached to the model's multimodal tool context (`screenshot` and `zoom` can capture an element's frame clipped to its display, `DesktopScreenshotGeometry.elementRegion`, and an omitted screenshot scope is selected by the pure `DesktopScreenshotScope`, whose automatic window excludes the app hosting zen; models that cannot view images do not see them; when the runtime has to remove them, for a DS4 model without a vision encoder, an unreadable image, or a provider that rejects images, it replaces them with a text notice), pointer/keyboard/clipboard input that reports the element it reached, and app/window management through AppKit, Accessibility, and Quartz. Keyboard and element input into the app that hosts the zen session (the nearest regular-app ancestor, else the single running regular app with the inherited `__CFBundleIdentifier`, `DesktopHostApplication`), including `click` by `element_ref` or `query` and `close_window` on its windows, is refused unless its `pid`, its `bundle_id`, or its exact `app_name` selects it (`DesktopHostInputPolicy`); the host-app protection is not a consent prompt, so full access does not lift it. It must never execute caller-supplied shell or AppleScript code, must not be enabled in a default agent profile, and requires Screen Recording plus Accessibility consent (`action=permissions` first). Actions that can run code or end processes (`open` of anything but a plain http/https URL, launching from an app path, `terminate_app`, and `type_text` whose text has a line break) are gated in the host by `DirectToolExecutor`'s destructive-consent gate (`DirectToolExecutor+DesktopGating.swift`, which reuses the `local.exec` authorizer); because that gate examines only the top-level `action` and its arguments, `batch` accepts in its steps only a closed allowlist that excludes every gated action and shape (`open`, `launch_app`, `terminate_app`, `activate_app` with `launch_if_needed=true`, `type_text` with a line break or another control character than tab), plus `press_key`, `screenshot`, `zoom`, `request_permissions`, and a nested `batch`; the feature runs `/usr/bin/open` and `screencapture` from `/` so URL-looking targets cannot resolve to workspace files. `isInstalledOnLinux` is `false` because the platform integration does not exist there. |
 | `Sources/LocalToolsSupport` | Reusable local file, search, text, and patch tooling. It also implements the core `search.glob`, `search.grep`, and `search.locate` tools, which run in-process on macOS and Linux and replace the retired `search-tools` optional package (see the `search-tools` migration under Compatibility Contract). |
-| `Sources/ZenCODERuntime/Memory/Engine` | Internal memory implementation area within the `ZenCODERuntime` target; it is not a separate Foundation-only module or public product. It is an MIT-licensed independent Swift implementation of the memory architecture of `1jehuang/jcode`, attributed in `THIRD_PARTY_NOTICES.md`. It owns the memory graph, typed edges, lexical retrieval through a pluggable `MemoryIndex` protocol (default `BM25MemoryIndex`; its batch `search(queries:…)` requirement has a default implementation that searches query by query, and the BM25 index implements it by building the corpus once per retrieval through the transient `MemoryLexicalCorpus`, whose per-entry tokenizations are kept by the bounded in-process `MemoryTokenizationCache`), optional semantic retrieval through a pluggable `EmbeddingProvider` (normalised score fusion by default, reciprocal-rank fusion selectable, applied only when one is present), a breadth-first cascade with depth decay (available but off by default: `maxDepth` 0), the confidence lifecycle, persistence (the graph JSON plus, from graph version 4, a binary vectors file with binary16 components bound to their entries by an FNV-1a fingerprint; an entry may record its `author`, the `name` of the profile that wrote it, which alone decides the profiles that see it, see [memory.md](memory.md#ownership)), and embedding provider protocols. The graph, BM25 path, default selectors, and persistence — including the hand-written binary16 conversion and the fingerprint — remain dependency-free; the opt-in OpenAI-compatible embedding adapter and ZenCODE diagnostic seams live in the same implementation-private target and are not installed when a store opens. The local llama.cpp provider lives outside the engine, in `Local/Embeddings` (see [Local Embeddings Ownership and Persistence](#local-embeddings-ownership-and-persistence)), and starts nothing when a store opens, only at its first embedding request. Retrieval is also pluggable end to end through a `MemoryQueryAnalyzer` (default `DirectMemoryQueryAnalyzer`, which uses the prompt verbatim as the query), a `MemorySelector` (default `TopScoreMemorySelector`) and a `MemoryContextFormatter` (default `BulletMemoryContextFormatter`); every default is dependency-free and makes no network call. The engine additionally exposes `context(for:)` (a ready-to-inject memory block); opening a product store never installs a network-backed component or makes a generation request. `ZenCODERuntime` wires automatic recall through its `MemoryTurnCoordinator`: it calls the store's `context(for:scope:)` inline before every turn and is on by default over the dependency-free BM25 path (no second LLM call — the formatted block rides the turn's own outgoing request). Durable entries are read and written explicitly by the main model through the five `memory.*` tools (`memory.read` / `memory.search` / `memory.write` / `memory.update` / `memory.archive`), guided by the memory section of the system prompt (`MemoryService.toolUsagePromptSection(readOnly:)`). The `MemoryVerifier` protocol is deprecated in favour of `MemorySelector`. This source area is implementation-private within `ZenCODERuntime`, not a separate SwiftPM target or public library product. |
+| `Sources/ZenCODERuntime/Memory/Engine` | Internal memory implementation area within the `ZenCODERuntime` target; it is not a separate Foundation-only module or public product. It is an MIT-licensed independent Swift implementation of the memory architecture of `1jehuang/jcode`, attributed in `THIRD_PARTY_NOTICES.md`. It owns the memory graph, typed edges, lexical retrieval through a pluggable `MemoryIndex` protocol (default `BM25MemoryIndex`; its batch `search(queries:…)` requirement has a default implementation that searches query by query, and the BM25 index implements it by building the corpus once per retrieval through the transient `MemoryLexicalCorpus`, whose per-entry tokenizations are kept by the bounded in-process `MemoryTokenizationCache`), optional semantic retrieval through a pluggable `EmbeddingProvider` (normalised score fusion by default, reciprocal-rank fusion selectable, applied only when one is present), a breadth-first cascade with depth decay (available but off by default: `maxDepth` 0), the confidence lifecycle, persistence (the graph JSON plus, from graph version 4, a binary vectors file with binary16 components bound to their entries by an FNV-1a fingerprint; an entry may record its `author`, the `name` of the profile that wrote it, which alone decides the profiles that see it, see [memory.md](memory.md#ownership)), and embedding provider protocols. The graph, BM25 path, default selectors, and persistence — including the hand-written binary16 conversion and the fingerprint — remain dependency-free; the opt-in OpenAI-compatible embedding adapter and ZenCODE diagnostic seams live in the same implementation-private target and are not installed when a store opens. Retrieval is also pluggable end to end through a `MemoryQueryAnalyzer` (default `DirectMemoryQueryAnalyzer`, which uses the prompt verbatim as the query), a `MemorySelector` (default `TopScoreMemorySelector`) and a `MemoryContextFormatter` (default `BulletMemoryContextFormatter`); every default is dependency-free and makes no network call. The engine additionally exposes `context(for:)` (a ready-to-inject memory block); opening a product store never installs a network-backed component or makes a generation request. `ZenCODERuntime` wires automatic recall through its `MemoryTurnCoordinator`: it calls the store's `context(for:scope:)` inline before every turn and is on by default over the dependency-free BM25 path (no second LLM call — the formatted block rides the turn's own outgoing request). Durable entries are read and written explicitly by the main model through the five `memory.*` tools (`memory.read` / `memory.search` / `memory.write` / `memory.update` / `memory.archive`), guided by the memory section of the system prompt (`MemoryService.toolUsagePromptSection(readOnly:)`). The `MemoryVerifier` protocol is deprecated in favour of `MemorySelector`. This source area is implementation-private within `ZenCODERuntime`, not a separate SwiftPM target or public library product. |
 | `Sources/ZenPackageMetadata` | Internal bundled-feature distribution metadata used for catalog parity; it is not a public product. |
 | `Sources/Features/<Feature>` | A self-contained optional SwiftPM package with its own `Package.swift` and `Sources/<product-name>/`, and no test target (`ConfluenceTools` is the exception: it declares a package-local `Tests/ConfluenceToolsTests` target). It is outside the root graph; keep the entry point thin and place implementation in feature-owned support or library targets. The marker `// zencode:package-path` must immediately precede the root `.package(name: "ZenCODE", path: "../../..")` dependency so installation can rewrite only that path. |
 | `Sources/ZenCRON` | The standalone SwiftPM package of the `ZenCRON` executable, the host that cron runs for scheduled prompts (see [ZenCRON Host](#zencron-host)): `Package.swift`, the `ZenCRON` executable target with a single `main.swift`, and the package-local `ZenCRONTests` target. It sits outside the root graph, which declares none of its products or targets, and it is not an optional feature: it has no catalog entry and no manifest, and it is not a composition root. It has no dependencies, and it depends on none of `zen`, `ZenCODECore`, `ZenCODERuntime`, and the other targets, nor do they depend on it. `ZenCODERuntime` knows it only through its installed path, its name, and its `--zencron-version` output (`Support/Scheduling/ZenCRONInstallation*.swift`); the one thing the two share is the `PATH` search rule of `ZenCronJobCommand.locateZen(onPath:)`, which ZenCRON repeats and which changes together with it. |
@@ -2601,8 +2601,7 @@ Sources/ZenCODERuntime/
 ├── Features/                 # Optional-feature catalog, management, runtime, and scaffold
 │   └── Catalog/ Management/ Runtime/ Scaffold/
 ├── Local/
-│   ├── DS4/                  # The in-process DS4 engine: library, generation, and tools
-│   └── Embeddings/           # Local memory embeddings: catalog, layout, llama-server launcher and provider, build, and model download
+│   └── DS4/                  # The in-process DS4 engine: library, generation, and tools
 ├── Models/                   # Public DTOs such as MemoryEntry, plus Thinking/
 ├── Presentation/             # Styling-free presentation policy shared by every channel
 │   └── Terminal/             # Terminal-text primitives, task-graph and sub-agent overview layouts
@@ -2753,147 +2752,34 @@ pair `memory.graph.json.bak` and `memory.graph.json.vectors.bak`. The layout,
 the fingerprint and the coherence guarantees are specified in
 [memory.md](memory.md).
 
-## Local Embeddings Ownership and Persistence
-
-Local memory embeddings are an optional, local alternative to the remote
-embedding endpoint: `llama-server`, built from a pinned llama.cpp commit on the
-user's machine only when `zen --setup` › Memory embeddings › **Use local
-embeddings** is chosen (macOS with Metal, Linux on the CPU), runs as one
-detached process shared by every `zen` and ZenApp process of a support
-directory, which stops with the last of them, and answers the OpenAI-compatible `/v1/embeddings` on loopback. The
-remote options and BM25 only are unchanged, nothing of llama.cpp is linked into
-`zen`, and the SwiftPM graph is unchanged. The operator guide and the measured
-facts are in [memory.md](memory.md#local-embeddings).
-
-**Ownership.** `ZenCODERuntime/Local/Embeddings` owns everything except the
-prompts: `LocalEmbeddingCatalog` (the pinned llama.cpp release, with its tag and
-full commit, and the models, each with its Hugging Face revision, file, exact
-size, SHA-256 and dimensions; it is the only place that names them),
-`LocalEmbeddingLayout`, `LocalEmbeddingServerState` (the files of the running
-server), `LocalEmbeddingServerSystem` (the process, network and clock seams of
-the launcher, with their POSIX implementations: detached `posix_spawn` in a
-session of its own, closing every inherited descriptor on Linux, where
-`POSIX_SPAWN_CLOEXEC_DEFAULT` does not exist), `LocalEmbeddingServerLauncher`
-(start, verified reuse and stop under an exclusive `flock`, with the
-installation checked again once the lock is held, and `withServerStopped` to
-keep the lock while the support directory is replaced, and `stopForExit`, the
-synchronous and bounded stop of the last client),
-`LocalEmbeddingClientLease` with `LocalEmbeddingClientLeases` (the lease of a
-process on the server, a shared `flock` on `runtime/clients.lock`, and the
-registry of them, one per support directory),
-`LocalLlamaEmbeddingProvider` with `LocalEmbeddingServerCoordinator` (the
-`EmbeddingProvider`: lazy start, one retry, input cut to 8128 bytes, a cached
-endpoint forgotten on HTTP 401/403, and a per-task bound on the wait for a
-start, `startupWaitLimit`, that the memory tools set to 30 seconds),
-`LocalEmbeddingServerBuilder` (runs the embedded script through
-`DS4EngineProcessRunning`, one build at a time under `llama.cpp/build.lock`), `LocalEmbeddingModelInstaller` with
-`LocalEmbeddingModelDownloader` (the verified, resumable download) and the
-generated `LocalEmbeddingBuildScript`. `MemoryEmbedding.provider(manifest:…)`
-resolves a `local` value to the provider only when the model is in the catalog
-and both files are installed (a file-existence check, no I/O beyond it, that
-also refuses a symbolic link below the support directory), otherwise to BM25,
-and never to the environment fallback; `MemoryEmbedding.configuredProviderIsUnavailable()`
-tells such a `local` value apart from no provider at all, so Clean memory ›
-Graph hygiene keeps the vectors. `ZenCODECore` owns
-the setup integration only: `ZenCODESetupRunner+MemoryEmbeddingLocal*.swift`
-(the submenu, the confirmation, the build and download, the progress), the
-stops of the server in `ZenCODESetupRunner` (after a saved replacement), in
-`+DataManagement` (around an import and after a reset), and the wording of
-`+MemoryReembedding`. `LocalEmbeddingSetupOptions` is the seam that keeps real
-builds, downloads, processes and the terminal out of the tests, which start no
-process, open no socket and wait no real time. `ZenCODERuntime` never depends
-on `ZenCODECore`, and the runtime symbols setup uses are `package`, except the
-additive settings type, which is `public` like the rest of the manifest.
-
-**Lifetime of the server.** The server is detached, so it outlives the process
-that starts it, but it is tied to the processes that use it, with one lease
-per process (`LocalEmbeddingClientLease`): a shared `flock` on
-`runtime/clients.lock`, taken once by the coordinator before the first
-`ensureRunning` of the process, on one descriptor shared by every store and
-provider, and kept until the process exits. The lease is taken only by the
-local provider, so only with a `local` model configured and installed, never at
-the start of `zen`, and a process that never took it does nothing at its exit
-but read the registry in memory (`LocalEmbeddingClientLeases`, one lease per
-support directory, and a process that cannot get it within 10 seconds goes on
-without one). At its exit a process releases the shared lock and tries
-`LOCK_EX | LOCK_NB`; if it gets it, it is the last client and stops the server
-through `LocalEmbeddingServerLauncher.stopForExit()` (the checks and the signals
-of any stop, with a wait of at most 1 second for `server.lock` and 2 seconds
-before SIGKILL), then lets go; if not, nothing happens. The lease's in-memory
-`LocalEmbeddingServerExitFence` invalidates pending starts on last-client exit.
-While a start in this process waits for server health, the exit can take over
-its locked descriptor and stop the recorded server without waiting for model
-loading. The interrupted start neither cleans up nor publishes an endpoint.
-A new client waits (at most 10 seconds) for an exiting one to finish its stop and then starts a new
-server. `clients.lock` is always taken before `server.lock`, and the exit never
-waits for a lease, so no two processes wait for each other. The release is
-synchronous, idempotent and bounded, so that it can run from several places:
-`AgentCoreSessionRunner.shutdown()` of the runner that ends the process (never a
-sibling runner's: it runs after the DS4 engine and the usage statistics, and
-covers the terminal chat, `-p` and `-f`, `--telegram`, `--acp` and ZenApp,
-which all end through `ChatSessionHost.shutdown()`),
-`ZenCODESetupCommand.run()` for `zen --setup`, which uses the provider while it
-re-embeds, `TerminalSignalRestoration` for a signal that ends the terminal chat
-in raw mode, and an `atexit` handler that
-`LocalEmbeddingClientLeases.shared` registers when the first lease is held (never
-at startup, never under a test harness) as a net for an `exit()` that bypasses
-the shutdown. A crash, SIGKILL or a signal that no handler sees leaves the
-server up until the next process that uses it exits. A lease whose file was
-replaced (a backup import) stops nothing.
-
-**Build script and generator.** `Scripts/build-llama-embedding-server.sh` is the
-canonical build script. `Scripts/GenerateLocalEmbeddingBuildScript.swift`
-embeds it in
-`Sources/ZenCODERuntime/Local/Embeddings/LocalEmbeddingBuildScript.generated.swift`,
-because the installers copy only the `zen` executable. It is a generator of its
-own, next to `GenerateDS4EngineShimSources.swift` and compiled the same way
-(`swiftc Scripts/GenerateLocalEmbeddingBuildScript.swift -o /tmp/gen-llama`),
-and its `--check` mode fails when the generated file is stale;
-`LocalEmbeddingBuildScriptParityTests` also keeps the embedded string
-byte-identical to the script. After an edit of the script run
-`/tmp/gen-llama`, not by hand. Setup writes the script to
-`<support>/embeddings/llama.cpp/scripts/` (0700) and runs it with `/bin/bash`.
-
-**Persistence.** `settings.json` gains one additive key,
-`"memoryEmbedding": {"local": {"model": "<catalog id>"}}`
-(`AgentMemoryEmbeddingLocalSettingsManifest`), written only when the files are
-installed. The manifest version stays 15. `local` excludes `endpoint` (a file
-with both keeps the endpoint, as releases that predate the key do), a blank or
-malformed `local` decodes as absent, and an id outside the catalog stays in the
-file and resolves to BM25. This is the **compatibility surface**: a release that
-predates the key reads a `local`-only value as BM25 only, and when it rewrites
-`settings.json` the key is lost, so the user chooses the option again and the
-files on disk are reused; no process id, port or key ever enters the manifest.
-The vectors need no migration: each records its model as
-`LocalEmbeddingModel.vectorModelID`, `<repository>@<revision12>/<file>`, which
-no other provider produces, and the graph format is unchanged.
-
-**Support directory layout.** Everything else lives under
-`<support>/embeddings` (0700, symbolic links refused): `llama.cpp/` (`build.lock`,
-`scripts/`, `source/`, `builds/<tag>-<commit12>/bin/llama-server`), `models/<repository>/
-<revision>/<file>.gguf` and its `.partial` staging file, and `runtime/`
-(`server.json`, `server.lock`, `api-key`, `server.log`, all 0600, and an empty
-`config/` used as the server's `XDG_CONFIG_HOME`). A build of another commit, or
-a model of another revision, lands in another directory, so an installation is
-never silently reused for another pin. The state file is the only record of the
-server: a signal goes to a pid only after its executable is verified to be the
-recorded `llama-server`, and a recorded server is reused only when the key
-answers `GET /v1/models` with the expected model file, its paths compared once
-canonical, so processes that reach the directory through different paths share
-one server.
-
-**Backup and lifecycle.** `SupportDirectoryArchive` leaves `embeddings/` out of
-an export (it holds gigabytes that setup rebuilds, and the key of a running
-server; releases that predate local embeddings do include it when they find
-it), and an import, which replaces the whole support directory, removes it.
-The server outlives `zen`, so setup stops it: with
-`LocalEmbeddingServerLauncher.withServerStopped`, which keeps the server lock
-until the import has replaced the directory (a start that waited for the lock
-then finds nothing installed); with `stop()` after a reset has removed the
-settings that name it (so no process can start it again in between), and after
-**Finish setup** saves a configuration that replaces or removes the local
-model. A failure to stop is a warning. No other code stops it and no setup
-action deletes the files.
+**Announced removal: local embeddings.** Versions 10.1.0 and 10.2.0 offered
+**Use local embeddings** in `zen --setup` › Memory embeddings: the build of
+`llama-server` from a pinned llama.cpp commit, the download of the GGUF models,
+a server shared by every `zen` and ZenApp process, the lease of its clients, and
+the setup choice. All of it is removed, and ZenCODE no longer builds, starts, or
+stops such a server. BM25, the manual endpoint, the OpenRouter preset, and
+`ZENCODE_MEMORY_EMBEDDING_ENDPOINT` are unchanged, so the vectors come from an
+endpoint only; whoever wants them computed on the same machine runs an
+OpenAI-compatible server of their own and configures it as an endpoint. The
+manifest version stays 15 and the graph format is unchanged. The key
+`memoryEmbedding.local` is no longer read: a value with only `local` decodes as
+disabled (BM25 only, with no fallback to the environment variable), as in the
+releases that predate 10.1.0, and the key leaves the file at the next save; a
+value with `endpoint` and `local` together keeps the endpoint.
+`AgentMemoryEmbeddingLocalSettingsManifest`,
+`AgentMemoryEmbeddingSettingsManifest.local`, `init(local:)`, `isLocal` and
+`localModelID` leave the public API of `ZenCODERuntime`, which is a breaking
+change. The vectors that a local model computed stay in the graph files and are
+never compared with those of another provider, so those entries are found by
+keywords until Data management › **Rebuild memory embeddings** embeds them again
+with a configured endpoint; Clean memory › **Graph hygiene** removes them, and
+no longer keeps the vectors of a local provider that is not available. The
+memory tools no longer wait for a server to start. `<support>/embeddings/` is
+neither read, written, nor deleted, and `SupportDirectoryArchive` still leaves
+it out of an export; the user deletes it by hand. A `llama-server` that is still
+running is not stopped by ZenCODE, and neither Reset configuration nor Import
+backup stops any server. The operator note is in
+[memory.md](memory.md#local-embeddings).
 
 ## Usage Statistics Ownership and Persistence
 

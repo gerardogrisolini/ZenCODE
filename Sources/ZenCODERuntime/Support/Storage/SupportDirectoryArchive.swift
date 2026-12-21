@@ -47,6 +47,11 @@ package enum SupportDirectoryArchive {
     static let featureBuildDirectoryName = ".build"
     /// Matches ZenCODESetupRunner.supportCleanupBrowserDirectoryName (the dedicated Chrome profile).
     static let browserDirectoryName = "browser"
+    /// Folder left by ZenCODE 10.1.0-10.2.0 for local memory embeddings (the
+    /// server checkout and build, GGUF models, API key and server state). No
+    /// release reads, writes or deletes it any more, but it may still sit in
+    /// the support directory, so the export keeps leaving it out.
+    static let retiredEmbeddingsDirectoryName = "embeddings"
     /// Chrome's per-run state at the root of the browser profile: version and
     /// DevTools port markers plus the singleton lock, socket and cookie links.
     /// Chrome recreates them at every launch, and some are symbolic links
@@ -443,14 +448,15 @@ package enum SupportDirectoryArchive {
                 guard !child.hasPrefix(importStagingNamePrefix) else {
                     continue
                 }
-                // Downloaded voice-mode programs and models, and the local
-                // embedding server and models (`embeddings/`, gigabytes, with
-                // the key and state of a running server), are large and
-                // rebuilt or downloaded again with zen --setup; they never
-                // enter a backup.
+                // Downloaded voice-mode programs and models are large and
+                // downloaded again with zen --setup; they never enter a
+                // backup. The same holds for `embeddings/`, the folder of the
+                // retired local embedding server and models (10.1.0-10.2.0):
+                // gigabytes that no release reads any more, which may also hold
+                // an API key.
                 guard directoryURL != sourceURL
                     || (child != SherpaOnnxVoiceInstallation.directoryName
-                        && child != LocalEmbeddingLayout.directoryName) else {
+                        && child != retiredEmbeddingsDirectoryName) else {
                     continue
                 }
                 // The build output of the installed features

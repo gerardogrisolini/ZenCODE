@@ -118,35 +118,12 @@ package enum ZenCODESetupCommand {
     package static func run() async throws -> Bool {
         try await run(
             setupRunner: { try await ZenCODESetupRunner.run() },
-            isConfigured: { !ZenCODESetupRequirement.isRequired() },
-            releaseEmbeddingLeases: { await LocalEmbeddingClientLeases.shared.releaseAllOnShutdown() }
+            isConfigured: { !ZenCODESetupRequirement.isRequired() }
         )
     }
 
     /// ``run()`` over `setupRunner` and `isConfigured`, for tests.
-    ///
-    /// The re-embedding of the memory vectors uses the local provider, so the
-    /// setup can be a client of the shared local embedding server: when the
-    /// setup ends, however it ends, `releaseEmbeddingLeases` gives up that role,
-    /// and the server stops with the last client. A setup that never used the
-    /// local provider holds no lease, and this reads memory only.
     static func run(
-        setupRunner: SetupRunner,
-        isConfigured: ConfigurationCheck,
-        releaseEmbeddingLeases: @Sendable () async -> Void = {}
-    ) async throws -> Bool {
-        let configured: Bool
-        do {
-            configured = try await runUntilItEnds(setupRunner: setupRunner, isConfigured: isConfigured)
-        } catch {
-            await releaseEmbeddingLeases()
-            throw error
-        }
-        await releaseEmbeddingLeases()
-        return configured
-    }
-
-    private static func runUntilItEnds(
         setupRunner: SetupRunner,
         isConfigured: ConfigurationCheck
     ) async throws -> Bool {

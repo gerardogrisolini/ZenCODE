@@ -36,12 +36,10 @@ package enum MemoryEmbedding {
 
     /// Embeddings are opt-in: with no provider, recall uses pure BM25 and entries
     /// store no vector. An OpenAI-compatible provider can be enabled through the
-    /// persisted endpoint or the legacy environment endpoint, and a local
-    /// provider through the persisted `local` model, without changing the
-    /// graph format: entries record an identity derived from the endpoint or
-    /// the local model and the engine only compares vectors from a matching
-    /// identity, so a provider change degrades to BM25 instead of returning
-    /// wrong matches.
+    /// persisted endpoint or the legacy environment endpoint without changing the
+    /// graph format: entries record an identity derived from the endpoint and the
+    /// engine only compares vectors from a matching identity, so an endpoint
+    /// change degrades to BM25 instead of returning wrong matches.
     ///
     /// A bound task-local override (``withProvider(_:operation:)``) takes
     /// precedence. Under a test harness the real process environment is never
@@ -80,44 +78,32 @@ package enum MemoryEmbedding {
         }
     }
 
-    /// Resolves an embedding provider without network I/O. This explicit seam
-    /// keeps the precedence testable while `provider()` remains safe under a
-    /// test harness.
+    /// Resolves an embedding provider without I/O. This explicit seam keeps the
+    /// precedence testable while `provider()` remains safe under a test harness.
     ///
-    /// Resolution order: task-local override > manifest (endpoint, local or
-    /// disabled) > legacy environment fallback (only when the manifest field
-    /// is absent) > BM25. A local value resolves to a provider only when its
-    /// model is in the catalog and both `llama-server` and the model file are
-    /// installed in `localLayout` (a file-existence check); otherwise it is
-    /// BM25, never the environment fallback. `localLayout` is evaluated only
-    /// for a local value.
+    /// Resolution order: task-local override > manifest (endpoint or disabled) >
+    /// legacy environment fallback (only when the manifest field is absent) > BM25.
     package static func provider(
         manifest: AgentSettingsManifest?,
-        environment: [String: String],
-        localLayout: @autoclosure () -> LocalEmbeddingLayout = LocalEmbeddingLayout()
+        environment: [String: String]
     ) -> (any EmbeddingProvider)? {
         switch override {
         case .some(let forced):
             return forced
         case .none:
-            return providerFromSettings(manifest, environment, localLayout: localLayout)
+            return providerFromSettings(manifest, environment)
         }
     }
 
     private static func providerFromSettings(
         _ manifest: AgentSettingsManifest?,
-        _ environment: [String: String],
-        localLayout: () -> LocalEmbeddingLayout = { LocalEmbeddingLayout() }
+        _ environment: [String: String]
     ) -> (any EmbeddingProvider)? {
         // A present memoryEmbedding field takes precedence over the environment.
         if let settings = manifest?.memoryEmbedding {
             if settings.isExplicitlyDisabled {
                 // Explicit BM25: no provider and no environment fallback.
                 return nil
-            }
-            if settings.isLocal {
-                // Local: no environment fallback either.
-                return localProvider(modelID: settings.localModelID, layout: localLayout())
             }
             if let endpoint = settings.endpointURL {
                 return OpenAICompatibleEmbeddingProvider(
@@ -158,56 +144,6 @@ package enum MemoryEmbedding {
         return provider.authPolicy.effectiveAPIKey(
             manifest.apiKey(providerID: providerID)
         )
-    }
-
-    /// The local provider for catalog model `modelID`, or `nil` (BM25) when the
-    /// id is unknown or the server or the model is not installed in `layout`.
-    static func localProvider(
-        modelID: String?,
-        layout: LocalEmbeddingLayout
-    ) -> (any EmbeddingProvider)? {
-        guard let model = LocalEmbeddingCatalog.model(id: modelID),
-              layout.isInstalled(model: model) else {
-            return nil
-        }
-        return LocalLlamaEmbeddingProvider(model: model, layout: layout)
-    }
-
-    // MARK: - Unavailable provider
-
-    /// `true` when the persisted settings select an embedding provider that
-    /// does not resolve right now: a `local` model whose id is not in the
-    /// catalog, or whose `llama-server` or model file is not installed (the
-    /// normal state after a backup import, which leaves `embeddings/` out).
-    /// Memory then uses BM25, but the vectors in a graph may still be that
-    /// model's, so maintenance that drops the vectors of other providers
-    /// (Clean memory › Graph hygiene) must leave them alone.
-    ///
-    /// The precedence is the one of ``provider()``: a bound task-local
-    /// override decides alone (`false`), and a test harness never reads the
-    /// real settings (`false`).
-    package static func configuredProviderIsUnavailable() -> Bool {
-        guard case .none = override, !AppStorageDirectory.isRunningUnderTestHarness else {
-            return false
-        }
-        return configuredProviderIsUnavailable(manifest: AgentSettingsManifestStore.load())
-    }
-
-    /// The settings-and-layout part of ``configuredProviderIsUnavailable()``,
-    /// without the override and test-harness guards.
-    static func configuredProviderIsUnavailable(
-        manifest: AgentSettingsManifest?,
-        localLayout: @autoclosure () -> LocalEmbeddingLayout = LocalEmbeddingLayout()
-    ) -> Bool {
-        guard let settings = manifest?.memoryEmbedding,
-              !settings.isExplicitlyDisabled,
-              settings.isLocal else {
-            return false
-        }
-        guard let model = LocalEmbeddingCatalog.model(id: settings.localModelID) else {
-            return true
-        }
-        return !localLayout().isInstalled(model: model)
     }
 
     private static func providerFromEnvironment(

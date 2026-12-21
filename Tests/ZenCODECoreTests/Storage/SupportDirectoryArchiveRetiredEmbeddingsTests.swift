@@ -1,11 +1,12 @@
 //
-//  SupportDirectoryArchiveLocalEmbeddingsTests.swift
+//  SupportDirectoryArchiveRetiredEmbeddingsTests.swift
 //  ZenCODE
 //
-//  The support directory backup leaves out `embeddings/`: the llama.cpp
-//  checkout and build, the GGUF models (gigabytes, which the export would
-//  read into memory to hash), and the API key and state of a running server.
-//  All of it is rebuilt or downloaded again from setup.
+//  The support directory backup leaves out `embeddings/`, the folder left by
+//  ZenCODE 10.1.0-10.2.0 for the local embedding server: the server checkout
+//  and build, the GGUF models (gigabytes, which the export would read into
+//  memory to hash), and the API key of the server. No release reads it any
+//  more, but it may still be on disk.
 //
 
 import Foundation
@@ -13,30 +14,23 @@ import Testing
 @testable import ZenCODERuntime
 
 @Suite
-struct SupportDirectoryArchiveLocalEmbeddingsTests {
+struct SupportDirectoryArchiveRetiredEmbeddingsTests {
     @Test
-    func exportLeavesTheLocalEmbeddingDirectoryOut() throws {
+    func exportLeavesTheRetiredEmbeddingsDirectoryOut() throws {
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory
             .appendingPathComponent("zencode-archive-embeddings-\(UUID().uuidString)", isDirectory: true)
         defer { try? fileManager.removeItem(at: root) }
         let support = root.appendingPathComponent("support", isDirectory: true).standardizedFileURL
-        let layout = LocalEmbeddingLayout(supportDirectory: support)
-        let model = LocalEmbeddingCatalog.qwen3Embedding0_6B
 
         func write(_ text: String, to url: URL) throws {
             try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data(text.utf8).write(to: url)
         }
         try write("{}\n", to: support.appendingPathComponent("settings.json"))
-        try write("gguf\n", to: layout.modelFileURL(for: model))
-        try write("partial\n", to: layout.modelStagingFileURL(for: model))
-        try write("binary\n", to: layout.serverBinaryURL())
-        try write("script\n", to: layout.buildScriptURL)
-        try write("source\n", to: layout.sourceDirectory.appendingPathComponent("CMakeLists.txt"))
-        try write("key\n", to: layout.apiKeyFileURL)
-        try write("{}\n", to: layout.stateFileURL)
-        try write("log\n", to: layout.logFileURL)
+        try write("gguf\n", to: support.appendingPathComponent("embeddings/models/x.gguf"))
+        try write("key\n", to: support.appendingPathComponent("embeddings/runtime/api-key"))
+        try write("source\n", to: support.appendingPathComponent("embeddings/llama.cpp/source/CMakeLists.txt"))
         // Only the top-level directory is excluded.
         try write("kept\n", to: support.appendingPathComponent("projects/embeddings/notes.md"))
 
@@ -47,8 +41,7 @@ struct SupportDirectoryArchiveLocalEmbeddingsTests {
             fileManager: fileManager
         )
 
-        #expect(LocalEmbeddingLayout.directoryName == "embeddings")
-        #expect(layout.rootDirectory.lastPathComponent == LocalEmbeddingLayout.directoryName)
+        #expect(SupportDirectoryArchive.retiredEmbeddingsDirectoryName == "embeddings")
         #expect(collection.entries.map(\.path) == ["projects/embeddings/notes.md", "settings.json"])
         #expect(collection.skippedSymbolicLinks.isEmpty)
     }

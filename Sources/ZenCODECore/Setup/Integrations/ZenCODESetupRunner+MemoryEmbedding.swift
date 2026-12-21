@@ -14,8 +14,6 @@ extension ZenCODESetupRunner {
         case configureEndpoint
         case removeConfiguration
         case openRouter
-        /// llama.cpp on this machine, with a model of the local catalog.
-        case local
     }
 
     /// The precompiled OpenRouter embedding proposal produced only when at least
@@ -29,26 +27,17 @@ extension ZenCODESetupRunner {
         let providerID: String
     }
 
-    /// The endpoint/model/provider reference, or the local model, chosen by
-    /// setup. A `nil` endpoint and a `nil` `localModelID` disable embeddings
-    /// (BM25 only); a `localModelID` selects a model of the local catalog and
-    /// comes without an endpoint.
+    /// The endpoint/model/provider reference chosen by setup. `nil` endpoint
+    /// disables embeddings (BM25 only).
     struct MemoryEmbeddingSetupSelection: Equatable, Sendable {
         var endpoint: String?
         var model: String?
         var providerID: String?
-        var localModelID: String?
 
-        init(
-            endpoint: String?,
-            model: String? = nil,
-            providerID: String? = nil,
-            localModelID: String? = nil
-        ) {
+        init(endpoint: String?, model: String? = nil, providerID: String? = nil) {
             self.endpoint = endpoint
             self.model = model
             self.providerID = providerID
-            self.localModelID = localModelID
         }
     }
 
@@ -56,11 +45,6 @@ extension ZenCODESetupRunner {
     /// the full text of prompts and memory entries is sent to that endpoint.
     static let memoryEmbeddingDisclosureNotice =
         "Note: with an embedding endpoint configured, the full text of every prompt (operator and sub-agent turns, for automatic recall) and of every memory entry you write is sent to that endpoint. Without an endpoint, memory retrieval stays local (BM25).\n"
-
-    /// Added to ``memoryEmbeddingDisclosureNotice`` for the local choice: no
-    /// text goes to a remote endpoint, only the model files are downloaded.
-    static let memoryEmbeddingLocalDisclosureNotice =
-        "With local embeddings the text is embedded by llama.cpp on this machine and never leaves it.\n"
 
     /// Configures optional semantic embeddings for memory retrieval.
     ///
@@ -70,26 +54,19 @@ extension ZenCODESetupRunner {
     /// offer a model submenu, falling back to a built-in list when offline.
     /// Before the menu it shows ``memoryEmbeddingDisclosureNotice``, which states
     /// that prompt and memory entry text is sent to a configured endpoint.
-    /// Choosing no endpoint leaves retrieval on pure BM25. The local choice
-    /// builds llama.cpp and downloads a model on this machine after a
-    /// confirmation, and stages `local` only when both are installed (see
-    /// ``prepareLocalEmbedding(_:options:)``). `localEmbeddings` holds the
-    /// seams of that choice.
+    /// Choosing no endpoint leaves retrieval on pure BM25.
     static func configureMemoryEmbedding(
-        in manifest: AgentSettingsManifest?,
-        localEmbeddings: LocalEmbeddingSetupOptions = LocalEmbeddingSetupOptions()
+        in manifest: AgentSettingsManifest?
     ) async throws -> AgentSettingsManifest {
         let selection = try await promptMemoryEmbeddingSettings(
             existingSettings: manifest?.memoryEmbedding,
-            openRouterProposal: openRouterEmbeddingProposal(in: manifest),
-            localEmbeddings: localEmbeddings
+            openRouterProposal: openRouterEmbeddingProposal(in: manifest)
         )
         return try manifestByUpdatingMemoryEmbedding(
             manifest,
             endpoint: selection.endpoint,
             model: selection.model,
-            providerID: selection.providerID,
-            localModelID: selection.localModelID
+            providerID: selection.providerID
         )
     }
 
@@ -116,11 +93,8 @@ extension ZenCODESetupRunner {
 
     /// Pure menu construction used by the interactive prompt and by tests.
     /// The OpenRouter proposal appears as an immediately visible choice only
-    /// when non-nil; default selections are unchanged (BM25-only when nothing
-    /// is configured, change endpoint when one exists) to preserve existing UX.
-    /// "Use local embeddings" is always offered, right after BM25; it is the
-    /// preselected entry when a local model is configured. "Remove embedding
-    /// configuration" appears with an endpoint or a local model configured.
+    /// when non-nil; default selections are unchanged (BM25-only when no
+    /// endpoint, change endpoint when one exists) to preserve existing UX.
     static func memoryEmbeddingSetupMenu(
         existingSettings: AgentMemoryEmbeddingSettingsManifest?,
         openRouterProposal: MemoryEmbeddingOpenRouterProposal?
@@ -129,41 +103,31 @@ extension ZenCODESetupRunner {
         defaultChoice: MemoryEmbeddingSetupChoice
     ) {
         let hasEndpoint = existingSettings?.isConfigured == true
-        let isLocal = existingSettings?.isLocal == true
-        let hasEmbeddings = hasEndpoint || isLocal
         var choices: [TerminalCheckboxMenuItem<MemoryEmbeddingSetupChoice>] = [
             TerminalCheckboxMenuItem(
                 value: .bm25Only,
                 title: "Use BM25 only",
-                detail: hasEmbeddings
+                detail: hasEndpoint
                     ? "disable embeddings for memory retrieval"
                     : "memory retrieval stays keyword-only"
             ),
-            TerminalCheckboxMenuItem(
-                value: .local,
-                title: localEmbeddingChoiceTitle,
-                detail: isLocal
-                    ? localEmbeddingDetail(modelID: existingSettings?.localModelID)
-                    : "\(localEmbeddingDetailPrefix) · choose a model"
-            )
-        ]
-        if let openRouterProposal {
-            choices.append(
-                TerminalCheckboxMenuItem(
-                    value: .openRouter,
-                    title: "Use OpenRouter embeddings",
-                    detail: "\(openRouterProposal.endpoint) · choose a model"
-                )
-            )
-        }
-        choices.append(
             TerminalCheckboxMenuItem(
                 value: .configureEndpoint,
                 title: hasEndpoint ? "Change embedding endpoint" : "Add embedding endpoint",
                 detail: existingSettings?.endpoint ?? "enter an HTTP(S) endpoint URL"
             )
-        )
-        if hasEmbeddings {
+        ]
+        if let openRouterProposal {
+            choices.insert(
+                TerminalCheckboxMenuItem(
+                    value: .openRouter,
+                    title: "Use OpenRouter embeddings",
+                    detail: "\(openRouterProposal.endpoint) · choose a model"
+                ),
+                at: 1
+            )
+        }
+        if hasEndpoint {
             choices.append(
                 TerminalCheckboxMenuItem(
                     value: .removeConfiguration,
@@ -173,41 +137,17 @@ extension ZenCODESetupRunner {
             )
         }
 
-        let defaultChoice: MemoryEmbeddingSetupChoice
-        if hasEndpoint {
-            defaultChoice = .configureEndpoint
-        } else if isLocal {
-            defaultChoice = .local
-        } else {
-            defaultChoice = .bm25Only
-        }
+        let defaultChoice: MemoryEmbeddingSetupChoice = hasEndpoint
+            ? .configureEndpoint
+            : .bm25Only
         return (choices, defaultChoice)
-    }
-
-    /// The start of every description of the local choice.
-    static let localEmbeddingDetailPrefix = "llama.cpp on this machine"
-
-    /// `llama.cpp on this machine · <model>`: the detail of the local choice
-    /// and of the setup summary. A model id that is not in the catalog (the
-    /// runtime then uses BM25) is shown as it is, marked unknown.
-    static func localEmbeddingDetail(modelID: String?) -> String {
-        if let model = LocalEmbeddingCatalog.model(id: modelID) {
-            return "\(localEmbeddingDetailPrefix) · \(model.displayName)"
-        }
-        if let modelID = modelID?.trimmingCharacters(in: .whitespacesAndNewlines), !modelID.isEmpty {
-            return "\(localEmbeddingDetailPrefix) · \(modelID) (unknown model)"
-        }
-        return localEmbeddingDetailPrefix
     }
 
     /// The "Memory embeddings" menu and its follow-up prompts. Esc on the menu
     /// throws `ZenCODESetupError.cancelled` (the section ends with nothing
-    /// staged); Esc on the OpenRouter or local model submenu, on a confirmation
-    /// of the local choice, or on the endpoint URL prompt returns to the menu,
-    /// and so does a local choice that cannot be completed (a missing
-    /// prerequisite, a declined confirmation, a failed build or download).
-    /// `selectChoice` and `followUp` replace the menu and the prompts after a
-    /// choice in tests; `localEmbeddings` holds the seams of the local choice.
+    /// staged); Esc on the OpenRouter model submenu or on the endpoint URL
+    /// prompt returns to the menu. `selectChoice` and `followUp` replace the
+    /// menu and the prompts after a choice in tests.
     static func promptMemoryEmbeddingSettings(
         existingSettings: AgentMemoryEmbeddingSettingsManifest?,
         openRouterProposal: MemoryEmbeddingOpenRouterProposal?,
@@ -218,16 +158,13 @@ extension ZenCODESetupRunner {
         ) -> MemoryEmbeddingSetupChoice? = {
             TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
         },
-        followUp: ((MemoryEmbeddingSetupChoice) async throws -> MemoryEmbeddingSetupSelection)? = nil,
-        localEmbeddings: LocalEmbeddingSetupOptions = LocalEmbeddingSetupOptions()
+        followUp: ((MemoryEmbeddingSetupChoice) async throws -> MemoryEmbeddingSetupSelection)? = nil
     ) async throws -> MemoryEmbeddingSetupSelection {
         let menu = memoryEmbeddingSetupMenu(
             existingSettings: existingSettings,
             openRouterProposal: openRouterProposal
         )
-        AgentOutput.standardError.writeString(
-            memoryEmbeddingDisclosureNotice + memoryEmbeddingLocalDisclosureNotice
-        )
+        AgentOutput.standardError.writeString(memoryEmbeddingDisclosureNotice)
         var selectedChoice = menu.defaultChoice
         while true {
             guard let choice = selectChoice(
@@ -247,8 +184,7 @@ extension ZenCODESetupRunner {
                     return try await memoryEmbeddingSelection(
                         for: choice,
                         existingSettings: existingSettings,
-                        openRouterProposal: openRouterProposal,
-                        localEmbeddings: localEmbeddings
+                        openRouterProposal: openRouterProposal
                     )
                 }
             }
@@ -262,17 +198,11 @@ extension ZenCODESetupRunner {
     private static func memoryEmbeddingSelection(
         for choice: MemoryEmbeddingSetupChoice,
         existingSettings: AgentMemoryEmbeddingSettingsManifest?,
-        openRouterProposal: MemoryEmbeddingOpenRouterProposal?,
-        localEmbeddings: LocalEmbeddingSetupOptions
+        openRouterProposal: MemoryEmbeddingOpenRouterProposal?
     ) async throws -> MemoryEmbeddingSetupSelection {
         switch choice {
         case .bm25Only, .removeConfiguration:
             return MemoryEmbeddingSetupSelection(endpoint: nil)
-        case .local:
-            return try await localEmbeddingSelection(
-                existingSettings: existingSettings,
-                options: localEmbeddings
-            )
         case .openRouter:
             guard let openRouterProposal else {
                 throw ZenCODESetupError.invalidMemoryEmbeddingEndpoint
@@ -332,28 +262,16 @@ extension ZenCODESetupRunner {
     /// embeddings (persists ``AgentMemoryEmbeddingSettingsManifest/disabled``),
     /// which forces BM25-only retrieval and suppresses the legacy environment
     /// fallback. A non-nil endpoint enables the provider, optionally carrying a
-    /// model identifier and a provider ID reference for API-key reuse. A
-    /// non-nil `localModelID`, an id of ``LocalEmbeddingCatalog``, persists the
-    /// local state (`{"local": {"model": "<id>"}}`) and wins over the other
-    /// arguments, which a local selection leaves `nil`; an id that is not in
-    /// the catalog throws `ZenCODESetupError.invalidChoice`. No I/O or network
-    /// work.
+    /// model identifier and a provider ID reference for API-key reuse. No I/O or
+    /// network work.
     static func manifestByUpdatingMemoryEmbedding(
         _ manifest: AgentSettingsManifest?,
         endpoint: String?,
         model: String? = nil,
-        providerID: String? = nil,
-        localModelID: String? = nil
+        providerID: String? = nil
     ) throws -> AgentSettingsManifest {
         let memoryEmbedding: AgentMemoryEmbeddingSettingsManifest
-        if let localModelID {
-            guard let localModel = LocalEmbeddingCatalog.model(id: localModelID) else {
-                throw ZenCODESetupError.invalidChoice(localModelID)
-            }
-            memoryEmbedding = AgentMemoryEmbeddingSettingsManifest(
-                local: AgentMemoryEmbeddingLocalSettingsManifest(model: localModel.id)
-            )
-        } else if let endpoint {
+        if let endpoint {
             guard let settings = AgentMemoryEmbeddingSettingsManifest.validated(
                 endpoint: endpoint,
                 model: model,
@@ -386,16 +304,10 @@ extension ZenCODESetupRunner {
         )
     }
 
-    /// What the "Memory embeddings" row of the setup menu and summary shows:
-    /// `not configured`, `BM25 only`, the endpoint (with its model), or
-    /// ``localEmbeddingDetail(modelID:)`` for a local model.
     static func memoryEmbeddingSetupDetail(
         _ manifest: AgentSettingsManifest?
     ) -> String {
         if let settings = manifest?.memoryEmbedding {
-            if settings.isLocal {
-                return localEmbeddingDetail(modelID: settings.localModelID)
-            }
             if settings.isExplicitlyDisabled {
                 return "BM25 only"
             }

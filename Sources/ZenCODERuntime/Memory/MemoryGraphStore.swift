@@ -32,44 +32,20 @@ package actor MemoryGraphStore {
     /// Whether recall on this store includes a request to an embedding
     /// endpoint; the turn coordinator sizes its deadline accordingly.
     nonisolated let hasEmbedder: Bool
-    /// Whether the settings select an embedding provider that did not resolve
-    /// when the store opened (a `local` model whose files are not installed,
-    /// the normal state after a backup import, or whose id is not in the
-    /// catalog). The graph's vectors may still be that provider's, so cleanup
-    /// leaves every vector alone instead of clearing them all as it does when
-    /// no provider is configured.
-    let keepsVectorsOfUnavailableProvider: Bool
     /// Shared with the engine so mutation-time embedding degradation is
     /// observable without making the operation fail.
     private let semanticFailureReporter: @Sendable (String) -> Void
-
-    /// How long `memory.write`, `memory.update`, `memory.restore` and
-    /// `memory.search` wait for an embedding provider that is still starting:
-    /// the local `llama-server` spawning and loading its model, or another
-    /// process holding its lock. Unbounded, a tool call could wait up to the
-    /// launcher's 180 s startup timeout plus its 240 s lock timeout. The
-    /// measured start of the default 2.5 GB model takes well under a second
-    /// from the page cache on an M5 Max, and reading the file cold from a
-    /// slow disk (about 100 MB/s) still fits in 30 s; past it the call goes on
-    /// as when the provider fails: the entry is saved without a vector
-    /// (search ranks with BM25), the start goes on in the background, and the
-    /// missing vector comes back with the next update or restore of the entry
-    /// or with Data management › Rebuild memory embeddings. Automatic recall
-    /// keeps its own, shorter deadline, and the re-embedding run is unbounded.
-    static let embeddingStartupWaitLimit: Duration = .seconds(30)
 
     init(
         graphURL: URL,
         engine: MemoryEngine,
         embedder: (any EmbeddingProvider)?,
-        keepsVectorsOfUnavailableProvider: Bool = false,
         semanticFailureReporter: @escaping @Sendable (String) -> Void = MemoryEmbeddingFallback.defaultReporter
     ) {
         self.graphURL = graphURL
         self.engine = engine
         self.embedder = embedder
         self.hasEmbedder = embedder != nil
-        self.keepsVectorsOfUnavailableProvider = keepsVectorsOfUnavailableProvider
         self.semanticFailureReporter = semanticFailureReporter
     }
 
@@ -82,7 +58,6 @@ package actor MemoryGraphStore {
         semanticFailureReporter: @escaping @Sendable (String) -> Void = MemoryEmbeddingFallback.defaultReporter
     ) async throws -> MemoryGraphStore {
         let embedder = MemoryEmbedding.provider()
-        let keepsVectors = embedder == nil && MemoryEmbedding.configuredProviderIsUnavailable()
         let persistence = JSONMemoryPersistence(url: graphURL)
         let initialGraph: MemoryGraph
         if FileManager.default.fileExists(atPath: graphURL.path) {
@@ -103,7 +78,6 @@ package actor MemoryGraphStore {
             graphURL: graphURL,
             engine: engine,
             embedder: embedder,
-            keepsVectorsOfUnavailableProvider: keepsVectors,
             semanticFailureReporter: semanticFailureReporter
         )
     }
@@ -154,14 +128,12 @@ package actor MemoryGraphStore {
         // on (`maxDepth`, off by default) — up to the requested limit. The
         // recall selector's relative threshold is a guard for what gets injected
         // unasked into a turn; a caller that asked for N results judges them.
-        let recalled = try await Self.withBoundedEmbeddingStartup {
-            try await engine.searchReadOnlyDetailed(
-                query,
-                scope: .all,
-                graph: fresh,
-                limit: cappedLimit
-            ).candidates
-        }
+        let recalled = try await engine.searchReadOnlyDetailed(
+            query,
+            scope: .all,
+            graph: fresh,
+            limit: cappedLimit
+        ).candidates
         var active = recalled.map(\.memory).filter { $0.active && filter.matches($0) }
 
         guard includeArchived else {
@@ -293,14 +265,12 @@ package actor MemoryGraphStore {
             return WriteResult(entry: existing, created: false, similar: [], tagHints: [])
         }
 
-        let embedded = try await Self.withBoundedEmbeddingStartup {
-            try await MemoryEmbeddingFallback.embed(
-                normalizedContent,
-                with: embedder,
-                operation: "write",
-                reporter: semanticFailureReporter
-            )
-        }
+        let embedded = try await MemoryEmbeddingFallback.embed(
+            normalizedContent,
+            with: embedder,
+            operation: "write",
+            reporter: semanticFailureReporter
+        )
         let id = MemoryIdentifier.makeNew()
         let (entry, created) = try await engine.transaction { graph -> (GraphEntry, Bool) in
             if let existing = Self.activeDuplicate(matching: duplicationKey, in: graph, visibility: visibility) {
@@ -386,8 +356,8 @@ package actor MemoryGraphStore {
     static let semanticSimilarityLimit = 3
     /// Lowercased fragments of the embedding model ids the cosine threshold was
     /// measured on, matched as substrings of the model of the new entry: the
-    /// local ids (`Qwen/Qwen3-Embedding-4B-GGUF@f4602530db1d/Qwen3-Embedding-4B-Q4_K_M.gguf`)
-    /// and the remote ones (`qwen/qwen3-embedding-4b`, `-8b`) all contain it.
+    /// ids of the remote models (`qwen/qwen3-embedding-4b`, `-8b`) contain it,
+    /// as did those of the retired local embeddings (10.1.0–10.2.0).
     static let semanticSimilarityModelMarkers: Set<String> = ["qwen3-embedding"]
 
     /// Whether the cosine rule applies to vectors of `model`: it is one of the
@@ -636,14 +606,12 @@ package actor MemoryGraphStore {
             return entry
         }
         do {
-            let embedded = try await Self.withBoundedEmbeddingStartup {
-                try await MemoryEmbeddingFallback.embed(
-                    entry.content,
-                    with: embedder,
-                    operation: "restore",
-                    reporter: semanticFailureReporter
-                )
-            }
+            let embedded = try await MemoryEmbeddingFallback.embed(
+                entry.content,
+                with: embedder,
+                operation: "restore",
+                reporter: semanticFailureReporter
+            )
             guard let values = embedded.values, let model = embedded.model else {
                 return entry
             }
@@ -702,8 +670,7 @@ package actor MemoryGraphStore {
             graph,
             policy: policy,
             now: now,
-            embeddingModel: embedder?.modelID,
-            keepsEveryVector: keepsVectorsOfUnavailableProvider
+            embeddingModel: embedder?.modelID
         ).report
     }
 
@@ -724,15 +691,13 @@ package actor MemoryGraphStore {
         now: Date = Date()
     ) async throws -> MemoryCleanupReport {
         let embeddingModel = embedder?.modelID
-        let keepsEveryVector = keepsVectorsOfUnavailableProvider
         let graphURL = graphURL
         return try await engine.transaction { graph in
             let (cleaned, report) = MemoryCleanup.plan(
                 graph,
                 policy: policy,
                 now: now,
-                embeddingModel: embeddingModel,
-                keepsEveryVector: keepsEveryVector
+                embeddingModel: embeddingModel
             )
             guard !report.isEmpty else { return report }
             try JSONMemoryPersistence.writeBackup(of: graph, forGraphAt: graphURL)
@@ -762,31 +727,17 @@ package actor MemoryGraphStore {
     }
 
     private func embedded(_ content: String) async throws -> EmbeddedContent {
-        let embedded = try await Self.withBoundedEmbeddingStartup {
-            try await MemoryEmbeddingFallback.embed(
-                content,
-                with: embedder,
-                operation: "update",
-                reporter: semanticFailureReporter
-            )
-        }
+        let embedded = try await MemoryEmbeddingFallback.embed(
+            content,
+            with: embedder,
+            operation: "update",
+            reporter: semanticFailureReporter
+        )
         return EmbeddedContent(
             content: content,
             values: embedded.values,
             model: embedded.model
         )
-    }
-
-    /// Runs `operation` with ``embeddingStartupWaitLimit`` bound for the
-    /// embedding requests it makes (see
-    /// `LocalLlamaEmbeddingProvider.startupWaitLimit`), on the caller's
-    /// executor.
-    nonisolated(nonsending) static func withBoundedEmbeddingStartup<T>(
-        _ operation: nonisolated(nonsending) () async throws -> T
-    ) async rethrows -> T {
-        try await LocalLlamaEmbeddingProvider.$startupWaitLimit.withValue(embeddingStartupWaitLimit) {
-            try await operation()
-        }
     }
 
     /// The active entry a write would duplicate, if any: newest-first (deterministic

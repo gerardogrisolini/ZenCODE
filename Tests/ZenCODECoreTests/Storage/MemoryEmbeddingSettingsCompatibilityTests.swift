@@ -2,9 +2,12 @@
 //  MemoryEmbeddingSettingsCompatibilityTests.swift
 //  ZenCODE
 //
-//  Characterization of the persisted `memoryEmbedding` states that existed
-//  before the local option: absent, disabled, endpoint-only and the OpenRouter
-//  preset must keep decoding and re-encoding identically.
+//  Characterization of the persisted `memoryEmbedding` states: absent,
+//  disabled, endpoint-only and the OpenRouter preset must keep decoding and
+//  re-encoding identically. It also covers the `local` key written by the
+//  retired local embeddings (10.1.0–10.2.0): it is no longer read, so a value
+//  with only `local` is `disabled` (BM25 only, as before 10.1.0) and the key
+//  disappears at the next save.
 //
 //  The settings store encodes with `.prettyPrinted` and no `.sortedKeys`, so
 //  the key order of `settings.json` already varies between processes. Byte
@@ -68,6 +71,20 @@ struct MemoryEmbeddingSettingsCompatibilityTests {
     }
     """
 
+    private static let retiredLocalOnlySettingsJSON = """
+    {
+      "memoryEmbedding" : {
+        "local" : {
+          "model" : "qwen3-embedding-4b"
+        }
+      },
+      "models" : [
+
+      ],
+      "version" : 15
+    }
+    """
+
     private static func canonicalEncoder(pretty: Bool) -> JSONEncoder {
         let encoder = JSONEncoder()
         encoder.outputFormatting = pretty ? [.prettyPrinted, .sortedKeys] : [.sortedKeys]
@@ -120,6 +137,35 @@ struct MemoryEmbeddingSettingsCompatibilityTests {
     }
 
     @Test
+    func aRetiredLocalOnlyValueDecodesAsDisabledAndEncodesEmpty() throws {
+        let json = #"{"local":{"model":"qwen3-embedding-4b"}}"#
+        let decoded = try JSONDecoder().decode(
+            AgentMemoryEmbeddingSettingsManifest.self,
+            from: Data(json.utf8)
+        )
+        #expect(decoded == .disabled)
+        #expect(decoded.endpoint == nil)
+        #expect(decoded.model == nil && decoded.providerID == nil)
+        #expect(decoded.isExplicitlyDisabled)
+        #expect(!decoded.isConfigured)
+        #expect(try Self.canonicalString(decoded) == "{}")
+    }
+
+    @Test
+    func anEndpointKeepsWinningOverARetiredLocalValueAndTheKeyIsDropped() throws {
+        let json = #"{"endpoint":"https:\/\/embeddings.example.test\/v1\/embeddings","local":{"model":"qwen3-embedding-4b"}}"#
+        let decoded = try JSONDecoder().decode(
+            AgentMemoryEmbeddingSettingsManifest.self,
+            from: Data(json.utf8)
+        )
+        #expect(decoded.endpoint == "https://embeddings.example.test/v1/embeddings")
+        #expect(decoded.isConfigured)
+        #expect(!decoded.isExplicitlyDisabled)
+        #expect(decoded == AgentMemoryEmbeddingSettingsManifest(endpoint: "https://embeddings.example.test/v1/embeddings"))
+        #expect(try Self.canonicalString(decoded) == Self.endpointOnlyJSON)
+    }
+
+    @Test
     func invalidEndpointStillFailsDecoding() {
         #expect(throws: DecodingError.self) {
             _ = try JSONDecoder().decode(
@@ -145,6 +191,34 @@ struct MemoryEmbeddingSettingsCompatibilityTests {
         let storedObject = try #require(JSONSerialization.jsonObject(with: stored) as? NSDictionary)
         let goldenObject = try #require(JSONSerialization.jsonObject(with: Data(golden.utf8)) as? NSDictionary)
         #expect(storedObject == goldenObject)
+    }
+
+    @Test
+    func aSettingsFileWithOnlyTheRetiredLocalKeyIsDisabledAndIsSavedWithoutIt() throws {
+        let manifest = try JSONDecoder().decode(
+            AgentSettingsManifest.self,
+            from: Data(Self.retiredLocalOnlySettingsJSON.utf8)
+        )
+        let embedding = try #require(manifest.memoryEmbedding)
+        #expect(embedding.isExplicitlyDisabled)
+        #expect(embedding == .disabled)
+
+        // BM25 only: the environment fallback stays suppressed, as it is for
+        // a disabled value. The environment is the injected dictionary, never
+        // the one of the process.
+        let environment = [MemoryEmbedding.environmentEndpointKey: "https://env.example.test/v1/embeddings"]
+        #expect(MemoryEmbedding.provider(manifest: manifest, environment: environment) == nil)
+
+        // The next save writes `memoryEmbedding` as `{}` and keeps the version.
+        let stored = try AgentSettingsManifestStore.encodedData(for: manifest)
+        let storedObject = try #require(JSONSerialization.jsonObject(with: stored) as? NSDictionary)
+        let storedEmbedding = try #require(storedObject["memoryEmbedding"] as? NSDictionary)
+        #expect(storedEmbedding == NSDictionary())
+        #expect(storedObject["version"] as? Int == 15)
+        let disabledObject = try #require(
+            JSONSerialization.jsonObject(with: Data(Self.disabledSettingsJSON.utf8)) as? NSDictionary
+        )
+        #expect(storedObject == disabledObject)
     }
 
     // MARK: - Resolver

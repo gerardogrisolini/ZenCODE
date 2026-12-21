@@ -359,15 +359,6 @@ extension AgentCoreSessionRunner {
         // Runs for a sibling runner too: the recorder is process-wide.
         await UsageStatisticsRecorder.current.flush()
         guard !keepingExternalTools else { return }
-        // Process exit, after everything that is written for good: this process
-        // stops being a client of the shared local embedding server, and the
-        // server stops with the last client. Not for a sibling runner (the
-        // guard above), whose owner, this process, still embeds. With no lease
-        // held, which is every process that never used local embeddings, this
-        // only reads memory: no file, no setting, no task. An embedding that
-        // still needs the server started after this takes the lease again, and
-        // `atexit` is the net.
-        await localEmbeddingLeases.releaseAllOnShutdown()
         await mcpRuntime.shutdown()
     }
 

@@ -42,8 +42,6 @@ struct MemoryWriteSimilarityTests {
     // MARK: - Fixtures
 
     static let calibratedModel = "qwen/qwen3-embedding-8b"
-    private static let localCalibratedModel =
-        "Qwen/Qwen3-Embedding-4B-GGUF@f4602530db1d/Qwen3-Embedding-4B-Q4_K_M.gguf"
 
     /// A vector whose cosine to `[1, 0, 0, 0]` is `cosine` (to the precision a
     /// stored vector keeps).
@@ -103,7 +101,6 @@ struct MemoryWriteSimilarityTests {
     @Test(arguments: [
         MemoryWriteSimilarityTests.calibratedModel,
         "qwen/qwen3-embedding-4b",
-        MemoryWriteSimilarityTests.localCalibratedModel,
     ])
     func anEntryAboveTheThresholdIsReportedAsSemanticForACalibratedModel(model: String) {
         let subject = Self.subject(model: model)

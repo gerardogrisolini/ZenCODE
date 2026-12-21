@@ -171,14 +171,6 @@ public enum ZenCODESetupRunner {
             // Setup is complete (a cancelled setup never reaches this point):
             // with voice messages off, the voice-message files have no use.
             removeVoiceMessageFilesIfVoiceMessagesAreDisabled(in: finalManifest)
-            // The saved configuration may have replaced or removed the local
-            // embedding model setup started with: its shared llama-server is
-            // no longer wanted. Before the re-embedding below, which starts
-            // the server of the new model.
-            await stopLocalEmbeddingServerIfReplaced(
-                originalSettings: session.originalManifest?.memoryEmbedding,
-                finalSettings: finalManifest.memoryEmbedding
-            )
             // Only now, with the settings saved and the registry reset, so the
             // stores open with the new provider; a cancelled setup never
             // reaches this point.
