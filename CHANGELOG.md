@@ -12,6 +12,31 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Added
 
+- **Assign from Arena ranking:** `zen --setup` › Agent model bindings has a new
+  action, right after **Done**. Each time you choose it, setup downloads the Arena
+  agent leaderboard (arena.ai data, licensed CC BY 4.0) from the Hugging Face
+  datasets server (`datasets-server.huggingface.co`, dataset
+  `lmarena-ai/leaderboard-dataset`, the `agent` configuration, its `overall` rows,
+  at most the first 1000 rows of the split): an anonymous `GET`, with no key and
+  nothing cached. Each configured model is matched to a leaderboard name and gets
+  its capability (1–10, on the scale of your ranked models, so that at least one is
+  in each of 1–3, 4–6, and 7–10 when three have different scores) and its thinking
+  level: the level of its row when it offers it, otherwise its default level, and
+  none when it offers no levels. A model newer than the leaderboard uses its latest
+  earlier version there (`claude-opus-5-6` uses 5.5), a name without a version uses
+  the latest one (`deepseek-flash` uses V4.1 Flash), and the menu says so. Each role
+  takes models by score: Developer all in 1–6 and the best two of 7–10 without the
+  first of all, and its default is the lowest one in 7–10, which is also the
+  Assistant's model; Builder the first; Planner and Reviewer the first two; Reporter
+  and Tester the two of 1–3 and the two of 4–6 that cost the least per task, and the
+  lowest of 7–10. Local DS4 models are left out. Bindings of unranked and local models stay.
+  Nothing is written until **Done**, and `Esc` discards the changes. An assignment
+  that would drop or misroute a binding of any profile, a failed download, or a
+  catalog with no ranked model leaves every agent unchanged and says why. The
+  reopened menu's header shows the ranking, the source with its publish date, and
+  the outcome; keys typed during the download are ignored. See
+  [Docs/bindings.md](Docs/bindings.md#bindings-from-the-arena-ranking).
+
 - **Whole file in the artifacts detail:** in the detail of a file of the
   `/artifacts` panel, `F` switches the diff between the changed lines with their
   context and the whole file with its changes highlighted, and back. The header
@@ -68,6 +93,17 @@ Release tags follow the strict `vX.Y.Z` contract described in
     page follows the relevance, and the matches are at most `resultLimit`.
 
 ### Removed
+
+- **Breaking:** the binding presets. `Sources/ZenPackageMetadata/binding-presets.json`
+  is deleted, together with its exclusion from the `ZenPackageMetadata` target in
+  `Package.swift`, and `zen --setup` › Agent model bindings no longer offers
+  **Apply binding presets**, with its menu of providers: **Assign from Arena
+  ranking** replaces it, and **Reset** stays. ZenCODE no longer reads a presets
+  file from the source checkout, so a hand-edited copy has no effect. The bindings
+  that a past application left in `agents.json` are untouched. The loader
+  (`AgentBindingPresets`, with `AgentBindingPresetsError`) and the key scanner
+  (`AgentBindingPresetsKeyScanner`) were internal to `ZenCODECore`, so no public API
+  changes.
 
 - **Breaking:** the local memory embeddings of 10.1.0. `zen --setup` › **Memory
   embeddings** no longer offers **Use local embeddings**, and ZenCODE no longer

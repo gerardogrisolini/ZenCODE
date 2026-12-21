@@ -451,7 +451,7 @@ public enum ZenCODESetupRunner {
             )
         case .agentModels:
             let currentManifest = try requireExistingManifest(manifest)
-            let agentProfiles = try ZenCODEAgentProfileSetupRunner.configureAgentModels(
+            let agentProfiles = try await ZenCODEAgentProfileSetupRunner.configureAgentModels(
                 currentManifest: currentManifest,
                 currentAgents: currentAgentProfiles
             )

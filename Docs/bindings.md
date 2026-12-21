@@ -280,73 +280,221 @@ a resolved profile is still limited to that profile's authorized bindings.
 > delegated work.** Without it, the profile is invisible to capability routing,
 > exactly like `Builder` in the screenshot.
 
-## Binding Presets
+## Bindings From The Arena Ranking
 
-`binding-presets.json` keeps the bindings of each provider in one hand-edited
-file and applies them to every profile in a single step. It ships with the
-ZenCODE sources at `Sources/ZenPackageMetadata/binding-presets.json`; `zen --setup`
-reads it from the same source checkout it builds ZenCRON and optional features
-from: the checkout `zen` was built from, otherwise the installer copy under
-`<support>/source`, otherwise the current directory. ZenCODE only reads it: it
-never creates it, writes it, or generates an example.
+Instead of choosing a model for every profile by hand, setup can assign the
+bindings of all profiles from the **Arena agent leaderboard**, the public ranking
+that [arena.ai](https://arena.ai) publishes for agentic work. It is one action in
+`zen --setup` > Agent model bindings, **Assign from Arena ranking** (right after
+**Done**), and it never runs on its own.
 
-```json
-{
-  "version": 1,
-  "providers": {
-    "Claude Subscription": {
-      "developer": {
-        "defaultModelBindingID": "claude:claude-opus-5-5",
-        "modelBindings": [
-          { "id": "claude:claude-haiku-5-5", "modelID": "claude:claude-haiku-5-5", "modelProvider": "Claude Subscription", "capability": 2, "thinkingSelection": "low" },
-          { "id": "claude:claude-opus-5-5", "modelID": "claude:claude-opus-5-5", "modelProvider": "Claude Subscription", "capability": 8, "thinkingSelection": "high" }
-        ]
-      },
-      "reviewer": { "modelBindings": [] }
-    },
-    "OpenRouter": { "developer": { "modelBindings": [] } }
-  }
-}
+**Source.** Each time you choose the action, setup downloads the `agent`
+configuration of the `lmarena-ai/leaderboard-dataset` dataset (split `latest`)
+from the Hugging Face datasets server, `https://datasets-server.huggingface.co/rows`.
+It reads pages of 100 rows, at most 10 pages: the first 1000 rows of the split,
+whatever their category; a longer split is read only up to there. Only the
+`overall` rows that have a model name and a score count. A missing or unexpected
+rank, publish date, or cost is treated as absent and never fails the download.
+Nothing is cached or kept: no file of ZenCODE holds a copy, the ranking and the
+matching exist only in memory while the action runs, and the next time you choose
+the action the ranking is downloaded again.
+
+**Attribution.** The leaderboard is Arena's data, licensed
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). After a successful
+assignment the menu shows `Source: Arena agent leaderboard (arena.ai), published <date>,
+CC BY 4.0`, where the date is the latest publish date of the rows (the clause is
+left out when no row has one).
+
+**No key, no account.** The request is an anonymous `GET` with no credentials.
+Nothing of your configuration is sent: the matching happens on your machine, and
+no language model is involved.
+
+### Matching
+
+Each model of the setup session's catalog is looked up in the ranking by name:
+
+- **Arena names.** A final parenthesis is removed from the name. If it holds
+  `max`, `xhigh`, `high`, `medium`, `low`, or `minimal` (in any case), that is the
+  thinking level of the row; any other label gives no level. The rows of one name
+  are the variants of one model, one per thinking level.
+- **Keys.** Names and catalog entries are compared in lowercase, without
+  diacritics, with every run of letters and digits separated from the next by one
+  space (`Claude-Opus 4.5` is `claude opus 4 5`). The keys of a catalog model are
+  the name in its `modelID` and its title, when it has one. The name leaves out
+  the provider (`anthropic/…`, `claude:…`) and a final tag
+  (`deepseek/deepseek-r1:free` is `deepseek r1`), but keeps a tag that is a size
+  (`qwen3:32b` is `qwen3 32b`), because another size is another model.
+- **First, an identical key.** The first key of the model that equals an Arena
+  name is the match.
+- **Otherwise, the date.** A final number of 4 or 8 digits (`0514`, `20250514`)
+  is taken off both sides and the names are compared again, so `claude-sonnet-4`
+  finds `claude-sonnet-4-20250514`. When several names are equal that way, the
+  one whose date ends with the date in the catalog wins, then the later date.
+- **Otherwise, an earlier version.** A model newer than the ranking uses the latest
+  earlier version of the same name with the same major number: `claude-opus-5-6`
+  uses `claude-opus-5-5` until it has a row of its own. A later version is never
+  used. The version is the first group of numbers of one or two digits, with or
+  without a `v`, and the menu marks the row with `(earlier version)`.
+- **A name without a version** uses the latest version in the ranking, because such
+  an API name serves the current one: `deepseek-flash` uses
+  `DeepSeek-V4.1-Flash-20261214`. The menu marks the row with `(latest version)`.
+- **Not ranked.** A model with no match gets no new binding from this action. Local
+  DS4 models are never matched: the ranking measures the hosted model, not the copy
+  that runs on your machine.
+
+### Identity of a binding
+
+A binding names its model by `modelID`, which is resolved against the catalog as
+delegation routing resolves it: the reference is compared, in lowercase and
+without diacritics, with the `id`, `llmID`, and `modelID` of every catalog model.
+When several models match, the binding's `modelProvider` must pick one of them
+(by provider title or ID). A reference that still matches several models is
+**ambiguous** and identifies none. The **canonical identity** of a binding is the
+`id` of the model it resolves to; two bindings that resolve to the same canonical
+model are **duplicates**.
+
+### Variant, thinking, and capability
+
+- **Variant.** Among the rows of the matched name, the ones with no level or with
+  a level the model offers are compatible. The standard variant is the compatible
+  row with the highest score; when no row is compatible, the highest score of
+  all. **Reporter** and **Tester** take instead the compatible row with the lowest
+  cost per task (the lowest score when no row has a cost), because their work is
+  light and frequent; with no compatible row they take the standard one. For complex
+  work they use that cheap row only when its capability is 7 or more, otherwise the
+  standard one.
+- **Thinking.** The binding gets the level of its row when the model offers it,
+  otherwise the model's default level. A model that offers no thinking levels gets
+  none.
+- **Capability.** From the score of the row, on the scale of the rows that your
+  ranked models can use: `1 + round(9 × (score − min) / (max − min))`, limited to
+  1–10. It says how your models compare with each other, not with the rest of the
+  leaderboard.
+- **Bands.** Each range of [task complexity](#capability-vs-complexity) (1–3, 4–6,
+  7–10) gets at least one model. The best model is 10. The lowest is at most 3. When
+  no model is in 4–6, the one nearest to the middle of that range, the best and the
+  lowest excluded, moves to its nearest end. The order of the models never changes.
+- **Fewer than three different scores** cannot cover three ranges: the scale is then
+  the one of the whole leaderboard, and 5 when every score of it is equal.
+
+### Policy of each role
+
+The ranked models are ordered by score, best first (the catalog order settles a
+tie), and each role takes its bindings from that order:
+
+| Role | Bindings | Default |
+| --- | --- | --- |
+| `developer` | all in 1–3 and 4–6, and the best two of 7–10 without the first of all | the lowest of its models in 7–10 |
+| `builder` | the first | the first |
+| `planner`, `reviewer` | the first two | the first |
+| `generic` (Assistant) | the default of `developer` | the same |
+| `reporter`, `tester` | the two of 1–3 and the two of 4–6 that cost the least per task, and the lowest of 7–10 | the best of its models in 4–6 |
+
+- **Developer** leaves the best model to Planner, Reviewer, and Builder, unless it is
+  the only one in 7–10. With no model in 7–10, its default is its best model.
+- **Reporter** and **Tester:** a model with no cost in the ranking comes after the
+  ones with a cost, and the better score settles a tie. With no model in 4–6, the
+  default is the best one of 1–3, otherwise the one of 7–10.
+
+A role with a single ranked model gets that model, whatever the role. Profiles
+keep their bindings sorted by `id`, as always: the order above only decides which
+models a role takes.
+
+### What is kept
+
+- **Bindings of unranked models stay.** A binding is replaced only when it
+  resolves to a ranked model. Every other binding is kept unchanged: one for a
+  model the ranking does not know (a live voice model, for instance), one for a
+  local DS4 model, one for a model no longer in the catalog, and one whose reference
+  is ambiguous.
+- **Bindings of ranked models are replaced,** even the ones a role does not take
+  (Builder keeps only the first model, for instance).
+- **Order.** Profiles keep their bindings sorted by `id`, so a kept binding is
+  listed by its id like any other.
+- **The default.** With new bindings, the default is the one in the table. An
+  agent that gets no new binding (no model is ranked) is not touched, and keeps
+  its default.
+- **Everything else** in the profiles (instructions, tools, skills) is untouched.
+
+### Conflicts
+
+Assignment is all or nothing. Before any agent changes, every profile is checked,
+and the whole assignment is refused when, in any profile:
+
+- a kept binding shares its `id` or its model reference with a new binding, so the
+  profile would drop one of the two;
+- a new binding does not resolve to its own model alone;
+- a kept binding that resolved before would no longer resolve to its model;
+- the default would not be the one of the table, or a new binding would not
+  survive the save.
+
+Then no agent changes, and the menu shows
+`Arena ranking not applied: <reason>; bindings unchanged.`, where the reason names
+the profile and the binding at fault.
+
+### Saving
+
+When setup finishes, before it writes `agents.json`, it checks every binding against
+the models of the catalog it saves. A binding that does not resolve to one model is
+removed, whether this action assigned it or you edited it by hand:
+
+- **absent:** its model is not in the saved catalog (not in `settings.json`);
+- **ambiguous:** its reference matches several models and its provider does not
+  pick one;
+- **duplicate:** it resolves to the same model as another binding; every binding
+  of that model is removed.
+
+The default stays when its binding survives; otherwise the first binding by `id`
+becomes the default.
+
+### Menu and feedback
+
+**Download.** The menu closes and setup shows
+`Downloading the Arena agent leaderboard…` while the ranking downloads. Keys typed
+meanwhile are ignored: they are discarded when the download ends, so a key typed
+during the wait cannot choose **Done** or discard the assignment.
+
+**Outcome.** The menu then reopens with the outcome in its header, above the
+bindings table: the ranking, the source, and the result. The numbers of the
+ranking are positions among your configured models, not Arena ranks:
+
+```text
+Arena ranking of your configured models (local positions, not Arena leaderboard ranks)
+1. <provider> / <model> · <Arena name> · <score> · capability N/10 · thinking <level or —>
+2. …
+Not ranked (bindings kept): <provider> / <model>, …
+Source: Arena agent leaderboard (arena.ai), published <date>, CC BY 4.0
+Assigned from the Arena ranking: 10 bindings on 7 of 7 agents.
 ```
 
-A binding has the same fields as in `agents.json`. `version` must be `1`; any
-other version is an error, as is invalid JSON.
+One line per ranked model, in order, with the row that stands for it (the standard
+variant). `Not ranked (bindings kept)` appears only when a model has no match
+or is a local one.
+Names and dates come from the server and are shown as one inert line each, without
+control characters. The header wraps to the terminal width; when it is taller than
+the room, `Tab` moves the focus to it, `↑` and `↓` scroll it, and `Tab` again gives
+the focus back to the list.
 
-Rules, applied to every profile when you apply the presets (see below):
+When nothing is assigned, the agents stay unchanged and the header says why:
 
-- **Providers.** The keys of `providers` are provider names, as in the
-  `modelProvider` of `agents.json`. Only the providers configured in
-  `settings.json` that have a block in the file can be used, and you choose which
-  ones in a menu when you apply the presets (see below); names are compared
-  ignoring case, accents, and surrounding spaces, and empty keys are ignored.
-- **Order.** The order of the provider keys in the file is the priority order,
-  not the order of `settings.json` and not the order of the selection.
-- **Profiles.** Inside a provider, a key is a profile id or a role. The entry
-  written under the profile's id wins; the entry written under its role is the
-  fallback, so a custom profile can use its role's preset.
-- **Result.** The bindings of every applicable provider are concatenated. The
-  default is the first non-empty `defaultModelBindingID` in file order (if it
-  names no resulting binding, the usual profile default rule applies).
-- **Replacement is total.** A profile with no applicable entry ends up with no
-  bindings. Its other fields are untouched. Bindings whose model is not in
-  `settings.json` are dropped on save, exactly as for bindings edited by hand.
+- `Arena ranking unavailable: <error>; bindings unchanged.` when the download
+  fails: a connection error, an answer other than 2xx (the status is in the error),
+  a body that is not the expected JSON, or a ranking with no usable row.
+- `No configured model is in the Arena agent leaderboard; bindings unchanged.` when
+  no model of the catalog matches.
+- `Arena ranking not applied: <reason>; bindings unchanged.` when a conflict blocks
+  it (see [Conflicts](#conflicts)).
 
-Presets are never applied on their own. There is one place to apply them, and one
-to clear bindings, both in `zen --setup` > Agent model bindings:
+### Done, Esc, and Reset
 
-- **Apply binding presets** (right after **Done**) first opens a menu to choose
-  the providers to use. It lists only the configured providers that have a block
-  in the file, in file order, all pre-checked (so **Enter** alone uses them all),
-  and it appears even when there is a single one. It then replaces the bindings
-  of all agents in the setup session with the presets of the checked providers
-  (the replacement is total, as above). Confirming with no provider checked, or
-  pressing `Esc`, returns to the Agent model bindings menu with the agents
-  unchanged. A missing source checkout is reported, a missing or invalid file is
-  reported with its path, and so is a file with no block for any configured
-  provider; in all these cases the agents stay unchanged and the menu is not
-  shown.
-- **Reset** (right below it) removes every agent's bindings and default binding
-  at once, with no confirmation, whatever their source.
+None of these actions writes anything on its own: they change the agents of the
+setup session in memory.
 
-Neither writes anything until **Done**; `Esc` on the Agent model bindings menu
-discards the unsaved changes.
+- **Assign from Arena ranking** (right after **Done**) does everything described
+  above.
+- **Done** prepares the agents for saving; setup writes `agents.json` when it
+  finishes, as described in [Saving](#saving).
+- **Esc** on the Agent model bindings menu discards every unsaved change, the
+  assignment included.
+- **Reset** (right below it) removes every agent's bindings and default binding at
+  once, with no confirmation, whatever their source.

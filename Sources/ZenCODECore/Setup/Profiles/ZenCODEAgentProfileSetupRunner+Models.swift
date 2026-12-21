@@ -7,6 +7,11 @@
 //  Bulk setup for associating authorized model bindings to agents.
 //
 
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 import Foundation
 import ToolCore
 import ZenCODERuntime
@@ -24,10 +29,45 @@ extension ZenCODEAgentProfileSetupRunner {
         case remove
     }
 
-    /// Menu values of "Apply binding presets" and "Reset". The bulk menu uses 0
-    /// for "Done" and `index + 1` for agents, so a negative value cannot collide.
-    private static let applyBindingPresetsChoice = -1
-    private static let resetBindingsChoice = -2
+    /// Menu values of "Assign from Arena ranking" and "Reset". The bulk menu uses
+    /// 0 for "Done" and `index + 1` for agents, so a negative value cannot collide.
+    static let assignFromRankingChoice = -1
+    static let resetBindingsChoice = -2
+
+    /// What the "Agent model bindings" menu needs from the terminal. ``live``
+    /// is the real terminal; tests pass a synthetic one to drive the same loop
+    /// (``runAgentModelBindingsMenu(agents:models:io:)``).
+    struct AgentModelBindingsMenuIO {
+        /// Shows the menu, with `header` above its entries and the cursor on
+        /// "Done", and returns the value chosen, or `nil` for Esc/EOF.
+        var selectOne: (_ items: [TerminalCheckboxMenuItem<Int>], _ header: [String]) -> Int?
+        /// Downloads the Arena agent leaderboard.
+        var fetchLeaderboard: () async throws -> [ArenaLeaderboardEntry]
+        /// Drops the keys typed while the leaderboard downloaded.
+        var discardTypeAhead: () -> Void
+        /// Writes a message outside the menu, on the screen shown while no
+        /// menu is open.
+        var write: (String) -> Void
+        /// Columns of the terminal, which the menu frame fills.
+        var columns: () -> Int
+
+        static var live: Self {
+            Self(
+                selectOne: { items, header in
+                    TerminalCheckboxMenu.selectOne(
+                        title: "Agent model bindings",
+                        items: items,
+                        selected: 0,
+                        header: header
+                    )
+                },
+                fetchLeaderboard: { try await ArenaLeaderboardClient().fetchAgentLeaderboard() },
+                discardTypeAhead: { discardKeysTypedWhileWaiting() },
+                write: { AgentOutput.standardError.writeString($0) },
+                columns: { TerminalCheckboxMenu.terminalGeometry().columns }
+            )
+        }
+    }
 
     /// Interactive bulk setup for assigning one or more explicitly authorized
     /// model bindings to each agent. Capability and thinking belong to each
@@ -37,7 +77,7 @@ extension ZenCODEAgentProfileSetupRunner {
     static func configureAgentModels(
         currentManifest: AgentSettingsManifest,
         currentAgents: [AgentProfile]?
-    ) throws -> [AgentProfile]? {
+    ) async throws -> [AgentProfile]? {
         guard TerminalRawInput.supportsInteractiveInput() else {
             throw ZenCODEAgentProfileSetupError.nonInteractiveTerminal
         }
@@ -53,7 +93,7 @@ extension ZenCODEAgentProfileSetupRunner {
             return nil
         }
 
-        var agents = try currentAgents ?? AgentProfileStore.loadRequired()
+        let agents = try currentAgents ?? AgentProfileStore.loadRequired()
         AgentOutput.standardError.writeString(
             """
 
@@ -64,6 +104,37 @@ extension ZenCODEAgentProfileSetupRunner {
 
             """
         )
+        return try await runAgentModelBindingsMenu(agents: agents, models: models, io: .live)
+    }
+
+    /// The loop of the "Agent model bindings" menu, on in-memory agents only:
+    /// nothing here reads or writes the disk. "Done" returns the agents
+    /// normalized for saving and the caller stages them; Esc (or EOF) returns
+    /// `nil` and drops every change.
+    ///
+    /// No menu is open while "Assign from Arena ranking" downloads the
+    /// leaderboard, so its wait message is on screen. The keys typed
+    /// meanwhile wait in the terminal, which is no longer raw, and the next
+    /// menu would read them first: an Enter would choose "Done", where the
+    /// cursor starts, and an Esc would drop the assignment. So they are
+    /// discarded when the download ends (`io.discardTypeAhead`), and only
+    /// then; a key typed once the menu is back reaches it.
+    ///
+    /// A menu opened by a standalone setup owns the alternate screen, which
+    /// hides what was written before it. The outcome of the action (the
+    /// ranking, the models not ranked, the source, the outcome, or why nothing
+    /// changed) is therefore shown in the header of the next menu, above the
+    /// bindings table, and not written outside it; that menu scrolls its
+    /// header (Tab) when it is taller than its room.
+    static func runAgentModelBindingsMenu(
+        agents initialAgents: [AgentProfile],
+        models: [AgentSettingsModelManifest],
+        io: AgentModelBindingsMenuIO
+    ) async throws -> [AgentProfile]? {
+        var agents = initialAgents
+        // The report of the last ranking, one line each: the next menu shows
+        // it, once.
+        var rankingReport: [String] = []
 
         while true {
             var items = [
@@ -73,9 +144,9 @@ extension ZenCODEAgentProfileSetupRunner {
                     detail: "save and exit"
                 ),
                 TerminalCheckboxMenuItem(
-                    value: Self.applyBindingPresetsChoice,
-                    title: "Apply binding presets",
-                    detail: "replaces all bindings with \(AgentBindingPresets.filename)"
+                    value: Self.assignFromRankingChoice,
+                    title: "Assign from Arena ranking",
+                    detail: "downloads the Arena agent leaderboard and replaces the bindings of ranked models"
                 ),
                 TerminalCheckboxMenuItem(
                     value: Self.resetBindingsChoice,
@@ -92,35 +163,42 @@ extension ZenCODEAgentProfileSetupRunner {
                 )
             })
 
-            switch TerminalCheckboxMenu.selectOne(
-                title: "Agent model bindings",
-                items: items,
-                selected: 0,
-                header: agentModelSummaryLines(agents)
-            ) {
+            let columns = io.columns()
+            let header = arenaRankingHeaderLines(rankingReport, columns: columns)
+                + agentModelSummaryLines(agents, columns: columns)
+            rankingReport = []
+            switch io.selectOne(items, header) {
             case nil:
                 // Esc/EOF: discard unsaved edits and leave without persisting.
-                AgentOutput.standardError.writeString(
-                    "\nAgent model bindings not saved.\n\n"
-                )
+                io.write("\nAgent model bindings not saved.\n\n")
                 return nil
             case 0?:
                 let normalized = AgentProfileStore.normalizedAgentsForSave(agents)
-                AgentOutput.standardError.writeString(
-                    "\nStaged: agents.json (\(normalized.count) agents)\n\n"
-                )
+                io.write("\nStaged: agents.json (\(normalized.count) agents)\n\n")
                 return normalized
-            case Self.applyBindingPresetsChoice?:
-                // What the chosen entry opens shows it in its top border.
-                agents = ZenCODESetupRunner.inSetupFrame(for: Self.applyBindingPresetsChoice, in: items) {
-                    applyBindingPresets(
+            case Self.assignFromRankingChoice?:
+                // The action runs in the frame of its entry, like the others,
+                // although it opens no menu: the wait goes outside the menus,
+                // the outcome to the header of the next one.
+                var outcome = ""
+                agents = await ZenCODESetupRunner.inSetupFrame(for: Self.assignFromRankingChoice, in: items) {
+                    await assignBindingsFromRanking(
                         to: agents,
-                        configuredProviderNames: currentManifest.providers.map(\.displayTitle),
-                        selectProviders: Self.selectBindingPresetProviders
+                        models: models,
+                        write: { message in
+                            if message == arenaDownloadMessage {
+                                io.write(message)
+                            } else {
+                                outcome += message
+                            }
+                        },
+                        fetch: io.fetchLeaderboard
                     )
                 }
+                io.discardTypeAhead()
+                rankingReport = outcome.components(separatedBy: "\n").filter { !$0.isEmpty }
             case Self.resetBindingsChoice?:
-                agents = resetBindings(of: agents)
+                agents = resetBindings(of: agents, write: io.write)
             case let choice?:
                 let index = choice - 1
                 guard agents.indices.contains(index) else { continue }
@@ -132,112 +210,205 @@ extension ZenCODEAgentProfileSetupRunner {
         }
     }
 
-    // MARK: - Binding presets
+    // MARK: - Arena ranking
 
-    /// The "Apply binding presets" action: replaces the bindings of the
-    /// in-memory agents with the presets of the providers the operator picks
-    /// from the configured providers that have a block in the presets file.
+    /// The wait message of "Assign from Arena ranking", written before the
+    /// download.
+    static let arenaDownloadMessage = "\nDownloading the Arena agent leaderboard…\n"
+
+    /// The "Assign from Arena ranking" action: downloads the Arena agent
+    /// leaderboard with `fetch` and replaces, in the in-memory agents, the
+    /// bindings of the configured `models` that the leaderboard ranks, by role
+    /// (see ``AgentBindingRanking``). Bindings of the other models stay.
     /// Nothing is written to disk here; "Done" stages or saves the result and
     /// Esc discards it.
     ///
-    /// The agents are returned unchanged, and a message says why, when no
-    /// ZenCODE source checkout is found, when the file is missing or invalid,
-    /// or when no configured provider has a block in it; the provider menu is
-    /// not shown in those cases.
-    ///
-    /// Otherwise `selectProviders` receives the configured providers that have
-    /// a block, in file order, and returns the ones to use. `nil` (the operator
-    /// cancelled) or an empty set leaves the agents unchanged, with a message.
-    /// The selected providers apply in file order, not in selection order, so
-    /// the file keeps deciding the priority. It has no default so that callers
-    /// must choose explicitly and tests never open a real terminal menu.
-    static func applyBindingPresets(
+    /// The agents are returned unchanged, and a message says why, when the
+    /// download fails, when the assignment would break a profile (its
+    /// `conflict`), or when no configured model is in the leaderboard. Every
+    /// line is inert, without control characters. `write` receives the wait
+    /// message (``arenaDownloadMessage``), then the outcome in one message.
+    static func assignBindingsFromRanking(
         to agents: [AgentProfile],
-        configuredProviderNames: [String],
-        url: URL? = AgentBindingPresets.defaultURL(),
-        selectProviders: ([String]) -> Set<String>?
-    ) -> [AgentProfile] {
-        guard let url else {
-            AgentOutput.standardError.writeString(
-                "\nBinding presets unavailable: no ZenCODE source checkout found.\n\n"
-            )
-            return agents
-        }
-        let presets: AgentBindingPresets
+        models: [AgentSettingsModelManifest],
+        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
+        fetch: () async throws -> [ArenaLeaderboardEntry]
+    ) async -> [AgentProfile] {
+        write(arenaDownloadMessage)
+        let leaderboard: [ArenaLeaderboardEntry]
         do {
-            guard let loaded = try AgentBindingPresets.load(from: url) else {
-                AgentOutput.standardError.writeString(
-                    "\nBinding presets file not found: \(url.path)\n\n"
-                )
-                return agents
-            }
-            presets = loaded
+            leaderboard = try await fetch()
         } catch {
-            AgentOutput.standardError.writeString(
-                "\n\(error.localizedDescription)\n\n"
+            write(
+                "\nArena ranking unavailable: "
+                    + "\(terminalSafe(error.localizedDescription)); bindings unchanged.\n\n"
             )
             return agents
         }
 
-        let providerNames = presets.applicableProviderNames(for: configuredProviderNames)
-        guard !providerNames.isEmpty else {
-            AgentOutput.standardError.writeString(
-                "\nNo configured provider has a block in \(url.path); bindings unchanged.\n\n"
-            )
-            return agents
-        }
-
-        guard let selected = selectProviders(providerNames) else {
-            AgentOutput.standardError.writeString(
-                "\nBinding presets not applied.\n\n"
-            )
-            return agents
-        }
-        // File order decides the priority, whatever the order of the selection.
-        let selectedNames = providerNames.filter(selected.contains)
-        guard !selectedNames.isEmpty else {
-            AgentOutput.standardError.writeString(
-                "\nNo provider selected; bindings unchanged.\n\n"
-            )
-            return agents
-        }
-
-        let updated = presets.applying(
+        let result = AgentBindingRanking.assign(
             to: agents,
-            configuredProviderNames: selectedNames
+            models: models,
+            leaderboard: leaderboard
         )
-        AgentOutput.standardError.writeString(
-            "\nApplied binding presets from \(url.path) "
-                + "(\(selectedNames.joined(separator: ", "))): "
-                + "\(AgentBindingPresets.outcomeDescription(for: updated)).\n\n"
+        if let conflict = result.conflict {
+            // The reason names local profiles and bindings, whose ids are
+            // free text.
+            write("\nArena ranking not applied: \(terminalSafe(conflict)); bindings unchanged.\n\n")
+            return agents
+        }
+        guard !result.ranked.isEmpty else {
+            write(
+                "\nNo configured model is in the Arena agent leaderboard; bindings unchanged.\n\n"
+            )
+            return agents
+        }
+
+        var lines = [""]
+        for (position, ranked) in result.ranked.enumerated() {
+            let line = "\(position + 1). \(modelDisplayTitle(ranked.model))"
+                + " · \(ranked.arenaName)\(versionNote(for: ranked.version))"
+                + " · \(String(format: "%.2f", ranked.score))"
+                + " · capability \(ranked.capability)/10"
+                + " · thinking \(ranked.thinkingSelection?.displayTitle ?? "—")"
+            lines.append(terminalSafe(line))
+        }
+        if !result.unranked.isEmpty {
+            lines.append(
+                terminalSafe(
+                    "Not ranked (bindings kept): "
+                        + result.unranked.map(modelDisplayTitle).joined(separator: ", ")
+                )
+            )
+        }
+        let published = leaderboard.compactMap(\.publishDate).max()
+            .map { ", published \($0)" } ?? ""
+        lines.append(
+            terminalSafe("Source: Arena agent leaderboard (arena.ai)\(published), CC BY 4.0")
         )
-        return updated
+        lines.append(
+            "Assigned from the Arena ranking: "
+                + "\(outcomeDescription(for: result.agents)).\n\n"
+        )
+        write(lines.joined(separator: "\n"))
+        return result.agents
     }
 
-    /// The provider menu of "Apply binding presets": a multi-selection checkbox
-    /// menu of the given provider names, all checked at first, so Enter alone
-    /// uses every one of them. Returns the checked names, or `nil` when the
-    /// operator cancels with Esc.
-    private static func selectBindingPresetProviders(_ names: [String]) -> Set<String>? {
-        TerminalCheckboxMenu.select(
-            title: "Binding presets providers",
-            items: names.map { TerminalCheckboxMenuItem(value: $0, title: $0, detail: nil) },
-            selected: Set(names)
+    /// What the ranking adds to an Arena name that is not the version the model
+    /// names.
+    private static func versionNote(for version: AgentBindingRanking.MatchedVersion) -> String {
+        switch version {
+        case .same: ""
+        case .earlier: " (earlier version)"
+        case .latest: " (latest version)"
+        }
+    }
+
+    /// The title of a ranking in the menu header: its numbers are positions
+    /// among the configured models.
+    static let arenaRankingTitle = "Arena ranking of your configured models "
+        + "(local positions, not Arena leaderboard ranks)"
+
+    /// The title of an outcome that changed nothing.
+    static let arenaRankingUnchangedTitle = "Assign from Arena ranking"
+
+    /// The outcome of "Assign from Arena ranking" (`report`, one line each)
+    /// as the top of the next menu header: a title, the report, and a blank
+    /// separator. Every line is wrapped to the frame, so a narrow terminal
+    /// shows it whole instead of cutting it. Empty without a report.
+    static func arenaRankingHeaderLines(_ report: [String], columns: Int) -> [String] {
+        guard !report.isEmpty else { return [] }
+        // An outcome that changed nothing is one line; a ranking lists its
+        // models, the source, and the outcome.
+        let title = report.count > 1 ? arenaRankingTitle : arenaRankingUnchangedTitle
+        // The frame takes four columns: the borders and their padding.
+        let width = max(1, columns - 4)
+        return ([title] + report).flatMap { wrappedHeaderLine($0, width: width) } + [""]
+    }
+
+    /// `text` in rows of at most `width` columns: broken between words, and a
+    /// word wider than a row (a long model ID) broken inside.
+    private static func wrappedHeaderLine(_ text: String, width: Int) -> [String] {
+        TerminalANSIText.wrap(text, width: width)
+            .components(separatedBy: "\n")
+            .flatMap { TerminalANSIText.wrapPreservingWhitespace($0, width: width) }
+    }
+
+    /// `text` as one line without terminal control characters: remote names and
+    /// dates cannot clear, overwrite, or spoof the setup screen.
+    private static func terminalSafe(_ text: String) -> String {
+        ChatConsentText.oneLine(String(text.map { TextSafety.hasUnsafeScalar($0) ? " " : $0 }))
+    }
+
+    /// `provider / model` as the bindings table writes it.
+    private static func modelDisplayTitle(_ model: AgentSettingsModelManifest) -> String {
+        bindingDisplayTitle(
+            AgentModelBinding(modelID: model.id, modelProvider: modelProviderTitle(for: model))
         )
     }
+
+    /// A short report of what `profiles` end up with, such as
+    /// "5 bindings on 3 of 8 agents".
+    static func outcomeDescription(for profiles: [AgentProfile]) -> String {
+        let bindingCount = profiles.reduce(0) { $0 + $1.modelBindings.count }
+        let profileCount = profiles.filter { !$0.modelBindings.isEmpty }.count
+        return "\(bindingCount) binding\(bindingCount == 1 ? "" : "s") "
+            + "on \(profileCount) of \(profiles.count) agent\(profiles.count == 1 ? "" : "s")"
+    }
+
+    // MARK: - Keys typed while waiting
+
+    /// Drops the keys typed on the terminal while the leaderboard downloaded,
+    /// before the next menu can read them (see
+    /// ``runAgentModelBindingsMenu(agents:models:io:)``). It acts on the
+    /// terminal the menus read, as ``TerminalRawInput`` chooses it: standard
+    /// input when it is a terminal, otherwise the controlling terminal. Without
+    /// an interactive terminal it does nothing.
+    static func discardKeysTypedWhileWaiting() {
+        if TerminalRawInput.isTerminalDevice(fileDescriptor: STDIN_FILENO) {
+            discardPendingTerminalInput(fileDescriptor: STDIN_FILENO)
+            return
+        }
+        let terminal = open("/dev/tty", O_RDONLY | O_NOCTTY)
+        guard terminal >= 0 else { return }
+        defer { close(terminal) }
+        discardPendingTerminalInput(fileDescriptor: terminal)
+    }
+
+    /// Discards the input that the terminal `fileDescriptor` has received and
+    /// no one has read yet, the line being edited included, and returns
+    /// whether it did. Input that arrives later is kept. A descriptor that is
+    /// not a terminal (a pipe, a file) is left alone, and so is a terminal
+    /// whose foreground belongs to another process group.
+    @discardableResult
+    static func discardPendingTerminalInput(fileDescriptor: Int32) -> Bool {
+        guard TerminalRawInput.isTerminalDevice(fileDescriptor: fileDescriptor) else {
+            return false
+        }
+        // -1: not this process's controlling terminal, so no job owns it.
+        let foreground = tcgetpgrp(fileDescriptor)
+        guard foreground < 0 || foreground == getpgrp() else { return false }
+        return TerminalRawInput.withSIGTTOUBlocked {
+            tcflush(fileDescriptor, TCIFLUSH) == 0
+        } ?? false
+    }
+
+    // MARK: - Reset
 
     /// The "Reset" action: removes every binding and every default binding from
     /// the in-memory agents, whatever their source; everything else in the
     /// profiles is untouched. It acts at once, with no confirmation, and writes
     /// nothing to disk: "Done" stages or saves the result and Esc discards it.
-    static func resetBindings(of agents: [AgentProfile]) -> [AgentProfile] {
-        let removed = AgentBindingPresets.outcomeDescription(for: agents)
+    /// `write` receives its message.
+    static func resetBindings(
+        of agents: [AgentProfile],
+        write: (String) -> Void = { AgentOutput.standardError.writeString($0) }
+    ) -> [AgentProfile] {
+        let removed = outcomeDescription(for: agents)
         let updated = agents.map {
             profile(basedOn: $0, modelBindings: [], defaultModelBindingID: nil)
         }
-        AgentOutput.standardError.writeString(
-            "\nReset model bindings: removed \(removed).\n\n"
-        )
+        write("\nReset model bindings: removed \(removed).\n\n")
         return updated
     }
 
@@ -247,12 +418,11 @@ extension ZenCODEAgentProfileSetupRunner {
     /// The menu may own the alternate screen, so a table printed beforehand
     /// would only be reachable by scrolling back. The frame consumes four
     /// columns (borders and padding); the table renderer reserves one more.
-    private static func agentModelSummaryLines(_ agents: [AgentProfile]) -> [String] {
-        let frameColumns = TerminalCheckboxMenu.terminalGeometry().columns
+    private static func agentModelSummaryLines(_ agents: [AgentProfile], columns: Int) -> [String] {
         let table = TerminalChat.renderAgentModelBindingsTable(
             agents: agents,
             selectedAgent: nil,
-            columns: max(1, frameColumns - 3)
+            columns: max(1, columns - 3)
         )
         var lines = table.components(separatedBy: "\n")
         while lines.last?.trimmingCharacters(in: .whitespaces).isEmpty == true {
