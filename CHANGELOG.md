@@ -39,6 +39,34 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `DirectSubAgentRuntimeError.agentProfileRoleHasNoRoutableBinding` are
   removed.
 
+- **Breaking:** the memory search of the terminal's `/memory` panel and of the
+  macOS app's memory sidebar is now the search of `memory.search`, no longer a
+  filter of the view by the words typed. It ranks with BM25, fused with the
+  semantic ranking when a memory embedding endpoint is configured (the typed
+  text is then sent to it, and if the embedding fails the search falls back to
+  BM25, as the tool does), includes archived entries, lists at most 50 of them by
+  relevance instead of newest first, starts 250 ms after the last key, and
+  changes nothing in the memory. Without a search nothing changes. See
+  [Docs/memory.md](Docs/memory.md).
+  - Panel: while the search waits or runs, the second row under `Search:` says
+    `Searching…` instead of `Matches: N of M`; a new key, an `Esc` that clears the
+    search, and closing the panel cancel it. The list shows, by relevance, the
+    entries the panel read when it opened that the search finds, and the focus
+    goes to the first, the most relevant, when the answer comes. If the search
+    fails, the list is empty and `Could not search the memory: <description>`
+    shows under the search rows.
+  - Sidebar: the list is the answer of the search, read in one call with no pages
+    of 30, and the counter stays `Matches: N of M`, the entries found of all the
+    entries of the agent.
+  - `ZenCODERuntime`: `ChatMemorySearchQuery` holds `text` (the first 200
+    characters typed, each run of white space reduced to one space, case and
+    diacritics kept), `typingDelay` (250 ms), and `resultLimit` (50, the largest
+    `limit` of `memory.search`); `terms`, `searchableText(of:)`, and `matches` are
+    removed. `ChatMemoryBrowser.search(_:)` answers a `ChatMemorySearchResult`
+    (`entries`, `total`), and `page(offset:limit:matching:)` and
+    `count(matching:)` with a query that has text derive from the same search: a
+    page follows the relevance, and the matches are at most `resultLimit`.
+
 ### Removed
 
 - **Breaking:** the local memory embeddings of 10.1.0. `zen --setup` › **Memory

@@ -5,10 +5,11 @@
 //  Created by Gerardo Grisolini on 14/12/26.
 //
 //  The memory sidebar of a window, in the place of the artifacts sidebar: the
-//  project memory of the session's agent, newest first, archived entries
-//  included, loaded a page at a time as the list scrolls, one collapsed card
-//  per entry with its content, its metadata, and the writes the session's
-//  grant allows, and the toolbar button that shows and hides it.
+//  project memory of the session's agent, newest first (by relevance with a
+//  search), archived entries included, loaded a page at a time as the list
+//  scrolls (a search at once), one collapsed card per entry with its content,
+//  its metadata, and the writes the session's grant allows, and the toolbar
+//  button that shows and hides it.
 //
 
 import Foundation
@@ -25,11 +26,12 @@ import ZenCODECore
 /// next page; a page that fails shows its error and Retry there.
 ///
 /// A search field sits under the list, in every state (loading, error, empty,
-/// list), as the filter of the sessions sidebar does: the words typed narrow
-/// the list to the entries that match (``ZenMemorySidebarModel/setQuery(_:)``),
-/// still a page at a time, and the list keeps following the memory. Its
-/// trailing side counts the entries of the memory, or the matches of the
-/// search (``ZenMemorySidebarModel/count``).
+/// list), as the filter of the sessions sidebar does: the text typed searches
+/// the memory as the `memory.search` tool does
+/// (``ZenMemorySidebarModel/setQuery(_:)``), and the list shows the entries
+/// found, by relevance, in one answer with no pages, and keeps following the
+/// memory. Its trailing side counts the entries of the memory, or the matches
+/// of the search (``ZenMemorySidebarModel/count``).
 ///
 /// The sidebar reads and follows the memory only while it shows
 /// (``ZenMemorySidebarLifecycle``): it reads the list again when it appears
@@ -83,8 +85,8 @@ private struct ZenMemorySidebarLifecycle: ViewModifier {
 
 /// The list of the memory sidebar, or its loading, empty, or error state, in
 /// the words and colors of the artifacts sidebar. With a search, the empty
-/// state says that no entry matches the words the list was read with
-/// (``ZenMemorySidebarModel/listedSearch``, not the ones just typed). The
+/// state says that no entry matches the search the list was read with
+/// (``ZenMemorySidebarModel/listedSearch``, not the text just typed). The
 /// spinner shows while the first page is read, but not while a search reads
 /// (``ZenMemorySidebarModel/isSearching``): an empty result stays on screen
 /// until the answer replaces it, instead of flashing a spinner at every pause
@@ -446,10 +448,10 @@ enum ZenMemoryEntryText {
         name.flatMap { ZenTranscriptText.inline($0, limit: 120) } ?? "the agent"
     }
 
-    /// The counter of the list, for the words it was read with (`search`):
-    /// `N entries` (`1 entry`) without words, and `Matches: N of M` with
-    /// them, as the terminal's `/memory` search says it; `nil` without a
-    /// `count`.
+    /// The counter of the list, for the search it was read with (`search`):
+    /// `N entries` (`1 entry`) without text, and `Matches: N of M` with it
+    /// (the entries the search finds, of all those of the memory), as the
+    /// terminal's `/memory` search says it; `nil` without a `count`.
     static func counter(_ count: ChatMemoryCount?, search: ChatMemorySearchQuery) -> String? {
         guard let count else { return nil }
         guard !search.isEmpty else {

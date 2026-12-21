@@ -866,7 +866,8 @@ is written only when set, so a graph without authors saves back byte-identical
 and `graph_version` stays 4; the public `MemoryEntry` DTO carries it as well.
 A profile sees and changes only its own entries, names compared without regard
 to case or surrounding whitespace. The rule is `MemoryAuthorScope`, one
-predicate: retrieval (automatic recall, its lexical fallback, `memory.search`)
+predicate: retrieval (automatic recall, its lexical fallback, `memory.search`,
+and the search of `/memory` and of the app's memory sidebar, which run it)
 runs on the graph restricted to the profile's entries, so the BM25 IDF and the
 `idfMax(n)` of the evidence gate count only those; `memory.read` and
 `memory.get`, the duplicate check and the `similar`/`tagHints` of
@@ -937,24 +938,47 @@ neither listed nor changed, not even by its ID.
   **Memory** button show and hide a sidebar instead, also while a prompt is
   generating. It reads the same entries through the same service
   (`ChatMemoryBrowser`, from `ChatSessionController.memoryBrowser()`), 30 at a
-  time as the list scrolls, and reads the loaded ones again when the memory
-  changes (`MemoryService.entriesDidChangeNotification`) while it shows. An
+  time as the list scrolls (a search is read at once, see **Search**), and reads
+  the loaded ones again when the memory changes
+  (`MemoryService.entriesDidChangeNotification`) while it shows. An
   entry's card shows its metadata and whole content, never the vector, and
   writes as the panel does: one write at a time, by the entry's ID, only where
   the grant allows it (the same rule, `ChatMemoryEntryActions`), with the grant,
   the workspace, and the profile read again before each write, and a delete
   that reads the entry again and refuses one that changed.
 - **Search.** The terminal's `/` search and the app's search field share one
-  rule, `ChatMemorySearchQuery`: it reads the first 200 characters of the text as
-  words, and an entry matches when every word occurs in its content (its title
-  and `Summary:`), in one of its tags, or in its category, ignoring case and
-  diacritics; without words, every entry matches. It filters the view only, in
-  the order of the list (newest first, archived entries included, the same author
-  and graph). It is not `memory.search`, which ranks its hits and can fuse
-  semantic ones: this filter has no ranking, no semantic retrieval, and no
-  embedding, and it writes nothing. The app's search field counts the list at
-  its end (`N entries`, or `Matches: N of M` while searching, as the panel
-  says it), through `ChatMemoryBrowser.count(matching:)`.
+  rule, `ChatMemorySearchQuery`, and both run the search of `memory.search`
+  (`ChatMemoryBrowser.search(_:)`, which calls `MemoryService.searchEntries`
+  with `includeArchived` and the tool's maximum `limit`, 50). The query is the
+  first 200 characters of the text typed, each run of white space reduced to one
+  space, with case and diacritics kept. The ranking is the tool's: BM25, fused
+  with the semantic ranking when an embedding endpoint is configured (the typed
+  text is then sent to it, and if the embedding fails the search falls back to
+  BM25, as the tool does), over the selected profile's entries in the same graph,
+  archived ones included (they take up to half of the places, ranked with BM25,
+  as in the tool). The list shows at most 50 entries, by relevance and not newest
+  first. An empty query finds nothing and starts no search. The search only
+  reads: it does no recall maintenance, so it changes no `retrievalCount`,
+  `confidence`, or link, and the entries come back without their vector. A host
+  does not search at each key but 250 ms after the last one
+  (`ChatMemorySearchQuery.typingDelay`).
+  - **In the terminal panel,** the keys are unchanged: `/` types, and `Esc`
+    clears the search before it closes the panel. After the delay the search runs
+    in the background; a new key, an `Esc` that clears the search, and closing the
+    panel cancel the one in flight, while `Enter` ends the typing and lets it go
+    on. While it waits or runs, the second row under `Search:` says `Searching…`
+    instead of `Matches: N of M`, and the list stays as it was. The panel is still
+    a snapshot: the list shows, by relevance, the entries it read when it opened
+    that the search finds, and an entry written since is not listed. When the
+    answer comes the focus goes to the first entry, the most relevant; clearing the
+    search with `Esc` leaves the focus on the entry that had it. If the search
+    fails, the list is empty and `Could not search the memory: <description>` is
+    shown under the search rows, until a search succeeds.
+  - **In the app sidebar,** the list is the answer of the search, read in one call:
+    no pages of 30, at most 50 entries, by relevance. The counter stays
+    `Matches: N of M`, N the entries found and M all the entries of the profile,
+    archived ones included; without a search the list and `N entries` are as
+    before. Case counts, so a text that changes only its capitals searches again.
 - **`/memory context`** prints the memory block that was sent with the last
   prompt, as it was stored with it; nothing is recalled again and nothing is
   written.

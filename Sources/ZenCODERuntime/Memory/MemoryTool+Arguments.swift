@@ -98,12 +98,16 @@ extension MemoryTool {
         return RenderDetail(rawValue: rawValue.lowercased()) ?? .full
     }
 
+    /// The most entries `memory.read` and `memory.search` return in one call:
+    /// the `limit` argument is clamped to `1...maximumLimit`.
+    static let maximumLimit = 50
+
     static func parsedLimit(from arguments: [String: JSONValue]) -> Int {
         let rawLimit = arguments["limit"]?.numberValue ?? 8
         guard rawLimit.isFinite else {
             return 8
         }
-        let clampedLimit = min(max(rawLimit, 1), 50)
+        let clampedLimit = min(max(rawLimit, 1), Double(maximumLimit))
         return Int(exactly: clampedLimit.rounded(.towardZero)) ?? 8
     }
 }

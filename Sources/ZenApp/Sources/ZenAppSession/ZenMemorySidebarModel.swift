@@ -5,8 +5,9 @@
 //  Created by Gerardo Grisolini on 14/12/26.
 //
 //  The memory sidebar of a window, without SwiftUI: the entries of the
-//  project memory of the session's agent, read a page at a time and again
-//  when the memory changes, and the writes the session's grant allows.
+//  project memory of the session's agent, read a page at a time, or as the
+//  answer of a search, and again when the memory changes, and the writes the
+//  session's grant allows.
 //
 
 import Foundation
@@ -15,8 +16,9 @@ import ZenCODECore
 
 /// The project memory of a window's session as its memory sidebar shows it:
 /// the entries of the selected agent in the workspace graph of the working
-/// directory, newest first, archived ones included (`ChatMemoryBrowser`), as
-/// the terminal's `/memory` panel lists them.
+/// directory, archived ones included (`ChatMemoryBrowser`), newest first, or
+/// by relevance to the search typed, as the terminal's `/memory` panel lists
+/// them.
 ///
 /// Reads. ``reload()`` empties the list and reads the first page
 /// (``pageSize`` entries); ``loadNextPageIfNeeded()`` reads the page after the
@@ -32,15 +34,19 @@ import ZenCODECore
 /// for it, and a page in flight when that read starts is asked again after it.
 ///
 /// Search. ``setQuery(_:)`` takes the text of the sidebar's search field
-/// (``query``). ``searchDelay`` after the last keystroke the words it holds
-/// become the ``search`` every read of the list applies
-/// (`ChatMemoryBrowser.page(offset:limit:matching:)`): the first page, the next
-/// pages, and the reads that follow the memory then list only the entries
-/// that match, still a page at a time. A search that changes the words reads
-/// the list again without emptying it first, so the entries stay on screen
-/// until the answer replaces them (``isSearching`` tells that this read is a
-/// search, so the view does not flash a spinner on an empty result;
-/// ``listedSearch`` tells which words the entries on screen were read with),
+/// (``query``). ``searchDelay`` after the last keystroke (as every host that
+/// types waits, `ChatMemorySearchQuery.typingDelay`) the text, as
+/// `ChatMemorySearchQuery` reduces it, becomes the ``search`` every read of the
+/// list applies. With a search the list is the answer of the `memory.search`
+/// tool (`ChatMemoryBrowser.search(_:)`), the one the agent would get: the
+/// entries it finds, archived ones included, by relevance and not newest
+/// first, at most `ChatMemorySearchQuery.resultLimit`. It is read at once, in
+/// one call, with no pages: ``hasMore`` stays `false`, and the reads that
+/// follow the memory ask the same search again. A search that changes the text
+/// reads the list again without emptying it first, so the entries stay on
+/// screen until the answer replaces them (``isSearching`` tells that this read
+/// is a search, so the view does not flash a spinner on an empty result;
+/// ``listedSearch`` tells which search the entries on screen were read with),
 /// and it does not discard a write in flight (it is not a change of scope).
 /// Only the wait for ``searchDelay`` is cancelled by a keystroke: once the
 /// read of a search has started, a later keystroke does not cancel it, and a
@@ -50,10 +56,13 @@ import ZenCODECore
 ///
 /// Count. Every read of the list from its start (a first page, a search, a
 /// read again after a change of the memory) also reads ``count``: how many
-/// entries the memory holds and how many of them match ``listedSearch``
-/// (`ChatMemoryBrowser.count(matching:)`), the counter the terminal's panel
-/// shows as `Matches: N of M`. A next page does not change it; a delete takes
-/// the entry off it until the memory is read again.
+/// entries the memory holds and how many of them the list shows, the counter
+/// the terminal's panel shows as `Matches: N of M`. Without a search the two
+/// are equal (`ChatMemoryBrowser.count(matching:)`); with one they come from
+/// the same answer as the entries (`ChatMemorySearchResult.total` and the
+/// entries found), so the matches are at most `ChatMemorySearchQuery.resultLimit`.
+/// A next page does not change it; a delete takes the entry off it until the
+/// memory is read again.
 ///
 /// Writes. Archive, restore, and delete run one at a time (``write``), on the
 /// entry's ID. Right before each, the model asks the session for a new
@@ -79,8 +88,9 @@ public final class ZenMemorySidebarModel {
     public nonisolated static let refreshDelay: Duration = .milliseconds(300)
 
     /// How long the search field waits after the last keystroke before the
-    /// list is read with the new words.
-    public nonisolated static let searchDelay: Duration = .milliseconds(250)
+    /// list is searched with the new text: the pause every host that types
+    /// takes (`ChatMemorySearchQuery.typingDelay`).
+    public nonisolated static let searchDelay: Duration = ChatMemorySearchQuery.typingDelay
 
     /// A write the operator asked for, running.
     public struct Write: Sendable, Equatable {
@@ -115,18 +125,22 @@ public final class ZenMemorySidebarModel {
 
     // MARK: Observable state
 
-    /// The entries loaded, newest first, each once.
+    /// The entries listed, each once: newest first, or by relevance to the
+    /// ``listedSearch`` when it has text.
     public private(set) var entries: [MemoryEntry] = []
-    /// More entries follow the loaded ones.
+    /// More entries follow the loaded ones. Never with a search: its answer
+    /// comes at once, with no pages.
     public private(set) var hasMore = false
-    /// The first page is being read (``reload()``), by a search or not
+    /// The list is being read from its start (``reload()``): its first page, or
+    /// the answer of a search, by a search or not
     /// (``isSearching``). It also keeps ``loadNextPageIfNeeded()`` from asking
     /// a page while the list is read.
     public private(set) var isLoading = false
-    /// The first page being read is that of a search that changed the words
-    /// (``setQuery(_:)``), which keeps the entries on screen until the answer:
-    /// a view shows no spinner for it. It is `true` only while that read is the
-    /// latest one: a read that replaces it, searching or not, sets it again.
+    /// The list being read from its start is that of a search that changed the
+    /// text (``setQuery(_:)``), which keeps the entries on screen until the
+    /// answer: a view shows no spinner for it. It is `true` only while that read
+    /// is the latest one: a read that replaces it, searching or not, sets it
+    /// again.
     public private(set) var isSearching = false
     /// A first page was read once, or failed: the list can say it is empty.
     public private(set) var hasLoaded = false
@@ -151,18 +165,21 @@ public final class ZenMemorySidebarModel {
     public private(set) var status: Status?
     /// The text of the search field, as typed (``setQuery(_:)``).
     public private(set) var query = ""
-    /// The words the list is read with; empty lists every entry. It follows
-    /// ``query`` ``searchDelay`` after the last change, so it can lag behind
-    /// it while the operator types.
+    /// The search the list is read with (`ChatMemorySearchQuery`): the typed
+    /// text, cut to its first characters and with its white space reduced; an
+    /// empty one lists every entry, newest first. It follows ``query``
+    /// ``searchDelay`` after the last change, so it can lag behind it while the
+    /// operator types.
     public private(set) var search = ChatMemorySearchQuery("")
-    /// The words the ``entries`` were read with: the ``search`` of the read
+    /// The search the ``entries`` were read with: the ``search`` of the read
     /// that last replaced them (a first page, also one that failed or had no
     /// browser, or a read again after a change of the memory). It lags behind
     /// ``search`` while a search is read, so an empty list says whether it is
-    /// empty or has no match for the words it was read with.
+    /// empty or has no match for the search it was read with.
     public private(set) var listedSearch = ChatMemorySearchQuery("")
-    /// How many entries the memory holds and how many of them match
-    /// ``listedSearch``, read with the ``entries``; `nil` before the first
+    /// How many entries the memory holds and how many of them the list shows
+    /// for ``listedSearch`` (at most `ChatMemorySearchQuery.resultLimit` with
+    /// one), read with the ``entries``; `nil` before the first
     /// read, while a new scope is read, and after a read that failed.
     public private(set) var count: ChatMemoryCount?
 
@@ -250,10 +267,12 @@ public final class ZenMemorySidebarModel {
 
     // MARK: - Searching
 
-    /// Takes the text of the search field. The words it holds become the
-    /// ``search`` ``searchDelay`` after the last change, and the list is read
-    /// again with them when the sidebar shows; a text with the same words as
-    /// the ``search`` (another case, other white space) reads nothing. A hidden
+    /// Takes the text of the search field. Its search (``search``) becomes the
+    /// one the list is read with ``searchDelay`` after the last change, and the
+    /// list is read again with it when the sidebar shows; a text that reduces
+    /// to the same search as the current one (more white space, or characters
+    /// past the first `ChatMemorySearchQuery.maximumLength`) reads nothing: a
+    /// different case does read, since the search keeps it. A hidden
     /// sidebar still takes the ``search``, which its next ``run()`` reads
     /// with.
     ///
@@ -296,7 +315,9 @@ public final class ZenMemorySidebarModel {
         await reload(status: nil)
     }
 
-    /// Reads the first page with a new browser, with the ``search``. A search
+    /// Reads the list from its start with a new browser and the ``search``:
+    /// the first page without text, the answer of `ChatMemoryBrowser.search(_:)`
+    /// with it. A search
     /// (`isSearch`) keeps the entries and ``hasMore`` until the answer and does
     /// not change the scope, so a write in flight still ends in the list; the
     /// answer replaces the entries, and a failed one empties them. ``isSearching``
@@ -330,13 +351,12 @@ public final class ZenMemorySidebarModel {
             authorDisplayName = browser.authorDisplayName
             actions = browser.actions
             do {
-                let page = try await browser.page(offset: 0, limit: Self.pageSize, matching: search)
-                let count = try await browser.count(matching: search)
+                let listing = try await Self.read(browser, search: search, limit: Self.pageSize)
                 guard token == generation else { return }
-                entries = Self.unique(page.entries)
+                entries = listing.entries
                 listedSearch = search
-                self.count = count
-                hasMore = page.hasMore
+                count = listing.count
+                hasMore = listing.hasMore
                 if isSearch {
                     pageSerial &+= 1
                 }
@@ -361,11 +381,15 @@ public final class ZenMemorySidebarModel {
         hasLoaded = true
     }
 
-    /// Reads the page after the loaded entries (those of the ``search``), when
-    /// more follow and no read runs: the footer of the list calls it as it
-    /// appears. A page asked while the list is read again waits for that read.
+    /// Reads the page after the loaded entries, when more follow and no read
+    /// runs: the footer of the list calls it as it appears. A page asked while
+    /// the list is read again waits for that read. Only the list without a
+    /// search has pages: the answer of a search comes at once (``hasMore`` is
+    /// `false` for it, after a reload and after a read again), so no page is
+    /// asked for the entries of a ``listedSearch``.
     public func loadNextPageIfNeeded() {
-        guard hasMore, !isLoading, !isLoadingPage, pageError == nil, let browser else { return }
+        guard hasMore, listedSearch.isEmpty, !isLoading, !isLoadingPage, pageError == nil,
+              let browser else { return }
         guard !isRefreshing else {
             resumesPageAfterRefresh = true
             return
@@ -373,10 +397,9 @@ public final class ZenMemorySidebarModel {
         isLoadingPage = true
         let token = generation
         let offset = entries.count
-        let search = search
         Task { [weak self] in
             do {
-                let page = try await browser.page(offset: offset, limit: Self.pageSize, matching: search)
+                let page = try await browser.page(offset: offset, limit: Self.pageSize)
                 self?.pageDidLoad(page, token: token)
             } catch {
                 self?.pageDidFail(error.localizedDescription, token: token)
@@ -405,7 +428,8 @@ public final class ZenMemorySidebarModel {
         pageError = message
     }
 
-    /// Reads the loaded entries again from the start (at least a page), with
+    /// Reads the loaded entries again from the start (at least a page without
+    /// a search; the answer of the search, at once, with one), with
     /// a new browser and the ``search``, after a change of the memory, while
     /// the sidebar shows. The entries are then those of that ``search``
     /// (``listedSearch``), and ``count`` is read again with them.
@@ -437,25 +461,19 @@ public final class ZenMemorySidebarModel {
             actions = current.actions
         }
         do {
-            let page = try await current.page(
-                offset: 0,
-                limit: max(entries.count, Self.pageSize),
-                matching: search
-            )
-            let count = try await current.count(matching: search)
+            let listing = try await Self.read(current, search: search, limit: max(entries.count, Self.pageSize))
             guard token == generation else { return }
-            let refreshed = Self.unique(page.entries)
-            if entries != refreshed {
-                entries = refreshed
+            if entries != listing.entries {
+                entries = listing.entries
             }
             if listedSearch != search {
                 listedSearch = search
             }
-            if self.count != count {
-                self.count = count
+            if count != listing.count {
+                count = listing.count
             }
-            if hasMore != page.hasMore {
-                hasMore = page.hasMore
+            if hasMore != listing.hasMore {
+                hasMore = listing.hasMore
             }
         } catch {
             guard token == generation else { return }
@@ -570,6 +588,40 @@ public final class ZenMemorySidebarModel {
     }
 
     // MARK: - Rules
+
+    /// What a read of the list from its start answers: the entries listed,
+    /// each once, the ``count`` read with them, and whether more follow.
+    private struct Listing: Sendable {
+        let entries: [MemoryEntry]
+        let count: ChatMemoryCount
+        let hasMore: Bool
+    }
+
+    /// Reads the list from its start for `search`. Without text it is the
+    /// first `limit` entries of the memory, newest first, with a page's
+    /// ``Listing/hasMore`` and the count of the memory
+    /// (`ChatMemoryBrowser.page(offset:limit:matching:)` and
+    /// `count(matching:)`). With text it is one call of
+    /// `ChatMemoryBrowser.search(_:)`: the entries `memory.search` finds, by
+    /// relevance, in one answer (no more follow, whatever the `limit`), counted
+    /// as the found ones of all the entries of the memory.
+    nonisolated private static func read(
+        _ browser: ChatMemoryBrowser,
+        search: ChatMemorySearchQuery,
+        limit: Int
+    ) async throws -> Listing {
+        guard !search.isEmpty else {
+            let page = try await browser.page(offset: 0, limit: limit)
+            let count = try await browser.count()
+            return Listing(entries: unique(page.entries), count: count, hasMore: page.hasMore)
+        }
+        let result = try await browser.search(search)
+        return Listing(
+            entries: unique(result.entries),
+            count: ChatMemoryCount(total: result.total, matching: result.entries.count),
+            hasMore: false
+        )
+    }
 
     /// Whether `current` addresses the workspace and the author `listed`
     /// does: a write goes through it only then.

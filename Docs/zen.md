@@ -1234,7 +1234,7 @@ Commands start with `/`:
 - `/sessions new` — reset to a fresh, unsaved session. The agent, model, thinking level, tools, and skills of the current session are kept.
 - `/sessions delete` — delete a saved snapshot.
 - `/sessions restore [entry-id]` — restore in-place from a checkpoint, branching from that point; without an argument an interactive picker over the checkpoint entries opens.
-- `/memory` — browse the project memory of the current agent in a panel: its entries in the graph of the working directory, active and archived, newest first. Where the agent's memory tools allow it, the panel also archives, restores, and deletes the entry shown. `/` searches the entries in the panel, and the macOS app's memory sidebar has a search field for them; both use one rule of word matching. The panel needs the interactive terminal layout; without it, `/memory` prints a read-only index instead. Every `/memory` line also runs while a prompt is generating, as `/artifacts` does: the bare command, `/memory context`, and a wrong argument, which answers with the usage. In the macOS app the bare `/memory` shows or hides the memory sidebar instead, also while a prompt is generating, and `/memory context` and any other argument run there too. See [Browsing Project Memory](#browsing-project-memory).
+- `/memory` — browse the project memory of the current agent in a panel: its entries in the graph of the working directory, active and archived, newest first. Where the agent's memory tools allow it, the panel also archives, restores, and deletes the entry shown. `/` searches the entries in the panel, and the macOS app's memory sidebar has a search field for them; both run the search of `memory.search` and list what it finds by relevance. The panel needs the interactive terminal layout; without it, `/memory` prints a read-only index instead. Every `/memory` line also runs while a prompt is generating, as `/artifacts` does: the bare command, `/memory context`, and a wrong argument, which answers with the usage. In the macOS app the bare `/memory` shows or hides the memory sidebar instead, also while a prompt is generating, and `/memory context` and any other argument run there too. See [Browsing Project Memory](#browsing-project-memory).
 - `/memory context` — print the `<project-memory>` block that was sent to the model with the last prompt of the current session, as it was sent, followed by one line with its size in characters and an estimate of the tokens it takes (four characters per token: an estimate, not the model tokenizer's count); or say that the last prompt had none (also when the session has no prompt yet).
 - `/memory verify` — a manual, read-only check of the active entries of the selected agent in the project's graph, against the checkout and against each other. It flags a cited path that is missing or a file changed since the entry, and lists pairs to consolidate or in possible conflict. Its hints are not verdicts, and nothing is changed. See [Verifying project memory](memory.md#verifying-project-memory-with-memory-verify).
 - `/memory verify <id>` — the same check for one entry, with the entries to consolidate it with and those in possible conflict with it.
@@ -2438,25 +2438,34 @@ opened: it does not follow the graph, so open it again to read it again.
   (drawn muted), and its summary as wide as the panel, with its creation time,
   category, and tags on the row below. `↑`/`↓` choose, `Enter` opens the
   entry, and `Esc` or `q` close the list; with a search, see below.
-- `/` starts a search, and the list narrows as you type. While the search is
-  typed, every character and every paste goes to it (a line break or a tab
-  becomes a space, and at most 200 characters are kept), and `Backspace` removes
-  the last one; `↑`/`↓` still move the focus. An entry matches when every word of
-  the search occurs in its content (its title and `Summary:`), in one of its
-  tags, or in its category, ignoring case and diacritics (see
-  [Browsing entries with `/memory`](memory.md#browsing-entries-with-memory)). The
-  search only filters the entries the panel has read.
-- While the search is typed, or filters the list, the top of the list shows
+- `/` starts a search. While the search is typed, every character and every
+  paste goes to it (a line break or a tab becomes a space, and at most 200
+  characters are kept), and `Backspace` removes the last one; `↑`/`↓` still move
+  the focus. 250 ms after the last key the panel runs the search of
+  `memory.search` (see
+  [Browsing entries with `/memory`](memory.md#browsing-entries-with-memory)):
+  BM25, fused with the semantic ranking when an embedding endpoint is configured
+  (the typed text is then sent to it), over the agent's entries, archived ones
+  included, at most 50. The list shows, by relevance and not newest first, the
+  entries the panel read when it opened that the search finds: an entry written
+  since is not listed. A new key, or clearing the search, cancels a search that is
+  still waiting or running.
+- While the search is typed, or applied to the list, the top of the list shows
   `Search: <text>`, which ends with a cursor (`▏`) while you type and shows `...`
-  and the end of the text when it is too wide, and `Matches: N of M`, or
-  `No entry matches the search.` when none does; the list stays open then.
-  `Enter` opens the focused entry and ends the typing, and the filter stays, so
-  `Esc` in the detail goes back to the filtered list. `Esc` clears the search
-  while you type; out of typing, `Esc` clears an active filter first and a second
-  `Esc` closes the panel, while `q` and `Q` close it at once, and `/` resumes the
-  search with the text it held. The bottom border shows
+  and the end of the text when it is too wide, and below it `Searching…` while the
+  search waits or runs, then `Matches: N of M` (the entries listed, of the entries
+  the panel read), or `No entry matches the search.` when none does; the list stays
+  open then. When the answer comes the focus goes to the first entry, the most
+  relevant. If the search fails, the list is empty and
+  `Could not search the memory: <description>` shows under the search rows, until a
+  search succeeds. `Enter` opens the focused entry and ends the typing, and the
+  search stays, one still running included, so `Esc` in the detail goes back to the
+  searched list. `Esc` clears the search while you type, and the focus stays on the
+  entry that had it; out of typing, `Esc` clears an active search first and a
+  second `Esc` closes the panel, while `q` and `Q` close it at once, and `/`
+  resumes the search with the text it held. The bottom border shows
   `Type to search · ↑↓ choose · Enter open · Esc clear search` while you type,
-  `↑↓ choose · Enter open · / search · Esc clear search` with a filter, and
+  `↑↓ choose · Enter open · / search · Esc clear search` with a search applied, and
   `↑↓ choose · Enter open · / search · Esc close` otherwise.
 - The detail of an entry shows its ID, status, category, author, tags, source,
   trust, confidence, access count, creation and update dates, and embedding
@@ -2489,10 +2498,11 @@ answers the usage.
 
 In the macOS app the bare `/memory`, and the **Memory** button of the toolbar,
 show and hide a memory sidebar instead, also while a prompt is generating: the
-same entries, 30 at a time as you scroll, narrowed by the search field under
-the list (`Search memory...`), which counts them (`N entries`, or
-`Matches: N of M` while searching), followed live while the sidebar
-shows, each a card with its content and metadata, and the same archive,
+same entries, 30 at a time as you scroll, with a search field under the list
+(`Search memory...`) that runs the search of `memory.search` and lists what it
+finds by relevance, at most 50 and without pages, and counts the entries
+(`N entries`, or `Matches: N of M` while searching), followed live while the
+sidebar shows, each a card with its content and metadata, and the same archive,
 restore, and delete as the panel's keys, by the same grant. `/memory context`
 and any other argument run the shared command there too, and are refused
 while a prompt is generating. See

@@ -252,10 +252,10 @@ fixed when it is created, with the standardized working directory, the
 selected agent's name as the author, the author as the memory records it, and
 the actions of the grant (`selectedAllowedToolNames(discoverExternalTools:
 false)`); its `page(offset:limit:matching:)` reads one entry more than the page to tell
-`hasMore` (`ChatMemoryPage`), newest first with the archived entries, and its
-`entry(id:)`, `setArchived(_:id:)`, and `delete(id:)` call `MemoryService` on
-the workspace target as that author, without the embedding vector in what
-they answer. ZenApp's `ZenAppCommands.memory` replaces the shared descriptor in
+`hasMore` (`ChatMemoryPage`), newest first with the archived entries (the entries
+of a search, below, when it has a query), and its `entry(id:)`,
+`setArchived(_:id:)`, and `delete(id:)` call `MemoryService` on the workspace
+target as that author, without the embedding vector in what they answer. ZenApp's `ZenAppCommands.memory` replaces the shared descriptor in
 place and keeps it `.shared`, with `availableDuringGeneration` and no
 generation action: the window runs the exact bare token itself, before the
 controller's dispatch, to show or hide its memory sidebar (also beside a
@@ -269,18 +269,44 @@ maintenance: **Clean memory** and **Rebuild memory embeddings** stay in
 `zen --setup`, on whole graphs. `/sessions memory` stays an alias of
 `/memory context` for the operators who type it, and no help line or completion
 lists it; ZenApp's suggestions offer `/memory context`. The search of the list is
-one more public rule, `ChatMemorySearchQuery` (`Chat/Contracts/ChatMemorySearchQuery.swift`):
-it reads the first 200 characters of the typed text as words, and an entry matches
-when every word occurs in its content (title and `Summary:`), a tag, or its
-category, ignoring case and diacritics. The terminal's panel applies it to the
-entries it read (`listedRecords`); ZenApp's `ZenMemorySidebarModel` reads every
-page with it through `ChatMemoryBrowser.page(offset:limit:matching:)`, which pages
-the matching entries of the author, newest first, after reading its journal whole.
-Its counter comes from `ChatMemoryBrowser.count(matching:)` (`ChatMemoryCount`:
-the author's entries, archived ones included, and the matching ones), read with
-the first page and with every read of the list again, which also reads the
-journal whole.
-The filter only narrows a view and writes nothing, so it is not `memory.search`.
+one more public rule, `ChatMemorySearchQuery` (`Chat/Contracts/ChatMemorySearchQuery.swift`),
+a plain value that reads and writes nothing: its `text` is the first 200
+characters of the typed text, each run of white space reduced to one space and
+none at either end, with case and diacritics kept, and it carries the two
+constants every host that types shares, `typingDelay` (250 ms after the last key)
+and `resultLimit` (50: `MemoryTool.maximumLimit`, the constant that clamps the
+`limit` of `memory.search` and `memory.read`). `ChatMemoryBrowser.search(_:)`
+runs the search of `memory.search`: `MemoryService.searchEntries` as the author, on
+the workspace target, with `includeArchived` and `limit: resultLimit`, so the
+ranking is the tool's, BM25 fused with the semantic one when an embedding endpoint
+is configured (BM25 alone when that fails), with the archived entries ranked by
+BM25 in up to half of the places, by relevance, read-only (no recall
+maintenance). It answers a `ChatMemorySearchResult`: the entries found, without
+their vector, and `total`, how many entries the author has, archived ones
+included. An empty query finds no entry and runs no search. With a query that has
+text, `page(offset:limit:matching:)` slices the entries of that search in its
+order, and `count(matching:)` counts them (`ChatMemoryCount`: `total` and the
+entries found, at most `resultLimit`); without one they read the journal as
+before, newest first. The terminal's panel searches off the session actor:
+`TerminalMemoryPanelController` takes the search as `Environment.search`, which
+`memorySearch(service:workspace:author:graphTarget:)` builds on a
+`ChatMemoryBrowser` fixed on the workspace, graph, and author of the panel's
+reads and writes, and starts it `typingDelay` after the last key that changes the
+query, in a task that a new key, an `Esc` that clears the search, and the stop of
+the controller cancel. Its answer, the ids found, is what `listedRecords` follows:
+among the entries the panel read when it opened it keeps those found, in the
+order of relevance, so the panel stays a snapshot, and the list is drawn again
+focused on its first entry; while the search waits or runs, the second row of the
+search says `Searching…` instead of `Matches: N of M`, and a failure is shown as
+`Could not search the memory: <description>` with an empty list. ZenApp's
+`ZenMemorySidebarModel` waits the same `typingDelay` (`searchDelay`) and, with a
+search, reads the list as one `ChatMemoryBrowser.search(_:)` answer: no pages, at
+most 50 entries, by relevance, with `hasMore` false, and with its counter made of
+that same answer (`total` and the entries found); without a search it pages 30 at
+a time, newest first, and counts with `count(matching:)`, read with the first page
+and with every read of the list again. The search is that of `memory.search`,
+not a filter of the view: it writes nothing, but with an embedding endpoint
+configured the typed text goes to it.
 In the terminal, the line reader routes the keys of the list's search in its
 `.memoryList(isEditingSearch:isFiltered:)` mode of `SubAgentDetailMode`
 (`TerminalInteractiveLineReader+Panel.swift`): while the search is typed, every

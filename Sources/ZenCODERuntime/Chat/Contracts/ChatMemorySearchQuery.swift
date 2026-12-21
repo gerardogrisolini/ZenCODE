@@ -4,69 +4,60 @@
 //
 //  Created by Gerardo Grisolini on 17/12/26.
 //
-//  The words a host searches the project memory with, and the one rule that
-//  tells which entries they find (``ChatMemoryBrowser/page(offset:limit:matching:)``).
+//  The text a host searches the project memory with: the query it passes to
+//  ``ChatMemoryBrowser/search(_:)``, which runs the search of `memory.search`.
 //
 
 import Foundation
 
 /// A search over the entries of the project memory, as the terminal's
-/// `/memory` panel and the memory sidebar of a host app type it: a few words,
-/// every one of which an entry must have.
+/// `/memory` panel and the memory sidebar of a host app type it: the query
+/// they pass to ``ChatMemoryBrowser/search(_:)``, which runs the same search
+/// as the `memory.search` tool.
 ///
-/// An entry matches when each word occurs in its content (which holds the
-/// title and the `Summary:`), in one of its tags, or in its category. The
-/// comparison ignores case and diacritics (`Café` finds `cafe`), and a word
-/// matches inside a longer one (`cache` finds `cached`). A query without words
-/// matches every entry.
+/// The query holds only the text to search: the first ``maximumLength``
+/// characters of what was typed, each run of white space (newlines and tabs
+/// included) reduced to one space, with none at either end. Case and
+/// diacritics are kept as typed: the keyword ranking and the embedding of
+/// `memory.search` work on the original text. A text of white space only
+/// gives an empty query (``isEmpty``).
 ///
-/// The query is a plain value: it reads no memory and writes nothing. Whoever
-/// searches asks ``ChatMemoryBrowser/page(offset:limit:matching:)``, which
-/// applies it to the entries of its author.
+/// The query is a plain value: it reads no memory and writes nothing. A host
+/// that types waits ``typingDelay`` after the last key before it searches,
+/// and lists at most ``resultLimit`` entries of the answer.
 public struct ChatMemorySearchQuery: Sendable, Equatable {
     /// The most characters of the typed text the query reads: what follows is
     /// ignored.
     public static let maximumLength = 200
 
-    /// The words of the query, each normalized (trimmed, without case and
-    /// diacritics), in the order they were typed. Empty for a text without
-    /// words.
-    public let terms: [String]
+    /// How long a host that types waits after the last key before it
+    /// searches, so that a search does not start at each key.
+    public static let typingDelay: Duration = .milliseconds(250)
 
-    /// The query of `text`: its first ``maximumLength`` characters,
-    /// normalized (`TextUtilities.normalizedLookupValue`) and split at the
-    /// white space into the words of ``terms``.
+    /// The most entries a search lists: the most `memory.search` returns in
+    /// one call.
+    public static let resultLimit = MemoryTool.maximumLimit
+
+    /// The text passed to `memory.search`: the first ``maximumLength``
+    /// characters of the typed text, each run of white space reduced to one
+    /// space, with none at either end. Empty for a text without anything but
+    /// white space.
+    public let text: String
+
+    /// The query of `text`, the text a host typed: its first
+    /// ``maximumLength`` characters, each run of white space (newlines and
+    /// tabs included) reduced to one space, with none at either end. Case and
+    /// diacritics are kept.
     public init(_ text: String) {
-        terms = TextUtilities
-            .normalizedLookupValue(String(text.prefix(Self.maximumLength)))
+        self.text = text
+            .prefix(Self.maximumLength)
             .split(whereSeparator: \.isWhitespace)
-            .map(String.init)
+            .joined(separator: " ")
     }
 
-    /// The query has no words, so it matches every entry.
+    /// The query has no text: ``ChatMemoryBrowser/search(_:)`` finds no entry
+    /// for it.
     public var isEmpty: Bool {
-        terms.isEmpty
-    }
-
-    /// The text the words are looked up in: the content of `entry`, each of
-    /// its tags, and its category, each normalized and joined by a newline (a
-    /// word never spans two of them).
-    public static func searchableText(of entry: MemoryEntry) -> String {
-        ([entry.content] + entry.tags + [entry.category.rawValue])
-            .map(TextUtilities.normalizedLookupValue)
-            .joined(separator: "\n")
-    }
-
-    /// Every word of the query occurs in `searchableText`, a text built by
-    /// ``searchableText(of:)``: for a caller that keeps that text of an entry
-    /// and does not build it again at each search.
-    public func matches(searchableText: String) -> Bool {
-        terms.allSatisfy { searchableText.contains($0) }
-    }
-
-    /// `entry` matches the query: the query is ``isEmpty``, or every word
-    /// occurs in the content, the tags, or the category of the entry.
-    public func matches(_ entry: MemoryEntry) -> Bool {
-        isEmpty || matches(searchableText: Self.searchableText(of: entry))
+        text.isEmpty
     }
 }

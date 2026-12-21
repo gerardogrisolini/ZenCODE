@@ -44,13 +44,14 @@ public struct ChatMemoryEntryActions: OptionSet, Sendable, Hashable {
     }
 }
 
-/// One page of the project memory of an agent, or of the entries of it that
-/// match a search (``ChatMemoryBrowser/page(offset:limit:matching:)``).
+/// One page of the project memory of an agent, or of the entries a search
+/// of it finds (``ChatMemoryBrowser/page(offset:limit:matching:)``).
 public struct ChatMemoryPage: Sendable, Equatable {
-    /// The entries of the page, newest first, archived ones included.
+    /// The entries of the page, archived ones included: newest first, or by
+    /// relevance to the query for a page of a search.
     public let entries: [MemoryEntry]
-    /// More entries follow the page: more of the matching ones, for a page
-    /// of a search.
+    /// More entries follow the page: more of the found ones, for a page of a
+    /// search.
     public let hasMore: Bool
 
     public init(entries: [MemoryEntry], hasMore: Bool) {
@@ -60,13 +61,14 @@ public struct ChatMemoryPage: Sendable, Equatable {
 }
 
 /// How many entries the project memory of an agent holds, and how many of
-/// them match a search (``ChatMemoryBrowser/count(matching:)``): the counter
+/// them a search lists (``ChatMemoryBrowser/count(matching:)``): the counter
 /// of a host's list, as the terminal's `/memory` panel shows it
 /// (`Matches: N of M`).
 public struct ChatMemoryCount: Sendable, Equatable {
     /// The entries of the author, archived ones included.
     public let total: Int
-    /// The entries of them that match the search; ``total`` without one.
+    /// The entries the search lists, at most
+    /// ``ChatMemorySearchQuery/resultLimit``; ``total`` without a search.
     public let matching: Int
 
     public init(total: Int, matching: Int) {
@@ -75,10 +77,28 @@ public struct ChatMemoryCount: Sendable, Equatable {
     }
 }
 
+/// The answer of a search of the project memory of an agent
+/// (``ChatMemoryBrowser/search(_:)``): the entries it finds, and how many the
+/// memory holds.
+public struct ChatMemorySearchResult: Sendable, Equatable {
+    /// The entries the search finds, most relevant first, archived ones
+    /// included, at most ``ChatMemorySearchQuery/resultLimit``, without their
+    /// embedding vector. Empty for an empty query.
+    public let entries: [MemoryEntry]
+    /// The entries of the author, archived ones included: not only the found
+    /// ones.
+    public let total: Int
+
+    public init(entries: [MemoryEntry], total: Int) {
+        self.entries = entries
+        self.total = total
+    }
+}
+
 /// The memory of one agent, as a host browses it: the entries the terminal's
-/// `/memory` panel lists, a page at a time, and the writes of that panel. The
-/// graph is ``graphTarget``: the workspace graph of one working directory, or
-/// the Assistant's global graph.
+/// `/memory` panel lists, a page at a time, the search of them, and the writes
+/// of that panel. The graph is ``graphTarget``: the workspace graph of one
+/// working directory, or the Assistant's global graph.
 ///
 /// A browser is fixed when it is created
 /// (``ChatSessionController/memoryBrowser()``): the workspace, the author, and
@@ -90,9 +110,12 @@ public struct ChatMemoryCount: Sendable, Equatable {
 /// Everything goes through ``MemoryService`` on ``graphTarget`` as ``author``,
 /// as the agent's own
 /// `memory.*` tools do: another profile's entry is neither listed nor found
-/// nor changed, not even by its ID. Reads never write. The entries come back
-/// without their embedding vector (``MemoryEntry/embedding`` is `nil`; the
-/// ``MemoryEntry/embeddingModel`` stays): a browser shows it to nobody.
+/// nor changed, not even by its ID. Reads never write. A search
+/// (``search(_:)``) is the search of the `memory.search` tool, so a host finds
+/// the entries the agent finds: the keyword ranking fused with the semantic
+/// one when an embedder is configured, ordered by relevance. The entries come
+/// back without their embedding vector (``MemoryEntry/embedding`` is `nil`;
+/// the ``MemoryEntry/embeddingModel`` stays): a browser shows it to nobody.
 public struct ChatMemoryBrowser: Sendable {
     /// The working directory of the session, standardized.
     public let workspace: URL
@@ -141,12 +164,12 @@ public struct ChatMemoryBrowser: Sendable {
     /// from the start; a `limit` below 1 reads no entry and still tells
     /// whether some exist there.
     ///
-    /// With a `query` that has words, the page holds only the entries that
-    /// match it (``ChatMemorySearchQuery/matches(_:)``), archived ones
-    /// included, still newest first: `offset`, `limit` and ``ChatMemoryPage/hasMore``
-    /// count the matching entries, not the whole memory. The journal of
-    /// ``author`` is read whole to filter it. A `nil` or empty `query` pages
-    /// the whole memory, as without one.
+    /// With a `query` that has text, the page is a slice of the entries
+    /// ``search(_:)`` finds, archived ones included, in its order, which is
+    /// the relevance of `memory.search` and not the newest first: `offset`,
+    /// `limit` and ``ChatMemoryPage/hasMore`` count the found entries (at most
+    /// ``ChatMemorySearchQuery/resultLimit``), not the whole memory. A `nil`
+    /// or empty `query` pages the whole memory, as without one.
     public func page(
         offset: Int,
         limit: Int,
@@ -154,19 +177,11 @@ public struct ChatMemoryBrowser: Sendable {
     ) async throws -> ChatMemoryPage {
         let limit = max(limit, 0)
         if let query, !query.isEmpty {
-            let matching = try await service.readEntries(
-                target: target,
-                author: author,
-                includeArchived: true,
-                offset: 0,
-                limit: .max,
-                filter: .none
-            )
-            .filter { query.matches($0) }
-            .dropFirst(max(offset, 0))
+            let found = try await foundEntries(for: query)
+                .dropFirst(max(offset, 0))
             return ChatMemoryPage(
-                entries: matching.prefix(limit).map(Self.withoutVector),
-                hasMore: matching.count > limit
+                entries: Array(found.prefix(limit)),
+                hasMore: found.count > limit
             )
         }
         let read = try await service.readEntries(
@@ -184,12 +199,55 @@ public struct ChatMemoryBrowser: Sendable {
     }
 
     /// How many entries ``author`` has, archived ones included, and how many
-    /// of them match `query` (``ChatMemorySearchQuery/matches(_:)``): the
-    /// entries the pages of ``page(offset:limit:matching:)`` with the same
-    /// `query` list. The journal of ``author`` is read whole to count it; a
-    /// `nil` or empty `query` matches every entry.
+    /// of them a search for `query` lists: the entries the pages of
+    /// ``page(offset:limit:matching:)`` with the same `query` hold, so at most
+    /// ``ChatMemorySearchQuery/resultLimit``. The journal of ``author`` is read
+    /// whole to count it; with a `nil` or empty `query` every entry counts.
     public func count(matching query: ChatMemorySearchQuery? = nil) async throws -> ChatMemoryCount {
-        let entries = try await service.readEntries(
+        if let query, !query.isEmpty {
+            let result = try await search(query)
+            return ChatMemoryCount(total: result.total, matching: result.entries.count)
+        }
+        let total = try await totalEntries()
+        return ChatMemoryCount(total: total, matching: total)
+    }
+
+    /// The entries of ``author`` that `query` finds, as the `memory.search`
+    /// tool would: the same ranking (keywords, fused with the semantic one
+    /// when an embedder is configured), archived entries included, at most
+    /// ``ChatMemorySearchQuery/resultLimit`` of them, most relevant first,
+    /// without their embedding vector; and how many entries ``author`` has in
+    /// all. An empty `query` finds no entry, and does not search.
+    ///
+    /// The search reads and ranks; it writes nothing. A host that types calls
+    /// it after ``ChatMemorySearchQuery/typingDelay`` from the last key.
+    public func search(_ query: ChatMemorySearchQuery) async throws -> ChatMemorySearchResult {
+        ChatMemorySearchResult(
+            entries: try await foundEntries(for: query),
+            total: try await totalEntries()
+        )
+    }
+
+    /// The entries `query` finds, without their vector; none, and no search,
+    /// for an empty `query`.
+    private func foundEntries(for query: ChatMemorySearchQuery) async throws -> [MemoryEntry] {
+        guard !query.isEmpty else {
+            return []
+        }
+        return try await service.searchEntries(
+            query: query.text,
+            target: target,
+            author: author,
+            includeArchived: true,
+            limit: ChatMemorySearchQuery.resultLimit,
+            filter: .none
+        )
+        .map(Self.withoutVector)
+    }
+
+    /// How many entries ``author`` has, archived ones included.
+    private func totalEntries() async throws -> Int {
+        try await service.readEntries(
             target: target,
             author: author,
             includeArchived: true,
@@ -197,10 +255,7 @@ public struct ChatMemoryBrowser: Sendable {
             limit: .max,
             filter: .none
         )
-        guard let query, !query.isEmpty else {
-            return ChatMemoryCount(total: entries.count, matching: entries.count)
-        }
-        return ChatMemoryCount(total: entries.count, matching: entries.count { query.matches($0) })
+        .count
     }
 
     /// The entry `id` as it is now; `nil` when it does not exist, or belongs

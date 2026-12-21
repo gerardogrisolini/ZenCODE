@@ -38,10 +38,13 @@ extension TerminalChat {
     /// the other. Like `/artifacts`, every form of `/memory` runs while a
     /// prompt is generating (the registry's ``memoryCommandDescriptor``), the
     /// panel included. In the list `/` searches the entries the panel read
-    /// (the Search of ``TerminalMemoryPanelController``): the list shows only
-    /// the entries whose content, tags or category hold every word typed,
-    /// while typing every character goes to the search (`q` included), and
-    /// `Esc` clears the search before it closes the panel. Where the session's
+    /// (the Search of ``TerminalMemoryPanelController``) with the search of
+    /// `memory.search` (`ChatMemoryBrowser.search(_:)`), archived entries
+    /// included, `ChatMemorySearchQuery.typingDelay` after the last key: the
+    /// list shows the entries read that it finds, at most
+    /// `ChatMemorySearchQuery.resultLimit`, the most relevant first. While
+    /// typing every character goes to the search (`q` included), and `Esc`
+    /// clears the search before it closes the panel. Where the session's
     /// tools allow it, the detail of an
     /// entry archives (`A`), restores (`R`) and deletes (`D`, after a
     /// confirmation) it (``memoryPanelPermissions()``); otherwise it is
@@ -80,7 +83,9 @@ extension TerminalChat {
     /// close the panel while it loads) and starts reading the entries of the
     /// current agent in its memory graph
     /// (``MemoryGraphTarget/forSession(agent:workingDirectory:)``, read by
-    /// ``TerminalMemoryPanelController/memoryRead(service:workspace:author:graphTarget:)``),
+    /// ``TerminalMemoryPanelController/memoryRead(service:workspace:author:graphTarget:)``
+    /// and searched by
+    /// ``TerminalMemoryPanelController/memorySearch(service:workspace:author:graphTarget:)``),
     /// which then open on the only entry or on the list.
     ///
     /// The routing is set before the read starts, and the read starts only if
@@ -89,8 +94,8 @@ extension TerminalChat {
     /// panel) stopped the controller already and no read is left behind.
     ///
     /// The workspace, the graph, and the author are captured here, once: the
-    /// read, and every write of the panel, use them and never what the session
-    /// selects later.
+    /// read, every search and every write of the panel use them and never
+    /// what the session selects later.
     func openMemoryPanel(in session: TerminalModalSession) async {
         let author = selectedAgent?.name
         let agentID = selectedAgent?.id
@@ -121,6 +126,11 @@ extension TerminalChat {
                 author: author,
                 graphTarget: graphTarget
             ),
+            search: TerminalMemoryPanelController.memorySearch(
+                workspace: workspace,
+                author: author,
+                graphTarget: graphTarget
+            ),
             standardErrorIsTerminal: AgentOutput.standardErrorIsTerminal
         ))
         detailPanel = TerminalDetailPanel(content: .memory(controller), session: session)
@@ -141,7 +151,7 @@ extension TerminalChat {
     /// controller tells it when the panel moves between its list and a detail,
     /// whenever the keys of a detail change: a write starts or ends, the
     /// delete confirmation opens or closes, and whenever the search of the
-    /// list starts or stops being typed or filtering the list.
+    /// list starts or stops being typed or applied to the list.
     func memoryPanelModeDidChange(session: TerminalModalSession) async {
         guard let panel = detailPanel, panel.session === session,
               case let .memory(controller) = panel.content else { return }

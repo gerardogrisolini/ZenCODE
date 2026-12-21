@@ -336,23 +336,25 @@ session keeps it.
 - An open card shows the whole content, which you can select, then the ID,
   status, category, author, tags, source, trust, confidence, access count,
   creation and update dates, and embedding model, never the embedding vector.
-- The sidebar reads 30 entries at a time. While more exist, the last row is a
-  spinner, and the next 30 load when it scrolls into view; if they cannot be
-  read, the row shows the error and **Retry**.
+- Without a search, the sidebar reads 30 entries at a time. While more exist,
+  the last row is a spinner, and the next 30 load when it scrolls into view; if
+  they cannot be read, the row shows the error and **Retry**.
 - A search field, `Search memory...`, sits under the list in every state. The
-  words typed narrow the list by the rule of the terminal's `/memory` search
-  (see [memory.md](memory.md#browsing-entries-with-memory)): every word must
-  occur in an entry's content (its title and `Summary:`), in one of its tags, or
-  in its category, ignoring case and diacritics, and only the first 200
-  characters count. The list is read again 250 ms after the last key, still 30
-  entries at a time, and keeps following the memory meanwhile; the words stay
-  when the sidebar hides and shows again. With no entry matching, the sidebar
-  says `No memory entries match the search.`
+  text typed runs the search of `memory.search` (see
+  [memory.md](memory.md#browsing-entries-with-memory)): BM25, fused with the
+  semantic ranking when an embedding endpoint is configured (the text is then
+  sent to it), over the agent's entries, archived ones included, and only the
+  first 200 characters count. The search starts 250 ms after the last key. The
+  list is the answer, read in one call, by relevance and not newest first, and at
+  most 50 entries: there are no pages of 30 while a search is active. The search
+  keeps following the memory, and the text stays when the sidebar hides and shows
+  again. With no entry found, the sidebar says `No memory entries match the
+  search.`
 - The right end of the search field counts the entries: `N entries` without a
   search, and `Matches: N of M` with one, as the terminal's `/memory` search
-  says it (the entries that match of all the agent's entries, archived ones
-  included). It follows the list: it changes when the search's answer replaces
-  the entries and when the memory is read again.
+  says it (the entries the search found, at most 50, of all the agent's entries,
+  archived ones included). It follows the list: it changes when the search's
+  answer replaces the entries and when the memory is read again.
 - While it shows, the sidebar follows the memory: when an entry changes (a
   tool of an agent, another window, the sidebar itself), it reads the loaded
   entries again a moment later, keeping your scroll position. It reads
