@@ -189,8 +189,8 @@ final class ZenWindowHooks: ChatSessionChannelHooks {
 final class ZenWindowPresenter: ChatSessionPresenter {
     weak var sessionHost: ChatSessionHost?
     var slotID: ChatSlotID?
-    /// Called after a file-mutation tool settled, or a delegated agent's
-    /// completed.
+    /// Called after a tool that may have changed files settled, or a
+    /// delegated agent's completed.
     var fileMutationHandler: (@Sendable () -> Void)?
     weak var voiceHost: ZenWindowVoiceHost?
     // nil until the first delta. Once streamed, even an empty last block wins
@@ -245,7 +245,7 @@ final class ZenWindowPresenter: ChatSessionPresenter {
     }
 
     func presentToolCallSettled(_ toolCall: DirectAgentToolCall, result: DirectAgentToolResult) async {
-        if ToolMutationClassifier.isFileMutationTool(toolCall.name) {
+        if ToolMutationClassifier.mayChangeWorkingTree(toolCall.name) {
             fileMutationHandler?()
         }
         guard let controller else { return }
@@ -265,12 +265,12 @@ final class ZenWindowPresenter: ChatSessionPresenter {
         await controller.stopSubAgentOverviewRefresh()
     }
 
-    /// A delegated agent's file mutation refreshes the git summary when it
-    /// completes, as the terminal's status bar does; its live artifacts reach
-    /// the window through the reducer.
+    /// A delegated agent's tool that may have changed files refreshes the git
+    /// summary when it completes, as the terminal's status bar does; its live
+    /// artifacts reach the window through the reducer.
     func presentSubAgentToolEvent(_ event: DirectSubAgentToolEvent) async {
         guard case .completed = event.lifecycle,
-              ToolMutationClassifier.isFileMutationTool(event.toolCall.name) else { return }
+              ToolMutationClassifier.mayChangeWorkingTree(event.toolCall.name) else { return }
         fileMutationHandler?()
     }
 

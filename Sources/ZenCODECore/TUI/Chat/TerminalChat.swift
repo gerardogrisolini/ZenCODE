@@ -96,11 +96,12 @@ public final class TerminalChat {
     }
     public var printedModelID: String?
     public var didPrintActiveTools = false
-    /// Tracks whether the status-bar git summary has already been refreshed
-    /// during the current prompt. Read and written by both the periodic
-    /// sub-agent overview refresh task and the generation callback; their
-    /// accesses are serialized by ``ChatSessionActor`` isolation.
-    var didRefreshGitStatusDuringCurrentPrompt = false
+    /// The read of the status-bar git summary in progress, `nil` while none
+    /// runs (see ``refreshStatusBarGitStatusSummary()``).
+    var gitStatusRefreshTask: Task<Void, Never>?
+    /// `true` from a request to refresh the git summary to the start of the
+    /// read that serves it.
+    var isGitStatusRefreshPending = false
     public var selectedAgent: AgentProfile? {
         get { chatSession.selection.agent }
         set { chatSession.selection.agent = newValue }
@@ -403,7 +404,7 @@ public final class TerminalChat {
         await printStartupSummary()
         await writeSessionNotices(taskGraphResume.notices)
 
-        await refreshStatusBarGitStatusSummary()
+        refreshStatusBarGitStatusSummary()
         do {
             if stdinIsTerminal, statusBarStarted {
                 try await runInteractivePanelLoop()

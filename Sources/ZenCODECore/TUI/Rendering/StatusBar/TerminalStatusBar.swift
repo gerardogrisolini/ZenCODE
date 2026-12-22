@@ -97,7 +97,6 @@ public actor TerminalStatusBar {
         var latestContextWindow: DirectAgentContextWindowStatus?
         var latestSubscriptionUsage: DirectAgentSubscriptionUsageStatus?
         var latestGitStatusSummary: TerminalGitStatusSummary?
-        var gitStatusRefreshGeneration: UInt64 = 0
         /// Cache of the last status-only render sequence written to the terminal.
         /// When the next `renderStatusLocked` produces an identical sequence, the
         /// write is skipped to avoid redundant redraw traffic (spinner ticks, which
@@ -505,22 +504,6 @@ public actor TerminalStatusBar {
         }
         renderStatusLocked(state: &state)
         return true
-    }
-
-    func beginGitStatusRefresh() -> UInt64 {
-        state.gitStatusRefreshGeneration &+= 1
-        return state.gitStatusRefreshGeneration
-    }
-
-    @discardableResult
-    func update(
-        gitStatusSummary: TerminalGitStatusSummary?,
-        refreshGeneration: UInt64
-    ) -> Bool {
-        guard refreshGeneration == state.gitStatusRefreshGeneration else {
-            return false
-        }
-        return update(gitStatusSummary: gitStatusSummary)
     }
 
     public func currentContextWindowStatus() -> DirectAgentContextWindowStatus? {

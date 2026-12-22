@@ -2576,7 +2576,8 @@ terminal's public `TerminalSubAgentSnapshotMailbox` (with
 `TerminalSubAgentLifecycle`, `TerminalSubAgentReloadKey`, and
 `follow(_:updateInterval:sleep:apply:)`) to follow a sub-agent,
 `TerminalGitStatusSummary.read(in:timeout:)` for the git summary of
-its status bar, `ToolMutationClassifier.isFileMutationTool(_:)`, and
+its status bar, `ToolMutationClassifier.mayChangeWorkingTree(_:)` to read it
+again after a tool, and
 `ChannelFeatureCommand` and `ChannelCronCommand` for `/feature` and `/cron`, and
 `ChannelCommandCompletion` for the suggestions of its composer, the completion
 of slash commands, their arguments, and live mentions that the terminal's prompt

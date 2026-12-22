@@ -374,7 +374,7 @@ extension TerminalInteractivePanelLoop {
             await chat.finishPromptResult(result)
         }
         await chat.refreshSharedChatPanelSuggestions()
-        await chat.refreshStatusBarGitStatusSummaryAfterPromptIfNeeded()
+        chat.refreshStatusBarGitStatusSummary()
         // Release the room only once the queue state is final, so the
         // Core re-offers a pending batch exactly when the terminal is
         // genuinely idle.

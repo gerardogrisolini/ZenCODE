@@ -759,7 +759,8 @@ indicator after the first one, drawn with an SF Symbol for each state:
 - the subscription usage (`d:` daily, `w:` weekly), when the provider reports
   it, cleared when `/subscriptions` changes the account;
 - the git changes of the workspace (`N files +A -D`), refreshed after each
-  command and after a tool that changed files.
+  command and after every tool that may have changed files, a shell command
+  included, of the agent or of a sub-agent.
 
 ## Sessions
 

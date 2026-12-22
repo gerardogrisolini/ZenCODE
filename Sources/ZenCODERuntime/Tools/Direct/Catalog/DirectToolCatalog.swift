@@ -75,10 +75,12 @@ public enum DirectToolCatalog {
     /// task ones only the three that read are kept.
     ///
     /// A call to one of them changes nothing another call can observe, which
-    /// is what its two readers rely on: no live workspace checkpoint follows
-    /// it (``TurnFileChangeLiveCheckpointPolicy``), and consecutive calls of
-    /// one tool batch run concurrently (``RemoteToolBatchDispatcher``).
-    static let coreReadOnlyToolNames: Set<String> = {
+    /// is what its readers rely on: no live workspace checkpoint follows it
+    /// (``TurnFileChangeLiveCheckpointPolicy``), consecutive calls of one
+    /// tool batch run concurrently (``RemoteToolBatchDispatcher``), and the
+    /// git summary of the status bar is not read again after it
+    /// (`ToolMutationClassifier.mayChangeWorkingTree(_:)`).
+    package static let coreReadOnlyToolNames: Set<String> = {
         let readingTodoTaskToolNames: Set<String> = ["todo.read", "tasks.list", "tasks.get"]
         let descriptors = coreReadLocalFileAndTextDescriptors
             + skillToolDescriptors

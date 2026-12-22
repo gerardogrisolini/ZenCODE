@@ -297,7 +297,6 @@ final class TerminalInteractivePanelLoop {
         // progress independently of the visible-prompt renderer.
         await chat.renderCoordinator.beginTranscriptTurn()
         isGenerating = true
-        chat.didRefreshGitStatusDuringCurrentPrompt = false
         // Declare the busy state before the first suspension so the Core
         // cannot authorise a synthetic turn in the window between this
         // decision and the prompt reaching `sendPrompt`.

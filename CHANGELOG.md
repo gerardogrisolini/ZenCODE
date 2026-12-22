@@ -25,6 +25,16 @@ Release tags follow the strict `vX.Y.Z` contract described in
   sign-in server, `/feature` and `/cron` run the same code in the terminal and in
   the app, and unused code is gone.
 
+### Fixed
+
+- The git changes in the status bar (`N files +A -D`) follow the turn in the
+  terminal and in the macOS app: they are read again after every tool that may
+  have changed files, a shell command (`local.exec`) included, of the agent or
+  of a sub-agent, and no longer only after the file-editing tools. In the
+  terminal they are also always read when the turn ends, which was skipped when
+  a file-editing tool had already refreshed them, and after `/undo`, and tool
+  calls close to each other no longer hold the update back until they stop.
+
 ## [11.0.0] - 2026-12-22
 
 ### Added

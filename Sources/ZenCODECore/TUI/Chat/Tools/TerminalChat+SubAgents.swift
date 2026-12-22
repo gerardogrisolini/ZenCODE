@@ -76,7 +76,7 @@ extension TerminalChat {
         let publicationRevision = publication.flatMap { $0.revision > 0 ? $0.revision : nil }
         let snapshots = overview.snapshots
         let toolPresentations = await renderCoordinator.subAgentToolPresentationSnapshot()
-        await refreshStatusBarGitStatusSummaryForCompletedSubAgents(snapshots)
+        refreshStatusBarGitStatusSummaryForCompletedSubAgents(snapshots)
         let maximumInPlaceRows = await statusBar.scrollableOutputRowCapacity()
         let renderOrigin: TerminalChatRenderCoordinator.OverviewPublicationOrigin =
             origin == .automatic ? .automatic : .explicit
