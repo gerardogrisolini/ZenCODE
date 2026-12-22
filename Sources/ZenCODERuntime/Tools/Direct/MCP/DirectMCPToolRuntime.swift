@@ -139,10 +139,7 @@ public actor DirectMCPToolRuntime {
 
     /// Tears down an executor that finished connecting for a runtime
     /// generation that no longer exists.
-    func disconnectStaleExecutor(_ backend: RemoteMCPToolExecutor, ownsBackend: Bool) async {
-        guard ownsBackend else {
-            return
-        }
+    func disconnectStaleExecutor(_ backend: RemoteMCPToolExecutor) async {
         await backend.disconnect()
     }
 
@@ -238,7 +235,7 @@ public actor DirectMCPToolRuntime {
         do {
             let tools = ToolDescriptor.canonicalized(try await executor.loadTools())
             guard isActive(shutdownFence, installationFence: installFence) else {
-                await disconnectStaleExecutor(executor, ownsBackend: true)
+                await disconnectStaleExecutor(executor)
                 try throwIfInstallIsInactive(
                     shutdownFence: shutdownFence,
                     installationFence: installFence
@@ -261,7 +258,7 @@ public actor DirectMCPToolRuntime {
                 )
             }
             guard isActive(shutdownFence, installationFence: installFence) else {
-                await disconnectStaleExecutor(executor, ownsBackend: true)
+                await disconnectStaleExecutor(executor)
                 try throwIfInstallIsInactive(
                     shutdownFence: shutdownFence,
                     installationFence: installFence

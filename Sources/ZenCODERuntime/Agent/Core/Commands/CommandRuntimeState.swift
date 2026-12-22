@@ -12,15 +12,14 @@ package struct PlanningCommandRuntimeState: Sendable, Equatable {
         let userReply: String
     }
 
-    package let collectionID: UUID
+    package let collectionID = UUID()
     package let goal: String
     package var plannerAgentID: String?
     var plannerOutputRevision: UInt64?
     var exchanges: [Exchange]
     var pendingPlannerMessage: String?
 
-    init(goal: String, collectionID: UUID = UUID()) {
-        self.collectionID = collectionID
+    init(goal: String) {
         self.goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
         self.plannerAgentID = nil
         self.plannerOutputRevision = nil

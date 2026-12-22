@@ -11,7 +11,6 @@
 //
 
 import Foundation
-import ToolCore
 
 /// What a `/telegram` argument asks for, shared by every front end that runs
 /// the command.

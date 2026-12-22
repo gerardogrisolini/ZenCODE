@@ -55,7 +55,7 @@ typealias DS4SetupAuxiliaryFileSelector = (
 /// to keep real processes, the real support folder and the terminal out of it.
 struct DS4SetupEngineOptions {
     /// Builds the library. The default runs the real build script.
-    var builder: any DS4EngineBuilding = DS4EngineBuilder()
+    var builder = DS4EngineBuilder()
     /// Where the library and the extracted sources live (`nil`: the app support folder).
     var supportDirectory: URL? = nil
     /// Answers "Build the DS4 engine now?" for the pending builds (`nil`: asks in the terminal).
@@ -107,12 +107,11 @@ extension ZenCODESetupRunner {
     /// that question does the same without
     /// building. Without a DS4 configuration the question is not asked.
     static func configureDS4Runtime(
-        existingManifest: AgentSettingsManifest?,
-        scanner: DS4InstallationScanner = DS4InstallationScanner(),
-        catalog: DS4ModelCatalog = .default,
-        prompts: DS4SetupPrompts = DS4SetupPrompts(),
-        engine: DS4SetupEngineOptions = DS4SetupEngineOptions()
+        existingManifest: AgentSettingsManifest?
     ) async throws -> AgentSettingsManifest? {
+        let scanner = DS4InstallationScanner()
+        let prompts = DS4SetupPrompts()
+        let engine = DS4SetupEngineOptions()
         if let existingManifest, let configured = existingDS4Runtime(in: existingManifest) {
             let actionItems = ds4SetupActionItems()
             let action: DS4SetupAction
@@ -138,7 +137,7 @@ extension ZenCODESetupRunner {
                 return try await stageDS4Runtime(
                     existingManifest: existingManifest,
                     scanner: scanner,
-                    catalog: catalog,
+                    catalog: DS4ModelCatalog.default,
                     prompts: prompts,
                     engine: engine
                 )
@@ -147,7 +146,7 @@ extension ZenCODESetupRunner {
         return try await stageDS4Runtime(
             existingManifest: existingManifest,
             scanner: scanner,
-            catalog: catalog,
+            catalog: DS4ModelCatalog.default,
             prompts: prompts,
             engine: engine
         )
@@ -214,21 +213,17 @@ extension ZenCODESetupRunner {
     /// unchanged flow keeps the existing input.
     static func reconfigureDS4ProviderInput(
         _ providerInput: SetupProviderInput,
-        reservedModelIDs: Set<String> = [],
-        scanner: DS4InstallationScanner = DS4InstallationScanner(),
-        catalog: DS4ModelCatalog = .default,
-        prompts: DS4SetupPrompts = DS4SetupPrompts(),
-        engine: DS4SetupEngineOptions = DS4SetupEngineOptions()
+        reservedModelIDs: Set<String> = []
     ) async -> SetupProviderInput {
         await stageDS4ProviderOrNil(
             existingProvider: providerManifest(from: providerInput),
             existingModels: providerInput.models,
             existingAPIKey: providerInput.apiKey,
             reservedModelIDs: reservedModelIDs,
-            scanner: scanner,
-            catalog: catalog,
-            prompts: prompts,
-            engine: engine
+            scanner: DS4InstallationScanner(),
+            catalog: DS4ModelCatalog.default,
+            prompts: DS4SetupPrompts(),
+            engine: DS4SetupEngineOptions()
         ) ?? providerInput
     }
 
@@ -422,14 +417,11 @@ extension ZenCODESetupRunner {
     /// Menu summary: each DS4 model with its own launch settings (see
     /// ``ds4RuntimeSummary(_:)``) and the state of the engine library for its
     /// backend, then the shared DS4 folder.
-    static func ds4RuntimeSetupDetail(
-        _ manifest: AgentSettingsManifest?,
-        supportDirectory: URL? = nil
-    ) -> String {
+    static func ds4RuntimeSetupDetail(_ manifest: AgentSettingsManifest?) -> String {
         guard let runtime = existingDS4Runtime(in: manifest) else {
             return "not configured"
         }
-        let supportDirectory = supportDirectory ?? AppStorageDirectory.appSupportDirectoryURL()
+        let supportDirectory = AppStorageDirectory.appSupportDirectoryURL()
         var engineStates: [DS4EngineTarget: String] = [:]
         var parts: [String] = []
         for model in manifest?.models ?? [] {

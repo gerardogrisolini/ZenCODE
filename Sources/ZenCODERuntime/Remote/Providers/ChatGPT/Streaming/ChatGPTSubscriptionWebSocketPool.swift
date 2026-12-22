@@ -143,70 +143,41 @@ public final class ChatGPTSubscriptionWebSocketPool: Sendable {
     static let defaultMaximumConnectionAge: Duration = .seconds(55 * 60)
 
     let heartbeatIntervalNanoseconds: UInt64
-    let maximumConnectionAge: Duration
-    let monotonicClock: @Sendable () -> ContinuousClock.Instant
-    let heartbeatSleep: @Sendable (UInt64) async throws -> Void
     let webSocketTaskFactory: @Sendable (
         RemoteWebSocketRequest
     ) -> any ChatGPTSubscriptionWebSocketTask
-    let closeWebSocketTask: @Sendable (
-        any ChatGPTSubscriptionWebSocketTask
-    ) -> Void
     let httpStreamOpener: @Sendable (
         RemoteHTTPStreamingRequest
     ) async throws -> RemoteHTTPStreamingResponse
-    /// Test seam for forcing the narrow interval between an HTTP opener
-    /// completing and ownership promotion into `activeHTTPStreams`.
-    let beforeHTTPStreamRegistration: @Sendable () async -> Void
-    /// Non-nil only when this pool constructed the NIO transport itself. An
-    /// injected transport remains owned by its embedding composition root.
-    let ownedTransport: RemoteTransportCore?
+    let transport = RemoteTransportCore()
     let state = Mutex(State())
 
     public convenience init() {
-        self.init(transport: nil, heartbeatIntervalNanoseconds: Self.defaultHeartbeatIntervalNanoseconds)
+        self.init(heartbeatIntervalNanoseconds: Self.defaultHeartbeatIntervalNanoseconds)
     }
 
     /// Internal injection points keep lifetime, fencing, and retry tests fully
     /// deterministic while production always constructs the NIO adapter.
     init(
-        transport: RemoteTransportCore? = nil,
         heartbeatIntervalNanoseconds: UInt64,
-        maximumConnectionAge: Duration =
-            ChatGPTSubscriptionWebSocketPool.defaultMaximumConnectionAge,
-        monotonicClock: @escaping @Sendable () -> ContinuousClock.Instant = {
-            ContinuousClock.now
-        },
-        heartbeatSleep: @escaping @Sendable (UInt64) async throws -> Void = {
-            try await Task.sleep(nanoseconds: $0)
-        },
         webSocketTaskFactory: (@Sendable (
             RemoteWebSocketRequest
         ) -> any ChatGPTSubscriptionWebSocketTask)? = nil,
-        closeWebSocketTask: @escaping @Sendable (
-            any ChatGPTSubscriptionWebSocketTask
-        ) -> Void = { task in
-            task.cancel(with: ChatGPTSubscriptionWebSocketCloseCode.normalClosure, reason: nil)
-        },
         httpStreamOpener: (@Sendable (
             RemoteHTTPStreamingRequest
-        ) async throws -> RemoteHTTPStreamingResponse)? = nil,
-        beforeHTTPStreamRegistration: @escaping @Sendable () async -> Void = {}
+        ) async throws -> RemoteHTTPStreamingResponse)? = nil
     ) {
-        let resolvedTransport = transport ?? RemoteTransportCore()
         self.heartbeatIntervalNanoseconds = max(heartbeatIntervalNanoseconds, 1)
-        self.maximumConnectionAge = max(maximumConnectionAge, .zero)
-        self.monotonicClock = monotonicClock
-        self.heartbeatSleep = heartbeatSleep
-        ownedTransport = transport == nil ? resolvedTransport : nil
-        self.webSocketTaskFactory = webSocketTaskFactory ?? { request in
-            ChatGPTSubscriptionNIOWebSocketTask(transport: resolvedTransport, request: request)
+        self.webSocketTaskFactory = webSocketTaskFactory ?? { [transport] request in
+            ChatGPTSubscriptionNIOWebSocketTask(transport: transport, request: request)
         }
-        self.closeWebSocketTask = closeWebSocketTask
-        self.httpStreamOpener = httpStreamOpener ?? { request in
-            try await resolvedTransport.openHTTPStream(request)
+        self.httpStreamOpener = httpStreamOpener ?? { [transport] request in
+            try await transport.openHTTPStream(request)
         }
-        self.beforeHTTPStreamRegistration = beforeHTTPStreamRegistration
+    }
+
+    static func close(_ task: any ChatGPTSubscriptionWebSocketTask) {
+        task.cancel(with: ChatGPTSubscriptionWebSocketCloseCode.normalClosure, reason: nil)
     }
 
     /// Idle time has no independent TTL: a session may wait on a long-running
@@ -214,7 +185,7 @@ public final class ChatGPTSubscriptionWebSocketPool: Sendable {
     /// lifetime and is never reused once it reaches that age.
     func reapInvalidOrExpiredIdleEntries() {
         let staleEntries = state.withLock { state -> [Entry] in
-            let now = monotonicClock()
+            let now = ContinuousClock.now
             let staleSessionIDs: [String] = state.entries.compactMap {
                 sessionID,
                 entry in
@@ -225,7 +196,7 @@ public final class ChatGPTSubscriptionWebSocketPool: Sendable {
                     || Self.hasReachedMaximumConnectionAge(
                         openedAt: entry.openedAt,
                         now: now,
-                        maximumConnectionAge: maximumConnectionAge
+                        maximumConnectionAge: Self.defaultMaximumConnectionAge
                     ) ? sessionID : nil
             }
             return staleSessionIDs.compactMap {
@@ -274,14 +245,14 @@ public final class ChatGPTSubscriptionWebSocketPool: Sendable {
                 return .useHTTPFallback
             }
 
-            let now = monotonicClock()
+            let now = ContinuousClock.now
             if var existing = state.entries[sessionID] {
                 if !existing.isBusy,
                    Self.isReusable(existing.task),
                    !Self.hasReachedMaximumConnectionAge(
                        openedAt: existing.openedAt,
                        now: now,
-                       maximumConnectionAge: maximumConnectionAge
+                       maximumConnectionAge: Self.defaultMaximumConnectionAge
                    ) {
                     let leaseID = state.makeToken()
                     let heartbeatToCancel = existing.heartbeatTask
@@ -337,7 +308,7 @@ public final class ChatGPTSubscriptionWebSocketPool: Sendable {
 
     func release(_ lease: ChatGPTSubscriptionResponsesClient.WebSocketLease, keepAlive: Bool) {
         let result = state.withLock { state -> ReleaseResult in
-            let now = monotonicClock()
+            let now = ContinuousClock.now
             guard lease.isCached else {
                 guard let transient = state.transientEntries[lease.leaseID],
                       transient.sessionID == lease.sessionID,
@@ -362,7 +333,7 @@ public final class ChatGPTSubscriptionWebSocketPool: Sendable {
                !Self.hasReachedMaximumConnectionAge(
                    openedAt: entry.openedAt,
                    now: now,
-                   maximumConnectionAge: maximumConnectionAge
+                   maximumConnectionAge: Self.defaultMaximumConnectionAge
                ) {
                 let heartbeatID = state.makeToken()
                 let heartbeatToCancel = entry.heartbeatTask
@@ -383,7 +354,7 @@ public final class ChatGPTSubscriptionWebSocketPool: Sendable {
             dispose(entryToClose)
         }
         if let taskToClose = result.taskToClose {
-            closeWebSocketTask(taskToClose)
+            Self.close(taskToClose)
         }
         if let heartbeatID = result.heartbeatIDToStart {
             startHeartbeat(sessionID: lease.sessionID, webSocketTask: lease.task, heartbeatID: heartbeatID)
@@ -407,7 +378,7 @@ public final class ChatGPTSubscriptionWebSocketPool: Sendable {
             dispose(entry)
         }
         for entry in retired.1 {
-            closeWebSocketTask(entry.task)
+            Self.close(entry.task)
         }
     }
 
@@ -441,23 +412,20 @@ public final class ChatGPTSubscriptionWebSocketPool: Sendable {
             // task is retained by `State`, so capturing `self` here would keep
             // the pool alive throughout an indefinitely stalled HTTP drain.
             let terminalGate = OneShotGate()
-            let closeWebSocketTask = self.closeWebSocketTask
-            let ownedTransport = self.ownedTransport
+            let transport = self.transport
             let task = Task {
                 await terminalGate.wait()
                 for entry in entries {
                     entry.heartbeatTask?.cancel()
-                    closeWebSocketTask(entry.task)
+                    Self.close(entry.task)
                 }
                 for entry in transientEntries {
-                    closeWebSocketTask(entry.task)
+                    Self.close(entry.task)
                 }
                 // Coalesced shutdown callers all await this task, so they
                 // observe the same drain boundary.
                 await httpStreamDrain.value
-                if let ownedTransport {
-                    try? await ownedTransport.shutdown()
-                }
+                try? await transport.shutdown()
             }
             state.shutdownTask = task
             return (task, httpStreams, terminalGate)
@@ -500,7 +468,7 @@ public final class ChatGPTSubscriptionWebSocketPool: Sendable {
     }
 
     func makeEntry(request: RemoteWebSocketRequest, leaseID: UInt64) -> Entry {
-        let openedAt = monotonicClock()
+        let openedAt = ContinuousClock.now
         let task = makeWebSocketTask(request: request)
         return Entry(
             task: task,

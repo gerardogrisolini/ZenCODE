@@ -21,11 +21,6 @@ import ZenCODECore
 /// color of its style.
 public typealias ZenStatusRun = StatusLineRun
 
-/// What the voice fragment shows: the state of the app's voice mode, one for
-/// every window, as an SF Symbol with its tooltip and VoiceOver label. The
-/// terminal names the same states at the end of its panel's mode text.
-public typealias ZenVoiceIndicator = StatusLineVoiceIndicator
-
 /// One fragment of the status line, in the terminal UI's order.
 public typealias ZenStatusFragment = StatusLineFragment
 

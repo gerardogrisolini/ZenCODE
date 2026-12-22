@@ -14,39 +14,9 @@ import Testing
 /// writes it: a block comment that spans rows is colored as in the code block
 /// the text ends up in, and each source of a call starts from nothing.
 @Suite
-struct TerminalToolCallPreviewHighlightingTests {
+struct TerminalToolCallPreviewHighlightingTests: TerminalHighlightingFixtures {
     private typealias Formatter = TerminalToolCallPreviewFormatter
     private typealias Renderer = TerminalCodeBlockRenderer
-
-    private static let palette = TerminalMarkdownPalette.dark
-
-    /// `[k:word]` runs, as `TerminalCodeBlockHighlightingTests` writes them.
-    private static func annotated(_ ansi: String) -> String {
-        let marks: [(String, String)] = [
-            (palette.syntaxKeyword, "k"), (palette.syntaxComment, "c"), (palette.syntaxNumber, "n")
-        ]
-        var text = ansi
-        for (code, mark) in marks {
-            text = text.replacingOccurrences(of: code, with: "\u{1}\(mark):")
-        }
-        return text.replacingOccurrences(of: Renderer.reset, with: "]")
-            .replacingOccurrences(of: "\u{1}", with: "[")
-    }
-
-    /// The source rows of a rendered code block, without the header and the row style.
-    private static func block(_ code: String, _ language: String?) -> [String] {
-        let style = "\(palette.codeForeground)\(palette.codeBackground)"
-        return Renderer.renderBlock(code, language: language, palette: palette)
-            .split(separator: "\n", omittingEmptySubsequences: false)
-            .dropFirst()
-            .map { row in
-                var row = row.replacingOccurrences(of: style, with: "")
-                if row.hasSuffix(Renderer.reset) {
-                    row.removeLast(Renderer.reset.count)
-                }
-                return annotated(row)
-            }
-    }
 
     /// The colored copies the preview wrote over the plain rows, in order: what
     /// follows each carriage return, up to the reset that ends its row.

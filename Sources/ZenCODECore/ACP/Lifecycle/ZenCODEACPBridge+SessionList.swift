@@ -158,9 +158,9 @@ struct ACPSessionList: Equatable, Sendable {
     }
 
     /// The `size` entries that follow `cursor`, or the first ones without it.
-    func page(after cursor: Cursor?, size: Int = Self.pageSize) -> Page {
+    func page(after cursor: Cursor?) -> Page {
         let remaining = cursor.map { cursor in entries.filter { $0.follows(cursor) } } ?? entries
-        let pageEntries = Array(remaining.prefix(size))
+        let pageEntries = Array(remaining.prefix(Self.pageSize))
         let nextCursor = remaining.count > pageEntries.count ? pageEntries.last.map(Cursor.init(after:)) : nil
         return Page(entries: pageEntries, nextCursor: nextCursor)
     }

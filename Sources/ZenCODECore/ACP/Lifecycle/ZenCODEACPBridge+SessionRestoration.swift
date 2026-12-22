@@ -235,20 +235,7 @@ extension ZenCODEACPBridge {
                 sessionID: sessionID
             )
             if replayHistory {
-                await replaySessionHistory(
-                    AgentRuntimeSessionSnapshot(
-                        sessionID: configuration.sessionID,
-                        modelID: configuration.modelID,
-                        workingDirectoryPath: configuration.workingDirectoryPath,
-                        systemPrompt: configuration.systemPrompt,
-                        dynamicContext: configuration.dynamicContext,
-                        cacheKey: configuration.cacheKey,
-                        history: configuration.history,
-                        allowedToolNames: configuration.allowedToolNames,
-                        thinkingSelection: configuration.thinkingSelection,
-                        preserveThinking: configuration.preserveThinking
-                    )
-                )
+                await replaySessionHistory(AgentRuntimeSessionSnapshot(configuration: configuration))
                 try ensureLifecycleOperationLive(operation)
             }
             return (incarnation.epoch, title)

@@ -125,11 +125,8 @@ extension ZenCODESetupRunner {
     /// report and rethrows. The files go, not the memory of a running `zen`:
     /// it may recreate a deleted month at its next flush, holding only what it
     /// had not flushed yet.
-    static func runUsageStatisticsCleanup(
-        directory: URL = UsageStatisticsStore.defaultDirectoryURL(),
-        now: Date = Date(),
-        calendar: Calendar = UsageStatisticsRecorder.dayCalendar
-    ) throws {
+    static func runUsageStatisticsCleanup() throws {
+        let directory = UsageStatisticsStore.defaultDirectoryURL()
         let store = UsageStatisticsStore(directory: directory)
         let files = try store.monthFiles()
         guard !files.isEmpty else {
@@ -144,8 +141,8 @@ extension ZenCODESetupRunner {
         let filesToDelete = usageStatisticsMonthsToDelete(
             files: files,
             keepingMonths: keepingMonths,
-            now: now,
-            calendar: calendar
+            now: Date(),
+            calendar: UsageStatisticsRecorder.dayCalendar
         )
         guard !filesToDelete.isEmpty else {
             AgentOutput.standardError.writeString("Nothing to clean.\n\n")

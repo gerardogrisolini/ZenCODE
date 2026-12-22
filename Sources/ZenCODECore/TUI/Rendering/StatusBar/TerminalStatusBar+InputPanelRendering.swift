@@ -164,12 +164,9 @@ extension TerminalStatusBar {
     /// chip first and then the Chat one. The frame keeps both corners, the rule
     /// before the first chip and the one before the right corner, and never
     /// abbreviates a label.
-    static func inputPanelTopBorder(
-        width: Int,
-        badges: ComposerBadges,
-        appearance: TerminalMarkdownPalette.Appearance = TerminalMarkdownPalette.detected.appearance
-    ) -> String {
+    static func inputPanelTopBorder(width: Int, badges: ComposerBadges) -> String {
         let boxWidth = max(2, width)
+        let appearance = TerminalMarkdownPalette.detected.appearance
         var chips = [
             ComposerBadge(
                 label: "Chat",

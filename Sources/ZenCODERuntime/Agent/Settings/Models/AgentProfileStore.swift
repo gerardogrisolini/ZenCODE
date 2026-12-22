@@ -355,15 +355,6 @@ public enum AgentProfileStore {
     }
 
     private static func toolReferenceKey(_ value: String) -> String {
-        let foldedValue = value.folding(
-            options: [.caseInsensitive, .diacriticInsensitive],
-            locale: identityLocale
-        )
-        let characters = foldedValue.unicodeScalars.map { scalar -> Character in
-            CharacterSet.alphanumerics.contains(scalar) ? Character(String(scalar)) : "-"
-        }
-        return String(characters)
-            .replacingOccurrences(of: #"-+"#, with: "-", options: .regularExpression)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        TerminalSelection.lookupKey(value, locale: identityLocale)
     }
 }

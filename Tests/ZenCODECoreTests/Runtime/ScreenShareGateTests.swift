@@ -43,6 +43,15 @@ struct ScreenShareGateFixture {
     let executor: DirectToolExecutor
     let runtime: SwiftFeatureRuntime
 
+    /// Runs `toolCall` for `sessionID` in `workingDirectory`.
+    func execute(
+        _ toolCall: DirectAgentToolCall,
+        sessionID: String? = "session-1",
+        in workingDirectory: URL = screenShareWorkspace
+    ) async -> DirectAgentToolResult {
+        await executor.execute(sessionID: sessionID, toolCall: toolCall, workingDirectory: workingDirectory)
+    }
+
     var share: SwiftFeatureScreenShare { runtime.screenShare }
 
     func owner(_ sessionID: String) -> Owner {
@@ -260,11 +269,7 @@ struct ScreenShareGateTests {
         try await withIsolatedSupportDirectory {
             let fixture = makeFixture(delivery: nil, features: [screenFeature()])
 
-            let result = await fixture.executor.execute(
-                sessionID: "session-1",
-                toolCall: screenCall("start"),
-                workingDirectory: screenShareWorkspace
-            )
+            let result = await fixture.execute(screenCall("start"))
 
             #expect(result.status == .failed)
             #expect(result.output.contains("The selected model cannot receive the shared screen"))
@@ -280,11 +285,7 @@ struct ScreenShareGateTests {
             let other = Owner(executorID: UUID(), sessionID: "session-other")
             #expect(fixture.share.begin(owner: other) != nil)
 
-            let result = await fixture.executor.execute(
-                sessionID: "session-1",
-                toolCall: screenCall("start"),
-                workingDirectory: screenShareWorkspace
-            )
+            let result = await fixture.execute(screenCall("start"))
 
             #expect(result.status == .failed)
             #expect(result.output.contains("already shared with another session"))
@@ -299,11 +300,7 @@ struct ScreenShareGateTests {
         try await withIsolatedSupportDirectory {
             let fixture = makeFixture(features: [screenFeature()])
 
-            let result = await fixture.executor.execute(
-                sessionID: nil,
-                toolCall: screenCall("start"),
-                workingDirectory: screenShareWorkspace
-            )
+            let result = await fixture.execute(screenCall("start"), sessionID: nil)
 
             #expect(result.status == .failed)
             #expect(result.output.contains("needs a session"))
@@ -319,11 +316,7 @@ struct ScreenShareGateTests {
             let owner = fixture.owner("session-1")
             #expect(fixture.share.begin(owner: owner) != nil)
 
-            let result = await fixture.executor.execute(
-                sessionID: "session-1",
-                toolCall: screenCall("start"),
-                workingDirectory: screenShareWorkspace
-            )
+            let result = await fixture.execute(screenCall("start"))
 
             // Not refused as busy: the call reaches the feature, whose
             // executable does not exist, so it fails there.
@@ -340,11 +333,7 @@ struct ScreenShareGateTests {
             // opened.
             let fixture = makeFixture()
 
-            let result = await fixture.executor.execute(
-                sessionID: "session-1",
-                toolCall: screenCall("start"),
-                workingDirectory: screenShareWorkspace
-            )
+            let result = await fixture.execute(screenCall("start"))
 
             #expect(result.status == .failed)
             #expect(fixture.share.activeOwner() == nil)

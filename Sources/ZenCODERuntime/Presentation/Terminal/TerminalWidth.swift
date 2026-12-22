@@ -33,8 +33,6 @@ package enum TerminalWidth {
     private static let cacheTTL: Duration = .milliseconds(250)
     private static let cache = Mutex<[ProbeConfiguration: CachedTerminalWidth]>([:])
 
-    package typealias Measurement = @Sendable ([Int32]) -> Int?
-
     /// Returns the terminal width measured through `descriptors`, in the given
     /// order, or `fallback` when none reports a positive column count.
     ///
@@ -43,11 +41,9 @@ package enum TerminalWidth {
     package static func current(
         descriptors: [Int32],
         fallback: Int,
-        forceRefresh: Bool = false,
-        now: ContinuousClock.Instant? = nil,
-        measure: Measurement? = nil
+        forceRefresh: Bool = false
     ) -> Int {
-        let now = now ?? ContinuousClock().now
+        let now = ContinuousClock().now
         let configuration = ProbeConfiguration(descriptors: descriptors)
         if !forceRefresh,
            let cached = cache.withLock({ cache -> CachedTerminalWidth? in
@@ -60,12 +56,7 @@ package enum TerminalWidth {
             return cached.value ?? fallback
         }
 
-        let measured: Int?
-        if let measure {
-            measured = measure(descriptors)
-        } else {
-            measured = Self.measure(descriptors: descriptors)
-        }
+        let measured = Self.measure(descriptors: descriptors)
         cache.withLock { cache in
             cache[configuration] = CachedTerminalWidth(
                 value: measured,

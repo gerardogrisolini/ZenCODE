@@ -87,7 +87,6 @@ actor DS4EngineRegistry {
         let continuation: CheckedContinuation<Void, any Error>
     }
 
-    private let factory: Factory
     private var current: OpenEngine?
     private var pending: PendingOpen?
     /// Bumped by `shutdown()`: an open started before it is discarded.
@@ -95,10 +94,6 @@ actor DS4EngineRegistry {
 
     private var lockHeld = false
     private var lockWaiters: [LockWaiter] = []
-
-    init(factory: @escaping Factory = DS4EngineRegistry.nativeFactory) {
-        self.factory = factory
-    }
 
     /// Identity of the open engine, if any.
     var currentIdentity: String? {
@@ -227,11 +222,10 @@ actor DS4EngineRegistry {
         nextToken &+= 1
         let token = nextToken
         let identity = configuration.identity
-        let factory = factory
         let task = Task<any DS4Engine, any Error> {
             do {
                 await onStatus(.starting(command: configuration.commandLine))
-                let engine = try await factory(configuration, onStatus)
+                let engine = try await Self.nativeFactory(configuration, onStatus)
                 self.finishOpen(token: token, identity: identity, engine: engine)
                 return engine
             } catch {

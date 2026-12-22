@@ -78,8 +78,6 @@ extension TerminalChatRenderCoordinator {
         partialResponses: [SubAgentPartialResponse] = [],
         responses: [SubAgentMarkdownResponse] = [],
         revision: Int? = nil,
-        force: Bool,
-        rememberSignature: Bool,
         origin: OverviewPublicationOrigin = .automatic,
         overviewBatchID: String? = nil,
         maximumInPlaceRows: Int? = nil
@@ -101,8 +99,8 @@ extension TerminalChatRenderCoordinator {
             signature: publicationSignature,
             rememberedSignature: signature,
             revision: revision,
-            force: force,
-            rememberSignature: rememberSignature,
+            force: false,
+            rememberSignature: true,
             origin: origin,
             content: .subAgents(
                 text: text,
@@ -193,7 +191,7 @@ extension TerminalChatRenderCoordinator {
         return .rendered
     }
 
-    private var canRenderOverview: Bool {
+    var canRenderOverview: Bool {
         !overviewState.isSuspended
             && !isBottomOverlayTransitionActive
             && toolState.activeBlock == nil
@@ -336,8 +334,7 @@ extension TerminalChatRenderCoordinator {
                 writeChat(response.heading, to: .standardError)
                 renderMarkdownMessage(
                     response.markdown,
-                    to: .standardError,
-                    linePrefix: "   "
+                    to: .standardError
                 )
                 writeChat("\n\n", to: .standardError)
                 overviewState.consumedResponseTokens.insert(response.token)
@@ -420,7 +417,7 @@ extension TerminalChatRenderCoordinator {
         return block
     }
 
-    private func moveCursorAboveBottomOverlayGap(_ rowCount: Int) {
+    func moveCursorAboveBottomOverlayGap(_ rowCount: Int) {
         if primaryScreen(for: .standardError) != nil {
             ownedTailGapRows = max(0, rowCount)
             return
@@ -470,77 +467,5 @@ extension TerminalChatRenderCoordinator {
             return
         }
         overviewState.pending[.subAgents] = parkedOverview
-    }
-
-    /// Tears down the live sub-agent section when the runtime transitions to an
-    /// empty snapshot. Destructive clearing is performed only while this actor
-    /// still owns the exact rows and they still fit the current scrolling
-    /// region; otherwise state is forgotten append-safely.
-    func clearSubAgentOverview(
-        revision: Int? = nil,
-        maximumInPlaceRows: Int? = nil,
-        origin: OverviewPublicationOrigin = .automatic
-    ) {
-        guard origin == .explicit
-            || !overviewState.isAutomaticTerminalOverviewRenderingSuppressed else {
-            return
-        }
-        if let revision {
-            guard revision >= (overviewState.revisions[.subAgents] ?? Int.min) else {
-                return
-            }
-            overviewState.revisions[.subAgents] = revision
-        }
-        overviewState.pending.removeValue(forKey: .subAgents)
-        overviewState.signatures.removeValue(forKey: .subAgents)
-        activeSubAgentOverviewPresentation = nil
-
-        flushChatOutput()
-        guard let block = activeSubAgentOverviewBlock else { return }
-        _ = eraseSubAgentOverview(block, maximumInPlaceRows: maximumInPlaceRows)
-    }
-
-    /// Forgets the overview `block` and erases its rows while their geometry is
-    /// still proven; otherwise they stay in the transcript.
-    private func eraseSubAgentOverview(_ block: ActiveOverviewBlock, maximumInPlaceRows: Int?) -> Bool {
-        activeSubAgentOverviewBlock = nil
-        let columnWidth = freshColumnWidthProvider()
-        guard standardErrorIsTerminal,
-              ownsScreenReceipt(block.screenAnchor),
-              block.writeSequence == emittedWriteCount,
-              block.columnWidth == columnWidth,
-              block.rows + block.cursorGapRows
-                <= min(block.maximumInPlaceRows ?? Int.max, maximumInPlaceRows ?? Int.max) else {
-            return false
-        }
-        moveCursorAboveBottomOverlayGap(block.cursorGapRows)
-        guard clearOwnedRows(block.rows, expectedAnchor: block.screenAnchor) else { return false }
-        restoreCursorState(block.cursorStateBeforeRender, for: .standardError)
-        return true
-    }
-
-    func resetOverview(_ kind: OverviewKind, revision: Int? = nil) {
-        if let revision {
-            guard revision >= (overviewState.revisions[kind] ?? Int.min) else {
-                return
-            }
-            overviewState.revisions[kind] = revision
-        }
-        overviewState.signatures.removeValue(forKey: kind)
-        overviewState.pending.removeValue(forKey: kind)
-    }
-
-    func clearDeferredOverview(_ kind: OverviewKind, revision: Int? = nil) {
-        if let revision {
-            guard revision >= (overviewState.revisions[kind] ?? Int.min) else {
-                return
-            }
-            overviewState.revisions[kind] = revision
-        }
-        overviewState.pending.removeValue(forKey: kind)
-    }
-
-    func shouldPublishDeferredOverview(_ kind: OverviewKind) -> Bool {
-        canRenderOverview && overviewState.pending[kind] != nil
     }
 }

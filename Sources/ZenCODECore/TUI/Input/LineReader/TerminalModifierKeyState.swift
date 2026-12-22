@@ -36,11 +36,9 @@ struct TerminalModifierKeyState: Sendable {
     static let unavailable = TerminalModifierKeyState()
 
     /// The probe used in production for the current process.
-    static func system(
-        environment: [String: String] = ProcessInfo.processInfo.environment
-    ) -> TerminalModifierKeyState {
+    static func system() -> TerminalModifierKeyState {
         #if os(macOS)
-        guard isLocalSession(environment: environment) else {
+        guard isLocalSession(environment: ProcessInfo.processInfo.environment) else {
             return .unavailable
         }
         return TerminalModifierKeyState(

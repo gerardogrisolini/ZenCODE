@@ -192,13 +192,7 @@ extension TurnFileChangeTracker {
             guard absolutePath == basePath || absolutePath.hasPrefix(basePath + "/") else {
                 continue
             }
-            guard snapshotsByPath[absolutePath] == nil else {
-                continue
-            }
-
-            var isDirectory: ObjCBool = false
-            let exists = fileManager.fileExists(atPath: absolutePath, isDirectory: &isDirectory)
-            if exists && isDirectory.boolValue {
+            guard existenceIfTrackable(absolutePath) != nil else {
                 continue
             }
 

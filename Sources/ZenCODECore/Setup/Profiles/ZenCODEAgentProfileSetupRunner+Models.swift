@@ -13,7 +13,6 @@ import Darwin
 import Glibc
 #endif
 import Foundation
-import ToolCore
 import ZenCODERuntime
 
 extension ZenCODEAgentProfileSetupRunner {
@@ -421,7 +420,6 @@ extension ZenCODEAgentProfileSetupRunner {
     private static func agentModelSummaryLines(_ agents: [AgentProfile], columns: Int) -> [String] {
         let table = TerminalChat.renderAgentModelBindingsTable(
             agents: agents,
-            selectedAgent: nil,
             columns: max(1, columns - 3)
         )
         var lines = table.components(separatedBy: "\n")

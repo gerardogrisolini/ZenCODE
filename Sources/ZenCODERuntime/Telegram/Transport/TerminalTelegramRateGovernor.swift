@@ -65,19 +65,11 @@ actor TerminalTelegramRateGovernor {
     private var globalSends: [ContinuousClock.Instant] = []
     /// Instants until which the global stream must pause, from server 429s.
     private var globalPauseUntil: ContinuousClock.Instant?
-    /// Injectable monotonic time source. Default is the continuous clock; tests
-    /// substitute a controllable one so window math is verified without real
-    /// sleeping.
-    private let now: @Sendable () -> ContinuousClock.Instant
-
-    init(now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock().now }) {
-        self.now = now
-    }
 
     /// Returns the delay the caller must wait before sending to `chatID`, or
     /// `nil` when sending is legal now. Does not record anything.
     func delay(forChat chatID: Int64) -> TerminalTelegramGovernedDelay? {
-        let now = now()
+        let now = ContinuousClock.now
 
         if let pause = globalPauseUntil, now < pause {
             return TerminalTelegramGovernedDelay(
@@ -115,7 +107,7 @@ actor TerminalTelegramRateGovernor {
     /// Records a send to `chatID` as admitted. Split from `delay(forChat:)` so
     /// a caller that waits (or gives up) records exactly one send attempt.
     func record(chatID: Int64) {
-        let now = now()
+        let now = ContinuousClock.now
         perChatSends[chatID] = now
         globalSends.append(now)
         trimGlobalSends(now: now)
@@ -145,7 +137,7 @@ actor TerminalTelegramRateGovernor {
             return false
         }
         let delay = Self.boundedRetryDelay(retryAfter: retryAfter)
-        let resume = now() + delay
+        let resume = ContinuousClock.now + delay
         if let pause = globalPauseUntil {
             globalPauseUntil = max(pause, resume)
         } else {

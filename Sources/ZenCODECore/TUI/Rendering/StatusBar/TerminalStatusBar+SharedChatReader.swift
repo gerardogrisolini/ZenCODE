@@ -22,12 +22,11 @@ extension TerminalStatusBar {
     func setSharedChatReader(
         entries: [TerminalSharedChatReaderEntry],
         unreadCount: Int,
-        selection: TerminalSharedChatReaderDock.Selection = .preserve,
         observationID: UUID? = nil
     ) {
         withOutputBatch {
             var dock = state.sharedChatReaderDock ?? TerminalSharedChatReaderDock()
-            dock.replace(entries: entries, unreadCount: unreadCount, selection: selection)
+            dock.replace(entries: entries, unreadCount: unreadCount, selection: .preserve)
             state.sharedChatReaderDock = dock
             if let observationID {
                 state.sharedChatReaderObservationID = observationID
@@ -107,8 +106,7 @@ extension TerminalStatusBar {
         entries: [TerminalSharedChatReaderEntry],
         unreadCount: Int,
         selection: TerminalSharedChatReaderDock.Selection = .preserve,
-        observationID: UUID? = nil,
-        availableTranscriptGapRows: Int = 0
+        observationID: UUID? = nil
     ) -> Bool {
         withOutputBatch {
             let previousDock = state.sharedChatReaderDock

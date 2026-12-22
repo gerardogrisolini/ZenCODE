@@ -15,7 +15,6 @@ import Glibc
 #endif
 import Dispatch
 import Foundation
-import Synchronization
 
 extension TerminalRawInput {
     private static func setForegroundProcessGroup(

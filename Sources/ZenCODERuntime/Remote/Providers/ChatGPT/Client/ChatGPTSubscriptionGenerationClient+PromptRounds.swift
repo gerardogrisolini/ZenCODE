@@ -300,7 +300,6 @@ extension ChatGPTSubscriptionGenerationClient {
         if let metrics = RemoteGenerationClient.generationMetrics(state.generationStats) {
             await Self.publishChatGPTSubscriptionMetrics(
                 metrics,
-                estimatedContextTokens: nil,
                 completionTokens: result.usage?.completionTokens,
                 generatedText: result.text,
                 maxTokens: turn.maxContextWindowTokens,

@@ -78,17 +78,11 @@ package struct SubscriptionModelCatalogClient: Sendable {
             }
         }
     }
-    package typealias Transport = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
-    let directory: URL
+    let directory: URL = AppStorageDirectory.appSupportDirectoryURL()
     let clientVersion: String
-    let transport: Transport
 
-    package init(directory: URL = AppStorageDirectory.appSupportDirectoryURL(),
-         version: String = ZenPackageMetadata.version,
-         transport: @escaping Transport = Self.send) {
-        self.directory = directory
-        self.clientVersion = Self.normalizedVersion(version)
-        self.transport = transport
+    package init() {
+        self.clientVersion = Self.normalizedVersion(ZenPackageMetadata.version)
     }
 
     static func normalizedVersion(_ value: String) -> String {
@@ -172,7 +166,7 @@ package struct SubscriptionModelCatalogClient: Sendable {
                 request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
                 request.setValue(AnthropicSubscriptionGenerationClient.oauthBetaHeader, forHTTPHeaderField: "anthropic-beta")
             }
-            let (data, response) = try await transport(request)
+            let (data, response) = try await Self.send(request)
             try Task.checkCancellation()
             guard response.statusCode == 200 else { throw CatalogError.http(response.statusCode) }
             guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],

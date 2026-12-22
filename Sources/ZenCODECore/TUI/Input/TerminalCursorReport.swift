@@ -28,39 +28,23 @@ final class TerminalCursorReport: Sendable {
     /// the 750 ms grace for a report prefix already in flight at timeout.
     static let defaultTimeout: TimeInterval = 2.5
     private let state = Mutex(State())
-    private let now: @Sendable () -> ContinuousClock.Instant
-    // Test-only injection: production instances have no sink and never log input.
-    // The sink must be bounded, non-reentrant and must not acquire TUI locks.
-    private let diagnostic: (@Sendable (String) -> Void)?
-
-    init(now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
-         diagnostic: (@Sendable (String) -> Void)? = nil) {
-        self.now = now
-        self.diagnostic = diagnostic
-    }
-
-    func recordDiagnostic(_ event: @autoclosure () -> String) {
-        if let diagnostic { diagnostic(event()) }
-    }
 
     @discardableResult
-    func request(timeout: TimeInterval = defaultTimeout, completion: @escaping Completion) -> Bool {
+    func request(completion: @escaping Completion) -> Bool {
         let id = UUID()
         let accepted = state.withLock { state in
             // A prefix may be an opening paste delimiter. Do not split it or
             // let pre-query keyboard bytes authorize a cursor anchor.
             guard !state.fenced, state.pending == nil, !state.inPaste,
                   state.candidate.isEmpty else {
-                recordDiagnostic("report.refused id=\(id) fenced=\(state.fenced) pending=\(state.pending != nil) paste=\(state.inPaste) prefixCount=\(state.candidate.count)")
                 return false
             }
             state.suspended = false
             state.pending = (id, completion)
-            recordDiagnostic("report.armed id=\(id) timeout=\(timeout)")
             return true
         }
         guard accepted else { return false }
-        DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [weak self] in
+        DispatchQueue.global().asyncAfter(deadline: .now() + Self.defaultTimeout) { [weak self] in
             self?.fail(.timeout, matching: id)
         }
         return true
@@ -77,19 +61,16 @@ final class TerminalCursorReport: Sendable {
                 // Only the report prefix already in flight gets a grace period.
                 // New Esc/CSI keys after timeout follow ordinary polling rules.
                 if !state.inPaste, Self.isReportPrefix(state.candidate) {
-                    state.oldReportPrefixDeadline = now().advanced(by: .milliseconds(750))
+                    state.oldReportPrefixDeadline = ContinuousClock.now.advanced(by: .milliseconds(750))
                 }
             }
-            recordDiagnostic("report.failure id=\(state.pending?.id.uuidString ?? "none") reason=\(failure) prefixCount=\(state.candidate.count) paste=\(state.inPaste)")
             let completion = state.pending?.completion
             state.delivering = completion != nil
             state.pending = nil
             return completion
         }
         if let completion {
-            recordDiagnostic("report.failureDelivery.begin reason=\(failure)")
             completion(.failure(failure))
-            recordDiagnostic("report.failureDelivery.end reason=\(failure)")
         }
         state.withLock { $0.delivering = false }
     }
@@ -108,7 +89,6 @@ final class TerminalCursorReport: Sendable {
     /// Callbacks are dispatched: they can acquire the output lock only AFTER
     /// the raw reader releases its pending-byte lock. Output never takes that lock.
     func consume(_ byte: UInt8) -> [UInt8] {
-        recordDiagnostic("report.consume byte=\(byte)")
         var delivery: (Completion, Result<Position, Failure>)?
         let ordinary = state.withLock { state -> [UInt8] in
             if state.candidate.isEmpty {
@@ -140,7 +120,6 @@ final class TerminalCursorReport: Sendable {
             guard fields.count == 2,
                   fields.allSatisfy({ !$0.isEmpty && $0.allSatisfy({ $0.isASCII && $0.isNumber }) }),
                   let row = Int(fields[0]), let column = Int(fields[1]) else { return release() }
-            recordDiagnostic("report.parsed id=\(state.pending?.id.uuidString ?? "late") row=\(row) column=\(column)")
             state.candidate.removeAll(keepingCapacity: true)
             state.oldReportPrefixDeadline = nil
             state.lateReportExpected = false
@@ -158,11 +137,8 @@ final class TerminalCursorReport: Sendable {
             return []
         }
         if let delivery {
-            recordDiagnostic("report.delivery.scheduled result=\(delivery.1)")
             DispatchQueue.global().async { [self] in
-                recordDiagnostic("report.delivery.begin result=\(delivery.1)")
                 delivery.0(delivery.1)
-                recordDiagnostic("report.delivery.end")
                 state.withLock { $0.delivering = false }
             }
         }
@@ -203,7 +179,7 @@ final class TerminalCursorReport: Sendable {
             let bytes = state.candidate
             if state.pending != nil || state.delivering || state.suspended { return [] }
             if Self.isReportPrefix(bytes), let deadline = state.oldReportPrefixDeadline,
-               now() < deadline { return [] }
+               ContinuousClock.now < deadline { return [] }
             state.oldReportPrefixDeadline = nil
             state.candidate.removeAll(keepingCapacity: true)
             return bytes

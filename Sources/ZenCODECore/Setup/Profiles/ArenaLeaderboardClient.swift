@@ -61,11 +61,7 @@ struct ArenaLeaderboardClient: Sendable {
     static let maximumPages = 10
     private static let timeout = Duration.seconds(30)
 
-    private let transport: RemoteTransportCore
-
-    init(transport: RemoteTransportCore = RemoteTransportCore()) {
-        self.transport = transport
-    }
+    private let transport = RemoteTransportCore()
 
     /// The `overall` rows of the whole leaderboard, in server order. Throws an
     /// ``ArenaLeaderboardError`` for a request URL that cannot be built, a

@@ -35,10 +35,10 @@ enum TerminalSelection {
         return selectedKeys
     }
 
-    static func lookupKey(_ value: String) -> String {
+    static func lookupKey(_ value: String, locale: Locale? = .current) -> String {
         let foldedValue = value.folding(
             options: [.caseInsensitive, .diacriticInsensitive],
-            locale: .current
+            locale: locale
         )
         let characters = foldedValue.unicodeScalars.map { scalar -> Character in
             CharacterSet.alphanumerics.contains(scalar) ? Character(String(scalar)) : "-"

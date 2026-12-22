@@ -97,17 +97,10 @@ public enum ZenFileChangeFormatting {
         UnifiedDiffClassifier.sourceLineNumbers(lines.map(\.text))
     }
 
-    /// The diff of an artifact, when its evidence establishes one: the complete
-    /// old and new texts (only an added or deleted status establishes the
-    /// absent side), else the captured patch. `nil` without evidence. From the
-    /// complete texts it is the changed lines with their context; see
-    /// ``artifactDiffs(_:)`` for the whole file as well.
-    public static func artifactDiff(_ artifact: FileChangeArtifact) -> ZenArtifactDiff? {
-        artifactDiffs(artifact).changes
-    }
-
-    /// The diff of an artifact in its two views, from one line diff:
-    /// ``ZenArtifactDiffs/changes`` is ``artifactDiff(_:)``, and
+    /// The diff of an artifact in its two views, from one line diff, when its
+    /// evidence establishes one: the complete old and new texts (only an added
+    /// or deleted status establishes the absent side), else the captured patch.
+    /// ``ZenArtifactDiffs/changes`` is the changed lines with their context, and
     /// ``ZenArtifactDiffs/wholeFile`` is the same diff as one hunk with every line
     /// of the file, the unchanged ones between the changed ones, when the
     /// evidence holds the complete texts and the changed lines leave some of

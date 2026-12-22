@@ -10,7 +10,6 @@
 //
 
 import Foundation
-import Synchronization
 
 /// A single-reader frame dispatcher. It keeps application receives and pong
 /// waiters independent, preventing a heartbeat/readiness ping from racing the

@@ -39,7 +39,6 @@ extension TerminalChat {
         statusDetail: String?,
         contentInsetWidth: Int,
         columnWidth: Int,
-        includesSourceChanges: Bool = true,
         previewMerge: CompactToolPreviewMerge = .none
     ) -> ToolPresentationRows {
         let safeContentWidth = max(1, columnWidth - contentInsetWidth - 1)
@@ -56,7 +55,7 @@ extension TerminalChat {
                 columnWidth: columnWidth,
                 previewMerge: previewMerge
             ).map(DetailedToolRow.text),
-            detailRows: includesSourceChanges
+            detailRows: false
                 ? safelyWrappedDetailedToolRows(
                     ToolSnippetRenderer.standardToolCallRows(
                         for: toolCall,
@@ -115,7 +114,6 @@ extension TerminalChat {
         _ lines: [String],
         lineInset: String,
         newline: Bool = false,
-        terminator: String = "\n",
         titleRowCount: Int = 1
     ) -> String {
         let text = lines
@@ -124,7 +122,7 @@ extension TerminalChat {
                 "\r\u{1B}[2K\(lineInset)\(renderCompactToolLine(line, isTitle: index < titleRowCount))\(TerminalStyle.reset)"
             }
             .joined(separator: "\n")
-        return "\(text)\(terminator)\(newline ? "\n" : "")"
+        return "\(text)\("\n")\(newline ? "\n" : "")"
     }
 
     /// Colors a compact tool line within the orange family: the title row keeps

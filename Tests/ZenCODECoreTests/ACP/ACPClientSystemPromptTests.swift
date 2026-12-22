@@ -102,19 +102,6 @@ extension ACPCompatibilityTests {
         return try #require(created.first)
     }
 
-    /// The error a handler answers with, `nil` when it succeeds.
-    private func acpError(_ body: () async throws -> Void) async -> ACPError? {
-        do {
-            try await body()
-            return nil
-        } catch let error as ACPError {
-            return error
-        } catch {
-            Issue.record("Unexpected error: \(error)")
-            return nil
-        }
-    }
-
     @Test
     func newSessionAppendsTheClientTextToTheComposedSystemPrompt() async throws {
         try await withClientSystemPromptWorkspace { workspace in
@@ -316,21 +303,7 @@ extension ACPCompatibilityTests {
 
             // The end of a turn: the runner's snapshot, which holds the prompt
             // the model ran with, is saved.
-            let snapshot = AgentRuntimeSessionSnapshot(
-                sessionID: session.sessionID,
-                modelID: session.modelID,
-                workingDirectoryPath: session.workingDirectoryPath,
-                systemPrompt: session.systemPrompt,
-                dynamicContext: session.dynamicContext,
-                cacheKey: nil,
-                history: [
-                    AgentRuntimeMessage(role: .user, content: "Hello"),
-                    AgentRuntimeMessage(role: .assistant, content: "Hi")
-                ],
-                allowedToolNames: session.allowedToolNames,
-                thinkingSelection: nil,
-                preserveThinking: false
-            )
+            let snapshot = endOfTurnSnapshot(of: session)
             let epoch = await first.sessionEpochForTesting(sessionID: session.sessionID)
             await first.saveSession(
                 sessionID: session.sessionID,

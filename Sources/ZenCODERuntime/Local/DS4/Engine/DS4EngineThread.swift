@@ -25,7 +25,7 @@ final class DS4EngineThread: @unchecked Sendable {
     private var jobs: [Job] = []
     private var isStopping = false
 
-    init(name: String, stackSize: Int = DS4EngineThread.defaultStackSize) {
+    init(name: String) {
         let started = DispatchSemaphore(value: 0)
         let thread = Thread { [self] in
             // swift-corelibs-foundation applies the name only after start() has
@@ -37,7 +37,7 @@ final class DS4EngineThread: @unchecked Sendable {
             run()
         }
         thread.name = name
-        thread.stackSize = stackSize
+        thread.stackSize = DS4EngineThread.defaultStackSize
         thread.qualityOfService = .userInitiated
         thread.start()
         started.signal()

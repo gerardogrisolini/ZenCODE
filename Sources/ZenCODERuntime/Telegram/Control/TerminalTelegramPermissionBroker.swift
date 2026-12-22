@@ -98,7 +98,6 @@ actor TerminalTelegramPermissionBroker {
     func authorize(
         _ request: AgentToolAuthorizationRequest,
         lease: TerminalTelegramRouteLease,
-        timeoutNanoseconds: UInt64 = TerminalTelegramPermissionBroker.defaultTimeoutNanoseconds,
         sendMessage: @escaping @Sendable (String) async -> Bool
     ) async -> TerminalTelegramPermissionOutcome {
         guard !isAlreadyAuthorized(request, lease: lease) else {
@@ -112,7 +111,7 @@ actor TerminalTelegramPermissionBroker {
                 await withCheckedContinuation { continuation in
                     let timeoutTask = makeTimeoutTask(
                         requestID: requestID,
-                        timeoutNanoseconds: timeoutNanoseconds
+                        timeoutNanoseconds: TerminalTelegramPermissionBroker.defaultTimeoutNanoseconds
                     )
                     pendingRequests[requestID] = PendingRequest(
                         id: requestID,
@@ -125,8 +124,7 @@ actor TerminalTelegramPermissionBroker {
 
                     let message = Self.permissionRequestMessage(
                         requestID: requestID,
-                        request: request,
-                        timeoutNanoseconds: timeoutNanoseconds
+                        request: request
                     )
                     Task(name: "ZenCODE.Telegram.permission-request") {
                         // A request nobody received must fail closed at once
@@ -271,8 +269,7 @@ actor TerminalTelegramPermissionBroker {
 
     static func permissionRequestMessage(
         requestID: String,
-        request: AgentToolAuthorizationRequest,
-        timeoutNanoseconds: UInt64 = TerminalTelegramPermissionBroker.defaultTimeoutNanoseconds
+        request: AgentToolAuthorizationRequest
     ) -> String {
         var lines = [
             "🔐 Permission required",
@@ -290,7 +287,7 @@ actor TerminalTelegramPermissionBroker {
             request.command,
             ""
         ]
-        if let deadline = Self.timeoutDescription(timeoutNanoseconds) {
+        if let deadline = Self.timeoutDescription(TerminalTelegramPermissionBroker.defaultTimeoutNanoseconds) {
             lines.append("Reply within \(deadline):")
         } else {
             lines.append("Reply with:")

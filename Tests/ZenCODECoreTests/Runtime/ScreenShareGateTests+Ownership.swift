@@ -7,7 +7,6 @@
 
 import FeatureKit
 import Foundation
-import Synchronization
 import Testing
 @testable import ZenCODERuntime
 
@@ -349,11 +348,7 @@ extension ScreenShareGateTests {
             let other = Owner(executorID: UUID(), sessionID: "session-other")
             #expect(fixture.share.begin(owner: other) != nil)
 
-            let result = await fixture.executor.execute(
-                sessionID: "session-1",
-                toolCall: screenCall("status"),
-                workingDirectory: screenShareWorkspace
-            )
+            let result = await fixture.execute(screenCall("status"))
 
             #expect(result.status != .failed)
             #expect(result.output.contains("The screen is shared by another session"))
@@ -364,11 +359,7 @@ extension ScreenShareGateTests {
             let owner = fixture.owner("session-1")
             fixture.share.endAll()
             #expect(fixture.share.begin(owner: owner) != nil)
-            let reached = await fixture.executor.execute(
-                sessionID: "session-1",
-                toolCall: screenCall("status"),
-                workingDirectory: screenShareWorkspace
-            )
+            let reached = await fixture.execute(screenCall("status"))
             #expect(!reached.output.contains("The screen is shared by another session"))
             #expect(await fixture.runtime.persistentProcessesByFeatureID.count == 1)
         }
@@ -425,11 +416,7 @@ extension ScreenShareGateTests {
             let other = Owner(executorID: UUID(), sessionID: "session-other")
             #expect(fixture.share.begin(owner: other) != nil)
 
-            let refused = await fixture.executor.execute(
-                sessionID: "session-1",
-                toolCall: screenCall("stop"),
-                workingDirectory: screenShareWorkspace
-            )
+            let refused = await fixture.execute(screenCall("stop"))
 
             #expect(refused.status == .failed)
             #expect(refused.output.contains("only that session can stop it"))
@@ -441,11 +428,7 @@ extension ScreenShareGateTests {
             let owner = fixture.owner("session-1")
             fixture.share.endAll()
             #expect(fixture.share.begin(owner: owner) != nil)
-            let reached = await fixture.executor.execute(
-                sessionID: "session-1",
-                toolCall: screenCall("stop"),
-                workingDirectory: screenShareWorkspace
-            )
+            let reached = await fixture.execute(screenCall("stop"))
             #expect(!reached.output.contains("only that session can stop it"))
             #expect(await fixture.runtime.persistentProcessesByFeatureID.count == 1)
             #expect(fixture.share.activeOwner() == nil)
@@ -476,69 +459,6 @@ extension ScreenShareGateTests {
                 featureResult(streaming: false)
             }
             #expect(fixture.share.activeOwner() == nil)
-        }
-    }
-
-    @Test(arguments: [false, true])
-    func normalizedPointerInputRequiresAnImageFromTheSameSession(batch: Bool) async throws {
-        try await withIsolatedSupportDirectory {
-            let fixture = makeFixture()
-            let owner = fixture.owner("session-1")
-            let share = fixture.share
-            let click: [String: Any] = ["action": "click", "coordinate_space": "screen_normalized", "x": 0.5, "y": 0.5]
-            let arguments: [String: Any] = batch ? ["action": "batch", "steps": [click]] : click
-            let call = DirectAgentToolCall(
-                id: UUID().uuidString, name: "macos.run", argumentsObject: arguments,
-                argumentsJSON: String(decoding: try JSONSerialization.data(withJSONObject: arguments), as: UTF8.self)
-            )
-            func invoke(_ session: String?, expecting id: UUID? = nil) async throws {
-                let result = try await fixture.executor.trackingScreenShare(sessionID: session, toolCall: call) { actual in
-                    #expect(id != nil && actual == id)
-                    return featureResult(streaming: false)
-                }
-                #expect(result != nil)
-            }
-
-            await #expect(throws: DirectToolError.self) { try await invoke("session-1") }
-            let first = try #require(share.begin(owner: owner))
-            await #expect(throws: DirectToolError.self) { try await invoke("session-1") }
-            share.receiveForCapture(gateFrameEvent(sequence: 1))
-            await #expect(throws: DirectToolError.self) { try await invoke(nil) }
-            await #expect(throws: DirectToolError.self) { try await invoke("session-2") }
-            try await invoke("session-1", expecting: first.id)
-            #expect(share.activeCapture() == first)
-            share.markImagesUnsupported(owner)
-            await #expect(throws: DirectToolError.self) { try await invoke("session-1") }
-            share.end(owner: owner)
-            let next = try #require(share.begin(owner: owner, awaitingStart: true))
-            share.receiveForCapture(gateFrameEvent(sequence: 1))
-            await #expect(throws: DirectToolError.self) { try await invoke("session-1") }
-            try #require(share.confirmStart(next))
-            try await invoke("session-1", expecting: next.id)
-            share.end(owner: owner)
-            await #expect(throws: DirectToolError.self) { try await invoke("session-1") }
-        }
-    }
-
-    @Test
-    func otherToolsAreInvokedAsTheyAre() async throws {
-        try await withIsolatedSupportDirectory {
-            let fixture = makeFixture()
-            let owner = fixture.owner("session-1")
-            #expect(fixture.share.begin(owner: owner) != nil)
-            let probe = InvocationProbe()
-
-            let result = try await fixture.executor.trackingScreenShare(
-                sessionID: "session-1",
-                toolCall: screenCall("start", toolName: "macos.run")
-            ) { _ in
-                probe.record(activeOwner: nil)
-                return featureResult(streaming: false)
-            }
-
-            #expect(result != nil)
-            #expect(probe.invocations == 1)
-            #expect(fixture.share.activeOwner() == owner)
         }
     }
 }

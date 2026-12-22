@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 /// Supplies one authoritative model-catalog snapshot for an `agent.create`
 /// batch. The snapshot includes provider configuration and credentials needed to

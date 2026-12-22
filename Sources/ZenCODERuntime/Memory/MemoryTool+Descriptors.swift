@@ -10,6 +10,17 @@
 import ToolCore
 
 extension MemoryTool {
+    /// The input of the tools that take only the id of an entry.
+    private static let entryIDInputSchema = """
+    {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" }
+      },
+      "required": ["id"]
+    }
+    """
+
     private static let readDescriptor = ToolDescriptor(
             name: "memory.read",
             title: "Memory Read",
@@ -70,15 +81,7 @@ extension MemoryTool {
             name: "memory.get",
             title: "Memory Get",
             description: "Returns one durable journal entry by id with its full content and metadata, whether active or archived.",
-            inputSchema: """
-            {
-              "type": "object",
-              "properties": {
-                "id": { "type": "string" }
-              },
-              "required": ["id"]
-            }
-            """,
+            inputSchema: entryIDInputSchema,
             presentation: .standard(
                 title: "Memory entry",
                 action: "Get",
@@ -139,15 +142,7 @@ extension MemoryTool {
             name: "memory.archive",
             title: "Memory Archive",
             description: "Archives a stale, incorrect, or no-longer-useful journal entry by id. It stops influencing retrieval and resume context but is not deleted; memory.restore brings it back.",
-            inputSchema: """
-            {
-              "type": "object",
-              "properties": {
-                "id": { "type": "string" }
-              },
-              "required": ["id"]
-            }
-            """,
+            inputSchema: entryIDInputSchema,
             presentation: .standard(
                 title: "Memory entry",
                 action: "Archive",
@@ -160,15 +155,7 @@ extension MemoryTool {
             name: "memory.restore",
             title: "Memory Restore",
             description: "Restores an archived journal entry by id so it takes part in retrieval and automatic recall again.",
-            inputSchema: """
-            {
-              "type": "object",
-              "properties": {
-                "id": { "type": "string" }
-              },
-              "required": ["id"]
-            }
-            """,
+            inputSchema: entryIDInputSchema,
             presentation: .standard(
                 title: "Memory entry",
                 action: "Restore",

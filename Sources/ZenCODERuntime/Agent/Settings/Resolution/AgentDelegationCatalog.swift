@@ -163,12 +163,9 @@ public enum AgentDelegationCatalogSnapshot: Sendable {
     /// Whether the environment or any configured account supplies usable
     /// credentials. The project's active account is always a configured one;
     /// unusable tokens of that account surface at the request.
-    static func hasUsableChatGPTCredentials(
-        _ accounts: [CodexAgentCredentials],
-        environment: [String: String] = ProcessInfo.processInfo.environment
-    ) -> Bool {
-        if let accessToken = environment["CHATGPT_ACCESS_TOKEN"]?.nilIfBlank {
-            return environment["CHATGPT_ACCOUNT_ID"]?.nilIfBlank != nil
+    static func hasUsableChatGPTCredentials(_ accounts: [CodexAgentCredentials]) -> Bool {
+        if let accessToken = ProcessInfo.processInfo.environment["CHATGPT_ACCESS_TOKEN"]?.nilIfBlank {
+            return ProcessInfo.processInfo.environment["CHATGPT_ACCOUNT_ID"]?.nilIfBlank != nil
                 || (try? ChatGPTSubscriptionAuthService.chatGPTAccountID(from: accessToken)) != nil
         }
         return accounts.contains { credentials in
@@ -178,12 +175,9 @@ public enum AgentDelegationCatalogSnapshot: Sendable {
         }
     }
 
-    static func hasUsableAnthropicCredentials(
-        _ accounts: [AnthropicSubscriptionCredentials],
-        environment: [String: String] = ProcessInfo.processInfo.environment
-    ) -> Bool {
-        if environment["ANTHROPIC_OAUTH_TOKEN"]?.nilIfBlank != nil
-            || environment["ANTHROPIC_ACCESS_TOKEN"]?.nilIfBlank != nil {
+    static func hasUsableAnthropicCredentials(_ accounts: [AnthropicSubscriptionCredentials]) -> Bool {
+        if ProcessInfo.processInfo.environment["ANTHROPIC_OAUTH_TOKEN"]?.nilIfBlank != nil
+            || ProcessInfo.processInfo.environment["ANTHROPIC_ACCESS_TOKEN"]?.nilIfBlank != nil {
             return true
         }
         return accounts.contains { credentials in

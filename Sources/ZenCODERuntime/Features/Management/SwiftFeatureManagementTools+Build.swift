@@ -8,7 +8,6 @@
 //  invocation and the executor seam used in tests.
 //
 
-import FeatureKit
 import Foundation
 import ToolCore
 

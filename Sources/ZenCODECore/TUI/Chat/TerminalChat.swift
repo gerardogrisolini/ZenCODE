@@ -221,13 +221,11 @@ public final class TerminalChat {
         stdinIsTerminal: Bool,
         sessionRunner: AgentCoreSessionRunner? = nil,
         sessionHost: ChatSessionHost? = nil,
-        permissionAuthorizer: LocalExecPermissionAuthorizer? = nil,
-        telegramTransportFactory: (@Sendable () -> any TelegramHTTPTransport)?,
-        renderCoordinator: TerminalChatRenderCoordinator? = nil
+        permissionAuthorizer: LocalExecPermissionAuthorizer? = nil
     ) {
         self.configuration = configuration
         self.stdinIsTerminal = stdinIsTerminal
-        self.renderCoordinator = renderCoordinator ?? TerminalChatRenderCoordinator(
+        self.renderCoordinator = TerminalChatRenderCoordinator(
             stdinIsTerminal: stdinIsTerminal
         )
         self.statusBar = TerminalStatusBar(
@@ -253,9 +251,6 @@ public final class TerminalChat {
         self.sessionHost = host
         self.sessionRunner = host.runner
         self.featureRuntime = host.runner.swiftFeatureRuntime
-        if let telegramTransportFactory {
-            host.telegramTransportFactory = telegramTransportFactory
-        }
         let chatSessionPresenter = TerminalChatSessionPresenter()
         // Menus and line input need an interactive terminal.
         let interactionHost = TerminalInteractionHost(

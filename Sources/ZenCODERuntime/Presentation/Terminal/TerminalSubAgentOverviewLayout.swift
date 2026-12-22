@@ -56,13 +56,10 @@ package enum TerminalSubAgentOverviewLayout {
         /// Complete model messages are emitted only after their delta stream has
         /// reached a semantic boundary. Do not tail-truncate them: the update is
         /// published once, with the whole message kept together.
-        package static func complete(
-            _ text: String,
-            indentation: Int = 3
-        ) -> Line {
+        package static func complete(_ text: String) -> Line {
             Line(
                 text: text,
-                indentation: indentation,
+                indentation: 3,
                 maxWrappedLines: .max,
                 dimPrefix: false,
                 clipsOverflowWithoutEllipsis: false
@@ -153,24 +150,33 @@ package enum TerminalSubAgentOverviewLayout {
         if let latestError = snapshot.latestError?.nilIfBlank {
             return SubAgentPresentation.errorPrefix + InlineTextTruncation.inlineText(latestError)
         }
-        return inlineActivityLines(snapshot).first?.text
+        // The inline density, the only one a remote chat shows, keeps the first thinking line.
+        return activityLines(for: snapshot, density: .inline).first?.text
     }
 
-    /// The activity lines of the inline density, the only one a remote chat
-    /// shows: the terminal's `activityLines(_:toolPresentation:density:)`
-    /// without a tool presentation. The inline row keeps only the first
-    /// thinking line, the stable title, so the model-authored paragraph the
-    /// terminal renders below it is never part of this density.
-    private static func inlineActivityLines(
-        _ snapshot: DirectSubAgentRuntime.AgentSnapshot
+    /// The activity lines of `snapshot`. `thinkingParagraphLine` renders the model-authored paragraph of a
+    /// thinking phase and `toolLines` the current tool: without them, as in a remote chat, the thinking
+    /// phase is its stable title alone and the tool is its fallback line.
+    package static func activityLines(
+        for snapshot: DirectSubAgentRuntime.AgentSnapshot,
+        density: Density,
+        thinkingParagraphLine: (String) -> Line? = { _ in nil },
+        toolLines: (() -> [Line])? = nil
     ) -> [Line] {
-        let density = Density.inline
         let activity = SubAgentActivity(snapshot)
         var lines: [Line] = []
 
         switch activity.phase {
-        case .thinking:
+        case let .thinking(paragraph):
+            // Mirror the coordinator's two-level thinking layout: its stable
+            // title is always emitted first, and the model-authored paragraph
+            // occupies the separate rewrite slot below it. Therefore a new
+            // paragraph can replace only the value without ever turning the
+            // title into a growing transcript.
             lines.append(thinkingPlaceholderLine)
+            if let paragraph, let line = thinkingParagraphLine(paragraph) {
+                lines.append(line)
+            }
         case let .message(text):
             lines.append(
                 entryLine(
@@ -183,13 +189,17 @@ package enum TerminalSubAgentOverviewLayout {
         }
 
         if let toolName = activity.toolName {
-            lines.append(
-                toolFallbackLine(
-                    name: toolName,
-                    target: activity.toolTarget,
-                    density: density
+            if let toolLines {
+                lines.append(contentsOf: toolLines())
+            } else {
+                lines.append(
+                    toolFallbackLine(
+                        name: toolName,
+                        target: activity.toolTarget,
+                        density: density
+                    )
                 )
-            )
+            }
         }
 
         if activity.showsThinkingPlaceholder {
@@ -197,6 +207,9 @@ package enum TerminalSubAgentOverviewLayout {
         }
 
         if let limit = density.activityLineLimit, lines.count > limit {
+            // A constrained presentation may omit the replaceable value, but
+            // never the thinking header. This retains the coordinator's stable
+            // title even in the one-row dense fallback.
             if case .thinking = activity.phase {
                 lines = Array(lines.prefix(limit))
             } else {

@@ -326,12 +326,11 @@ struct TerminalTelegramSendRichMessageRequest: Encodable {
     let messageThreadID: Int?
 
     init(
-        chatID: Int64, richMessage: TerminalTelegramInputRichMessage,
-        replyMarkup: TerminalTelegramReplyMarkup?, messageThreadID: Int? = nil
+        chatID: Int64, richMessage: TerminalTelegramInputRichMessage, messageThreadID: Int? = nil
     ) {
         self.chatID = chatID
         self.richMessage = richMessage
-        self.replyMarkup = replyMarkup
+        self.replyMarkup = nil
         self.messageThreadID = messageThreadID
     }
 }

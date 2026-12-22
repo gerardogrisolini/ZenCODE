@@ -101,21 +101,7 @@ extension SwiftFeatureRuntime {
     }
 
     private static func renderOutput(_ output: JSONValue?) -> String {
-        guard let output else {
-            return "<no output>"
-        }
-        switch output {
-        case let .string(value):
-            return value
-        case let .number(value):
-            return "\(value)"
-        case let .bool(value):
-            return "\(value)"
-        case .null:
-            return "null"
-        case .array, .object:
-            return output.prettyPrinted()
-        }
+        output?.renderedText ?? "<no output>"
     }
 
     private static func runtimeAttachments(

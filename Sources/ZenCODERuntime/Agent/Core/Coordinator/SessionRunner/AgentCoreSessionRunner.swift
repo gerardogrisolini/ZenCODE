@@ -6,8 +6,6 @@
 //
 
 import Foundation
-import Synchronization
-import ToolCore
 
 public actor AgentCoreSessionRunner {
     /// Thrown internally when a backend creation is fenced out by a concurrent

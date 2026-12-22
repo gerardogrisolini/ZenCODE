@@ -201,11 +201,11 @@ struct ZenAttachmentPreviewView: View {
 
     /// `size` scaled down to fit `bounds`, keeping its proportions; a size
     /// that fits already is kept as it is. `.zero` for an empty size.
-    static func fittedSize(_ size: CGSize, in bounds: CGSize = maximumSize) -> CGSize {
+    static func fittedSize(_ size: CGSize) -> CGSize {
         guard size.width > 0, size.height > 0 else {
             return .zero
         }
-        let scale = min(1, bounds.width / size.width, bounds.height / size.height)
+        let scale = min(1, maximumSize.width / size.width, maximumSize.height / size.height)
         return CGSize(
             width: max(1, (size.width * scale).rounded()),
             height: max(1, (size.height * scale).rounded())

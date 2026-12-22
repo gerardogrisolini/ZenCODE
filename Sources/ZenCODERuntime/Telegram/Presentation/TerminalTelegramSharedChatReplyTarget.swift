@@ -9,7 +9,6 @@
 //
 
 import Foundation
-import ToolCore
 
 /// Resolved destination of a Telegram reply to a forwarded shared-chat card.
 ///

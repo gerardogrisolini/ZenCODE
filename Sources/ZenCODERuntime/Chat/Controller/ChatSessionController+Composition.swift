@@ -442,8 +442,7 @@ extension ChatSessionController {
         hostedModel: AgentSettingsModelManifest?,
         explicitModelID: String?,
         agentModelID: String?,
-        agentThinkingSelection: AgentThinkingSelection? = nil,
-        manifest: AgentSettingsManifest? = AgentSettingsManifestStore.load()
+        agentThinkingSelection: AgentThinkingSelection? = nil
     ) -> AgentThinkingSelection? {
         if let manualThinkingSelectionOverride {
             return manualThinkingSelectionOverride
@@ -456,7 +455,7 @@ extension ChatSessionController {
             explicitModelID: explicitModelID,
             agentModelID: agentModelID,
             agentThinkingSelection: agentThinkingSelection,
-            manifest: manifest
+            manifest: AgentSettingsManifestStore.load()
         )
     }
 
@@ -472,90 +471,6 @@ extension ChatSessionController {
         for model: AgentSettingsModelManifest
     ) -> AgentModelBinding? {
         ChatModelCatalog.modelBinding(of: selection.agent, for: model)
-    }
-
-    // MARK: - Tools
-
-    package func selectedAllowedToolNames(
-        discoverExternalTools: Bool = true
-    ) async -> Set<String> {
-        let intrinsicToolNames = intrinsicAllowedToolNamesForSelectedAgent()
-        let baseItems = await toolSelectionItems()
-        guard !selection.toolKeys.isEmpty else {
-            return allowedToolNamesIncludingSelectedPromptSkills(
-                intrinsicToolNames
-            )
-        }
-
-        selection.toolKeys = TerminalToolSelectionCatalog.normalizedSelectionKeys(
-            selection.toolKeys,
-            items: baseItems
-        )
-        _ = discoverExternalTools
-        let items = baseItems
-        var allowedToolNames = TerminalToolSelectionCatalog.allowedToolNames(
-            for: selection.toolKeys,
-            items: items
-        )
-        allowedToolNames.formUnion(intrinsicToolNames)
-        return allowedToolNamesIncludingSelectedPromptSkills(allowedToolNames)
-    }
-
-    /// The tool groups the session can select: the feature tools of the
-    /// environment's feature runtime and the MCP tools known to the
-    /// management runtime, plus `additionalDescriptors`.
-    package func toolSelectionItems(
-        additionalDescriptors: [DirectToolDescriptor] = []
-    ) async -> [TerminalToolSelectionItem] {
-        let knownMCPDescriptors = await managementRuntime?.knownMCPToolDescriptors(
-            allowedToolNames: nil,
-            preferredWorkspaceRootURL: workingDirectory,
-            sessionID: nil
-        ) ?? []
-        let featureStatuses = await environment.featureRuntime?.featureStatuses(
-            includeTools: true,
-            includeDisabled: true
-        ) ?? []
-        return Self.toolSelectionItems(
-            featureStatuses: featureStatuses,
-            additionalDescriptors: DirectToolExecutor.canonicalized(
-                knownMCPDescriptors + additionalDescriptors
-            )
-        )
-    }
-
-    nonisolated static func toolSelectionItems(
-        featureStatuses: [SwiftFeatureStatus],
-        additionalDescriptors: [DirectToolDescriptor] = []
-    ) -> [TerminalToolSelectionItem] {
-        TerminalToolSelectionCatalog.items(
-            featureStatuses: featureStatuses,
-            additionalDescriptors: additionalDescriptors
-        )
-    }
-
-    func intrinsicAllowedToolNamesForSelectedAgent() -> Set<String> {
-        AgentProfileStore.isBuilderAgent(selection.agent)
-            ? AgentProfileStore.featureManagementToolNames
-            : []
-    }
-
-    /// The tool selection keys that `rawValues` (tool references such as an
-    /// agent profile's `tools`) name among `items`.
-    package nonisolated static func toolSelectionKeys(
-        from rawValues: [String],
-        items: [TerminalToolSelectionItem]
-    ) -> Set<String> {
-        var selectedKeys = Set<String>()
-        for rawValue in rawValues {
-            selectedKeys.formUnion(
-                TerminalToolSelectionCatalog.selectionKeys(
-                    for: rawValue,
-                    items: items
-                )
-            )
-        }
-        return selectedKeys
     }
 }
 

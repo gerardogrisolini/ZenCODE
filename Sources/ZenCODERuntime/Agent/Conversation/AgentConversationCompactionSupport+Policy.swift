@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 public enum AgentConversationCompactionPolicy {
     /// Fraction of the budget that triggers a compaction.

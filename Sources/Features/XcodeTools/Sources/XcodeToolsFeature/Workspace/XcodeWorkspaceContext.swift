@@ -21,10 +21,7 @@ public nonisolated struct XcodeWorkspaceContext: Hashable, Sendable {
     }
 
     public var normalizedWorkspaceRootPath: String? {
-        XcodeWorkspaceContext.normalizedProjectRootPath(
-            explicitPath: nil,
-            workspacePath: workspacePath
-        )
+        XcodeWorkspaceContext.normalizedProjectRootPath(workspacePath: workspacePath)
     }
 
     public static func contexts(fromListWindowsResult result: JSONValue) -> [XcodeWorkspaceContext] {
@@ -113,10 +110,7 @@ public nonisolated struct XcodeWorkspaceContext: Hashable, Sendable {
         }
 
         return XcodeWorkspaceContext(
-            workspacePath: normalizedProjectRootPath(
-                explicitPath: nil,
-                workspacePath: normalizedWorkspacePath
-            ),
+            workspacePath: normalizedProjectRootPath(workspacePath: normalizedWorkspacePath),
             defaultTabIdentifier: normalizedOptional(tabIdentifier)
         )
     }
@@ -132,10 +126,7 @@ public nonisolated struct XcodeWorkspaceContext: Hashable, Sendable {
         }
 
         return XcodeWorkspaceContext(
-            workspacePath: normalizedProjectRootPath(
-                explicitPath: nil,
-                workspacePath: normalizedWorkspacePath
-            ),
+            workspacePath: normalizedProjectRootPath(workspacePath: normalizedWorkspacePath),
             defaultTabIdentifier: normalizedTabIdentifier
         )
     }
@@ -176,11 +167,7 @@ public nonisolated struct XcodeWorkspaceContext: Hashable, Sendable {
         return rawPath
     }
 
-    public static func normalizedProjectRootPath(explicitPath: String?, workspacePath: String?) -> String? {
-        if let explicitPath = normalizedPath(explicitPath) {
-            return explicitPath
-        }
-
+    public static func normalizedProjectRootPath(workspacePath: String?) -> String? {
         guard let workspacePath = normalizedPath(workspacePath) else {
             return nil
         }

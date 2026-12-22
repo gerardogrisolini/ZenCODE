@@ -12,6 +12,16 @@ package struct ScoredMemoryID: Codable, Sendable, Equatable {
     }
 }
 
+extension Sequence where Element == ScoredMemoryID {
+    /// The `limit` best entries: by descending score, the id breaking a tie.
+    func ranked(keeping limit: Int) -> [ScoredMemoryID] {
+        Array(sorted {
+            if $0.score == $1.score { return $0.id < $1.id }
+            return $0.score > $1.score
+        }.prefix(limit))
+    }
+}
+
 struct MemoryCandidate: Sendable, Equatable {
     public var memory: EngineMemoryEntry
     public var score: Float
@@ -125,12 +135,7 @@ enum MemorySearch {
 
         return scored
             .filter { $0.score >= floor }
-            .sorted {
-                if $0.score == $1.score { return $0.id < $1.id }
-                return $0.score > $1.score
-            }
-            .prefix(limit)
-            .map { $0 }
+            .ranked(keeping: limit)
     }
 
     /// Fewest eligible vectors for which the z-score gate is applied.
@@ -230,8 +235,6 @@ enum MemorySearch {
         queries: [String],
         scope: EngineMemoryScope = .all,
         limit: Int = 10,
-        k1: Float = 1.2,
-        b: Float = 0.75,
         requireActive: Bool = true,
         tokenizationCache: MemoryTokenizationCache = .shared
     ) -> [[ScoredMemoryID]] {
@@ -252,7 +255,7 @@ enum MemorySearch {
                 tokenizationCache: tokenizationCache
             )
             corpus = shared
-            rankings.append(shared.bm25(queryTokens: queryTokens, limit: limit, k1: k1, b: b))
+            rankings.append(shared.bm25(queryTokens: queryTokens, limit: limit, k1: 1.2, b: 0.75))
         }
         return rankings
     }
@@ -365,12 +368,7 @@ enum MemorySearch {
             let score = Float(tagMatches) * 2 + Float(entityMatches)
             return score > 0 ? ScoredMemoryID(id: memory.id, score: score) : nil
         }
-        .sorted {
-            if $0.score == $1.score { return $0.id < $1.id }
-            return $0.score > $1.score
-        }
-        .prefix(limit)
-        .map { $0 }
+        .ranked(keeping: limit)
     }
 
     public static func tokens(_ text: String) -> [String] {

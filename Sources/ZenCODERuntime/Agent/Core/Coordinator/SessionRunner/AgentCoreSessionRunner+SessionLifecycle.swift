@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 extension AgentCoreSessionRunner {
     public func activeToolDescriptors(
@@ -32,18 +31,7 @@ extension AgentCoreSessionRunner {
         guard let configuration = sessions[sessionID] else {
             return nil
         }
-        return AgentRuntimeSessionSnapshot(
-            sessionID: configuration.sessionID,
-            modelID: configuration.modelID,
-            workingDirectoryPath: configuration.workingDirectoryPath,
-            systemPrompt: configuration.systemPrompt,
-            dynamicContext: configuration.dynamicContext,
-            cacheKey: configuration.cacheKey,
-            history: configuration.history,
-            allowedToolNames: configuration.allowedToolNames,
-            thinkingSelection: configuration.thinkingSelection,
-            preserveThinking: configuration.preserveThinking
-        )
+        return AgentRuntimeSessionSnapshot(configuration: configuration)
     }
 
     @discardableResult
@@ -85,13 +73,7 @@ extension AgentCoreSessionRunner {
         let currentSnapshot = await backend?.snapshotSession(id: sessionID)
             ?? lastKnownSessionSnapshots[sessionID]
             ?? AgentRuntimeSessionSnapshot(configuration: baseConfiguration)
-        guard isCurrentBackendGeneration(generation),
-              isCurrentSessionGeneration(
-                  expectedSessionGeneration,
-                  for: sessionID
-              ) else {
-            return false
-        }
+        guard isStillCurrent(generation, expectedSessionGeneration, for: sessionID) else { return false }
         let replacement = currentSnapshot.replacingHistory(history)
         let replacementConfiguration = baseConfiguration.replacingRuntimeState(
             with: replacement
@@ -99,13 +81,7 @@ extension AgentCoreSessionRunner {
 
         if let backend {
             await backend.clearSession(id: sessionID)
-            guard isCurrentBackendGeneration(generation),
-                  isCurrentSessionGeneration(
-                      expectedSessionGeneration,
-                      for: sessionID
-                  ) else {
-                return false
-            }
+            guard isStillCurrent(generation, expectedSessionGeneration, for: sessionID) else { return false }
             await backend.createSession(
                 id: replacement.sessionID,
                 cwd: replacement.workingDirectoryPath,
@@ -117,13 +93,7 @@ extension AgentCoreSessionRunner {
                 thinkingSelection: replacement.thinkingSelection,
                 preserveThinking: replacement.preserveThinking
             )
-            guard isCurrentBackendGeneration(generation),
-                  isCurrentSessionGeneration(
-                      expectedSessionGeneration,
-                      for: sessionID
-                  ) else {
-                return false
-            }
+            guard isStillCurrent(generation, expectedSessionGeneration, for: sessionID) else { return false }
         }
         sessions[sessionID] = replacementConfiguration
         lastKnownSessionSnapshots[sessionID] = replacement

@@ -83,8 +83,7 @@ extension SwiftFeatureRuntime {
             sourceDirectoryURL: sourceDirectoryURL,
             zenPackageRootURL: zenPackageRootURL,
             displayName: Self.adoptedDisplayName(for: definition.id),
-            enabled: enabled,
-            overwrite: true
+            enabled: enabled
         )
 
         let sourcePaths = swiftSourcePaths(

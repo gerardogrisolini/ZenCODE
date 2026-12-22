@@ -9,7 +9,6 @@
 //
 
 import Foundation
-import ToolCore
 import ZenCODERuntime
 
 extension TerminalSubAgentDetailController {
@@ -23,7 +22,7 @@ extension TerminalSubAgentDetailController {
         /// such agent or the agent's backend was shut down.
         var transcript: @Sendable (_ agentID: String) async -> ChatSubAgentTranscript?
         /// Waits for a duration; throws when its task is cancelled.
-        var sleep: @Sendable (Duration) async throws -> Void
+        var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
         /// The rows and columns of the panel's frame, read at every frame.
         var viewport: @ChatSessionActor () -> (rows: Int, columns: Int)
         /// Shows a frame: exactly `viewport().rows` lines, each
@@ -53,7 +52,7 @@ extension TerminalSubAgentDetailController {
         /// the agent's lifecycle.
         var updateInterval: Duration
         /// The wait before a finished snapshot stream is subscribed again.
-        var resubscribeInterval: Duration
+        var resubscribeInterval: Duration = .seconds(1)
         /// How often the viewport is compared with the last frame's.
         var viewportPollInterval: Duration
         /// Subscribes `observer` to the terminal resize signals and returns
@@ -72,16 +71,13 @@ extension TerminalSubAgentDetailController {
             sharedChatUnreadCount: @escaping @ChatSessionActor () -> Int = { 0 },
             modelTitleResolver: @escaping (String) -> String = { $0 },
             standardErrorIsTerminal: Bool,
-            sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
             updateInterval: Duration = .milliseconds(500),
-            resubscribeInterval: Duration = .seconds(1),
             viewportPollInterval: Duration = .milliseconds(200),
             subscribeResize: @escaping (_ observer: @escaping @Sendable () -> Void) -> (@Sendable () -> Void)
                 = TerminalPanelViewportWatch.subscribeToTerminalResize
         ) {
             self.snapshotEvents = snapshotEvents
             self.transcript = transcript
-            self.sleep = sleep
             self.viewport = viewport
             self.present = present
             self.isCancelled = isCancelled
@@ -92,7 +88,6 @@ extension TerminalSubAgentDetailController {
             self.modelTitleResolver = modelTitleResolver
             self.standardErrorIsTerminal = standardErrorIsTerminal
             self.updateInterval = updateInterval
-            self.resubscribeInterval = resubscribeInterval
             self.viewportPollInterval = viewportPollInterval
             self.subscribeResize = subscribeResize
         }

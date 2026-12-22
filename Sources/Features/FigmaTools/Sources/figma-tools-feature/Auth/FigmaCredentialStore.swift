@@ -44,13 +44,13 @@ struct FigmaCredentialStore: Sendable {
     /// Returns the stored login, `nil` when nobody is signed in. A store that
     /// is unreadable, corrupt, or accessible to other users is reported as
     /// `invalidCredentialStore`, which makes the caller sign in again.
-    func load(fileManager: FileManager = .default) throws -> FigmaStoredCredential? {
-        guard fileManager.fileExists(atPath: fileURL.path) else { return nil }
-        if let permissions = (try? fileManager.attributesOfItem(atPath: fileURL.path))?[.posixPermissions] as? NSNumber,
+    func load() throws -> FigmaStoredCredential? {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
+        if let permissions = (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.posixPermissions] as? NSNumber,
            permissions.intValue & 0o077 != 0 {
             throw FigmaToolsError.invalidCredentialStore("the login file is accessible to other users")
         }
-        guard let data = fileManager.contents(atPath: fileURL.path) else {
+        guard let data = FileManager.default.contents(atPath: fileURL.path) else {
             throw FigmaToolsError.invalidCredentialStore("the login file cannot be read")
         }
         let decoder = JSONDecoder()
@@ -62,14 +62,14 @@ struct FigmaCredentialStore: Sendable {
         return credential
     }
 
-    func save(_ credential: FigmaStoredCredential, fileManager: FileManager = .default) throws {
+    func save(_ credential: FigmaStoredCredential) throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(credential)
 
         do {
-            try FeaturePrivateFile.replace(fileURL, with: data, fileManager: fileManager)
+            try FeaturePrivateFile.replace(fileURL, with: data, fileManager: .default)
         } catch let failure as FeaturePrivateFile.Failure {
             throw FigmaToolsError.invalidCredentialStore(
                 "unable to \(failure.step.rawValue) the login file (errno \(failure.code))"

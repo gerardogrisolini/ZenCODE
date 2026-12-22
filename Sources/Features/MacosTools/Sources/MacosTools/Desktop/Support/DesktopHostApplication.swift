@@ -17,13 +17,12 @@ enum DesktopHostApplication {
     static func firstApplicationAncestorProcess(
         startingAt pid: pid_t,
         parentOf: (pid_t) -> pid_t?,
-        applicationName: (pid_t) -> String?,
-        maximumDepth: Int = 32
+        applicationName: (pid_t) -> String?
     ) -> Host? {
         var visited = Set<pid_t>()
         var current = pid
         var depth = 0
-        while current > 1, depth < maximumDepth, visited.insert(current).inserted {
+        while current > 1, depth < 32, visited.insert(current).inserted {
             if let name = applicationName(current) { return Host(pid: current, name: name) }
             guard let parent = parentOf(current) else { return nil }
             current = parent

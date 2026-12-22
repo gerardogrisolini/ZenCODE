@@ -7,7 +7,6 @@
 
 import Foundation
 import NIOCore
-import NIOHTTP1
 import Synchronization
 
 /// Limits of the idle HTTP/1.1 connections one transport keeps for reuse.

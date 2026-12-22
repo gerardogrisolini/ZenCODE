@@ -2,9 +2,6 @@ import Foundation
 import NIOCore
 import NIOHTTP1
 import NIOPosix
-import NIOSSL
-import NIOWebSocket
-import Synchronization
 
 /// Shared cross-platform SwiftNIO transport for remote generation clients.
 ///
@@ -49,13 +46,10 @@ public final class RemoteTransportCore: Sendable {
     /// Same as `init(maximumCollectedResponseBodyBytes:)`, on the shared
     /// group, with explicit limits for the idle HTTP/1.1 connections, which
     /// tests change.
-    init(
-        maximumCollectedResponseBodyBytes: Int = RemoteTransportCore.defaultMaximumCollectedResponseBodyBytes,
-        httpPoolConfiguration: RemoteHTTPConnectionPoolConfiguration
-    ) {
+    init(httpPoolConfiguration: RemoteHTTPConnectionPoolConfiguration) {
         eventLoopGroup = NIOSingletons.posixEventLoopGroup
         ownsEventLoopGroup = false
-        self.maximumCollectedResponseBodyBytes = max(1, maximumCollectedResponseBodyBytes)
+        self.maximumCollectedResponseBodyBytes = max(1, RemoteTransportCore.defaultMaximumCollectedResponseBodyBytes)
         lifecycle = RemoteTransportLifecycle(httpPoolConfiguration: httpPoolConfiguration)
     }
 

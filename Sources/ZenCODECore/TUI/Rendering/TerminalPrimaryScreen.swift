@@ -174,7 +174,6 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
     private func noteResize() {
         TerminalOutputSynchronization.withTransaction {
             guard !disabled else { return }
-            reports.recordDiagnostic("screen.resize seen=\(seenResize) physical=\(resizeGeneration()) query=\(queryGeneration.map(String.init) ?? "none")")
             // Behind the full-screen modal no anchor is resolved until it
             // ends, and its frame is drawn whole for each geometry: the keys
             // keep reaching it, and leaving it suspends them if the main
@@ -233,7 +232,6 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
         guard !disabled, queryGeneration == nil else { return }
         let generation = resizeGeneration()
         queryGeneration = generation
-        reports.recordDiagnostic("screen.query generation=\(generation) rows=\(geometry.rows) columns=\(geometry.columns) reserved=\(reservedRows)")
         revision &+= 1
         // request only arms the demultiplexer. It never reads or acquires the
         // raw-input lock, and this transaction is NOT held while waiting.
@@ -244,13 +242,10 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
             return
         }
         output("\u{1B}[6n")
-        reports.recordDiagnostic("screen.query.written generation=\(generation)")
     }
 
     private func completeAnchor(_ result: Result<TerminalCursorReport.Position, TerminalCursorReport.Failure>, generation: UInt64) {
-        reports.recordDiagnostic("screen.completion.wait generation=\(generation) result=\(result)")
         TerminalOutputSynchronization.withTransaction {
-            reports.recordDiagnostic("screen.completion.locked generation=\(generation) physical=\(resizeGeneration()) query=\(queryGeneration.map(String.init) ?? "none") disabled=\(disabled) rows=\(geometry.rows) columns=\(geometry.columns) reserved=\(reservedRows)")
             guard !disabled, queryGeneration == generation else { return }
             if isAlternateScreenActive {
                 // Not expected: no query is written while the alternate screen
@@ -274,7 +269,6 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
                 queryGeneration = nil
                 reports.suspendInput()
                 let requery = committedGeneration == resizeGeneration()
-                reports.recordDiagnostic("screen.query.superseded generation=\(generation) physical=\(resizeGeneration()) committed=\(committedGeneration) requery=\(requery)")
                 if requery { requestAnchor() }
                 return
             }

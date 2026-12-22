@@ -159,12 +159,7 @@ struct MemoryLexicalCorpus: Sendable {
             }
             return score > 0 ? ScoredMemoryID(id: document.id, score: score) : nil
         }
-        .sorted {
-            if $0.score == $1.score { return $0.id < $1.id }
-            return $0.score > $1.score
-        }
-        .prefix(limit)
-        .map { $0 }
+        .ranked(keeping: limit)
     }
 }
 
@@ -195,7 +190,6 @@ struct MemoryLexicalRetrieval: Sendable {
         memories: [EngineMemoryEntry],
         queries: [String],
         scope: EngineMemoryScope = .all,
-        requireActive: Bool = true,
         tokenizationCache: MemoryTokenizationCache = .shared
     ) {
         let queryTokens = queries.map(MemorySearch.tokens)
@@ -203,7 +197,7 @@ struct MemoryLexicalRetrieval: Sendable {
             ? MemoryLexicalCorpus(
                 memories: memories,
                 scope: scope,
-                requireActive: requireActive,
+                requireActive: true,
                 tokenizationCache: tokenizationCache
             )
             : nil

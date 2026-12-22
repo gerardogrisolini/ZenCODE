@@ -87,7 +87,7 @@ extension ZenCODESetupRunner {
         if !didOpen {
             throw ChatGPTSubscriptionAuthError.browserOpenFailed
         }
-        let credentials = try await session.waitForCredentials(persist: false)
+        let credentials = try await session.waitForCredentials()
         #else
         let credentials = try await ChatGPTSubscriptionAuthService.signInWithDeviceCode(
             persist: false
@@ -169,7 +169,7 @@ extension ZenCODESetupRunner {
         )
         try session.submitAuthorizationInput(authorizationInput)
 
-        let credentials = try await session.waitForCredentials(persist: false)
+        let credentials = try await session.waitForCredentials()
         AgentOutput.standardError.writeString("Claude Subscription connected.\n")
         return credentials
     }

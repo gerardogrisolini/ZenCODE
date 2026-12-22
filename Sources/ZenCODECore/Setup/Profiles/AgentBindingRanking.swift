@@ -8,7 +8,6 @@
 //
 
 import Foundation
-import ToolCore
 import ZenCODERuntime
 
 /// "Assign from Arena ranking": the models of the catalog that the Arena agent

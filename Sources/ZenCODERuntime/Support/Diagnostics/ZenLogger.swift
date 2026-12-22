@@ -7,7 +7,6 @@
 
 import Foundation
 import Synchronization
-import ToolCore
 
 public enum ZenLogLevel: Int, Comparable, Sendable, CaseIterable {
     case debug = 0
@@ -107,7 +106,7 @@ public enum ZenLogger {
         _ category: ZenLogCategory,
         _ message: () -> String
     ) {
-        log(level, category, store: .shared, emit: SystemLogEmitter.emit, message)
+        log(level, category, emit: SystemLogEmitter.emit, message)
     }
 
     /// ``log(_:_:_:)`` over an explicit store and sink, so tests never touch the
@@ -115,11 +114,10 @@ public enum ZenLogger {
     static func log(
         _ level: ZenLogLevel,
         _ category: ZenLogCategory,
-        store: ZenLogConfigurationStore,
         emit: (SystemLogRecord) -> Void,
         _ message: () -> String
     ) {
-        guard store.isEnabled(for: level) else {
+        guard ZenLogConfigurationStore.shared.isEnabled(for: level) else {
             // Disabled or below the active threshold: never evaluate the message
             // closure, so logging stays truly zero-cost when off.
             return

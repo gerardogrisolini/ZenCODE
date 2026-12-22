@@ -62,21 +62,12 @@ extension DS4GeneratedOutputParser {
     private func argumentValue(_ argument: DS4ToolCallStreamParser.Argument, toolName: String) -> JSONValue {
         let declared = parameterTypes[toolName]?[argument.name]
         switch syntax {
-        case .mistral5:
+        case .mistral5, .dsml, .dsml41:
             if argument.markedString {
-                return .string(argument.rawValue)
-            }
-            let decoded = DS4JSONText.decodeValue(argument.rawValue)
-            if declared == .string {
-                if case let .string(text) = decoded {
-                    return .string(text)
-                }
-                return .string(argument.rawValue)
-            }
-            return decoded ?? .string(argument.rawValue)
-        case .dsml, .dsml41:
-            if argument.markedString {
-                return .string(DS4ToolTextEscaping.unescape(argument.rawValue, closingTag: syntax.parameterCloseMarker))
+                // Only DSML escapes its closing tag inside a marked string.
+                return .string(syntax == .mistral5
+                    ? argument.rawValue
+                    : DS4ToolTextEscaping.unescape(argument.rawValue, closingTag: syntax.parameterCloseMarker))
             }
             let decoded = DS4JSONText.decodeValue(argument.rawValue)
             if declared == .string {

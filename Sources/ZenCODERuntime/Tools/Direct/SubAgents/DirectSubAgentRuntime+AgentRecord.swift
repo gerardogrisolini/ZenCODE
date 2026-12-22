@@ -62,8 +62,8 @@ extension DirectSubAgentRuntime {
         /// The ids of ``byCallID``, oldest first.
         private var order: [String] = []
 
-        init(limit: Int = DirectSubAgentRuntime.maximumRetainedToolCallDurationsPerAgent) {
-            self.limit = max(0, limit)
+        init() {
+            self.limit = max(0, DirectSubAgentRuntime.maximumRetainedToolCallDurationsPerAgent)
         }
 
         mutating func record(_ duration: Duration, forCallID callID: String) {

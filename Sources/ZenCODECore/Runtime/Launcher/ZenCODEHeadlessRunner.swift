@@ -8,21 +8,9 @@
 import Foundation
 import ZenCODERuntime
 
-/// Minimal lifecycle surface used by the headless turn executor. Production
-/// delegates to `AgentCoreSessionRunner`; tests can supply a controlled actor
-/// without replacing the CLI or weakening the real session composition. The
-/// turn itself runs through the shared ``ChatSessionController``.
-protocol ZenCODEHeadlessSessionRunning: ChatSessionRuntime {
-    /// Creates the session and installs its prompt-skill selection.
-    func headlessCreateSession(
-        configuration: AgentCoreSessionConfiguration,
-        promptSkills: [PromptSkill]
-    ) async throws
-    func headlessCloseSession(id: String) async throws
-    func headlessShutdown() async
-}
-
-extension AgentCoreSessionRunner: ZenCODEHeadlessSessionRunning {
+/// Session lifecycle of the headless turn executor. The turn itself runs
+/// through the shared ``ChatSessionController``.
+extension AgentCoreSessionRunner {
     /// Mirrors `TerminalChat.createCurrentSession()`: `createSession` installs
     /// an empty session-scoped skill provider, so the selection is applied
     /// right after it. Without this step a headless turn never sees the
@@ -203,7 +191,7 @@ public enum ZenCODEHeadlessRunner {
     static func runTurn(
         configuration: AgentConfiguration,
         prompt: String,
-        sessionRunner: any ZenCODEHeadlessSessionRunning,
+        sessionRunner: AgentCoreSessionRunner,
         sessionConfiguration: AgentCoreSessionConfiguration,
         promptSkills: [PromptSkill] = [],
         consentAuthorizer: ChatToolConsentAuthorizer? = nil,

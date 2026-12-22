@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import Synchronization
 
 extension VoiceModeSession {
     // MARK: Command

@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 import ZenCODERuntime
 
 /// Drives the `/subagent` detail panel (``TerminalSubAgentDetailPanel``): it

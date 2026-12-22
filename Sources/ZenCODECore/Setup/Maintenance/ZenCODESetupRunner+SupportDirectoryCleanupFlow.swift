@@ -130,15 +130,9 @@ extension ZenCODESetupRunner {
     /// from `confirmDeletion` is mapped (to ``SupportCleanupStepOutcome/confirmationCancelled``);
     /// any other error propagates. Nothing is deleted unless the outcome is
     /// ``SupportCleanupStepOutcome/applied(_:)``. No copy is kept.
-    static func runSupportDirectoryCleanupStep(
-        supportDirectoryURL: URL,
-        fileManager: FileManager = .default
-    ) throws -> SupportCleanupStepOutcome {
+    static func runSupportDirectoryCleanupStep(supportDirectoryURL: URL) throws -> SupportCleanupStepOutcome {
         AgentOutput.standardError.writeString("Measuring the regenerable data under \(supportDirectoryURL.path)…\n")
-        let inventory = supportCleanupInventory(
-            supportDirectoryURL: supportDirectoryURL,
-            fileManager: fileManager
-        )
+        let inventory = supportCleanupInventory(supportDirectoryURL: supportDirectoryURL)
         if let skipped = renderSupportCleanupSkippedGroups(inventory) {
             AgentOutput.standardError.writeString(skipped + "\n")
         }
@@ -174,8 +168,7 @@ extension ZenCODESetupRunner {
 
         let result = applySupportDirectoryCleanup(
             selectedGroups,
-            supportDirectoryURL: supportDirectoryURL,
-            fileManager: fileManager
+            supportDirectoryURL: supportDirectoryURL
         )
         AgentOutput.standardError.writeString(renderSupportCleanupSummary(result) + "\n\n")
         return .applied(result)
@@ -185,12 +178,9 @@ extension ZenCODESetupRunner {
     /// support directory. Esc on the group menu returns silently; No or Esc
     /// on the confirmation writes "Cleanup cancelled.". Cancelling any prompt
     /// leaves every file in place. No copy is kept.
-    static func runSupportDirectoryCleanup(
-        fileManager: FileManager = .default
-    ) throws {
+    static func runSupportDirectoryCleanup() throws {
         let outcome = try runSupportDirectoryCleanupStep(
-            supportDirectoryURL: ZenFileService.supportDirectoryURL(fileManager: fileManager),
-            fileManager: fileManager
+            supportDirectoryURL: ZenFileService.supportDirectoryURL(fileManager: FileManager.default)
         )
         switch outcome {
         case .declined, .confirmationCancelled:

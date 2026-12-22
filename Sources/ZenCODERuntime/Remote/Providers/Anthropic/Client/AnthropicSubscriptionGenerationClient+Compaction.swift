@@ -16,22 +16,13 @@ extension AnthropicSubscriptionGenerationClient {
     func compactSessionForContextLimitRetry(
         _ session: inout AgentSession
     ) -> AgentConversationCompactionResult? {
-        let result = SubscriptionCompactionSupport.compactedMessagesForContextLimitRetry(
+        SubscriptionCompactionSupport.compactedMessagesForContextLimitRetry(
             session.messages,
             maxTokens: resolvedContextWindowTokenLimit(),
             maxOutputTokens: resolvedMaxOutputTokens(),
             reserveTokenCount: Self.compactionReserveTokenCount,
             overhead: requestOverhead(forSessionID: session.id)
-        )
-        guard result.wasCompacted else {
-            return nil
-        }
-
-        session.messages = RemoteGenerationClient.remoteMessages(
-            compactionResult: result,
-            preservingRecentFrom: session.messages
-        )
-        return result
+        ).applied(to: &session.messages)
     }
 
     func compactSessionIfNeeded(
@@ -48,7 +39,7 @@ extension AnthropicSubscriptionGenerationClient {
         force: Bool,
         measurement: SubscriptionCompactionSupport.ConversationMeasurement? = nil
     ) -> AgentConversationCompactionResult? {
-        let result = Self.compactedMessagesIfNeeded(
+        Self.compactedMessagesIfNeeded(
             measurement ?? .init(messages: session.messages),
             maxTokens: resolvedContextWindowTokenLimit(),
             maxOutputTokens: resolvedMaxOutputTokens(),
@@ -57,16 +48,7 @@ extension AnthropicSubscriptionGenerationClient {
             // last request of this session are part of the same window, along
             // with the rate the provider charges for its conversation.
             overhead: requestOverhead(forSessionID: session.id)
-        )
-        guard result.wasCompacted else {
-            return nil
-        }
-
-        session.messages = RemoteGenerationClient.remoteMessages(
-            compactionResult: result,
-            preservingRecentFrom: session.messages
-        )
-        return result
+        ).applied(to: &session.messages)
     }
 
     public func compactSession(

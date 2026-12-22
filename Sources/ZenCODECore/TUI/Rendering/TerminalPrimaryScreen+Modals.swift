@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 import ZenCODERuntime
 
 extension TerminalPrimaryScreen {

@@ -133,4 +133,24 @@ public enum FeatureAPIPath {
             && !path.contains("?") && !path.contains("#")
             && path.unicodeScalars.allSatisfy { $0.value > 0x20 && $0.value != 0x7F }
     }
+
+    /// The query string of `items`, with everything outside the RFC 3986
+    /// unreserved characters percent-encoded: `+` included (a form decoder
+    /// reads it as a space, and opaque cursors contain it), and `&` and `=`,
+    /// which would split the parameter. `nil` without items.
+    public static func percentEncodedQuery(_ items: [URLQueryItem]) -> String? {
+        guard !items.isEmpty else { return nil }
+        let unreserved = CharacterSet(
+            charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+        )
+        func encode(_ value: String) -> String {
+            value.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
+        }
+        return items
+            .map { item in
+                guard let value = item.value else { return encode(item.name) }
+                return "\(encode(item.name))=\(encode(value))"
+            }
+            .joined(separator: "&")
+    }
 }

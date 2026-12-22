@@ -39,8 +39,8 @@ package actor RealtimeVoiceModeController: VoiceModeController {
     let link: RealtimeVoiceLink
     let audio: any RealtimeVoiceAudio
     let callbacks: VoiceModeCallbacks
-    private let idleTimeout: Duration
-    private let readyTimeout: Duration
+    private let idleTimeout: Duration = .seconds(300)
+    private let readyTimeout: Duration = .seconds(30)
 
     private(set) var phase: Phase = .idle
     package private(set) var isPaused = false
@@ -70,15 +70,11 @@ package actor RealtimeVoiceModeController: VoiceModeController {
     package init(
         link: RealtimeVoiceLink,
         audio: any RealtimeVoiceAudio,
-        callbacks: VoiceModeCallbacks,
-        idleTimeout: Duration = .seconds(300),
-        readyTimeout: Duration = .seconds(30)
+        callbacks: VoiceModeCallbacks
     ) {
         self.link = link
         self.audio = audio
         self.callbacks = callbacks
-        self.idleTimeout = idleTimeout
-        self.readyTimeout = readyTimeout
     }
 
     /// The live voice controller of this platform: macOS runs the system audio

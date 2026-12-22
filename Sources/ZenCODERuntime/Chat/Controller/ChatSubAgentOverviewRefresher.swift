@@ -35,33 +35,17 @@ final class ChatSubAgentOverviewRefresher {
     /// The interval between two publications of the refresh.
     nonisolated static let defaultInterval: Duration = .seconds(2)
 
-    /// How long each tick waits before it publishes. Read when the refresh
-    /// starts; a test shortens it.
-    var interval: Duration
-    /// Waits out ``interval``. A test replaces it with a gate it opens itself,
-    /// before the refresh starts.
-    var sleep: @Sendable (Duration) async throws -> Void
-
     /// The running refresh; `nil` while it is stopped.
     ///
     /// Only the channel's serial callbacks start and stop it, so a start and a
     /// stop never race; the refresh itself never reads it.
     private(set) var refreshTask: Task<Void, Never>?
 
-    nonisolated init(
-        interval: Duration = ChatSubAgentOverviewRefresher.defaultInterval,
-        sleep: @escaping @Sendable (Duration) async throws -> Void = ChatSubAgentOverviewRefresher.defaultSleep
-    ) {
-        self.interval = interval
-        self.sleep = sleep
+    nonisolated init() {
     }
 
     deinit {
         refreshTask?.cancel()
-    }
-
-    nonisolated static func defaultSleep(_ duration: Duration) async throws {
-        try await Task.sleep(for: duration)
     }
 
     /// Starts the refresh of `controller`'s overview on `presenter`, unless it
@@ -71,12 +55,10 @@ final class ChatSubAgentOverviewRefresher {
         presenter: any ChatSessionPresenter
     ) {
         guard refreshTask == nil else { return }
-        let interval = interval
-        let sleep = sleep
         refreshTask = Task(name: "ZenCODE.Chat.sub-agent-overview-refresh") { [weak controller] in
             while !Task.isCancelled {
                 do {
-                    try await sleep(interval)
+                    try await Task.sleep(for: Self.defaultInterval)
                 } catch {
                     return
                 }

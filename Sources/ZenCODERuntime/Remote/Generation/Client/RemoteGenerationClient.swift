@@ -297,22 +297,14 @@ public actor RemoteGenerationClient: LeasedSessionRuntimeBackend {
             return nil
         }
         let runtimeMessages = Self.agentRuntimeMessages(from: session.messages)
-        let result = AgentConversationCompactionSupport.compactedMessagesIfNeeded(
+        guard let result = AgentConversationCompactionSupport.compactedMessagesIfNeeded(
             runtimeMessages,
             budget: compactionBudget(
                 for: runtimeMessages,
                 exactTokenCount: exactTokenCount
             ),
             force: force
-        )
-        guard result.wasCompacted else {
-            return nil
-        }
-
-        session.messages = Self.remoteMessages(
-            compactionResult: result,
-            preservingRecentFrom: session.messages
-        )
+        ).applied(to: &session.messages) else { return nil }
         sessions[id] = session
         // The calibration described the history that was just rewritten.
         contextCalibrationBySessionID[id] = nil
@@ -481,4 +473,13 @@ public actor RemoteGenerationClient: LeasedSessionRuntimeBackend {
 
 extension RemoteGenerationClient.AgentSession: LeasedRuntimeSession {
     var workingDirectoryURL: URL { cwd }
+}
+
+extension AgentConversationCompactionResult {
+    /// The result when it compacted, with `messages` replaced by the compacted ones; `nil` when it did not.
+    func applied(to messages: inout [[String: Any]]) -> AgentConversationCompactionResult? {
+        guard wasCompacted else { return nil }
+        messages = RemoteGenerationClient.remoteMessages(compactionResult: self, preservingRecentFrom: messages)
+        return self
+    }
 }

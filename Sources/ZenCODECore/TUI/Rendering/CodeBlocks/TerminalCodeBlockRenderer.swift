@@ -11,15 +11,6 @@ import ZenCODERuntime
 enum TerminalCodeBlockRenderer {
     static let reset = TerminalStyle.reset
 
-    /// Optional data-language overrides used by presentation surfaces that need
-    /// a quieter JSON hierarchy than normal source-code highlighting.
-    struct DataSyntaxColors: Sendable, Equatable {
-        let property: String
-        let string: String
-        let comment: String
-        let number: String
-    }
-
     /// Renders a complete fenced-code presentation. The caller supplies the
     /// visible width of the code surface (or zero when no width is known). This
     /// is deliberately shared by the document visitor and the streaming
@@ -153,15 +144,13 @@ enum TerminalCodeBlockRenderer {
     static func renderLine(
         _ line: String,
         language: String?,
-        palette: TerminalMarkdownPalette = .detected,
-        dataSyntaxColors: DataSyntaxColors? = nil
+        palette: TerminalMarkdownPalette = .detected
     ) -> String {
         var syntaxState = SyntaxState()
         return renderLine(
             line,
             language: language,
             palette: palette,
-            dataSyntaxColors: dataSyntaxColors,
             syntaxState: &syntaxState
         )
     }
@@ -172,7 +161,6 @@ enum TerminalCodeBlockRenderer {
         _ line: String,
         language: String?,
         palette: TerminalMarkdownPalette = .detected,
-        dataSyntaxColors: DataSyntaxColors? = nil,
         syntaxState: inout SyntaxState
     ) -> String {
         if isDiffLanguage(language) {
@@ -186,7 +174,6 @@ enum TerminalCodeBlockRenderer {
             terminalSafeSourceLine(line),
             grammar: grammar(for: normalizedLanguage(language)),
             palette: palette,
-            dataSyntaxColors: dataSyntaxColors,
             state: &syntaxState
         )
     }
@@ -238,8 +225,11 @@ enum TerminalCodeBlockRenderer {
     /// Converts caller-controlled source into terminal-safe, width-stable text
     /// before syntax highlighting. Renderer-owned ANSI is added only after this
     /// pass, so an ESC from a fenced payload can never become an executable
-    /// terminal sequence or disappear from width accounting.
-    static func terminalSafeSourceLine(_ line: String) -> String {
+    /// terminal sequence or disappear from width accounting. A tab becomes
+    /// spaces and a control character its single-column picture. With
+    /// `marksUnprintable`, a C1 control and a bidi or join control become `�`;
+    /// without it, a C1 control becomes a space and the others stay.
+    static func terminalSafeSourceLine(_ line: String, marksUnprintable: Bool = true) -> String {
         let tabWidth = 4
         var rendered = ""
         var currentWidth = 0
@@ -252,9 +242,9 @@ enum TerminalCodeBlockRenderer {
             }
 
             let safeCharacter: Character
-            if let controlPicture = controlPicture(for: character) {
+            if let controlPicture = controlPicture(for: character, unmapped: marksUnprintable ? "�" : " ") {
                 safeCharacter = controlPicture
-            } else if character.unicodeScalars.contains(where: {
+            } else if marksUnprintable, character.unicodeScalars.contains(where: {
                 $0.properties.isBidiControl || $0.properties.isJoinControl
             }) {
                 safeCharacter = "�"
@@ -267,7 +257,7 @@ enum TerminalCodeBlockRenderer {
         return rendered
     }
 
-    private static func controlPicture(for character: Character) -> Character? {
+    private static func controlPicture(for character: Character, unmapped: Character) -> Character? {
         guard character.unicodeScalars.count == 1,
               let scalar = character.unicodeScalars.first,
               CharacterSet.controlCharacters.contains(scalar) else {
@@ -282,14 +272,14 @@ enum TerminalCodeBlockRenderer {
             return Character(picture)
         }
         // C1 controls have no matching Control Pictures glyph.
-        return "�"
+        return unmapped
     }
 
     /// A fence language made safe to show: the header names it, so it goes
     /// through ``terminalSafeSourceLine(_:)`` before the shared language rules
     /// read it.
     static func terminalSafeLanguage(_ language: String?) -> String? {
-        language.map(terminalSafeSourceLine)
+        language.map { terminalSafeSourceLine($0) }
     }
 
     static func normalizedLanguage(_ language: String?) -> String? {

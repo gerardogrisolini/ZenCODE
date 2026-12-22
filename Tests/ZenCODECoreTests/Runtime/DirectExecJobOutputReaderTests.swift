@@ -25,15 +25,18 @@ struct DirectExecJobOutputReaderTests {
 
     // MARK: - Reader on a raw pipe
 
-    @Test
-    func stopsWakingUpOnceThePipeReachesEndOfFile() async throws {
+    /// A reader started on a pipe of its own, with the transcript it fills.
+    private static func startedReader() -> (Pipe, DirectExecJobTranscript, DirectExecJobOutputReader) {
         let pipe = Pipe()
         let transcript = DirectExecJobTranscript(maxRetainedBytes: 1_000_000)
-        let reader = DirectExecJobOutputReader(
-            handle: pipe.fileHandleForReading,
-            transcript: transcript
-        )
+        let reader = DirectExecJobOutputReader(handle: pipe.fileHandleForReading, transcript: transcript)
         reader.start()
+        return (pipe, transcript, reader)
+    }
+
+    @Test
+    func stopsWakingUpOnceThePipeReachesEndOfFile() async throws {
+        let (pipe, transcript, reader) = Self.startedReader()
         defer {
             reader.finish()
             reader.close()
@@ -62,13 +65,7 @@ struct DirectExecJobOutputReaderTests {
 
     @Test
     func keepsListeningWhileTheWriteEndIsOpenAndIdle() async throws {
-        let pipe = Pipe()
-        let transcript = DirectExecJobTranscript(maxRetainedBytes: 1_000_000)
-        let reader = DirectExecJobOutputReader(
-            handle: pipe.fileHandleForReading,
-            transcript: transcript
-        )
-        reader.start()
+        let (pipe, transcript, reader) = Self.startedReader()
         defer {
             reader.finish()
             reader.close()
@@ -97,13 +94,7 @@ struct DirectExecJobOutputReaderTests {
 
     @Test
     func finishDrainsWithoutWaitingWhenADescendantKeepsThePipeOpen() throws {
-        let pipe = Pipe()
-        let transcript = DirectExecJobTranscript(maxRetainedBytes: 1_000_000)
-        let reader = DirectExecJobOutputReader(
-            handle: pipe.fileHandleForReading,
-            transcript: transcript
-        )
-        reader.start()
+        let (pipe, transcript, reader) = Self.startedReader()
         defer { reader.close() }
 
         // The write end stays open, like a daemon that outlived the shell.
@@ -117,13 +108,7 @@ struct DirectExecJobOutputReaderTests {
 
     @Test
     func transcriptReceivesExactlyTheBytesWrittenAcrossManyChunks() async throws {
-        let pipe = Pipe()
-        let transcript = DirectExecJobTranscript(maxRetainedBytes: 1_000_000)
-        let reader = DirectExecJobOutputReader(
-            handle: pipe.fileHandleForReading,
-            transcript: transcript
-        )
-        reader.start()
+        let (pipe, transcript, reader) = Self.startedReader()
         defer {
             reader.finish()
             reader.close()

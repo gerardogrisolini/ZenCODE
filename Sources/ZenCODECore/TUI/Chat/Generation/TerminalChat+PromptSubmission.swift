@@ -189,28 +189,16 @@ extension TerminalChat {
                         }
                     }
 
-                    do {
-                        let success = try await promptTask.value
-                        if let stopMonitor = tasks.withLock({ tasks -> Task<Void, Never>? in
-                            let stopMonitor = tasks.stopMonitor
-                            tasks.stopMonitor = nil
-                            return stopMonitor
-                        }) {
-                            stopMonitor.cancel()
-                            await stopMonitor.value
-                        }
-                        return success
-                    } catch {
-                        if let stopMonitor = tasks.withLock({ tasks -> Task<Void, Never>? in
-                            let stopMonitor = tasks.stopMonitor
-                            tasks.stopMonitor = nil
-                            return stopMonitor
-                        }) {
-                            stopMonitor.cancel()
-                            await stopMonitor.value
-                        }
-                        throw error
+                    let result = await promptTask.result
+                    if let stopMonitor = tasks.withLock({ tasks -> Task<Void, Never>? in
+                        let stopMonitor = tasks.stopMonitor
+                        tasks.stopMonitor = nil
+                        return stopMonitor
+                    }) {
+                        stopMonitor.cancel()
+                        await stopMonitor.value
                     }
+                    return try result.get()
                 },
                 onCancel: {
                     tasks.withLock { tasks in

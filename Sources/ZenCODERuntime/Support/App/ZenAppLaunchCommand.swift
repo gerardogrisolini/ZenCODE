@@ -75,12 +75,7 @@ package enum ZenAppLaunchCommand {
 
     /// Opens the app with `forwardedArguments` and returns the exit status of
     /// `zen`: 0 once the app runs, 1 after printing `ZenCODE: <message>` on
-    /// standard error.
-    package static func run(forwardedArguments: [String]) async -> Int32 {
-        await run(forwardedArguments: forwardedArguments, tools: .live)
-    }
-
-    /// `run(forwardedArguments:)` over `tools`:
+    /// standard error:
     ///
     /// 1. prepares the worktree of `--worktree NAME`, if any
     ///    (`AgentWorktreeManager.rewritingArguments`): its directory becomes
@@ -92,7 +87,8 @@ package enum ZenAppLaunchCommand {
     /// 4. starts it with `appArguments`: the forwarded options and the
     ///    workspace;
     /// 5. prints `Started the ZenCODE app in <workspace>.`
-    static func run(forwardedArguments: [String], tools: Tools) async -> Int32 {
+    package static func run(forwardedArguments: [String]) async -> Int32 {
+        let tools = Tools.live
         do {
             let arguments = try await AgentWorktreeManager.rewritingArguments(
                 ["zen"] + forwardedArguments,
@@ -149,23 +145,21 @@ package enum ZenAppLaunchCommand {
     /// install are removed first.
     static func preparedExecutable(
         tools: Tools,
-        layout: ZenAppInstallation.Layout,
-        fileManager: FileManager = .default
+        layout: ZenAppInstallation.Layout
     ) async throws -> URL {
         let sourcePackage = try tools.sourcePackage()
         let stamp = try ZenAppInstallation.BuildStamp.current(
             zenExecutable: try tools.zenExecutable(),
-            sourcePackage: sourcePackage,
-            fileManager: fileManager
+            sourcePackage: sourcePackage
         )
-        if ZenAppInstallation.decision(layout: layout, currentStamp: stamp, fileManager: fileManager) == .launchInstalled {
+        if ZenAppInstallation.decision(layout: layout, currentStamp: stamp) == .launchInstalled {
             return layout.installedExecutable
         }
 
-        let lock = try await ZenAppInstallation.acquireInstallLock(layout: layout, fileManager: fileManager)
+        let lock = try await ZenAppInstallation.acquireInstallLock(layout: layout)
         defer { ZenAppInstallation.releaseInstallLock(lock) }
-        ZenAppInstallation.removeInstallLeftovers(layout: layout, fileManager: fileManager)
-        switch ZenAppInstallation.decision(layout: layout, currentStamp: stamp, fileManager: fileManager) {
+        ZenAppInstallation.removeInstallLeftovers(layout: layout)
+        switch ZenAppInstallation.decision(layout: layout, currentStamp: stamp) {
         case .launchInstalled:
             return layout.installedExecutable
         case .build:
@@ -176,15 +170,13 @@ package enum ZenAppLaunchCommand {
             let installed = try ZenAppInstallation.install(
                 binDirectory: binDirectory,
                 stamp: stamp,
-                layout: layout,
-                fileManager: fileManager
+                layout: layout
             )
             tools.writeOutput("Installed the ZenCODE app in \(layout.currentDirectory.path).\n")
             await addApplicationBundle(
                 tools: tools,
                 layout: layout,
-                version: stamp.zenVersion,
-                fileManager: fileManager
+                version: stamp.zenVersion
             )
             return installed
         }
@@ -198,8 +190,7 @@ package enum ZenAppLaunchCommand {
     static func addApplicationBundle(
         tools: Tools,
         layout: ZenAppInstallation.Layout,
-        version: String,
-        fileManager: FileManager = .default
+        version: String
     ) async {
         guard let applications = tools.applicationsDirectory() else {
             tools.writeOutput(
@@ -220,8 +211,7 @@ package enum ZenAppLaunchCommand {
                 layout: layout,
                 version: version,
                 writeIcon: { icon in try await tools.writeAppIcon(executable, icon) },
-                sign: { bundle in try await tools.signAppBundle(bundle) },
-                fileManager: fileManager
+                sign: { bundle in try await tools.signAppBundle(bundle) }
             )
             if let iconFailure = result.iconFailure {
                 tools.writeError(
@@ -242,8 +232,7 @@ package enum ZenAppLaunchCommand {
     static func build(
         sourcePackage: URL,
         layout: ZenAppInstallation.Layout,
-        tools: Tools,
-        timeout: TimeInterval = ZenAppInstallation.defaultBuildTimeout
+        tools: Tools
     ) async throws -> URL {
         let writeOutput = tools.writeOutput
         let result: ZenAppInstallation.SwiftRunResult
@@ -251,7 +240,7 @@ package enum ZenAppLaunchCommand {
             result = try await tools.runSwift(
                 ZenAppInstallation.buildArguments(sourcePackage: sourcePackage, layout: layout),
                 sourcePackage,
-                timeout,
+                ZenAppInstallation.defaultBuildTimeout,
                 { elapsedSeconds in
                     writeOutput("Still building the ZenCODE app… \(elapsedSeconds)s elapsed.\n")
                 }
@@ -261,7 +250,7 @@ package enum ZenAppLaunchCommand {
         }
         guard !result.timedOut else {
             throw ZenAppInstallation.InstallationError.buildTimedOut(
-                seconds: Int(timeout),
+                seconds: Int(ZenAppInstallation.defaultBuildTimeout),
                 output: ZenAppInstallation.usefulOutput(result)
             )
         }

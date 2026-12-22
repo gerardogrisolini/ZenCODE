@@ -8,25 +8,12 @@
 import Foundation
 import Testing
 import FeatureKit
-import ToolCore
 @testable import LocalToolsSupport
 
 /// Unified-diff payloads whose hunk bodies hold lines that look like file
 /// headers: removing `-- note` yields `--- note`, adding `++ x` yields `+++ x`.
 @Suite
-struct LocalApplyPatchHeaderLookalikeTests {
-    private func workspace() throws -> URL {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        return root
-    }
-
-    private func applyPatch(_ patch: String, root: URL) async throws {
-        let tool = try #require(LocalFeatureTools.fileTools().first { $0.descriptor.name == "local.applyPatch" })
-        let data = try JSONSerialization.data(withJSONObject: ["patch": patch])
-        _ = try await tool.invoke(inputData: data, context: FeatureContext(workingDirectory: root, environment: [:]))
-    }
-
+struct LocalApplyPatchHeaderLookalikeTests: LocalApplyPatchFixtures {
     @Test func gitStylePatchWithCountedHunksKeepsLookalikesInTheirHunkAndCreatesNoStrayFile() async throws {
         let root = try workspace()
         defer { try? FileManager.default.removeItem(at: root) }

@@ -446,7 +446,6 @@ extension ZenCODEACPBridge {
     func clearACPPlanBrainstorming(
         sessionID: String,
         epoch: UInt64,
-        closeAllPlanAuthors: Bool = false,
         expectedCollectionID: UUID? = nil
     ) async {
         guard let session = liveSession(id: sessionID, epoch: epoch) else { return }
@@ -460,7 +459,7 @@ extension ZenCODEACPBridge {
         if let plannerAgentID = brainstorming?.plannerAgentID {
             agentIDs.insert(plannerAgentID)
         }
-        if closeAllPlanAuthors || (brainstorming != nil && agentIDs.isEmpty) {
+        if brainstorming != nil && agentIDs.isEmpty {
             let snapshots = await sessionRunner.subAgentSnapshots()
             guard let current = liveSession(id: sessionID, epoch: epoch),
                   current.controller.commandState.planBrainstorming?.collectionID == collectionID else {

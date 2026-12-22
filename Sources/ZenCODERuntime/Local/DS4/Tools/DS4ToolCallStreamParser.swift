@@ -59,7 +59,7 @@ struct DS4ToolCallStreamParser: Sendable {
     /// A possible closing tag of the current value is being streamed
     /// (`param_close_prefix`), used to force greedy sampling.
     var parameterClosePrefix = false
-    private(set) var raw: [UInt8] = []
+    var raw: [UInt8] = []
 
     private var searchTail: [UInt8] = []
     var parsePosition = 0
@@ -98,9 +98,9 @@ struct DS4ToolCallStreamParser: Sendable {
     static let dsmlBar = Array(DS4ToolSyntax.dsmlBar.utf8)
     static let toolCallOpen = Array("<tool_call>".utf8)
     static let toolCallClose = Array("</tool_call>".utf8)
-    private static let argKeyOpen = Array("<arg_key>".utf8)
-    private static let argKeyClose = Array("</arg_key>".utf8)
-    private static let argValueOpen = Array("<arg_value>".utf8)
+    static let argKeyOpen = Array("<arg_key>".utf8)
+    static let argKeyClose = Array("</arg_key>".utf8)
+    static let argValueOpen = Array("<arg_value>".utf8)
     static let argValueClose = Array("</arg_value>".utf8)
     static let functionOpen = Array("<function=".utf8)
     static let functionClose = Array("</function>".utf8)
@@ -417,104 +417,5 @@ struct DS4ToolCallStreamParser: Sendable {
             return nil
         }
         return DS4ToolTextEscaping.unescapeAttribute(DS4Bytes.string(tag[valueStart..<end]))
-    }
-
-    // MARK: - GLM (agent_glm_tool_parse)
-
-    private mutating func parseGLM() {
-        guard DS4Bytes.hasPrefix(raw, at: 0, Self.toolCallOpen) else {
-            return
-        }
-        while state == .structural || state == .parameterValue {
-            if state == .parameterValue {
-                let closeStart = raw.count - Self.argValueClose.count
-                guard closeStart >= parameterValueStart, DS4Bytes.hasSuffix(raw, Self.argValueClose) else {
-                    return
-                }
-                endValue(valueRange: parameterValueStart..<closeStart, closeEnd: raw.count)
-                continue
-            }
-
-            parsePosition = DS4Bytes.skipWhitespace(raw, from: parsePosition)
-            guard parsePosition < raw.count else {
-                return
-            }
-            var cursor = parsePosition
-            if afterCall {
-                if DS4Bytes.hasPrefix(raw, at: cursor, Self.toolCallOpen) {
-                    parsePosition += Self.toolCallOpen.count
-                    afterCall = false
-                    continue
-                }
-                if DS4Bytes.isPartialPrefix(raw, at: cursor, Self.toolCallOpen) {
-                    return
-                }
-                afterCall = false
-                state = .done
-                return
-            }
-
-            if currentName == nil {
-                let nameStart = DS4Bytes.skipWhitespace(raw, from: cursor)
-                guard let lessThan = DS4Bytes.firstIndex(of: DS4Bytes.lessThan, in: raw, from: nameStart) else {
-                    return
-                }
-                let atArgument = DS4Bytes.hasPrefix(raw, at: lessThan, Self.argKeyOpen)
-                let atClose = DS4Bytes.hasPrefix(raw, at: lessThan, Self.toolCallClose)
-                if !atArgument, !atClose {
-                    if DS4Bytes.isPartialPrefix(raw, at: lessThan, Self.argKeyOpen)
-                        || DS4Bytes.isPartialPrefix(raw, at: lessThan, Self.toolCallClose) {
-                        return
-                    }
-                    fail("expected <arg_key> or </tool_call> in GLM tool call")
-                    return
-                }
-                let name = DS4Bytes.trimmedRange(raw, nameStart..<lessThan)
-                guard !name.isEmpty else {
-                    fail("GLM tool call without function name")
-                    return
-                }
-                resetCurrent()
-                beginCall(name: DS4Bytes.string(raw[name]))
-                parsePosition = lessThan
-                cursor = lessThan
-            }
-
-            if DS4Bytes.hasPrefix(raw, at: cursor, Self.toolCallClose) {
-                parsePosition += Self.toolCallClose.count
-                pushCurrent()
-                afterCall = true
-                continue
-            }
-            if DS4Bytes.isPartialPrefix(raw, at: cursor, Self.toolCallClose) {
-                return
-            }
-            guard DS4Bytes.hasPrefix(raw, at: cursor, Self.argKeyOpen) else {
-                if DS4Bytes.isPartialPrefix(raw, at: cursor, Self.argKeyOpen) {
-                    return
-                }
-                fail("expected <arg_key> in GLM tool call")
-                return
-            }
-            cursor += Self.argKeyOpen.count
-            guard let keyEnd = DS4Bytes.firstIndex(of: Self.argKeyClose, in: raw, from: cursor) else {
-                return
-            }
-            let keyRange = DS4Bytes.trimmedRange(raw, cursor..<keyEnd)
-            guard !keyRange.isEmpty else {
-                fail("empty <arg_key> in GLM tool call")
-                return
-            }
-            let key = DS4ToolTextEscaping.unescape(DS4Bytes.string(raw[keyRange]), closingTag: "</arg_key>")
-            cursor = DS4Bytes.skipWhitespace(raw, from: keyEnd + Self.argKeyClose.count)
-            guard DS4Bytes.hasPrefix(raw, at: cursor, Self.argValueOpen) else {
-                if DS4Bytes.isPartialPrefix(raw, at: cursor, Self.argValueOpen) {
-                    return
-                }
-                fail("expected <arg_value> in GLM tool call")
-                return
-            }
-            beginValue(name: key, isString: false, start: cursor + Self.argValueOpen.count)
-        }
     }
 }

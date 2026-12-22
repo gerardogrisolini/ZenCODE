@@ -65,15 +65,6 @@ struct DS4RenderedTranscript: Sendable {
     let lastMessageIndex: Int?
 }
 
-/// Turns the `image_url` of a message (a data URL, a `file:` URL or an
-/// absolute path) into a local image file the engine can encode.
-protocol DS4ImageFileResolving: Sendable {
-    /// The file holding the image, or `nil` when it cannot be read. The file
-    /// stays valid until the resolver is torn down; the same `imageURL` always
-    /// resolves to the same file, so the rendering is stable.
-    func imageFile(forImageURL imageURL: String) -> URL?
-}
-
 enum DS4TranscriptRenderer {
     /// `AGENT_SYSTEM_PROMPT_REMINDER_TOKENS` (ds4_agent.c:1478).
     static let systemPromptReminderTokens = 50_000
@@ -96,7 +87,7 @@ enum DS4TranscriptRenderer {
         /// Set when the model has a vision encoder: images of user messages
         /// and tool results are rendered as multimodal messages with the files
         /// it returns. `nil`: images are left out.
-        var imageFiles: (any DS4ImageFileResolving)? = nil
+        var imageFiles: DS4ImageStaging? = nil
         /// `DS4EngineInfo.tokenIdentity` of the engine the prompt is for. The
         /// token ids of a generated turn are replayed only when they carry the
         /// same identity; `nil` never replays ids.
@@ -365,7 +356,7 @@ enum DS4TranscriptRenderer {
 
     /// The files of the images of a message, in content order. Images that
     /// cannot be resolved are left out.
-    static func imageFiles(of message: [String: Any], resolver: any DS4ImageFileResolving) -> [URL] {
+    static func imageFiles(of message: [String: Any], resolver: DS4ImageStaging) -> [URL] {
         RemoteGenerationClient.chatCompletionsImageContentItems(from: message["content"]).compactMap { item in
             RemoteGenerationClient.chatCompletionsImageURL(from: item).flatMap(resolver.imageFile(forImageURL:))
         }

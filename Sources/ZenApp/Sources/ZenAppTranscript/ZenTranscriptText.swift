@@ -112,11 +112,7 @@ public enum ZenTranscriptText {
     /// The first `maxLines` lines of `text`, each cut to `maxLineLength`
     /// characters, and the number of further lines. A trailing line break
     /// does not count as an empty last line; CRLF counts as one break.
-    public static func boundedLines(
-        _ text: String,
-        maxLines: Int,
-        maxLineLength: Int = 1_000
-    ) -> ZenBoundedLines {
+    public static func boundedLines(_ text: String, maxLines: Int) -> ZenBoundedLines {
         var lines: [String] = []
         var remaining = 0
         var index = text.startIndex
@@ -124,8 +120,8 @@ public enum ZenTranscriptText {
             let lineEnd = text[index...].firstIndex(where: \.isNewline) ?? text.endIndex
             if lines.count < maxLines {
                 let line = text[index..<lineEnd]
-                lines.append(line.count > maxLineLength
-                    ? String(line.prefix(maxLineLength)) + "…"
+                lines.append(line.count > 1_000
+                    ? String(line.prefix(1_000)) + "…"
                     : String(line))
             } else {
                 remaining += 1
@@ -137,8 +133,8 @@ public enum ZenTranscriptText {
     }
 
     /// `path` with the home directory replaced by `~`.
-    public static func abbreviatedPath(_ path: String, homeDirectory: String = NSHomeDirectory()) -> String {
-        PathPresentation.abbreviatedHome(path, homeDirectory: homeDirectory)
+    public static func abbreviatedPath(_ path: String) -> String {
+        PathPresentation.abbreviatedHome(path, homeDirectory: NSHomeDirectory())
     }
 
     /// The badge of a prompt's origin, or `nil` for a prompt typed in the app.
@@ -172,9 +168,9 @@ public enum ZenTranscriptText {
     }
 
     /// The first non-blank line of `text` on one line, for collapsed previews.
-    public static func firstLinePreview(_ text: String, limit: Int = 160) -> String? {
+    public static func firstLinePreview(_ text: String) -> String? {
         for line in text.split(whereSeparator: \.isNewline) {
-            if let preview = inline(String(line), limit: limit) {
+            if let preview = inline(String(line), limit: 160) {
                 return preview
             }
         }

@@ -16,7 +16,6 @@ import Glibc
 #endif
 import Dispatch
 import Foundation
-import ToolCore
 
 public enum AgentConfigurationError: LocalizedError {
     case conflictingOptions(String, String)

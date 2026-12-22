@@ -402,6 +402,13 @@ public actor TerminalStatusBar {
         )
     }
 
+    /// Redraws the status row when the bar is started; `false` when it is not.
+    private func renderIfStarted() -> Bool {
+        guard state.isStarted else { return false }
+        renderStatusLocked(state: &state)
+        return true
+    }
+
     /// Updates the selected agent's name shown right before the model.
     /// Blank names are treated as no agent.
     @discardableResult
@@ -412,11 +419,7 @@ public actor TerminalStatusBar {
             return state.isStarted
         }
         state.latestAgentName = agentName
-        guard state.isStarted else {
-            return false
-        }
-        renderStatusLocked(state: &state)
-        return true
+        return renderIfStarted()
     }
 
     @discardableResult
@@ -425,11 +428,7 @@ public actor TerminalStatusBar {
             return state.isStarted
         }
         state.latestModelID = modelID
-        guard state.isStarted else {
-            return false
-        }
-        renderStatusLocked(state: &state)
-        return true
+        return renderIfStarted()
     }
 
     @discardableResult
@@ -438,11 +437,7 @@ public actor TerminalStatusBar {
             return state.isStarted
         }
         state.latestThinkingSelection = thinkingSelection
-        guard state.isStarted else {
-            return false
-        }
-        renderStatusLocked(state: &state)
-        return true
+        return renderIfStarted()
     }
 
     @discardableResult
@@ -463,21 +458,13 @@ public actor TerminalStatusBar {
                 update: metrics
             )
         }
-        guard state.isStarted else {
-            return false
-        }
-        renderStatusLocked(state: &state)
-        return true
+        return renderIfStarted()
     }
 
     @discardableResult
     public func update(contextWindow: DirectAgentContextWindowStatus) -> Bool {
         state.latestContextWindow = contextWindow
-        guard state.isStarted else {
-            return false
-        }
-        renderStatusLocked(state: &state)
-        return true
+        return renderIfStarted()
     }
 
     @discardableResult
@@ -486,11 +473,7 @@ public actor TerminalStatusBar {
             return false
         }
         state.latestSubscriptionUsage = subscriptionUsage
-        guard state.isStarted else {
-            return false
-        }
-        renderStatusLocked(state: &state)
-        return true
+        return renderIfStarted()
     }
 
     @discardableResult
@@ -499,51 +482,6 @@ public actor TerminalStatusBar {
             return state.isStarted
         }
         state.latestGitStatusSummary = gitStatusSummary
-        guard state.isStarted else {
-            return false
-        }
-        renderStatusLocked(state: &state)
-        return true
-    }
-
-    public func currentContextWindowStatus() -> DirectAgentContextWindowStatus? {
-        if let latestContextWindow = state.latestContextWindow {
-            return latestContextWindow
-        }
-        guard let latestModelID = state.latestModelID else {
-            return nil
-        }
-        return DirectAgentContextWindowStatus(
-            usedTokens: state.latestMetrics?.totalTokenCount,
-            maxTokens: nil,
-            modelID: latestModelID,
-            isApproximate: true
-        )
-    }
-
-    /// Rows the bottom layout reserves now; `0` while it is hidden
-    /// (``setFooterHidden(_:)``).
-    public func reservedRowsForOverlay() -> Int {
-        guard state.isStarted, state.row > 0, state.columns > 0 else {
-            return 0
-        }
-        return reservedBottomRowsLocked(state: &state)
-    }
-
-    /// Returns the number of physical rows in the active scrolling region.
-    ///
-    /// A transcript block may be replaced in place only when it fits in this
-    /// region. Once it has scrolled beyond the top margin, a cursor-up/erase
-    /// rewrite cannot distinguish its remaining rows from the transcript and
-    /// could continue into this overlay.
-    ///
-    /// The primary screen always keeps its last row out of the region, so a
-    /// hidden bottom layout (``setFooterHidden(_:)``), which reserves no row,
-    /// leaves one row fewer than the whole screen.
-    func scrollableOutputRowCapacity() -> Int? {
-        guard state.isStarted, state.row > 0, state.columns > 0 else {
-            return nil
-        }
-        return max(0, state.row - max(1, reservedBottomRowsLocked(state: &state)))
+        return renderIfStarted()
     }
 }

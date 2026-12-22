@@ -28,7 +28,7 @@ public enum ResponsesStreamParser {
             return usageEvents.isEmpty ? [.ignored] : usageEvents
         }
         switch type {
-        case "error":
+        case "error", "response.failed":
             usageEvents.append(
                 .failure(
                     RemoteStreamTransport.responseFailureMessage(
@@ -120,16 +120,6 @@ public enum ResponsesStreamParser {
             events.append(.discardToolCalls)
             events.append(.stop(responseIncompleteStopReason(from: object)))
             return events
-        case "response.failed":
-            usageEvents.append(
-                .failure(
-                    RemoteStreamTransport.responseFailureMessage(
-                        from: object,
-                        fallbackType: type
-                    )
-                )
-            )
-            return usageEvents
         default:
             return usageEvents.isEmpty ? [.ignored] : usageEvents
         }

@@ -22,12 +22,8 @@ extension MemoryGraphStore {
     /// session another's memories. This per-call path keeps each retrieval
     /// bound to the prompt that asked. `visibility` restricts the recall to the
     /// entries one profile owns (see `MemoryAuthorScope`).
-    func context(
-        for prompt: String,
-        scope: GraphScope = .all,
-        visibility: MemoryAuthorScope? = nil
-    ) async throws -> String {
-        try await engine.context(for: prompt, scope: scope, visibility: visibility)
+    func context(for prompt: String, visibility: MemoryAuthorScope? = nil) async throws -> String {
+        try await engine.context(for: prompt, scope: GraphScope.all, visibility: visibility)
     }
 
     /// Same memory block using only local ranking: the deadline fallback for
@@ -36,13 +32,12 @@ extension MemoryGraphStore {
     /// recall cannot double-apply retrieval maintenance.
     func lexicalFallbackContext(
         for prompt: String,
-        scope: GraphScope = .all,
         visibility: MemoryAuthorScope? = nil
     ) async throws -> String? {
         guard embedder != nil else { return nil }
         return try await engine.lexicalContextReadOnly(
             for: prompt,
-            scope: scope,
+            scope: GraphScope.all,
             graph: try await engine.freshSnapshotForReadOnly().restricted(to: visibility)
         )
     }

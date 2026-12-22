@@ -127,13 +127,13 @@ struct TextWordCountTool: FeatureTool {
 
 extension TextHeadTool {
     static var presentation: ToolPresentationDefinition {
-        .fileRead(title: "File beginning", action: "Read")
+        .fileRead(title: "File beginning")
     }
 }
 
 extension TextTailTool {
     static var presentation: ToolPresentationDefinition {
-        .fileRead(title: "File ending", action: "Read")
+        .fileRead(title: "File ending")
     }
 }
 

@@ -40,16 +40,7 @@ extension DS4ToolCallStreamParser {
             }
             let cursor = parsePosition
             if afterCall {
-                if DS4Bytes.hasPrefix(raw, at: cursor, Self.toolCallOpen) {
-                    parsePosition += Self.toolCallOpen.count
-                    afterCall = false
-                    continue
-                }
-                if DS4Bytes.isPartialPrefix(raw, at: cursor, Self.toolCallOpen) {
-                    return
-                }
-                afterCall = false
-                state = .done
+                if consumeNextCallOpen(at: cursor) { continue }
                 return
             }
 
@@ -111,5 +102,20 @@ extension DS4ToolCallStreamParser {
             }
             beginValue(name: DS4Bytes.string(raw[key]), isString: false, start: greaterThan + 1)
         }
+    }
+
+    /// After a call of GLM or Qwen: `true` when another call opens, its opening tag consumed. Otherwise the
+    /// parser waits for the rest of a partial tag or, when anything else follows, is done.
+    mutating func consumeNextCallOpen(at cursor: Int) -> Bool {
+        if DS4Bytes.hasPrefix(raw, at: cursor, Self.toolCallOpen) {
+            parsePosition += Self.toolCallOpen.count
+            afterCall = false
+            return true
+        }
+        if !DS4Bytes.isPartialPrefix(raw, at: cursor, Self.toolCallOpen) {
+            afterCall = false
+            state = .done
+        }
+        return false
     }
 }

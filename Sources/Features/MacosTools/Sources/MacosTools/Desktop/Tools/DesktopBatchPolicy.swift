@@ -293,12 +293,11 @@ enum DesktopBatchPolicy {
     /// 10. permissions and system omitted only as a last resort. With the
     ///    default budget, 20 steps always fit once their texts are removed.
     static func fitted(
-        _ steps: [DesktopBatchStepResult],
-        budget: Int = DesktopSafetyPolicy.maximumListPayloadCharacters
+        _ steps: [DesktopBatchStepResult]
     ) -> (steps: [DesktopBatchStepResult], note: String?) {
         var steps = steps
         func total() -> Int { steps.reduce(0) { $0 + DesktopListPaging.encodedLength($1) } }
-        guard total() > budget else { return (steps, nil) }
+        guard total() > DesktopSafetyPolicy.maximumListPayloadCharacters else { return (steps, nil) }
 
         let last = steps.lastIndex { $0.skipped != true }
         let earlier = steps.indices.filter { $0 != last }
@@ -317,7 +316,7 @@ enum DesktopBatchPolicy {
             }
             let after = total()
             if after < before, !reductions.contains(description) { reductions.append(description) }
-            return after <= budget
+            return after <= DesktopSafetyPolicy.maximumListPayloadCharacters
         }
         func dropLists(_ step: inout DesktopBatchStepResult) {
             step.elements = nil
@@ -343,7 +342,7 @@ enum DesktopBatchPolicy {
         func shortenClipboard(_ step: inout DesktopBatchStepResult) {
             guard let text = step.clipboard_text else { return }
             // Every character removed shortens the JSON by at least one.
-            let kept = String(text.prefix(max(text.count - (total() - budget), 0)))
+            let kept = String(text.prefix(max(text.count - (total() - DesktopSafetyPolicy.maximumListPayloadCharacters), 0)))
             step.clipboard_text = kept.isEmpty ? nil : kept
         }
         let essentialFields = "only index, action, ok, summary, error, note, skipped, permissions, and system"

@@ -42,6 +42,14 @@ extension TelegramChannel {
 
     /// Sends a bot-control message to the linked chat on `lease`, when the
     /// route is still valid.
+    /// Tells the chat that an operation failed with `error`.
+    func sendOperationFailed(_ error: any Error, lease: TerminalTelegramRouteLease) async {
+        await sendSystemMessageIfLinked(
+            Self.noticeText(.operationFailed(description: error.localizedDescription)),
+            lease: lease
+        )
+    }
+
     func sendSystemMessageIfLinked(
         _ message: String,
         lease: TerminalTelegramRouteLease

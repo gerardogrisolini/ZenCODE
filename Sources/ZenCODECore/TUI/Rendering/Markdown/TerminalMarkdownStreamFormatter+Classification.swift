@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import Markdown
 import ZenCODERuntime
 
 extension TerminalMarkdownStreamFormatter {

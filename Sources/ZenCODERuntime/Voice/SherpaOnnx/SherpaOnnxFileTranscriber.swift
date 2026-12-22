@@ -48,15 +48,14 @@ struct SherpaOnnxAudioDecoder: Sendable, Equatable {
     /// `opusdec` then `ffmpeg` for Ogg Opus, `ffmpeg` alone for anything else.
     static func candidates(
         for audio: AgentVoiceAudioInput,
-        searchDirectories: [String] = Self.searchDirectories,
-        fileManager: FileManager = .default
+        searchDirectories: [String] = Self.searchDirectories
     ) -> [SherpaOnnxAudioDecoder] {
         let kinds: [Kind] = isOggOpus(audio) ? [.opusdec, .ffmpeg] : [.ffmpeg]
         return kinds.compactMap { kind in
             for directory in searchDirectories {
                 let candidate = URL(fileURLWithPath: directory, isDirectory: true)
                     .appendingPathComponent(kind.rawValue)
-                if fileManager.isExecutableFile(atPath: candidate.path) {
+                if FileManager.default.isExecutableFile(atPath: candidate.path) {
                     return SherpaOnnxAudioDecoder(kind: kind, executable: candidate)
                 }
             }

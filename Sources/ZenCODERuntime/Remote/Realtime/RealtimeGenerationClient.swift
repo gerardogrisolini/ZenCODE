@@ -12,23 +12,15 @@ import ToolCore
 
 /// The deadlines of the live client, separate from the socket upgrade timeout.
 package struct RealtimeClientTiming: Sendable {
-    package let readyTimeout: Duration
-    package let activeResponseTimeout: Duration
-    package let turnIdleTimeout: Duration
+    package let readyTimeout: Duration = .seconds(20)
+    package let activeResponseTimeout: Duration = .seconds(30)
+    package let turnIdleTimeout: Duration = .seconds(120)
     /// How often the client looks for a new screen frame, and the shortest
     /// time between two frames on one connection: one second, the most
     /// Gemini Live takes.
     package let screenFrameInterval: Duration
 
-    package init(
-        readyTimeout: Duration = .seconds(20),
-        activeResponseTimeout: Duration = .seconds(30),
-        turnIdleTimeout: Duration = .seconds(120),
-        screenFrameInterval: Duration = .seconds(1)
-    ) {
-        self.readyTimeout = readyTimeout
-        self.activeResponseTimeout = activeResponseTimeout
-        self.turnIdleTimeout = turnIdleTimeout
+    package init(screenFrameInterval: Duration = .seconds(1)) {
         self.screenFrameInterval = screenFrameInterval
     }
 
@@ -77,8 +69,7 @@ public actor RealtimeGenerationClient: LeasedSessionRuntimeBackend {
     let dialect: any RealtimeDialect
     let socketFactory: RealtimeSocketFactory
     let timing: RealtimeClientTiming
-    private let transport: RemoteTransportCore
-    private let ownsTransport: Bool
+    private let transport = RemoteTransportCore()
     private var didEmitLoadedModel = false
     private(set) var didShutDown = false
 
@@ -103,7 +94,6 @@ public actor RealtimeGenerationClient: LeasedSessionRuntimeBackend {
     package init(
         configuration: AgentRuntimeConfiguration,
         match: RealtimeModelMatch,
-        transport: RemoteTransportCore? = nil,
         mcpRuntime: DirectMCPToolRuntime = DirectMCPToolRuntime(),
         swiftFeatureRuntime: SwiftFeatureRuntime? = nil,
         sharedChat: AgentSharedChat? = nil,
@@ -115,10 +105,7 @@ public actor RealtimeGenerationClient: LeasedSessionRuntimeBackend {
     ) {
         self.configuration = configuration
         self.match = match
-        let resolvedTransport = transport ?? RemoteTransportCore()
-        self.transport = resolvedTransport
-        ownsTransport = transport == nil
-        self.socketFactory = socketFactory ?? RealtimeSockets.production(transport: resolvedTransport, match: match)
+        self.socketFactory = socketFactory ?? RealtimeSockets.production(transport: transport, match: match)
         self.timing = timing
         dialect = RealtimeDialects.make(match.entry.dialect, sampleRate: match.entry.sampleRate)
         let executor = DirectToolExecutor(
@@ -242,7 +229,7 @@ public actor RealtimeGenerationClient: LeasedSessionRuntimeBackend {
         resumptionHandles.removeAll()
         for connection in connections { await connection?.close() }
         await toolExecutor.shutdown()
-        if ownsTransport { try? await transport.shutdown() }
+        try? await transport.shutdown()
     }
 
     private func installSession(_ session: Session) {

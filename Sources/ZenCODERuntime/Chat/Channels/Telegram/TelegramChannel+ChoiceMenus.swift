@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 /// What a tap on a controller menu does (``TelegramChannel/choiceMenuTap(_:items:isMultipleChoice:selectedIDs:token:)``).
 enum TelegramChoiceMenuTap: Sendable, Equatable {

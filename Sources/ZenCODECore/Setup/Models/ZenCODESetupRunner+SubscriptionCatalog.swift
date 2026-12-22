@@ -9,10 +9,9 @@ extension ZenCODESetupRunner {
         accessToken: String,
         accountID: String? = nil,
         catalogScopeID: UUID? = nil,
-        existingModels: [AgentSettingsModelManifest],
-        client: SubscriptionModelCatalogClient = SubscriptionModelCatalogClient()
+        existingModels: [AgentSettingsModelManifest]
     ) async throws -> [SubscriptionModelCandidate] {
-        let result = try await client.load(provider: provider, accessToken: accessToken,
+        let result = try await SubscriptionModelCatalogClient().load(provider: provider, accessToken: accessToken,
                                           accountID: accountID, catalogScopeID: catalogScopeID)
         try Task.checkCancellation()
         if result.isCached {

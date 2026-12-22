@@ -137,8 +137,7 @@ enum ZenSharedChatPanelLogic {
     /// selected, as its header counts).
     static func state(
         for reader: ZenSharedChatReader,
-        participants: [String: AgentSharedChat.Participant],
-        timeZone: TimeZone = .current
+        participants: [String: AgentSharedChat.Participant]
     ) -> ZenSharedChatPanelState {
         guard reader.isReaderOpen else { return .hidden }
         let messages = reader.messages
@@ -148,7 +147,7 @@ enum ZenSharedChatPanelLogic {
         return .message(ZenSharedChatPanelMessage(
             id: message.id,
             header: reader.headerText,
-            author: authorLine(for: message, participants: participants, timeZone: timeZone),
+            author: authorLine(for: message, participants: participants),
             text: SharedChatMentionParser.terminalSafeText(message.text),
             canShowPrevious: index > 0,
             canShowNext: index < messages.count - 1
@@ -185,10 +184,9 @@ enum ZenSharedChatPanelLogic {
     /// line and inert.
     static func authorLine(
         for message: AgentSharedChat.Message,
-        participants: [String: AgentSharedChat.Participant],
-        timeZone: TimeZone = .current
+        participants: [String: AgentSharedChat.Participant]
     ) -> String {
-        let route = SharedChatMessageLabel.route(for: message, participantMap: participants, timeZone: timeZone)
+        let route = SharedChatMessageLabel.route(for: message, participantMap: participants, timeZone: .current)
         return "Author: \(SharedChatMentionParser.inlineTerminalSafeText(route))"
     }
 

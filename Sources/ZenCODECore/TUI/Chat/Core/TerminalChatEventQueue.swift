@@ -41,8 +41,8 @@ final class TerminalChatEventQueue: Sendable {
     private let storage: Storage
     let events: AsyncStream<TerminalChatRuntimeEvent>
 
-    init(capacity: Int = TerminalChatEventQueue.defaultCapacity) {
-        let storage = Storage(capacity: max(1, capacity))
+    init() {
+        let storage = Storage(capacity: max(1, TerminalChatEventQueue.defaultCapacity))
         self.storage = storage
         // Storage owns the buffer rather than AsyncStream so admission can apply
         // the explicit overflow policy before yielding an event.

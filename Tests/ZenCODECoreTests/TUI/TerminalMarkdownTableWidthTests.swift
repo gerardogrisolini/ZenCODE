@@ -88,7 +88,7 @@ struct TerminalMarkdownTableWidthTests {
     func streamedQuoteKeepsTheTableTogether() {
         let table = Self.indented(Self.wideTable, by: "> ")
         var formatter = TerminalMarkdownStreamFormatter(
-            isEnabled: true, renderWidth: 41, supportsHyperlinks: false, palette: .dark
+            isEnabled: true, renderWidth: 41, palette: .dark
         )
         var output = ""
         for line in (table + "\n> after").split(separator: "\n") {

@@ -260,7 +260,7 @@ package enum ZenCronMailDelivery {
         subject: String,
         attachmentName: String,
         attachmentsDirectory: URL,
-        sender: any ZenCronMailSending,
+        sender: ZenCronFeatureMailSender,
         writeStandardOutput: (Data) -> Void,
         writeStandardError: (Data) -> Void
     ) async -> Bool {
@@ -405,11 +405,7 @@ package enum ZenCronMailDelivery {
     /// Removes the subdirectories of `directory` last modified before `now`
     /// minus `age`: the leftovers of earlier deliveries. Errors are ignored:
     /// the cleanup never stands in the way of a delivery.
-    static func removeStaleAttachmentDirectories(
-        in directory: URL,
-        olderThan age: TimeInterval = attachmentRetention,
-        now: Date = Date()
-    ) {
+    static func removeStaleAttachmentDirectories(in directory: URL) {
         let fileManager = FileManager.default
         let keys: [URLResourceKey] = [.isDirectoryKey, .contentModificationDateKey]
         guard let entries = try? fileManager.contentsOfDirectory(
@@ -418,7 +414,7 @@ package enum ZenCronMailDelivery {
         ) else {
             return
         }
-        let cutoff = now.addingTimeInterval(-age)
+        let cutoff = Date().addingTimeInterval(-attachmentRetention)
         for entry in entries {
             guard let values = try? entry.resourceValues(forKeys: Set(keys)),
                   values.isDirectory == true,
@@ -475,103 +471,5 @@ package final class ZenCronCapturedOutput: Sendable {
     /// replaced rather than dropping the message.
     static func body(of chunks: [Chunk]) -> String {
         String(decoding: chunks.reduce(into: Data()) { $0.append($1.data) }, as: UTF8.self)
-    }
-}
-
-// MARK: - Fallback streams
-
-/// Private duplicates of the process's real standard output and standard
-/// error, taken before `AgentOutput.silenceAllStandardError()` points the
-/// shared error handle at `/dev/null`. Only the Mail.app fallback writes to
-/// them, so stray diagnostics during the run cannot become cron output.
-package struct ZenCronFallbackOutput {
-    package let standardOutput: FileHandle
-    package let standardError: FileHandle
-
-    /// Duplicates the handles `AgentOutput` keeps for the original streams.
-    /// If a descriptor cannot be duplicated, the shared handle is used: it
-    /// still works for standard output, while standard error then ends up
-    /// silenced together with it.
-    package static func duplicatingAgentOutput() -> ZenCronFallbackOutput {
-        ZenCronFallbackOutput(
-            standardOutput: duplicate(AgentOutput.standardOutput),
-            standardError: duplicate(AgentOutput.standardError)
-        )
-    }
-
-    private static func duplicate(_ handle: FileHandle) -> FileHandle {
-        let fileDescriptor = dup(handle.fileDescriptor)
-        guard fileDescriptor >= 0 else {
-            return handle
-        }
-        return FileHandle(fileDescriptor: fileDescriptor, closeOnDealloc: true)
-    }
-}
-
-// MARK: - Sending
-
-/// Sends one message: a plain-text body and, optionally, files attached to
-/// it. Production uses Mail.app through `ZenCronFeatureMailSender`; tests
-/// supply a fake so no mail is ever sent.
-package protocol ZenCronMailSending: Sendable {
-    /// Throws when the message was not sent, for whatever reason, an
-    /// attachment Mail cannot read included.
-    func send(to recipient: String, subject: String, body: String, attachments: [URL]) async throws
-}
-
-/// Sends through the `macos.mail` tool of the macOS feature, invoked directly
-/// rather than through a model turn: the content is fixed and no agent is
-/// involved.
-package struct ZenCronFeatureMailSender: ZenCronMailSending {
-    let workingDirectory: URL
-    /// Only enabled features are loaded, so a disabled macOS feature is
-    /// reported as unavailable instead of being run. Tests pass a runtime
-    /// without features, so they can never reach Mail.app.
-    var makeRuntime: @Sendable () -> SwiftFeatureRuntime = { SwiftFeatureRuntime() }
-
-    package init(
-        workingDirectory: URL,
-        makeRuntime: @escaping @Sendable () -> SwiftFeatureRuntime = { SwiftFeatureRuntime() }
-    ) {
-        self.workingDirectory = workingDirectory
-        self.makeRuntime = makeRuntime
-    }
-
-    package func send(to recipient: String, subject: String, body: String, attachments: [URL]) async throws {
-        let runtime = makeRuntime()
-        let result: SwiftFeatureInvocationResult?
-        do {
-            // Every feature-side failure (`ok: false`, a failing exit status, a
-            // timeout) is thrown by the runtime.
-            result = try await runtime.executeResultIfAvailable(
-                toolCall: ZenCronMailDelivery.sendToolCall(
-                    recipient: recipient,
-                    subject: subject,
-                    body: body,
-                    attachments: attachments
-                ),
-                workingDirectory: workingDirectory
-            )
-        } catch {
-            await runtime.shutdown()
-            throw error
-        }
-        await runtime.shutdown()
-        guard result != nil else {
-            throw ZenCronMailDeliveryError.mailToolUnavailable
-        }
-    }
-}
-
-enum ZenCronMailDeliveryError: LocalizedError, Equatable {
-    /// No enabled feature provides `macos.mail`.
-    case mailToolUnavailable
-
-    var errorDescription: String? {
-        switch self {
-        case .mailToolUnavailable:
-            return "the \(ZenCronMailDelivery.mailToolName) tool is unavailable "
-                + "(the macOS feature is not installed or not enabled)"
-        }
     }
 }

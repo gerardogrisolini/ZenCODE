@@ -27,12 +27,12 @@ public actor FeaturePersistentProcess {
     private let environment: [String: String]?
     let eventHandler: (@Sendable (FeaturePersistentProcessEvent) -> Void)?
 
-    private var process: Process?
+    var process: Process?
     var inputHandle: FileHandle?
-    private var outputHandle: FileHandle?
-    private var errorHandle: FileHandle?
-    private var stdoutReader: Task<Void, Never>?
-    private var stderrReader: Task<Void, Never>?
+    var outputHandle: FileHandle?
+    var errorHandle: FileHandle?
+    var stdoutReader: Task<Void, Never>?
+    var stderrReader: Task<Void, Never>?
     var generation: UUID?
     var stdoutBuffer = Data()
     private var stderrTail = Data()
@@ -425,7 +425,7 @@ public actor FeaturePersistentProcess {
     }
 
     /// Reports `.processEnded` for `generation` at most once.
-    private func deliverProcessEnded(generation: UUID) {
+    func deliverProcessEnded(generation: UUID) {
         guard pendingEndNotice == generation else {
             return
         }
@@ -463,52 +463,5 @@ public actor FeaturePersistentProcess {
             stderr: String(decoding: stderrTail, as: UTF8.self)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         )
-    }
-
-    private func closeCurrentProcess(failure: FeaturePersistentProcessError) async {
-        let endedGeneration = pendingEndNotice
-        let pending = pendingResponse
-        pendingResponse = nil
-        pending?.continuation.resume(throwing: failure)
-
-        let stdoutReader = stdoutReader
-        self.stdoutReader = nil
-        let stderrReader = stderrReader
-        self.stderrReader = nil
-        stdoutReader?.cancel()
-        stderrReader?.cancel()
-
-        let currentProcess = process
-        process = nil
-        generation = nil
-        let inputHandle = inputHandle
-        self.inputHandle = nil
-        let outputHandle = outputHandle
-        self.outputHandle = nil
-        let errorHandle = errorHandle
-        self.errorHandle = nil
-
-        currentProcess?.terminationHandler = nil
-        if let currentProcess, currentProcess.isRunning {
-            FeatureProcessTreeSupervisor.terminateImmediately(currentProcess)
-        }
-        FeatureProcessDescriptors.closeQuietly(inputHandle)
-
-        // Join cancelled readers before closing their descriptors. This avoids
-        // an old reader racing a recycled file-descriptor number owned by an
-        // unrelated process or pipe.
-        if let stdoutReader {
-            _ = await stdoutReader.value
-        }
-        if let stderrReader {
-            _ = await stderrReader.value
-        }
-        FeatureProcessDescriptors.closeQuietly(outputHandle)
-        FeatureProcessDescriptors.closeQuietly(errorHandle)
-
-        stdoutBuffer.removeAll(keepingCapacity: true)
-        if let endedGeneration {
-            deliverProcessEnded(generation: endedGeneration)
-        }
     }
 }

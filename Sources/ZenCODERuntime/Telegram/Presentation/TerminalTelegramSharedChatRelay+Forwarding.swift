@@ -10,7 +10,6 @@
 //
 
 import Foundation
-import ToolCore
 
 extension TerminalTelegramSharedChatRelay {
     // MARK: - Forwarding

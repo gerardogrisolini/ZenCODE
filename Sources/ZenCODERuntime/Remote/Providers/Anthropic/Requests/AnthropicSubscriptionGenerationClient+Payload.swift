@@ -21,16 +21,7 @@ extension AnthropicSubscriptionGenerationClient {
             message["thinking_blocks"] = thinkingBlocksJSON
         }
         if !streamResult.toolCalls.isEmpty {
-            message["tool_calls"] = streamResult.toolCalls.map { toolCall in
-                [
-                    "id": toolCall.id,
-                    "type": "function",
-                    "function": [
-                        "name": toolCall.name,
-                        "arguments": toolCall.argumentsJSON
-                    ]
-                ] as [String: Any]
-            }
+            message["tool_calls"] = streamResult.toolCalls.map(\.functionCallPayload)
         }
 
         let hasContent = !streamResult.text

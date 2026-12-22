@@ -393,9 +393,9 @@ extension DesktopController {
         throw focusFailure(target, reason: "neither Accessibility nor a click at its center moved the keyboard focus there")
     }
 
-    static func waitForKeyboardFocus(_ target: ResolvedElement, budget: Double = 0.5) async throws -> Bool {
+    static func waitForKeyboardFocus(_ target: ResolvedElement) async throws -> Bool {
         let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(budget))
+        let deadline = clock.now.advanced(by: .seconds(0.5))
         while true {
             if hasKeyboardFocus(target) { return true }
             guard clock.now < deadline else { return false }

@@ -12,22 +12,18 @@ import ZenCODERuntime
 extension TerminalChatRenderCoordinator {
     // MARK: - Low-level output
 
-    func renderMarkdownMessage(
-        _ markdown: String,
-        to channel: OutputChannel = .standardOutput,
-        linePrefix: String = ""
-    ) {
+    func renderMarkdownMessage(_ markdown: String, to channel: OutputChannel = .standardOutput) {
         guard !markdown.isEmpty else {
             return
         }
         var formatter = TerminalMarkdownStreamFormatter(
             isEnabled: channelIsTerminal(channel),
-            presentationPrefixWidth: TerminalANSIText.visibleWidth(linePrefix),
+            presentationPrefixWidth: TerminalANSIText.visibleWidth(""),
             codeBlocksUseEraseToEndOfLine: true
         )
         let rendered = Self.indentedMarkdown(
             formatter.consume(markdown) + formatter.finish(),
-            with: linePrefix
+            with: ""
         )
         guard !rendered.isEmpty else {
             return

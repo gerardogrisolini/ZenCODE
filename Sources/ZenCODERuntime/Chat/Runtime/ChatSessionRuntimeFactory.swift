@@ -73,12 +73,11 @@ public enum ChatSessionRuntimeFactory {
     package static func makeTerminalSessionRunner(
         toolAuthorizationHandler: AgentToolAuthorizationHandler?,
         featureRuntime: SwiftFeatureRuntime = SwiftFeatureRuntime(),
-        mcpRuntime: DirectMCPToolRuntime = DirectMCPToolRuntime(),
         backendFactory: AgentRuntimeBackendFactory? = productionBackendFactory
     ) -> AgentCoreSessionRunner {
         AgentCoreSessionRunner(
             defaultToolAuthorizationHandler: toolAuthorizationHandler,
-            mcpRuntime: mcpRuntime,
+            mcpRuntime: DirectMCPToolRuntime(),
             swiftFeatureRuntime: featureRuntime,
             backendFactory: backendFactory,
             sessionTurnLease: AgentSessionTurnLease(),

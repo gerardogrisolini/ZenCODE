@@ -7,7 +7,6 @@
 
 import Foundation
 import Synchronization
-import ToolCore
 import ZenCODERuntime
 
 // The "Telegram remote control" setup section: a menu, shown again after each
@@ -104,10 +103,7 @@ extension ZenCODESetupRunner {
     /// The detail of the section in the main setup menu: whether Telegram is
     /// enabled and, when it is, whether voice messages are transcribed; on
     /// Linux also the state of the voice-message files.
-    static func telegramSetupDetail(
-        manifest: AgentSettingsManifest?,
-        installation: SherpaOnnxVoiceInstallation = .standard()
-    ) -> String {
+    static func telegramSetupDetail(manifest: AgentSettingsManifest?) -> String {
         let status: String
         if manifest?.telegram?.isEnabled == true {
             status = "enabled · voice messages \(manifest?.voice?.isConfigured == true ? "enabled" : "disabled")"
@@ -115,7 +111,7 @@ extension ZenCODESetupRunner {
             status = "disabled"
         }
         #if os(Linux)
-        return "\(status) · voice-message files: \(voiceMessageFilesStatus(installation: installation))"
+        return "\(status) · voice-message files: \(voiceMessageFilesStatus(installation: .standard()))"
         #else
         return status
         #endif
@@ -167,9 +163,9 @@ extension ZenCODESetupRunner {
     /// that are damaged.
     static func configureTelegramMenu(
         in initialManifest: AgentSettingsManifest,
-        offersVoiceMessageFiles: Bool,
-        installation: SherpaOnnxVoiceInstallation = .standard()
+        offersVoiceMessageFiles: Bool
     ) async throws -> AgentSettingsManifest {
+        let installation: SherpaOnnxVoiceInstallation = .standard()
         var manifest = initialManifest
         var selected = TelegramSetupAction.remoteControl
         while true {
@@ -368,10 +364,8 @@ extension ZenCODESetupRunner {
     /// versions included, on every platform. It runs at each setup that
     /// completes with voice messages off, not only when they go from on to off.
     /// A failure is written and setup goes on.
-    static func removeVoiceMessageFilesIfVoiceMessagesAreDisabled(
-        in manifest: AgentSettingsManifest,
-        installation: SherpaOnnxVoiceInstallation = .standard()
-    ) {
+    static func removeVoiceMessageFilesIfVoiceMessagesAreDisabled(in manifest: AgentSettingsManifest) {
+        let installation: SherpaOnnxVoiceInstallation = .standard()
         guard manifest.voice?.isConfigured != true, installation.hasContents else {
             return
         }
@@ -389,150 +383,6 @@ extension ZenCODESetupRunner {
 
     static func megabytes(_ bytes: Int64) -> String {
         "\(max(1, Int((Double(bytes) / 1_000_000).rounded()))) MB"
-    }
-
-    // MARK: Remote control
-
-    static func promptTelegramSettings(
-        existingSettings: AgentTelegramSettingsManifest?,
-        transport: any TelegramHTTPTransport = NIOTelegramHTTPTransport()
-    ) async throws -> AgentTelegramSettingsManifest? {
-        let shouldEnableTelegram = try ZenCODESetupRunner.promptYesNo(
-            "Enable Telegram remote control?",
-            defaultValue: existingSettings?.isConfigured == true
-        )
-        guard shouldEnableTelegram else {
-            return nil
-        }
-
-        let existingToken = existingSettings?.botToken?.nilIfBlank
-        if existingSettings?.isEnabled == true {
-            let shouldReplacePairing = try ZenCODESetupRunner.promptYesNo(
-                "Replace stored Telegram bot token and pairing?",
-                defaultValue: false
-            )
-            if !shouldReplacePairing {
-                await printStoredTelegramThreadedModeStatus(
-                    botToken: existingToken,
-                    transport: transport
-                )
-                return existingSettings
-            }
-        }
-
-        let token: String
-        if let existingToken,
-           try ZenCODESetupRunner.promptYesNo("Use stored Telegram bot token for pairing?", defaultValue: true) {
-            token = existingToken
-        } else {
-            printTelegramBotTokenGuide()
-            token = try promptSecret(
-                "Telegram bot token",
-                allowEmpty: false
-            )
-        }
-
-        return try await pairTelegram(botToken: token, transport: transport)
-    }
-
-    /// Status line for Telegram Threaded mode (Bot API 9.3 topics in the private
-    /// chat), from `getMe().has_topics_enabled`. A bot that does not report the
-    /// flag counts as disabled. The text carries no trailing newline.
-    static func telegramThreadedModeStatus(hasTopicsEnabled: Bool?) -> String {
-        if hasTopicsEnabled == true {
-            return "Threaded mode: enabled — each ZenCODE session gets its own Telegram topic."
-        }
-        return "Threaded mode: disabled — all sessions share the chat. "
-            + "To get one topic per session, open @BotFather › your bot › Bot Settings "
-            + "and enable Threaded mode."
-    }
-
-    /// Best-effort Threaded-mode status for a pairing that setup keeps. It is a
-    /// plain `getMe` with the stored token: no `deleteWebhook`, no pairing
-    /// grant, no update offset and no file. Any failure (network, token,
-    /// decoding) is ignored and prints nothing.
-    static func printStoredTelegramThreadedModeStatus(
-        botToken: String?,
-        transport: any TelegramHTTPTransport = NIOTelegramHTTPTransport()
-    ) async {
-        guard let botToken = botToken?.nilIfBlank,
-              let bot = try? await TerminalTelegramAPIClient(
-                  token: botToken, transport: transport
-              ).getMe() else {
-            return
-        }
-        AgentOutput.standardError.writeString("\(telegramThreadedModeStatus(hasTopicsEnabled: bot.hasTopicsEnabled))\n")
-    }
-
-    static func printTelegramBotTokenGuide() {
-        AgentOutput.standardError.writeString(
-            """
-            \nTelegram bot setup:
-              1. Open Telegram and start a chat with @BotFather.
-              2. Send /newbot and follow the prompts for bot name and username.
-              3. Copy the bot token returned by BotFather and paste it below.
-              4. Setup will then show a pairing code to send to your bot.
-              Keep the token private; it gives access to your bot.
-
-            """
-        )
-    }
-
-    static func pairTelegram(
-        botToken: String,
-        transport: any TelegramHTTPTransport = NIOTelegramHTTPTransport()
-    ) async throws -> AgentTelegramSettingsManifest {
-        let pairingService = TerminalTelegramPairingService(
-            botToken: botToken, transport: transport
-        )
-        let bot = try await pairingService.prepare()
-        AgentOutput.standardError.writeString("\(telegramThreadedModeStatus(hasTopicsEnabled: bot.hasTopicsEnabled))\n")
-        let botLabel = bot.username.map { "@\($0)" } ?? "your Telegram bot"
-
-        // Deep-link grant: 128 bits of entropy, single use, 10-minute TTL.
-        // Telegram delivers `/start <payload>` back to the bot, which consumes
-        // the grant atomically. The payload doubles as the manual fallback
-        // code for clients that cannot open links.
-        let pairingDeadline = Date().addingTimeInterval(
-            TerminalTelegramPairingGrant.timeToLive
-        )
-        let (payload, deepLink) = await pairingService.issuePairingDeepLink(
-            botUsername: bot.username
-        )
-
-        var instructions = """
-        Telegram pairing:
-          Open this link to link your private chat:
-        """
-        if let deepLink {
-            instructions += "\n    \(deepLink)\n"
-        } else {
-            instructions += "\n    (bot username unavailable)\n"
-        }
-        instructions += """
-          Or send this code to \(botLabel) manually:
-            \(payload)
-          The code works once and expires in 10 minutes.
-          Waiting for Telegram...
-
-        """
-        AgentOutput.standardError.writeString(instructions)
-
-        let linkedChat = try await pairingService.waitForPairing(
-            code: payload, deadline: pairingDeadline
-        )
-        let title = linkedChat.chatTitle?.nilIfBlank ?? "chat \(linkedChat.chatID)"
-        AgentOutput.standardError.writeString("Telegram linked: \(title)\n")
-        return AgentTelegramSettingsManifest(
-            enabled: true,
-            botToken: botToken,
-            linkedChatID: linkedChat.chatID,
-            linkedChatTitle: linkedChat.chatTitle,
-            ownerUserID: linkedChat.userID,
-            routes: [
-                AgentTelegramRouteManifest(roomID: "default")
-            ]
-        )
     }
 
 }

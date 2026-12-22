@@ -115,9 +115,9 @@ enum JiraConfigurationStore {
         }
     }
 
-    static func save(_ configuration: JiraStoredConfiguration, fileManager: FileManager = .default) throws {
+    static func save(_ configuration: JiraStoredConfiguration) throws {
         let url = configurationURL()
-        try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(configuration)

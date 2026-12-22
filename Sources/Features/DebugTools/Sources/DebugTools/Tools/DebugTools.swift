@@ -377,17 +377,15 @@ struct DebugBreakpointsTool: DebugTool {
 }
 
 /// Shared tail of the execution-control tools: wait, then report the state.
-private func waitAndReport(_ session: DebugSession, baseline: Int, args: FeatureArguments, prefix: String? = nil) async -> String {
+private func waitAndReport(_ session: DebugSession, baseline: Int, args: FeatureArguments) async -> String {
     if args.bool("wait") == false {
-        return [prefix, await DebugReport.state(session, frames: args.frameCount, includeLocals: args.includeLocals)]
-            .compactMap(\.self).joined(separator: "\n")
+        return await DebugReport.state(session, frames: args.frameCount, includeLocals: args.includeLocals)
     }
     let wait = args.waitSeconds
     let happened = await session.waitForStopOrEnd(after: baseline, timeout: wait)
-    let report = await DebugReport.state(
+    return await DebugReport.state(
         session, frames: args.frameCount, includeLocals: args.includeLocals, waitedSeconds: happened ? nil : wait
     )
-    return [prefix, report].compactMap(\.self).joined(separator: "\n")
 }
 
 private let waitParam = FeatureToolParameter(

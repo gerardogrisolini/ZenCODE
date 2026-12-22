@@ -29,7 +29,9 @@ struct MemoryQueryPlan: Codable, Sendable, Equatable {
         return MemoryQueryPlan(shouldRecall: !value.isEmpty, queries: value.isEmpty ? [] : [value])
     }
 
-    private static func uniqueNonEmpty(_ values: [String]) -> [String] {
+    /// The values trimmed, without the blank ones and without the repetitions
+    /// of an earlier one, compared ignoring case.
+    static func uniqueNonEmpty(_ values: [String]) -> [String] {
         var seen = Set<String>()
         return values.compactMap { raw in
             let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)

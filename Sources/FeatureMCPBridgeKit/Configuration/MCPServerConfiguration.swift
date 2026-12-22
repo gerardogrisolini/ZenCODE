@@ -1,5 +1,4 @@
 import Foundation
-import ToolCore
 
 /// How the HTTP transport authenticates beyond the configured headers.
 public nonisolated enum MCPHTTPAuthentication: Hashable, Sendable {

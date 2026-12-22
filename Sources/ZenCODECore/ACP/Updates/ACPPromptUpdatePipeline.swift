@@ -75,7 +75,6 @@ final class ACPPromptUpdatePipeline: Sendable {
     }
 
     private let openMessages = Mutex<OpenMessages>(OpenMessages())
-    private let makeMessageID: @Sendable () -> String
     let buffer: ACPPromptUpdateBuffer
     private let writer: ACPWriter
     private let sessionID: String
@@ -91,8 +90,7 @@ final class ACPPromptUpdatePipeline: Sendable {
         buffersUpdates: Bool = true,
         normalizesChatGPTThoughts: Bool = false,
         isValid: @escaping @Sendable () async -> Bool = { true },
-        canDeliver: @escaping @Sendable () async -> Bool = { true },
-        makeMessageID: @escaping @Sendable () -> String = { ZenCODEACPBridge.newMessageID() }
+        canDeliver: @escaping @Sendable () async -> Bool = { true }
     ) {
         self.sessionID = sessionID
         self.writer = writer
@@ -100,7 +98,6 @@ final class ACPPromptUpdatePipeline: Sendable {
         self.buffersUpdates = buffersUpdates
         self.isValid = isValid
         self.canDeliver = canDeliver
-        self.makeMessageID = makeMessageID
         self.thoughtNormalizer = Mutex(normalizesChatGPTThoughts ? ACPChatGPTThoughtNormalizer() : nil)
     }
 
@@ -159,13 +156,13 @@ final class ACPPromptUpdatePipeline: Sendable {
             case .text:
                 open.thought = nil
                 if let id = open.text { return id }
-                let id = makeMessageID()
+                let id = ZenCODEACPBridge.newMessageID()
                 open.text = id
                 return id
             case .thought:
                 open.text = nil
                 if let id = open.thought { return id }
-                let id = makeMessageID()
+                let id = ZenCODEACPBridge.newMessageID()
                 open.thought = id
                 return id
             }

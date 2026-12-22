@@ -1,5 +1,4 @@
 import Foundation
-import ToolCore
 import ZenPackageMetadata
 
 /// One optional ZenCODE feature package as offered to the user.

@@ -7,22 +7,10 @@
 
 import Foundation
 
-/// Read-only view of the runtime fields that the session identity
-/// (``AgentCoreSessionConfiguration``) projects onto
-/// ``AgentRuntimeConfiguration``.
-///
-/// The two configuration types intentionally stay distinct: this protocol
-/// only names the mapped fields, it never merges them into one DTO.
-protocol AgentRuntimeConfigurationProjecting {
-    var projectedRuntimeModelID: String? { get }
-    var projectedRuntimeWorkingDirectory: URL { get }
-    var projectedRuntimeMaxToolRounds: Int { get }
-    var projectedRuntimeMaxOutputTokens: Int? { get }
-    var projectedRuntimeAppMode: Bool { get }
-}
-
-extension AgentRuntimeConfigurationProjecting {
-    /// Projects the common runtime fields onto a backend configuration.
+extension AgentCoreSessionConfiguration {
+    /// Projects the runtime fields of the session identity onto a backend
+    /// configuration (``AgentRuntimeConfiguration``). The two configuration
+    /// types intentionally stay distinct: this only maps the common fields.
     ///
     /// Normalization and clamping live in ``AgentRuntimeConfiguration``'s
     /// initializer and are deliberately not repeated here. The model-scoped
@@ -31,8 +19,6 @@ extension AgentRuntimeConfigurationProjecting {
     func projectedRuntimeConfiguration(
         configuredContextWindowLimit: Int? = nil,
         generationParameterOverrides: AgentGenerationParameterOverrides = AgentGenerationParameterOverrides(),
-        locksModelToSession: Bool = false,
-        toolAuthorizationHandler: AgentToolAuthorizationHandler? = nil,
         agentID: String? = nil,
         agentName: String? = nil,
         profileID: String? = nil,
@@ -40,15 +26,15 @@ extension AgentRuntimeConfigurationProjecting {
         profileRole: AgentProfileRole? = nil
     ) -> AgentRuntimeConfiguration {
         AgentRuntimeConfiguration(
-            modelID: projectedRuntimeModelID,
-            workingDirectory: projectedRuntimeWorkingDirectory,
+            modelID: modelID,
+            workingDirectory: workingDirectory,
             configuredContextWindowLimit: configuredContextWindowLimit,
             generationParameterOverrides: generationParameterOverrides,
-            maxToolRounds: projectedRuntimeMaxToolRounds,
-            maxOutputTokens: projectedRuntimeMaxOutputTokens,
-            appMode: projectedRuntimeAppMode,
-            locksModelToSession: locksModelToSession,
-            toolAuthorizationHandler: toolAuthorizationHandler,
+            maxToolRounds: maxToolRounds,
+            maxOutputTokens: maxOutputTokens,
+            appMode: appMode,
+            locksModelToSession: false,
+            toolAuthorizationHandler: nil,
             agentID: agentID,
             agentName: agentName,
             profileID: profileID,
@@ -56,12 +42,4 @@ extension AgentRuntimeConfigurationProjecting {
             profileRole: profileRole
         )
     }
-}
-
-extension AgentCoreSessionConfiguration: AgentRuntimeConfigurationProjecting {
-    var projectedRuntimeModelID: String? { modelID }
-    var projectedRuntimeWorkingDirectory: URL { workingDirectory }
-    var projectedRuntimeMaxToolRounds: Int { maxToolRounds }
-    var projectedRuntimeMaxOutputTokens: Int? { maxOutputTokens }
-    var projectedRuntimeAppMode: Bool { appMode }
 }

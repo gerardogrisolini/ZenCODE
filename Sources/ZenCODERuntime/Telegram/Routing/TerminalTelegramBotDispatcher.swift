@@ -28,7 +28,6 @@ actor TerminalTelegramBotDispatcher {
     /// Invoked only on changes, in order, from a per-subscription consumer task:
     /// a slow sink never blocks the poll loop or the dispatcher actor.
     typealias PollStatusSink = @Sendable (TerminalTelegramPollFailure?) async -> Void
-    typealias Sleeper = @Sendable (Duration) async throws -> Void
 
     private struct BotState {
         var subscribers: [UUID: AsyncStream<TerminalTelegramUpdate>.Continuation]
@@ -49,16 +48,6 @@ actor TerminalTelegramBotDispatcher {
     /// awaits them so a following subscribe cannot start a second `getUpdates`
     /// while the old long poll is still in flight (HTTP 409).
     private var retiringPolls: [UUID: (botID: Int64, task: Task<Void, Never>)] = [:]
-    private let sleeper: Sleeper
-    private let jitter: @Sendable () -> Double
-
-    init(
-        sleeper: @escaping Sleeper = { try await Task.sleep(for: $0) },
-        jitter: @escaping @Sendable () -> Double = { Double.random(in: 0...1) }
-    ) {
-        self.sleeper = sleeper
-        self.jitter = jitter
-    }
 
     func subscribe(
         botID: Int64,
@@ -170,7 +159,7 @@ actor TerminalTelegramBotDispatcher {
             } catch is CancellationError {
                 return
             } catch {
-                let decision = backoff.recordFailure(error, jitter: jitter())
+                let decision = backoff.recordFailure(error, jitter: Double.random(in: 0...1))
                 let description = TerminalTelegramPollBackoff.sanitizedDescription(error)
                 if decision.kind.isPersistent {
                     ZenLogger.warning(
@@ -186,7 +175,7 @@ actor TerminalTelegramBotDispatcher {
                     botID: botID, generation: generation
                 )
                 do {
-                    try await sleeper(decision.delay)
+                    try await Task.sleep(for: decision.delay)
                 } catch {
                     return
                 }

@@ -78,10 +78,10 @@ public struct ZenComposer<Footer: View>: View {
     @Environment(\.zenPalette) var palette
     @Environment(\.colorScheme) private var colorScheme
 
-    @Binding private var draft: String
+    @Binding var draft: String
     private let isBusy: Bool
     private let isSpeaking: Bool
-    private let isEnabled: Bool
+    let isEnabled: Bool
     private let attachmentsEnabled: Bool
     private let commands: [ChatCommandDescriptor]
     private let mentions: [SharedChatMentionParser.Suggestion]
@@ -96,10 +96,10 @@ public struct ZenComposer<Footer: View>: View {
     private let hasFooter: Bool
 
     @FocusState private var internalFocus: Bool
-    @State private var selection: TextSelection?
-    @State private var navigator = ZenSuggestionNavigator()
+    @State var selection: TextSelection?
+    @State var navigator = ZenSuggestionNavigator()
     /// The draft a history recall left, while it is unchanged.
-    @State private var recalledDraft: String?
+    @State var recalledDraft: String?
     @State private var isDropTargeted = false
     /// The width of the attach button, so the key hint starts under the
     /// field's text.
@@ -393,7 +393,7 @@ public struct ZenComposer<Footer: View>: View {
 
     /// The suggestions on screen: none while disabled, while a recalled
     /// history entry is unchanged, or after Esc dismissed them for this draft.
-    private var visibleSuggestions: [ZenSuggestionRow] {
+    var visibleSuggestions: [ZenSuggestionRow] {
         guard isEnabled,
               recalledDraft != draft,
               !navigator.isDismissed(for: draft) else {
@@ -409,7 +409,7 @@ public struct ZenComposer<Footer: View>: View {
 
     /// The cursor of the field in characters; `nil` (the end of the draft)
     /// without an insertion point.
-    private var cursor: Int? {
+    var cursor: Int? {
         ZenComposerLogic.cursorOffset(in: draft, selection: selectedRange)
     }
 
@@ -425,142 +425,6 @@ public struct ZenComposer<Footer: View>: View {
     private struct DraftPosition: Equatable {
         let draft: String
         let cursor: Int?
-    }
-
-    // MARK: - Keys
-
-    private func handleReturn(modifiers: EventModifiers) -> KeyPress.Result {
-        let highlighted = navigator.highlighted(in: visibleSuggestions)
-        // A guide row (`<prompt>`, …) is never inserted: Return over it sends
-        // the draft as typed, like the terminal editor.
-        switch ZenComposerLogic.returnAction(
-            modifiers: modifiers,
-            hasSuggestion: highlighted.map { !$0.isGuide } ?? false,
-            hasMarkedText: ZenComposerLogic.focusedInputHasMarkedText()
-        ) {
-        case .insertNewline:
-            insertNewline()
-        case .acceptSuggestion:
-            if let highlighted {
-                accept(highlighted, submitting: true)
-            }
-        case .passThrough:
-            // The input method commits its composition; `.onSubmit` stays
-            // the fallback of a real submission.
-            return .ignored
-        case .submit:
-            submitIfPossible()
-        }
-        return .handled
-    }
-
-    private func handleVerticalKey(delta: Int, modifiers: EventModifiers) -> KeyPress.Result {
-        // The input method's candidate window owns ↑ and ↓ while it composes.
-        guard !ZenComposerLogic.focusedInputHasMarkedText() else { return .ignored }
-        // An open reader scrolls its message, over the suggestions too.
-        if readerConsumes(delta < 0 ? .upArrow : .downArrow, modifiers: modifiers) {
-            return .handled
-        }
-        let matches = visibleSuggestions
-        if !matches.isEmpty {
-            navigator.move(by: delta, count: matches.count)
-            return .handled
-        }
-
-        let isRecalling = recalledDraft != nil && recalledDraft == draft
-        guard isRecalling || ZenComposerLogic.cursorIsOnBoundaryLine(
-            draft,
-            selection: selectedRange,
-            movingUp: delta < 0
-        ) else {
-            return .ignored
-        }
-
-        let recalled = delta < 0 ? actions.historyPrevious() : actions.historyNext()
-        guard recalled else {
-            return isRecalling ? .handled : .ignored
-        }
-        // The binding reads the owner's draft, already replaced by the recall.
-        let current = draft
-        recalledDraft = current
-        selection = TextSelection(insertionPoint: current.endIndex)
-        return .handled
-    }
-
-    /// ←, →, Home and End: the reader's when it consumes them, otherwise the
-    /// field's (cursor moves, selection).
-    private func handleReaderKey(_ key: KeyEquivalent, modifiers: EventModifiers) -> KeyPress.Result {
-        guard !ZenComposerLogic.focusedInputHasMarkedText() else { return .ignored }
-        return readerConsumes(key, modifiers: modifiers) ? .handled : .ignored
-    }
-
-    /// Offers a reader key to the owner: `true` when it consumed it.
-    private func readerConsumes(_ key: KeyEquivalent, modifiers: EventModifiers) -> Bool {
-        guard let readerKey = ZenComposerLogic.readerKey(for: key, modifiers: modifiers) else {
-            return false
-        }
-        return actions.readerKey(readerKey)
-    }
-
-    private func handleTab() -> KeyPress.Result {
-        guard !ZenComposerLogic.focusedInputHasMarkedText(),
-              let suggestion = navigator.highlighted(in: visibleSuggestions) else {
-            return .ignored
-        }
-        accept(suggestion, submitting: false)
-        return .handled
-    }
-
-    private func handleEscape() -> KeyPress.Result {
-        // Esc while an input method composes cancels the composition.
-        guard !ZenComposerLogic.focusedInputHasMarkedText() else { return .ignored }
-        guard !visibleSuggestions.isEmpty else {
-            // Let the window's Esc handle it: it denies a waiting tool
-            // consent, otherwise it stops the turn.
-            return .ignored
-        }
-        navigator.dismiss(draft: draft)
-        return .handled
-    }
-
-    // MARK: - Editing
-
-    private var selectedRange: Range<String.Index>? {
-        guard case let .selection(range)? = selection?.indices else {
-            return nil
-        }
-        return range
-    }
-
-    /// Accepts a suggestion for the token under the cursor. `submitting` is
-    /// Return: a mention never submits, whatever the key.
-    private func accept(_ suggestion: ZenSuggestionRow, submitting: Bool) {
-        guard let acceptance = suggestion.accept(
-            in: draft,
-            cursor: cursor,
-            submitting: submitting
-        ) else {
-            return
-        }
-        draft = acceptance.draft
-        let text = acceptance.draft
-        selection = TextSelection(insertionPoint: text.index(text.startIndex, offsetBy: acceptance.cursor))
-        if acceptance.submits {
-            submitIfPossible()
-        }
-    }
-
-    private func insertNewline() {
-        guard isEnabled else { return }
-        let edit = ZenComposerLogic.insertingNewline(into: draft, replacing: selectedRange)
-        draft = edit.text
-        selection = TextSelection(insertionPoint: edit.cursor)
-    }
-
-    private func submitIfPossible() {
-        guard isEnabled, ZenComposerLogic.canSend(draft: draft) else { return }
-        recalledDraft = nil
-        actions.submit()
     }
 }
 

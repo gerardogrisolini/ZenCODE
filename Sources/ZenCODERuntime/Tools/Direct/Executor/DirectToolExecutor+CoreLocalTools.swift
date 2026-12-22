@@ -7,7 +7,6 @@
 
 import Foundation
 import FeatureKit
-import LocalToolsSupport
 import ToolCore
 
 extension DirectToolExecutor {
@@ -70,18 +69,19 @@ extension DirectToolExecutor {
             return string
         }
 
-        let output = try JSONDecoder().decode(JSONValue.self, from: data)
-        switch output {
-        case let .string(value):
-            return value
-        case let .number(value):
-            return "\(value)"
-        case let .bool(value):
-            return "\(value)"
-        case .null:
-            return "null"
-        case .array, .object:
-            return output.prettyPrinted()
+        return try JSONDecoder().decode(JSONValue.self, from: data).renderedText
+    }
+}
+
+extension JSONValue {
+    /// A scalar as its text, an array or an object pretty-printed.
+    var renderedText: String {
+        switch self {
+        case let .string(value): value
+        case let .number(value): "\(value)"
+        case let .bool(value): "\(value)"
+        case .null: "null"
+        case .array, .object: prettyPrinted()
         }
     }
 }

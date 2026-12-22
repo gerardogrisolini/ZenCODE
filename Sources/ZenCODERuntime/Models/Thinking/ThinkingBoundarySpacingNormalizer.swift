@@ -70,7 +70,7 @@ public nonisolated struct ThinkingBoundarySpacingNormalizer: Sendable {
         var cursor = text.startIndex
 
         while cursor < text.endIndex {
-            guard let marker = Self.nextClosingMarker(in: text, from: cursor) else {
+            guard let marker = Self.earliestMarker(of: Self.closingMarkers, in: text, from: cursor) else {
                 let tail = String(text[cursor...])
                 let normalizedTail = textWithInitialThinkingOpeningIfNeeded(tail)
                 output += responseText(normalizedTail)
@@ -154,12 +154,14 @@ public nonisolated struct ThinkingBoundarySpacingNormalizer: Sendable {
         return "\n\n" + String(text[firstResponseIndex...])
     }
 
-    private static func nextClosingMarker(
+    /// The marker of `markers` that occurs first in `text` at or after `cursor`.
+    private static func earliestMarker(
+        of markers: [String],
         in text: String,
         from cursor: String.Index
     ) -> (range: Range<String.Index>, text: String)? {
         let searchRange = cursor..<text.endIndex
-        return closingMarkers
+        return markers
             .compactMap { marker in
                 text.range(of: marker, range: searchRange).map { range in
                     (range: range, text: marker)
@@ -186,7 +188,7 @@ public nonisolated struct ThinkingBoundarySpacingNormalizer: Sendable {
         // space ends a streamed chunk.
         var output = ""
         var segmentStart = text.startIndex
-        while let opening = Self.nextOpeningMarker(in: text, from: segmentStart) {
+        while let opening = Self.earliestMarker(of: Self.thinkingOpeningMarkers, in: text, from: segmentStart) {
             var contentStart = opening.range.upperBound
             while contentStart < text.endIndex,
                   text.unicodeScalars[contentStart].properties.isWhitespace {
@@ -222,22 +224,6 @@ public nonisolated struct ThinkingBoundarySpacingNormalizer: Sendable {
     private static func leadingThinkingOpeningMarker(in text: String) -> String? {
         let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return thinkingOpeningMarkers.first { trimmedText.hasPrefix($0) }
-    }
-
-    private static func nextOpeningMarker(
-        in text: String,
-        from cursor: String.Index
-    ) -> (range: Range<String.Index>, text: String)? {
-        let searchRange = cursor..<text.endIndex
-        return thinkingOpeningMarkers
-            .compactMap { marker in
-                text.range(of: marker, range: searchRange).map { range in
-                    (range: range, text: marker)
-                }
-            }
-            .min { lhs, rhs in
-                lhs.range.lowerBound < rhs.range.lowerBound
-            }
     }
 
     private static func closingMarker(forOpeningMarker openingMarker: String) -> String {

@@ -13,9 +13,7 @@
 //
 
 import Foundation
-import Synchronization
 import Testing
-import ToolCore
 @testable import ZenCODECore
 @testable import ZenCODERuntime
 
@@ -193,6 +191,30 @@ struct SessionRunnerBackgroundConsolidationTests {
     {"kind":"decision","content":"The parser stays in Sources/Parser.swift for this release","references":["user-decision","read-1"],"causeReferences":[],"prevention":null,"existingID":null}
     """
 
+    /// Runs `body` on a session whose first turn left its consolidation held at the proposal.
+    private static func withHeldConsolidation(
+        _ body: @Sendable (TurnLifecycleFixture, AgentCoreSessionRunner, AgentCoreSessionConfiguration) async throws -> Void
+    ) async throws {
+        let fixture = try TurnLifecycleFixture()
+        defer { fixture.remove() }
+        try await fixture.run(embedder: nil) {
+            let runner = fixture.makeRunner()
+            let configuration = fixture.configuration()
+            try await runner.createSession(configuration: configuration)
+            await fixture.backend.holdProposals()
+            _ = try await runner.sendPrompt(
+                configuration: configuration,
+                prompt: Self.decisionPrompt,
+                attachments: [],
+                onEvent: { _ in }
+            )
+            try await eventually("the consolidation to send its proposal") {
+                fixture.log.contains("proposal-start")
+            }
+            try await body(fixture, runner, configuration)
+        }
+    }
+
     @Test("The response returns, and the turn ends, before the consolidation has finished")
     func theResponseDoesNotWaitForTheConsolidation() async throws {
         let fixture = try TurnLifecycleFixture()
@@ -231,23 +253,7 @@ struct SessionRunnerBackgroundConsolidationTests {
 
     @Test("The next turn of the same session waits for the pending consolidation")
     func theNextTurnWaitsForThePendingConsolidation() async throws {
-        let fixture = try TurnLifecycleFixture()
-        defer { fixture.remove() }
-        try await fixture.run(embedder: nil) {
-            let runner = fixture.makeRunner()
-            let configuration = fixture.configuration()
-            try await runner.createSession(configuration: configuration)
-            await fixture.backend.holdProposals()
-
-            _ = try await runner.sendPrompt(
-                configuration: configuration,
-                prompt: Self.decisionPrompt,
-                attachments: [],
-                onEvent: { _ in }
-            )
-            try await eventually("the consolidation to send its proposal") {
-                fixture.log.contains("proposal-start")
-            }
+        try await Self.withHeldConsolidation { fixture, runner, configuration in
             let next = Task {
                 try await runner.sendPrompt(
                     configuration: configuration,
@@ -382,23 +388,7 @@ struct SessionRunnerBackgroundConsolidationTests {
 
     @Test("Closing the session cancels the pending consolidation, and nothing is written")
     func closingTheSessionCancelsTheConsolidation() async throws {
-        let fixture = try TurnLifecycleFixture()
-        defer { fixture.remove() }
-        try await fixture.run(embedder: nil) {
-            let runner = fixture.makeRunner()
-            let configuration = fixture.configuration()
-            try await runner.createSession(configuration: configuration)
-            await fixture.backend.holdProposals()
-
-            _ = try await runner.sendPrompt(
-                configuration: configuration,
-                prompt: Self.decisionPrompt,
-                attachments: [],
-                onEvent: { _ in }
-            )
-            try await eventually("the consolidation to send its proposal") {
-                fixture.log.contains("proposal-start")
-            }
+        try await Self.withHeldConsolidation { fixture, runner, configuration in
             await runner.closeSession(id: configuration.sessionID)
             #expect(await runner.backgroundMemoryWork.consolidations.isEmpty)
             // The proposal stops while its gate is still closed.
@@ -415,23 +405,7 @@ struct SessionRunnerBackgroundConsolidationTests {
 
     @Test("The runner shutdown waits for the pending consolidation before it stops the backend")
     func theShutdownWaitsForTheConsolidation() async throws {
-        let fixture = try TurnLifecycleFixture()
-        defer { fixture.remove() }
-        try await fixture.run(embedder: nil) {
-            let runner = fixture.makeRunner()
-            let configuration = fixture.configuration()
-            try await runner.createSession(configuration: configuration)
-            await fixture.backend.holdProposals()
-
-            _ = try await runner.sendPrompt(
-                configuration: configuration,
-                prompt: Self.decisionPrompt,
-                attachments: [],
-                onEvent: { _ in }
-            )
-            try await eventually("the consolidation to send its proposal") {
-                fixture.log.contains("proposal-start")
-            }
+        try await Self.withHeldConsolidation { fixture, runner, configuration in
             let shutdown = Task { await runner.shutdown() }
             // Room for a shutdown that did not wait to stop the backend.
             try await Task.sleep(for: .milliseconds(150))
@@ -444,109 +418,6 @@ struct SessionRunnerBackgroundConsolidationTests {
             let backendShutdown = try #require(entries.firstIndex(of: "backend-shutdown"))
             #expect(proposalEnded < backendShutdown)
             #expect(!fixture.log.contains("proposal-cancelled"))
-        }
-    }
-}
-
-// MARK: - Headless recall-maintenance flush
-
-@Suite
-struct HeadlessRecallMaintenanceFlushTests {
-    static let prompt = "Explain the flush durability boundary of the recall maintenance"
-
-    @Test("A headless run writes the recall maintenance while the model is awaited; close and shutdown rewrite nothing and the JSONL order is unchanged")
-    func headlessRunFlushesTheRecallMaintenanceDuringTheTurn() async throws {
-        let fixture = try TurnLifecycleFixture()
-        defer { fixture.remove() }
-        try await fixture.run(embedder: DeterministicHashEmbeddingProvider()) {
-            try await fixture.seedGraph(content: "The flush durability boundary keeps recall maintenance in memory")
-            _ = try await fixture.registry.store(graphURL: fixture.graphURL)
-            let runner = fixture.makeRunner()
-            await fixture.backend.holdModel()
-            let records = TestLog()
-            let log = fixture.log
-            let agentConfiguration = try AgentConfiguration(
-                hostedModelID: "turn-lifecycle-model",
-                availableModels: [
-                    AgentSettingsModelManifest(
-                        id: "turn-lifecycle-model",
-                        kind: .remoteAPI,
-                        modelID: "local/turn-lifecycle-model"
-                    ),
-                ],
-                jsonl: true,
-                workingDirectory: fixture.workspace.workspaceURL
-            )
-            let run = Task {
-                try await ZenCODEHeadlessRunner.runTurn(
-                    configuration: agentConfiguration,
-                    prompt: Self.prompt,
-                    sessionRunner: runner,
-                    sessionConfiguration: fixture.configuration(),
-                    jsonlSink: { data in
-                        let type = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["type"] as? String
-                        records.append(type ?? "?")
-                        log.append("jsonl:\(type ?? "?")")
-                    }
-                )
-            }
-            // The model is still held, and the maintenance of the recall is
-            // already on disk: the background flush wrote it.
-            try await eventually("the recall maintenance to be written during the turn") {
-                try await fixture.persistedRetrievalCount() > 0
-            }
-            #expect(fixture.log.contains("model-held"))
-            #expect(!fixture.log.contains("model-released"))
-            let written = try fixture.graphFileIdentity()
-
-            await fixture.backend.modelGate.open()
-            try await run.value
-
-            // Close and shutdown found nothing left to rewrite.
-            #expect(try fixture.graphFileIdentity() == written)
-            #expect(records.entries() == ["run.started", "message.completed", "run.completed"])
-            // The teardown still precedes the success records.
-            let entries = fixture.log.entries()
-            let backendShutdown = try #require(entries.firstIndex(of: "backend-shutdown"))
-            let completed = try #require(entries.firstIndex(of: "jsonl:message.completed"))
-            #expect(backendShutdown < completed)
-        }
-    }
-
-    @Test("Outside headless runs the recall maintenance is still written at close, not during the turn")
-    func otherSurfacesKeepTheCloseFlush() async throws {
-        let fixture = try TurnLifecycleFixture()
-        defer { fixture.remove() }
-        try await fixture.run(embedder: DeterministicHashEmbeddingProvider()) {
-            try await fixture.seedGraph(content: "The flush durability boundary keeps recall maintenance in memory")
-            _ = try await fixture.registry.store(graphURL: fixture.graphURL)
-            let runner = fixture.makeRunner()
-            let configuration = fixture.configuration()
-            try await runner.createSession(configuration: configuration)
-            await fixture.backend.holdModel()
-
-            let turn = Task {
-                try await runner.sendPrompt(
-                    configuration: configuration,
-                    prompt: Self.prompt,
-                    attachments: [],
-                    onEvent: { _ in }
-                )
-            }
-            // The recall has completed: the turn reached the model.
-            try await eventually("the turn to reach the model") {
-                fixture.log.contains("model-held")
-            }
-            #expect(!(await runner.flushesRecallMaintenanceAfterRecall))
-            #expect(await runner.backgroundMemoryWork.recallFlushes.isEmpty)
-            #expect(try await fixture.persistedRetrievalCount() == 0)
-
-            await fixture.backend.modelGate.open()
-            _ = try await turn.value
-            #expect(try await fixture.persistedRetrievalCount() == 0)
-            try await runner.closeSessionThrowing(id: configuration.sessionID)
-            #expect(try await fixture.persistedRetrievalCount() > 0)
-            await runner.shutdown()
         }
     }
 }

@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import Synchronization
 
 /// Creates a connected socket. It throws when the connection cannot be
 /// established; any error is mapped with `RealtimeFailure.transportFailure`.
@@ -40,12 +39,11 @@ package struct RealtimeFrameAssembler: Sendable, Equatable {
         case closed
     }
 
-    package let maximumMessageBytes: Int
+    package let maximumMessageBytes: Int = RealtimeFrameAssembler.defaultMaximumMessageBytes
     /// The bytes of the fragmented message in progress.
     private var fragments: Data?
 
-    package init(maximumMessageBytes: Int = RealtimeFrameAssembler.defaultMaximumMessageBytes) {
-        self.maximumMessageBytes = maximumMessageBytes
+    package init() {
     }
 
     /// Takes the next frame. Throws a `RealtimeFailure` for a message that is

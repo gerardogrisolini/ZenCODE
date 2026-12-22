@@ -304,30 +304,6 @@ public final class ZenWindowSession: Identifiable {
     /// observed: a view observes the properties derived from it.
     @ObservationIgnored public internal(set) var snapshot: ChatSessionSnapshot?
 
-    /// The block still streaming as rows, reasoning first: `<liveBlockID>-thought`
-    /// and `<liveBlockID>-assistant`, each when it is not empty. Computed from
-    /// ``liveThought``, ``liveAssistantText``, ``liveTurnID``, and
-    /// ``liveBlockID``.
-    public var liveItems: [ZenTranscriptItem] {
-        guard let liveBlockID else { return [] }
-        var items: [ZenTranscriptItem] = []
-        if !liveThought.isEmpty {
-            items.append(ZenTranscriptItem(
-                id: "\(liveBlockID)-thought",
-                turnID: liveTurnID,
-                content: .thought(liveThought, isStreaming: true)
-            ))
-        }
-        if !liveAssistantText.isEmpty {
-            items.append(ZenTranscriptItem(
-                id: "\(liveBlockID)-assistant",
-                turnID: liveTurnID,
-                content: .assistantText(liveAssistantText, isStreaming: true)
-            ))
-        }
-        return items
-    }
-
     /// The saved sessions of the workspace, most recently saved first, from
     /// the shell of the runtime.
     public var savedSessions: [ChatSavedSessionSummary] {

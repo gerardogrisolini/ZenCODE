@@ -164,9 +164,9 @@ enum GitHubRenderer {
         return lines.joined(separator: "\n")
     }
 
-    static func commentBlock(_ comment: JSONValue, maxBytes: Int = 1_500) -> String {
+    static func commentBlock(_ comment: JSONValue) -> String {
         "— @\(comment.str("user", "login") ?? "unknown") at \(short(comment.str("created_at"))) (comment id \(comment.str("id") ?? "?")):\n"
-            + body(comment.str("body"), maxBytes: maxBytes)
+            + body(comment.str("body"), maxBytes: 1_500)
     }
 
     // MARK: Actions

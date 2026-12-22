@@ -92,12 +92,9 @@ extension PlanningCommandKernel {
     /// `Implementation plan` and an explicit `Dependencies:` line for every
     /// point, and the derived points must pass the shared coherence
     /// validation. Any malformed or incoherent output yields `nil`.
-    static func planPoints(
-        derivedFromFinalText text: String,
-        identifierToken: String = UUID().uuidString.lowercased()
-    ) -> [TerminalSessionPlanPoint]? {
+    static func planPoints(derivedFromFinalText text: String) -> [TerminalSessionPlanPoint]? {
         guard !isPlannerQuestionResponse(text) else { return nil }
-        let token = identifierToken.filter { $0.isLetter || $0.isNumber }
+        let token = UUID().uuidString.lowercased().filter { $0.isLetter || $0.isNumber }
         guard !token.isEmpty,
               let described = implementationPoints(in: text),
               !described.isEmpty,

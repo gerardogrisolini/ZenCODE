@@ -15,26 +15,6 @@ import Dispatch
 import Foundation
 import ToolCore
 
-public enum TerminalChatError: LocalizedError {
-    case noInputReceived
-    case noConfiguredModels
-    case modelSelectionRequired
-    case interactivePromptUnavailable
-
-    public var errorDescription: String? {
-        switch self {
-        case .noInputReceived:
-            return "No input received on stdin. Run ZenCODE from an interactive terminal, pipe a prompt, or pass --acp for ACP clients."
-        case .noConfiguredModels:
-            return "No models are configured for ZenCODE. Configure local or remote models in ZenCODE first."
-        case .modelSelectionRequired:
-            return "No model selected. Run ZenCODE in an interactive terminal and choose one with /models."
-        case .interactivePromptUnavailable:
-            return "Interactive prompt unavailable: no foreground controlling terminal is available for raw input."
-        }
-    }
-}
-
 public struct TerminalToolSelectionItem: Hashable, Sendable {
     public let key: String
     public let title: String
@@ -210,7 +190,7 @@ public enum TerminalToolSelectionCatalog {
             items.compactMap { item in
                 let lookupKeys = Set(
                     ([item.key, item.title] + Array(item.aliases))
-                        .map(TerminalSelection.lookupKey)
+                        .map { TerminalSelection.lookupKey($0) }
                 )
                 if lookupKeys.contains(token)
                     || item.key.lowercased().hasPrefix(trimmedToken.lowercased()) {

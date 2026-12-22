@@ -22,13 +22,12 @@ final class ChatGPTSubscriptionCallbackServer: Sendable {
     let state: String
     /// Requested port. `0` asks the IPv4 listener for an ephemeral port, which
     /// the IPv6 listener then reuses (deterministic loopback tests only).
-    let port: UInt16
+    let port: UInt16 = ChatGPTSubscriptionCallbackServer.defaultPort
     let queue = DispatchQueue(label: "ZenCODE.ChatGPTSubscriptionCallback")
     private let callbackState = ChatGPTSubscriptionCallbackServerState()
 
-    init(state: String, port: UInt16 = ChatGPTSubscriptionCallbackServer.defaultPort) {
+    init(state: String) {
         self.state = state
-        self.port = port
     }
 
     /// Starts loopback-only listeners for the redirect URI host `localhost`.
@@ -111,7 +110,7 @@ final class ChatGPTSubscriptionCallbackServer: Sendable {
         if let url = URL(string: value),
            let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
            components.queryItems?.contains(where: { $0.name == "code" }) == true {
-            return try authorizationCode(from: components, requireState: true)
+            return try authorizationCode(from: components)
         }
 
         if value.contains("#") {
@@ -132,24 +131,16 @@ final class ChatGPTSubscriptionCallbackServer: Sendable {
             let query = value.hasPrefix("?") ? String(value.dropFirst()) : value
             if let components = URLComponents(string: "http://localhost/auth/callback?\(query)"),
                components.queryItems?.contains(where: { $0.name == "code" }) == true {
-                return try authorizationCode(from: components, requireState: true)
+                return try authorizationCode(from: components)
             }
         }
 
         return value
     }
 
-    func authorizationCode(
-        from components: URLComponents,
-        requireState: Bool
-    ) throws -> String {
+    func authorizationCode(from components: URLComponents) throws -> String {
         let queryItems = components.queryItems ?? []
-        let returnedState = queryItems.first(where: { $0.name == "state" })?.value
-        if let returnedState {
-            guard returnedState == state else {
-                throw ChatGPTSubscriptionAuthError.stateMismatch
-            }
-        } else if requireState {
+        guard queryItems.first(where: { $0.name == "state" })?.value == state else {
             throw ChatGPTSubscriptionAuthError.stateMismatch
         }
         guard let code = queryItems.first(where: { $0.name == "code" })?.value?
@@ -266,7 +257,7 @@ final class ChatGPTSubscriptionCallbackServer: Sendable {
             return .invalid(message: ChatGPTSubscriptionAuthError.stateMismatch.localizedDescription)
         }
         do {
-            return .authorized(code: try authorizationCode(from: components, requireState: true))
+            return .authorized(code: try authorizationCode(from: components))
         } catch {
             return .authenticFailure(message: error.localizedDescription)
         }

@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 /// A phase of a chat turn, as the controller presents it.
 ///

@@ -9,7 +9,6 @@
 //
 
 import Foundation
-import ToolCore
 
 public enum TerminalSessionStoreError: LocalizedError, Equatable {
     case emptyName

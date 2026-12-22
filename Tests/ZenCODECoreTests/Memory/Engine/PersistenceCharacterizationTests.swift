@@ -102,13 +102,6 @@ import Testing
         """
     }
 
-    static func makeDirectory() throws -> URL {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("memory-characterization-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
-    }
-
     /// Names, bytes, inodes and modification times of every file in a
     /// directory: equal snapshots mean nothing was created, removed, replaced
     /// or rewritten.
@@ -143,7 +136,7 @@ import Testing
 
     @Test(arguments: WireVersion.allCases)
     func earlierVersionLoadsWithItsVectorAndDefaults(_ wire: WireVersion) async throws {
-        let directory = try Self.makeDirectory()
+        let directory = try makeMemoryTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("memory.graph.json")
         try Data(Self.fixtureJSON(wire).utf8).write(to: file)
@@ -171,7 +164,7 @@ import Testing
 
     /// Opening a store and reading through it is read-only as well.
     @Test func storeReadsWriteNothing() async throws {
-        let directory = try Self.makeDirectory()
+        let directory = try makeMemoryTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("memory.graph.json")
         try Data(Self.fixtureJSON(.version3).utf8).write(to: file)
@@ -193,7 +186,7 @@ import Testing
     /// A body that reads, or writes back values equal to the stored ones,
     /// reports no change and leaves every file as it was.
     @Test func unchangedTransactionNeverTouchesTheDisk() async throws {
-        let directory = try Self.makeDirectory()
+        let directory = try makeMemoryTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("memory.graph.json")
         try Data(Self.fixtureJSON(.version3).utf8).write(to: file)
@@ -275,7 +268,7 @@ import Testing
     /// Restores the cleanup backup the documented way — every backup file
     /// copied over its live name — into a scratch directory and loads it.
     static func loadCleanupBackup(of graphURL: URL) async throws -> MemoryGraph {
-        let scratch = try makeDirectory()
+        let scratch = try makeMemoryTestDirectory()
         defer { try? FileManager.default.removeItem(at: scratch) }
         let restored = scratch.appendingPathComponent(graphURL.lastPathComponent)
         for backup in cleanupBackupFiles(of: graphURL) {

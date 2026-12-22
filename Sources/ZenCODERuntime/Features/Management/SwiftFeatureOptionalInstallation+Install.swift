@@ -10,7 +10,6 @@
 //
 
 import Foundation
-import ToolCore
 import ZenPackageMetadata
 
 extension SwiftFeatureRuntime {

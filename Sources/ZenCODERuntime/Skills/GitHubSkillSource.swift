@@ -9,7 +9,6 @@
 //
 
 import Foundation
-import ToolCore
 
 struct GitHubSkillSource: Equatable {
     enum SelectorKind: Equatable {

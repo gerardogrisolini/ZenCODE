@@ -73,7 +73,7 @@ enum MemoryAutomationSettings {
 
     /// Automatic recall is enabled unless explicitly switched off.
     static var isAutoRecallEnabled: Bool {
-        boolean(forKey: environmentAutoRecallKey, default: true)
+        boolean(forKey: environmentAutoRecallKey)
     }
 
     static var recallTimeout: Duration {
@@ -179,9 +179,9 @@ enum MemoryAutomationSettings {
 
     /// Accepts the usual shell spellings. An unrecognized value falls back to
     /// the default rather than guessing.
-    private static func boolean(forKey key: String, default defaultValue: Bool) -> Bool {
+    private static func boolean(forKey key: String) -> Bool {
         guard let raw = environment[key]?.nilIfBlank?.lowercased() else {
-            return defaultValue
+            return true
         }
         switch raw {
         case "1", "true", "yes", "y", "on", "enabled":
@@ -189,7 +189,7 @@ enum MemoryAutomationSettings {
         case "0", "false", "no", "n", "off", "disabled":
             return false
         default:
-            return defaultValue
+            return true
         }
     }
 }

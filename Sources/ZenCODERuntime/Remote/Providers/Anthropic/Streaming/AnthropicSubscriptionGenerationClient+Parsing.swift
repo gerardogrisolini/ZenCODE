@@ -174,10 +174,8 @@ extension AnthropicSubscriptionGenerationClient {
 
     /// Builds the "subscription resumes at <time>" message for a 429 response,
     /// using the soonest reset hint available across the rate-limit headers.
-    static func limitReachedMessage(
-        fromHeaders headers: RemoteHTTPHeaders,
-        now: Date = Date()
-    ) -> String? {
+    static func limitReachedMessage(fromHeaders headers: RemoteHTTPHeaders) -> String? {
+        let now = Date()
         var resetDates: [Date] = []
         if let retryAfter = headers.firstValue(for: "retry-after")?
             .trimmingCharacters(in: .whitespacesAndNewlines),

@@ -129,14 +129,7 @@ extension MemoryEngine {
         if configuration.includeOriginalQuery {
             values.append(originalPrompt)
         }
-        var seen = Set<String>()
-        return values.compactMap { raw in
-            let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !value.isEmpty else { return nil }
-            let key = value.lowercased()
-            guard seen.insert(key).inserted else { return nil }
-            return value
-        }
+        return MemoryQueryPlan.uniqueNonEmpty(values)
     }
 
     func analyzeWithPolicy(_ prompt: String) async throws -> MemoryQueryPlan {

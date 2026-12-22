@@ -71,13 +71,12 @@ struct DS4EngineConfiguration: Sendable, Hashable {
         libraryURL: URL,
         options: [DS4EngineOption],
         contextSize: Int,
-        sessionCapacity: Int = DS4EngineConfiguration.defaultSessionCapacity,
         buildHint: String
     ) {
         self.libraryURL = libraryURL
         self.options = options
         self.contextSize = max(1, contextSize)
-        self.sessionCapacity = max(1, sessionCapacity)
+        self.sessionCapacity = max(1, DS4EngineConfiguration.defaultSessionCapacity)
         self.buildHint = buildHint
     }
 

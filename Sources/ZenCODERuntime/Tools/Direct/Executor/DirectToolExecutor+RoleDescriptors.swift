@@ -10,7 +10,6 @@
 //
 
 import Foundation
-import ToolCore
 
 extension DirectToolExecutor {
     /// `descriptor` as a session sees it; `isAssistantRootSession` is `true`

@@ -249,6 +249,24 @@ enum AnthropicRequestFixtures {
         let system: [[String: Any]]
         let messages: [[String: Any]]
         let tools: [[String: Any]]
+
+        /// The request the builder encodes from these parts.
+        var encoded: AnthropicSubscriptionRequestBuilder.EncodedMessagesRequest {
+            AnthropicSubscriptionRequestBuilder.encodedMessagesRequest(
+                body: base, system: system, messages: messages, tools: tools
+            )
+        }
+
+        /// The bytes sent for `encoded` with `screenAttachment`.
+        func sent(
+            _ encoded: AnthropicSubscriptionRequestBuilder.EncodedMessagesRequest,
+            screenAttachment: RemoteScreenAttachment?
+        ) throws -> Data {
+            try AnthropicSubscriptionGenerationClient.outgoingRequestBody(
+                encoded, body: base, system: system, cacheMarkedMessages: messages, tools: tools,
+                screenAttachment: screenAttachment
+            )
+        }
     }
 
     /// The parts `streamAnthropicMessages` builds from `history`.

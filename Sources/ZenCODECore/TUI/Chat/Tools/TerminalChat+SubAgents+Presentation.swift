@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 import ZenCODERuntime
 
 extension TerminalChat {
@@ -24,8 +23,6 @@ extension TerminalChat {
         var formatter = TerminalMarkdownStreamFormatter(
             isEnabled: standardErrorIsTerminal,
             renderWidth: TerminalSubAgentOverviewLayout.overviewWrapWidth(indentation: 3),
-            // Only renderer-owned SGR may reach the in-place slot, never OSC.
-            supportsHyperlinks: false,
             removesUnbalancedStrongMarkers: true
         )
         let rendered = formatter.consume(sanitized) + formatter.finish()

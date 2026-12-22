@@ -58,8 +58,6 @@ extension ChatGPTSubscriptionWebSocketPool {
             throw error
         }
 
-        await beforeHTTPStreamRegistration()
-
         let didRegister = state.withLock { state -> Bool in
             // `shutdown()` and `closeHTTPFallbackScope` remove a pending token
             // before cancelling its opener. The opener may nevertheless win its

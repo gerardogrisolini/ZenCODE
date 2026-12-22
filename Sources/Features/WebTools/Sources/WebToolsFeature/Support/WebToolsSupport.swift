@@ -58,11 +58,10 @@ enum WebToolsSupport {
     static func fetchWithRetry(
         request: URLRequest,
         session: URLSession,
-        maxBytes: Int,
-        maxAttempts: Int = 3
+        maxBytes: Int
     ) async throws -> WebBoundedResponse {
         var lastError: Error?
-        for attempt in 0..<maxAttempts {
+        for attempt in 0..<3 {
             try Task.checkCancellation()
             do {
                 let result = try await loadBounded(request, session: session, maxBytes: maxBytes)
@@ -72,7 +71,7 @@ enum WebToolsSupport {
                     lastError = WebToolsFeatureError.permissionDenied(
                         "The web request failed with HTTP status \(status)."
                     )
-                    if attempt < maxAttempts - 1 {
+                    if attempt < 3 - 1 {
                         let serverDelay = status == 429 || status == 503
                             ? retryAfterDelay(from: result.response.value(forHTTPHeaderField: "Retry-After"))
                             : nil
@@ -91,12 +90,12 @@ enum WebToolsSupport {
             } catch {
                 guard !Task.isCancelled else { throw CancellationError() }
                 lastError = error
-                if attempt < maxAttempts - 1 {
+                if attempt < 3 - 1 {
                     try await sleepBeforeRetry(attempt)
                 }
             }
         }
-        throw lastError ?? WebToolsFeatureError.permissionDenied("The web request failed after \(maxAttempts) attempts.")
+        throw lastError ?? WebToolsFeatureError.permissionDenied("The web request failed after \(3) attempts.")
     }
 
     private static func sleepBeforeRetry(_ attempt: Int, retryAfter: TimeInterval? = nil) async throws {

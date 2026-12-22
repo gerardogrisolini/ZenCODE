@@ -62,8 +62,8 @@ enum WebNetworkGuardError: LocalizedError {
 }
 
 /// A synchronous resolver makes the security decision deterministic and lets
-/// unit tests inject fixed DNS answers. It mirrors BrowserHostResolving in
-/// BrowserTools and is applied immediately before a request continues; it
+/// unit tests inject fixed DNS answers. It mirrors the resolver of BrowserTools
+/// and is applied immediately before a request continues; it
 /// reduces DNS-rebinding exposure but cannot pin the eventual transport
 /// connection without a proxy/firewall.
 protocol WebHostResolving: Sendable {

@@ -299,7 +299,8 @@ enum DesktopOpenTarget: Equatable {
 enum DesktopInternalCommand {
     static let appProbeFlag = "--desktop-internal-app-probe"
 
-    static func runIfRequested(arguments: [String] = CommandLine.arguments) -> Bool {
+    static func runIfRequested() -> Bool {
+        let arguments = CommandLine.arguments
         guard arguments.count == 3, arguments[1] == appProbeFlag else {
             return false
         }

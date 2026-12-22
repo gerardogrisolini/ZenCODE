@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 #if canImport(os)
 import os
 #endif
@@ -28,18 +27,13 @@ public final class AnthropicSubscriptionSignInSession: Sendable {
         self.state = state
     }
 
-    package func waitForCredentials(
-        persist: Bool
-    ) async throws -> AnthropicSubscriptionCredentials {
+    package func waitForCredentials() async throws -> AnthropicSubscriptionCredentials {
         let result = try await waitForAuthorizationResult()
         let credentials = try await AnthropicSubscriptionAuthService.exchangeAuthorizationCode(
             code: result.code,
             state: result.state,
             verifier: verifier
         )
-        if persist {
-            try AnthropicSubscriptionAuthService.saveCredentials(credentials)
-        }
         return credentials
     }
 

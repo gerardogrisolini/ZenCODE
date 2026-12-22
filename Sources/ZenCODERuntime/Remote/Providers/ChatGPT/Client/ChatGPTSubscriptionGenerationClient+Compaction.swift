@@ -23,7 +23,7 @@ extension ChatGPTSubscriptionGenerationClient {
         maxOutputTokens: Int?,
         estimate: SubscriptionCompactionSupport.RequestEstimate
     ) -> AgentConversationCompactionResult? {
-        let result = Self.compactedMessagesForContextLimitRetry(
+        guard let result = Self.compactedMessagesForContextLimitRetry(
             session.messages,
             maxTokens: maxTokens,
             maxOutputTokens: maxOutputTokens,
@@ -31,15 +31,7 @@ extension ChatGPTSubscriptionGenerationClient {
                 estimate: estimate,
                 messages: session.messages
             )
-        )
-        guard result.wasCompacted else {
-            return nil
-        }
-
-        session.messages = RemoteGenerationClient.remoteMessages(
-            compactionResult: result,
-            preservingRecentFrom: session.messages
-        )
+        ).applied(to: &session.messages) else { return nil }
         resetContinuationAndTransport(session: &session)
         return result
     }
@@ -63,21 +55,12 @@ extension ChatGPTSubscriptionGenerationClient {
         maxOutputTokens: Int?,
         force: Bool
     ) -> AgentConversationCompactionResult? {
-        let result = Self.compactedMessagesIfNeeded(
+        guard let result = Self.compactedMessagesIfNeeded(
             session.messages,
             maxTokens: maxTokens,
             maxOutputTokens: maxOutputTokens,
             force: force
-        )
-
-        guard result.wasCompacted else {
-            return nil
-        }
-
-        session.messages = RemoteGenerationClient.remoteMessages(
-            compactionResult: result,
-            preservingRecentFrom: session.messages
-        )
+        ).applied(to: &session.messages) else { return nil }
         resetContinuationAndTransport(session: &session)
         return result
     }

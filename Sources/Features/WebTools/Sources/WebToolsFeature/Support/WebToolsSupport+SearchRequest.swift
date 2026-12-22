@@ -246,9 +246,9 @@ extension WebToolsSupport {
     static func performDuckDuckGoSearch(
         _ parameters: WebSearchParameters,
         timeout: TimeInterval,
-        deadline: ContinuousClock.Instant = ContinuousClock.now + maxSearchDuration,
         fetch: (URLRequest) async throws -> WebSearchPageResponse
     ) async throws -> WebSearchOutcome {
+        let deadline = ContinuousClock.now + maxSearchDuration
         var engine = WebSearchEngine.html
         var results: [WebSearchResult] = []
         var pages = 0

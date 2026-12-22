@@ -179,7 +179,6 @@ extension TerminalTelegramControlService {
         _ text: String,
         to chatID: Int64,
         topicID: Int?,
-        replyMarkup: TerminalTelegramReplyMarkup? = nil,
         fence: TerminalTelegramWireFence
     ) async throws -> Int {
         let wireGeneration = try await beginWireEffect(fence: fence, chatID: chatID, topicID: topicID)
@@ -197,13 +196,12 @@ extension TerminalTelegramControlService {
         let pages = document.pages(within: TerminalTelegramRichMessageRenderer.messageBudget)
         var lastMessageID: Int?
         var sendsRichMessages = true
-        for (index, page) in pages.enumerated() {
+        for page in pages {
             if lastMessageID != nil { try ensureCurrentWireGeneration(wireGeneration) }
-            let pageMarkup = index == pages.count - 1 ? replyMarkup : nil
             if sendsRichMessages {
                 do {
                     lastMessageID = try await client.sendRichMessage(
-                        page, to: chatID, messageThreadID: topicID, replyMarkup: pageMarkup, governor: rateGovernor
+                        page, to: chatID, messageThreadID: topicID, governor: rateGovernor
                     )
                     continue
                 } catch is CancellationError {
@@ -221,8 +219,7 @@ extension TerminalTelegramControlService {
             for (pieceIndex, piece) in pieces.enumerated() {
                 if pieceIndex > 0 { try ensureCurrentWireGeneration(wireGeneration) }
                 lastMessageID = try await client.sendMessage(
-                    piece, to: chatID, messageThreadID: topicID,
-                    replyMarkup: pieceIndex == pieces.count - 1 ? pageMarkup : nil, governor: rateGovernor
+                    piece, to: chatID, messageThreadID: topicID, governor: rateGovernor
                 )
             }
         }
@@ -312,7 +309,6 @@ extension TerminalTelegramControlService {
     /// and leaves `keep_on_stop` at its default.
     func sendRichMessageDraftWithFallback(
         _ text: String, to chatID: Int64, draftID: Int,
-        canStop: Bool = true,
         fence: TerminalTelegramWireFence
     ) async throws {
         let topicID = fence.lease.effectiveMessageThreadID
@@ -326,8 +322,7 @@ extension TerminalTelegramControlService {
         let client = wireClient(token: token, generation: wireGeneration, fence: fence, chatID: chatID, topicID: topicID)
         do {
             try await client.sendRichMessageDraft(
-                page, to: chatID, messageThreadID: topicID, draftID: draftID,
-                canStop: canStop, governor: rateGovernor
+                page, to: chatID, messageThreadID: topicID, draftID: draftID, governor: rateGovernor
             )
         } catch is CancellationError {
             throw CancellationError()
@@ -336,8 +331,7 @@ extension TerminalTelegramControlService {
             try ensureCurrentWireGeneration(wireGeneration)
             try await client.sendMessageDraft(
                 TerminalTelegramAPIClient.messageTextPieces(page.plainText).last ?? page.plainText,
-                to: chatID, messageThreadID: topicID, draftID: draftID,
-                canStop: canStop, governor: rateGovernor
+                to: chatID, messageThreadID: topicID, draftID: draftID, governor: rateGovernor
             )
         }
         try ensureCurrentWireGeneration(wireGeneration)

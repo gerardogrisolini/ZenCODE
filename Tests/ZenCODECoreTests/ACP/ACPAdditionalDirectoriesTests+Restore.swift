@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import Synchronization
 @testable import ZenCODECore
 @testable import ZenCODERuntime
 import Testing
@@ -171,7 +170,7 @@ extension ACPCompatibilityTests {
             let reservation = try await bridge.host.reservePrompt(in: slotID)
 
             // A different list is refused, and the session is as it was.
-            let error = await additionalDirectoriesError {
+            let error = await acpError {
                 try await bridge.resumeSession(
                     id: nil,
                     params: additionalDirectoriesRequest(
@@ -190,7 +189,7 @@ extension ACPCompatibilityTests {
             #expect(await bridge.configurationForTesting(sessionID: sessionID)?.sessionRevision == session.sessionRevision)
 
             // The same list changes nothing, so it is never refused.
-            let unchanged = await additionalDirectoriesError {
+            let unchanged = await acpError {
                 try await bridge.resumeSession(
                     id: nil,
                     params: additionalDirectoriesRequest(
@@ -275,21 +274,7 @@ extension ACPCompatibilityTests {
 
             // The end of a turn: the runner's snapshot, which holds the context
             // the model ran with, is saved.
-            let snapshot = AgentRuntimeSessionSnapshot(
-                sessionID: session.sessionID,
-                modelID: session.modelID,
-                workingDirectoryPath: session.workingDirectoryPath,
-                systemPrompt: session.systemPrompt,
-                dynamicContext: session.dynamicContext,
-                cacheKey: nil,
-                history: [
-                    AgentRuntimeMessage(role: .user, content: "Hello"),
-                    AgentRuntimeMessage(role: .assistant, content: "Hi")
-                ],
-                allowedToolNames: session.allowedToolNames,
-                thinkingSelection: nil,
-                preserveThinking: false
-            )
+            let snapshot = endOfTurnSnapshot(of: session)
             let epoch = await first.sessionEpochForTesting(sessionID: session.sessionID)
             await first.saveSession(sessionID: session.sessionID, epoch: epoch, snapshot: snapshot)
 

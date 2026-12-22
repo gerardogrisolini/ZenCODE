@@ -104,10 +104,10 @@ enum DesktopSafetyPolicy {
 
     /// Clipboard text bounded for the model context. The cut is on a
     /// `Character` boundary, so no grapheme cluster is split.
-    static func boundedClipboardText(_ text: String, maximumCharacters: Int = maximumClipboardTextCharacters) -> (text: String, omittedCharacters: Int) {
+    static func boundedClipboardText(_ text: String) -> (text: String, omittedCharacters: Int) {
         let total = text.count
-        guard maximumCharacters >= 0, total > maximumCharacters else { return (text, 0) }
-        return (String(text.prefix(maximumCharacters)), total - maximumCharacters)
+        guard maximumClipboardTextCharacters >= 0, total > maximumClipboardTextCharacters else { return (text, 0) }
+        return (String(text.prefix(maximumClipboardTextCharacters)), total - maximumClipboardTextCharacters)
     }
 }
 

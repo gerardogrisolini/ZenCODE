@@ -19,7 +19,7 @@
 import Foundation
 import Synchronization
 
-final class DS4ImageStaging: DS4ImageFileResolving, Sendable {
+final class DS4ImageStaging: Sendable {
     /// Age after which a leftover file of a previous run is deleted.
     static let staleFileAge: TimeInterval = 3600
     /// Longest file extension kept from the source image.
@@ -40,17 +40,13 @@ final class DS4ImageStaging: DS4ImageFileResolving, Sendable {
     /// Directories already swept for stale files in this process.
     private static let sweptDirectories = Mutex<Set<String>>([])
 
-    let directory: URL
+    let directory: URL = DS4ImageStaging.directory()
     private let state = Mutex(State())
 
     /// `<support>/ds4/tmp`
-    static func directory(supportDirectory: URL = AppStorageDirectory.appSupportDirectoryURL()) -> URL {
-        DS4EngineLibraryLocator.ds4Directory(supportDirectory: supportDirectory)
+    static func directory() -> URL {
+        DS4EngineLibraryLocator.ds4Directory(supportDirectory: AppStorageDirectory.appSupportDirectoryURL())
             .appendingPathComponent("tmp", isDirectory: true)
-    }
-
-    init(directory: URL = DS4ImageStaging.directory()) {
-        self.directory = directory
     }
 
     deinit {
@@ -66,8 +62,9 @@ final class DS4ImageStaging: DS4ImageFileResolving, Sendable {
         }
     }
 
-    // MARK: DS4ImageFileResolving
-
+    /// The file holding the image, or `nil` when it cannot be read. The file
+    /// stays valid until the resolver is torn down; the same `imageURL` always
+    /// resolves to the same file, so the rendering is stable.
     func imageFile(forImageURL imageURL: String) -> URL? {
         enum Lookup {
             case staged(URL)
@@ -190,7 +187,8 @@ final class DS4ImageStaging: DS4ImageFileResolving, Sendable {
 
     /// Deletes the `<UUID>[.<ext>]` files of `directory` last modified more
     /// than `staleFileAge` ago.
-    static func removeStaleFiles(in directory: URL, now: Date = Date(), maximumAge: TimeInterval = staleFileAge) {
+    static func removeStaleFiles(in directory: URL) {
+        let now = Date()
         let fileManager = FileManager.default
         guard let entries = try? fileManager.contentsOfDirectory(
             at: directory,
@@ -204,7 +202,7 @@ final class DS4ImageStaging: DS4ImageFileResolving, Sendable {
                   let values = try? entry.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey]),
                   values.isRegularFile == true,
                   let modified = values.contentModificationDate,
-                  now.timeIntervalSince(modified) > maximumAge else {
+                  now.timeIntervalSince(modified) > staleFileAge else {
                 continue
             }
             try? fileManager.removeItem(at: entry)

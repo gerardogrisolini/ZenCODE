@@ -316,9 +316,9 @@ extension DesktopController {
 
     /// Whether `element` is `ancestor` or one of its descendants, climbing
     /// kAXParent at most `maximumDepth` levels; a read error counts as no.
-    static func isElement(_ element: AXUIElement, sameAsOrBelow ancestor: AXUIElement, maximumDepth: Int = 64) -> Bool {
+    static func isElement(_ element: AXUIElement, sameAsOrBelow ancestor: AXUIElement) -> Bool {
         var current = element
-        for _ in 0..<maximumDepth {
+        for _ in 0..<64 {
             if CFEqual(current, ancestor) { return true }
             guard let parent = try? copyAXElement(current, attribute: kAXParentAttribute as CFString, operation: "read parent") else {
                 return false

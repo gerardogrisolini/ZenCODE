@@ -46,7 +46,6 @@ public enum ZenCODEAgentProfileSetupRunner {
     @discardableResult
     static func configureInteractively(
         currentAgents: [AgentProfile]?,
-        persist: Bool,
         createsRecommendedAgentsWithoutAsking: Bool = false
     ) throws -> [AgentProfile] {
         guard TerminalRawInput.supportsInteractiveInput() else {
@@ -76,14 +75,7 @@ public enum ZenCODEAgentProfileSetupRunner {
         )
 
         let normalizedAgents = preparedAgentsForSave(agents)
-        if persist {
-            try AgentProfileStore.save(normalizedAgents)
-        }
-        AgentOutput.standardError.writeString(
-            persist
-                ? "\nUpdated: agents.json (\(normalizedAgents.count) agents)\n\n"
-                : "\nStaged: agents.json (\(normalizedAgents.count) agents)\n\n"
-        )
+        AgentOutput.standardError.writeString("\nStaged: agents.json (\(normalizedAgents.count) agents)\n\n")
         return normalizedAgents
     }
 

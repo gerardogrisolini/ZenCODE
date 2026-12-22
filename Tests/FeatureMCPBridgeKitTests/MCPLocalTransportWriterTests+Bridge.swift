@@ -29,37 +29,12 @@ extension MCPLocalTransportWriterTests {
         let receivedURL = rootURL.appendingPathComponent("received.log")
         // The fixture answers initialize, then records every later request so the
         // test can assert that a cancelled tools/call never reaches the bridge.
-        try """
-        #!/bin/sh
-        while IFS= read -r line; do
-          id=$(printf '%s\n' "$line" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*\\([^,}]*\\).*/\\1/p')
-          case "$line" in
-            *notifications/initialized*)
-              ;;
-            *initialize*)
-              printf '%s\n' '{"jsonrpc":"2.0","id":'"$id"',"result":{"protocolVersion":"2024-11-05","capabilities":{},"serverInfo":{"name":"fixture","version":"1"}}}'
-              ;;
+        let client = try mcpFixtureClient(at: executableURL, script: mcpFixtureScript(cases: """
             *)
               printf '%s\n' "$line" >> "\(receivedURL.path)"
               ;;
-          esac
-        done
-        """.write(to: executableURL, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o755],
-            ofItemAtPath: executableURL.path
-        )
-
-        let client = MCPClient(
-            configuration: MCPServerConfiguration(
-                executablePath: executableURL.path,
-                arguments: [],
-                environment: [:]
-            )
-        )
-        do {
-            try await client.connect()
-
+        """))
+        try await withConnection(of: client) {
             let call = Task {
                 try await client.callTool(named: "slow", arguments: [:])
             }
@@ -75,11 +50,7 @@ extension MCPLocalTransportWriterTests {
             try await Task.sleep(nanoseconds: 300_000_000)
             let received = (try? String(contentsOf: receivedURL, encoding: .utf8)) ?? ""
             #expect(!received.contains("tools/call"))
-        } catch {
-            await client.disconnect()
-            throw error
         }
-        await client.disconnect()
 
         // Teardown must leave no live bridge behind.
         #expect(await client.process == nil)
@@ -96,31 +67,7 @@ extension MCPLocalTransportWriterTests {
         let executableURL = rootURL.appendingPathComponent("mcp-fixture")
         // Answers initialize, then never replies again: the pending request can
         // only be concluded by disconnect().
-        try """
-        #!/bin/sh
-        while IFS= read -r line; do
-          id=$(printf '%s\n' "$line" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*\\([^,}]*\\).*/\\1/p')
-          case "$line" in
-            *notifications/initialized*)
-              ;;
-            *initialize*)
-              printf '%s\n' '{"jsonrpc":"2.0","id":'"$id"',"result":{"protocolVersion":"2024-11-05","capabilities":{},"serverInfo":{"name":"fixture","version":"1"}}}'
-              ;;
-          esac
-        done
-        """.write(to: executableURL, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o755],
-            ofItemAtPath: executableURL.path
-        )
-
-        let client = MCPClient(
-            configuration: MCPServerConfiguration(
-                executablePath: executableURL.path,
-                arguments: [],
-                environment: [:]
-            )
-        )
+        let client = try mcpFixtureClient(at: executableURL, script: mcpFixtureScript())
         try await client.connect()
 
         let pending = Task {
@@ -159,37 +106,14 @@ extension MCPLocalTransportWriterTests {
         let receivedURL = rootURL.appendingPathComponent("received.log")
         // Answers initialize, exits abruptly on `exit-now`, and records every
         // other request so the post-reconnect write can be observed on the wire.
-        try """
-        #!/bin/sh
-        while IFS= read -r line; do
-          id=$(printf '%s\n' "$line" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*\\([^,}]*\\).*/\\1/p')
-          case "$line" in
-            *notifications/initialized*)
-              ;;
-            *initialize*)
-              printf '%s\n' '{"jsonrpc":"2.0","id":'"$id"',"result":{"protocolVersion":"2024-11-05","capabilities":{},"serverInfo":{"name":"fixture","version":"1"}}}'
-              ;;
+        let client = try mcpFixtureClient(at: executableURL, script: mcpFixtureScript(cases: """
             *exit-now*)
               exit 3
               ;;
             *)
               printf '%s\n' "$line" >> "\(receivedURL.path)"
               ;;
-          esac
-        done
-        """.write(to: executableURL, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o755],
-            ofItemAtPath: executableURL.path
-        )
-
-        let client = MCPClient(
-            configuration: MCPServerConfiguration(
-                executablePath: executableURL.path,
-                arguments: [],
-                environment: [:]
-            )
-        )
+        """))
         try await client.connect()
 
         // Provoke the spontaneous exit: the request can only fail.

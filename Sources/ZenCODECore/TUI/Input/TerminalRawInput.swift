@@ -35,7 +35,7 @@ public final class TerminalRawInput: Sendable {
         var didRequestBracketedPaste = false
     }
 
-    private let fileDescriptor: Int32
+    let fileDescriptor: Int32
     private let shouldCloseFileDescriptor: Bool
     private let controlFileDescriptor: Int32
     private let shouldCloseControlFileDescriptor: Bool
@@ -239,7 +239,6 @@ public final class TerminalRawInput: Sendable {
             controlFileDescriptor: controlFileDescriptor,
             originalAttributes: attributes
         )
-        cursorReports.recordDiagnostic("raw.activated fd=\(fileDescriptor) lflag=\(rawAttributes.c_lflag) iflag=\(rawAttributes.c_iflag)")
         requestEnhancedKeyboardProtocolLocked(state: &state)
         enableBracketedPasteLocked(state: &state)
         return true
@@ -263,7 +262,6 @@ public final class TerminalRawInput: Sendable {
     }
 
     public func restoreRawMode() {
-        cursorReports.recordDiagnostic("raw.restore.begin fd=\(fileDescriptor)")
         if cursorReports.isHoldingInput { cursorReports.cancel() }
         state.withLock { state in
             guard var attributes = state.originalAttributes else {
@@ -274,7 +272,6 @@ public final class TerminalRawInput: Sendable {
             let didRestoreAttributes = Self.withSIGTTOUBlocked {
                 tcsetattr(fileDescriptor, TCSANOW, &attributes) == 0
             } ?? false
-            cursorReports.recordDiagnostic("raw.restore.end success=\(didRestoreAttributes)")
             if didRestoreAttributes {
                 state.originalAttributes = nil
                 TerminalSignalRestoration.shared.unregisterRawMode(owner: ObjectIdentifier(self))
@@ -446,11 +443,9 @@ public final class TerminalRawInput: Sendable {
     }
 
     func readByteResult(timeoutMilliseconds: Int32? = nil) -> ByteReadResult {
-        cursorReports.recordDiagnostic("raw.read.begin timeout=\(timeoutMilliseconds.map(String.init) ?? "none")")
         let result = pendingReadBytes.withLock { pending in
             readByteResultLocked(pending: &pending, timeoutMilliseconds: timeoutMilliseconds)
         }
-        cursorReports.recordDiagnostic("raw.read.end result=\(result)")
         return result
     }
 
@@ -476,7 +471,6 @@ public final class TerminalRawInput: Sendable {
             let result = readDeviceByte(timeoutMilliseconds: min(remaining ?? 50, 50))
             switch result {
             case let .byte(byte):
-                cursorReports.recordDiagnostic("raw.device.byte=\(byte)")
                 pending += cursorReports.consume(byte)
             case .timedOut:
                 pending += cursorReports.releaseOrdinaryPrefix()
@@ -486,74 +480,6 @@ public final class TerminalRawInput: Sendable {
             }
             if !pending.isEmpty { return .byte(pending.removeFirst()) }
             if let deadline, DispatchTime.now().uptimeNanoseconds >= deadline { return .timedOut }
-        }
-    }
-
-    private func readDeviceByte(timeoutMilliseconds: Int32?) -> ByteReadResult {
-        guard fileDescriptor >= 0 else {
-            cursorReports.recordDiagnostic("raw.device.invalidFD")
-            return .endOfInput
-        }
-        var didAttemptForegroundRecovery = false
-
-        if let timeoutMilliseconds {
-            while true {
-                var descriptor = pollfd(fd: fileDescriptor, events: Int16(POLLIN), revents: 0)
-                let pollResult = poll(&descriptor, 1, timeoutMilliseconds)
-                if pollResult == 0 {
-                    return .timedOut
-                }
-                if pollResult < 0 {
-                    let pollError = errno
-                    cursorReports.recordDiagnostic("raw.poll.error errno=\(pollError)")
-                    if pollError == EINTR {
-                        continue
-                    }
-                    if pollError == EIO,
-                       !didAttemptForegroundRecovery {
-                        didAttemptForegroundRecovery = true
-                        if Self.reclaimStaleForegroundTerminalIfNeeded(
-                            fileDescriptor: fileDescriptor
-                        ) {
-                            continue
-                        }
-                    }
-                    return .endOfInput
-                }
-                guard (descriptor.revents & Int16(POLLIN)) != 0 else {
-                    cursorReports.recordDiagnostic("raw.poll.end revents=\(descriptor.revents)")
-                    // POLLHUP/POLLERR/POLLNVAL without readable buffered data is
-                    // a real end condition. Do not reinterpret it as job control.
-                    return .endOfInput
-                }
-                break
-            }
-        }
-
-        while true {
-            var byte: UInt8 = 0
-            let readCount = read(fileDescriptor, &byte, 1)
-            if readCount == 1 {
-                return .byte(byte)
-            }
-            if readCount < 0 {
-                let readError = errno
-                cursorReports.recordDiagnostic("raw.device.error errno=\(readError)")
-                if readError == EINTR {
-                    continue
-                }
-                if readError == EIO,
-                   !didAttemptForegroundRecovery {
-                    didAttemptForegroundRecovery = true
-                    if Self.reclaimStaleForegroundTerminalIfNeeded(
-                        fileDescriptor: fileDescriptor
-                    ) {
-                        continue
-                    }
-                }
-            }
-            if readCount == 0 { cursorReports.recordDiagnostic("raw.device.eof") }
-            return .endOfInput
         }
     }
 }

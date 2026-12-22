@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 /// Topic mode and legacy mode: which route of the linked private chat the
 /// session uses.

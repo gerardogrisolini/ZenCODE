@@ -20,29 +20,13 @@ import Foundation
 /// near-zero factor.
 package struct MemoryAgePolicy: Sendable, Equatable {
     /// Days after which the discount of an entry of each category halves.
-    var factHalfLifeDays: Float
-    var preferenceHalfLifeDays: Float
-    var entityHalfLifeDays: Float
-    var correctionHalfLifeDays: Float
-    var customHalfLifeDays: Float
+    var factHalfLifeDays: Float = 120
+    var preferenceHalfLifeDays: Float = 90
+    var entityHalfLifeDays: Float = 120
+    var correctionHalfLifeDays: Float = 365
+    var customHalfLifeDays: Float = 120
     /// Lowest value the discount can reach, in [0, 1].
-    var floor: Float
-
-    init(
-        factHalfLifeDays: Float = 120,
-        preferenceHalfLifeDays: Float = 90,
-        entityHalfLifeDays: Float = 120,
-        correctionHalfLifeDays: Float = 365,
-        customHalfLifeDays: Float = 120,
-        floor: Float = 0.2
-    ) {
-        self.factHalfLifeDays = max(factHalfLifeDays, 1)
-        self.preferenceHalfLifeDays = max(preferenceHalfLifeDays, 1)
-        self.entityHalfLifeDays = max(entityHalfLifeDays, 1)
-        self.correctionHalfLifeDays = max(correctionHalfLifeDays, 1)
-        self.customHalfLifeDays = max(customHalfLifeDays, 1)
-        self.floor = min(max(floor, 0), 1)
-    }
+    var floor: Float = 0.2
 
     static let `default` = MemoryAgePolicy()
 

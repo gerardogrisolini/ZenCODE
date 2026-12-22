@@ -8,7 +8,6 @@
 import Foundation
 import Testing
 import FeatureKit
-import ToolCore
 @testable import LocalToolsSupport
 
 /// Unified-diff payloads that end with a line feed, as `git diff` output does.
@@ -19,35 +18,9 @@ import ToolCore
 /// Payloads are built by concatenation so their final line feed is explicit
 /// (multi-line literals do not end with one).
 @Suite
-struct LocalApplyPatchTrailingNewlineTests {
-    private func workspace() throws -> URL {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        return root
-    }
-
+struct LocalApplyPatchTrailingNewlineTests: LocalApplyPatchFixtures {
     private func write(_ text: String, to file: URL) throws {
         try Data(text.utf8).write(to: file)
-    }
-
-    private func bytes(of file: URL) throws -> [UInt8] {
-        Array(try Data(contentsOf: file))
-    }
-
-    private func applyPatch(_ patch: String, root: URL) async throws {
-        let tool = try #require(LocalFeatureTools.fileTools().first { $0.descriptor.name == "local.applyPatch" })
-        let data = try JSONSerialization.data(withJSONObject: ["patch": patch])
-        _ = try await tool.invoke(inputData: data, context: FeatureContext(workingDirectory: root, environment: [:]))
-    }
-
-    /// The error description of a patch that must fail, or `nil` if it applied.
-    private func failureOfApplying(_ patch: String, root: URL) async throws -> String? {
-        do {
-            try await applyPatch(patch, root: root)
-            return nil
-        } catch {
-            return error.localizedDescription
-        }
     }
 
 

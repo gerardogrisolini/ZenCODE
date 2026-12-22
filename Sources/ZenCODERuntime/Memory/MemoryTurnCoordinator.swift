@@ -25,19 +25,6 @@ import ToolCore
 actor MemoryTurnCoordinator {
     static let shared = MemoryTurnCoordinator()
 
-    /// Delivers the once-per-event visible warnings (recall paused, semantic
-    /// bound missed). Injected so tests observe them without the process-wide
-    /// presentation sink.
-    private let emitVisibleWarning: @Sendable (String) -> Void
-
-    init(
-        visibleWarning: @escaping @Sendable (String) -> Void = {
-            MemorySemanticFallbackDiagnostics.emitVisibleWarning(message: $0)
-        }
-    ) {
-        emitVisibleWarning = visibleWarning
-    }
-
     /// Identifies one session's recall state within one graph. Both parts are
     /// required: a session id alone collides across graphs, while a graph alone
     /// would merge an operator and its delegated sub-agents.
@@ -264,11 +251,7 @@ actor MemoryTurnCoordinator {
     /// checked against the checkout of the workspace graph's root; the
     /// Assistant's global graph is tied to no checkout and is never annotated.
     /// The heading and every other line are returned as they were.
-    static func annotatingMissingPaths(
-        _ raw: String,
-        graphTarget: MemoryGraphTarget,
-        fileManager: FileManager = .default
-    ) -> String {
+    static func annotatingMissingPaths(_ raw: String, graphTarget: MemoryGraphTarget) -> String {
         guard case let .workspace(root) = graphTarget else {
             return raw
         }
@@ -277,8 +260,7 @@ actor MemoryTurnCoordinator {
                   let note = MemoryCitedPaths.note(
                       forMissing: MemoryCitedPaths.missing(
                           in: unit,
-                          workspaceRoot: root,
-                          fileManager: fileManager
+                          workspaceRoot: root
                       )
                   ) else {
                 return unit
@@ -301,7 +283,6 @@ actor MemoryTurnCoordinator {
     static func annotatingWorkState(
         _ raw: String,
         graphTarget: MemoryGraphTarget,
-        fileManager: FileManager = .default,
         budget: Duration = MemoryWorkState.recallBudget
     ) async -> String {
         guard case let .workspace(root) = graphTarget,
@@ -320,7 +301,6 @@ actor MemoryTurnCoordinator {
                       forText: unit,
                       lastModified: lastModified,
                       workspaceRoot: root,
-                      fileManager: fileManager,
                       deadline: deadline
                   ) else {
                 units.append(unit)
@@ -449,8 +429,8 @@ actor MemoryTurnCoordinator {
             )
             // Once per pause: a silent pause looks like "nothing relevant" and
             // can hide a broken graph or endpoint for the whole cooldown.
-            emitVisibleWarning(
-                "automatic memory recall paused for \(Int(Self.disabledCooldown)) s after \(Self.failureBudget) consecutive unusable attempts (session=\(key.sessionID)); memory.search and memory.read remain available."
+            MemorySemanticFallbackDiagnostics.emitVisibleWarning(
+                message: "automatic memory recall paused for \(Int(Self.disabledCooldown)) s after \(Self.failureBudget) consecutive unusable attempts (session=\(key.sessionID)); memory.search and memory.read remain available."
             )
         }
         store(state, for: key)
@@ -473,8 +453,8 @@ actor MemoryTurnCoordinator {
         guard !state.reportedSemanticDeadline else { return }
         state.reportedSemanticDeadline = true
         store(state, for: key)
-        emitVisibleWarning(
-            "semantic memory recall exceeded its \(bound) ms bound (session=\(key.sessionID)); the keyword (BM25) fallback was injected instead. Reported once per session; raise \(MemoryAutomationSettings.environmentSemanticRecallTimeoutKey) to wait longer."
+        MemorySemanticFallbackDiagnostics.emitVisibleWarning(
+            message: "semantic memory recall exceeded its \(bound) ms bound (session=\(key.sessionID)); the keyword (BM25) fallback was injected instead. Reported once per session; raise \(MemoryAutomationSettings.environmentSemanticRecallTimeoutKey) to wait longer."
         )
     }
 
@@ -489,72 +469,6 @@ actor MemoryTurnCoordinator {
             .map(\.key)
         for key in evictable {
             sessionStates.removeValue(forKey: key)
-        }
-    }
-}
-
-/// One-shot first-result latch used to bound recall without awaiting an
-/// uncooperative loser.
-private actor FirstResultLatch<T: Sendable> {
-    /// How the latch was resolved.
-    enum Resolution: Sendable {
-        /// The full retrieval finished within its bound.
-        case completed
-        /// The full retrieval failed; no value, regardless of the fallback.
-        case failed
-        /// The deadline fired; the prepared fallback was used when available.
-        case deadline(fallbackAvailable: Bool)
-    }
-
-    private var resolved: (value: T?, resolution: Resolution)?
-    /// Best lexical result produced while the semantic operation is in flight.
-    /// It never resolves the latch by itself: semantic retrieval retains the
-    /// entire configured budget and wins whenever it completes in time.
-    private var fallback: T?
-    /// Whether the resolved workspace store embeds; `nil` until a racer has
-    /// obtained the store. Read by the deadline task to size its wait.
-    private(set) var storeHasEmbedder: Bool?
-    private var waiters: [CheckedContinuation<(T?, Resolution), Never>] = []
-
-    func noteStore(hasEmbedder: Bool) {
-        storeHasEmbedder = hasEmbedder
-    }
-
-    func offerFallback(_ value: T?) {
-        guard resolved == nil else { return }
-        fallback = value
-    }
-
-    func resolveUsingFallback() {
-        settle(fallback, as: .deadline(fallbackAvailable: fallback != nil))
-    }
-
-    func resolve(_ value: T) {
-        settle(value, as: .completed)
-    }
-
-    func fail() {
-        settle(nil, as: .failed)
-    }
-
-    private func settle(_ value: T?, as resolution: Resolution) {
-        guard resolved == nil else {
-            return
-        }
-        resolved = (value, resolution)
-        let pending = waiters
-        waiters.removeAll()
-        for waiter in pending {
-            waiter.resume(returning: (value, resolution))
-        }
-    }
-
-    func value() async -> (T?, Resolution) {
-        if let resolved {
-            return (resolved.value, resolved.resolution)
-        }
-        return await withCheckedContinuation { continuation in
-            waiters.append(continuation)
         }
     }
 }

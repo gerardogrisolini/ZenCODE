@@ -13,22 +13,6 @@
 //
 
 import Foundation
-import Synchronization
-
-// MARK: - Socket
-
-/// A text WebSocket as the live connection sees it. The production adapter
-/// wraps the remote transport; tests inject a fake.
-package protocol RealtimeSocket: Sendable {
-    /// Sends `text` as one text message.
-    func send(_ text: String) async throws
-    /// The text of the next complete message, or `nil` when the peer closed
-    /// the socket cleanly. Throws a `RealtimeFailure` (or the transport's
-    /// error) when the socket failed or the peer closed it abnormally.
-    func receive() async throws -> String?
-    /// Closes the socket, ignoring errors. Idempotent.
-    func close() async
-}
 
 // MARK: - Connection
 
@@ -94,7 +78,6 @@ package actor RealtimeConnection {
     /// audio in: half of the capacity, so that audio never takes the room that
     /// a control message needs.
     private let audioQueueLimit: Int
-    private let lifetimeOverride: Duration?
 
     private var phase = Phase.idle
     private var socket: (any RealtimeSocket)?
@@ -123,14 +106,11 @@ package actor RealtimeConnection {
     ///     chunk is dropped when that many messages are already waiting or
     ///     being written, so audio can never overflow the queue for a control
     ///     message.
-    ///   - lifetimeOverride: Replaces the dialect's maximum connection
-    ///     lifetime (for tests).
     package init(
         dialect: any RealtimeDialect,
         socketFactory: @escaping RealtimeSocketFactory,
         readyTimeout: Duration = .seconds(20),
-        outgoingCapacity: Int = 64,
-        lifetimeOverride: Duration? = nil
+        outgoingCapacity: Int = 64
     ) {
         let (stream, continuation) = AsyncStream<RealtimeConnectionEvent>.makeStream(
             bufferingPolicy: .bufferingNewest(Self.eventBufferLimit)
@@ -142,7 +122,6 @@ package actor RealtimeConnection {
         self.readyTimeout = readyTimeout
         self.outgoingCapacity = max(1, outgoingCapacity)
         audioQueueLimit = max(1, outgoingCapacity / 2)
-        self.lifetimeOverride = lifetimeOverride
     }
 
     /// Whether the handshake completed and the connection is still open.
@@ -491,7 +470,7 @@ package actor RealtimeConnection {
     /// Starts the watchdog that ends the connection when it outlives the
     /// maximum lifetime without the server having announced `goAway`.
     private func startWatchdog() {
-        guard let lifetime = lifetimeOverride ?? dialect.connectionLifetime else {
+        guard let lifetime = dialect.connectionLifetime else {
             return
         }
         watchdogTask = Task(name: "Realtime connection lifetime") {

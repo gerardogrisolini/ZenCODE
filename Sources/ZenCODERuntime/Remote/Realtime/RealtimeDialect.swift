@@ -365,16 +365,4 @@ package enum RealtimeWireJSON {
         }
         return try? JSONDecoder().decode(JSONValue.self, from: data)
     }
-
-    /// The `JSONValue` of a Foundation JSON object (as `JSONSerialization`
-    /// produces it), or `nil` when it is not valid JSON. It goes through JSON
-    /// text, so that `NSNumber` values keep their JSON type: converting a
-    /// parsed `1` directly would yield a boolean.
-    package static func jsonValue(_ object: Any) -> JSONValue? {
-        guard JSONSerialization.isValidJSONObject(object),
-              let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else {
-            return nil
-        }
-        return try? JSONDecoder().decode(JSONValue.self, from: data)
-    }
 }

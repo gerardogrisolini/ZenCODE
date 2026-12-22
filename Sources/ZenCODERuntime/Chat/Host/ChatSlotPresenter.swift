@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 /// The presenter of every controller a slot runs: it forwards each call to
 /// the presenter of the channel that drives the slot now

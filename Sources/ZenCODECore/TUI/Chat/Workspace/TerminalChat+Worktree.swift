@@ -66,13 +66,10 @@ extension TerminalChat {
 
     /// The title of the closing menu: the worktree name and its directory,
     /// with the home folder abbreviated to `~`.
-    nonisolated static func worktreeClosingMenuTitle(
-        _ worktree: AgentWorktree,
-        homeDirectory: String = NSHomeDirectory()
-    ) -> String {
+    nonisolated static func worktreeClosingMenuTitle(_ worktree: AgentWorktree) -> String {
         let directory = PathPresentation.abbreviatedHome(
             worktree.directory.path,
-            homeDirectory: homeDirectory
+            homeDirectory: NSHomeDirectory()
         )
         return "Worktree \(worktree.name) (\(directory))"
     }

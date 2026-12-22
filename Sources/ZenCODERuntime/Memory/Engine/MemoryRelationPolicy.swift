@@ -20,32 +20,15 @@ import Foundation
 /// the weakest, the oldest among equals, together with its mirror link.
 package struct MemoryRelationPolicy: Sendable, Equatable {
     /// Maximum outgoing `relatesTo` links of one memory.
-    package var maximumLinksPerMemory: Int
+    package var maximumLinksPerMemory = 12
     /// Weight of a link created by a first co-selection.
-    var initialWeight: Float
+    var initialWeight: Float = 0.7
     /// Weight added by every further co-selection of the same pair.
-    var reinforcementStep: Float
+    var reinforcementStep: Float = 0.05
     /// Weight reinforcement never goes past.
-    var maximumWeight: Float
+    var maximumWeight: Float = 0.9
 
-    package static let `default` = MemoryRelationPolicy(
-        maximumLinksPerMemory: 12,
-        initialWeight: 0.7,
-        reinforcementStep: 0.05,
-        maximumWeight: 0.9
-    )
-
-    init(
-        maximumLinksPerMemory: Int = 12,
-        initialWeight: Float = 0.7,
-        reinforcementStep: Float = 0.05,
-        maximumWeight: Float = 0.9
-    ) {
-        self.maximumLinksPerMemory = max(1, maximumLinksPerMemory)
-        self.initialWeight = Self.clamped(initialWeight)
-        self.reinforcementStep = max(0, reinforcementStep)
-        self.maximumWeight = max(Self.clamped(maximumWeight), self.initialWeight)
-    }
+    package static let `default` = MemoryRelationPolicy()
 
     /// Weight of a pair that already exists with `existing` as its heaviest
     /// link: one step up, capped at ``maximumWeight`` and never below
@@ -56,9 +39,5 @@ package struct MemoryRelationPolicy: Sendable, Equatable {
     func reinforcedWeight(from existing: Float) -> Float {
         let stepped = ((existing + reinforcementStep) * 1_000).rounded() / 1_000
         return max(existing, min(stepped, maximumWeight))
-    }
-
-    private static func clamped(_ weight: Float) -> Float {
-        min(max(weight, 0), 1)
     }
 }

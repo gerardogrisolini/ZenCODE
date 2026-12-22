@@ -146,7 +146,7 @@ extension TerminalTelegramControlService {
         try? await wireClient(
             token: token, generation: generation, fence: fence,
             chatID: scope.chatID, topicID: scope.topicID
-        ).sendChatAction(action: "typing", to: scope.chatID)
+        ).sendChatAction(to: scope.chatID)
     }
 
     /// Releases a presence lease previously taken. Inert when the lease was

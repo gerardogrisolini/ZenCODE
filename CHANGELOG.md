@@ -15,8 +15,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - **Feature authors:** `FeatureKit` has the building blocks its bundled REST
   features share: a one-shot local sign-in page (`FeatureSetupFlow`,
   `FeatureSetupServer`), owner-only files (`FeaturePrivateFile`), the project key
-  (`FeatureProjectKey`), loose tool arguments (`FeatureArguments`), and declarative
-  tool specs (`FeatureToolSpec`).
+  (`FeatureProjectKey`), loose tool arguments (`FeatureArguments`), declarative
+  tool specs (`FeatureToolSpec`), and the strict percent-encoding of a query
+  string (`FeatureAPIPath.percentEncodedQuery`).
 
 ### Changed
 

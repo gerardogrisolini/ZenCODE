@@ -19,14 +19,13 @@ struct GitHubRequest: Sendable {
         _ method: String = "GET",
         _ path: String,
         query: [(name: String, value: String)] = [],
-        body: JSONValue? = nil,
-        accept: String = "application/vnd.github+json"
+        body: JSONValue? = nil
     ) {
         self.method = method.uppercased()
         self.path = path
         self.query = query
         self.body = body
-        self.accept = accept
+        self.accept = "application/vnd.github+json"
     }
 }
 
@@ -147,11 +146,11 @@ struct GitHubClient: Sendable {
     }
 
     /// Follows `Link: rel="next"` for array endpoints until `limit` items.
-    func collect(_ request: GitHubRequest, limit: Int, maxPages: Int = 10) async throws -> (items: [JSONValue], more: Bool) {
+    func collect(_ request: GitHubRequest, limit: Int) async throws -> (items: [JSONValue], more: Bool) {
         var response = try await send(request)
         var items = response.json?.arrayValue ?? []
         var pages = 1
-        while items.count < limit, pages < maxPages, let next = response.nextLinkURL {
+        while items.count < limit, pages < 10, let next = response.nextLinkURL {
             response = try await sendPage(next, accept: request.accept)
             items.append(contentsOf: response.json?.arrayValue ?? [])
             pages += 1

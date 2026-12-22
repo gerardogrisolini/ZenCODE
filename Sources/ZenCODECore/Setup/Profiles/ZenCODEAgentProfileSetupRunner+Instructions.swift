@@ -47,10 +47,7 @@ extension ZenCODEAgentProfileSetupRunner {
                 """
             )
 
-            let choices = instructionEditChoiceItems(
-                hasExistingInstructions: true,
-                offersRecommendedInstructions: recommended != nil
-            )
+            let choices = instructionEditChoiceItems(offersRecommendedInstructions: recommended != nil)
             guard let choice = TerminalCheckboxMenu.selectOne(
                 title: "Agent instructions",
                 items: choices,
@@ -93,19 +90,15 @@ extension ZenCODEAgentProfileSetupRunner {
     }
 
     static func instructionEditChoiceItems(
-        hasExistingInstructions: Bool,
         offersRecommendedInstructions: Bool = false
     ) -> [TerminalCheckboxMenuItem<AgentInstructionsEditChoice>] {
         let editorName = instructionEditorDisplayName()
         let editorCommand = instructionEditorCommand()
         let editItem = TerminalCheckboxMenuItem(
             value: AgentInstructionsEditChoice.editInEditor,
-            title: hasExistingInstructions ? "Edit in \(editorName)" : "Enter in \(editorName)",
+            title: "Edit in \(editorName)",
             detail: "opens a temporary text file with \(editorCommand.displayText)"
         )
-        guard hasExistingInstructions else {
-            return [editItem]
-        }
         var items = [
             TerminalCheckboxMenuItem(
                 value: AgentInstructionsEditChoice.keep,
@@ -272,22 +265,21 @@ extension ZenCODEAgentProfileSetupRunner {
     /// `SIGCONT` resumes an editor the kernel already stopped before the
     /// handover. `nil` means there was nothing to hand over.
     static func takeTerminalOwnership(
-        forEditorProcessGroup editorProcessGroup: Int32,
-        terminalFileDescriptor: Int32 = STDIN_FILENO
+        forEditorProcessGroup editorProcessGroup: Int32
     ) -> InstructionEditorTerminalOwnership? {
-        guard TerminalRawInput.isTerminalDevice(fileDescriptor: terminalFileDescriptor) else {
+        guard TerminalRawInput.isTerminalDevice(fileDescriptor: STDIN_FILENO) else {
             return nil
         }
         // An editor that kept setup's process group already owns the terminal.
-        guard tcgetpgrp(terminalFileDescriptor) != editorProcessGroup else {
+        guard tcgetpgrp(STDIN_FILENO) != editorProcessGroup else {
             return nil
         }
-        guard setTerminalForegroundProcessGroup(editorProcessGroup, terminalFileDescriptor) else {
+        guard setTerminalForegroundProcessGroup(editorProcessGroup, STDIN_FILENO) else {
             return nil
         }
         _ = kill(-editorProcessGroup, SIGCONT)
         return InstructionEditorTerminalOwnership(
-            terminalFileDescriptor: terminalFileDescriptor,
+            terminalFileDescriptor: STDIN_FILENO,
             editorProcessGroup: editorProcessGroup
         )
     }
@@ -314,10 +306,8 @@ extension ZenCODEAgentProfileSetupRunner {
         } ?? false
     }
 
-    static func editInstructionsInEditor(
-        defaultValue: String?,
-        editorCommand: AgentInstructionEditorCommand = instructionEditorCommand()
-    ) throws -> String? {
+    static func editInstructionsInEditor(defaultValue: String?) throws -> String? {
+        let editorCommand = instructionEditorCommand()
         let fileManager = FileManager.default
         guard fileManager.isExecutableFile(atPath: editorCommand.executable) else {
             throw ZenCODEAgentProfileSetupError.instructionEditorNotFound(

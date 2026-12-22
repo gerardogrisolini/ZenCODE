@@ -170,8 +170,8 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
     /// The label of the top border, ``subAgentTitle`` unless the controller
     /// gives its own.
     var title: String
-    var headerRows: [String]
-    var bodyRows: [String]
+    var headerRows: [String] = []
+    var bodyRows: [String] = []
     /// First body row shown when not following. Clamped on every update and
     /// re-clamped against the current frame height when drawing.
     var scrollOffset: Int
@@ -188,15 +188,11 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
     init(
         mode: Mode = .showing,
         availability: Availability = .loading,
-        title: String = subAgentTitle,
-        headerRows: [String] = [],
-        bodyRows: [String] = []
+        title: String = subAgentTitle
     ) {
         self.mode = mode
         self.availability = availability
         self.title = title
-        self.headerRows = headerRows
-        self.bodyRows = bodyRows
         scrollOffset = 0
         isFollowing = true
     }

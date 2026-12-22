@@ -91,33 +91,32 @@ public enum ZenFileService {
         settingsManifest: AgentSettingsManifest?,
         overwriteSettings: Bool,
         stagedAgentProfiles agentProfiles: [AgentProfile]?,
-        expectedBaseline: SetupManifestBaseline? = nil,
-        fileManager: FileManager = .default
+        expectedBaseline: SetupManifestBaseline? = nil
     ) throws -> ZenFileResult {
         guard let settingsManifest else {
-            return try ensureBaseFiles(fileManager: fileManager)
+            return try ensureBaseFiles(fileManager: FileManager.default)
         }
-        let supportDirectoryURL = supportDirectoryURL(fileManager: fileManager)
-        let agentsService = AgentsContextService(fileManager: fileManager)
+        let supportDirectoryURL = supportDirectoryURL(fileManager: FileManager.default)
+        let agentsService = AgentsContextService(fileManager: FileManager.default)
         let agentsFileURL = agentsService.globalAgentsFileURL()
-        let hadAgentsFile = fileManager.fileExists(atPath: agentsFileURL.path)
+        let hadAgentsFile = FileManager.default.fileExists(atPath: agentsFileURL.path)
         guard let ensuredAgentsFileURL = agentsService.ensureGlobalAgentsFileExists() else {
             throw ZenCODESupportFileServiceError.unableToCreate(agentsFileURL)
         }
         return try SensitiveManifestCoordination.withExclusiveLock(
             supportDirectoryURL: supportDirectoryURL,
-            fileManager: fileManager
+            fileManager: FileManager.default
         ) {
             let agentsManifestURL = AgentProfileStore.agentsManifestURL(
-                fileManager: fileManager
+                fileManager: FileManager.default
             )
             let settingsFileURL = AgentSettingsManifestStore.settingsURL(
-                fileManager: fileManager
+                fileManager: FileManager.default
             )
-            let hadAgentsManifest = fileManager.fileExists(
+            let hadAgentsManifest = FileManager.default.fileExists(
                 atPath: agentsManifestURL.path
             )
-            let hadSettingsFile = fileManager.fileExists(
+            let hadSettingsFile = FileManager.default.fileExists(
                 atPath: settingsFileURL.path
             )
             let settingsWasWritten = overwriteSettings || !hadSettingsFile
@@ -126,7 +125,7 @@ public enum ZenFileService {
                 || !hadAgentsManifest
 
             func currentData(at url: URL) throws -> Data? {
-                guard fileManager.fileExists(atPath: url.path) else { return nil }
+                guard FileManager.default.fileExists(atPath: url.path) else { return nil }
                 return try Data(contentsOf: url)
             }
             if (settingsWasWritten || shouldWriteAgents),
@@ -152,7 +151,7 @@ public enum ZenFileService {
                 sourceProfiles = agentProfiles
             } else if hadAgentsManifest {
                 sourceProfiles = try AgentProfileStore.loadRequired(
-                    fileManager: fileManager
+                    fileManager: FileManager.default
                 )
             } else {
                 sourceProfiles = AgentProfileStore.defaultProfiles()
@@ -181,7 +180,7 @@ public enum ZenFileService {
                         url: agentsManifestURL,
                         data: try AgentProfileStore.encodedData(
                             for: preparedAgentProfiles,
-                            fileManager: fileManager
+                            fileManager: FileManager.default
                         )
                     )
                 )
@@ -189,7 +188,7 @@ public enum ZenFileService {
 
             try commitManifests(
                 writes,
-                fileManager: fileManager
+                fileManager: FileManager.default
             )
 
             var createdFilenames: [String] = []

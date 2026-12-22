@@ -98,13 +98,11 @@ extension ZenCODESetupRunner {
 
     /// Fetches `GET /api/v1/embeddings/models`. The catalog is public, so no
     /// API key is sent.
-    static func fetchOpenRouterEmbeddingModels(
-        transport: RemoteTransportCore = RemoteTransportCore()
-    ) async throws -> [MemoryEmbeddingModelOption] {
+    static func fetchOpenRouterEmbeddingModels() async throws -> [MemoryEmbeddingModelOption] {
         guard let url = URL(string: openRouterEmbeddingModelsURL) else {
             throw RemoteModelCatalogClientError.invalidURL(openRouterEmbeddingModelsURL)
         }
-        let response = try await transport.sendRequest(
+        let response = try await RemoteTransportCore().sendRequest(
             RemoteHTTPStreamingRequest(
                 url: url,
                 method: "GET",

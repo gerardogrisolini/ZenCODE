@@ -10,7 +10,6 @@
 
 import FeatureKit
 import Foundation
-import Synchronization
 import ToolCore
 
 #if os(macOS)
@@ -18,26 +17,6 @@ import Darwin
 #elseif os(Linux)
 import Glibc
 #endif
-
-public enum DirectExecJobError: LocalizedError {
-    case unsupportedPlatform
-    case tooManyJobs(limit: Int)
-    case jobNotFound(String)
-    case launchFailed(String)
-
-    public var errorDescription: String? {
-        switch self {
-        case .unsupportedPlatform:
-            return "Background jobs are not supported on this platform."
-        case let .tooManyJobs(limit):
-            return "Too many running background jobs (limit \(limit)). Kill one with exec.job {\"action\":\"kill\",\"id\":\"...\"} or wait for a job to finish."
-        case let .jobNotFound(identifier):
-            return "No background job matched '\(identifier)'. Use exec.job {\"action\":\"list\"} to see known jobs."
-        case let .launchFailed(message):
-            return "Failed to start background job: \(message)"
-        }
-    }
-}
 
 /// Owns background shell jobs started by `local.exec` with background=true.
 /// Job launch stays behind the `local.exec` authorization gate; `exec.job`

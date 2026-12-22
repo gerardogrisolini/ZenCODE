@@ -74,9 +74,9 @@ enum FigmaScreenshotFitting {
         nodeID: String,
         requestedScale: Double,
         format: String,
-        limits: FigmaImageLimits = .modelContext,
         render: (Double) async throws -> Data
     ) async throws -> FigmaFittedRender {
+        let limits: FigmaImageLimits = .modelContext
         var scale = requestedScale
         var attempt = 1
         var previous: (scale: Double, bytes: Int)?

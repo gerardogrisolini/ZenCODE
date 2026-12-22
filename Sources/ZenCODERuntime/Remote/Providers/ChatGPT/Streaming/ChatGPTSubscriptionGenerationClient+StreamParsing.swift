@@ -201,17 +201,14 @@ extension ChatGPTSubscriptionGenerationClient {
     /// absolute `reset_at` Unix timestamp (used by the `codex.rate_limits`
     /// streaming event). When only the absolute timestamp is available, it is
     /// converted to a relative offset from `now`.
-    static func resetsInSeconds(
-        fromWindow window: [String: Any],
-        now: Date = Date()
-    ) -> Int? {
+    static func resetsInSeconds(fromWindow window: [String: Any]) -> Int? {
         if let relative = intValue(for: ["resets_in_seconds", "resetsInSeconds"], in: window) {
             return relative
         }
         guard let resetAt = doubleValue(for: ["reset_at", "resetAt", "resets_at", "resetsAt"], in: window) else {
             return nil
         }
-        let remaining = resetAt - now.timeIntervalSince1970
+        let remaining = resetAt - Date().timeIntervalSince1970
         guard remaining.isFinite, remaining > 0 else {
             return nil
         }
@@ -246,39 +243,22 @@ extension ChatGPTSubscriptionGenerationClient {
         return nil
     }
 
+    private static let reasoningTextKeys = [
+        "delta",
+        "text",
+        "summary_text",
+        "summaryText",
+        "raw_content",
+        "rawContent",
+        "reasoning_text",
+        "reasoningText",
+        "content",
+        "summary"
+    ]
+
     static func reasoningText(from object: [String: Any]) -> String? {
-        stringValue(
-            for: [
-                "delta",
-                "text",
-                "summary_text",
-                "summaryText",
-                "raw_content",
-                "rawContent",
-                "reasoning_text",
-                "reasoningText",
-                "content",
-                "summary"
-            ],
-            in: object
-        )
-        ?? (object["item"] as? [String: Any]).flatMap {
-            stringValue(
-                for: [
-                    "delta",
-                    "text",
-                    "summary_text",
-                    "summaryText",
-                    "raw_content",
-                    "rawContent",
-                    "reasoning_text",
-                    "reasoningText",
-                    "content",
-                    "summary"
-                ],
-                in: $0
-            )
-        }
+        stringValue(for: reasoningTextKeys, in: object)
+            ?? (object["item"] as? [String: Any]).flatMap { stringValue(for: reasoningTextKeys, in: $0) }
     }
 
     static func stringValue(

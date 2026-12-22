@@ -56,19 +56,19 @@ extension TerminalChatRenderCoordinator {
         )
     }
 
-    func writeOutput(_ text: String, preservesSpacing: Bool = false) {
+    func writeOutput(_ text: String) {
         writeInterleavedMessage { writeChat(
             text,
             to: .standardOutput,
-            preservesSpacing: preservesSpacing
+            preservesSpacing: false
         ) }
     }
 
-    func writeError(_ text: String, preservesSpacing: Bool = false) {
+    func writeError(_ text: String) {
         writeInterleavedMessage { writeChat(
             text,
             to: .standardError,
-            preservesSpacing: preservesSpacing
+            preservesSpacing: false
         ) }
     }
 

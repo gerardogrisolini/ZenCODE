@@ -60,8 +60,7 @@ public actor DirectTaskToolAdapter {
             return try await Self.renderGraph(
                 graph,
                 orchestrator: orchestrator,
-                sessionID: sessionID,
-                detailedTaskID: nil
+                sessionID: sessionID
             )
 
         case "tasks.list":
@@ -398,19 +397,8 @@ extension DirectTaskToolAdapter {
     static func renderGraph(
         _ graph: TaskGraphSnapshot,
         orchestrator: SessionTaskOrchestrator,
-        sessionID: String,
-        detailedTaskID: String?
+        sessionID: String
     ) async throws -> String {
-        if let detailedTaskID {
-            return renderTask(
-                try await orchestrator.task(
-                    sessionID: sessionID,
-                    taskID: detailedTaskID,
-                    graphID: graph.id
-                ),
-                detailed: true
-            )
-        }
         let views = try await orchestrator.listTasks(
             sessionID: sessionID,
             graphID: graph.id

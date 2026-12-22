@@ -348,9 +348,8 @@ extension SwiftFeatureRuntime {
         }
     }
 
-    func removePromotionArtifacts(from directoryURL: URL, removeBuilderManifest: Bool) throws {
-        var names = [".build", ".swiftpm", ".git", ".DS_Store"]
-        if removeBuilderManifest { names.append(SwiftFeatureRegistry.manifestFilename) }
+    func removePromotionArtifacts(from directoryURL: URL) throws {
+        let names = [".build", ".swiftpm", ".git", ".DS_Store", SwiftFeatureRegistry.manifestFilename]
         for name in names {
             let url = directoryURL.appendingPathComponent(name)
             if fileManager.fileExists(atPath: url.path) { try fileManager.removeItem(at: url) }

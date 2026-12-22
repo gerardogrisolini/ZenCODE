@@ -34,11 +34,6 @@ public enum ZenXTerm256 {
         color(.indexed(index), opacity: opacity)
     }
 
-    /// A 24-bit color (`38;2;r;g;b` / `48;2;r;g;b`); components clamp to `0...255`.
-    public static func color(red: Int, green: Int, blue: Int) -> Color {
-        color(.rgb(red: red, green: green, blue: blue))
-    }
-
     /// The color of an entry of the shared palette.
     static func color(_ value: XTermColor, opacity: Double = 1) -> Color {
         let components = value.components

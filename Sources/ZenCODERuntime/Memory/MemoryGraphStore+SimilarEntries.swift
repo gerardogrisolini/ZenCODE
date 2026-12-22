@@ -60,12 +60,10 @@ extension MemoryGraphStore {
     static func similarActiveEntries(
         to entry: GraphEntry,
         in graph: MemoryGraph,
-        threshold: Float = similarityThreshold,
-        limit: Int = similarityLimit,
         semanticThreshold: Float = semanticSimilarityThreshold,
         semanticLimit: Int = semanticSimilarityLimit
     ) -> [SimilarEntry] {
-        let lexical = lexicallySimilarActiveEntries(to: entry, in: graph, threshold: threshold, limit: limit)
+        let lexical = lexicallySimilarActiveEntries(to: entry, in: graph, threshold: similarityThreshold, limit: similarityLimit)
         let semantic = semanticallySimilarActiveEntries(to: entry, in: graph, threshold: semanticThreshold)
         guard !semantic.isEmpty else { return lexical }
 

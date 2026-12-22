@@ -13,7 +13,6 @@ extension TerminalChat {
     /// Glyphs shared with the plain setup summary where applicable.
     nonisolated static let bindingsDefaultMarkerGlyph = "★"
     nonisolated static let bindingsBindingMarkerGlyph = "·"
-    nonisolated static let bindingsActiveAgentGlyph = "✱"
 
     /// Renders the agent model bindings overview as a GFM table routed through
     /// the shared markdown renderer (`TerminalSwiftMarkdownRenderer`), reusing
@@ -26,9 +25,7 @@ extension TerminalChat {
     /// border by the shared renderer) is inserted between agent groups.
     nonisolated static func renderAgentModelBindingsTable(
         agents: [AgentProfile],
-        selectedAgent: AgentProfile?,
-        columns: Int = TerminalTextMetrics.terminalColumnCount(),
-        colorsEnabled: Bool = AgentOutput.standardErrorIsTerminal
+        columns: Int = TerminalTextMetrics.terminalColumnCount()
     ) -> String {
         guard !agents.isEmpty else {
             return "No agent model bindings configured.\n"
@@ -42,8 +39,7 @@ extension TerminalChat {
         ]
 
         for (agentIndex, agent) in agents.enumerated() {
-            let activeSuffix = agent == selectedAgent ? " \(bindingsActiveAgentGlyph)" : ""
-            let profileCell = "**\(agent.displayName)\(activeSuffix)**"
+            let profileCell = "**\(agent.displayName)**"
 
             if agent.modelBindings.isEmpty {
                 lines.append("| \(profileCell) |  |  | _no dedicated model bindings_ |  |  |")
@@ -78,6 +74,6 @@ extension TerminalChat {
         )
         let document = Document(parsing: markdown)
         let rendered = renderer.visit(document)
-        return colorsEnabled ? rendered : TerminalANSIText.stripANSI(rendered)
+        return AgentOutput.standardErrorIsTerminal ? rendered : TerminalANSIText.stripANSI(rendered)
     }
 }

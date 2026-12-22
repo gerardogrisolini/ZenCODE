@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 /// The `/chat` mention picker: a keyboard of the live recipients, then a
 /// ForceReply card whose reply goes to the chosen one.

@@ -26,7 +26,6 @@ extension SwiftFeatureRuntime {
             id: String,
             executableName: String,
             description: String? = nil,
-            isCore: Bool = false,
             sourceRelativePath: String? = nil,
             tools: [ToolDescriptor],
             toolNamePrefixes: [String] = [],
@@ -38,7 +37,7 @@ extension SwiftFeatureRuntime {
             self.id = id
             self.executableName = executableName
             self.description = description?.nilIfBlank
-            self.isCore = isCore
+            self.isCore = false
             self.sourceRelativePath = sourceRelativePath?.nilIfBlank
             self.tools = ToolDescriptor.canonicalized(tools)
             self.toolNamePrefixes = toolNamePrefixes
@@ -206,10 +205,7 @@ extension SwiftFeatureRuntime {
 
     static func status(
         from feature: SwiftFeatureBundle,
-        enabled: Bool,
         available: Bool,
-        manifestPath: String?,
-        issue: String?,
         tools: [String]
     ) -> SwiftFeatureStatus {
         SwiftFeatureStatus(
@@ -219,17 +215,17 @@ extension SwiftFeatureRuntime {
             source: feature.source,
             isCore: feature.isCore,
             adoptedFrom: nil,
-            enabled: enabled,
+            enabled: true,
             available: available,
             executablePath: feature.executableURL.path,
-            manifestPath: manifestPath,
+            manifestPath: nil,
             tools: tools.sorted(),
             toolNamePrefixes: feature.toolNamePrefixes,
             toolNameAliases: feature.toolNameAliases,
             discoversToolsAtRuntime: feature.discoversToolsAtRuntime,
             build: nil,
             generated: nil,
-            issue: issue
+            issue: nil
         )
     }
 

@@ -5,12 +5,10 @@
 //  Created by Gerardo Grisolini on 02/06/26.
 //
 
-import FeatureMCPBridgeKit
 import Foundation
 @testable import ZenCODECore
 @testable import ZenCODERuntime
 import Testing
-import ToolCore
 
 extension ACPCompatibilityTests {
     func makeBridge(

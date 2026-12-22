@@ -175,8 +175,6 @@ struct TerminalTranscriptTextBlock {
             markdownFormatter = TerminalMarkdownStreamFormatter(
                 isEnabled: isTerminal,
                 renderWidth: max(1, width),
-                // Only renderer-owned SGR may reach a panel, never OSC.
-                supportsHyperlinks: false,
                 removesUnbalancedStrongMarkers: removesUnbalancedStrongMarkers,
                 usesTerminalWidthForStructuredContent: usesWidthForStructuredContent
             )

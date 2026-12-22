@@ -147,28 +147,21 @@ extension ZenCODESetupRunner {
     /// ``SupportCleanupGroupInventory/skipReason`` while a live process holds
     /// the Chrome profile lock. Walks the listed directories, so it can take a
     /// few seconds.
-    static func supportCleanupInventory(
-        supportDirectoryURL: URL,
-        fileManager: FileManager = .default
-    ) -> [SupportCleanupGroupInventory] {
+    static func supportCleanupInventory(supportDirectoryURL: URL) -> [SupportCleanupGroupInventory] {
         let rootURL = supportDirectoryURL.standardizedFileURL
-        let browserSkipReason = browserProfileSkipReason(
-            supportDirectoryURL: rootURL,
-            fileManager: fileManager
-        )
+        let browserSkipReason = browserProfileSkipReason(supportDirectoryURL: rootURL)
         return SupportCleanupGroup.allCases.compactMap { group in
             let items = supportCleanupCandidateURLs(
                 for: group,
-                supportDirectoryURL: rootURL,
-                fileManager: fileManager
+                supportDirectoryURL: rootURL
             )
             .filter {
-                supportCleanupPathCheck($0, supportDirectoryURL: rootURL, fileManager: fileManager) == .safe
+                supportCleanupPathCheck($0, supportDirectoryURL: rootURL) == .safe
             }
             .map {
                 SupportCleanupItem(
                     url: $0,
-                    bytes: supportCleanupAllocatedBytes(at: $0, fileManager: fileManager)
+                    bytes: supportCleanupAllocatedBytes(at: $0)
                 )
             }
             guard !items.isEmpty else {
@@ -186,8 +179,7 @@ extension ZenCODESetupRunner {
     /// checks.
     static func supportCleanupCandidateURLs(
         for group: SupportCleanupGroup,
-        supportDirectoryURL: URL,
-        fileManager: FileManager = .default
+        supportDirectoryURL: URL
     ) -> [URL] {
         let rootURL = supportDirectoryURL.standardizedFileURL
         let browserURL = rootURL.appendingPathComponent(
@@ -212,10 +204,7 @@ extension ZenCODESetupRunner {
                     browserURL.appendingPathComponent($0, isDirectory: true)
                 }
         case .featureDependencies:
-            return supportCleanupFeatureDirectories(
-                supportDirectoryURL: rootURL,
-                fileManager: fileManager
-            ).flatMap { featureURL in
+            return supportCleanupFeatureDirectories(supportDirectoryURL: rootURL).flatMap { featureURL in
                 let buildURL = featureURL.appendingPathComponent(".build", isDirectory: true)
                 return [
                     buildURL.appendingPathComponent("repositories", isDirectory: true),
@@ -226,15 +215,14 @@ extension ZenCODESetupRunner {
             // Only the Swift Build layout keeps the products in `out/Products`
             // (where `.build/release` points); elsewhere nothing is removed.
             return supportCleanupFeatureDirectories(
-                supportDirectoryURL: rootURL,
-                fileManager: fileManager
+                supportDirectoryURL: rootURL
             ).flatMap { featureURL -> [URL] in
                 let outURL = featureURL
                     .appendingPathComponent(".build", isDirectory: true)
                     .appendingPathComponent("out", isDirectory: true)
                 let productsURL = outURL.appendingPathComponent("Products", isDirectory: true)
-                guard supportCleanupItemType(productsURL, fileManager: fileManager) == .typeDirectory,
-                      let names = try? fileManager.contentsOfDirectory(atPath: outURL.path) else {
+                guard supportCleanupItemType(productsURL) == .typeDirectory,
+                      let names = try? FileManager.default.contentsOfDirectory(atPath: outURL.path) else {
                     return []
                 }
                 return names
@@ -259,22 +247,19 @@ extension ZenCODESetupRunner {
     /// The installed features: every real (not linked) directory under
     /// `<support>/features` whose name does not start with `.`, which
     /// excludes the install, staging and backup directories.
-    private static func supportCleanupFeatureDirectories(
-        supportDirectoryURL: URL,
-        fileManager: FileManager
-    ) -> [URL] {
+    private static func supportCleanupFeatureDirectories(supportDirectoryURL: URL) -> [URL] {
         let featuresURL = supportDirectoryURL.appendingPathComponent(
             supportCleanupFeaturesDirectoryName,
             isDirectory: true
         )
-        guard let names = try? fileManager.contentsOfDirectory(atPath: featuresURL.path) else {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: featuresURL.path) else {
             return []
         }
         return names
             .filter { !$0.hasPrefix(".") }
             .sorted()
             .map { featuresURL.appendingPathComponent($0, isDirectory: true) }
-            .filter { supportCleanupItemType($0, fileManager: fileManager) == .typeDirectory }
+            .filter { supportCleanupItemType($0) == .typeDirectory }
     }
 
     // MARK: - Path safety and sizes
@@ -285,8 +270,7 @@ extension ZenCODESetupRunner {
     /// link. Nothing is resolved.
     static func supportCleanupPathCheck(
         _ url: URL,
-        supportDirectoryURL: URL,
-        fileManager: FileManager = .default
+        supportDirectoryURL: URL
     ) -> SupportCleanupPathCheck {
         let rootPath = supportDirectoryURL.standardizedFileURL.path
         let path = url.standardizedFileURL.path
@@ -297,7 +281,7 @@ extension ZenCODESetupRunner {
         var currentPath = String(prefix.dropLast())
         for component in path.dropFirst(prefix.count).split(separator: "/") {
             currentPath += "/" + component
-            guard let attributes = try? fileManager.attributesOfItem(atPath: currentPath),
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: currentPath),
                   let type = attributes[.type] as? FileAttributeType else {
                 return .missing
             }
@@ -309,20 +293,14 @@ extension ZenCODESetupRunner {
     }
 
     /// The type of the item itself, without following a final link.
-    private static func supportCleanupItemType(
-        _ url: URL,
-        fileManager: FileManager
-    ) -> FileAttributeType? {
-        (try? fileManager.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
+    private static func supportCleanupItemType(_ url: URL) -> FileAttributeType? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
     }
 
     /// Disk bytes of the regular files at or under `url`, without following
     /// symbolic links: the allocated size when the file system reports it,
     /// otherwise the logical size.
-    static func supportCleanupAllocatedBytes(
-        at url: URL,
-        fileManager: FileManager = .default
-    ) -> Int64 {
+    static func supportCleanupAllocatedBytes(at url: URL) -> Int64 {
         let keys: Set<URLResourceKey> = [
             .isDirectoryKey,
             .isRegularFileKey,
@@ -344,7 +322,7 @@ extension ZenCODESetupRunner {
         guard rootValues?.isDirectory == true else {
             return bytes(rootValues)
         }
-        guard let enumerator = fileManager.enumerator(
+        guard let enumerator = FileManager.default.enumerator(
             at: url,
             includingPropertiesForKeys: Array(keys),
             options: [],
@@ -367,14 +345,11 @@ extension ZenCODESetupRunner {
 
     /// The live process that owns `<profile>/SingletonLock`, if any. Chrome
     /// stores the owner as the `hostname-pid` target of that symbolic link.
-    static func chromeProfileLockOwnerPID(
-        profileDirectoryURL: URL,
-        fileManager: FileManager = .default
-    ) -> Int32? {
+    static func chromeProfileLockOwnerPID(profileDirectoryURL: URL) -> Int32? {
         let lockPath = profileDirectoryURL
             .appendingPathComponent(chromeProfileLockName, isDirectory: false)
             .path
-        guard let target = try? fileManager.destinationOfSymbolicLink(atPath: lockPath) else {
+        guard let target = try? FileManager.default.destinationOfSymbolicLink(atPath: lockPath) else {
             return nil
         }
         return chromeProfileLockOwnerPID(lockTarget: target) { pid in
@@ -397,18 +372,12 @@ extension ZenCODESetupRunner {
         return pid
     }
 
-    private static func browserProfileSkipReason(
-        supportDirectoryURL: URL,
-        fileManager: FileManager
-    ) -> String? {
+    private static func browserProfileSkipReason(supportDirectoryURL: URL) -> String? {
         let profileURL = supportDirectoryURL.appendingPathComponent(
             supportCleanupBrowserDirectoryName,
             isDirectory: true
         )
-        guard let pid = chromeProfileLockOwnerPID(
-            profileDirectoryURL: profileURL,
-            fileManager: fileManager
-        ) else {
+        guard let pid = chromeProfileLockOwnerPID(profileDirectoryURL: profileURL) else {
             return nil
         }
         return "Chrome (pid \(pid)) is using the browser profile \(profileURL.path); close it and run the cleanup again."
@@ -457,14 +426,13 @@ extension ZenCODESetupRunner {
     /// unsafe or cannot be removed is reported without stopping the others.
     static func applySupportDirectoryCleanup(
         _ groups: [SupportCleanupGroupInventory],
-        supportDirectoryURL: URL,
-        fileManager: FileManager = .default
+        supportDirectoryURL: URL
     ) -> SupportCleanupResult {
         let rootURL = supportDirectoryURL.standardizedFileURL
         var result = SupportCleanupResult()
         for inventory in groups {
             if inventory.group.usesBrowserProfile,
-               let reason = browserProfileSkipReason(supportDirectoryURL: rootURL, fileManager: fileManager) {
+               let reason = browserProfileSkipReason(supportDirectoryURL: rootURL) {
                 result.skipped.append(.init(group: inventory.group, reason: reason))
                 continue
             }
@@ -476,7 +444,6 @@ extension ZenCODESetupRunner {
                     removeSupportCleanupItems(
                         inventory.items,
                         supportDirectoryURL: rootURL,
-                        fileManager: fileManager,
                         into: &result
                     )
                     ZenAppInstallation.releaseInstallLock(descriptor)
@@ -501,7 +468,6 @@ extension ZenCODESetupRunner {
             removeSupportCleanupItems(
                 inventory.items,
                 supportDirectoryURL: rootURL,
-                fileManager: fileManager,
                 into: &result
             )
         }
@@ -511,11 +477,10 @@ extension ZenCODESetupRunner {
     private static func removeSupportCleanupItems(
         _ items: [SupportCleanupItem],
         supportDirectoryURL: URL,
-        fileManager: FileManager,
         into result: inout SupportCleanupResult
     ) {
         for item in items {
-            switch supportCleanupPathCheck(item.url, supportDirectoryURL: supportDirectoryURL, fileManager: fileManager) {
+            switch supportCleanupPathCheck(item.url, supportDirectoryURL: supportDirectoryURL) {
             case .missing:
                 continue
             case let .unsafe(reason):
@@ -525,7 +490,7 @@ extension ZenCODESetupRunner {
                 break
             }
             do {
-                try fileManager.removeItem(at: item.url)
+                try FileManager.default.removeItem(at: item.url)
                 result.deleted.append(item)
             } catch {
                 result.failures.append(.init(url: item.url, reason: error.localizedDescription))

@@ -327,7 +327,6 @@ public enum ZenCODESetupRunner {
         configureAgents: () throws -> [AgentProfile] = {
             try ZenCODEAgentProfileSetupRunner.configureInteractively(
                 currentAgents: nil,
-                persist: false,
                 createsRecommendedAgentsWithoutAsking: true
             )
         }
@@ -426,8 +425,7 @@ public enum ZenCODESetupRunner {
             return SetupSectionConfigurationResult(manifest: manifest)
         case .agents:
             let agentProfiles = try ZenCODEAgentProfileSetupRunner.configureInteractively(
-                currentAgents: currentAgentProfiles,
-                persist: false
+                currentAgents: currentAgentProfiles
             )
             return SetupSectionConfigurationResult(
                 manifest: manifest,

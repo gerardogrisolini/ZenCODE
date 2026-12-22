@@ -19,7 +19,7 @@ import Testing
 @testable import ZenCODERuntime
 
 @Suite
-struct ChatMemoryVerifyCommandTests {
+struct ChatMemoryVerifyCommandTests: ChatMemoryCommandFixtures {
     // MARK: - Registration, help, completion
 
     @Test("The shared and the terminal /memory list verify in their help, and /help shows it")
@@ -391,111 +391,5 @@ struct ChatMemoryVerifyCommandTests {
         #expect(text.count <= characters, "\(text.count) characters", sourceLocation: sourceLocation)
         #expect(rows.count <= lines, "\(rows.count) lines", sourceLocation: sourceLocation)
         #expect((rows.map(\.count).max() ?? 0) <= longestLine, "longest line \(rows.map(\.count).max() ?? 0)", sourceLocation: sourceLocation)
-    }
-
-    static func runTurn(_ controller: ChatSessionController) async throws {
-        let configuration = await controller.turnSessionConfiguration(for: .normal, responseLanguageSection: nil)
-        _ = try await controller.runTurn(ChatTurnRequest(
-            prompt: "Go",
-            purpose: .normal,
-            sessionConfiguration: configuration,
-            includesActivePlanProgress: false
-        ))
-    }
-
-    struct FileState: Equatable {
-        let data: Data
-        let modified: Date?
-    }
-
-    /// Every file and folder under `directories` with its bytes and modification date, by path: what a
-    /// read-only command leaves as it found it.
-    static func fileStates(in directories: URL...) throws -> [String: FileState] {
-        var states: [String: FileState] = [:]
-        let keys: [URLResourceKey] = [.isRegularFileKey, .contentModificationDateKey]
-        for directory in directories {
-            let root = directory.resolvingSymlinksInPath()
-            guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys) else {
-                continue
-            }
-            for case let url as URL in enumerator {
-                let values = try url.resourceValues(forKeys: Set(keys))
-                states[url.resolvingSymlinksInPath().path] = FileState(
-                    data: values.isRegularFile == true ? try Data(contentsOf: url) : Data(),
-                    modified: values.contentModificationDate
-                )
-            }
-        }
-        return states
-    }
-}
-
-/// Answers every prompt, reports a fixed history as the session snapshot, and records each call, so a
-/// test sees whether a command reached the model's side at all.
-actor VerifyRecordingBackend: AgentRuntimeBackend {
-    private let history: [AgentRuntimeMessage]
-    private var workingDirectory = ""
-    private(set) var calls: [String] = []
-
-    init(history: [AgentRuntimeMessage]) {
-        self.history = history
-    }
-
-    func createSession(
-        id _: String, cwd: String, systemPrompt _: String?, history _: [AgentRuntimeMessage],
-        cacheKey _: String?, allowedToolNames _: Set<String>?,
-        thinkingSelection _: AgentThinkingSelection?, preserveThinking _: Bool
-    ) {
-        workingDirectory = cwd
-        calls.append("createSession")
-    }
-    func createSessionIfNeeded(
-        id _: String, cwd: String, systemPrompt _: String?, history _: [AgentRuntimeMessage],
-        cacheKey _: String?, allowedToolNames _: Set<String>?,
-        thinkingSelection _: AgentThinkingSelection?, preserveThinking _: Bool
-    ) {
-        workingDirectory = cwd
-        calls.append("createSessionIfNeeded")
-    }
-    func updateSessionOptions(
-        id _: String, systemPrompt _: String?, allowedToolNames _: Set<String>?,
-        thinkingSelection _: AgentThinkingSelection?, preserveThinking _: Bool
-    ) {
-        calls.append("updateSessionOptions")
-    }
-    func closeSession(id _: String) { calls.append("closeSession") }
-    func shutdown() async { calls.append("shutdown") }
-    func preloadModel(onEvent _: @escaping @Sendable (DirectAgentEvent) async -> Void) async throws -> String {
-        calls.append("preloadModel")
-        return "test-model"
-    }
-    func activeToolDescriptors() async -> [DirectToolDescriptor] {
-        calls.append("activeToolDescriptors")
-        return []
-    }
-
-    func sendPrompt(
-        sessionID _: String,
-        prompt _: String,
-        attachments _: [AgentRuntimeAttachment],
-        onEvent _: @escaping @Sendable (DirectAgentEvent) async -> Void
-    ) async throws -> DirectAgentResponse {
-        calls.append("sendPrompt")
-        return DirectAgentResponse(text: "Done.", stopReason: "end_turn", modelID: "test-model")
-    }
-
-    func snapshotSession(id: String) -> AgentRuntimeSessionSnapshot? {
-        calls.append("snapshotSession")
-        return AgentRuntimeSessionSnapshot(
-            sessionID: id,
-            modelID: "test-model",
-            workingDirectoryPath: workingDirectory,
-            systemPrompt: nil,
-            cacheKey: nil,
-            history: history,
-            allowedToolNames: nil,
-            thinkingSelection: nil,
-            preserveThinking: false
-        )
     }
 }

@@ -127,8 +127,7 @@ extension SwiftFeatureRuntime {
 
     package static func swiftExecutableURL(
         fileManager: FileManager,
-        environment: [String: String] = ProcessInfo.processInfo.environment,
-        standardCandidatePaths: [String]? = nil
+        environment: [String: String] = ProcessInfo.processInfo.environment
     ) throws -> URL {
         var candidates: [String] = []
         if let explicitPath = environment["SWIFT_EXECUTABLE"]?.nilIfBlank {
@@ -188,7 +187,7 @@ extension SwiftFeatureRuntime {
             )
         }
 
-        candidates.append(contentsOf: standardCandidatePaths ?? standardSwiftExecutablePaths)
+        candidates.append(contentsOf: standardSwiftExecutablePaths)
         var checkedPaths: [String] = []
         var seenPaths = Set<String>()
         for candidate in candidates {

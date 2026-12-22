@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 extension AgentCoreSessionRunner {
     /// Returns the runner-owned backend, creating it at most once even when
@@ -170,5 +169,10 @@ extension AgentCoreSessionRunner {
         for sessionID: String
     ) -> Bool {
         snapshotStore.isCurrent(generation, sessionID: sessionID)
+    }
+
+    /// Whether the backend and the session `sessionID` are still the ones the two generations name.
+    func isStillCurrent(_ generation: UInt64, _ sessionGeneration: SessionGeneration?, for sessionID: String) -> Bool {
+        isCurrentBackendGeneration(generation) && isCurrentSessionGeneration(sessionGeneration, for: sessionID)
     }
 }

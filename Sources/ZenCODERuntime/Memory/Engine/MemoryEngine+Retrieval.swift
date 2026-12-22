@@ -170,12 +170,7 @@ extension MemoryEngine {
         func weighted(_ ranking: [ScoredMemoryID], keeping limit: Int) -> [ScoredMemoryID] {
             ranking
                 .map { ScoredMemoryID(id: $0.id, score: $0.score * (weights[$0.id] ?? 1)) }
-                .sorted {
-                    if $0.score == $1.score { return $0.id < $1.id }
-                    return $0.score > $1.score
-                }
-                .prefix(limit)
-                .map { $0 }
+                .ranked(keeping: limit)
         }
         let overfetch = 4
 

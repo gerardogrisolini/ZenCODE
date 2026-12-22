@@ -16,13 +16,6 @@ import Testing
 
 @Suite
 struct MemoryBackupPersistenceTests {
-    private static func makeDirectory() throws -> URL {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("memory-backup-tests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
-    }
-
     private static func sampleGraph(contents: [String]) -> MemoryGraph {
         var graph = MemoryGraph()
         for (index, content) in contents.enumerated() {
@@ -43,7 +36,7 @@ struct MemoryBackupPersistenceTests {
 
     @Test
     func secondBackupReplacesTheFirstAndLeavesNoStagingFile() async throws {
-        let directory = try Self.makeDirectory()
+        let directory = try makeMemoryTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let graphURL = directory.appendingPathComponent("memory.graph.json")
         let first = Self.sampleGraph(contents: ["first"])
@@ -64,7 +57,7 @@ struct MemoryBackupPersistenceTests {
     /// entry ever gets the vector of another text.
     @Test
     func restoringOnlyTheJSONBackupNeverPairsAVectorWithAnotherText() async throws {
-        let directory = try Self.makeDirectory()
+        let directory = try makeMemoryTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let graphURL = directory.appendingPathComponent("memory.graph.json")
         let backedUp = Self.sampleGraph(contents: ["unchanged", "edited later"])

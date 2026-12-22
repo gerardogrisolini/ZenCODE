@@ -9,7 +9,6 @@
 //
 
 import Foundation
-import ToolCore
 
 public enum SessionTaskOrchestratorError: LocalizedError, Equatable {
     case invalidSessionID

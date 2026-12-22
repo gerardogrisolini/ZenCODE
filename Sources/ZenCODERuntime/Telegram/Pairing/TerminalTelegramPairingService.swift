@@ -126,7 +126,7 @@ public actor TerminalTelegramPairingService {
     /// Grants issued by this pairing session; consumed atomically by payload.
     private let grantStore = TerminalTelegramPairingGrantStore()
 
-    package init(botToken: String, transport: any TelegramHTTPTransport) {
+    package init(botToken: String, transport: NIOTelegramHTTPTransport) {
         client = TerminalTelegramAPIClient(token: botToken, transport: transport)
     }
 

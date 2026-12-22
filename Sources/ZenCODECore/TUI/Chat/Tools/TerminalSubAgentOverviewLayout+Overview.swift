@@ -252,12 +252,9 @@ extension TerminalSubAgentOverviewLayout {
     /// The agent's thinking level, without a label, titled as the status bar
     /// titles it and on the metadata value color; `nil` when its binding sets
     /// none.
-    private static func thinkingFragment(
-        _ snapshot: DirectSubAgentRuntime.AgentSnapshot,
-        ansiEnabled: Bool = AgentOutput.standardErrorIsTerminal
-    ) -> String? {
+    private static func thinkingFragment(_ snapshot: DirectSubAgentRuntime.AgentSnapshot) -> String? {
         snapshot.thinkingSelection.map { thinking in
-            guard ansiEnabled else {
+            guard AgentOutput.standardErrorIsTerminal else {
                 return thinking.displayTitle
             }
             return "\(TerminalMarkdownPalette.detected.inlineCodeForeground)"
@@ -326,22 +323,14 @@ extension TerminalSubAgentOverviewLayout {
 
     /// Keeps metadata labels muted while matching Task inline-code values.
     /// The `/subagent` list reuses it, so its rows match the detail header.
-    static func metadataText(
-        label: String,
-        value: String,
-        ansiEnabled: Bool = AgentOutput.standardErrorIsTerminal
-    ) -> String {
-        labeledText(label: label, value: value, separator: " ", ansiEnabled: ansiEnabled)
+    static func metadataText(label: String, value: String) -> String {
+        labeledText(label: label, value: value, separator: " ", ansiEnabled: AgentOutput.standardErrorIsTerminal)
     }
 
     /// Same palette as `metadataText`, but the counters keep their
     /// compact `label:value` shape without a separating space.
-    private static func metricText(
-        label: String,
-        value: String,
-        ansiEnabled: Bool = AgentOutput.standardErrorIsTerminal
-    ) -> String {
-        labeledText(label: label, value: value, separator: "", ansiEnabled: ansiEnabled)
+    private static func metricText(label: String, value: String) -> String {
+        labeledText(label: label, value: value, separator: "", ansiEnabled: AgentOutput.standardErrorIsTerminal)
     }
 
     private static func labeledText(

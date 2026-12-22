@@ -155,19 +155,6 @@ extension ACPCompatibilityTests {
         return try #require(created.first)
     }
 
-    /// The error a handler answers with, `nil` when it succeeds.
-    func additionalDirectoriesError(_ body: () async throws -> Void) async -> ACPError? {
-        do {
-            try await body()
-            return nil
-        } catch let error as ACPError {
-            return error
-        } catch {
-            Issue.record("Unexpected error: \(error)")
-            return nil
-        }
-    }
-
     // MARK: Capability
 
     @Test
@@ -261,7 +248,7 @@ extension ACPCompatibilityTests {
             // The ids the restores name are not live and have no history: were
             // the request read after the lookup, the answer would be `-32002`.
             let errors = [
-                await additionalDirectoriesError {
+                await acpError {
                     try await bridge.newSession(
                         id: nil,
                         params: additionalDirectoriesRequest(
@@ -270,7 +257,7 @@ extension ACPCompatibilityTests {
                         )
                     )
                 },
-                await additionalDirectoriesError {
+                await acpError {
                     try await bridge.loadSession(
                         id: nil,
                         params: additionalDirectoriesRequest(
@@ -280,7 +267,7 @@ extension ACPCompatibilityTests {
                         )
                     )
                 },
-                await additionalDirectoriesError {
+                await acpError {
                     try await bridge.resumeSession(
                         id: nil,
                         params: additionalDirectoriesRequest(
@@ -311,7 +298,7 @@ extension ACPCompatibilityTests {
                 additionalDirectories: extras
             )
 
-            let error = await additionalDirectoriesError {
+            let error = await acpError {
                 try await bridge.resumeSession(
                     id: nil,
                     params: additionalDirectoriesRequest(

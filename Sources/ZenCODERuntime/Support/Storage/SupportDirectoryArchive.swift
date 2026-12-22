@@ -199,14 +199,13 @@ package enum SupportDirectoryArchive {
     static func writeArchive(
         sourceURL: URL,
         archiveURL: URL,
-        additionalExcludedArchiveURL: URL?,
-        fileManager: FileManager
+        additionalExcludedArchiveURL: URL?
     ) throws -> ExportResult {
         let collection = try collectExportEntries(
             sourceURL: sourceURL,
             archiveURL: archiveURL,
             additionalExcludedArchiveURL: additionalExcludedArchiveURL,
-            fileManager: fileManager
+            fileManager: .default
         )
         let entries = collection.entries
 
@@ -227,16 +226,16 @@ package enum SupportDirectoryArchive {
         var stagingCreated = false
         defer {
             if stagingCreated {
-                try? fileManager.removeItem(at: stagingURL)
+                try? FileManager.default.removeItem(at: stagingURL)
             }
         }
         do {
-            try fileManager.createPrivateDirectory(at: stagingURL)
+            try FileManager.default.createPrivateDirectory(at: stagingURL)
             stagingCreated = true
             let manifestURL = stagingURL
                 .appendingPathComponent(manifestEntryPath)
             try manifestData.write(to: manifestURL)
-            try fileManager.setAttributes(
+            try FileManager.default.setAttributes(
                 [.posixPermissions: NSNumber(value: 0o600)],
                 ofItemAtPath: manifestURL.path
             )
@@ -248,7 +247,7 @@ package enum SupportDirectoryArchive {
                 String(payloadEntryPrefix.dropLast()),
                 isDirectory: true
             )
-            try fileManager.createPrivateDirectory(at: payloadRootURL)
+            try FileManager.default.createPrivateDirectory(at: payloadRootURL)
 
             var fileList = Data()
             fileList.append(Data(manifestEntryPath.utf8))
@@ -256,12 +255,12 @@ package enum SupportDirectoryArchive {
             for entry in entries {
                 let memberPath = Manifest.archivePath(forPayloadPath: entry.path)
                 let stagedFileURL = stagingURL.appendingPathComponent(memberPath)
-                try fileManager.createPrivateDirectory(at: stagedFileURL.deletingLastPathComponent())
-                try fileManager.copyItem(
+                try FileManager.default.createPrivateDirectory(at: stagedFileURL.deletingLastPathComponent())
+                try FileManager.default.copyItem(
                     at: sourceURL.appendingPathComponent(entry.path),
                     to: stagedFileURL
                 )
-                try fileManager.setAttributes(
+                try FileManager.default.setAttributes(
                     [.posixPermissions: NSNumber(value: 0o600)],
                     ofItemAtPath: stagedFileURL.path
                 )
@@ -281,14 +280,14 @@ package enum SupportDirectoryArchive {
                     "--files-from=-"
                 ],
                 standardInput: fileList,
-                fileManager: fileManager
+                fileManager: .default
             )
-            try fileManager.setAttributes(
+            try FileManager.default.setAttributes(
                 [.posixPermissions: NSNumber(value: 0o600)],
                 ofItemAtPath: archiveURL.path
             )
         } catch {
-            try? fileManager.removeItem(at: archiveURL)
+            try? FileManager.default.removeItem(at: archiveURL)
             throw error
         }
 
@@ -309,13 +308,12 @@ package enum SupportDirectoryArchive {
     /// archive is renamed aside and any failure restores it.
     package static func exportReplacingExisting(
         from sourceDirectoryURL: URL,
-        to archiveURL: URL,
-        fileManager: FileManager = .default
+        to archiveURL: URL
     ) throws -> ExportResult {
         let sourceURL = sourceDirectoryURL.standardizedFileURL
         let destinationURL = archiveURL.standardizedFileURL
         let parentURL = destinationURL.deletingLastPathComponent()
-        try fileManager.createDirectory(
+        try FileManager.default.createDirectory(
             at: parentURL,
             withIntermediateDirectories: true
         )
@@ -326,17 +324,16 @@ package enum SupportDirectoryArchive {
         do {
             exported = try SensitiveManifestCoordination.withExclusiveLock(
                 supportDirectoryURL: sourceURL,
-                fileManager: fileManager
+                fileManager: .default
             ) {
                 try writeArchive(
                     sourceURL: sourceURL,
                     archiveURL: temporaryURL,
-                    additionalExcludedArchiveURL: destinationURL,
-                    fileManager: fileManager
+                    additionalExcludedArchiveURL: destinationURL
                 )
             }
         } catch {
-            try? fileManager.removeItem(at: temporaryURL)
+            try? FileManager.default.removeItem(at: temporaryURL)
             throw error
         }
 
@@ -346,24 +343,24 @@ package enum SupportDirectoryArchive {
         var previousMovedAside = false
         defer {
             if previousMovedAside {
-                try? fileManager.removeItem(at: quarantineURL)
+                try? FileManager.default.removeItem(at: quarantineURL)
             }
         }
         do {
-            if fileManager.fileExists(atPath: destinationURL.path) {
-                try fileManager.moveItem(at: destinationURL, to: quarantineURL)
+            if FileManager.default.fileExists(atPath: destinationURL.path) {
+                try FileManager.default.moveItem(at: destinationURL, to: quarantineURL)
                 previousMovedAside = true
             }
-            try fileManager.moveItem(at: temporaryURL, to: destinationURL)
+            try FileManager.default.moveItem(at: temporaryURL, to: destinationURL)
         } catch {
             let commitError = error
             var rollbackFailures: [String] = []
-            if fileManager.fileExists(atPath: destinationURL.path) {
-                try? fileManager.removeItem(at: destinationURL)
+            if FileManager.default.fileExists(atPath: destinationURL.path) {
+                try? FileManager.default.removeItem(at: destinationURL)
             }
             if previousMovedAside {
                 do {
-                    try fileManager.moveItem(at: quarantineURL, to: destinationURL)
+                    try FileManager.default.moveItem(at: quarantineURL, to: destinationURL)
                     previousMovedAside = false
                 } catch {
                     rollbackFailures.append(
@@ -371,7 +368,7 @@ package enum SupportDirectoryArchive {
                     )
                 }
             }
-            try? fileManager.removeItem(at: temporaryURL)
+            try? FileManager.default.removeItem(at: temporaryURL)
             guard rollbackFailures.isEmpty else {
                 throw SupportDirectoryArchiveError.rollbackFailed(
                     commit: commitError.localizedDescription,
@@ -388,149 +385,6 @@ package enum SupportDirectoryArchive {
             skippedSymbolicLinks: exported.skippedSymbolicLinks
         )
     }
-
-    /// Records every regular file (hidden and nested) in sorted order. A symbolic
-    /// link outside the silent exclusions is recorded as skipped instead of
-    /// failing the walk; it is never followed, so a link to a directory is not
-    /// traversed.
-    static func collectExportEntries(
-        sourceURL: URL,
-        archiveURL: URL,
-        additionalExcludedArchiveURL: URL?,
-        fileManager: FileManager
-    ) throws -> ExportCollection {
-        var excludedPaths = Set(
-            temporaryArtifactPaths(in: sourceURL).map(\.path)
-        )
-        if isDescendant(archiveURL, of: sourceURL) {
-            excludedPaths.insert(archiveURL.path)
-        }
-        if let additionalExcludedArchiveURL,
-           isDescendant(additionalExcludedArchiveURL, of: sourceURL) {
-            excludedPaths.insert(additionalExcludedArchiveURL.path)
-        }
-
-        func relativePath(of path: String) -> String {
-            path.dropFirst(sourceURL.path.count)
-                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        }
-
-        /// Whether `directoryURL` is `<sourceURL>/features/<id>`, the root of one
-        /// installed feature package. Compares path components relative to the
-        /// source, so trailing slashes never matter.
-        func isFeaturePackageDirectory(_ directoryURL: URL) -> Bool {
-            let components = relativePath(of: directoryURL.path).split(separator: "/")
-            return components.count == 2 && components[0] == featuresDirectoryName
-        }
-
-        /// Whether `directoryURL` is `<sourceURL>/browser`, the root of the
-        /// dedicated Chrome profile. Compares path components relative to the
-        /// source, so trailing slashes never matter.
-        func isBrowserProfileDirectory(_ directoryURL: URL) -> Bool {
-            let components = relativePath(of: directoryURL.path).split(separator: "/")
-            return components.count == 1 && components[0] == browserDirectoryName
-        }
-
-        var entries: [ManifestEntry] = []
-        var skippedSymbolicLinks: [SkippedSymbolicLink] = []
-        var pending = [sourceURL]
-        while let directoryURL = pending.popLast() {
-            let children = try fileManager.contentsOfDirectory(
-                atPath: directoryURL.path
-            )
-            for child in children.sorted() {
-                let childURL = directoryURL.appendingPathComponent(child)
-                // Skip anything in the reserved `.zencode-import-` namespace (import
-                // staging, export temporaries) left behind by another operation.
-                guard !child.hasPrefix(importStagingNamePrefix) else {
-                    continue
-                }
-                // Downloaded voice-mode programs and models are large and
-                // downloaded again with zen --setup; they never enter a
-                // backup. The same holds for `embeddings/`, the folder of the
-                // retired local embedding server and models (10.1.0-10.2.0):
-                // gigabytes that no release reads any more, which may also hold
-                // an API key.
-                guard directoryURL != sourceURL
-                    || (child != SherpaOnnxVoiceInstallation.directoryName
-                        && child != retiredEmbeddingsDirectoryName) else {
-                    continue
-                }
-                // The build output of the installed features
-                // (`features/<id>/.build`) is regenerable (rebuilt from
-                // zen --setup > Features or with feature.build) and its `release`
-                // symlink cannot be archived; it never enters a backup.
-                guard child != featureBuildDirectoryName
-                    || !isFeaturePackageDirectory(directoryURL) else {
-                    continue
-                }
-                // Chrome's per-run state at the browser profile root
-                // (`browser/RunningChromeVersion`, `Singleton*`, ...) is
-                // recreated at every launch and may be a dangling symlink;
-                // it never enters a backup, whatever its file type.
-                guard !browserRuntimeEntryNames.contains(child)
-                    || !isBrowserProfileDirectory(directoryURL) else {
-                    continue
-                }
-                let values = try childURL.resourceValues(
-                    forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey]
-                )
-                if values.isSymbolicLink == true {
-                    // Neither the link nor its target is archived. The target
-                    // is read verbatim (never resolved) for the export summary.
-                    skippedSymbolicLinks.append(
-                        SkippedSymbolicLink(
-                            path: relativePath(of: childURL.path),
-                            destination: try? fileManager.destinationOfSymbolicLink(
-                                atPath: childURL.path
-                            )
-                        )
-                    )
-                    continue
-                }
-                if values.isDirectory == true {
-                    pending.append(childURL)
-                    continue
-                }
-                guard values.isRegularFile == true else { continue }
-                let standardizedPath = childURL.standardizedFileURL.path
-                guard !excludedPaths.contains(standardizedPath) else {
-                    continue
-                }
-                let data = try Data(contentsOf: childURL)
-                entries.append(
-                    ManifestEntry(
-                        path: relativePath(of: standardizedPath),
-                        sha256: data.sha256Hex(),
-                        size: UInt64(data.count)
-                    )
-                )
-            }
-        }
-        return ExportCollection(
-            entries: entries.sorted { $0.path < $1.path },
-            skippedSymbolicLinks: skippedSymbolicLinks.sorted { $0.path < $1.path }
-        )
-    }
-
-    /// Whether `url` is inside `directory` (path-component boundary, so siblings
-    /// with a common textual prefix do not match).
-    static func isDescendant(_ url: URL, of directory: URL) -> Bool {
-        let path = url.standardizedFileURL.path
-        let directoryPath = directory.standardizedFileURL.path
-        return path.hasPrefix(directoryPath + "/")
-    }
-
-    /// Paths a concurrent export/import writes into the source directory and
-    /// that must never be captured inside a backup.
-    static func temporaryArtifactPaths(in sourceURL: URL) -> [URL] {
-        [
-            SensitiveManifestCoordination.lockFileURL(in: sourceURL),
-            SensitiveManifestCoordination.journalFileURL(in: sourceURL)
-        ]
-    }
-
-    static let importStagingNamePrefix = ".zencode-import-"
 }
 
 extension FileManager {
@@ -541,5 +395,12 @@ extension FileManager {
             withIntermediateDirectories: true,
             attributes: [.posixPermissions: NSNumber(value: 0o700)]
         )
+    }
+
+    /// Removes the item at `url`; `false` when there is none.
+    func removeItemIfExists(at url: URL) throws -> Bool {
+        guard fileExists(atPath: url.path) else { return false }
+        try removeItem(at: url)
+        return true
     }
 }

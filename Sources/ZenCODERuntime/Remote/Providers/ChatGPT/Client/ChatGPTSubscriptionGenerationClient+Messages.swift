@@ -34,16 +34,7 @@ extension ChatGPTSubscriptionGenerationClient {
             message["response_id"] = responseID
         }
         if !toolCalls.isEmpty {
-            message["tool_calls"] = toolCalls.map { toolCall in
-                [
-                    "id": toolCall.id,
-                    "type": "function",
-                    "function": [
-                        "name": toolCall.name,
-                        "arguments": toolCall.argumentsJSON
-                    ]
-                ] as [String: Any]
-            }
+            message["tool_calls"] = toolCalls.map(\.functionCallPayload)
         }
 
         let hasContent = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

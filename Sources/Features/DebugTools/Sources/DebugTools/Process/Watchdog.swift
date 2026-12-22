@@ -26,7 +26,7 @@ enum WatchdogProtocol {
     /// adapter's process group and are re-parented to pid 1 the moment the
     /// adapter exits, so a snapshot taken only at end of file can miss them.
     @discardableResult
-    static func serve(descriptor: Int32, graceSeconds: Double = 2, refreshSeconds: Double = 2) -> [Int32] {
+    static func serve(descriptor: Int32) -> [Int32] {
         var registered: Set<Int32> = []
         var known: [Int32: Set<Int32>] = [:]
         var pendingText = ""
@@ -42,7 +42,7 @@ enum WatchdogProtocol {
 
         reading: while true {
             var pollDescriptor = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
-            let ready = poll(&pollDescriptor, 1, Int32(refreshSeconds * 1000))
+            let ready = poll(&pollDescriptor, 1, Int32(2 * 1000))
             if ready == 0 {
                 refresh()
                 continue
@@ -80,7 +80,7 @@ enum WatchdogProtocol {
         usleep(300_000)
         for root in roots {
             let descendants = (known[root] ?? []).filter(ProcessTree.isAlive).sorted()
-            ProcessTree.terminate(group: root, pids: [root] + descendants, graceSeconds: graceSeconds)
+            ProcessTree.terminate(group: root, pids: [root] + descendants, graceSeconds: 2)
         }
         return roots
     }

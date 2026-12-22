@@ -15,14 +15,13 @@ import Foundation
 import ZenCODERuntime
 
 extension TerminalCheckboxMenu {
-    static func promptLine(
+    public static func promptLine(
         title: String,
         prompt: String,
-        defaultValue: String?,
-        allowEmpty: Bool,
-        help: String?,
-        reservedBottomRows: Int,
-        shouldCancel: (@Sendable () -> Bool)?
+        defaultValue: String? = nil,
+        allowEmpty: Bool = true,
+        help: String? = nil,
+        reservedBottomRows: Int = 0
     ) -> String? {
         let rawInput = TerminalRawInput()
         guard rawInput.beginRawMode() else {
@@ -32,8 +31,7 @@ extension TerminalCheckboxMenu {
             )
         }
         let modal = TerminalModalSession()
-        let layoutCancelled = modal.cancellationCheck
-        let cancel: @Sendable () -> Bool = { layoutCancelled() || shouldCancel?() == true }
+        let cancel = modal.cancellationCheck
         var inputBuffer = ""
         defer {
             rawInput.restoreRawMode()
@@ -90,10 +88,9 @@ extension TerminalCheckboxMenu {
         allowEmpty: Bool,
         help: String?,
         reservedBottomRows: Int,
-        screen: TerminalPrimaryScreen? = nil,
         read: () -> InputLineReadResult
     ) -> String? {
-        let modal = TerminalModalSession(screen: screen)
+        let modal = TerminalModalSession()
         defer { modal.close() }
         let frameTitle = TerminalMenuFrame.title
         var inputBuffer = ""

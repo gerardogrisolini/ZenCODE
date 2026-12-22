@@ -32,10 +32,10 @@ enum SystemFileLauncher {
         }
     }
 
-    static func command(for target: String, fileManager: FileManager = .default) throws -> Command {
+    static func command(for target: String) throws -> Command {
         #if os(macOS)
         let path = "/usr/bin/open"
-        guard fileManager.isExecutableFile(atPath: path) else { throw LaunchError.unavailable }
+        guard FileManager.default.isExecutableFile(atPath: path) else { throw LaunchError.unavailable }
         return Command(executableURL: URL(fileURLWithPath: path), arguments: [target])
         #elseif os(Windows)
         return Command(
@@ -47,19 +47,19 @@ enum SystemFileLauncher {
             "/usr/bin/wslview", "/usr/local/bin/wslview",
             "/usr/bin/xdg-open", "/usr/local/bin/xdg-open"
         ]
-        guard let path = candidates.first(where: fileManager.isExecutableFile(atPath:)) else {
+        guard let path = candidates.first(where: FileManager.default.isExecutableFile(atPath:)) else {
             throw LaunchError.unavailable
         }
         return Command(executableURL: URL(fileURLWithPath: path), arguments: [target])
         #endif
     }
 
-    static func open(_ target: String, timeout: TimeInterval = 15) async throws {
+    static func open(_ target: String) async throws {
         let command = try command(for: target)
         let result = try await AsyncProcessRunner.run(
             executableURL: command.executableURL,
             arguments: command.arguments,
-            timeout: timeout
+            timeout: 15
         )
         guard !result.timedOut else { throw LaunchError.timedOut }
         guard result.exitCode == 0 else { throw LaunchError.failed(result.exitCode) }

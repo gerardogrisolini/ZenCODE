@@ -18,7 +18,6 @@ extension ChatGPTSubscriptionGenerationClient {
 
     static func publishChatGPTSubscriptionMetrics(
         _ metrics: DirectAgentGenerationMetrics,
-        estimatedContextTokens: Int?,
         completionTokens: Int?,
         generatedText: String,
         maxTokens: Int?,
@@ -31,7 +30,6 @@ extension ChatGPTSubscriptionGenerationClient {
                 DirectAgentContextWindowStatus(
                     usedTokens: chatGPTSubscriptionContextTokenCount(
                         metrics,
-                        estimatedContextTokens: estimatedContextTokens,
                         completionTokens: completionTokens,
                         generatedText: generatedText
                     ),
@@ -59,7 +57,6 @@ extension ChatGPTSubscriptionGenerationClient {
 
     static func chatGPTSubscriptionContextTokenCount(
         _ metrics: DirectAgentGenerationMetrics,
-        estimatedContextTokens: Int?,
         completionTokens: Int?,
         generatedText: String
     ) -> Int? {
@@ -69,20 +66,9 @@ extension ChatGPTSubscriptionGenerationClient {
 
         let generatedTokenCount = completionTokens
             ?? estimatedTokenCount(forText: generatedText)
-        let estimatedTotalTokenCount = estimatedContextTokens.map {
-            $0 + (generatedTokenCount ?? 0)
-        }
-        let reportedPromptTokenCount = metrics.promptTokenCount.map {
+        return metrics.promptTokenCount.map {
             $0 + (metrics.cachedPromptTokenCount ?? 0) + (generatedTokenCount ?? 0)
         }
-
-        return [
-            estimatedTotalTokenCount,
-            reportedPromptTokenCount,
-            estimatedContextTokens
-        ]
-        .compactMap { $0 }
-        .max()
     }
 
     static func estimatedTokenCount(forText text: String) -> Int? {
@@ -123,17 +109,15 @@ extension ChatGPTSubscriptionGenerationClient {
         return resolution.promptCacheKey
     }
 
-    static func loadStoredPromptCacheKeys(
-        userDefaults: UserDefaults = .standard
-    ) -> [String: String] {
+    static func loadStoredPromptCacheKeys() -> [String: String] {
         promptCachePersistenceLock.withLock { _ in
-            let loaded = readStoredPromptCacheKeys(userDefaults: userDefaults)
+            let loaded = readStoredPromptCacheKeys(userDefaults: UserDefaults.standard)
             let boundedValues = boundedStoredPromptCacheKeys(
                 loaded.values,
                 preserving: nil
             )
             if loaded.requiresRewrite || boundedValues.count != loaded.rawCount {
-                userDefaults.set(
+                UserDefaults.standard.set(
                     boundedValues,
                     forKey: promptCacheKeyStoreUserDefaultsKey
                 )

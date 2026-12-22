@@ -20,7 +20,7 @@ import Testing
 @testable import ZenCODERuntime
 
 @Suite
-struct ChatMemoryCommandTests {
+struct ChatMemoryCommandTests: ChatMemoryCommandFixtures {
     private static let block = "<project-memory>\nnote\n</project-memory>"
 
     // MARK: - Registration
@@ -313,41 +313,6 @@ struct ChatMemoryCommandTests {
     private struct IndexExpectationFailure: Error, CustomStringConvertible {
         let notices: [ChatSessionNotice]
         var description: String { "/memory did not answer with the index: \(notices)" }
-    }
-
-    static func runTurn(_ controller: ChatSessionController) async throws {
-        let configuration = await controller.turnSessionConfiguration(for: .normal, responseLanguageSection: nil)
-        _ = try await controller.runTurn(ChatTurnRequest(
-            prompt: "Go",
-            purpose: .normal,
-            sessionConfiguration: configuration,
-            includesActivePlanProgress: false
-        ))
-    }
-
-    struct FileState: Equatable {
-        let data: Data
-        let modified: Date?
-    }
-
-    /// Every file and folder under `directory` with its bytes and modification date, by relative path:
-    /// what a read-only command leaves as it found it.
-    static func fileStates(in directory: URL) throws -> [String: FileState] {
-        let root = directory.resolvingSymlinksInPath()
-        var states: [String: FileState] = [:]
-        let keys: [URLResourceKey] = [.isRegularFileKey, .contentModificationDateKey]
-        guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys) else {
-            return states
-        }
-        for case let url as URL in enumerator {
-            let values = try url.resourceValues(forKeys: Set(keys))
-            let relative = String(url.resolvingSymlinksInPath().path.dropFirst(root.path.count))
-            states[relative] = FileState(
-                data: values.isRegularFile == true ? try Data(contentsOf: url) : Data(),
-                modified: values.contentModificationDate
-            )
-        }
-        return states
     }
 }
 

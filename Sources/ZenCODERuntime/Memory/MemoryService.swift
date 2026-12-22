@@ -257,8 +257,7 @@ public final class MemoryService: @unchecked Sendable {
     /// A cancelled call throws `CancellationError`.
     package func verifyEntries(
         target: MemoryGraphTarget?,
-        author: String? = nil,
-        limits: MemoryVerification.Limits = .default
+        author: String? = nil
     ) async throws -> MemoryVerification.Outcome {
         guard let snapshot = try await verificationSnapshot(target, author: author) else {
             return .globalGraphNotVerified
@@ -266,7 +265,7 @@ public final class MemoryService: @unchecked Sendable {
         let summary = MemoryVerification.summary(
             of: snapshot.graph,
             workspaceRoot: snapshot.workspaceRoot,
-            limits: limits,
+            limits: .default,
             fileManager: fileManager
         )
         try Task.checkCancellation()
@@ -282,8 +281,7 @@ public final class MemoryService: @unchecked Sendable {
     package func verifyEntry(
         id: String,
         target: MemoryGraphTarget?,
-        author: String? = nil,
-        limits: MemoryVerification.Limits = .default
+        author: String? = nil
     ) async throws -> MemoryVerification.Outcome {
         let identifier = try MemoryIdentifier.validated(id)
         guard let snapshot = try await verificationSnapshot(target, author: author) else {
@@ -293,7 +291,7 @@ public final class MemoryService: @unchecked Sendable {
             id: identifier,
             in: snapshot.graph,
             workspaceRoot: snapshot.workspaceRoot,
-            limits: limits,
+            limits: .default,
             fileManager: fileManager
         )
         try Task.checkCancellation()

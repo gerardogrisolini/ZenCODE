@@ -22,11 +22,6 @@ public struct ChatGPTSubscriptionResponsesClient: Sendable {
         }
     }
 
-    typealias HTTPFallbackOverride = @Sendable (
-        JSONValue,
-        String
-    ) async throws -> StreamCompletion
-
     struct WebSocketLease {
         let sessionID: String
         let task: any ChatGPTSubscriptionWebSocketTask
@@ -37,7 +32,7 @@ public struct ChatGPTSubscriptionResponsesClient: Sendable {
         let leaseID: UInt64
     }
 
-    private struct WebSocketIdleTimeoutError: LocalizedError {
+    struct WebSocketIdleTimeoutError: LocalizedError {
         let timeoutNanoseconds: UInt64
 
         var errorDescription: String? {
@@ -92,8 +87,6 @@ public struct ChatGPTSubscriptionResponsesClient: Sendable {
     public let baseURL: URL
     public let webSocketPool: ChatGPTSubscriptionWebSocketPool
     private let retrySleep: @Sendable (Int) async throws -> Void
-    private let retryDelaySleep: @Sendable (UInt64) async throws -> Void
-    private let httpFallbackOverride: HTTPFallbackOverride?
 
     /// Matches Codex's default Responses stream retry budget. Keeping the
     /// shorter 200 ms exponential base preserves a bounded fallback delay while
@@ -123,18 +116,12 @@ public struct ChatGPTSubscriptionResponsesClient: Sendable {
         credentials: CodexAgentCredentials,
         baseURL: URL,
         webSocketPool: ChatGPTSubscriptionWebSocketPool,
-        retrySleep: @escaping @Sendable (Int) async throws -> Void,
-        retryDelaySleep: @escaping @Sendable (UInt64) async throws -> Void = {
-            try await Task.sleep(nanoseconds: $0)
-        },
-        httpFallbackOverride: HTTPFallbackOverride? = nil
+        retrySleep: @escaping @Sendable (Int) async throws -> Void
     ) {
         self.credentials = credentials
         self.baseURL = baseURL
         self.webSocketPool = webSocketPool
         self.retrySleep = retrySleep
-        self.retryDelaySleep = retryDelaySleep
-        self.httpFallbackOverride = httpFallbackOverride
     }
 
     public func streamEvents(
@@ -270,7 +257,7 @@ public struct ChatGPTSubscriptionResponsesClient: Sendable {
     ) async throws {
         if let failure = error as? RetryableBackendFailure,
            let retryDelayNanoseconds = failure.retryDelayNanoseconds {
-            try await retryDelaySleep(retryDelayNanoseconds)
+            try await Task.sleep(nanoseconds: retryDelayNanoseconds)
             return
         }
         try await retrySleep(attempt)
@@ -409,170 +396,6 @@ public struct ChatGPTSubscriptionResponsesClient: Sendable {
                 try await sleepForRetry(error, attempt: attempt)
                 attempt += 1
             }
-        }
-    }
-
-    private func streamEventsOverHTTP(
-        body: [String: Any],
-        sessionID: String,
-        threadID: String,
-        fallbackScopeID: String,
-        didActivateHTTPFallback: Bool,
-        onEvent: ([String: Any]) async throws -> Void
-    ) async throws -> StreamCompletion {
-        if let httpFallbackOverride {
-            let completion = try await httpFallbackOverride(
-                JSONValue(jsonObject: body),
-                sessionID
-            )
-            return StreamCompletion(
-                responseID: completion.responseID,
-                didActivateHTTPFallback: didActivateHTTPFallback
-            )
-        }
-
-        let lease = try await webSocketPool.openHTTPStream(
-            try request(
-                for: body,
-                sessionID: sessionID,
-                threadID: threadID
-            ),
-            scopeID: fallbackScopeID
-        )
-        defer { webSocketPool.releaseHTTPStream(lease) }
-        let response = lease.response
-        guard (200..<300).contains(response.status) else {
-            let output = try await RemoteStreamTransport.collectErrorBody(
-                from: response.body
-            )
-            throw ChatGPTSubscriptionGenerationError.http(
-                status: response.status,
-                output: Self.enrichedLimitOutput(
-                    status: response.status,
-                    output: output,
-                    headers: response.headers
-                )
-            )
-        }
-
-        var responseID: String?
-        var didReceiveTerminalEvent = false
-        var didReceiveReplayUnsafeEvent = false
-        // An explicit iterator, not `for try await`: when the loop leaves on
-        // `[DONE]` or on the terminal event, the rest of the body must still be
-        // read from the same iterator for the connection to be reusable.
-        var eventIterator = response.body.sseEvents().makeAsyncIterator()
-        do {
-            eventLoop: while let event = try await eventIterator.next() {
-                try Task.checkCancellation()
-                let payload = event.data.trimmingCharacters(
-                    in: .whitespacesAndNewlines
-                )
-                if payload.isEmpty {
-                    continue
-                }
-                if payload == "[DONE]" {
-                    break
-                }
-                let objects = try Self.decodedJSONObjectSequence(
-                    from: Data(payload.utf8)
-                )
-                for object in objects {
-                    if responseID == nil {
-                        responseID = ChatGPTSubscriptionGenerationClient.responseID(
-                            from: object
-                        )
-                    }
-                    if let failure = Self.retryableBackendFailure(from: object) {
-                        throw failure
-                    }
-                    if Self.isReplayUnsafeStreamEvent(object) {
-                        didReceiveReplayUnsafeEvent = true
-                    }
-                    try await onEvent(object)
-                    if Self.isTerminalEvent(object) {
-                        didReceiveTerminalEvent = true
-                        break eventLoop
-                    }
-                }
-            }
-            if didReceiveTerminalEvent {
-                // The terminal event ends the response, but the body (a
-                // trailing `[DONE]`, the chunked terminator) is not read yet,
-                // and only a body read to its end lets the connection return
-                // to the keep-alive pool. The read is bounded and never
-                // throws: whatever its outcome the completion is already
-                // known, and on failure the connection is closed as before.
-                await eventIterator.drainToEnd()
-            }
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            if didReceiveReplayUnsafeEvent {
-                throw ReplayUnsafeStreamFailure(underlying: error)
-            }
-            throw error
-        }
-
-        guard didReceiveTerminalEvent else {
-            let error = ChatGPTSubscriptionGenerationError.invalidResponse
-            if didReceiveReplayUnsafeEvent {
-                throw ReplayUnsafeStreamFailure(underlying: error)
-            }
-            throw error
-        }
-
-        return StreamCompletion(
-            responseID: responseID,
-            didActivateHTTPFallback: didActivateHTTPFallback
-        )
-    }
-
-    static func receiveWebSocketMessage(
-        from task: any ChatGPTSubscriptionWebSocketTask,
-        timeoutNanoseconds: UInt64?
-    ) async throws -> ChatGPTSubscriptionWebSocketMessage {
-        guard let timeoutNanoseconds, timeoutNanoseconds > 0 else {
-            return try await task.receive()
-        }
-        return try await withThrowingTaskGroup(
-            of: ChatGPTSubscriptionWebSocketMessage.self
-        ) { group in
-            group.addTask(name: "ChatGPT WebSocket receive") {
-                try await task.receive()
-            }
-            group.addTask(name: "ChatGPT WebSocket idle timeout") {
-                try await Task.sleep(nanoseconds: timeoutNanoseconds)
-                task.cancel(
-                    with: ChatGPTSubscriptionWebSocketCloseCode.normalClosure,
-                    reason: nil
-                )
-                throw WebSocketIdleTimeoutError(
-                    timeoutNanoseconds: timeoutNanoseconds
-                )
-            }
-
-            do {
-                guard let message = try await group.next() else {
-                    throw ChatGPTSubscriptionGenerationError.invalidResponse
-                }
-                group.cancelAll()
-                return message
-            } catch {
-                group.cancelAll()
-                throw error
-            }
-        }
-    }
-
-    static func webSocketData(
-        from message: ChatGPTSubscriptionWebSocketMessage
-    ) -> Data? {
-        switch message {
-        case let .binary(data):
-            return data
-        case let .text(text):
-            return Data(text.utf8)
         }
     }
 }

@@ -112,15 +112,14 @@ extension AgentProfileStore {
     static func roleDelegationCandidates(
         _ role: AgentProfileRole,
         in profiles: [AgentProfile],
-        workspaceRootURL: URL,
-        fileManager: FileManager = .default
+        workspaceRootURL: URL
     ) -> [AgentProfile] {
         roleDelegationCandidates(
             role,
             in: profiles,
             projectSelection: ProjectAgentSelectionStore.load(
                 workspaceRootURL: workspaceRootURL,
-                fileManager: fileManager
+                fileManager: FileManager.default
             )
         )
     }

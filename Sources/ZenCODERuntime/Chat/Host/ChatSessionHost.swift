@@ -65,10 +65,6 @@ public final class ChatSessionHost {
     var telegramRouterStorage: TerminalTelegramSessionRouter?
     /// The Bot API poller shared by them, created with the router.
     var telegramDispatcherStorage: TerminalTelegramBotDispatcher?
-    /// The transport of the control service of every Telegram channel this
-    /// host creates; `nil` uses the production transport. A test installs a
-    /// fake transport here before the first `/telegram on`.
-    package var telegramTransportFactory: (@Sendable () -> any TelegramHTTPTransport)?
     /// The slot host that answers the consent requests of each session this
     /// host runs, read by the consent authorizers of the slots (see
     /// ``ChatToolConsentAuthorizer/setConsentHostResolver(_:)``).

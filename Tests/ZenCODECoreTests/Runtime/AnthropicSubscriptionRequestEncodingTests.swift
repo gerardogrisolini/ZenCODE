@@ -96,12 +96,7 @@ struct AnthropicSubscriptionRequestEncodingTests {
     @Test(arguments: GoldenCase.allCases)
     func bodyAndEstimateMatchTheLegacyPipelineByteForByte(_ golden: GoldenCase) throws {
         let parts = golden.parts
-        let encoded = AnthropicSubscriptionRequestBuilder.encodedMessagesRequest(
-            body: parts.base,
-            system: parts.system,
-            messages: parts.messages,
-            tools: parts.tools
-        )
+        let encoded = parts.encoded
         let legacyBody = try LegacyAnthropicRequestPipeline.requestBody(
             base: parts.base,
             system: parts.system,
@@ -211,20 +206,8 @@ struct AnthropicSubscriptionRequestEncodingTests {
     @Test(arguments: GoldenCase.allCases)
     func bodySentWithoutScreenAttachmentIsTheEncodedBody(_ golden: GoldenCase) throws {
         let parts = golden.parts
-        let encoded = AnthropicSubscriptionRequestBuilder.encodedMessagesRequest(
-            body: parts.base,
-            system: parts.system,
-            messages: parts.messages,
-            tools: parts.tools
-        )
-        let sent = try AnthropicSubscriptionGenerationClient.outgoingRequestBody(
-            encoded,
-            body: parts.base,
-            system: parts.system,
-            cacheMarkedMessages: parts.messages,
-            tools: parts.tools,
-            screenAttachment: nil
-        )
+        let encoded = parts.encoded
+        let sent = try parts.sent(encoded, screenAttachment: nil)
         #expect(sent == (try encoded.body.get()))
         #expect(sent == (try LegacyAnthropicRequestPipeline.requestBody(
             base: parts.base,
@@ -243,21 +226,9 @@ struct AnthropicSubscriptionRequestEncodingTests {
     ])
     func screenFrameFollowsTheCacheBreakpoint(_ golden: GoldenCase) throws {
         let parts = golden.parts
-        let encoded = AnthropicSubscriptionRequestBuilder.encodedMessagesRequest(
-            body: parts.base,
-            system: parts.system,
-            messages: parts.messages,
-            tools: parts.tools
-        )
+        let encoded = parts.encoded
         let attachment = RemoteScreenAttachment.frame(Self.screenFrame)
-        let sent = try AnthropicSubscriptionGenerationClient.outgoingRequestBody(
-            encoded,
-            body: parts.base,
-            system: parts.system,
-            cacheMarkedMessages: parts.messages,
-            tools: parts.tools,
-            screenAttachment: attachment
-        )
+        let sent = try parts.sent(encoded, screenAttachment: attachment)
         let framedMessages = RemoteGenerationClient.anthropicMessages(
             parts.messages,
             appendingScreenAttachment: attachment
@@ -309,20 +280,8 @@ struct AnthropicSubscriptionRequestEncodingTests {
     /// The note of a model that refused images is text after the breakpoint.
     @Test func screenNoticeFollowsTheCacheBreakpoint() throws {
         let parts = GoldenCase.withoutThinkingReplay.parts
-        let encoded = AnthropicSubscriptionRequestBuilder.encodedMessagesRequest(
-            body: parts.base,
-            system: parts.system,
-            messages: parts.messages,
-            tools: parts.tools
-        )
-        let sent = try AnthropicSubscriptionGenerationClient.outgoingRequestBody(
-            encoded,
-            body: parts.base,
-            system: parts.system,
-            cacheMarkedMessages: parts.messages,
-            tools: parts.tools,
-            screenAttachment: .notice(RemoteGenerationClient.screenFrameUnsupportedNotice)
-        )
+        let encoded = parts.encoded
+        let sent = try parts.sent(encoded, screenAttachment: .notice(RemoteGenerationClient.screenFrameUnsupportedNotice))
         let object = try #require(JSONSerialization.jsonObject(with: sent) as? [String: Any])
         let blocks = try #require((object["messages"] as? [[String: Any]])?.last?["content"] as? [[String: Any]])
         #expect(blocks.last?["text"] as? String == RemoteGenerationClient.screenFrameUnsupportedNotice)

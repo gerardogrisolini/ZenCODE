@@ -3,7 +3,6 @@
 import Darwin
 #endif
 import Foundation
-import FeatureKit
 
 #if os(macOS)
 /// Termination of the local bridge generation: drain the pumped readers exactly

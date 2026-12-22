@@ -33,12 +33,12 @@ extension TerminalChat {
         await renderCoordinator.finishStreamingOutput()
     }
 
-    func writeChatOutput(_ text: String, preservesSpacing: Bool = false) async {
-        await renderCoordinator.writeOutput(text, preservesSpacing: preservesSpacing)
+    func writeChatOutput(_ text: String) async {
+        await renderCoordinator.writeOutput(text)
     }
 
-    func writeChatError(_ text: String, preservesSpacing: Bool = false) async {
-        await renderCoordinator.writeError(text, preservesSpacing: preservesSpacing)
+    func writeChatError(_ text: String) async {
+        await renderCoordinator.writeError(text)
     }
 
     func writeFailureMessage(_ text: String) async {

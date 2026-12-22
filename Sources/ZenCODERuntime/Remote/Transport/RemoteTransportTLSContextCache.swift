@@ -43,35 +43,29 @@ final class RemoteTransportTLSContextCache: Sendable {
     }
 
     private let capacity: Int
-    /// Monotonic clock deciding expiry; injected by tests.
-    private let now: @Sendable () -> ContinuousClock.Instant
     /// Ordered from least to most recently used.
     private let entries: Mutex<[Entry]>
 
-    init(
-        capacity: Int = RemoteTransportTLSContextCache.defaultCapacity,
-        now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
-    ) {
-        self.capacity = max(1, capacity)
-        self.now = now
+    init() {
+        self.capacity = max(1, RemoteTransportTLSContextCache.defaultCapacity)
         entries = Mutex([])
     }
 
     func context(for tls: RemoteTransportTLSConfiguration) throws -> NIOSSLContext {
         let key = tls.additionalTrustRootPEMs
-        if let cached = entries.withLock({ Self.touch(key, in: &$0, now: now()) }) {
+        if let cached = entries.withLock({ Self.touch(key, in: &$0, now: ContinuousClock.now) }) {
             return cached
         }
         // Built outside the lock so that a slow trust-store load never blocks
         // other event loops. Concurrent misses may build duplicates; the first
         // stored context wins and every caller receives that one. The age is
         // counted from before the build, which is when the trust store is read.
-        let createdAt = now()
+        let createdAt = ContinuousClock.now
         let context = try NIOSSLContext(
             configuration: Self.makeConfiguration(additionalTrustRootPEMs: key)
         )
         return entries.withLock { entries in
-            if let existing = Self.touch(key, in: &entries, now: now()) {
+            if let existing = Self.touch(key, in: &entries, now: ContinuousClock.now) {
                 return existing
             }
             if entries.count >= capacity {

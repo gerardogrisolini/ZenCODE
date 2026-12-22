@@ -69,10 +69,6 @@ actor TerminalChatRenderCoordinator {
     let lineInset: String
     let capturesWrites: Bool
     let streamingFlushDelay: Duration?
-    /// Injectable monotonic clock used to decide when a leading-edge flush is
-    /// safe. Tests pass a controllable closure so the idle-window check is
-    /// deterministic; production uses `ContinuousClock`.
-    let streamingNow: @Sendable () -> ContinuousClock.Instant
     /// Returns the current terminal column count. Overridable in tests to
     /// simulate a deterministic resize between tool start and completion.
     let columnWidthProvider: @Sendable () -> Int
@@ -175,11 +171,7 @@ actor TerminalChatRenderCoordinator {
         cursorTopology: CursorTopology? = nil,
         capturesWrites: Bool = false,
         streamingFlushDelay: Duration? = .milliseconds(32),
-        streamingNow: @Sendable @escaping () -> ContinuousClock.Instant = {
-            ContinuousClock().now
-        },
-        columnWidthProvider: (@Sendable () -> Int)? = nil,
-        freshColumnWidthProvider: (@Sendable () -> Int)? = nil
+        columnWidthProvider: (@Sendable () -> Int)? = nil
     ) {
         self.standardOutput = standardOutput
         self.standardError = standardError
@@ -195,16 +187,14 @@ actor TerminalChatRenderCoordinator {
         self.lineInset = lineInset
         self.capturesWrites = capturesWrites
         self.streamingFlushDelay = streamingFlushDelay
-        self.streamingNow = streamingNow
         if let columnWidthProvider {
             self.columnWidthProvider = columnWidthProvider
-            self.freshColumnWidthProvider = freshColumnWidthProvider
-                ?? columnWidthProvider
+            self.freshColumnWidthProvider = columnWidthProvider
         } else {
             self.columnWidthProvider = {
                 TerminalTextMetrics.terminalColumnCount()
             }
-            self.freshColumnWidthProvider = freshColumnWidthProvider ?? {
+            self.freshColumnWidthProvider = {
                 TerminalTextMetrics.terminalColumnCount(forceRefresh: true)
             }
         }

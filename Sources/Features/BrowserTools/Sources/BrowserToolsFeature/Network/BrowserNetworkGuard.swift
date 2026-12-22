@@ -39,20 +39,17 @@ enum BrowserNetworkGuardError: LocalizedError {
     }
 }
 
-/// A synchronous resolver makes the security decision deterministic and lets
-/// unit tests inject fixed DNS answers. It is intentionally used immediately
-/// before Fetch.continueRequest; it reduces DNS-rebinding exposure but cannot
-/// pin Chrome's eventual transport connection without a proxy/firewall.
-protocol BrowserHostResolving: Sendable {
-    func resolve(host: String) throws -> [String]
-}
-
 /// System resolution through FeatureKit's policy-free
 /// ``FeatureSystemHostResolver``, with its neutral errors mapped onto the
 /// Browser feature's own messages. `localhost` and `.localhost` names resolve
 /// to loopback without the platform resolver (RFC 6761), retaining Browser's
 /// intended local-development support.
-struct BrowserSystemHostResolver: BrowserHostResolving {
+///
+/// The resolution is synchronous, which makes the security decision
+/// deterministic. It is intentionally used immediately before
+/// Fetch.continueRequest; it reduces DNS-rebinding exposure but cannot pin
+/// Chrome's eventual transport connection without a proxy/firewall.
+struct BrowserSystemHostResolver {
     func resolve(host: String) throws -> [String] {
         do {
             return try FeatureSystemHostResolver().resolve(host: host)
@@ -72,7 +69,7 @@ struct BrowserSystemHostResolver: BrowserHostResolving {
 /// BrowserURLPolicy separately and continue to permit only HTTP(S).
 struct BrowserNetworkRequestPolicy: Sendable {
     let urlPolicy: BrowserURLPolicy
-    let resolver: any BrowserHostResolving
+    let resolver = BrowserSystemHostResolver()
     /// Loopback is useful for a local app's assets, HMR, and WebSocket traffic,
     /// but it is a capability tied to an explicitly local initial/destination
     /// URL rather than a grant inherited by unrelated public pages.
@@ -80,11 +77,9 @@ struct BrowserNetworkRequestPolicy: Sendable {
 
     init(
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        resolver: any BrowserHostResolving = BrowserSystemHostResolver(),
         allowsLoopback: Bool = false
     ) {
         self.urlPolicy = BrowserURLPolicy(environment: environment)
-        self.resolver = resolver
         self.allowsLoopback = allowsLoopback
     }
 
@@ -294,22 +289,20 @@ final class BrowserNetworkGuard: Sendable {
     /// thrown. Cancellation and a terminated session are not transient and
     /// are thrown at once.
     static func retryingTransientEvaluationErrors<T>(
-        budget: Duration = transientEvaluationRetryBudget,
-        interval: Duration = transientEvaluationRetryInterval,
         isTerminated: () -> Bool,
         _ evaluate: () async throws -> T
     ) async throws -> T {
         let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: budget)
+        let deadline = clock.now.advanced(by: transientEvaluationRetryBudget)
         while true {
             do {
                 return try await evaluate()
             } catch {
-                if error is CancellationError || isTerminated() || clock.now.advanced(by: interval) > deadline {
+                if error is CancellationError || isTerminated() || clock.now.advanced(by: transientEvaluationRetryInterval) > deadline {
                     throw error
                 }
             }
-            try await Task.sleep(for: interval)
+            try await Task.sleep(for: transientEvaluationRetryInterval)
         }
     }
 

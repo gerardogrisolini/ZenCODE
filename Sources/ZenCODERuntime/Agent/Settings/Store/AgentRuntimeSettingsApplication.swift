@@ -21,24 +21,12 @@
 public enum AgentRuntimeSettingsApplication {
     /// Applies the persisted `settings.json`; a missing or unreadable file means off.
     public static func applyPersistedSettings() {
-        applyPersistedSettings(recorder: .shared, logConfiguration: .shared)
-    }
-
-    /// ``applyPersistedSettings()`` over explicit targets.
-    static func applyPersistedSettings(
-        recorder: UsageStatisticsRecorder,
-        logConfiguration: ZenLogConfigurationStore
-    ) {
-        apply(AgentSettingsManifestStore.load(), recorder: recorder, logConfiguration: logConfiguration)
+        apply(AgentSettingsManifestStore.load())
     }
 
     /// Applies `manifest` (`nil` turns both off) to the given targets.
-    static func apply(
-        _ manifest: AgentSettingsManifest?,
-        recorder: UsageStatisticsRecorder,
-        logConfiguration: ZenLogConfigurationStore
-    ) {
-        logConfiguration.configure(level: manifest?.diagnosticLogLevel)
-        recorder.setEnabled(manifest?.usageStatisticsEnabled == true)
+    static func apply(_ manifest: AgentSettingsManifest?) {
+        ZenLogConfigurationStore.shared.configure(level: manifest?.diagnosticLogLevel)
+        UsageStatisticsRecorder.shared.setEnabled(manifest?.usageStatisticsEnabled == true)
     }
 }

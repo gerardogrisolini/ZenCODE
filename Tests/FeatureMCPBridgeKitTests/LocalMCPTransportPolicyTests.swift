@@ -25,7 +25,9 @@ struct LocalMCPTransportPolicyTests {
 
         let executableURL = rootURL.appendingPathComponent("mcp-fixture")
         let initializeURL = rootURL.appendingPathComponent("initialize.json")
-        try """
+        // Its own script: the notification is matched with a wildcard, because the client escapes the
+        // slash of `notifications/initialized` and the line must not reach the `initialize` branch.
+        let client = try mcpFixtureClient(at: executableURL, script: """
         #!/bin/sh
         while IFS= read -r line; do
           id=$(printf '%s\n' "$line" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*\\([^,}]*\\).*/\\1/p')
@@ -41,24 +43,8 @@ struct LocalMCPTransportPolicyTests {
               ;;
           esac
         done
-        """.write(to: executableURL, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o755],
-            ofItemAtPath: executableURL.path
-        )
-
-        let client = MCPClient(
-            configuration: MCPServerConfiguration(
-                executablePath: executableURL.path,
-                arguments: [],
-                environment: [:]
-            ),
-            localTransportPolicy: LocalMCPTransportPolicy(
-                handshake: optimistic ? .optimisticInitialized : .standard
-            )
-        )
-        do {
-            try await client.connect()
+        """, policy: LocalMCPTransportPolicy(handshake: optimistic ? .optimisticInitialized : .standard))
+        try await withConnection(of: client) {
             _ = try await client.listTools()
 
             let request = try #require(
@@ -68,11 +54,7 @@ struct LocalMCPTransportPolicyTests {
             let clientInfo = try #require(params["clientInfo"] as? [String: Any])
             #expect(clientInfo["name"] as? String == "ZenCODE")
             #expect(clientInfo["version"] as? String == "1.0")
-        } catch {
-            await client.disconnect()
-            throw error
         }
-        await client.disconnect()
     }
 
     @Test
@@ -83,53 +65,24 @@ struct LocalMCPTransportPolicyTests {
         try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
 
         let executableURL = rootURL.appendingPathComponent("mcp-fixture")
-        try """
-        #!/bin/sh
-        while IFS= read -r line; do
-          id=$(printf '%s\n' "$line" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*\\([^,}]*\\).*/\\1/p')
-          case "$line" in
-            *notifications/initialized*)
-              ;;
-            *initialize*)
-              printf '%s\n' '{"jsonrpc":"2.0","id":'"$id"',"result":{"protocolVersion":"2024-11-05","capabilities":{},"serverInfo":{"name":"fixture","version":"1"}}}'
-              ;;
+        let client = try mcpFixtureClient(at: executableURL, script: mcpFixtureScript(cases: """
             *tools*list*)
               printf '%s\n' '{"jsonrpc":"2.0","id":'"$id"',"error":{"code":-32000,"message":"Internal error"}}'
               ;;
-          esac
-        done
-        """.write(to: executableURL, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o755],
-            ofItemAtPath: executableURL.path
-        )
-
-        let client = MCPClient(
-            configuration: MCPServerConfiguration(
-                executablePath: executableURL.path,
-                arguments: [],
-                environment: [:]
-            )
-        )
-        do {
-            try await client.connect()
+        """))
+        try await withConnection(of: client) {
             do {
                 _ = try await client.listTools()
                 Issue.record("Expected the MCP server error to fail tools/list.")
             } catch let error as MCPClientError {
                 guard case let .serverError(code, message) = error else {
                     Issue.record("The standard MCP policy unexpectedly classified a server error.")
-                    await client.disconnect()
                     return
                 }
                 #expect(code == -32000)
                 #expect(message == "Internal error")
             }
-        } catch {
-            await client.disconnect()
-            throw error
         }
-        await client.disconnect()
     }
 
     @Test
@@ -191,53 +144,18 @@ struct LocalMCPTransportPolicyTests {
         defer {
             terminateFixtureProcess(recordedAt: descendantPIDURL)
         }
-        try """
-        #!/bin/sh
-        while IFS= read -r line; do
-          id=$(printf '%s\n' "$line" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*\\([^,}]*\\).*/\\1/p')
-          case "$line" in
-            *notifications/initialized*)
-              ;;
-            *initialize*)
-              printf '%s\n' '{"jsonrpc":"2.0","id":'"$id"',"result":{"protocolVersion":"2024-11-05","capabilities":{},"serverInfo":{"name":"fixture","version":"1"}}}'
-              ;;
+        let client = try mcpFixtureClient(at: executableURL, script: mcpFixtureScript(cases: """
             *tools*list*)
               printf '%s\n' '{"jsonrpc":"2.0","id":'"$id"',"result":{"tools":[]}}'
               /usr/bin/yes &
               printf '%s\n' "$!" > "\(descendantPIDURL.path)"
               exit 0
               ;;
-          esac
-        done
-        """.write(to: executableURL, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o755],
-            ofItemAtPath: executableURL.path
-        )
-
-        let client = MCPClient(
-            configuration: MCPServerConfiguration(
-                executablePath: executableURL.path,
-                arguments: [],
-                environment: [:]
-            )
-        )
-        do {
-            try await client.connect()
+        """))
+        try await withConnection(of: client) {
             _ = try await client.listTools()
-
-            #expect(await waitForLocalBridgeTermination(client))
-            #expect(await client.process == nil)
-            #expect(await client.inputHandle == nil)
-            #expect(await client.outputHandle == nil)
-            #expect(await client.errorHandle == nil)
-            #expect(await client.readLoopTask == nil)
-            #expect(await client.errorLoopTask == nil)
-        } catch {
-            await client.disconnect()
-            throw error
+            await expectLocalBridgeReleased(client)
         }
-        await client.disconnect()
     }
 
     @Test
@@ -254,30 +172,6 @@ struct LocalMCPTransportPolicyTests {
         defer {
             terminateFixtureProcess(recordedAt: descendantPIDURL)
         }
-        try """
-        #!/bin/sh
-        while IFS= read -r line; do
-          id=$(printf '%s\n' "$line" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*\\([^,}]*\\).*/\\1/p')
-          case "$line" in
-            *notifications/initialized*)
-              ;;
-            *initialize*)
-              printf '%s\n' '{"jsonrpc":"2.0","id":'"$id"',"result":{"protocolVersion":"2024-11-05","capabilities":{},"serverInfo":{"name":"fixture","version":"1"}}}'
-              ;;
-            *tools*list*)
-              printf '%s\n' '{"jsonrpc":"2.0","id":'"$id"',"error":{"code":-32000,"message":"fixture policy failure"}}'
-              /bin/sleep 30 &
-              printf '%s\n' "$!" > "\(descendantPIDURL.path)"
-              exit 0
-              ;;
-          esac
-        done
-        """.write(to: executableURL, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o755],
-            ofItemAtPath: executableURL.path
-        )
-
         let policy = LocalMCPTransportPolicy(
             errorClassifier: { event in
                 switch event.kind {
@@ -288,41 +182,28 @@ struct LocalMCPTransportPolicyTests {
                 }
             }
         )
-        let client = MCPClient(
-            configuration: MCPServerConfiguration(
-                executablePath: executableURL.path,
-                arguments: [],
-                environment: [:]
-            ),
-            localTransportPolicy: policy
-        )
-        do {
-            try await client.connect()
+        let client = try mcpFixtureClient(at: executableURL, script: mcpFixtureScript(cases: """
+            *tools*list*)
+              printf '%s\n' '{"jsonrpc":"2.0","id":'"$id"',"error":{"code":-32000,"message":"fixture policy failure"}}'
+              /bin/sleep 30 &
+              printf '%s\n' "$!" > "\(descendantPIDURL.path)"
+              exit 0
+              ;;
+        """), policy: policy)
+        try await withConnection(of: client) {
             do {
                 _ = try await client.listTools()
                 Issue.record("Expected the classified MCP error to fail tools/list.")
             } catch let error as MCPClientError {
                 guard case let .authorizationRequired(service, message) = error else {
                     Issue.record("Unexpected classified MCP error: \(error.localizedDescription)")
-                    await client.disconnect()
                     return
                 }
                 #expect(service == "fixture")
                 #expect(message == "fixture policy failure")
             }
-
-            #expect(await waitForLocalBridgeTermination(client))
-            #expect(await client.process == nil)
-            #expect(await client.inputHandle == nil)
-            #expect(await client.outputHandle == nil)
-            #expect(await client.errorHandle == nil)
-            #expect(await client.readLoopTask == nil)
-            #expect(await client.errorLoopTask == nil)
-        } catch {
-            await client.disconnect()
-            throw error
+            await expectLocalBridgeReleased(client)
         }
-        await client.disconnect()
     }
     #endif
 }
@@ -336,6 +217,17 @@ private extension MCPClient {
     func setDiagnosticMonitorConnectionIDForTesting(_ connectionID: UUID) {
         diagnosticMonitorConnectionID = connectionID
     }
+}
+
+/// The bridge exited and the client let go of its process, handles and readers.
+private func expectLocalBridgeReleased(_ client: MCPClient) async {
+    #expect(await waitForLocalBridgeTermination(client))
+    #expect(await client.process == nil)
+    #expect(await client.inputHandle == nil)
+    #expect(await client.outputHandle == nil)
+    #expect(await client.errorHandle == nil)
+    #expect(await client.readLoopTask == nil)
+    #expect(await client.errorLoopTask == nil)
 }
 
 private func waitForLocalBridgeTermination(_ client: MCPClient) async -> Bool {

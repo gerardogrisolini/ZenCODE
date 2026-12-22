@@ -55,7 +55,7 @@ public final class ChatSessionStateReducer: ChatSessionObserver {
     public nonisolated let defaultOrigin: ChatTurnOrigin
 
     /// The current state of the session.
-    public private(set) var snapshot: ChatSessionSnapshot
+    public internal(set) var snapshot: ChatSessionSnapshot
 
     /// The bound of the log, on the estimate of
     /// ``ChatTurnEntry/retainedByteCount``.
@@ -65,7 +65,7 @@ public final class ChatSessionStateReducer: ChatSessionObserver {
     /// change then replaces the log but keeps the epoch, which identifies the
     /// incarnation, not the log.
     nonisolated let keepsEpochOnSessionChange: Bool
-    private var nextSequence: Int
+    var nextSequence: Int
     /// The sequence the current log started from: 1, or the next sequence
     /// when the log started over for another session in place
     /// (``resetForSession(_:)``). A ``ChatSessionSnapshot/firstRetainedSequence``
@@ -73,19 +73,19 @@ public final class ChatSessionStateReducer: ChatSessionObserver {
     private(set) var logStartSequence = 1
     private var nextTurnID = 1
     /// The estimated bytes of each log entry, in log order.
-    private var logByteCounts: [Int] = []
-    private var logRetainedBytes = 0
+    var logByteCounts: [Int] = []
+    var logRetainedBytes = 0
     /// The turn that entries are attributed to: from its start to its
     /// file-change summary, or to the start of the next turn when it reports
     /// none.
-    private var openTurn: OpenTurn?
+    var openTurn: OpenTurn?
     /// Tool calls of the current turn already logged, as the transcript
     /// dedupes them.
-    private var startedToolCallIDs = Set<String>()
+    var startedToolCallIDs = Set<String>()
     private var completedToolCallIDs = Set<String>()
-    private var hasFirstPrompt = false
-    private var firstPromptTitle: String?
-    private var subscribers: [UUID: AsyncStream<ChatSessionSnapshot>.Continuation] = [:]
+    var hasFirstPrompt = false
+    var firstPromptTitle: String?
+    var subscribers: [UUID: AsyncStream<ChatSessionSnapshot>.Continuation] = [:]
     /// `true` once ``finishSnapshots()`` ended the streams: a later
     /// ``snapshots()`` ends after its first snapshot.
     private var snapshotsAreFinished = false
@@ -94,7 +94,7 @@ public final class ChatSessionStateReducer: ChatSessionObserver {
     /// summary in its ``ChatShellSnapshot``.
     var summaryDidChange: (@ChatSessionActor () -> Void)?
 
-    private struct OpenTurn {
+    struct OpenTurn {
         let id: Int
         let origin: ChatTurnOrigin
         let purpose: ChatTurnPurpose
@@ -460,123 +460,5 @@ public final class ChatSessionStateReducer: ChatSessionObserver {
         guard let index = snapshot.pendingRequests.firstIndex(where: { $0.id == id }) else { return }
         snapshot.pendingRequests.remove(at: index)
         commit()
-    }
-
-    // MARK: - Log
-
-    /// Logs the start of `toolCall` once per turn, closing the block before
-    /// it. Returns `false` when it was already logged.
-    private func logToolCallStarted(_ toolCall: DirectAgentToolCall) -> Bool {
-        guard startedToolCallIDs.insert(toolCall.id).inserted else { return false }
-        closeBlock()
-        append(.toolCallStarted(toolCall))
-        return true
-    }
-
-    /// Moves the streaming block to the log, as the transcript flushes it:
-    /// a block that is blank stays where it is. Returns `true` when it logged
-    /// the block.
-    @discardableResult
-    private func closeBlock() -> Bool {
-        let content = snapshot.turn.liveAssistantText
-        let reasoning = snapshot.turn.liveThought
-        guard ChatTurnBlockRules.hasBlock(assistantContent: content, reasoningContent: reasoning) else {
-            return false
-        }
-        for kind in ChatTurnEntry.blockKinds(assistantContent: content, reasoningContent: reasoning) {
-            append(kind)
-        }
-        snapshot.turn.liveAssistantText = ""
-        snapshot.turn.liveThought = ""
-        return true
-    }
-
-    /// Appends an entry attributed to the open turn.
-    private func append(_ kind: ChatTurnEntry.Kind) {
-        append(kind, turnID: openTurn?.id)
-    }
-
-    /// The one place that assigns a sequence: appends the entry to the log
-    /// and to its projection, then bounds the log. Discarding app payloads
-    /// here covers both live completions and restored log entries, before
-    /// either the log or its projections can keep the payload alive. A
-    /// failed call keeps its output, the description of the error; every
-    /// other call keeps only its display metadata.
-    private func append(_ presentedKind: ChatTurnEntry.Kind, turnID: Int?) {
-        let kind: ChatTurnEntry.Kind
-        if defaultOrigin == .app, case let .toolCallCompleted(call, result) = presentedKind {
-            kind = .toolCallCompleted(call, result: result.metadataOnly(for: call))
-        } else {
-            kind = presentedKind
-        }
-        let entry = ChatTurnEntry(sequence: nextSequence, turnID: turnID, kind: kind)
-        nextSequence += 1
-        let bytes = entry.retainedByteCount
-        snapshot.log.append(entry)
-        logByteCounts.append(bytes)
-        logRetainedBytes = ChatSessionController.saturatingSum(logRetainedBytes, bytes)
-        if kind.isTranscript {
-            snapshot.transcript.append(entry)
-        } else if kind.isActivity {
-            snapshot.activity.append(entry)
-        } else if kind.isNotice {
-            snapshot.notices.append(entry)
-            let excess = snapshot.notices.count - Self.maximumNoticeCount
-            if excess > 0 {
-                snapshot.notices.removeFirst(excess)
-            }
-        } else if kind.isFileArtifacts {
-            snapshot.fileChanges.artifactHistory.append(entry)
-        }
-        if case let .userPrompt(text, _, _) = kind, !hasFirstPrompt {
-            hasFirstPrompt = true
-            firstPromptTitle = ChatSessionController.derivedSessionName(fromFirstPrompt: text)
-        }
-        boundLog()
-    }
-
-    /// Drops the oldest entries, whole, while the log exceeds its bound, and
-    /// the projections with them.
-    private func boundLog() {
-        guard logRetainedBytes > maximumLogBytes else { return }
-        var dropCount = 0
-        var retainedBytes = logRetainedBytes
-        while dropCount < logByteCounts.count, retainedBytes > maximumLogBytes {
-            retainedBytes -= logByteCounts[dropCount]
-            dropCount += 1
-        }
-        let firstRetainedSequence = snapshot.log[dropCount - 1].sequence + 1
-        snapshot.log.removeFirst(dropCount)
-        logByteCounts.removeFirst(dropCount)
-        logRetainedBytes = retainedBytes
-        snapshot.firstRetainedSequence = firstRetainedSequence
-        Self.dropEntries(below: firstRetainedSequence, from: &snapshot.transcript)
-        Self.dropEntries(below: firstRetainedSequence, from: &snapshot.activity)
-        Self.dropEntries(below: firstRetainedSequence, from: &snapshot.notices)
-        Self.dropEntries(below: firstRetainedSequence, from: &snapshot.fileChanges.artifactHistory)
-    }
-
-    private static func dropEntries(below sequence: Int, from entries: inout [ChatTurnEntry]) {
-        let count = entries.prefix { $0.sequence < sequence }.count
-        if count > 0 {
-            entries.removeFirst(count)
-        }
-    }
-
-    /// Brings the summary up to date and publishes the snapshot.
-    private func commit() {
-        let previousSummary = snapshot.summary
-        snapshot.summary.isGenerating = snapshot.turn.isGenerating
-        snapshot.summary.pendingRequestCount = snapshot.pendingRequests.count
-        snapshot.summary.activeChannel = snapshot.turn.isGenerating
-            ? openTurn?.origin ?? defaultOrigin
-            : defaultOrigin
-        snapshot.summary.title = snapshot.savedSession.savedSessionName?.nilIfBlank ?? firstPromptTitle
-        for continuation in subscribers.values {
-            continuation.yield(snapshot)
-        }
-        if snapshot.summary != previousSummary {
-            summaryDidChange?()
-        }
     }
 }

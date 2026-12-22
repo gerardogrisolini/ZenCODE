@@ -63,25 +63,16 @@ struct StartRequest: Sendable {
 actor DebugSessionManager {
     static let shared = DebugSessionManager()
 
-    let maximumSessions: Int
-    let idleTimeout: Double
-    private let launcher: AdapterLauncher
-    private let watchdog: Watchdog?
+    let maximumSessions: Int = DebugLimits.maximumSessions
+    let idleTimeout: Double = DebugLimits.idleTimeoutSeconds
+    private let launcher: AdapterLauncher = LiveAdapterLauncher.launch
+    private let watchdog: Watchdog? = .shared
     private var sessions: [DebugSession] = []
     private var counter = 0
     private var reaper: Task<Void, Never>?
     private var isShutDown = false
 
-    init(
-        maximumSessions: Int = DebugLimits.maximumSessions,
-        idleTimeout: Double = DebugLimits.idleTimeoutSeconds,
-        launcher: @escaping AdapterLauncher = LiveAdapterLauncher.launch,
-        watchdog: Watchdog? = .shared
-    ) {
-        self.maximumSessions = maximumSessions
-        self.idleTimeout = idleTimeout
-        self.launcher = launcher
-        self.watchdog = watchdog
+    init() {
     }
 
     func start(
@@ -165,9 +156,9 @@ actor DebugSessionManager {
 
     /// Closes sessions idle for longer than the timeout. Returns their ids.
     @discardableResult
-    func reapIdle(now: Date = Date()) async -> [String] {
+    func reapIdle() async -> [String] {
         var reaped: [String] = []
-        for session in sessions where await session.idleSeconds(now: now) > idleTimeout {
+        for session in sessions where await session.idleSeconds(now: Date()) > idleTimeout {
             await session.close(terminateDebuggee: nil)
             reaped.append(session.id)
         }

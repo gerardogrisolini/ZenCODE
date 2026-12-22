@@ -244,7 +244,7 @@ public enum ChatSessionNoticeText {
         case .noTrackedFileChanges:
             return "No tracked file changes.\n"
         case let .fileChangeSummary(summary, _):
-            return TurnFileChangeSummaryPresentation.text(summary, includesCommandHint: true)
+            return TurnFileChangeSummaryPresentation.text(summary)
         case .fileChangesReverted:
             return "File changes reverted.\n"
         case let .fileChangesNotUndone(description):

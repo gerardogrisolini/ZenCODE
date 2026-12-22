@@ -8,7 +8,6 @@
 //
 
 import Foundation
-import ToolCore
 
 extension RealtimeGenerationClient {
     // The pump owns routing state; sendPrompt owns event delivery and tool

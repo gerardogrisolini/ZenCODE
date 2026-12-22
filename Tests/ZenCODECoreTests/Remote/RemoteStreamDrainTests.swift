@@ -10,7 +10,6 @@
 
 import Foundation
 import NIOCore
-import NIOPosix
 import Synchronization
 import Testing
 @testable import ZenCODERuntime

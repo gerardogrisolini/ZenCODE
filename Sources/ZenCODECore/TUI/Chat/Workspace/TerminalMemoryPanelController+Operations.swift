@@ -42,11 +42,11 @@ extension TerminalMemoryPanelController {
     /// caller captures once, when the panel opens. Every entry is addressed by
     /// its UUID.
     nonisolated static func memoryOperations(
-        service: MemoryService = MemoryService(),
         workspace: URL,
         author: String?,
         graphTarget: MemoryGraphTarget? = nil
     ) -> Operations {
+        let service = MemoryService()
         let target = graphTarget ?? .workspace(workspace.standardizedFileURL)
         return Operations(
             setArchived: { isArchived, id in
@@ -70,7 +70,6 @@ extension TerminalMemoryPanelController {
     /// `ChatMemorySearchQuery.resultLimit`; none for an empty query. It writes
     /// nothing, and throws what the service throws.
     nonisolated static func memorySearch(
-        service: MemoryService = MemoryService(),
         workspace: URL,
         author: String?,
         graphTarget: MemoryGraphTarget? = nil
@@ -80,7 +79,7 @@ extension TerminalMemoryPanelController {
             author: author,
             actions: [],
             graphTarget: graphTarget,
-            service: service
+            service: MemoryService()
         )
         return { query in
             try await browser.search(query).entries

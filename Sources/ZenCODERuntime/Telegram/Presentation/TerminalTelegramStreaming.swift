@@ -16,7 +16,7 @@ actor TerminalTelegramDraftStreamer {
 
     let chatID: Int64
     let draftID: Int
-    private let throttle: Duration
+    private let throttle: Duration = TerminalTelegramDraftStreamer.defaultThrottle
     private let sendDraft: @Sendable (String, Int64, Int) async throws -> Void
     private var latestText = ""
     /// The characters of ``latestText``, counted as they are appended.
@@ -27,15 +27,10 @@ actor TerminalTelegramDraftStreamer {
     private var isFinished = false
     private var isSupported = true
 
-    init(
-        chatID: Int64,
-        draftID: Int = Int.random(in: 1 ... Int(Int32.max)),
-        throttle: Duration = TerminalTelegramDraftStreamer.defaultThrottle,
-        sendDraft: @escaping @Sendable (String, Int64, Int) async throws -> Void
-    ) {
+    init(chatID: Int64, sendDraft: @escaping @Sendable (String, Int64, Int) async throws -> Void) {
+        let draftID = Int.random(in: 1 ... Int(Int32.max))
         self.chatID = chatID
         self.draftID = draftID == 0 ? 1 : draftID
-        self.throttle = throttle
         self.sendDraft = sendDraft
     }
 
@@ -136,13 +131,13 @@ actor TerminalTelegramProgressCardLedger {
         self.delete = delete
     }
 
-    func update(text: String, replyMarkup: TerminalTelegramReplyMarkup? = nil) async {
+    func update(text: String) async {
         guard !isRetired, !deliveryUnknown, let text = text.nilIfBlank else { return }
         let bounded = TerminalTelegramAPIClient.boundedMessageText(text)
         if let owned = ownership {
             do {
                 try await editText(bounded, owned.chatID, owned.messageID)
-                try await editMarkup(replyMarkup, owned.chatID, owned.messageID)
+                try await editMarkup(nil, owned.chatID, owned.messageID)
             } catch {
                 // Never adopt or replace after an ambiguous edit outcome. The
                 // existing ownership remains fenced and ordinary turn delivery
@@ -158,15 +153,12 @@ actor TerminalTelegramProgressCardLedger {
                 return
             }
             ownership = Ownership(chatID: chatID, messageID: messageID, generation: generation)
-            if replyMarkup != nil {
-                try? await editMarkup(replyMarkup, chatID, messageID)
-            }
         } catch {
             deliveryUnknown = true
         }
     }
 
-    func retire(deleteMessage: Bool) async {
+    func retire() async {
         guard !isRetired else { return }
         isRetired = true
         generation += 1
@@ -174,9 +166,7 @@ actor TerminalTelegramProgressCardLedger {
         ownership = nil
         guard let owned else { return }
         try? await editMarkup(nil, owned.chatID, owned.messageID)
-        if deleteMessage {
-            try? await delete(owned.chatID, owned.messageID)
-        }
+        try? await delete(owned.chatID, owned.messageID)
     }
 }
 

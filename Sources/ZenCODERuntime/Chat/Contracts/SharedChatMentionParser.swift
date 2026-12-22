@@ -212,7 +212,7 @@ public enum SharedChatMentionParser {
                 break
             }
             scalarCount += 1
-            utf8Count += utf8Length(of: scalar)
+            utf8Count += UTF8.width(scalar)
             switch scalar.value {
             case 0x0A:
                 result.unicodeScalars.append(scalar)
@@ -278,7 +278,7 @@ public enum SharedChatMentionParser {
             }
             bounded.append(scalar)
             scalarCount += 1
-            utf8Count += utf8Length(of: scalar)
+            utf8Count += UTF8.width(scalar)
         }
         return String(bounded)
     }
@@ -295,22 +295,9 @@ public enum SharedChatMentionParser {
         scalarCount: Int,
         utf8Count: Int
     ) -> Bool {
-        let scalarUTF8Length = utf8Length(of: scalar)
+        let scalarUTF8Length = UTF8.width(scalar)
         return scalarCount < maximumInputScalars
             && utf8Count <= maximumInputUTF8 - scalarUTF8Length
-    }
-
-    private static func utf8Length(of scalar: Unicode.Scalar) -> Int {
-        switch scalar.value {
-        case 0...0x7F:
-            return 1
-        case 0x80...0x7FF:
-            return 2
-        case 0x800...0xFFFF:
-            return 3
-        default:
-            return 4
-        }
     }
 
     private static func participantID(fromMentionHandle handle: String) -> String? {

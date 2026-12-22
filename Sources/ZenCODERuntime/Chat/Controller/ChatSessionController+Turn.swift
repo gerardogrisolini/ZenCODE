@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 /// Per-turn state shared by the runtime event callbacks of one turn.
 @ChatSessionActor

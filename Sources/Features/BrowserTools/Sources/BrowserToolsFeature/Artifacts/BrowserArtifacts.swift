@@ -142,28 +142,18 @@ struct BrowserArtifactStore: Sendable {
     let maximumArtifactCount: Int
     let retentionAge: TimeInterval
 
-    init(
-        environment: [String: String] = ProcessInfo.processInfo.environment,
-        maximumArtifactCount: Int = BrowserArtifactStore.defaultMaximumArtifactCount,
-        retentionAge: TimeInterval = BrowserArtifactStore.defaultRetentionAge
-    ) {
+    init(environment: [String: String] = ProcessInfo.processInfo.environment) {
         self.init(
             rootDirectory: ChromeBrowserConfiguration(environment: environment)
                 .profileDirectory
-                .appendingPathComponent("artifacts", isDirectory: true),
-            maximumArtifactCount: maximumArtifactCount,
-            retentionAge: retentionAge
+                .appendingPathComponent("artifacts", isDirectory: true)
         )
     }
 
-    init(
-        rootDirectory: URL,
-        maximumArtifactCount: Int = BrowserArtifactStore.defaultMaximumArtifactCount,
-        retentionAge: TimeInterval = BrowserArtifactStore.defaultRetentionAge
-    ) {
+    init(rootDirectory: URL) {
         self.rootDirectory = rootDirectory.standardizedFileURL
-        self.maximumArtifactCount = max(maximumArtifactCount, 1)
-        self.retentionAge = max(retentionAge, 0)
+        self.maximumArtifactCount = max(BrowserArtifactStore.defaultMaximumArtifactCount, 1)
+        self.retentionAge = max(BrowserArtifactStore.defaultRetentionAge, 0)
     }
 
     func storeScreenshotPNG(_ data: Data, pageID: String) throws -> BrowserArtifact {
@@ -215,10 +205,7 @@ struct BrowserArtifactStore: Sendable {
     /// owned artifact directory. The public comparison tool accepts paths from
     /// the model, so this check is the boundary that prevents arbitrary file
     /// reads through an otherwise harmless visual-diff request.
-    func loadOwnedScreenshot(
-        at rawPath: String,
-        maximumBytes: Int = BrowserArtifactStore.maximumComparableScreenshotBytes
-    ) throws -> BrowserOwnedScreenshot {
+    func loadOwnedScreenshot(at rawPath: String) throws -> BrowserOwnedScreenshot {
         guard rawPath.hasPrefix("/") else { throw BrowserArtifactError.artifactPathMustBeAbsolute }
         let root = rootDirectory
             .resolvingSymlinksInPath()
@@ -230,7 +217,7 @@ struct BrowserArtifactStore: Sendable {
         guard candidate.pathExtension.lowercased() == "png" else { throw BrowserArtifactError.artifactIsNotPNG }
         let values = try candidate.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
         guard values.isRegularFile == true else { throw BrowserArtifactError.artifactIsNotRegularFile }
-        let maximumBytes = max(maximumBytes, 1)
+        let maximumBytes = BrowserArtifactStore.maximumComparableScreenshotBytes
         guard (values.fileSize ?? 0) <= maximumBytes else { throw BrowserArtifactError.artifactTooLarge(maximumBytes) }
         let data = try Data(contentsOf: candidate, options: [.mappedIfSafe])
         guard !data.isEmpty,
@@ -266,7 +253,8 @@ struct BrowserArtifactStore: Sendable {
         try setPermissions(0o700, at: rootDirectory)
     }
 
-    private func pruneRetainedArtifacts(now: Date = Date(), preserving preservedURL: URL? = nil) throws {
+    private func pruneRetainedArtifacts(preserving preservedURL: URL? = nil) throws {
+        let now = Date()
         let fileManager = FileManager.default
         let resourceKeys: Set<URLResourceKey> = [
             .contentModificationDateKey,

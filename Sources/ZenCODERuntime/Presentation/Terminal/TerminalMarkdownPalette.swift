@@ -51,10 +51,8 @@ package struct TerminalMarkdownPalette: Equatable, Sendable {
 
     /// Production palette. The environment read is non-interactive and does
     /// not touch terminal input/output.
-    static func current(
-        environment: [String: String] = ProcessInfo.processInfo.environment
-    ) -> TerminalMarkdownPalette {
-        palette(for: appearance(environment: environment))
+    static func current() -> TerminalMarkdownPalette {
+        palette(for: appearance(environment: ProcessInfo.processInfo.environment))
     }
 
     /// Injection point used by deterministic tests and hosts that already know

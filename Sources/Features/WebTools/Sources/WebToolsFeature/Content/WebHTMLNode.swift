@@ -23,13 +23,10 @@ final class WebHTMLNode {
     var children: [WebHTMLNode]
     weak var parent: WebHTMLNode?
 
-    init(kind: Kind, attributes: [String: String] = [:], children: [WebHTMLNode] = []) {
+    init(kind: Kind, attributes: [String: String] = [:]) {
         self.kind = kind
         self.attributes = attributes
         self.children = []
-        for child in children {
-            appendChild(child)
-        }
     }
 
     deinit {

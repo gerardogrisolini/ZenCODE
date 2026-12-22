@@ -84,10 +84,9 @@ extension TerminalToolLogRecord {
     /// `toolDescriptors` (see ``init(entry:toolDescriptors:formatter:)``).
     static func records(
         _ entries: [ToolCallHistoryEntry],
-        toolDescriptors: [String: DirectToolDescriptor] = [:],
-        timeZone: TimeZone = .current
+        toolDescriptors: [String: DirectToolDescriptor] = [:]
     ) -> [TerminalToolLogRecord] {
-        let formatter = timeFormatter(timeZone: timeZone)
+        let formatter = timeFormatter(timeZone: TimeZone.current)
         return entries.map {
             TerminalToolLogRecord(entry: $0, toolDescriptors: toolDescriptors, formatter: formatter)
         }

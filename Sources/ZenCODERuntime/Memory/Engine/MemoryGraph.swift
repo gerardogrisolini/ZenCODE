@@ -346,12 +346,7 @@ package struct MemoryGraph: Codable, Sendable, Equatable {
 
         return results
             .map { ScoredMemoryID(id: $0.key, score: $0.value) }
-            .sorted {
-                if $0.score == $1.score { return $0.id < $1.id }
-                return $0.score > $1.score
-            }
-            .prefix(maxResults)
-            .map { $0 }
+            .ranked(keeping: maxResults)
     }
 
     public mutating func rebuildReverseEdges() {

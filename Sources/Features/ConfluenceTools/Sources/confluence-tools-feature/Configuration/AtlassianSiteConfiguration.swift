@@ -144,12 +144,12 @@ struct AtlassianCredentialReader: Sendable {
         return data.count > limit ? .tooLarge : .data(data)
     }
 
-    func loadConfiguration(fileManager: FileManager = .default) throws -> AtlassianSiteConfiguration {
+    func loadConfiguration() throws -> AtlassianSiteConfiguration {
         let url = configurationURL
-        guard fileManager.fileExists(atPath: url.path) else {
+        guard FileManager.default.fileExists(atPath: url.path) else {
             throw ConfluenceToolsError.notConfigured(path: url.path)
         }
-        guard let contents = Self.read(url, limit: Self.maximumConfigurationBytes, fileManager: fileManager) else {
+        guard let contents = Self.read(url, limit: Self.maximumConfigurationBytes, fileManager: .default) else {
             throw ConfluenceToolsError.invalidConfiguration(
                 "The Atlassian configuration at \(url.path) cannot be read."
             )
@@ -176,13 +176,13 @@ struct AtlassianCredentialReader: Sendable {
 
     /// Loads the token of `account`. Messages name only the credentials
     /// directory: the file name encodes the site host and the account email.
-    func loadToken(account: String, fileManager: FileManager = .default) throws -> String {
+    func loadToken(account: String) throws -> String {
         let url = tokenURL(account: account)
         let directory = credentialsDirectoryURL.path
-        guard fileManager.fileExists(atPath: url.path) else {
+        guard FileManager.default.fileExists(atPath: url.path) else {
             throw ConfluenceToolsError.missingCredentials(directory: directory)
         }
-        guard let contents = Self.read(url, limit: Self.maximumTokenBytes, fileManager: fileManager) else {
+        guard let contents = Self.read(url, limit: Self.maximumTokenBytes, fileManager: .default) else {
             throw ConfluenceToolsError.invalidConfiguration(
                 "The Atlassian API token file of the configured account in \(directory) cannot be read."
             )
@@ -198,9 +198,9 @@ struct AtlassianCredentialReader: Sendable {
         return token
     }
 
-    func load(fileManager: FileManager = .default) throws -> Resolved {
-        let configuration = try loadConfiguration(fileManager: fileManager)
-        let token = try loadToken(account: configuration.credentialAccount, fileManager: fileManager)
+    func load() throws -> Resolved {
+        let configuration = try loadConfiguration()
+        let token = try loadToken(account: configuration.credentialAccount)
         return Resolved(configuration: configuration, apiToken: token)
     }
 }

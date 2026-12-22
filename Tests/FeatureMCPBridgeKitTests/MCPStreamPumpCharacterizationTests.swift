@@ -7,7 +7,6 @@
 
 @testable import FeatureMCPBridgeKit
 import Foundation
-import Synchronization
 import Testing
 
 #if os(macOS)

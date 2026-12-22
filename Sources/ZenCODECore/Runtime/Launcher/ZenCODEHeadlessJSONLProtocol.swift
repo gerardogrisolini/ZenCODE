@@ -265,8 +265,8 @@ public enum ZenCODEHeadlessJSONLProtocol {
     }
 
     /// The exact bytes `writeFramedError(_:runID:to:)` writes.
-    static func framedErrorData(_ error: Error, runID: String = UUID().uuidString) -> Data? {
-        framedRecordData(Self.error(runID: runID, error))
+    static func framedErrorData(_ error: Error) -> Data? {
+        framedRecordData(Self.error(runID: UUID().uuidString, error))
     }
 
     /// Converts a protocol object to compact UTF-8. The writer adds the LF

@@ -69,33 +69,20 @@ extension SupportDirectoryArchive {
 
     /// Reads and fully validates the archive without touching the
     /// destination. Returns the decoded manifest on success.
-    package static func validate(
-        archiveURL: URL,
-        fileManager: FileManager = .default
-    ) throws -> Manifest {
-        let records = try listMembers(
-            archiveURL: archiveURL,
-            fileManager: fileManager
-        )
-        return try validate(records: records, archiveURL: archiveURL, fileManager: fileManager)
+    package static func validate(archiveURL: URL) throws -> Manifest {
+        let records = try listMembers(archiveURL: archiveURL)
+        return try validate(records: records, archiveURL: archiveURL)
     }
 
-    static func listMembers(
-        archiveURL: URL,
-        fileManager: FileManager
-    ) throws -> [MemberRecord] {
+    static func listMembers(archiveURL: URL) throws -> [MemberRecord] {
         let listing = try runTar(
             ["--list", "--verbose", "--gzip", "--file=\(archiveURL.standardizedFileURL.path)"],
-            fileManager: fileManager
+            fileManager: .default
         )
         return try parseMemberRecords(from: listing)
     }
 
-    static func validate(
-        records: [MemberRecord],
-        archiveURL: URL,
-        fileManager: FileManager
-    ) throws -> Manifest {
+    static func validate(records: [MemberRecord], archiveURL: URL) throws -> Manifest {
         guard let manifestRecord = records.first(where: {
             $0.path == manifestEntryPath
         }) else {
@@ -110,8 +97,7 @@ extension SupportDirectoryArchive {
 
         let manifestData = try extractMemberData(
             archiveURL: archiveURL,
-            memberPath: manifestEntryPath,
-            fileManager: fileManager
+            memberPath: manifestEntryPath
         )
         let manifest: Manifest
         do {
@@ -203,14 +189,10 @@ extension SupportDirectoryArchive {
     }
 
     /// Streams one member's bytes from the archive via `tar --to-stdout`.
-    static func extractMemberData(
-        archiveURL: URL,
-        memberPath: String,
-        fileManager: FileManager
-    ) throws -> Data {
+    static func extractMemberData(archiveURL: URL, memberPath: String) throws -> Data {
         try runTar(
             extractArguments(archivePath: archiveURL.standardizedFileURL.path, member: memberPath),
-            fileManager: fileManager
+            fileManager: .default
         )
     }
 
@@ -229,40 +211,28 @@ extension SupportDirectoryArchive {
     /// staging directory first receives a hard link to the current
     /// `.manifests.lock` so concurrent lock holders keep one shared exclusion
     /// boundary. Any failure moves the previous directory back.
-    ///
-    /// `extractionCheckpoint` (after each staged file) and `publishCheckpoint`
-    /// (after the destination is moved aside) are test seams that may throw.
     package static func `import`(
         from archiveURL: URL,
-        into destinationDirectoryURL: URL,
-        fileManager: FileManager = .default,
-        extractionCheckpoint: ((Int) throws -> Void)? = nil,
-        publishCheckpoint: (() throws -> Void)? = nil
+        into destinationDirectoryURL: URL
     ) throws -> ImportResult {
         let archiveURL = archiveURL.standardizedFileURL
         let destinationURL = destinationDirectoryURL.standardizedFileURL
-        let manifest = try validate(
-            archiveURL: archiveURL,
-            fileManager: fileManager
-        )
+        let manifest = try validate(archiveURL: archiveURL)
 
         let parentURL = destinationURL.deletingLastPathComponent()
-        try fileManager.createDirectory(
+        try FileManager.default.createDirectory(
             at: parentURL,
             withIntermediateDirectories: true
         )
 
         return try SensitiveManifestCoordination.withExclusiveLock(
             supportDirectoryURL: destinationURL,
-            fileManager: fileManager
+            fileManager: .default
         ) {
             try replaceDestinationWithArchive(
                 archiveURL: archiveURL,
                 manifest: manifest,
-                destinationURL: destinationURL,
-                fileManager: fileManager,
-                extractionCheckpoint: extractionCheckpoint,
-                publishCheckpoint: publishCheckpoint
+                destinationURL: destinationURL
             )
         }
     }
@@ -270,32 +240,26 @@ extension SupportDirectoryArchive {
     static func replaceDestinationWithArchive(
         archiveURL: URL,
         manifest: Manifest,
-        destinationURL: URL,
-        fileManager: FileManager,
-        extractionCheckpoint: ((Int) throws -> Void)?,
-        publishCheckpoint: (() throws -> Void)?
+        destinationURL: URL
     ) throws -> ImportResult {
         let stagingURL = try makeUniqueStagingURL(
             siblingOf: destinationURL,
-            suffix: "staging",
-            fileManager: fileManager
+            suffix: "staging"
         )
         var stagingCreated = false
         defer {
             if stagingCreated {
-                try? fileManager.removeItem(at: stagingURL)
+                try? FileManager.default.removeItem(at: stagingURL)
             }
         }
 
         do {
-            try fileManager.createPrivateDirectory(at: stagingURL)
+            try FileManager.default.createPrivateDirectory(at: stagingURL)
             stagingCreated = true
             try extractPayload(
                 archiveURL: archiveURL,
                 manifest: manifest,
-                to: stagingURL,
-                fileManager: fileManager,
-                extractionCheckpoint: extractionCheckpoint
+                to: stagingURL
             )
         } catch {
             throw SupportDirectoryArchiveError.importFailed(error.localizedDescription)
@@ -303,13 +267,12 @@ extension SupportDirectoryArchive {
 
         let quarantineURL = try makeUniqueStagingURL(
             siblingOf: destinationURL,
-            suffix: "quarantine",
-            fileManager: fileManager
+            suffix: "quarantine"
         )
         var destinationMovedAside = false
         defer {
             if destinationMovedAside {
-                try? fileManager.removeItem(at: quarantineURL)
+                try? FileManager.default.removeItem(at: quarantineURL)
             }
         }
 
@@ -321,25 +284,23 @@ extension SupportDirectoryArchive {
             // support the import refuses, as publishing without it is unsafe.
             try preserveLockInodeIntoStaging(
                 stagingURL: stagingURL,
-                destinationURL: destinationURL,
-                fileManager: fileManager
+                destinationURL: destinationURL
             )
-            if fileManager.fileExists(atPath: destinationURL.path) {
-                try fileManager.moveItem(at: destinationURL, to: quarantineURL)
+            if FileManager.default.fileExists(atPath: destinationURL.path) {
+                try FileManager.default.moveItem(at: destinationURL, to: quarantineURL)
                 destinationMovedAside = true
             }
-            try publishCheckpoint?()
-            try fileManager.moveItem(at: stagingURL, to: destinationURL)
+            try FileManager.default.moveItem(at: stagingURL, to: destinationURL)
             stagingCreated = false
         } catch {
             let commitError = error
             var rollbackFailures: [String] = []
             if destinationMovedAside {
-                if fileManager.fileExists(atPath: destinationURL.path) {
-                    try? fileManager.removeItem(at: destinationURL)
+                if FileManager.default.fileExists(atPath: destinationURL.path) {
+                    try? FileManager.default.removeItem(at: destinationURL)
                 }
                 do {
-                    try fileManager.moveItem(at: quarantineURL, to: destinationURL)
+                    try FileManager.default.moveItem(at: quarantineURL, to: destinationURL)
                     destinationMovedAside = false
                 } catch {
                     rollbackFailures.append(
@@ -367,20 +328,16 @@ extension SupportDirectoryArchive {
     /// the import runs inside `withExclusiveLock`; validation rejects manifests
     /// declaring coordination artifacts, so a staging lock only appears
     /// defensively and is removed first so the link is its only name.
-    static func preserveLockInodeIntoStaging(
-        stagingURL: URL,
-        destinationURL: URL,
-        fileManager: FileManager
-    ) throws {
+    static func preserveLockInodeIntoStaging(stagingURL: URL, destinationURL: URL) throws {
         let lockURL = SensitiveManifestCoordination.lockFileURL(in: destinationURL)
-        guard fileManager.fileExists(atPath: lockURL.path) else {
+        guard FileManager.default.fileExists(atPath: lockURL.path) else {
             // Created by the exclusive lock in `import`; missing means an
             // unexpected state, so fail rather than publish a fresh-inode lock.
             throw SupportDirectoryArchiveError.importFailed("coordination lock is missing at \(lockURL.path)")
         }
         let stagingLockURL = SensitiveManifestCoordination.lockFileURL(in: stagingURL)
-        if fileManager.fileExists(atPath: stagingLockURL.path) {
-            try fileManager.removeItem(at: stagingLockURL)
+        if FileManager.default.fileExists(atPath: stagingLockURL.path) {
+            try FileManager.default.removeItem(at: stagingLockURL)
         }
         #if canImport(Darwin)
         guard Darwin.link(lockURL.path, stagingLockURL.path) == 0 else {
@@ -406,9 +363,7 @@ extension SupportDirectoryArchive {
     static func extractPayload(
         archiveURL: URL,
         manifest: Manifest,
-        to stagingURL: URL,
-        fileManager: FileManager,
-        extractionCheckpoint: ((Int) throws -> Void)?
+        to stagingURL: URL
     ) throws {
         // Members are extracted one at a time by explicit name, streamed into an
         // O_EXCL-created file and digest-verified on the fly: tar never chooses
@@ -423,16 +378,14 @@ extension SupportDirectoryArchive {
             ) else {
                 throw SupportDirectoryArchiveError.traversal(entry.path)
             }
-            try fileManager.createPrivateDirectory(at: destinationFileURL.deletingLastPathComponent())
+            try FileManager.default.createPrivateDirectory(at: destinationFileURL.deletingLastPathComponent())
             try extractMemberToFile(
                 archiveURL: archiveURL,
                 memberPath: archivePath,
                 to: destinationFileURL,
-                declared: entry,
-                fileManager: fileManager
+                declared: entry
             )
             written += 1
-            try extractionCheckpoint?(written)
         }
     }
 
@@ -444,8 +397,7 @@ extension SupportDirectoryArchive {
         archiveURL: URL,
         memberPath: String,
         to destinationURL: URL,
-        declared: ManifestEntry,
-        fileManager: FileManager
+        declared: ManifestEntry
     ) throws {
         #if canImport(Darwin) || canImport(Glibc)
         let descriptor = open(
@@ -463,7 +415,7 @@ extension SupportDirectoryArchive {
             let declaredSize = declared.size
             try runTar(
                 extractArguments(archivePath: archiveURL.path, member: memberPath),
-                fileManager: fileManager
+                fileManager: .default
             ) { chunk in
                 // The declared sizes are bounded by the manifest validation,
                 // so enforcing the per-member size here also bounds the total.
@@ -487,7 +439,7 @@ extension SupportDirectoryArchive {
         } catch {
             try? handle.close()
             // The file was created here with O_EXCL, so removing it is safe.
-            try? fileManager.removeItem(at: destinationURL)
+            try? FileManager.default.removeItem(at: destinationURL)
             throw error
         }
         #else
@@ -495,11 +447,7 @@ extension SupportDirectoryArchive {
         #endif
     }
 
-    static func makeUniqueStagingURL(
-        siblingOf destinationURL: URL,
-        suffix: String,
-        fileManager: FileManager
-    ) throws -> URL {
+    static func makeUniqueStagingURL(siblingOf destinationURL: URL, suffix: String) throws -> URL {
         // The UUID keeps concurrent imports into sibling destinations — and
         // parallel tests sharing a temporary parent — from colliding on one
         // staging directory.

@@ -78,14 +78,11 @@ extension ZenCODESetupRunner {
 
         /// File-system only: no process is started, so it is safe wherever a
         /// synchronous answer is needed.
-        static func fileCheck(
-            supportDirectory: URL = ZenFileService.supportDirectoryURL(),
-            fileManager: FileManager = .default
-        ) -> ZenCRONSetupStatus {
-            let url = ZenCRONInstallation.installedExecutableURL(supportDirectory: supportDirectory)
+        static func fileCheck() -> ZenCRONSetupStatus {
+            let url = ZenCRONInstallation.installedExecutableURL(supportDirectory: ZenFileService.supportDirectoryURL())
             return ZenCRONSetupStatus(
                 path: url.path,
-                state: fileManager.isExecutableFile(atPath: url.path) ? .installedUnchecked : .notInstalled
+                state: FileManager.default.isExecutableFile(atPath: url.path) ? .installedUnchecked : .notInstalled
             )
         }
 
@@ -93,13 +90,12 @@ extension ZenCODESetupRunner {
         /// version.
         static func load(
             supportDirectory: URL = ZenFileService.supportDirectoryURL(),
-            fileManager: FileManager = .default,
             readVersion: @Sendable (URL) async throws -> String = {
                 try await ZenCRONInstallation.version(ofExecutableAt: $0)
             }
         ) async -> ZenCRONSetupStatus {
             let url = ZenCRONInstallation.installedExecutableURL(supportDirectory: supportDirectory)
-            guard fileManager.isExecutableFile(atPath: url.path) else {
+            guard FileManager.default.isExecutableFile(atPath: url.path) else {
                 return ZenCRONSetupStatus(path: url.path, state: .notInstalled)
             }
             do {
@@ -256,21 +252,17 @@ extension ZenCODESetupRunner {
 
     /// The part of the build output worth showing: the end of standard error,
     /// or of standard output when standard error is empty.
-    static func zenCRONUsefulBuildOutput(
-        _ result: ZenCRONBuildResult,
-        lineLimit: Int = 40,
-        characterLimit: Int = 4_000
-    ) -> String {
+    static func zenCRONUsefulBuildOutput(_ result: ZenCRONBuildResult) -> String {
         let stderr = result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
         let stdout = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
         let text = stderr.isEmpty ? stdout : stderr
         var lines = text.components(separatedBy: .newlines)
-        if lines.count > lineLimit {
-            lines = Array(lines.suffix(lineLimit))
+        if lines.count > 40 {
+            lines = Array(lines.suffix(40))
         }
         let tail = lines.joined(separator: "\n")
-        guard tail.count > characterLimit else { return tail }
-        return String(tail.suffix(characterLimit))
+        guard tail.count > 4_000 else { return tail }
+        return String(tail.suffix(4_000))
     }
 
     // MARK: - Build and install
@@ -284,23 +276,21 @@ extension ZenCODESetupRunner {
     /// 3. Runs `swift build -c release --product ZenCRON` with a timeout.
     /// 4. Reads the version of the built executable, decides, and installs.
     static func buildAndInstallZenCRON(
-        tools: ZenCRONSetupTools,
         supportDirectory: URL = ZenFileService.supportDirectoryURL(),
-        fileManager: FileManager = .default,
-        buildTimeout: TimeInterval = SwiftFeatureRuntime.defaultOptionalFeatureInstallTimeoutSeconds,
         progress: @escaping @Sendable (String) -> Void
     ) async -> ZenCRONSetupOutcome {
+        let buildTimeout = SwiftFeatureRuntime.defaultOptionalFeatureInstallTimeoutSeconds
         progress("Resolving ZenCODE source checkout…")
         let checkout: URL
         do {
-            checkout = try tools.checkoutURL()
+            checkout = try ZenCRONSetupTools.live.checkoutURL()
         } catch {
             return .sourceMissing(detail: "no ZenCODE source checkout was found")
         }
         let sourcePackage = checkout
             .appendingPathComponent(ZenCRONInstallation.packageRelativePath, isDirectory: true)
         let sourceManifest = sourcePackage.appendingPathComponent("Package.swift")
-        guard fileManager.fileExists(atPath: sourceManifest.path) else {
+        guard FileManager.default.fileExists(atPath: sourceManifest.path) else {
             return .sourceMissing(detail: "\(sourceManifest.path) does not exist")
         }
         progress("Source package: \(sourcePackage.path)")
@@ -310,8 +300,7 @@ extension ZenCODESetupRunner {
         do {
             try ZenCRONInstallation.syncPackage(
                 from: sourcePackage,
-                to: workingCopy,
-                fileManager: fileManager
+                to: workingCopy
             )
         } catch {
             return .buildFailed(
@@ -325,8 +314,8 @@ extension ZenCODESetupRunner {
         var buildResult: ZenCRONBuildResult
         do {
             let deadline = ProcessInfo.processInfo.systemUptime + buildTimeout
-            buildResult = try await tools.build(workingCopy, arguments, buildTimeout, progress)
-            if tools.platform == .linux,
+            buildResult = try await ZenCRONSetupTools.live.build(workingCopy, arguments, buildTimeout, progress)
+            if ZenCRONSetupTools.live.platform == .linux,
                let retry = SwiftFeatureRuntime.nativeBuildSystemRetryArguments(
                    after: arguments, exitCode: buildResult.exitCode, timedOut: buildResult.timedOut,
                    output: buildResult.stdout + "\n" + buildResult.stderr
@@ -335,7 +324,7 @@ extension ZenCODESetupRunner {
                 if remaining > 0 {
                     try Task.checkCancellation()
                     progress("Linker version probe failed; retrying with SwiftPM's native build system.")
-                    buildResult = try await tools.build(workingCopy, retry, remaining, progress)
+                    buildResult = try await ZenCRONSetupTools.live.build(workingCopy, retry, remaining, progress)
                 }
             }
         } catch {
@@ -357,7 +346,7 @@ extension ZenCODESetupRunner {
             )
         }
         let built = ZenCRONInstallation.builtExecutableURL(packageDirectory: workingCopy)
-        guard fileManager.isExecutableFile(atPath: built.path) else {
+        guard FileManager.default.isExecutableFile(atPath: built.path) else {
             return .buildFailed(
                 summary: "swift build succeeded, but the executable \(built.path) was not produced.",
                 output: ""
@@ -367,22 +356,22 @@ extension ZenCODESetupRunner {
         progress("Reading the version of the built ZenCRON…")
         let builtVersion: String
         do {
-            builtVersion = try await tools.readVersion(built)
+            builtVersion = try await ZenCRONSetupTools.live.readVersion(built)
         } catch {
             return .versionUnreadable(path: built.path, reason: error.localizedDescription)
         }
 
         let target = ZenCRONInstallation.installedExecutableURL(supportDirectory: supportDirectory)
-        let hadInstalledExecutable = fileManager.fileExists(atPath: target.path)
+        let hadInstalledExecutable = FileManager.default.fileExists(atPath: target.path)
         // Only macOS compares versions; Linux replaces regardless.
         var installedVersion: String?
-        if hadInstalledExecutable, tools.platform == .macOS {
-            installedVersion = try? await tools.readVersion(target)
+        if hadInstalledExecutable, ZenCRONSetupTools.live.platform == .macOS {
+            installedVersion = try? await ZenCRONSetupTools.live.readVersion(target)
         }
         switch ZenCRONInstallation.decision(
             installedVersion: installedVersion,
             builtVersion: builtVersion,
-            platform: tools.platform
+            platform: ZenCRONSetupTools.live.platform
         ) {
         case .keep:
             return .kept(path: target.path, version: builtVersion)
@@ -391,8 +380,7 @@ extension ZenCODESetupRunner {
             do {
                 try ZenCRONInstallation.install(
                     builtExecutable: built,
-                    supportDirectory: supportDirectory,
-                    fileManager: fileManager
+                    supportDirectory: supportDirectory
                 )
             } catch {
                 return .installFailed(message: error.localizedDescription)
@@ -432,15 +420,11 @@ extension ZenCODESetupRunner {
     /// The "Scheduled prompts (ZenCRON)" section: shows what is installed and
     /// offers to build and install (or update) ZenCRON. Esc leaves
     /// without doing anything. Nothing is saved in the settings manifest.
-    static func configureScheduledPrompts(
-        tools: ZenCRONSetupTools = .live,
-        supportDirectory: URL = ZenFileService.supportDirectoryURL(),
-        fileManager: FileManager = .default
-    ) async {
+    static func configureScheduledPrompts() async {
+        let supportDirectory = ZenFileService.supportDirectoryURL()
         let status = await ZenCRONSetupStatus.load(
             supportDirectory: supportDirectory,
-            fileManager: fileManager,
-            readVersion: tools.readVersion
+            readVersion: ZenCRONSetupTools.live.readVersion
         )
         AgentOutput.standardError.writeString(
             """
@@ -459,9 +443,7 @@ extension ZenCODESetupRunner {
 
         let outcome = await inSetupFrame(for: ScheduledPromptsAction.build, in: items) {
             await buildAndInstallZenCRON(
-                tools: tools,
                 supportDirectory: supportDirectory,
-                fileManager: fileManager,
                 progress: { AgentOutput.standardError.writeString("  • \($0)\n") }
             )
         }

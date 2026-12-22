@@ -12,16 +12,8 @@ extension ChatSessionController {
     /// days without one), by date, provider, and model; any other argument names no command.
     /// What the process still holds in memory is flushed first, and what a failed write put back is
     /// added from the recorder. A report is built whether the collection is on or off.
-    ///
-    /// - Parameters:
-    ///   - now: the instant the periods are counted from.
-    ///   - calendar: gives the local days of the periods; a recorder made with another calendar
-    ///     must be read with it.
-    package func runStatsCommand(
-        line: String,
-        now: Date = Date(),
-        calendar: Calendar = UsageStatisticsRecorder.dayCalendar
-    ) async -> ChatCommandOutcome {
+    package func runStatsCommand(line: String) async -> ChatCommandOutcome {
+        let now = Date()
         let argument = ChatCommandRegistry.arguments(from: line, commandPrefix: "/stats").lowercased()
         guard let period = argument.isEmpty ? .week : UsageStatisticsPeriod(rawValue: argument) else {
             return ChatCommandOutcome(notices: [.unknownCommand(line: line)])
@@ -32,7 +24,7 @@ extension ChatSessionController {
         let store = recorder.store()
         await recorder.flush()
 
-        let days = period.dayRange(now: now, calendar: calendar)
+        let days = period.dayRange(now: now, calendar: UsageStatisticsRecorder.dayCalendar)
         do {
             let stored = try await Task.detached(priority: .utility) {
                 try store.loadEntries(days: days)
@@ -42,7 +34,7 @@ extension ChatSessionController {
             let report = UsageStatisticsReport.make(
                 period: period,
                 now: now,
-                calendar: calendar,
+                calendar: UsageStatisticsRecorder.dayCalendar,
                 stored: stored,
                 pending: recorder.pendingSnapshot(),
                 isRecordingEnabled: recorder.isEnabled

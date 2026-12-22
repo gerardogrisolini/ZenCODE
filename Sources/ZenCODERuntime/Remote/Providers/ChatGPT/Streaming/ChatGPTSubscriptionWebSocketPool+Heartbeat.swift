@@ -42,11 +42,10 @@ extension ChatGPTSubscriptionWebSocketPool {
         heartbeatID: UInt64
     ) -> Task<Void, Never> {
         let interval = heartbeatIntervalNanoseconds
-        let sleep = heartbeatSleep
         return Task(name: "ChatGPT WebSocket pool background task") { [weak self] in
             await Self.runHeartbeat(
                 intervalNanoseconds: interval,
-                sleep: sleep,
+                sleep: { try await Task.sleep(nanoseconds: $0) },
                 shouldRetire: { [weak self] in
                     guard let self else {
                         return true
@@ -120,7 +119,7 @@ extension ChatGPTSubscriptionWebSocketPool {
         heartbeatID: UInt64
     ) -> Bool {
         state.withLock { state in
-            let now = monotonicClock()
+            let now = ContinuousClock.now
             guard let entry = state.entries[sessionID],
                   entry.task === webSocketTask,
                   !entry.isBusy,
@@ -131,7 +130,7 @@ extension ChatGPTSubscriptionWebSocketPool {
                 || Self.hasReachedMaximumConnectionAge(
                     openedAt: entry.openedAt,
                     now: now,
-                    maximumConnectionAge: maximumConnectionAge
+                    maximumConnectionAge: Self.defaultMaximumConnectionAge
                 )
         }
     }
@@ -150,15 +149,12 @@ extension ChatGPTSubscriptionWebSocketPool {
     }
 
     static func waitUntilReady(
-        maximumAttempts: Int = defaultConnectionReadinessAttempts,
-        retryDelayNanoseconds: UInt64 =
-            defaultConnectionReadinessRetryDelayNanoseconds,
         sleep: @escaping @Sendable (UInt64) async throws -> Void = { delay in
             try await Task.sleep(nanoseconds: delay)
         },
         ping: @escaping @Sendable () async throws -> Void
     ) async throws {
-        let attemptLimit = max(maximumAttempts, 1)
+        let attemptLimit = max(defaultConnectionReadinessAttempts, 1)
         var attempt = 1
 
         while true {
@@ -175,7 +171,7 @@ extension ChatGPTSubscriptionWebSocketPool {
                 }
 
                 let multiplier = UInt64(1) << UInt64(min(attempt - 1, 3))
-                try await sleep(retryDelayNanoseconds * multiplier)
+                try await sleep(defaultConnectionReadinessRetryDelayNanoseconds * multiplier)
                 attempt += 1
             }
         }
@@ -248,6 +244,6 @@ extension ChatGPTSubscriptionWebSocketPool {
 
     func dispose(_ entry: Entry) {
         entry.heartbeatTask?.cancel()
-        closeWebSocketTask(entry.task)
+        Self.close(entry.task)
     }
 }

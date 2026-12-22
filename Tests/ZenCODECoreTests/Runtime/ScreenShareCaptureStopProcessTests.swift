@@ -7,7 +7,6 @@
 
 import FeatureKit
 import Foundation
-import Synchronization
 import Testing
 @testable import ZenCODERuntime
 
@@ -20,11 +19,7 @@ struct ScreenShareCaptureStopProcessTests {
     @Test
     func shuttingTheExecutorDownSendsTheStopToTheLiveChild() async throws {
         try await withScriptedFeature { feature, fixture in
-            let started = await fixture.executor.execute(
-                sessionID: "session-1",
-                toolCall: screenCall("start"),
-                workingDirectory: feature.root
-            )
+            let started = await fixture.execute(screenCall("start"), in: feature.root)
             #expect(started.status != .failed, "\(started.output)")
             #expect(fixture.share.activeOwner() == fixture.owner("session-1"))
             #expect(await fixture.runtime.persistentProcessesByFeatureID.count == 1)
@@ -43,11 +38,7 @@ struct ScreenShareCaptureStopProcessTests {
     @Test
     func closingTheSessionSendsTheStopToTheLiveChild() async throws {
         try await withScriptedFeature { feature, fixture in
-            let started = await fixture.executor.execute(
-                sessionID: "session-1",
-                toolCall: screenCall("start"),
-                workingDirectory: feature.root
-            )
+            let started = await fixture.execute(screenCall("start"), in: feature.root)
             #expect(started.status != .failed, "\(started.output)")
 
             // Another session closing is not the owner's: nothing is stopped.
@@ -65,11 +56,7 @@ struct ScreenShareCaptureStopProcessTests {
     @Test
     func aDelayedStopTargetsOnlyTheRetiredCapture() async throws {
         try await withScriptedFeature { feature, fixture in
-            let started = await fixture.executor.execute(
-                sessionID: "session-1",
-                toolCall: screenCall("start"),
-                workingDirectory: feature.root
-            )
+            let started = await fixture.execute(screenCall("start"), in: feature.root)
             #expect(started.status != .failed, "\(started.output)")
             #expect(feature.screenActions() == ["start"])
 

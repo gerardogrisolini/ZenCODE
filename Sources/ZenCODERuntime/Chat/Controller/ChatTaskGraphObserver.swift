@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 /// Publishes the session's task-graph overview while the graph changes.
 ///
@@ -41,10 +40,6 @@ final class ChatTaskGraphObserver {
     /// How long a burst of graph changes settles before the observer publishes.
     nonisolated static let debounceInterval: Duration = .milliseconds(150)
 
-    /// Waits out the debounce. A test replaces it with a gate it opens itself,
-    /// before the observer starts.
-    var sleep: @Sendable (Duration) async throws -> Void
-
     /// The task that consumes the graph events; `nil` while the observer is
     /// stopped.
     private(set) var observerTask: Task<Void, Never>?
@@ -53,19 +48,12 @@ final class ChatTaskGraphObserver {
     /// drains it before returning.
     private(set) var pendingPublication: Task<Void, Never>?
 
-    nonisolated init(
-        sleep: @escaping @Sendable (Duration) async throws -> Void = ChatTaskGraphObserver.defaultSleep
-    ) {
-        self.sleep = sleep
+    nonisolated init() {
     }
 
     deinit {
         observerTask?.cancel()
         pendingPublication?.cancel()
-    }
-
-    nonisolated static func defaultSleep(_ duration: Duration) async throws {
-        try await Task.sleep(for: duration)
     }
 
     /// Stops the running observer, then subscribes to the graph events of the
@@ -96,11 +84,10 @@ final class ChatTaskGraphObserver {
                 guard let self, !Task.isCancelled else { break }
                 let previousPublication = self.pendingPublication
                 previousPublication?.cancel()
-                let sleep = self.sleep
                 self.pendingPublication = Task(
                     name: "ZenCODE.Chat.task-graph-publication"
                 ) { [weak controller] in
-                    try? await sleep(Self.debounceInterval)
+                    try? await Task.sleep(for: Self.debounceInterval)
                     await previousPublication?.value
                     guard !Task.isCancelled, let controller else { return }
                     await controller.publishReservedTaskGraphOverview(

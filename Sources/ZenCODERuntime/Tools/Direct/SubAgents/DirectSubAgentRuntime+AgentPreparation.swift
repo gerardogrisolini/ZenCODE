@@ -180,8 +180,7 @@ extension DirectSubAgentRuntime {
     /// it unchanged.
     static func resolvedAgentWorkingDirectory(
         _ value: String,
-        coordinatorDirectory: URL,
-        fileManager: FileManager = .default
+        coordinatorDirectory: URL
     ) throws -> URL {
         let expandedPath = NSString(string: value).expandingTildeInPath
         let candidate = expandedPath.hasPrefix("/")
@@ -191,7 +190,7 @@ extension DirectSubAgentRuntime {
         let root = coordinatorDirectory.standardizedFileURL.resolvingSymlinksInPath()
         let rootPrefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
         var isDirectory: ObjCBool = false
-        guard fileManager.fileExists(atPath: resolved.path, isDirectory: &isDirectory),
+        guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDirectory),
               isDirectory.boolValue,
               resolved.path == root.path || resolved.path.hasPrefix(rootPrefix) else {
             throw DirectSubAgentRuntimeError.invalidArgument(

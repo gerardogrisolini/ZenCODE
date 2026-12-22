@@ -197,18 +197,12 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
     ///     the first update, and the reload key the reads start from.
     ///   - source: Where the snapshots and the transcript are read.
     ///   - readAloud: Takes each new answer of the agent to read aloud.
-    ///   - updateInterval: The shortest time between two applied updates
-    ///     that do not change the agent's lifecycle.
-    ///   - resubscribeInterval: The wait before a finished stream is
-    ///     subscribed again.
     ///   - sleep: Waits for a duration; throws when the task is cancelled.
     init(
         agentID: String,
         snapshot: DirectSubAgentRuntime.AgentSnapshot?,
         source: ZenSubAgentTranscriptSource,
         readAloud: @escaping (String) -> Void = { _ in },
-        updateInterval: Duration = ZenSubAgentTranscriptModel.defaultUpdateInterval,
-        resubscribeInterval: Duration = ZenSubAgentTranscriptModel.defaultResubscribeInterval,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.agentID = agentID
@@ -218,8 +212,8 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
         reloadKey = snapshot.map(TerminalSubAgentReloadKey.init)
         self.source = source
         self.readAloud = readAloud
-        self.updateInterval = updateInterval
-        self.resubscribeInterval = resubscribeInterval
+        self.updateInterval = ZenSubAgentTranscriptModel.defaultUpdateInterval
+        self.resubscribeInterval = ZenSubAgentTranscriptModel.defaultResubscribeInterval
         self.sleep = sleep
     }
 

@@ -4,7 +4,6 @@ import NIOHTTP1
 import NIOPosix
 import NIOSSL
 import NIOWebSocket
-import Synchronization
 
 extension RemoteTransportCore {
     func connectWebSocketWithoutTimeout(
@@ -242,10 +241,9 @@ extension RemoteTransportCore {
     /// every connection with the same trust configuration.
     static func makeTLSHandler(
         serverHostname: String,
-        tls: RemoteTransportTLSConfiguration,
-        contextCache: RemoteTransportTLSContextCache = .shared
+        tls: RemoteTransportTLSConfiguration
     ) throws -> NIOSSLClientHandler {
-        let context = try contextCache.context(for: tls)
+        let context = try RemoteTransportTLSContextCache.shared.context(for: tls)
         return try NIOSSLClientHandler(context: context, serverHostname: serverHostname)
     }
 

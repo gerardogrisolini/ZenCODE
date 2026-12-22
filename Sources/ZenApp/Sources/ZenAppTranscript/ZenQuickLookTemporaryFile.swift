@@ -56,16 +56,12 @@ enum ZenQuickLookTemporaryFile {
     /// Returns the URL of the file.
     /// - Throws: when `filename` is not a plain file name, or the directory or
     ///   the file cannot be created; the directory is not left behind.
-    static func write(
-        _ data: Data,
-        filename: String,
-        under root: URL = FileManager.default.temporaryDirectory
-    ) throws -> URL {
+    static func write(_ data: Data, filename: String) throws -> URL {
         guard !filename.isEmpty, filename != ".", filename != "..", !filename.contains("/") else {
             throw CocoaError(.fileWriteInvalidFileName)
         }
         let fileManager = FileManager.default
-        let directory = root.appending(
+        let directory = FileManager.default.temporaryDirectory.appending(
             path: "\(directoryPrefix)\(UUID().uuidString)",
             directoryHint: .isDirectory
         )

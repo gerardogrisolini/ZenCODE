@@ -1,3 +1,4 @@
+import FeatureKit
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -141,27 +142,6 @@ actor JiraRESTService {
         }
     }
 
-    /// RFC 3986 unreserved characters. Everything else in a query name or
-    /// value is percent-encoded, including `+`, which Jira (like every
-    /// `application/x-www-form-urlencoded` parser) would otherwise decode as a
-    /// space, and `&`/`=`, which would split the parameter.
-    private static let queryUnreserved = CharacterSet(
-        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
-    )
-
-    static func percentEncodedQuery(_ items: [URLQueryItem]) -> String? {
-        guard !items.isEmpty else { return nil }
-        func encode(_ value: String) -> String {
-            value.addingPercentEncoding(withAllowedCharacters: queryUnreserved) ?? ""
-        }
-        return items
-            .map { item in
-                guard let value = item.value else { return encode(item.name) }
-                return "\(encode(item.name))=\(encode(value))"
-            }
-            .joined(separator: "&")
-    }
-
     private func request(
         path: String,
         queryItems: [URLQueryItem],
@@ -171,7 +151,7 @@ actor JiraRESTService {
             throw JiraToolsError.requestFailed("Unable to build Jira request URL.")
         }
         components.path = path.hasPrefix("/") ? path : "/\(path)"
-        components.percentEncodedQuery = Self.percentEncodedQuery(queryItems)
+        components.percentEncodedQuery = FeatureAPIPath.percentEncodedQuery(queryItems)
         guard let url = components.url else { throw JiraToolsError.requestFailed("Unable to build Jira request URL.") }
         try Self.requireHTTPS(url)
 

@@ -12,15 +12,12 @@ extension MemoryGraphStore {
 
     /// What ``cleanup(_:now:)`` would change right now. Reads one coherent
     /// snapshot and mutates nothing: no save, no backup.
-    package func cleanupPreview(
-        _ policy: MemoryCleanupPolicy,
-        now: Date = Date()
-    ) async throws -> MemoryCleanupReport {
+    package func cleanupPreview(_ policy: MemoryCleanupPolicy) async throws -> MemoryCleanupReport {
         let graph = try await engine.freshSnapshotForReadOnly()
         return MemoryCleanup.plan(
             graph,
             policy: policy,
-            now: now,
+            now: Date(),
             embeddingModel: embedder?.modelID
         ).report
     }

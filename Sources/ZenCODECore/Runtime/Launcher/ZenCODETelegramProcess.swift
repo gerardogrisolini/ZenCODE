@@ -31,17 +31,9 @@ struct ZenCODETelegramLog: Sendable {
     typealias Sink = @Sendable (String) -> Void
 
     private let sink: Sink
-    private let timeZone: TimeZone
-    private let now: @Sendable () -> Date
 
-    init(
-        timeZone: TimeZone = .current,
-        now: @escaping @Sendable () -> Date = { Date() },
-        sink: @escaping Sink
-    ) {
+    init(sink: @escaping Sink) {
         self.sink = sink
-        self.timeZone = timeZone
-        self.now = now
     }
 
     /// The log of the process: the preserved standard error
@@ -53,7 +45,7 @@ struct ZenCODETelegramLog: Sendable {
 
     /// Logs `text`, one timestamped line for each line that is not blank.
     func log(_ text: String) {
-        let lines = Self.formattedLines(text, date: now(), timeZone: timeZone)
+        let lines = Self.formattedLines(text, date: Date(), timeZone: .current)
         guard !lines.isEmpty else { return }
         sink(lines)
     }
@@ -295,13 +287,12 @@ final class ZenCODETelegramSignalMonitor: @unchecked Sendable {
     /// a test passes signals of its own) for the rest of the process.
     static func start(
         log: ZenCODETelegramLog,
-        signals: [HandledSignal] = processSignals,
         forceExit: @escaping @Sendable () -> Void
     ) -> ZenCODETelegramSignalMonitor {
         let (stopSignals, continuation) = AsyncStream.makeStream(of: ZenCODETelegramStopSignal.self)
         let latch = ZenCODETelegramStopSignalLatch()
         var sources: [any DispatchSourceSignal] = []
-        for handled in signals {
+        for handled in processSignals {
             let previous = signal(handled.signalNumber, SIG_IGN)
             if dispositionValue(previous) == dispositionValue(SIG_ERR) { continue }
             if handled.keepsInheritedIgnore, dispositionValue(previous) == dispositionValue(SIG_IGN) {

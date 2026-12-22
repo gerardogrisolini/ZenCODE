@@ -326,8 +326,6 @@ extension TerminalChat {
         var formatter = TerminalMarkdownStreamFormatter(
             isEnabled: standardErrorIsTerminal,
             renderWidth: width,
-            // Only renderer-owned SGR may reach the detail view, never OSC.
-            supportsHyperlinks: false,
             removesUnbalancedStrongMarkers: true
         )
         let logicalRows = subAgentTranscriptLogicalRows(formatter.consume(markdown) + formatter.finish())
@@ -385,8 +383,7 @@ extension TerminalChat {
             },
             contentInsetWidth: 0,
             // The canonical renderer reserves its own final safety column.
-            columnWidth: width + 1,
-            includesSourceChanges: false
+            columnWidth: width + 1
         )
         let reset = TerminalStyle.reset
         let compactRows = rows.compactRows.enumerated().map { index, row in

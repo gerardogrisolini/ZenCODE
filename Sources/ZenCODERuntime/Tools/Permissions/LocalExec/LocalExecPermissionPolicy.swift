@@ -29,13 +29,10 @@ package enum LocalExecPermissionPolicy {
         LocalExecCommandParser.authorizationCandidates(in: command).map(\.identity)
     }
 
-    package static func isCommandPersistentlyAllowed(
-        _ command: String,
-        permissions: AgentPermissionsManifest? = persistedPermissions()
-    ) -> Bool {
+    package static func isCommandPersistentlyAllowed(_ command: String) -> Bool {
         areCommandIdentitiesPersistentlyAllowed(
             persistedCommandPermissionIdentities(for: command),
-            permissions: permissions
+            permissions: persistedPermissions()
         )
     }
 

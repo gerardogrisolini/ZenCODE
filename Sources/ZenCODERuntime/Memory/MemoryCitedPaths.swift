@@ -50,17 +50,13 @@ enum MemoryCitedPaths {
     /// Cited paths that do not exist under `workspaceRoot`, deduplicated and in
     /// order of first appearance, in their normalized textual form (without
     /// punctuation, line suffix, fragment, leading `./` or trailing `/`).
-    static func missing(
-        in text: String,
-        workspaceRoot: URL,
-        fileManager: FileManager = .default
-    ) -> [String] {
-        guard let lookup = lookup(for: text, workspaceRoot: workspaceRoot, fileManager: fileManager) else {
+    static func missing(in text: String, workspaceRoot: URL) -> [String] {
+        guard let lookup = lookup(for: text, workspaceRoot: workspaceRoot) else {
             return []
         }
         return candidates(in: text, lookup: lookup)
             .filter {
-                !fileManager.fileExists(atPath: $0.path)
+                !FileManager.default.fileExists(atPath: $0.path)
                     && !isNamedLikeExistingEntry($0.path, lookup: lookup)
             }
             .map(\.display)
@@ -72,18 +68,14 @@ enum MemoryCitedPaths {
     /// first appearance. An absolute token and a relative one naming the same
     /// file count once; the root itself is not a path of the entry and is left
     /// out.
-    static func existing(
-        in text: String,
-        workspaceRoot: URL,
-        fileManager: FileManager = .default
-    ) -> [String] {
-        guard let lookup = lookup(for: text, workspaceRoot: workspaceRoot, fileManager: fileManager) else {
+    static func existing(in text: String, workspaceRoot: URL) -> [String] {
+        guard let lookup = lookup(for: text, workspaceRoot: workspaceRoot) else {
             return []
         }
         var seen = Set<String>()
         var existing: [String] = []
         for candidate in candidates(in: text, lookup: lookup)
-        where fileManager.fileExists(atPath: candidate.path) {
+        where FileManager.default.fileExists(atPath: candidate.path) {
             guard candidate.path.hasPrefix(lookup.rootPrefix) else {
                 continue
             }
@@ -153,11 +145,11 @@ enum MemoryCitedPaths {
 
     /// The one-line note for `paths`, or `nil` when none is missing. At most
     /// `limit` paths are named; the remainder is only counted.
-    static func note(forMissing paths: [String], limit: Int = 5) -> String? {
+    static func note(forMissing paths: [String]) -> String? {
         guard !paths.isEmpty else {
             return nil
         }
-        let shown = paths.prefix(max(limit, 1))
+        let shown = paths.prefix(5)
         var note = "Not found in the current checkout (verify before relying on this entry): "
         note += shown.map { "`\($0)`" }.joined(separator: ", ")
         if paths.count > shown.count {
@@ -168,11 +160,7 @@ enum MemoryCitedPaths {
 
     /// The root as the heuristic sees it, or `nil` when `text` cannot cite a
     /// path (it has no `/`) and the root need not be listed.
-    private static func lookup(
-        for text: String,
-        workspaceRoot: URL,
-        fileManager: FileManager
-    ) -> Lookup? {
+    private static func lookup(for text: String, workspaceRoot: URL) -> Lookup? {
         guard text.contains("/") else {
             return nil
         }
@@ -180,8 +168,8 @@ enum MemoryCitedPaths {
         return Lookup(
             rootPath: rootPath,
             rootPrefix: rootPath.hasSuffix("/") ? rootPath : rootPath + "/",
-            rootEntries: Set((try? fileManager.contentsOfDirectory(atPath: rootPath)) ?? []),
-            fileManager: fileManager
+            rootEntries: Set((try? FileManager.default.contentsOfDirectory(atPath: rootPath)) ?? []),
+            fileManager: .default
         )
     }
 

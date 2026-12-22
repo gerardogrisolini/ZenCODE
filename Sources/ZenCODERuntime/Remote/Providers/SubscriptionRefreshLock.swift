@@ -30,12 +30,9 @@ enum SubscriptionRefreshLock {
     static let defaultTimeout: Duration = .seconds(30)
     private static let pollInterval: Duration = .milliseconds(100)
 
-    static func withLock<T>(
-        timeout: Duration = defaultTimeout,
-        _ body: () async throws -> T
-    ) async throws -> T {
+    static func withLock<T>(_ body: () async throws -> T) async throws -> T {
         #if canImport(Darwin) || canImport(Glibc)
-        let descriptor = try await acquire(timeout: timeout)
+        let descriptor = try await acquire(timeout: defaultTimeout)
         defer {
             if let descriptor {
                 _ = flock(descriptor, LOCK_UN)

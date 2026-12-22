@@ -491,3 +491,10 @@ extension RemoteGenerationClient {
         return expanded
     }
 }
+
+extension DirectAgentToolCall {
+    /// The call as an entry of an assistant message's `tool_calls`.
+    var functionCallPayload: [String: Any] {
+        ["id": id, "type": "function", "function": ["name": name, "arguments": argumentsJSON]]
+    }
+}

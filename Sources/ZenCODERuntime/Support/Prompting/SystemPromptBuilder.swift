@@ -489,32 +489,4 @@ public enum SystemPromptBuilder {
         Prefer concrete tool evidence over assumptions. Search before broad reads, read before edits, and keep edits narrowly scoped to the user's request. When inspecting unfamiliar or large files, prefer compact orientation tools such as `local.inspect` and `search.locate`, then read only the specific ranges needed with `local.read` offset/limit. Preserve unrelated user changes and do not revert work you did not make. Prefer dedicated tools when they are exposed; use shell execution only for work not covered by a dedicated tool. Validate important changes with the available build, test, lint, or diagnostic tools when the risk justifies it. Write tests only when they are genuinely useful and relevant to the change; this does not restrict running existing tests.
         """
     }
-
-    private static var standaloneLanguageSection: String {
-        responseLanguageSection()
-    }
-
-    private static var standaloneTurnClosingInstruction: String {
-        "Once the requested work is complete and no tool call is needed, stop."
-    }
-
-    private static func normalized(_ value: String) -> String {
-        value
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func joined(_ sections: [String?]) -> String {
-        sections
-            .compactMap { section in
-                guard let section else {
-                    return nil
-                }
-
-                let normalizedSection = normalized(section)
-                return normalizedSection.isEmpty ? nil : normalizedSection
-            }
-            .joined(separator: "\n\n")
-    }
 }

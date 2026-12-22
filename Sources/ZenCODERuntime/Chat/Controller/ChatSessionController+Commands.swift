@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 /// What `/sessions` does, read from its arguments
 /// (``ChatSessionController/savedSessionCommandAction(rawArguments:)``).

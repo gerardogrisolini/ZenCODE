@@ -192,20 +192,15 @@ public final class TerminalInteractiveLineReader: Sendable {
         readSingleKeyInternal(prompt: prompt, shouldCancel: nil)
     }
 
-    func readSingleKey(
-        prompt: String,
-        shouldCancel: @escaping @Sendable () -> Bool,
-        screen: TerminalPrimaryScreen? = nil
-    ) -> String? {
-        readSingleKeyInternal(prompt: prompt, shouldCancel: shouldCancel, screen: screen)
+    func readSingleKey(prompt: String, shouldCancel: @escaping @Sendable () -> Bool) -> String? {
+        readSingleKeyInternal(prompt: prompt, shouldCancel: shouldCancel)
     }
 
     private func readSingleKeyInternal(
         prompt: String,
-        shouldCancel: (@Sendable () -> Bool)?,
-        screen injectedScreen: TerminalPrimaryScreen? = nil
+        shouldCancel: (@Sendable () -> Bool)?
     ) -> String? {
-        let modal = (injectedScreen ?? TerminalPrimaryScreen.active).map { TerminalModalSession(screen: $0) }
+        let modal = TerminalPrimaryScreen.active.map { TerminalModalSession(screen: $0) }
         defer { modal?.close() }
         if let modal {
             modal.updateDialog(TerminalDialogPresentation(prompt: prompt))

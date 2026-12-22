@@ -19,13 +19,12 @@ struct OutputBuffer: Sendable {
         var skippedDropped: Bool
     }
 
-    let capacity: Int
+    let capacity: Int = DebugLimits.outputBufferBytes
     private(set) var entries: [Entry] = []
     private(set) var endOffset = 0
     private var storedBytes = 0
 
-    init(capacity: Int = DebugLimits.outputBufferBytes) {
-        self.capacity = capacity
+    init() {
     }
 
     var firstAvailableOffset: Int { entries.first?.offset ?? endOffset }

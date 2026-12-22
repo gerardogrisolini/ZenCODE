@@ -164,7 +164,6 @@ extension TerminalStatusBar {
             - inputPanelSuggestionRowCountLocked(state: &state)
             - 1
         return Self.sharedChatReaderReservedRows(
-            isOpen: true,
             availableRows: available,
             dockRowCount: dock.rows(width: statusBoxContentWidthLocked(state: &state)).count
         )
@@ -173,14 +172,9 @@ extension TerminalStatusBar {
     /// The rows an open reader claims when `availableRows` are left in the
     /// bottom-panel budget and its selected message needs `dockRowCount` rows:
     /// header, body and footer together, or its header alone when those do not
-    /// fit, or nothing when the budget is gone. A closed reader has no visible
-    /// state at all, whatever the messages it retains: it claims no row.
-    static func sharedChatReaderReservedRows(
-        isOpen: Bool,
-        availableRows: Int,
-        dockRowCount: Int
-    ) -> Int {
-        guard isOpen, availableRows > 0 else { return 0 }
+    /// fit, or nothing when the budget is gone.
+    static func sharedChatReaderReservedRows(availableRows: Int, dockRowCount: Int) -> Int {
+        guard availableRows > 0 else { return 0 }
         let fullDockRows = min(8, max(1, dockRowCount) + 2, availableRows)
         return fullDockRows >= 3 ? fullDockRows : 1
     }

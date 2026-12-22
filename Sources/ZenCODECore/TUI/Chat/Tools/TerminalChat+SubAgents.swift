@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 import ZenCODERuntime
 
 extension TerminalChat {
@@ -70,8 +69,7 @@ extension TerminalChat {
     func renderSubAgentOverview(
         _ overview: ChatSubAgentOverview,
         origin: ChatOverviewOrigin,
-        publication: ChatOverviewPublication?,
-        force: Bool = false
+        publication: ChatOverviewPublication?
     ) async {
         let publicationRevision = publication.flatMap { $0.revision > 0 ? $0.revision : nil }
         let snapshots = overview.snapshots
@@ -80,7 +78,7 @@ extension TerminalChat {
         let maximumInPlaceRows = await statusBar.scrollableOutputRowCapacity()
         let renderOrigin: TerminalChatRenderCoordinator.OverviewPublicationOrigin =
             origin == .automatic ? .automatic : .explicit
-        guard force || !snapshots.isEmpty else {
+        guard !snapshots.isEmpty else {
             await renderCoordinator.clearSubAgentOverview(
                 revision: publicationRevision,
                 maximumInPlaceRows: maximumInPlaceRows,
@@ -107,8 +105,6 @@ extension TerminalChat {
             partialResponses: partialResponses,
             responses: responses,
             revision: publicationRevision,
-            force: force,
-            rememberSignature: true,
             origin: renderOrigin,
             // The runtime marks the current wave while producing the
             // snapshots (see ``ChatSubAgentOverview/currentBatchID``).

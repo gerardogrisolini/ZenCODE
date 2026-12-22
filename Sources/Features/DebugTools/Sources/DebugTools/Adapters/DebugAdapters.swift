@@ -167,11 +167,10 @@ enum ProbeRunner {
         _ executable: String,
         _ arguments: [String],
         environment: [String: String],
-        timeout: Double = 8,
-        workingDirectory: String? = nil
+        timeout: Double = 8
     ) -> AdapterEnvironment.CommandResult? {
         guard let process = try? ProcessSpawner.spawn(
-            executable: executable, arguments: arguments, environment: environment, workingDirectory: workingDirectory
+            executable: executable, arguments: arguments, environment: environment, workingDirectory: nil
         ) else { return nil }
         process.closeStdin()
         let collected = CollectedOutput()
