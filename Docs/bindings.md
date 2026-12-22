@@ -294,7 +294,8 @@ from the Hugging Face datasets server, `https://datasets-server.huggingface.co/r
 It reads pages of 100 rows, at most 10 pages: the first 1000 rows of the split,
 whatever their category; a longer split is read only up to there. Only the
 `overall` rows that have a model name and a score count. A missing or unexpected
-rank, publish date, or cost is treated as absent and never fails the download.
+rank, organization, margin of error, publish date, or cost is treated as absent and
+never fails the download.
 Nothing is cached or kept: no file of ZenCODE holds a copy, the ranking and the
 matching exist only in memory while the action runs, and the next time you choose
 the action the ranking is downloaded again.
@@ -376,22 +377,31 @@ model are **duplicates**.
   lowest excluded, moves to its nearest end. The order of the models never changes.
 - **Fewer than three different scores** cannot cover three ranges: the scale is then
   the one of the whole leaderboard, and 5 when every score of it is equal.
+- **Ties.** The ranking gives each score with its margin of error. When the margins
+  of two models of the same organization overlap, the one whose Arena name has the
+  newer version goes first, and the two swap their places and capabilities: `GPT-6.2
+  Sol` goes before `GPT-6.1 Terra`, which is ahead by less than the margin. The menu
+  still shows the score of each. Models of other organizations keep their places, and
+  a model never goes past one that is better beyond the margin.
 
 ### Policy of each role
 
-The ranked models are ordered by score, best first (the catalog order settles a
-tie), and each role takes its bindings from that order:
+The ranked models are ordered by score, best first (the newer version goes first in a
+tie within an organization, as above, and the catalog order settles an equal score),
+and each role takes its bindings from that order:
 
 | Role | Bindings | Default |
 | --- | --- | --- |
-| `developer` | all in 1–3 and 4–6, and the best two of 7–10 without the first of all | the lowest of its models in 7–10 |
+| `developer` | all in 4–6 and 7–10 without the first of all | the lowest of its models in 7–10 |
 | `builder` | the first | the first |
 | `planner`, `reviewer` | the first two | the first |
 | `generic` (Assistant) | the default of `developer` | the same |
 | `reporter`, `tester` | the two of 1–3 and the two of 4–6 that cost the least per task, and the lowest of 7–10 | the best of its models in 4–6 |
 
 - **Developer** leaves the best model to Planner, Reviewer, and Builder, unless it is
-  the only one in 7–10. With no model in 7–10, its default is its best model.
+  the only one in 7–10. With no model in 7–10, its default is its best model. The
+  models of 1–3 are too weak for its work: simple tasks go to its lowest binding, and
+  only when every ranked model is in 1–3 does it take the best of them.
 - **Reporter** and **Tester:** a model with no cost in the ranking comes after the
   ones with a cost, and the better score settles a tie. With no model in 4–6, the
   default is the best one of 1–3, otherwise the one of 7–10.

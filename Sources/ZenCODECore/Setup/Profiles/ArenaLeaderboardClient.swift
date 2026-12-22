@@ -14,7 +14,11 @@ struct ArenaLeaderboardEntry: Equatable, Sendable {
     /// The Arena model name, with the thinking level in a final parenthesis
     /// when the row is for one, such as `claude-opus-4-5-20251101 (high)`.
     let modelName: String
+    /// Who makes the model, such as `openai`.
+    let organization: String?
     let score: Double
+    /// `score_ci_lower`…`score_ci_upper`: the margin of error of the score.
+    let scoreInterval: ClosedRange<Double>?
     let rank: Int
     /// `leaderboard_publish_date` as the server writes it.
     let publishDate: String?
@@ -123,9 +127,10 @@ struct ArenaLeaderboardClient: Sendable {
     /// `category` equal to `overall` and with a `model_name` and a `score` are
     /// kept, in order; the others, and the elements of `rows` that are not
     /// objects, are skipped without an error. The secondary columns (`rank`,
-    /// the publish date and the cost) never drop a row: one that is missing,
-    /// `null` or of an unexpected type reads as 0 for the rank and as `nil` for
-    /// the others. A body that is not JSON, or that has no `rows` array or no
+    /// the organization, the interval of the score, the publish date and the
+    /// cost) never drop a row: one that is missing, `null` or of an unexpected
+    /// type reads as 0 for the rank and as `nil` for the others, and so does an
+    /// interval without both ends in order. A body that is not JSON, or that has no `rows` array or no
     /// `num_rows_total`, throws ``ArenaLeaderboardError/invalidJSON``.
     static func entries(
         fromPage data: Data
@@ -173,7 +178,10 @@ struct ArenaLeaderboardClient: Sendable {
     private struct Fields: Decodable {
         private enum CodingKeys: String, CodingKey {
             case modelName = "model_name"
+            case organization
             case score
+            case scoreLower = "score_ci_lower"
+            case scoreUpper = "score_ci_upper"
             case rank
             case category
             case publishDate = "leaderboard_publish_date"
@@ -181,7 +189,10 @@ struct ArenaLeaderboardClient: Sendable {
         }
 
         let modelName: String?
+        let organization: String?
         let score: Double?
+        let scoreLower: Double?
+        let scoreUpper: Double?
         /// Read as a number so that `3` and `3.0` both work.
         let rank: Double?
         let category: String?
@@ -193,6 +204,9 @@ struct ArenaLeaderboardClient: Sendable {
             modelName = try container.decodeIfPresent(String.self, forKey: .modelName)
             score = try container.decodeIfPresent(Double.self, forKey: .score)
             category = try container.decodeIfPresent(String.self, forKey: .category)
+            organization = try? container.decodeIfPresent(String.self, forKey: .organization)
+            scoreLower = try? container.decodeIfPresent(Double.self, forKey: .scoreLower)
+            scoreUpper = try? container.decodeIfPresent(Double.self, forKey: .scoreUpper)
             rank = try? container.decodeIfPresent(Double.self, forKey: .rank)
             publishDate = try? container.decodeIfPresent(String.self, forKey: .publishDate)
             costPerTask = try? container.decodeIfPresent(Double.self, forKey: .costPerTask)
@@ -206,9 +220,15 @@ struct ArenaLeaderboardClient: Sendable {
                   let score else {
                 return nil
             }
+            var scoreInterval: ClosedRange<Double>?
+            if let scoreLower, let scoreUpper, scoreLower <= scoreUpper {
+                scoreInterval = scoreLower...scoreUpper
+            }
             return ArenaLeaderboardEntry(
                 modelName: modelName,
+                organization: organization?.nilIfBlank,
                 score: score,
+                scoreInterval: scoreInterval,
                 rank: rank.flatMap { Int(exactly: $0) } ?? 0,
                 publishDate: publishDate?.nilIfBlank,
                 costPerTask: costPerTask

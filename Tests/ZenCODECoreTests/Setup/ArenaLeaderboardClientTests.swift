@@ -49,7 +49,9 @@ struct ArenaLeaderboardClientTests {
     ) -> ArenaLeaderboardEntry {
         ArenaLeaderboardEntry(
             modelName: name,
+            organization: nil,
             score: 1500.5,
+            scoreInterval: nil,
             rank: rank,
             publishDate: date,
             costPerTask: cost
@@ -79,14 +81,18 @@ struct ArenaLeaderboardClientTests {
         #expect(page.entries == [
             ArenaLeaderboardEntry(
                 modelName: "model-a",
+                organization: nil,
                 score: 1500.5,
+                scoreInterval: nil,
                 rank: 1,
                 publishDate: "2025-12-01",
                 costPerTask: 0.25
             ),
             ArenaLeaderboardEntry(
                 modelName: "model-b (high)",
+                organization: nil,
                 score: 1400,
+                scoreInterval: nil,
                 rank: 2,
                 publishDate: "2025-11-30",
                 costPerTask: 1
@@ -188,6 +194,25 @@ struct ArenaLeaderboardClientTests {
             Self.entry("object-cost", cost: nil),
             Self.entry("all-wrong", rank: 0, date: nil, cost: nil)
         ])
+    }
+
+    @Test
+    func theOrganizationAndTheIntervalOfTheScoreAreRead() throws {
+        func row(_ columns: String) -> String {
+            Self.rowElement(#"{"model_name": "m", "score": 0.13, "category": "overall", \#(columns)}"#)
+        }
+        let data = Self.page(total: 5, rows: [
+            row(#""organization": "openai", "score_ci_lower": 0.12, "score_ci_upper": 0.14"#),
+            row(#""organization": " ", "score_ci_lower": 0.12"#),
+            row(#""organization": null, "score_ci_lower": null, "score_ci_upper": 0.14"#),
+            row(#""organization": 7, "score_ci_lower": "low", "score_ci_upper": 0.14"#),
+            row(#""score_ci_lower": 0.14, "score_ci_upper": 0.12"#)
+        ])
+
+        let entries = try ArenaLeaderboardClient.entries(fromPage: data).entries
+
+        #expect(entries.map(\.organization) == ["openai", nil, nil, nil, nil])
+        #expect(entries.map(\.scoreInterval) == [0.12...0.14, nil, nil, nil, nil])
     }
 
     @Test

@@ -51,11 +51,15 @@ struct AgentBindingRankingTests {
         _ name: String,
         _ score: Double,
         cost: Double? = nil,
-        date: String? = nil
+        date: String? = nil,
+        by organization: String? = nil,
+        margin: Double? = nil
     ) -> ArenaLeaderboardEntry {
         ArenaLeaderboardEntry(
             modelName: name,
+            organization: organization,
             score: score,
+            scoreInterval: margin.map { score - $0...score + $0 },
             rank: 1,
             publishDate: date,
             costPerTask: cost
@@ -681,6 +685,75 @@ struct AgentBindingRankingTests {
         )
     }
 
+    /// `gpt-6.1-terra` 1500 and `gpt-6.2-sol` 1450 between a best and a lowest
+    /// model: 6 and 5 on 1000…2000, by score.
+    private static func order(
+        terra: ArenaLeaderboardEntry,
+        sol: ArenaLeaderboardEntry,
+        others: [ArenaLeaderboardEntry] = []
+    ) -> [String] {
+        let rows = [row("top", 2000), terra, sol, row("tiny", 1000)] + others
+        return assign(rows.map { model("p:\($0.modelName)") }, rows).ranked
+            .map { "\($0.arenaName) \($0.capability)" }
+    }
+
+    @Test
+    func theNewerVersionOfAnOrganizationWinsATieWithinTheMargins() throws {
+        let rows = [
+            Self.row("top", 2000, by: "acme", margin: 10),
+            Self.row("GPT-6.1 Terra", 1500, cost: 1, by: "openai", margin: 40),
+            Self.row("GPT-6.2 Sol", 1450, cost: 2, by: "openai", margin: 40),
+            Self.row("tiny", 1000, by: "acme", margin: 10)
+        ]
+
+        let result = Self.assign(rows.map { Self.model("p:\($0.modelName)") }, rows)
+
+        // They swap the places, and so the capabilities; each keeps its own score.
+        #expect(result.ranked.map(\.arenaName) == ["top", "GPT-6.2 Sol", "GPT-6.1 Terra", "tiny"])
+        #expect(result.ranked.map(\.capability) == [10, 6, 5, 1])
+        #expect(result.ranked.map(\.score) == [2000, 1450, 1500, 1000])
+        // Reporter and Tester follow the same order.
+        let reporter = try Self.profile(.reporter, in: result)
+        #expect(reporter.defaultModelBinding?.modelID == "p:GPT-6.2 Sol")
+        #expect(reporter.defaultModelBinding?.capability == 6)
+    }
+
+    @Test
+    func theScoreDecidesWhenTheTieRuleDoesNotApply() {
+        let byScore = ["top 10", "GPT-6.1 Terra 6", "GPT-6.2 Sol 5", "tiny 1"]
+        func terra(by organization: String? = "openai", margin: Double? = 40) -> ArenaLeaderboardEntry {
+            Self.row("GPT-6.1 Terra", 1500, by: organization, margin: margin)
+        }
+        func sol(by organization: String? = "openai", margin: Double? = 40) -> ArenaLeaderboardEntry {
+            Self.row("GPT-6.2 Sol", 1450, by: organization, margin: margin)
+        }
+
+        // Margins that do not touch, another organization, missing columns.
+        #expect(Self.order(terra: terra(margin: 20), sol: sol(margin: 20)) == byScore)
+        #expect(Self.order(terra: terra(), sol: sol(by: "acme")) == byScore)
+        #expect(Self.order(terra: terra(by: nil), sol: sol(by: nil)) == byScore)
+        #expect(Self.order(terra: terra(margin: nil), sol: sol()) == byScore)
+        // The same version, and a name without one.
+        #expect(Self.order(terra: terra(), sol: Self.row("GPT-6.1 Sol", 1450, by: "openai", margin: 40))
+            == ["top 10", "GPT-6.1 Terra 6", "GPT-6.1 Sol 5", "tiny 1"])
+        #expect(Self.order(terra: terra(), sol: Self.row("Sol", 1450, by: "openai", margin: 40))
+            == ["top 10", "GPT-6.1 Terra 6", "Sol 5", "tiny 1"])
+    }
+
+    @Test
+    func aTieMovesNeitherTheOtherOrganizationsNorPastABetterModel() {
+        let terra = Self.row("GPT-6.1 Terra", 1500, by: "openai", margin: 100)
+        let sol = Self.row("GPT-6.2 Sol", 1450, by: "openai", margin: 10)
+
+        // A model of another organization keeps the place between the two.
+        #expect(Self.order(terra: terra, sol: sol, others: [Self.row("other-9", 1480, by: "acme", margin: 100)])
+            == ["top 10", "GPT-6.2 Sol 6", "other-9 5", "GPT-6.1 Terra 5", "tiny 1"])
+        // `GPT-6 Mid` is better than Sol beyond the margins, so Sol stays
+        // below it, although it ties with Terra.
+        #expect(Self.order(terra: terra, sol: sol, others: [Self.row("GPT-6 Mid", 1480, by: "openai", margin: 10)])
+            == ["top 10", "GPT-6.1 Terra 6", "GPT-6 Mid 5", "GPT-6.2 Sol 5", "tiny 1"])
+    }
+
     // MARK: Policies
 
     private func expectPolicies(
@@ -703,8 +776,8 @@ struct AgentBindingRankingTests {
         try expectPolicies(
             models: [Self.alpha, Self.bravo, Self.charlie, Self.delta],
             [
-                // alpha, the best, is left to the roles below.
-                .developer: (["p:bravo", "p:charlie", "p:delta"], "p:bravo"),
+                // alpha, the best, is left to the roles below; delta (1) is too weak.
+                .developer: (["p:bravo", "p:charlie"], "p:bravo"),
                 .builder: (["p:alpha"], "p:alpha"),
                 .planner: (["p:alpha", "p:bravo"], "p:alpha"),
                 .reviewer: (["p:alpha", "p:bravo"], "p:alpha"),
@@ -721,8 +794,8 @@ struct AgentBindingRankingTests {
         try expectPolicies(
             models: [Self.delta, Self.alpha],
             [
-                // alpha is the only one in 7–10, so the others keep it too.
-                .developer: (["p:alpha", "p:delta"], "p:alpha"),
+                // alpha is the only one in 7–10, so Developer keeps it.
+                .developer: (["p:alpha"], "p:alpha"),
                 .builder: (["p:alpha"], "p:alpha"),
                 .planner: (["p:alpha", "p:delta"], "p:alpha"),
                 .reviewer: (["p:alpha", "p:delta"], "p:alpha"),
@@ -935,11 +1008,9 @@ struct AgentBindingRankingTests {
         let result = Self.assign(Self.bandRows.map { Self.model("p:\($0.modelName)") }, Self.bandRows)
 
         #expect(result.ranked.map(\.capability) == [10, 8, 6, 5, 5, 3, 2, 1])
-        // Every model up to 6, and in 7–10 not the first of all.
+        // Every model from 4 up but the first of all.
         let developer = Self.summary(try Self.profile(.developer, in: result))
-        #expect(developer.models == [
-            "p:strong", "p:dear", "p:unpriced", "p:middle", "p:weak", "p:small", "p:tiny"
-        ])
+        #expect(developer.models == ["p:strong", "p:dear", "p:unpriced", "p:middle"])
         #expect(developer.defaultID == "p:strong")
         let assistant = Self.summary(try Self.profile(.generic, in: result))
         #expect(assistant.models == ["p:strong"])
@@ -949,6 +1020,41 @@ struct AgentBindingRankingTests {
             #expect(summary.models == ["p:tiny", "p:small", "p:middle", "p:dear", "p:strong"])
             #expect(summary.defaultID == "p:dear")
         }
+    }
+
+    @Test
+    func developerTakesEveryComplexModelButTheFirstAndDefaultsToTheLowest() throws {
+        let rows = [
+            Self.row("top", 2000),
+            Self.row("second", 1900),
+            Self.row("third", 1850),
+            Self.row("lowest", 1700),
+            Self.row("middle", 1400),
+            Self.row("light", 1200),
+            Self.row("tiny", 1000)
+        ]
+
+        let result = Self.assign(rows.map { Self.model("p:\($0.modelName)") }, rows)
+
+        #expect(result.ranked.map(\.capability) == [10, 9, 9, 7, 5, 3, 1])
+        let developer = Self.summary(try Self.profile(.developer, in: result))
+        #expect(developer.models == ["p:second", "p:third", "p:lowest", "p:middle"])
+        #expect(developer.defaultID == "p:lowest")
+        let assistant = Self.summary(try Self.profile(.generic, in: result))
+        #expect(assistant.models == ["p:lowest"])
+    }
+
+    @Test
+    func developerTakesTheBestLightModelOnlyWhenThereIsNoOther() throws {
+        // 1000…2000: 1200 → 3, 1100 → 2.
+        let rows = [Self.row("light", 1200), Self.row("tiny", 1100), Self.row("lo", 1000), Self.row("hi", 2000)]
+
+        let result = Self.assign([Self.model("p:tiny"), Self.model("p:light")], rows)
+
+        #expect(result.ranked.map(\.capability) == [3, 2])
+        let developer = Self.summary(try Self.profile(.developer, in: result))
+        #expect(developer.models == ["p:light"])
+        #expect(developer.defaultID == "p:light")
     }
 
     @Test
@@ -1154,7 +1260,7 @@ struct AgentBindingRankingTests {
 
         #expect(result.conflict == nil)
         let expected: [AgentProfileRole: (count: Int, defaultModelID: String)] = [
-            .developer: (3, "p:bravo"),
+            .developer: (2, "p:bravo"),
             .builder: (1, "p:alpha"),
             .planner: (2, "p:alpha"),
             .reviewer: (2, "p:alpha"),
@@ -1173,7 +1279,7 @@ struct AgentBindingRankingTests {
             #expect(resolution.bindings.allSatisfy { $0.canonicalModelID == $0.binding.modelID })
         }
         #expect(try Self.profile(.developer, in: result).modelBindings.map(\.id)
-            == ["p:bravo", "p:charlie", "p:delta"])
+            == ["p:bravo", "p:charlie"])
         // The save keeps every binding and every default as they are.
         #expect(AgentProfileBindingReconciler.reconciledAgents(result.agents, models: models) == result.agents)
     }
@@ -1476,8 +1582,9 @@ struct AgentBindingRankingTests {
                 + "\nSource: Arena agent leaderboard (arena.ai), published 2025-12-02, CC BY 4.0"
                 + "\nAssigned from the Arena ranking: \(outcome).\n\n"
         )
-        // Seven roles: one for builder and generic, two for the others.
-        #expect(outcome == "12 bindings on 7 of 7 agents")
+        // Seven roles: two for planner, reviewer, reporter, and tester, one for
+        // the others (bravo, 1, is too weak for developer).
+        #expect(outcome == "11 bindings on 7 of 7 agents")
         let builder = try #require(agents.first { $0.role == .builder })
         #expect(builder.modelBindings.map(\.modelID) == ["p:alpha"])
     }

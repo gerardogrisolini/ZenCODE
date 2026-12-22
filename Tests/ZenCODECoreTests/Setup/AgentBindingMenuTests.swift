@@ -42,7 +42,15 @@ struct AgentBindingMenuTests {
     }
 
     private static func row(_ name: String, _ score: Double, date: String? = nil) -> ArenaLeaderboardEntry {
-        ArenaLeaderboardEntry(modelName: name, score: score, rank: 1, publishDate: date, costPerTask: nil)
+        ArenaLeaderboardEntry(
+            modelName: name,
+            organization: nil,
+            score: score,
+            scoreInterval: nil,
+            rank: 1,
+            publishDate: date,
+            costPerTask: nil
+        )
     }
 
     private static func agent(

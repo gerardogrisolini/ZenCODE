@@ -28,8 +28,8 @@ enum AgentBindingRanking {
     }
 
     /// A configured model found in the leaderboard, with the row that stands
-    /// for it: the Arena name and the score of that row, the capability the
-    /// score gives, and the thinking level the model uses for it.
+    /// for it: the Arena name and the score of that row, the capability of its
+    /// place (see ``places(of:)``), and the thinking level the model uses for it.
     struct RankedModel: Equatable {
         let model: AgentSettingsModelManifest
         /// The Arena model name of the row, without the final parenthesis.
@@ -47,7 +47,8 @@ enum AgentBindingRanking {
         /// The agents with the new bindings; the same count and order. With a
         /// `conflict`, the agents exactly as they were given.
         let agents: [AgentProfile]
-        /// The matched models with their standard row, by score, best first.
+        /// The matched models with their standard row, best first (see
+        /// ``places(of:)``).
         let ranked: [RankedModel]
         /// The configured models the leaderboard does not know and the ones that
         /// run locally, in catalog order.
@@ -79,7 +80,10 @@ enum AgentBindingRanking {
     ///   the highest of all the rows when none is compatible. Reporter and
     ///   Tester use the compatible row with the lowest `costPerTask` (the lowest
     ///   score when none has a cost), or the standard row when none is compatible.
-    /// - A binding takes its capability from the score of its row, on the scale
+    /// - The models are ordered by score, but between two of the same
+    ///   organization that the leaderboard cannot tell apart the newer version
+    ///   goes first (see ``places(of:)``).
+    /// - A binding takes its capability from the score of its place, on the scale
     ///   of the matched models, so that some model covers each of the bands 1–3,
     ///   4–6, and 7–10 (see ``CapabilityScale``).
     /// - A binding the agent already has is replaced when it resolves to a
@@ -115,8 +119,25 @@ enum AgentBindingRanking {
             matched.append(variants(of: model, in: match.group, version: match.version))
         }
         let scale = CapabilityScale(leaderboard: leaderboard.map(\.score), models: matched)
-        let standard = bestFirst(matched.map { ranked($0, by: $0.standard, scale: scale) })
-        let economy = bestFirst(matched.map { ranked($0, by: $0.economy, scale: scale) })
+        let standardPlaces = places(of: matched.map(\.standard))
+        var highest = Array(repeating: 0, count: matched.count)
+        for place in standardPlaces {
+            highest[place.index] = scale.capability(ofStandard: place.score)
+        }
+        let standard = standardPlaces.map { place in
+            ranked(matched[place.index], by: matched[place.index].standard, capability: highest[place.index])
+        }
+        let economy = places(of: matched.map(\.economy)).map { place in
+            let variants = matched[place.index]
+            let isStandard = variants.economy.entry.score == variants.standard.entry.score
+            return ranked(
+                variants,
+                by: variants.economy,
+                capability: isStandard
+                    ? highest[place.index]
+                    : scale.capability(of: place.score, atMost: highest[place.index])
+            )
+        }
 
         let rankedKeys = Set(standard.map { identityKey($0.model.id) })
         var updated: [AgentProfile] = []
@@ -256,22 +277,70 @@ enum AgentBindingRanking {
         value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
-    // MARK: - Policies
+    // MARK: - Order
 
-    /// `models` by score, best first; the catalog order settles a tie.
-    private static func bestFirst(_ models: [RankedModel]) -> [RankedModel] {
-        models.enumerated()
-            .sorted { $0.element.score != $1.element.score
-                ? $0.element.score > $1.element.score
-                : $0.offset < $1.offset }
-            .map(\.element)
+    /// A place in the order of the models: the index of the row that takes it,
+    /// and the score that gives its capability.
+    private struct Place {
+        var index: Int
+        let score: Double
     }
 
-    /// The bindings of a role, from the models by score, best first.
+    /// The places of `rows`, one for each model, best first.
+    ///
+    /// The order is the one of the scores; the catalog order settles a tie. Two
+    /// models of one organization whose score intervals overlap are a tie too, as
+    /// far as the leaderboard can tell, and the one with the newer version in its
+    /// Arena name goes first (`GPT-6.2 Sol` before `GPT-6.1 Terra`). They swap
+    /// their places, each with its score, so the models of the other
+    /// organizations stay where they are. A model never goes past one of its
+    /// organization that is better beyond the margin of error. Rows without an
+    /// organization, an interval, or a version keep the order of the scores.
+    private static func places(of rows: [Row]) -> [Place] {
+        var places = rows.enumerated()
+            .sorted { $0.element.entry.score != $1.element.entry.score
+                ? $0.element.entry.score > $1.element.entry.score
+                : $0.offset < $1.offset }
+            .map { Place(index: $0.offset, score: $0.element.entry.score) }
+        let slotsByOrganization = Dictionary(grouping: places.indices) {
+            normalizedKey(rows[places[$0].index].entry.organization ?? "")
+        }
+        for (organization, slots) in slotsByOrganization where !organization.isEmpty {
+            // Every swap puts a newer version before an older one, so this ends.
+            var swapped = true
+            while swapped {
+                swapped = false
+                for (upper, lower) in zip(slots, slots.dropFirst())
+                where isNewerTie(rows[places[lower].index], of: rows[places[upper].index]) {
+                    let index = places[upper].index
+                    places[upper].index = places[lower].index
+                    places[lower].index = index
+                    swapped = true
+                }
+            }
+        }
+        return places
+    }
+
+    /// Whether the score intervals of the two rows overlap and `row` is for a
+    /// newer version than `other`.
+    private static func isNewerTie(_ row: Row, of other: Row) -> Bool {
+        func version(_ row: Row) -> [Int]? {
+            splitVersion(splitDateToken(normalizedKey(row.name)).base)?.version
+        }
+        guard let interval = row.entry.scoreInterval, let otherInterval = other.entry.scoreInterval,
+              interval.overlaps(otherInterval),
+              let newer = version(row), let older = version(other) else { return false }
+        return older.lexicographicallyPrecedes(newer)
+    }
+
+    // MARK: - Policies
+
+    /// The bindings of a role, from the models in order, best first.
     ///
     /// | Role | Bindings | Default |
     /// | --- | --- | --- |
-    /// | developer | all in 1–6, the best two in 7–10 without the first of all | the lowest in 7–10 |
+    /// | developer | all in 4–10 without the first of all | the lowest in 7–10 |
     /// | builder | the first | the first |
     /// | planner, reviewer | the first two | the first |
     /// | generic | the default of developer | that one |
@@ -301,16 +370,16 @@ enum AgentBindingRanking {
 
     private typealias Selection = (models: [RankedModel], defaultModel: RankedModel)
 
-    /// The models of ``simpleBand`` and ``standardBand``, and the best two of
-    /// ``complexBand``. The first of all is left to Planner, Reviewer, and
-    /// Builder when another model is in that band. The default is the lowest
-    /// one selected there, otherwise the best selected.
+    /// The models of ``standardBand`` and ``complexBand``: the ones of
+    /// ``simpleBand`` are too weak to write code, and only when there is no other
+    /// the best of them is taken. The first of all is left to Planner, Reviewer,
+    /// and Builder when another model is in ``complexBand``. The default is the
+    /// lowest one selected there, otherwise the best selected.
     private static func developerSelection(from standard: [RankedModel]) -> Selection? {
         let complex = models(of: standard, in: complexBand)
-        let strong = complex.count > 1 ? Array(complex.dropFirst().prefix(2)) : complex
-        let selected = strong
-            + models(of: standard, in: standardBand)
-            + models(of: standard, in: simpleBand)
+        let strong = complex.count > 1 ? Array(complex.dropFirst()) : complex
+        let capable = strong + models(of: standard, in: standardBand)
+        let selected = capable.isEmpty ? Array(standard.prefix(1)) : capable
         return (strong.last ?? selected.first).map { (selected, $0) }
     }
 
@@ -414,12 +483,15 @@ enum AgentBindingRanking {
             standard = Dictionary(uniqueKeysWithValues: zip(scores, capabilities))
         }
 
-        /// The capability of `row`, one of the rows of `model`: never above the
-        /// one of its standard row.
-        func capability(of row: Row, model: Variants) -> Int {
-            let score = model.standard.entry.score
-            let highest = standard[score] ?? range.capability(of: score)
-            return row.entry.score == score ? highest : min(range.capability(of: row.entry.score), highest)
+        /// The capability of a standard row whose place has `score`.
+        func capability(ofStandard score: Double) -> Int {
+            standard[score] ?? range.capability(of: score)
+        }
+
+        /// The capability of another row whose place has `score`: never above
+        /// `highest`, the one of the standard row of its model.
+        func capability(of score: Double, atMost highest: Int) -> Int {
+            min(range.capability(of: score), highest)
         }
     }
 
@@ -498,14 +570,14 @@ enum AgentBindingRanking {
         )
     }
 
-    private static func ranked(_ variants: Variants, by row: Row, scale: CapabilityScale) -> RankedModel {
+    private static func ranked(_ variants: Variants, by row: Row, capability: Int) -> RankedModel {
         let model = variants.model
         return RankedModel(
             model: model,
             arenaName: row.name,
             version: variants.version,
             score: row.entry.score,
-            capability: scale.capability(of: row, model: variants),
+            capability: capability,
             costPerTask: row.entry.costPerTask,
             thinkingSelection: model.supportsThinking ? model.thinkingSelection(for: row.level) : nil
         )

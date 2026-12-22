@@ -24,12 +24,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
   level: the level of its row when it offers it, otherwise its default level, and
   none when it offers no levels. A model newer than the leaderboard uses its latest
   earlier version there (`claude-opus-5-6` uses 5.5), a name without a version uses
-  the latest one (`deepseek-flash` uses V4.1 Flash), and the menu says so. Each role
-  takes models by score: Developer all in 1–6 and the best two of 7–10 without the
-  first of all, and its default is the lowest one in 7–10, which is also the
-  Assistant's model; Builder the first; Planner and Reviewer the first two; Reporter
-  and Tester the two of 1–3 and the two of 4–6 that cost the least per task, and the
-  lowest of 7–10. Local DS4 models are left out. Bindings of unranked and local models stay.
+  the latest one (`deepseek-flash` uses V4.1 Flash), and the menu says so. Between two
+  models of the same organization whose margins of error overlap, the newer version
+  goes first (GPT-6.2 Sol before GPT-6.1 Terra). Each role takes models by score:
+  Developer all in 4–10 without the first of all, and its default is the lowest one
+  in 7–10, which is also the Assistant's model; Builder the first; Planner and
+  Reviewer the first two; Reporter and Tester the two of 1–3 and the two of 4–6 that
+  cost the least per task, and the lowest of 7–10. Local DS4 models are left out.
+  Bindings of unranked and local models stay.
   Nothing is written until **Done**, and `Esc` discards the changes. An assignment
   that would drop or misroute a binding of any profile, a failed download, or a
   catalog with no ranked model leaves every agent unchanged and says why. The
