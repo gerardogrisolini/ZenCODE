@@ -21,6 +21,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- **Telegram:** a permission request is answered with a tap: the `/allow`,
+  `/always`, and `/deny` it suggests are now links. Requests no longer have an
+  ID: they arrive one at a time, as in the terminal and in the app, and the next
+  one is asked once the current one is answered.
 - The code base is smaller, with no change to commands, tools, saved files, or
   wire formats: the bundled GitHub, GitLab, Jira, and Figma features share one
   sign-in server, `/feature` and `/cron` run the same code in the terminal and in

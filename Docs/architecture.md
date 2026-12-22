@@ -658,6 +658,10 @@ reaches it still ends with the truncation notice. The thinking message, the
 activity and status messages, and the task-graph card keep the
 3,900-character `maximumMessageLength`. A turn without a reporter sends its
 outcome as a legacy Markdown `sendMessage`, bounded to 4,000 UTF-16 code units.
+Rich messages skip Telegram's
+entity detection, so the renderer marks as `bot_command` the permission commands
+ZenCODE suggests, `/allow`, `/always`, and `/deny` in their own lines of the
+request (`TerminalTelegramPermissionBroker.suggestedReplyRanges(in:)`).
 The
 chat receives the last `TelegramChannel.handoverContextEntryCount` (6) prompts
 and responses as context at the handover. The catch-up of `/telegram off` is a
@@ -1291,15 +1295,14 @@ notification is unchanged, and so are the headless output and the JSONL wire
 - Telegram with several sessions: a message in General, in a topic no route
   knows, or on the legacy route (see
   [Telegram Single-Owner Routing and Persistence](#telegram-single-owner-routing-and-persistence))
-  is handled by every attached session. While several channels are
-  attached to the same bot in the process, `/allow`, `/always`, and `/deny`
-  without a request ID on such a shared route are refused and ask for the ID,
-  since they could decide the request of another session. Duplications
-  remain: with an ID, the other sessions answer that they have no such
-  request (`No permission request is pending.` or
-  `No pending permission request <ID>. Pending: …`), and a reply to a
-  ForceReply card or a tap on a `/diff` button gets an error or a refusal
-  from the other sessions.
+  is handled by every attached session. The permission requests have no ID:
+  as in the terminal and the app they are asked one at a time
+  (`serialConsentDialogs`), across the sessions of the process too, so
+  `/allow`, `/always`, and `/deny` decide the one the chat shows. On such a
+  shared route only the session that asked answers the reply, once per message
+  (`TelegramChannelRegistry.claimPermissionReply(messageID:chatID:botID:)`).
+  Duplications remain: a reply to a ForceReply card or a tap on a `/diff`
+  button gets an error or a refusal from the other sessions.
 - Telegram: while the chat drives a session, a turn reaches it as the terminal
   shows it, with no setting: each completed reasoning block as one
   expandable blockquote of `💭` and the reasoning (cut at
@@ -2976,7 +2979,7 @@ In topic mode a message in General, or in a topic no route knows (which falls
 back to the route without a topic), is handled by every attached session,
 which answers in the topic the message came from without moving its own link
 there; a message in the topic of a session reaches that session only. The
-permission replies without a request ID on such a shared route follow the rule
+permission replies on such a shared route follow the rule
 recorded under [Compatibility Contract](#compatibility-contract). Drafts carry
 the route's `message_thread_id`, as persistent sends do. The persisted format
 is unchanged: schema 2, `routingVersion` 2, and no new key.

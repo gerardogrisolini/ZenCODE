@@ -46,11 +46,6 @@ extension TelegramChannel {
         isSessionGenerating && !isPresentingPrimaryTurnEnding
     }
 
-    /// The answer to a permission reply without a request ID on the route
-    /// several sessions share (see ``permissionReplyNeedsRequestID(_:lease:)``).
-    static let sharedRoutePermissionReplyText =
-        "ZenCODE: several ZenCODE sessions are attached to this chat; reply with the request ID: /allow ID, /always ID or /deny ID."
-
     /// The answer to `/start` on a linked chat.
     var alreadyLinkedText: String {
         "Telegram is already linked to this ZenCODE session. Send a prompt or /help."
@@ -230,7 +225,7 @@ extension TelegramChannel {
         if let coordinatorCommand = CoordinatorCommandParser.parse(prompt) {
             return await coordinatorCommandLineAction(coordinatorCommand, line: prompt, lease: lease)
         }
-        if isSlash, TerminalTelegramPermissionBroker.permissionCommand(from: prompt) == nil {
+        if isSlash, TerminalTelegramPermissionBroker.permissionDecision(from: prompt) == nil {
             let token = prompt.split(whereSeparator: \.isWhitespace).first
                 .map(String.init) ?? prompt
             await sendSystemMessageIfLinked(
@@ -335,48 +330,36 @@ extension TelegramChannel {
 
     // MARK: - Permission replies
 
-    /// Answers a permission reply on `lease` like
-    /// ``handlePermissionResponseIfNeeded(_:lease:)``, except that a reply
-    /// without a request ID that
-    /// ``permissionReplyNeedsRequestID(_:lease:)`` cannot attribute is
-    /// refused with ``sharedRoutePermissionReplyText`` and never reaches the
-    /// broker. The refusal goes on the turn's ordered channel, like the
-    /// broker's answers; on a route that is no longer valid the reply is
-    /// consumed without effect.
+    /// Answers a permission reply, the message `messageID` on `lease`, like
+    /// ``handlePermissionResponseIfNeeded(_:lease:)``. On a route several
+    /// sessions share, where each of them receives the reply, only the session
+    /// whose request the chat shows answers it, and only one session per
+    /// message (``TelegramChannelRegistry/claimPermissionReply(messageID:chatID:botID:)``);
+    /// the others stay silent.
     func handlePermissionReplyIfNeeded(
         _ text: String,
+        messageID: Int,
         lease: TerminalTelegramRouteLease
     ) async -> Bool {
-        guard permissionReplyNeedsRequestID(text, lease: lease) else {
-            return await handlePermissionResponseIfNeeded(text, lease: lease)
+        if TerminalTelegramPermissionBroker.permissionDecision(from: text) != nil,
+           let botID = sharedRouteBotID(for: lease) {
+            guard await permissionBroker.isShowingRequest(on: lease),
+                  registry.claimPermissionReply(messageID: messageID, chatID: lease.key.chatID, botID: botID) else {
+                return true
+            }
         }
-        guard (try? await router.validate(lease)) != nil else { return true }
-        await sendTurnMessage(
-            .authorization(Self.sharedRoutePermissionReplyText),
-            to: lease.key.chatID,
-            lease: lease
-        )
-        return true
+        return await handlePermissionResponseIfNeeded(text, lease: lease)
     }
 
-    /// Whether `text` is an `/allow`, `/always` or `/deny` without a request
-    /// ID on the route several sessions share (no topic: General, an
-    /// unknown topic that fell back to it, or the legacy route) while more
-    /// than one channel is attached to this bot. Such a reply could decide
-    /// a request of another session, so it must name its request. With one
-    /// channel, or in the session's own topic, the reply is answered as
-    /// before.
-    func permissionReplyNeedsRequestID(
-        _ text: String,
-        lease: TerminalTelegramRouteLease
-    ) -> Bool {
-        guard let command = TerminalTelegramPermissionBroker.permissionCommand(from: text),
-              command.requestID == nil,
-              lease.key.topicID == nil,
-              let botID = controlState.botID else {
-            return false
+    /// The bot of `lease` when several sessions share the route (no topic:
+    /// General, an unknown topic that fell back to it, or the legacy route,
+    /// with more than one channel attached to the bot); otherwise `nil`.
+    private func sharedRouteBotID(for lease: TerminalTelegramRouteLease) -> Int64? {
+        guard lease.key.topicID == nil, let botID = controlState.botID,
+              registry.attachedCount(botID: botID) > 1 else {
+            return nil
         }
-        return registry.attachedCount(botID: botID) > 1
+        return botID
     }
 
     // MARK: - Support

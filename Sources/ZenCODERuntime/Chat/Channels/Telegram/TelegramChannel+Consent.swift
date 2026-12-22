@@ -14,7 +14,8 @@ import ToolCore
 /// channel when `/telegram off` takes the slot back.
 ///
 /// Tool consent is asked in the linked chat with the permission broker's
-/// card and answered with `/allow`, `/always` or `/deny`; the decision goes
+/// card, one request at a time as in the terminal and the app, and answered
+/// with `/allow`, `/always` or `/deny`; the decision goes
 /// back to the ``ChatToolConsentAuthorizer`` of the incarnation, which
 /// records an *Always* exactly as one given on the primary channel, so it
 /// keeps covering the session after the link or the topic changes. A line of
@@ -26,7 +27,9 @@ import ToolCore
 /// methods live here.
 extension TelegramChannel {
     nonisolated public var capabilities: ChatChannelCapabilities {
-        [.toolConsent, .textInput, .attachmentPicker, .singleChoice, .multipleChoice]
+        [
+            .toolConsent, .serialConsentDialogs, .textInput, .attachmentPicker, .singleChoice, .multipleChoice
+        ]
     }
 
     // MARK: - Tool consent

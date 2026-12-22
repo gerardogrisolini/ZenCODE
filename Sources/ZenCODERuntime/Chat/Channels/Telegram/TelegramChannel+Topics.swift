@@ -62,8 +62,8 @@ import Foundation
 /// a message in the session's topic is answered by this session only; a
 /// message in General, in a topic no route knows (which falls back to the
 /// shared route), or on the legacy route is answered by every attached
-/// channel, in the topic it came from, with the permission replies without
-/// an ID refused while several channels share the bot. In topic mode such a
+/// channel, in the topic it came from, except a permission reply, which only
+/// the session that asked answers. In topic mode such a
 /// message leaves the link, the shared-chat relay, and the next turn on the
 /// session's topic; in legacy mode it moves them onto its route, as before
 /// topics.

@@ -54,8 +54,8 @@ extension TelegramChannel {
     /// ``handleSelectionMenuCallback(_:chatID:messageID:lease:)``
     /// (`TelegramChannel+SelectionMenus.swift`). Permission replies go
     /// through
-    /// ``handlePermissionReplyIfNeeded(_:lease:)``, which refuses one
-    /// without a request ID on a route several sessions share. A prompt,
+    /// ``handlePermissionReplyIfNeeded(_:messageID:lease:)``, which on a route
+    /// several sessions share leaves it to the one that asked. A prompt,
     /// and a menu command completed through its ForceReply, are admitted to
     /// the channel's queue (``admitPrompt(_:lease:mode:kind:)``).
     ///
@@ -224,8 +224,8 @@ extension TelegramChannel {
         guard isSessionGenerating,
               let text = message.text?.trimmingCharacters(in: .whitespacesAndNewlines),
               !text.isEmpty,
-              TerminalTelegramPermissionBroker.permissionCommand(from: text) != nil,
-              await handlePermissionReplyIfNeeded(text, lease: lease) else {
+              TerminalTelegramPermissionBroker.permissionDecision(from: text) != nil,
+              await handlePermissionReplyIfNeeded(text, messageID: message.messageID, lease: lease) else {
             return .next
         }
         return .handled
@@ -248,8 +248,8 @@ extension TelegramChannel {
                 return .handled
             }
             if !isSessionGenerating, message.attachment == nil, message.voice == nil,
-               TerminalTelegramPermissionBroker.permissionCommand(from: text) != nil,
-               await handlePermissionReplyIfNeeded(text, lease: lease) {
+               TerminalTelegramPermissionBroker.permissionDecision(from: text) != nil,
+               await handlePermissionReplyIfNeeded(text, messageID: message.messageID, lease: lease) {
                 return .handled
             }
             await sendSystemMessageIfLinked(Self.choicePendingText, lease: lease)
@@ -367,7 +367,7 @@ extension TelegramChannel {
         let text = message.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !text.isEmpty else { return false }
 
-        if await handlePermissionReplyIfNeeded(text, lease: lease) {
+        if await handlePermissionReplyIfNeeded(text, messageID: message.messageID, lease: lease) {
             return false
         }
 

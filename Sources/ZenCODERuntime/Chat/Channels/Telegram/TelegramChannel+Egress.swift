@@ -269,7 +269,7 @@ extension TelegramChannel {
         Documents and images you send are received selectively (text, markdown, csv, json, yaml, pdf, rtf, word, odt and images) and kept as private temporaries.
         While /plan is asking questions, ordinary replies continue that same runtime discussion.
         While /goal is waiting for an answer, ordinary replies continue that same workflow task graph.
-        Permission replies: /allow ID, /always ID, /deny ID.
+        Permission replies: /allow, /always, /deny.
         Gated operations (shell commands, deletions, git push/restore) are asked here.
         """
     }

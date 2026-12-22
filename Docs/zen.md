@@ -1420,7 +1420,8 @@ guessing a task breakdown from prose.
 `/telegram on` moves the chat to the linked Telegram chat, which drives the
 session from then on: prompts, voice notes, `/plan`, `/goal`, `/review`,
 replies to pending questions, and the permission replies `/allow`, `/always`,
-and `/deny` come from the chat, which also answers `/start`, `/help`,
+and `/deny` come from the chat (tap them in the permission request), which
+also answers `/start`, `/help`,
 `/status`, `/changes`, `/diff`, and `/chat`, and opens the selection menus
 `/sessions`, `/models`, `/think`, and `/agents` (inline buttons; like in the
 terminal, they are refused while a response is generating); `/undo` stays in

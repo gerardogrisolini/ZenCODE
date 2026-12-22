@@ -11,8 +11,8 @@
 /// own, but several sessions can serve the same bot, for example the
 /// sessions of one ACP bridge. The registry tells a channel how many are
 /// attached to its bot, so it can tell when a message on the route they share
-/// (General, an unknown topic, the legacy route) cannot be attributed to one
-/// session.
+/// (General, an unknown topic, the legacy route) reaches several sessions, and
+/// which of them answers a permission reply there.
 ///
 /// The key is the bot's `id` as `getMe` reported it when the channel's
 /// control service started (``TerminalTelegramControlState/botID``). A
@@ -31,7 +31,14 @@ final class TelegramChannelRegistry {
         weak var channel: TelegramChannel?
     }
 
+    private struct Chat: Hashable {
+        let botID: Int64
+        let chatID: Int64
+    }
+
     private var entriesByBotID: [Int64: [Entry]] = [:]
+    /// The last permission reply a channel claimed in each chat.
+    private var claimedReplyIDs: [Chat: Int] = [:]
 
     /// An empty registry. Production uses ``shared``; a test passes its own
     /// to every channel it creates.
@@ -60,5 +67,17 @@ final class TelegramChannelRegistry {
     /// The number of channels attached to the bot `botID`.
     func attachedCount(botID: Int64) -> Int {
         entriesByBotID[botID, default: []].count(where: { $0.channel != nil })
+    }
+
+    /// Lets the calling channel answer the permission reply `messageID`, which
+    /// every channel sharing the route receives: `true` for the first one
+    /// that claims it. The others, whose request may have been asked after
+    /// the reply was sent, get `false`, as for any reply older than the last
+    /// one claimed (message IDs grow within a chat).
+    func claimPermissionReply(messageID: Int, chatID: Int64, botID: Int64) -> Bool {
+        let chat = Chat(botID: botID, chatID: chatID)
+        guard messageID > claimedReplyIDs[chat, default: 0] else { return false }
+        claimedReplyIDs[chat] = messageID
+        return true
     }
 }

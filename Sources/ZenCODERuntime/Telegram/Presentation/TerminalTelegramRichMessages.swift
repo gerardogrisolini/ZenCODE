@@ -129,32 +129,51 @@ enum TerminalTelegramRichMessageRenderer {
     }
 
     private static func richText(_ text: PresentationText, depth: Int) -> TerminalTelegramRichText {
-        let values = text.runs.compactMap { renderRun($0, depth: depth) }
+        let values = text.runs.flatMap { renderRun($0, depth: depth) }
         if values.count == 1 { return values[0] }
         return .array(values)
+    }
+
+    /// `text` with the permission commands ZenCODE suggests (`/allow`) as
+    /// tappable commands. They are marked one by one because the message
+    /// skips Telegram's own detection
+    /// (``TerminalTelegramInputRichMessage/skipEntityDetection``), which would
+    /// also make a command of a path such as `/tmp`.
+    private static func plainText(_ text: String) -> [TerminalTelegramRichText] {
+        var values: [TerminalTelegramRichText] = []
+        var start = text.startIndex
+        for range in TerminalTelegramPermissionBroker.suggestedReplyRanges(in: text) {
+            if start < range.lowerBound { values.append(.string(String(text[start..<range.lowerBound]))) }
+            values.append(.botCommand(String(text[range])))
+            start = range.upperBound
+        }
+        if start < text.endIndex { values.append(.string(String(text[start...]))) }
+        return values
     }
 
     /// `depth` is the level of the block or style holding the run; a style
     /// takes the next level, and one that would exceed
     /// ``maximumNestingDepth`` is sent as its plain text.
-    private static func renderRun(_ run: PresentationTextRun, depth: Int) -> TerminalTelegramRichText? {
+    private static func renderRun(_ run: PresentationTextRun, depth: Int) -> [TerminalTelegramRichText] {
         let level = depth + 1
         guard level <= maximumNestingDepth else {
             let flattened = PresentationSanitizer.visibleText(run.plainText)
-            return flattened.isEmpty ? nil : .string(flattened)
+            return flattened.isEmpty ? [] : [.string(flattened)]
         }
         switch run {
         case let .plain(text):
-            let sanitized = PresentationSanitizer.visibleText(text)
-            return sanitized.isEmpty ? nil : .string(sanitized)
-        case let .code(text): return .styled(type: "code", text: .string(PresentationSanitizer.visibleText(text)), url: nil)
-        case let .emphasis(text): return .styled(type: "italic", text: richText(text, depth: level), url: nil)
-        case let .strong(text): return .styled(type: "bold", text: richText(text, depth: level), url: nil)
+            return plainText(PresentationSanitizer.visibleText(text))
+        case let .code(text):
+            return [.styled(type: "code", text: .string(PresentationSanitizer.visibleText(text)), url: nil)]
+        case let .emphasis(text):
+            return [.styled(type: "italic", text: richText(text, depth: level), url: nil)]
+        case let .strong(text):
+            return [.styled(type: "bold", text: richText(text, depth: level), url: nil)]
         case let .strikethrough(text):
-            return .styled(type: "strikethrough", text: richText(text, depth: level), url: nil)
+            return [.styled(type: "strikethrough", text: richText(text, depth: level), url: nil)]
         case let .link(label, url):
-            guard allowedURL(url) else { return .string(label.plainText) }
-            return .styled(type: "url", text: richText(label, depth: level), url: url.absoluteString)
+            guard allowedURL(url) else { return [.string(label.plainText)] }
+            return [.styled(type: "url", text: richText(label, depth: level), url: url.absoluteString)]
         }
     }
 
@@ -186,6 +205,8 @@ indirect enum TerminalTelegramRichText: Encodable, Sendable {
     case string(String)
     case array([TerminalTelegramRichText])
     case styled(type: String, text: TerminalTelegramRichText, url: String?)
+    /// A command, slash included, that a tap sends to the bot.
+    case botCommand(String)
 
     func encode(to encoder: Encoder) throws {
         switch self {
@@ -200,10 +221,18 @@ indirect enum TerminalTelegramRichText: Encodable, Sendable {
             try container.encode(type, forKey: .type)
             try container.encode(text, forKey: .text)
             try container.encodeIfPresent(url, forKey: .url)
+        case let .botCommand(command):
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode("bot_command", forKey: .type)
+            try container.encode(command, forKey: .text)
+            try container.encode(command, forKey: .botCommand)
         }
     }
 
-    private enum CodingKeys: String, CodingKey { case type, text, url }
+    private enum CodingKeys: String, CodingKey {
+        case type, text, url
+        case botCommand = "bot_command"
+    }
 }
 
 /// `has_checkbox` and `is_checked` are `True`-typed in the Bot API: encoded
