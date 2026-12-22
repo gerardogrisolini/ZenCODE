@@ -107,62 +107,35 @@ extension ZenCODEAgentProfileSetupRunner {
 
     /// Text prompt of the agents setup. Esc, Ctrl-C or the end of input throws
     /// `ZenCODESetupError.cancelled`, like every setup prompt, so the step
-    /// that asked goes back to the menu that opened it. `promptLine` replaces
-    /// the terminal in tests.
+    /// that asked goes back to the menu that opened it.
     static func promptString(
         _ prompt: String,
         defaultValue: String?,
-        allowEmpty: Bool,
-        promptLine: (String, String?, Bool) -> String? = {
-            TerminalCheckboxMenu.promptLine(
-                // The frame title already says where the prompt comes from.
-                title: "",
-                prompt: $0,
-                defaultValue: $1,
-                allowEmpty: $2
-            )
-        }
+        allowEmpty: Bool
     ) throws -> String {
-        guard let value = promptLine(prompt, defaultValue, allowEmpty) else {
+        guard let value = TerminalCheckboxMenu.promptLine(
+            // The frame title already says where the prompt comes from.
+            title: "",
+            prompt: prompt,
+            defaultValue: defaultValue,
+            allowEmpty: allowEmpty
+        ) else {
             throw ZenCODESetupError.cancelled
         }
         return value
     }
 
-    static func promptYesNo(
-        _ prompt: String,
-        defaultValue: Bool,
-        selectOne: (String, [TerminalCheckboxMenuItem<Bool>], Bool) -> Bool? = {
-            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
-        }
-    ) throws -> Bool {
-        let items = [
-            TerminalCheckboxMenuItem(value: true, title: "Yes", detail: nil),
-            TerminalCheckboxMenuItem(value: false, title: "No", detail: nil)
-        ]
-        // Esc/EOF must never be silently folded into the highlighted default:
-        // the "Rewrite it?" prompt used default == true, so cancelling would
-        // confirm a destructive overwrite. Treat it as a cancel instead.
-        guard let value = selectOne(prompt, items, defaultValue) else {
-            throw ZenCODESetupError.cancelled
-        }
-        return value
+    static func promptYesNo(_ prompt: String, defaultValue: Bool) throws -> Bool {
+        try ZenCODESetupRunner.promptYesNo(prompt, defaultValue: defaultValue)
     }
 
     /// Required single choice of the profile's role among every role. The
     /// highlighted default is only a preselection the operator confirms; as
     /// in ``promptYesNo(_:defaultValue:selectOne:)``, Esc is a cancel.
     static func promptRole(
-        defaultValue: AgentProfileRole,
-        selectOne: (
-            String,
-            [TerminalCheckboxMenuItem<AgentProfileRole>],
-            AgentProfileRole
-        ) -> AgentProfileRole? = {
-            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
-        }
+        defaultValue: AgentProfileRole
     ) throws -> AgentProfileRole {
-        guard let value = selectOne("Role", roleSelectionItems(), defaultValue) else {
+        guard let value = TerminalCheckboxMenu.selectOne(title: "Role", items: roleSelectionItems(), selected: defaultValue) else {
             throw ZenCODESetupError.cancelled
         }
         return value

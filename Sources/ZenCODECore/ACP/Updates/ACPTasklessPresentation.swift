@@ -7,16 +7,10 @@ import ZenCODERuntime
 actor ACPTasklessPresentation {
     private var previous: [String: JSONValue] = [:]
     private var finished = Set<String>()
-    // Internal test seam: suspend after preparation, before observer admission.
-    private let onPrepared: (@Sendable ([JSONValue]) async -> Void)?
-
-    init(onPrepared: (@Sendable ([JSONValue]) async -> Void)? = nil) {
-        self.onPrepared = onPrepared
-    }
 
     /// Preparing a snapshot does not commit deduplication state. A cancelled
     /// observer or a rejected pipeline unit must remain replayable next prompt.
-    func updates(_ agents: [DirectSubAgentRuntime.AgentSnapshot]) async -> [JSONValue] {
+    func updates(_ agents: [DirectSubAgentRuntime.AgentSnapshot]) -> [JSONValue] {
         var updates: [JSONValue] = []
         for agent in agents.sorted(by: { $0.id < $1.id }) where agent.taskID == nil {
             guard agent.executionRevision > 0 else { continue }
@@ -47,7 +41,6 @@ actor ACPTasklessPresentation {
             fields["sessionUpdate"] = .string(previous[id] == nil ? "tool_call" : "tool_call_update")
             updates.append(.object(fields))
         }
-        if let onPrepared { await onPrepared(updates) }
         return updates
     }
 

@@ -26,22 +26,6 @@ extension ZenCODESetupRunner {
         case other
     }
 
-    typealias LiveVoiceModelSelector = (
-        String,
-        [TerminalCheckboxMenuItem<Int>],
-        Set<Int>
-    ) -> Set<Int>?
-
-    typealias LiveVoiceSelector = (
-        String,
-        [TerminalCheckboxMenuItem<LiveVoiceChoice>],
-        LiveVoiceChoice
-    ) -> LiveVoiceChoice?
-
-    /// Asks for a text value: the label, the value shown as default and the
-    /// help text. Esc throws `ZenCODESetupError.cancelled`.
-    typealias LiveVoiceTextPrompter = (String, String?, String) throws -> String
-
     /// The value that stands for "no value" in a live voice text prompt.
     static let liveVoiceClearInput = "-"
 
@@ -64,17 +48,7 @@ extension ZenCODESetupRunner {
     /// selection; Esc throws `ZenCODESetupError.cancelled`.
     static func configureLiveVoiceSettings(
         providerName: String,
-        models: [AgentSettingsModelManifest],
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
-        selectModels: LiveVoiceModelSelector = {
-            TerminalCheckboxMenu.select(title: $0, items: $1, selected: $2)
-        },
-        selectVoice: LiveVoiceSelector = {
-            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
-        },
-        promptText: LiveVoiceTextPrompter = {
-            try promptString($0, defaultValue: $1, allowEmpty: true, help: $2)
-        }
+        models: [AgentSettingsModelManifest]
     ) throws -> [AgentSettingsModelManifest] {
         let liveEntries: [Int: RealtimeProviderEntry] = models.enumerated().reduce(into: [:]) { entries, element in
             if let entry = liveVoiceEntry(for: element.element) {
@@ -101,8 +75,7 @@ extension ZenCODESetupRunner {
         let selectedIndexes = try promptMenuSelection(
             title: "Configure live voice for \(providerName)",
             items: items,
-            selected: unconfigured,
-            select: selectModels
+            selected: unconfigured
         )
 
         var updatedModels = models
@@ -112,10 +85,7 @@ extension ZenCODESetupRunner {
             }
             updatedModels[index] = try readLiveVoiceSettings(
                 for: models[index],
-                entry: entry,
-                write: write,
-                selectVoice: selectVoice,
-                promptText: promptText
+                entry: entry
             )
         }
         return updatedModels
@@ -191,22 +161,20 @@ extension ZenCODESetupRunner {
     /// kept.
     private static func readLiveVoiceSettings(
         for model: AgentSettingsModelManifest,
-        entry: RealtimeProviderEntry,
-        write: (String) -> Void,
-        selectVoice: LiveVoiceSelector,
-        promptText: LiveVoiceTextPrompter
+        entry: RealtimeProviderEntry
     ) throws -> AgentSettingsModelManifest {
         let title = model.displayTitle
-        write("\nLive voice for \(title)\n")
+        AgentOutput.standardError.writeString("\nLive voice for \(title)\n")
         var overrides = model.generationParameterOverrides ?? AgentGenerationParameterOverrides()
         let currentVoice = overrides.realtimeVoice?.nilIfBlank
 
         let voice: String?
         if entry.voices.isEmpty {
-            let typed = try promptText(
+            let typed = try promptString(
                 "Voice",
-                currentVoice,
-                "The voice ID your server expects; see its documentation. Enter keeps the value shown; "
+                defaultValue: currentVoice,
+                allowEmpty: true,
+                help: "The voice ID your server expects; see its documentation. Enter keeps the value shown; "
                     + "\(liveVoiceClearInput) (or an empty field when no value is shown) uses the server's default voice."
             )
             voice = liveVoiceTextValue(typed)
@@ -223,12 +191,12 @@ extension ZenCODESetupRunner {
                 initialChoice = entry.voice.map { .voice($0) } ?? .other
             }
             if let url = entry.voicesPreviewURL {
-                write("Listen to the \(entry.displayName) voices: \(url.absoluteString)\n")
+                AgentOutput.standardError.writeString("Listen to the \(entry.displayName) voices: \(url.absoluteString)\n")
             }
-            guard let choice = selectVoice(
-                "Voice for \(title)",
-                liveVoiceMenuItems(entry: entry),
-                initialChoice
+            guard let choice = TerminalCheckboxMenu.selectOne(
+                title: "Voice for \(title)",
+                items: liveVoiceMenuItems(entry: entry),
+                selected: initialChoice
             ) else {
                 throw ZenCODESetupError.cancelled
             }
@@ -236,10 +204,11 @@ extension ZenCODESetupRunner {
             case let .voice(id):
                 voice = id
             case .other:
-                let typed = try promptText(
+                let typed = try promptString(
                     "Voice ID",
-                    listedVoice == nil ? currentVoice : nil,
-                    "The ID of a voice that is not in the list, for example a custom or cloned voice of your account. "
+                    defaultValue: listedVoice == nil ? currentVoice : nil,
+                    allowEmpty: true,
+                    help: "The ID of a voice that is not in the list, for example a custom or cloned voice of your account. "
                         + "Enter keeps the value shown; \(liveVoiceClearInput) (or an empty field when no value is shown) "
                         + "uses the provider's default voice."
                 )
@@ -258,10 +227,11 @@ extension ZenCODESetupRunner {
         }
 
         if entry.inputTranscriptionModelIsConfigurable {
-            let typed = try promptText(
+            let typed = try promptString(
                 "Input transcription model",
-                overrides.realtimeInputTranscriptionModel?.nilIfBlank,
-                "The model that transcribes what you say, for example whisper-1 on a local server. "
+                defaultValue: overrides.realtimeInputTranscriptionModel?.nilIfBlank,
+                allowEmpty: true,
+                help: "The model that transcribes what you say, for example whisper-1 on a local server. "
                     + "Enter keeps the value shown; \(liveVoiceClearInput) (or an empty field when no value is shown) "
                     + "sends no model and lets the server decide."
             )
@@ -269,7 +239,7 @@ extension ZenCODESetupRunner {
             overrides.realtimeInputTranscriptionModel = transcription
             summary += " Input transcription: \(transcription ?? "server decides")."
         }
-        write("\(summary)\n")
+        AgentOutput.standardError.writeString("\(summary)\n")
         return modelWithGenerationParameterOverrides(model, overrides.normalized().nilIfEmpty)
     }
 

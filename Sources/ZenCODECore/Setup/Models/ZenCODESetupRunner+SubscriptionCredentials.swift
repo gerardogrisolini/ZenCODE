@@ -115,9 +115,6 @@ extension ZenCODESetupRunner {
     static func ensureAnthropicSubscriptionCredentials(
         loadCredentials: () async throws -> AnthropicSubscriptionCredentials = {
             try await AnthropicSubscriptionAuthService.loadValidCredentials(persistRefresh: false)
-        },
-        signIn: () async throws -> AnthropicSubscriptionCredentials = {
-            try await signInAnthropicSubscription()
         }
     ) async throws -> AnthropicSubscriptionCredentials {
         try Task.checkCancellation()
@@ -142,7 +139,7 @@ extension ZenCODESetupRunner {
         }
 
         try Task.checkCancellation()
-        return try await signIn()
+        return try await signInAnthropicSubscription()
     }
 
     /// A new Claude sign-in in the browser: saved credentials are never reused.

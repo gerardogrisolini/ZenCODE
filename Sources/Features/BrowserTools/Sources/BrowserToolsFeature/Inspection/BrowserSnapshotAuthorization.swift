@@ -51,12 +51,6 @@ struct BrowserSnapshotAuthorization: Sendable {
     let pageID: String
     let snapshotID: String
     let ref: String?
-
-    init(pageID: String, snapshotID: String, ref: String?) {
-        self.pageID = pageID
-        self.snapshotID = snapshotID
-        self.ref = ref
-    }
 }
 
 /// Host-side limits cap the durable authorization state independently of the
@@ -201,12 +195,6 @@ struct BrowserSnapshotStateStore: Sendable {
             guard state.recordsByPageID.removeValue(forKey: pageID) != nil else { return }
             state.pageOrder.removeAll { $0 == pageID }
             try writeState(state)
-        }
-    }
-
-    func recordCount() throws -> Int {
-        try withExclusiveLock {
-            readState().recordsByPageID.count
         }
     }
 

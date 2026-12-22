@@ -50,18 +50,6 @@ final class ChatGPTSubscriptionCallbackServer: Sendable {
         return self
     }
 
-    /// Port actually bound by the running listeners, if any.
-    func boundPort() async -> UInt16? {
-        await callbackState.activeListeners().first?.port?.rawValue
-    }
-
-    /// Local endpoints the running listeners are restricted to.
-    func boundLocalEndpoints() async -> [NWEndpoint] {
-        await callbackState.activeListeners().compactMap {
-            $0.parameters.requiredLocalEndpoint
-        }
-    }
-
     static func loopbackParameters(
         host: NWEndpoint.Host,
         port: UInt16
@@ -443,10 +431,6 @@ private actor ChatGPTSubscriptionCallbackServerState {
 
     func removeListener(_ listener: NWListener) {
         listeners.removeAll { $0 === listener }
-    }
-
-    func activeListeners() -> [NWListener] {
-        listeners
     }
 
     func waitForCode() async throws -> String {

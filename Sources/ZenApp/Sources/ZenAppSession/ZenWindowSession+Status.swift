@@ -21,7 +21,6 @@ extension ZenWindowSession {
         statusFactsAreStale = false
         statusFactsGeneration &+= 1
         let generation = statusFactsGeneration
-        statusFactsReadCount += 1
         let facts = await ZenControllerFacts.read(in: sessionHost, slotID: slotID, hooks: hooks)
         guard !isClosed, generation == statusFactsGeneration, let facts else { return }
         configuredContextWindow = facts.contextWindow

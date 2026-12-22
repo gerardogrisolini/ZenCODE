@@ -37,11 +37,6 @@ struct DS4EngineOption: Sendable, Hashable {
     let key: String
     let value: String
 
-    init(key: String, value: String) {
-        self.key = key
-        self.value = value
-    }
-
     /// The `"key=value"` string passed to the shim.
     var keyValue: String {
         "\(key)=\(value)"
@@ -183,28 +178,16 @@ struct DS4EngineInfo: Sendable, Hashable {
 /// `seed == 0` picks a random seed.
 struct DS4SamplingParameters: Sendable, Hashable {
     var temperature: Double
-    var topK: Int32
-    var topP: Double
-    var minP: Double
-    var seed: UInt64
-
-    init(temperature: Double, topK: Int32 = 0, topP: Double = 1, minP: Double = 0, seed: UInt64 = 0) {
-        self.temperature = temperature
-        self.topK = topK
-        self.topP = topP
-        self.minP = minP
-        self.seed = seed
-    }
+    var topK: Int32 = 0
+    var topP: Double = 1
+    var minP: Double = 0
+    var seed: UInt64 = 0
 }
 
 /// Value returned by `generate`'s `onText` callback for each committed token
 /// (becomes the `ZENCODE_DS4_EMIT_*` flags). `[]` keeps generating normally.
 struct DS4EmitDecision: OptionSet, Sendable, Hashable {
     let rawValue: Int32
-
-    init(rawValue: Int32) {
-        self.rawValue = rawValue
-    }
 
     /// Stop after this token (outcome `.callerStop`).
     static let stop = DS4EmitDecision(rawValue: DS4EngineABI.EmitFlag.stop)

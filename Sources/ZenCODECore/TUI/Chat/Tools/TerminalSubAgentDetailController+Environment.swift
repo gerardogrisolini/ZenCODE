@@ -14,7 +14,7 @@ import ZenCODERuntime
 
 extension TerminalSubAgentDetailController {
     /// Everything the controller reads, waits for, and draws through.
-    struct Environment {
+    struct Environment: TerminalPanelEnvironment {
         /// The snapshots of the session's sub-agents, now and after every
         /// change; `nil` when the session is not available, which ends the
         /// following.

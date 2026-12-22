@@ -23,14 +23,6 @@ struct DS4LocalGeneration: Sendable {
         let registry: DS4EngineRegistry
         let resolveConfiguration: ConfigurationResolver
 
-        init(
-            registry: DS4EngineRegistry,
-            resolveConfiguration: @escaping ConfigurationResolver
-        ) {
-            self.registry = registry
-            self.resolveConfiguration = resolveConfiguration
-        }
-
         /// `DS4EngineRegistry.shared` and the real manifest mapping.
         static let production = Environment(
             registry: .shared,

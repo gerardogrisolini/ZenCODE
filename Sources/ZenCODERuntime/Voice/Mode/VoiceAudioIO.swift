@@ -158,32 +158,6 @@ final class VoiceAudioDevice: @unchecked Sendable {
         return isRunning && !engine.isRunning
     }
 
-    /// Name of the current default output device, e.g. "AirPlay", or `nil`
-    /// when it cannot be read.
-    var outputDeviceName: String? {
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        var deviceID = AudioDeviceID(kAudioObjectUnknown)
-        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        guard AudioObjectGetPropertyData(
-            AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &deviceID
-        ) == noErr, deviceID != kAudioObjectUnknown else {
-            return nil
-        }
-        address.mSelector = kAudioObjectPropertyName
-        var name: Unmanaged<CFString>?
-        size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-        guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &name) == noErr,
-              let name = name?.takeRetainedValue() else {
-            return nil
-        }
-        let value = name as String
-        return value.isEmpty ? nil : value
-    }
-
     /// Installs the capture tap for the input node's current format and starts
     /// the engine. On failure the tap and the converter are removed again.
     private func startEngine(

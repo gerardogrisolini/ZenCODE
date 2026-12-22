@@ -22,15 +22,6 @@ actor ChatGPTSubscriptionRefreshCoordinator {
     }
 
     private var flights: [String: Flight] = [:]
-    /// Internal observability keeps concurrent refresh tests deterministic;
-    /// production construction leaves this unset.
-    private let onWaiterCountChanged: (@Sendable (Int) -> Void)?
-
-    init(
-        onWaiterCountChanged: (@Sendable (Int) -> Void)? = nil
-    ) {
-        self.onWaiterCountChanged = onWaiterCountChanged
-    }
 
     func refresh(
         credentials: CodexAgentCredentials,
@@ -73,7 +64,6 @@ actor ChatGPTSubscriptionRefreshCoordinator {
         if var flight = flights[refreshKey] {
             flight.waiters[waiterID] = continuation
             flights[refreshKey] = flight
-            onWaiterCountChanged?(flight.waiters.count)
             return
         }
 
@@ -96,7 +86,6 @@ actor ChatGPTSubscriptionRefreshCoordinator {
             task: refreshTask,
             waiters: [waiterID: continuation]
         )
-        onWaiterCountChanged?(1)
     }
 
     private func cancelWaiter(id waiterID: UUID, for refreshKey: String) {
@@ -108,11 +97,9 @@ actor ChatGPTSubscriptionRefreshCoordinator {
 
         guard flight.waiters.isEmpty else {
             flights[refreshKey] = flight
-            onWaiterCountChanged?(flight.waiters.count)
             return
         }
         flights[refreshKey] = nil
-        onWaiterCountChanged?(0)
         flight.task.cancel()
     }
 
@@ -125,7 +112,6 @@ actor ChatGPTSubscriptionRefreshCoordinator {
             return
         }
         flights[refreshKey] = nil
-        onWaiterCountChanged?(0)
         for continuation in flight.waiters.values {
             continuation.resume(with: result)
         }

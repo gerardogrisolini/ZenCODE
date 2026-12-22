@@ -16,13 +16,9 @@ enum TerminalChatTextFormatting {
     /// streaming delta can complete a single CRLF line boundary instead of
     /// becoming a second boundary.
     struct ChatSpacingState: Sendable {
-        var trailingNewlineCount: Int
+        var trailingNewlineCount: Int = 0
         var hasTrailingCarriageReturn = false
         var newlineCountBeforeTrailingCarriageReturn = 0
-
-        init(trailingNewlineCount: Int = 0) {
-            self.trailingNewlineCount = trailingNewlineCount
-        }
     }
 
     /// Tracks whether a prefix belongs before the next visible character.
@@ -32,13 +28,9 @@ enum TerminalChatTextFormatting {
     /// across streaming deltas so the continuation bytes of a split sequence
     /// are never mistaken for visible content.
     struct ChatLineInsetState: Sendable {
-        var isAtLineStart: Bool
+        var isAtLineStart: Bool = true
         var hasTrailingCarriageReturn = false
         var escapeSequence = EscapeSequenceState.none
-
-        init(isAtLineStart: Bool = true) {
-            self.isAtLineStart = isAtLineStart
-        }
     }
 
     /// Position inside an ANSI escape sequence, using the grammar of

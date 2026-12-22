@@ -1,8 +1,9 @@
+import FeatureKit
 import Foundation
 import ToolCore
 
 enum GitLabMR {
-    static let iid = GLParam("iid", .integer, "Merge request IID: the number after \"!\" (number is accepted as an alias).")
+    static let iid = FeatureToolParameter("iid", .integer, "Merge request IID: the number after \"!\" (number is accepted as an alias).")
 
     static func path(_ project: GitLabProjectRef, _ iid: Int) -> String {
         "\(project.apiPath)/merge_requests/\(iid)"
@@ -55,27 +56,27 @@ enum GitLabMR {
 }
 
 struct GitLabMRListTool: GitLabTool {
-    static let spec = GLToolSpec(
+    static let spec = FeatureToolSpec(
         "gitlab.mrList",
         "Lists the merge requests of a GitLab project, newest first, with filters.",
         params: [
-            GLParam("state", .string, "opened (default), closed, merged, or all.", allowed: ["opened", "closed", "merged", "all"]),
-            GLParam("sourceBranch", .string, "Filter by source branch."),
-            GLParam("targetBranch", .string, "Filter by target branch."),
-            GLParam("author", .string, "Filter by author username."),
-            GLParam("assignee", .string, "Filter by assignee username."),
-            GLParam("reviewer", .string, "Filter by reviewer username."),
-            GLParam("labels", .stringArray, "Only merge requests with all these labels."),
-            GLParam("search", .string, "Search in title and description."),
-            GLParam("draft", .boolean, "true: only drafts; false: only non-drafts."),
-            GLParam("orderBy", .string, "created_at or updated_at (default).", allowed: ["created_at", "updated_at"]),
-            GLParam("sort", .string, "desc (default) or asc.", allowed: ["asc", "desc"]),
+            FeatureToolParameter("state", .string, "opened (default), closed, merged, or all.", allowed: ["opened", "closed", "merged", "all"]),
+            FeatureToolParameter("sourceBranch", .string, "Filter by source branch."),
+            FeatureToolParameter("targetBranch", .string, "Filter by target branch."),
+            FeatureToolParameter("author", .string, "Filter by author username."),
+            FeatureToolParameter("assignee", .string, "Filter by assignee username."),
+            FeatureToolParameter("reviewer", .string, "Filter by reviewer username."),
+            FeatureToolParameter("labels", .stringArray, "Only merge requests with all these labels."),
+            FeatureToolParameter("search", .string, "Search in title and description."),
+            FeatureToolParameter("draft", .boolean, "true: only drafts; false: only non-drafts."),
+            FeatureToolParameter("orderBy", .string, "created_at or updated_at (default).", allowed: ["created_at", "updated_at"]),
+            FeatureToolParameter("sort", .string, "desc (default) or asc.", allowed: ["asc", "desc"]),
             .limit, .page
         ],
         title: "GitLab merge requests", action: "List", kind: .search, target: ["project"]
     )
 
-    func perform(_ args: GLArgs, _ runtime: GLRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GLRuntime) async throws -> String {
         let project = try runtime.gitlabProject(args)
         let client = try runtime.client()
         let state = try args.choice("state", ["opened", "closed", "merged", "all"]) ?? "opened"
@@ -103,19 +104,19 @@ struct GitLabMRListTool: GitLabTool {
 }
 
 struct GitLabMRGetTool: GitLabTool {
-    static let spec = GLToolSpec(
+    static let spec = FeatureToolSpec(
         "gitlab.mrGet",
         "Shows one merge request: state, detailed merge status, conflicts, approvals, the head pipeline, reviewers, labels, and the description.",
         params: [
             GitLabMR.iid,
-            GLParam("description", .boolean, "Include the description (default true)."),
-            GLParam("maxBytes", .integer, "Byte limit for the description, 500-40000 (default 4000).")
+            FeatureToolParameter("description", .boolean, "Include the description (default true)."),
+            FeatureToolParameter("maxBytes", .integer, "Byte limit for the description, 500-40000 (default 4000).")
         ],
         required: ["iid"],
         title: "GitLab merge request", action: "Read", target: ["iid"]
     )
 
-    func perform(_ args: GLArgs, _ runtime: GLRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GLRuntime) async throws -> String {
         let project = try runtime.gitlabProject(args)
         let client = try runtime.client()
         let iid = try args.requireIID()
@@ -129,7 +130,7 @@ struct GitLabMRGetTool: GitLabTool {
         }
         sections.append(GitLabRenderer.headPipelineSummary(mr.at("head_pipeline") ?? mr.at("pipeline")))
         if args.bool("description") ?? true {
-            let maxBytes = GitLabText.clamp(args.int("maxBytes"), default: 4_000, in: 500...40_000)
+            let maxBytes = FeatureText.clamp(args.int("maxBytes"), default: 4_000, in: 500...40_000)
             sections.append("Description:\n\(GitLabRenderer.body(mr.str("description"), maxBytes: maxBytes))")
         }
         return sections.joined(separator: "\n")
@@ -137,13 +138,13 @@ struct GitLabMRGetTool: GitLabTool {
 }
 
 struct GitLabMRChangesTool: GitLabTool {
-    static let spec = GLToolSpec(
+    static let spec = FeatureToolSpec(
         "gitlab.mrChanges",
         "Lists the files changed by a merge request and their diffs, cut to maxBytes.",
         params: [
             GitLabMR.iid,
-            GLParam("diffs", .boolean, "Include the diff of each file (default true); false lists the files only."),
-            GLParam("maxBytes", .integer, "Byte limit for the diffs, 1000-200000 (default 20000)."),
+            FeatureToolParameter("diffs", .boolean, "Include the diff of each file (default true); false lists the files only."),
+            FeatureToolParameter("maxBytes", .integer, "Byte limit for the diffs, 1000-200000 (default 20000)."),
             .limit, .page
         ],
         required: ["iid"],
@@ -151,7 +152,7 @@ struct GitLabMRChangesTool: GitLabTool {
         title: "GitLab merge request changes", action: "Read", target: ["iid"]
     )
 
-    func perform(_ args: GLArgs, _ runtime: GLRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GLRuntime) async throws -> String {
         let project = try runtime.gitlabProject(args)
         let client = try runtime.client()
         let iid = try args.requireIID()
@@ -173,39 +174,39 @@ struct GitLabMRChangesTool: GitLabTool {
             + files.map(GitLabRenderer.diffFileLine).joined(separator: "\n")
             + GitLabRenderer.moreNote(more, page: args.page)
         if args.bool("diffs") ?? true {
-            let maxBytes = GitLabText.clamp(args.int("maxBytes"), default: 20_000, in: 1_000...200_000)
+            let maxBytes = FeatureText.clamp(args.int("maxBytes"), default: 20_000, in: 1_000...200_000)
             let diffs = files.compactMap { file -> String? in
                 guard let diff = file.str("diff")?.nilIfBlank else { return nil }
                 return "=== \(file.str("new_path") ?? file.str("old_path") ?? "?")\n\(diff)"
             }.joined(separator: "\n")
-            output += "\n\nDiffs:\n" + (diffs.isEmpty ? "(no textual diffs)" : GitLabText.clip(diffs, maxBytes: maxBytes))
+            output += "\n\nDiffs:\n" + (diffs.isEmpty ? "(no textual diffs)" : FeatureText.clip(diffs, maxBytes: maxBytes))
         }
         return output
     }
 }
 
 struct GitLabMRCreateTool: GitLabTool {
-    static let spec = GLToolSpec(
+    static let spec = FeatureToolSpec(
         "gitlab.mrCreate",
         "Opens a merge request.",
         params: [
-            GLParam("source", .string, "Source branch."),
-            GLParam("target", .string, "Target branch. Defaults to the default branch of the project."),
-            GLParam("title", .string, "Title."),
-            GLParam("description", .string, "Description (Markdown)."),
-            GLParam("draft", .boolean, "Open as a draft (default false)."),
-            GLParam("labels", .stringArray, "Labels."),
-            GLParam("assignees", .stringArray, "Assignee usernames or numeric user ids."),
-            GLParam("reviewers", .stringArray, "Reviewer usernames or numeric user ids."),
-            GLParam("removeSourceBranch", .boolean, "Delete the source branch when merged."),
-            GLParam("squash", .boolean, "Squash commits when merged.")
+            FeatureToolParameter("source", .string, "Source branch."),
+            FeatureToolParameter("target", .string, "Target branch. Defaults to the default branch of the project."),
+            FeatureToolParameter("title", .string, "Title."),
+            FeatureToolParameter("description", .string, "Description (Markdown)."),
+            FeatureToolParameter("draft", .boolean, "Open as a draft (default false)."),
+            FeatureToolParameter("labels", .stringArray, "Labels."),
+            FeatureToolParameter("assignees", .stringArray, "Assignee usernames or numeric user ids."),
+            FeatureToolParameter("reviewers", .stringArray, "Reviewer usernames or numeric user ids."),
+            FeatureToolParameter("removeSourceBranch", .boolean, "Delete the source branch when merged."),
+            FeatureToolParameter("squash", .boolean, "Squash commits when merged.")
         ],
         required: ["source", "title"],
         mutating: true,
         title: "GitLab merge request", action: "Create", target: ["title"]
     )
 
-    func perform(_ args: GLArgs, _ runtime: GLRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GLRuntime) async throws -> String {
         let project = try runtime.gitlabProject(args)
         let client = try runtime.client()
         let source = try args.requireString("source")
@@ -222,7 +223,7 @@ struct GitLabMRCreateTool: GitLabTool {
         }
         let assignees = try await args.strings("assignees").asyncMap { try await GitLabMR.userIDs($0, client: client) }
         let reviewers = try await args.strings("reviewers").asyncMap { try await GitLabMR.userIDs($0, client: client) }
-        let mr = try await client.json(GitLabRequest("POST", "\(project.apiPath)/merge_requests", body: glObject([
+        let mr = try await client.json(GitLabRequest("POST", "\(project.apiPath)/merge_requests", body: JSONValue.compactObject([
             ("source_branch", .string(source)),
             ("target_branch", .string(target)),
             ("title", .string(title)),
@@ -238,30 +239,30 @@ struct GitLabMRCreateTool: GitLabTool {
 }
 
 struct GitLabMRUpdateTool: GitLabTool {
-    static let spec = GLToolSpec(
+    static let spec = FeatureToolSpec(
         "gitlab.mrUpdate",
         "Edits a merge request: title, description, target branch, labels, assignees, reviewers, draft flag, or state (close or reopen).",
         params: [
             GitLabMR.iid,
-            GLParam("title", .string, "New title."),
-            GLParam("description", .string, "New description; an empty string clears it."),
-            GLParam("target", .string, "New target branch."),
-            GLParam("state", .string, "close or reopen.", allowed: ["close", "reopen"]),
-            GLParam("draft", .boolean, "true marks the merge request as draft, false as ready."),
-            GLParam("labels", .stringArray, "Replace all labels (an empty array removes them)."),
-            GLParam("addLabels", .stringArray, "Labels to add."),
-            GLParam("removeLabels", .stringArray, "Labels to remove."),
-            GLParam("assignees", .stringArray, "Replace assignees: usernames or user ids (an empty array unassigns)."),
-            GLParam("reviewers", .stringArray, "Replace reviewers: usernames or user ids (an empty array removes them)."),
-            GLParam("removeSourceBranch", .boolean, "Delete the source branch when merged."),
-            GLParam("squash", .boolean, "Squash commits when merged.")
+            FeatureToolParameter("title", .string, "New title."),
+            FeatureToolParameter("description", .string, "New description; an empty string clears it."),
+            FeatureToolParameter("target", .string, "New target branch."),
+            FeatureToolParameter("state", .string, "close or reopen.", allowed: ["close", "reopen"]),
+            FeatureToolParameter("draft", .boolean, "true marks the merge request as draft, false as ready."),
+            FeatureToolParameter("labels", .stringArray, "Replace all labels (an empty array removes them)."),
+            FeatureToolParameter("addLabels", .stringArray, "Labels to add."),
+            FeatureToolParameter("removeLabels", .stringArray, "Labels to remove."),
+            FeatureToolParameter("assignees", .stringArray, "Replace assignees: usernames or user ids (an empty array unassigns)."),
+            FeatureToolParameter("reviewers", .stringArray, "Replace reviewers: usernames or user ids (an empty array removes them)."),
+            FeatureToolParameter("removeSourceBranch", .boolean, "Delete the source branch when merged."),
+            FeatureToolParameter("squash", .boolean, "Squash commits when merged.")
         ],
         required: ["iid"],
         mutating: true,
         title: "GitLab merge request", action: "Update", target: ["iid"]
     )
 
-    func perform(_ args: GLArgs, _ runtime: GLRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GLRuntime) async throws -> String {
         let project = try runtime.gitlabProject(args)
         let client = try runtime.client()
         let iid = try args.requireIID()
@@ -277,7 +278,7 @@ struct GitLabMRUpdateTool: GitLabTool {
         }
         let assignees = try await args.strings("assignees").asyncMap { try await GitLabMR.userIDs($0, client: client) }
         let reviewers = try await args.strings("reviewers").asyncMap { try await GitLabMR.userIDs($0, client: client) }
-        let body = glObject([
+        let body = JSONValue.compactObject([
             ("title", title.json),
             ("description", args.text("description").json),
             ("target_branch", args.string("target").json),
@@ -299,29 +300,29 @@ struct GitLabMRUpdateTool: GitLabTool {
 }
 
 struct GitLabMRMergeTool: GitLabTool {
-    static let spec = GLToolSpec(
+    static let spec = FeatureToolSpec(
         "gitlab.mrMerge",
         "Merges a merge request, or sets it to merge automatically when its pipeline succeeds.",
         params: [
             GitLabMR.iid,
-            GLParam("squash", .boolean, "Squash the commits into one."),
-            GLParam("mergeCommitMessage", .string, "Custom merge commit message."),
-            GLParam("squashCommitMessage", .string, "Custom squash commit message."),
-            GLParam("sha", .string, "Expected head SHA: the merge is refused if the source branch moved."),
-            GLParam("autoMerge", .boolean, "Merge automatically when the pipeline succeeds instead of now (default false)."),
-            GLParam("removeSourceBranch", .boolean, "Delete the source branch after the merge.")
+            FeatureToolParameter("squash", .boolean, "Squash the commits into one."),
+            FeatureToolParameter("mergeCommitMessage", .string, "Custom merge commit message."),
+            FeatureToolParameter("squashCommitMessage", .string, "Custom squash commit message."),
+            FeatureToolParameter("sha", .string, "Expected head SHA: the merge is refused if the source branch moved."),
+            FeatureToolParameter("autoMerge", .boolean, "Merge automatically when the pipeline succeeds instead of now (default false)."),
+            FeatureToolParameter("removeSourceBranch", .boolean, "Delete the source branch after the merge.")
         ],
         required: ["iid"],
         mutating: true,
         title: "GitLab merge request", action: "Merge", target: ["iid"]
     )
 
-    func perform(_ args: GLArgs, _ runtime: GLRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GLRuntime) async throws -> String {
         let project = try runtime.gitlabProject(args)
         let client = try runtime.client()
         let iid = try args.requireIID()
         let autoMerge = args.bool("autoMerge") ?? false
-        let mr = try await client.json(GitLabRequest("PUT", "\(GitLabMR.path(project, iid))/merge", body: glObject([
+        let mr = try await client.json(GitLabRequest("PUT", "\(GitLabMR.path(project, iid))/merge", body: JSONValue.compactObject([
             ("squash", args.bool("squash").json),
             ("merge_commit_message", args.string("mergeCommitMessage").json),
             ("squash_commit_message", args.string("squashCommitMessage").json),
@@ -343,24 +344,24 @@ struct GitLabMRMergeTool: GitLabTool {
 }
 
 struct GitLabMRCommentTool: GitLabTool {
-    static let spec = GLToolSpec(
+    static let spec = FeatureToolSpec(
         "gitlab.mrComment",
         "Comments on a merge request: a general note, a reply to an existing discussion (discussionId), or an inline discussion on a diff line (path with line and/or oldLine).",
         params: [
             GitLabMR.iid,
-            GLParam("body", .string, "Comment text (Markdown)."),
-            GLParam("discussionId", .string, "Reply to this discussion (id from gitlab.mrDiscussions)."),
-            GLParam("path", .string, "File path in the new version, for an inline discussion."),
-            GLParam("line", .integer, "Line number in the new version of the file (added or unchanged line)."),
-            GLParam("oldLine", .integer, "Line number in the old version of the file (removed or unchanged line). For an unchanged line pass both line and oldLine."),
-            GLParam("oldPath", .string, "File path in the old version when the file was renamed (defaults to path).")
+            FeatureToolParameter("body", .string, "Comment text (Markdown)."),
+            FeatureToolParameter("discussionId", .string, "Reply to this discussion (id from gitlab.mrDiscussions)."),
+            FeatureToolParameter("path", .string, "File path in the new version, for an inline discussion."),
+            FeatureToolParameter("line", .integer, "Line number in the new version of the file (added or unchanged line)."),
+            FeatureToolParameter("oldLine", .integer, "Line number in the old version of the file (removed or unchanged line). For an unchanged line pass both line and oldLine."),
+            FeatureToolParameter("oldPath", .string, "File path in the old version when the file was renamed (defaults to path).")
         ],
         required: ["iid", "body"],
         mutating: true,
         title: "GitLab merge request", action: "Comment", target: ["iid"]
     )
 
-    func perform(_ args: GLArgs, _ runtime: GLRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GLRuntime) async throws -> String {
         let project = try runtime.gitlabProject(args)
         let client = try runtime.client()
         let iid = try args.requireIID()
@@ -371,12 +372,12 @@ struct GitLabMRCommentTool: GitLabTool {
                 throw GitLabToolsError.invalidArgument("pass either discussionId or path, not both.")
             }
             let note = try await client.json(GitLabRequest(
-                "POST", "\(base)/discussions/\(GitLabText.pathSegment(discussion))/notes", body: glObject([("body", .string(body))])
+                "POST", "\(base)/discussions/\(FeatureText.pathSegment(discussion))/notes", body: JSONValue.compactObject([("body", .string(body))])
             ))
             return "Reply added to discussion \(discussion) on MR !\(iid) in \(project.display) (note id \(note.str("id") ?? "?"))."
         }
         guard let path = args.string("path") else {
-            let note = try await client.json(GitLabRequest("POST", "\(base)/notes", body: glObject([("body", .string(body))])))
+            let note = try await client.json(GitLabRequest("POST", "\(base)/notes", body: JSONValue.compactObject([("body", .string(body))])))
             return "Comment added to MR !\(iid) in \(project.display) (note id \(note.str("id") ?? "?"))."
         }
         let line = args.int("line")
@@ -389,7 +390,7 @@ struct GitLabMRCommentTool: GitLabTool {
               let startSHA = mr.str("diff_refs", "start_sha") else {
             throw GitLabToolsError.invalidArgument("the merge request has no diff yet, so an inline discussion cannot be placed.")
         }
-        let position = glObject([
+        let position = JSONValue.compactObject([
             ("position_type", .string("text")),
             ("base_sha", .string(baseSHA)),
             ("head_sha", .string(headSHA)),
@@ -400,7 +401,7 @@ struct GitLabMRCommentTool: GitLabTool {
             ("old_line", oldLine.json)
         ])
         let discussion = try await client.json(GitLabRequest(
-            "POST", "\(base)/discussions", body: glObject([("body", .string(body)), ("position", position)])
+            "POST", "\(base)/discussions", body: JSONValue.compactObject([("body", .string(body)), ("position", position)])
         ))
         let place = [line.map { "line \($0)" }, oldLine.map { "old line \($0)" }].compactMap { $0 }.joined(separator: ", ")
         return "Inline discussion \(discussion.str("id") ?? "?") opened on \(path) (\(place)) of MR !\(iid) in \(project.display)."
@@ -408,25 +409,25 @@ struct GitLabMRCommentTool: GitLabTool {
 }
 
 struct GitLabMRApproveTool: GitLabTool {
-    static let spec = GLToolSpec(
+    static let spec = FeatureToolSpec(
         "gitlab.mrApprove",
         "Approves a merge request, or withdraws the approval of the current user with action=unapprove.",
         params: [
             GitLabMR.iid,
-            GLParam("action", .string, "approve (default) or unapprove.", allowed: ["approve", "unapprove"]),
-            GLParam("sha", .string, "For approve: expected head SHA; the approval is refused if the source branch moved.")
+            FeatureToolParameter("action", .string, "approve (default) or unapprove.", allowed: ["approve", "unapprove"]),
+            FeatureToolParameter("sha", .string, "For approve: expected head SHA; the approval is refused if the source branch moved.")
         ],
         required: ["iid"],
         mutating: true,
         title: "GitLab merge request", action: "Approve", target: ["iid"]
     )
 
-    func perform(_ args: GLArgs, _ runtime: GLRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GLRuntime) async throws -> String {
         let project = try runtime.gitlabProject(args)
         let client = try runtime.client()
         let iid = try args.requireIID()
         let action = try args.choice("action", ["approve", "unapprove"]) ?? "approve"
-        let body = action == "approve" ? glObject([("sha", args.string("sha").json)]) : nil
+        let body = action == "approve" ? JSONValue.compactObject([("sha", args.string("sha").json)]) : nil
         _ = try await client.send(GitLabRequest("POST", "\(GitLabMR.path(project, iid))/\(action)", body: body))
         var output = action == "approve"
             ? "MR !\(iid) in \(project.display) approved."
@@ -440,14 +441,14 @@ struct GitLabMRApproveTool: GitLabTool {
 }
 
 struct GitLabMRDiscussionsTool: GitLabTool {
-    static let spec = GLToolSpec(
+    static let spec = FeatureToolSpec(
         "gitlab.mrDiscussions",
         "Reads the discussions of a merge request: threads with their notes, inline position, and resolved state.",
         params: [
             GitLabMR.iid,
-            GLParam("unresolvedOnly", .boolean, "Only threads that still need to be resolved (default false)."),
-            GLParam("includeSystem", .boolean, "Include system notes such as \"added 2 commits\" (default false)."),
-            GLParam("maxBytes", .integer, "Byte limit for each note, 200-8000 (default 1500)."),
+            FeatureToolParameter("unresolvedOnly", .boolean, "Only threads that still need to be resolved (default false)."),
+            FeatureToolParameter("includeSystem", .boolean, "Include system notes such as \"added 2 commits\" (default false)."),
+            FeatureToolParameter("maxBytes", .integer, "Byte limit for each note, 200-8000 (default 1500)."),
             .limit, .page
         ],
         required: ["iid"],
@@ -455,7 +456,7 @@ struct GitLabMRDiscussionsTool: GitLabTool {
         title: "GitLab merge request discussions", action: "Read", target: ["iid"]
     )
 
-    func perform(_ args: GLArgs, _ runtime: GLRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GLRuntime) async throws -> String {
         let project = try runtime.gitlabProject(args)
         let client = try runtime.client()
         let iid = try args.requireIID()
@@ -464,7 +465,7 @@ struct GitLabMRDiscussionsTool: GitLabTool {
         )
         let unresolvedOnly = args.bool("unresolvedOnly") ?? false
         let includeSystem = args.bool("includeSystem") ?? false
-        let noteBytes = GitLabText.clamp(args.int("maxBytes"), default: 1_500, in: 200...8_000)
+        let noteBytes = FeatureText.clamp(args.int("maxBytes"), default: 1_500, in: 200...8_000)
         var blocks: [String] = []
         for discussion in response.json?.arrayValue ?? [] {
             let notes = discussion.list("notes").filter { includeSystem || $0.flag("system") != true }

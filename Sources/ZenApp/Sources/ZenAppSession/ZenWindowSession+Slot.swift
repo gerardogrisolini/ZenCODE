@@ -57,10 +57,6 @@ extension ZenWindowSession {
             let snapshots = await reducer.snapshots()
             for await snapshot in snapshots {
                 guard let self, !Task.isCancelled else { return }
-                if let snapshotWillApply = self.snapshotWillApply {
-                    await snapshotWillApply()
-                    guard !Task.isCancelled else { return }
-                }
                 self.apply(snapshot)
             }
         }

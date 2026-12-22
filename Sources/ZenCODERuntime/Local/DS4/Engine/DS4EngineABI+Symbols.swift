@@ -85,7 +85,6 @@ extension DS4EngineABI {
         static let generationTokensPerSecond: Int32 = 7
         static let sessionPosition: Int32 = 8
         static let sessionContext: Int32 = 9
-        static let count: Int32 = 10
     }
 
     // MARK: Callbacks
@@ -187,54 +186,4 @@ extension DS4EngineABI {
         UnsafeMutableRawPointer?, UnsafePointer<CChar>?,
         UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?, UnsafeMutablePointer<Int>?
     ) -> Int32
-
-    /// Every function exported by the current ABI version, in header order.
-    /// `DS4EngineSymbols` resolves exactly this list.
-    static let symbolNames: [String] = [
-        "zencode_ds4_abi_version",
-        "zencode_ds4_last_error",
-        "zencode_ds4_string_free",
-        "zencode_ds4_engine_open_log",
-        "zencode_ds4_think_mode_parse_level",
-        "zencode_ds4_think_mode_for_context",
-        "zencode_ds4_engine_open",
-        "zencode_ds4_engine_close",
-        "zencode_ds4_engine_last_error",
-        "zencode_ds4_engine_model_name",
-        "zencode_ds4_engine_model_id",
-        "zencode_ds4_engine_routed_quant_bits",
-        "zencode_ds4_engine_has_vision",
-        "zencode_ds4_engine_tool_syntax",
-        "zencode_ds4_engine_mtp_draft_tokens",
-        "zencode_ds4_tokens_new",
-        "zencode_ds4_tokens_free",
-        "zencode_ds4_tokens_len",
-        "zencode_ds4_tokens_get",
-        "zencode_ds4_tokens_image_count",
-        "zencode_ds4_tokens_copy",
-        "zencode_ds4_tokens_push",
-        "zencode_ds4_chat_begin",
-        "zencode_ds4_chat_append_message",
-        "zencode_ds4_chat_append_think_prefix",
-        "zencode_ds4_chat_append_assistant_prefix",
-        "zencode_ds4_tokenize_rendered_chat",
-        "zencode_ds4_tokenize_text",
-        "zencode_ds4_tokens_push_eos",
-        "zencode_ds4_render_tokens_text",
-        "zencode_ds4_engine_vision_encode_file",
-        "zencode_ds4_vision_embedding_free",
-        "zencode_ds4_chat_append_multimodal_message",
-        "zencode_ds4_session_create",
-        "zencode_ds4_session_free",
-        "zencode_ds4_session_wait_distributed_route",
-        "zencode_ds4_session_sync",
-        "zencode_ds4_session_pos",
-        "zencode_ds4_session_ctx",
-        "zencode_ds4_session_generate",
-        "zencode_ds4_stat",
-        "zencode_ds4_session_transcript_len",
-        "zencode_ds4_session_transcript_append_to",
-        "zencode_ds4_session_kv_save",
-        "zencode_ds4_session_kv_load"
-    ]
 }

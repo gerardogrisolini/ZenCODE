@@ -73,10 +73,6 @@ public struct ZenTranscriptProjection: Sendable {
     private var base = LogRows(epoch: 0)
     private var firstRetainedSequence: Int?
     private var needsComposition = false
-    /// The number of full rebuilds, for tests.
-    private(set) var rebuildCount = 0
-    /// The number of compositions, for tests.
-    private(set) var compositionCount = 0
 
     public init() {}
 
@@ -162,7 +158,6 @@ public struct ZenTranscriptProjection: Sendable {
                 entries: snapshot.log,
                 firstRetainedSequence: snapshot.firstRetainedSequence
             )
-            rebuildCount += 1
             needsComposition = true
         }
         firstRetainedSequence = snapshot.firstRetainedSequence
@@ -175,7 +170,6 @@ public struct ZenTranscriptProjection: Sendable {
     public mutating func composeIfNeeded() -> Bool {
         guard needsComposition, let epoch else { return false }
         needsComposition = false
-        compositionCount += 1
         let composition = Self.compose(
             base,
             epoch: epoch,

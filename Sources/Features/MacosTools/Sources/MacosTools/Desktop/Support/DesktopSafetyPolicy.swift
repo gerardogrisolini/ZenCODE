@@ -125,8 +125,7 @@ enum DesktopProbePolicy {
     /// Inherit the caller's isolation so AppKit observations never leave MainActor.
     nonisolated(nonsending) static func waitForLaunch(
         timeout: TimeInterval,
-        observe: (TimeInterval) async throws -> Bool,
-        sleep: (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+        observe: (TimeInterval) async throws -> Bool
     ) async throws -> Bool {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(timeout))
@@ -143,7 +142,7 @@ enum DesktopProbePolicy {
             if timeout == 0 { return false }
             let delay = retryDelay(attempt: attempt, remaining: remaining())
             if delay <= 0 { return false }
-            try await sleep(delay)
+            try await Task.sleep(for: .seconds(delay))
             attempt += 1
         } while true
     }

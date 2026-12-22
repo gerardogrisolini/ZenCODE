@@ -545,55 +545,12 @@ extension ACPCompatibilityTests {
 /// Minimal backend whose model answers every prompt with one content event,
 /// so the reply path of a turn is on the wire. It records the prompts it
 /// receives.
-private actor SingleReplyACPBackend: AgentRuntimeBackend {
+private actor SingleReplyACPBackend: InertAgentBackend {
     private var receivedPrompts: [String] = []
 
     /// The prompts the model received, in order.
     func prompts() -> [String] {
         receivedPrompts
-    }
-
-    func createSession(
-        id _: String,
-        cwd _: String,
-        systemPrompt _: String?,
-        history _: [AgentRuntimeMessage],
-        cacheKey _: String?,
-        allowedToolNames _: Set<String>?,
-        thinkingSelection _: AgentThinkingSelection?,
-        preserveThinking _: Bool
-    ) {}
-
-    func createSessionIfNeeded(
-        id _: String,
-        cwd _: String,
-        systemPrompt _: String?,
-        history _: [AgentRuntimeMessage],
-        cacheKey _: String?,
-        allowedToolNames _: Set<String>?,
-        thinkingSelection _: AgentThinkingSelection?,
-        preserveThinking _: Bool
-    ) {}
-
-    func updateSessionOptions(
-        id _: String,
-        systemPrompt _: String?,
-        allowedToolNames _: Set<String>?,
-        thinkingSelection _: AgentThinkingSelection?,
-        preserveThinking _: Bool
-    ) {}
-
-    func closeSession(id _: String) {}
-    func shutdown() async {}
-
-    func preloadModel(
-        onEvent _: @escaping @Sendable (DirectAgentEvent) async -> Void
-    ) async throws -> String {
-        "test-model"
-    }
-
-    func activeToolDescriptors() async -> [DirectToolDescriptor] {
-        []
     }
 
     func sendPrompt(

@@ -53,8 +53,8 @@ struct DS4EngineSymbols: @unchecked Sendable {
     let tokenizeRenderedChat: DS4EngineABI.TokenizeRenderedChatFunction
     let tokenizeText: DS4EngineABI.TokenizeTextFunction
     let tokensPushEOS: DS4EngineABI.EngineTokensFunction
-    /// Part of the ABI mirror (the header's exports and `symbolNames` match
-    /// one to one), resolved with the rest; ZenCODE does not call it.
+    /// Part of the ABI mirror (its functions match the header's exports one
+    /// to one), resolved with the rest; ZenCODE does not call it.
     let renderTokensText: DS4EngineABI.RenderTokensTextFunction
     let engineVisionEncodeFile: DS4EngineABI.VisionEncodeFileFunction
     let visionEmbeddingFree: DS4EngineABI.HandleFreeFunction
@@ -72,7 +72,7 @@ struct DS4EngineSymbols: @unchecked Sendable {
     let sessionKVSave: DS4EngineABI.SessionKVSaveFunction
     let sessionKVLoad: DS4EngineABI.SessionKVLoadFunction
 
-    /// Resolves every symbol of `DS4EngineABI.symbolNames` from `resolve`.
+    /// Resolves every symbol of the engine ABI from `resolve`.
     init(resolve: (String) throws -> UnsafeMutableRawPointer) throws {
         func symbol<Function>(_ name: String, _: Function.Type = Function.self) throws -> Function {
             unsafeBitCast(try resolve(name), to: Function.self)

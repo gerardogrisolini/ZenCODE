@@ -19,13 +19,9 @@ import Synchronization
 /// queued: a full application queue must not prevent the next control frame
 /// from being received and handled.
 actor ChatGPTSubscriptionNIOWebSocketDriver {
-    static let defaultMaximumQueuedApplicationMessages = 64
+    private static let maximumQueuedApplicationMessages = 64
 
-    private let receiveFrame: @Sendable () async throws -> RemoteWebSocketFrame?
-    private let sendFrame: @Sendable (RemoteWebSocketFrame) async throws -> Void
-    private let closeConnection: @Sendable (UInt16, String?) async throws -> Void
-    private let onFrameDelivered: @Sendable (RemoteWebSocketFrame) async -> Void
-    private let maximumQueuedApplicationMessages: Int
+    private let connection: RemoteWebSocketConnection
     private var receiveWaiter: CheckedContinuation<
         ChatGPTSubscriptionWebSocketMessage,
         Error
@@ -40,36 +36,7 @@ actor ChatGPTSubscriptionNIOWebSocketDriver {
     private var fragmentedMessageIsText = false
 
     init(connection: RemoteWebSocketConnection) {
-        receiveFrame = {
-            try await connection.receive()
-        }
-        sendFrame = { frame in
-            try await connection.send(frame)
-        }
-        closeConnection = { code, reason in
-            try await connection.close(code: code, reason: reason)
-        }
-        onFrameDelivered = { _ in }
-        maximumQueuedApplicationMessages = Self.defaultMaximumQueuedApplicationMessages
-    }
-
-    /// Internal injection points keep dispatcher back-pressure and teardown
-    /// tests deterministic without opening a network connection.
-    init(
-        maximumQueuedApplicationMessages: Int,
-        receiveFrame: @escaping @Sendable () async throws -> RemoteWebSocketFrame?,
-        sendFrame: @escaping @Sendable (RemoteWebSocketFrame) async throws -> Void,
-        closeConnection: @escaping @Sendable (UInt16, String?) async throws -> Void,
-        onFrameDelivered: @escaping @Sendable (RemoteWebSocketFrame) async -> Void = { _ in }
-    ) {
-        self.maximumQueuedApplicationMessages = max(
-            maximumQueuedApplicationMessages,
-            1
-        )
-        self.receiveFrame = receiveFrame
-        self.sendFrame = sendFrame
-        self.closeConnection = closeConnection
-        self.onFrameDelivered = onFrameDelivered
+        self.connection = connection
     }
 
     func start() {
@@ -85,9 +52,9 @@ actor ChatGPTSubscriptionNIOWebSocketDriver {
         try throwIfTerminal()
         switch message {
         case let .text(value):
-            try await sendFrame(.text(value))
+            try await connection.send(.text(value))
         case let .binary(data):
-            try await sendFrame(.binary(data))
+            try await connection.send(.binary(data))
         }
     }
 
@@ -138,14 +105,14 @@ actor ChatGPTSubscriptionNIOWebSocketDriver {
             // in a child that does not inherit cancellation, then stop before
             // waiting for the pong. Readiness pings deliberately use the normal
             // cancellable path so their timeout can still force-close a stall.
-            let sendFrame = self.sendFrame
+            let connection = self.connection
             let writeTask = Task(name: "ChatGPT WebSocket background task") {
-                try await sendFrame(.ping(payload))
+                try await connection.send(.ping(payload))
             }
             try await writeTask.value
             try Task.checkCancellation()
         } else {
-            try await sendFrame(.ping(payload))
+            try await connection.send(.ping(payload))
         }
         try await waitForPong(payload)
     }
@@ -157,15 +124,12 @@ actor ChatGPTSubscriptionNIOWebSocketDriver {
         )
         let closeCode = code ?? ChatGPTSubscriptionWebSocketCloseCode.normalClosure
         let closeReason = reason.flatMap { String(data: $0, encoding: .utf8) }
-        try? await closeConnection(closeCode, closeReason)
+        try? await connection.close(code: closeCode, reason: closeReason)
     }
 
     private func cancel() async {
         finish(CancellationError(), discardingQueuedMessages: true)
-        try? await closeConnection(
-            ChatGPTSubscriptionWebSocketCloseCode.goingAway,
-            nil
-        )
+        try? await connection.close(code: ChatGPTSubscriptionWebSocketCloseCode.goingAway, reason: nil)
     }
 
     private func waitForPong(_ payload: Data) async throws {
@@ -201,12 +165,11 @@ actor ChatGPTSubscriptionNIOWebSocketDriver {
     private func readLoop() async {
         while !Task.isCancelled {
             do {
-                guard let frame = try await receiveFrame() else {
+                guard let frame = try await connection.receive() else {
                     finish(RemoteTransportError.closed)
                     return
                 }
                 try await receive(frame)
-                await onFrameDelivered(frame)
             } catch is CancellationError {
                 finish(CancellationError())
                 return
@@ -302,13 +265,13 @@ actor ChatGPTSubscriptionNIOWebSocketDriver {
     }
 
     private func waitForQueueSpace() async throws {
-        while queuedMessages.count >= maximumQueuedApplicationMessages {
+        while queuedMessages.count >= Self.maximumQueuedApplicationMessages {
             try throwIfTerminal()
             try await withCheckedThrowingContinuation {
                 (continuation: CheckedContinuation<Void, Error>) in
                 if let terminalError {
                     continuation.resume(throwing: terminalError)
-                } else if queuedMessages.count < maximumQueuedApplicationMessages {
+                } else if queuedMessages.count < Self.maximumQueuedApplicationMessages {
                     continuation.resume()
                 } else if queueSpaceWaiter != nil {
                     continuation.resume(
@@ -329,7 +292,7 @@ actor ChatGPTSubscriptionNIOWebSocketDriver {
     }
 
     private func resumeQueueSpaceWaiterIfNeeded() {
-        guard queuedMessages.count < maximumQueuedApplicationMessages,
+        guard queuedMessages.count < Self.maximumQueuedApplicationMessages,
               let queueSpaceWaiter else {
             return
         }
@@ -380,11 +343,5 @@ actor ChatGPTSubscriptionNIOWebSocketDriver {
     private static func makePingPayload() -> Data {
         // A unique payload correlates a pong to its readiness/heartbeat ping.
         Data(UUID().uuidString.utf8)
-    }
-
-    /// Visible to deterministic module tests only; production consumers never
-    /// need to observe dispatcher internals.
-    var bufferedApplicationMessageCount: Int {
-        queuedMessages.count
     }
 }

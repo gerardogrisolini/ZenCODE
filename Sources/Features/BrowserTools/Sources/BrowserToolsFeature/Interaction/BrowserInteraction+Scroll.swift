@@ -121,12 +121,7 @@ struct BrowserViewportBounds: Equatable, Sendable {
     }
 
     init?(quad rawContent: [Any]) {
-        let values = rawContent.compactMap { value -> Double? in
-            if let value = value as? Double { return value }
-            if let value = value as? Int { return Double(value) }
-            if let value = value as? NSNumber { return value.doubleValue }
-            return nil
-        }
+        let values = CDPSession.numbers(rawContent)
         guard values.count >= 8 else { return nil }
         let xs = [values[0], values[2], values[4], values[6]]
         let ys = [values[1], values[3], values[5], values[7]]
@@ -324,16 +319,7 @@ extension CDPSession {
     }
 
     private static func remoteObjectID(from response: [String: Any]) throws -> String {
-        let result = response["result"] as? [String: Any] ?? [:]
-        if let exceptionDetails = result["exceptionDetails"] {
-            let description = (exceptionDetails as? [String: Any])?["text"] as? String
-                ?? String(describing: exceptionDetails)
-            throw CDPError.javaScriptError(description)
-        }
-        guard let remoteObject = result["result"] as? [String: Any],
-              let objectID = remoteObject["objectId"] as? String,
-              !objectID.isEmpty
-        else {
+        guard let objectID = try remoteObject(from: response)["objectId"] as? String, !objectID.isEmpty else {
             throw CDPError.invalidResponse("Browser could not locate a scroll container")
         }
         return objectID

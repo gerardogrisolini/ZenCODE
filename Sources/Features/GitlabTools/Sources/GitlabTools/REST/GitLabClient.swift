@@ -1,3 +1,4 @@
+import FeatureKit
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -39,25 +40,7 @@ struct GitLabRequest: Sendable {
     }
 }
 
-struct GitLabResponse: Sendable {
-    let status: Int
-    /// Header names are lowercased.
-    let headers: [String: String]
-    let data: Data
-
-    var json: JSONValue? {
-        guard !data.isEmpty else { return nil }
-        return try? JSONDecoder().decode(JSONValue.self, from: data)
-    }
-
-    var text: String { String(decoding: data, as: UTF8.self) }
-
-    /// URL of the next page from the `Link` header, when any.
-    var nextLinkURL: URL? {
-        guard let link = headers["link"] else { return nil }
-        return GitLabClient.nextLink(in: link)
-    }
-
+extension FeatureHTTPResponse {
     /// Number of the next page from `X-Next-Page`, when any.
     var nextPageNumber: String? {
         guard let value = headers["x-next-page"]?.trimmingCharacters(in: .whitespaces), !value.isEmpty,
@@ -68,56 +51,13 @@ struct GitLabResponse: Sendable {
     var hasNextPage: Bool { nextPageNumber != nil || nextLinkURL != nil }
 }
 
-protocol GitLabTransport: Sendable {
-    /// Performs exactly one HTTP exchange without following redirects.
-    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
-}
-
-/// URLSession transport. Redirects are never followed automatically so the
-/// client decides, hop by hop, whether the token may travel. TLS validation
-/// is the default one of the platform (system trust store): there is no
-/// option to weaken it.
-final class GitLabURLSessionTransport: NSObject, GitLabTransport, URLSessionTaskDelegate, @unchecked Sendable {
-    private var session: URLSession!
-
-    override init() {
-        super.init()
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 60
-        configuration.timeoutIntervalForResource = 300
-        configuration.httpCookieStorage = nil
-        configuration.urlCache = nil
-        session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
-    }
-
-    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw GitLabToolsError.transport("the server returned a non-HTTP response.")
-        }
-        return (data, http)
-    }
-
-    func urlSession(
-        _: URLSession,
-        task _: URLSessionTask,
-        willPerformHTTPRedirection _: HTTPURLResponse,
-        newRequest _: URLRequest,
-        completionHandler: @escaping @Sendable (URLRequest?) -> Void
-    ) {
-        completionHandler(nil)
-    }
-}
-
 struct GitLabClient: Sendable {
     static let userAgent = "ZenCODE-gitlab-tools"
     static let maximumRedirects = 5
 
     let instance: GitLabInstance
     let token: GitLabToken?
-    let transport: any GitLabTransport
-
-    var isAuthenticated: Bool { token != nil }
+    let transport: any FeatureHTTPTransport
 
     // MARK: Request construction
 
@@ -134,10 +74,7 @@ struct GitLabClient: Sendable {
         case .graphQL:
             fullPath = instance.graphQLPath
         case .rest:
-            guard path.hasPrefix("/"), !path.hasPrefix("//"), !path.contains("\\"),
-                  !path.split(separator: "/").contains(where: { $0 == ".." || $0 == "." }),
-                  !path.contains("?"), !path.contains("#"),
-                  path.unicodeScalars.allSatisfy({ $0.value > 0x20 && $0.value != 0x7F }) else {
+            guard FeatureAPIPath.isValid(path) else {
                 throw GitLabToolsError.invalidArgument("\"\(path)\" is not a valid GitLab API path.")
             }
             fullPath = instance.restRoot + path
@@ -191,14 +128,14 @@ struct GitLabClient: Sendable {
 
     /// Sends the request, following redirects manually. Throws
     /// `GitLabToolsError.api` for every status >= 400.
-    func send(_ request: GitLabRequest) async throws -> GitLabResponse {
+    func send(_ request: GitLabRequest) async throws -> FeatureHTTPResponse {
         try await send(urlRequest: try urlRequest(for: request), accept: request.accept)
     }
 
     /// Fetches the page after `response`: the `Link: rel="next"` URL when it
     /// belongs to this instance (keyset and offset pagination), otherwise the
     /// same request with `page` set from `X-Next-Page`. Nil on the last page.
-    func nextPage(after response: GitLabResponse, of request: GitLabRequest) async throws -> GitLabResponse? {
+    func nextPage(after response: FeatureHTTPResponse, of request: GitLabRequest) async throws -> FeatureHTTPResponse? {
         if let link = response.nextLinkURL, instance.owns(link) {
             return try await send(urlRequest: try baseRequest(url: link, method: "GET", accept: request.accept), accept: request.accept)
         }
@@ -211,7 +148,7 @@ struct GitLabClient: Sendable {
         return try await send(next)
     }
 
-    private func send(urlRequest initial: URLRequest, accept: String) async throws -> GitLabResponse {
+    private func send(urlRequest initial: URLRequest, accept: String) async throws -> FeatureHTTPResponse {
         var current = initial
         for _ in 0...Self.maximumRedirects {
             let data: Data
@@ -223,20 +160,10 @@ struct GitLabClient: Sendable {
             } catch {
                 throw GitLabToolsError.transport(redact(Self.transportMessage(error)))
             }
-            let response = GitLabResponse(status: http.statusCode, headers: Self.lowercasedHeaders(http), data: data)
-            if [301, 302, 303, 307, 308].contains(response.status),
-               let location = response.headers["location"],
-               let target = URL(string: location, relativeTo: current.url)?.absoluteURL {
-                let method = [307, 308].contains(response.status) ? (current.httpMethod ?? "GET") : "GET"
-                // `baseRequest` adds the token only for API URLs of the bound
-                // instance, so a redirect to a storage host never carries it.
-                var next = try baseRequest(url: target, method: method, accept: accept)
-                if method != "GET", method != "HEAD" {
-                    next.httpBody = current.httpBody
-                    if let contentType = current.value(forHTTPHeaderField: "Content-Type") {
-                        next.setValue(contentType, forHTTPHeaderField: "Content-Type")
-                    }
-                }
+            let response = FeatureHTTPResponse(http, data: data)
+            // `baseRequest` adds the token only for API URLs of the bound
+            // instance, so a redirect to a storage host never carries it.
+            if let next = try response.redirect(from: current, baseRequest: { try baseRequest(url: $0, method: $1, accept: accept) }) {
                 current = next
                 continue
             }
@@ -305,7 +232,7 @@ struct GitLabClient: Sendable {
         return nil
     }
 
-    func errorMessage(for response: GitLabResponse) -> String {
+    func errorMessage(for response: FeatureHTTPResponse) -> String {
         var parts: [String] = []
         let reason = HTTPURLResponse.localizedString(forStatusCode: response.status).capitalized
         if let json = response.json, json.objectValue != nil {
@@ -313,9 +240,9 @@ struct GitLabClient: Sendable {
             if let message = Self.describe(json.at("message")) { messages.append(message) }
             if let error = Self.describe(json.at("error")) { messages.append(error) }
             if let detail = Self.describe(json.at("error_description")) { messages.append(detail) }
-            parts.append(messages.isEmpty ? reason : GitLabText.oneLine(messages.joined(separator: " — "), max: 600))
+            parts.append(messages.isEmpty ? reason : FeatureText.oneLine(messages.joined(separator: " — "), max: 600))
         } else {
-            let snippet = GitLabText.oneLine(response.text, max: 200)
+            let snippet = FeatureText.oneLine(response.text, max: 200)
             let looksLikeHTML = snippet.hasPrefix("<")
             parts.append(snippet.isEmpty || looksLikeHTML ? reason : "\(reason): \(snippet)")
         }
@@ -323,7 +250,7 @@ struct GitLabClient: Sendable {
         return redact(parts.joined(separator: " "))
     }
 
-    private func hint(for response: GitLabResponse) -> String? {
+    private func hint(for response: FeatureHTTPResponse) -> String? {
         if response.status == 429 {
             let retry = response.headers["retry-after"].map { " Retry after \($0) seconds." } ?? ""
             return "GitLab rate limit reached on \(instance.baseURL).\(retry)"
@@ -351,23 +278,5 @@ struct GitLabClient: Sendable {
         default:
             return nil
         }
-    }
-
-    static func lowercasedHeaders(_ response: HTTPURLResponse) -> [String: String] {
-        var headers: [String: String] = [:]
-        for (name, value) in response.allHeaderFields {
-            headers[String(describing: name).lowercased()] = String(describing: value)
-        }
-        return headers
-    }
-
-    static func nextLink(in header: String) -> URL? {
-        for part in header.split(separator: ",") {
-            let segments = part.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
-            guard segments.contains(where: { $0.replacingOccurrences(of: " ", with: "") == "rel=\"next\"" }),
-                  let target = segments.first, target.hasPrefix("<"), target.hasSuffix(">") else { continue }
-            return URL(string: String(target.dropFirst().dropLast()))
-        }
-        return nil
     }
 }

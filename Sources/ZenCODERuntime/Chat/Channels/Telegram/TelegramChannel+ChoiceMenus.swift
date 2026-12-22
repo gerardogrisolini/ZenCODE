@@ -34,7 +34,7 @@ enum TelegramChoiceMenuTap: Sendable, Equatable {
 /// once (`nil`). The message lists the title, the items under their group
 /// headings as `title — detail`, and the instruction; the keyboard shows at
 /// most ``selectionMenuItemLimit`` items. The callback data, at most
-/// ``selectionMenuCallbackDataLimit`` bytes after the prefix
+/// 64 bytes after the prefix
 /// ``choiceMenuCallbackPrefix``, carries the request's token
 /// (``selectionMenuToken(itemIDs:context:)`` over the items and the request's
 /// UUID), so a tap on the menu of an earlier request is refused with

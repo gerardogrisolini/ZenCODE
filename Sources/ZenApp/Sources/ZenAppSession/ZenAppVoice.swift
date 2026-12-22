@@ -56,8 +56,6 @@ enum ZenVoiceRequest: Sendable {
     case command(String, host: ZenWindowVoiceHost)
     /// The runtime shuts down: live voice stops and the context ends.
     case shutdown
-    /// Nothing: done once every request before it was handled, for tests.
-    case flush
 }
 
 /// What the app's voice context tells the main actor, in order.
@@ -143,12 +141,6 @@ final class ZenVoiceRequestSink: Sendable {
 final class ZenAppVoice {
     let session: VoiceModeSession
     nonisolated let sink = ZenVoiceRequestSink()
-    /// Awaited before each request is handled, for tests.
-    var requestWillHandle: (@Sendable (ZenVoiceRequest) async -> Void)?
-    /// Sets ``requestWillHandle`` from outside the voice context, for tests.
-    func setRequestWillHandle(_ handler: (@Sendable (ZenVoiceRequest) async -> Void)?) {
-        requestWillHandle = handler
-    }
     private var isShutDown = false
     private var consumer: Task<Void, Never>?
 
@@ -175,7 +167,6 @@ final class ZenAppVoice {
     }
 
     private func handle(_ request: ZenVoiceRequest) async {
-        await requestWillHandle?(request)
         guard !isShutDown else { return }
         switch request {
         case let .speakingChanged(isSpeaking):
@@ -223,8 +214,6 @@ final class ZenAppVoice {
             await session.setHost(nil)
             sink.update(.activeWindow(nil))
             sink.finish()
-        case .flush:
-            break
         }
     }
 
@@ -249,29 +238,12 @@ final class ZenWindowVoiceHost: VoiceModeSessionHost {
     nonisolated let window = ZenWeakWindow()
     nonisolated let sink: ZenVoiceRequestSink
 
-    /// What the window says of its model instead of its session, for tests,
-    /// which have no live model to run: ``voiceModeUsesRealtimeModel()`` and
-    /// ``voiceModeModelIdentifier()`` answer with it, and the live voice
-    /// attaches no link (``stubbedAttachRequests`` counts the attachments
-    /// asked).
-    struct ModelStub: Sendable, Equatable {
-        var identifier: String?
-        var isLive: Bool
-    }
-
-    private(set) var modelStub: ModelStub?
-    private(set) var stubbedAttachRequests = 0
     /// The sub-agent whose tab the window shows, whose answers are read aloud
     /// instead of the conversation's; `nil` while it shows the conversation.
     /// Set only by the app's voice context
     /// (``ZenVoiceRequest/readingSourceChanged(agentID:host:)``), in order
     /// with the reads.
     var readingAgentID: String?
-
-    /// Sets ``modelStub`` from outside the voice context, for tests.
-    func setModelStub(_ stub: ModelStub?) {
-        modelStub = stub
-    }
 
     nonisolated init(windowID: UUID, voice: ZenAppVoice) {
         self.windowID = windowID
@@ -306,23 +278,17 @@ final class ZenWindowVoiceHost: VoiceModeSessionHost {
 
     /// Whether this window's current session uses live voice.
     func voiceModeUsesRealtimeModel() async -> Bool {
-        if let modelStub { return modelStub.isLive }
-        return await window.value?.usesRealtimeVoiceModel() ?? false
+        await window.value?.usesRealtimeVoiceModel() ?? false
     }
 
     /// Attaches live voice through this window's current session.
     func voiceModeAttachRealtimeVoice() async throws -> RealtimeVoiceLink? {
-        if modelStub != nil {
-            stubbedAttachRequests += 1
-            return nil
-        }
-        return try await window.value?.attachRealtimeVoice()
+        try await window.value?.attachRealtimeVoice()
     }
 
     /// The model of this window's current session.
     func voiceModeModelIdentifier() async -> String? {
-        if let modelStub { return modelStub.identifier }
-        return await window.value?.voiceModelIdentifier()
+        await window.value?.voiceModelIdentifier()
     }
 
     // MARK: From the controller's context

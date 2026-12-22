@@ -169,7 +169,7 @@ extension ZenCODEACPBridge {
     }
 }
 
-actor CapturingACPBackend: AgentRuntimeBackend {
+actor CapturingACPBackend: InertAgentBackend {
     private var allowedToolNames: Set<String>?
 
     func createSession(
@@ -185,28 +185,6 @@ actor CapturingACPBackend: AgentRuntimeBackend {
         self.allowedToolNames = allowedToolNames
     }
 
-    func createSessionIfNeeded(
-        id: String,
-        cwd: String,
-        systemPrompt: String?,
-        history: [AgentRuntimeMessage],
-        cacheKey: String?,
-        allowedToolNames: Set<String>?,
-        thinkingSelection: AgentThinkingSelection?,
-        preserveThinking: Bool
-    ) {
-        createSession(
-            id: id,
-            cwd: cwd,
-            systemPrompt: systemPrompt,
-            history: history,
-            cacheKey: cacheKey,
-            allowedToolNames: allowedToolNames,
-            thinkingSelection: thinkingSelection,
-            preserveThinking: preserveThinking
-        )
-    }
-
     func updateSessionOptions(
         id _: String,
         systemPrompt _: String?,
@@ -215,20 +193,6 @@ actor CapturingACPBackend: AgentRuntimeBackend {
         preserveThinking _: Bool
     ) {
         self.allowedToolNames = allowedToolNames
-    }
-
-    func closeSession(id _: String) {}
-
-    func shutdown() async {}
-
-    func preloadModel(
-        onEvent _: @escaping @Sendable (DirectAgentEvent) async -> Void
-    ) async throws -> String {
-        "test-model"
-    }
-
-    func activeToolDescriptors() async -> [DirectToolDescriptor] {
-        []
     }
 
     func sendPrompt(
@@ -244,7 +208,6 @@ actor CapturingACPBackend: AgentRuntimeBackend {
         allowedToolNames
     }
 }
-
 
 extension ZenCODEACPBridge {
     func selectedAgentIDForTesting(sessionID: String) -> String? {
@@ -277,7 +240,6 @@ extension ZenCODEACPBridge {
         return state
     }
 }
-
 
 extension ZenCODEACPBridge {
     func lifecycleAgentIDForTesting(sessionID: String) -> String? {

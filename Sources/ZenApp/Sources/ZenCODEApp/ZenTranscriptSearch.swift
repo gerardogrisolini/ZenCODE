@@ -57,12 +57,6 @@ struct ZenTranscriptSearchState: Equatable {
         refreshMatches()
     }
 
-    mutating func update(rows: [ZenConversationRow], liveItems: [ZenTranscriptItem]) {
-        self.rows = rows
-        self.liveItems = liveItems
-        refreshMatches()
-    }
-
     mutating func refreshMatches() {
         guard isPresented else { return }
         let query = normalizedQuery

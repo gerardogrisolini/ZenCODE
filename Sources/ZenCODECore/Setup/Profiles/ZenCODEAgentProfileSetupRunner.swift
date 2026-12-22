@@ -202,20 +202,9 @@ public enum ZenCODEAgentProfileSetupRunner {
     /// `ZenCODESetupError.cancelled`, which discards every change of this
     /// visit (the section ends without staging anything). Esc inside Add
     /// agent, an agent's edit or Delete configured agents returns to this
-    /// menu with that step discarded. `selectChoice`, `readAgent` and
-    /// `promptDeletion` replace the terminal in tests.
+    /// menu with that step discarded.
     static func editAgents(
-        _ initialAgents: [AgentProfile],
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
-        selectChoice: (String, [TerminalCheckboxMenuItem<Int>], Int) -> Int? = {
-            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
-        },
-        readAgent: (AgentProfile?) throws -> AgentProfile = {
-            try readAgent(defaultAgent: $0)
-        },
-        promptDeletion: ([AgentProfile]) throws -> Set<Int> = {
-            try promptAgentIndexes($0)
-        }
+        _ initialAgents: [AgentProfile]
     ) throws -> [AgentProfile] {
         var agents = initialAgents
         while true {
@@ -245,11 +234,7 @@ public enum ZenCODEAgentProfileSetupRunner {
                 )
             })
 
-            guard let choice = selectChoice(
-                "Agents",
-                items,
-                0
-            ) else {
+            guard let choice = TerminalCheckboxMenu.selectOne(title: "Agents", items: items, selected: 0) else {
                 throw ZenCODESetupError.cancelled
             }
             if choice == 0 {
@@ -260,8 +245,7 @@ public enum ZenCODEAgentProfileSetupRunner {
                 if let agent = try ZenCODESetupRunner.inSetupFrame(for: choice, in: items, {
                     try ZenCODESetupRunner.returningToMenuOnCancel(
                         "Add agent cancelled.",
-                        write: write,
-                        { try readAgent(nil) }
+                        { try readAgent(defaultAgent: nil) }
                     )
                 }) {
                     agents.append(agent)
@@ -272,8 +256,7 @@ public enum ZenCODEAgentProfileSetupRunner {
                 let deletedAgentIndexes = try ZenCODESetupRunner.inSetupFrame(for: choice, in: items, {
                     try ZenCODESetupRunner.returningToMenuOnCancel(
                         "Deletion cancelled.",
-                        write: write,
-                        { try promptDeletion(agents) }
+                        { try promptAgentIndexes(agents) }
                     )
                 }) ?? []
                 if !deletedAgentIndexes.isEmpty {
@@ -291,8 +274,7 @@ public enum ZenCODEAgentProfileSetupRunner {
             if let agent = try ZenCODESetupRunner.inSetupFrame(for: choice, in: items, {
                 try ZenCODESetupRunner.returningToMenuOnCancel(
                     "Edit \(editedAgent.displayName) cancelled.",
-                    write: write,
-                    { try readAgent(editedAgent) }
+                    { try readAgent(defaultAgent: editedAgent) }
                 )
             }) {
                 agents[index] = agent

@@ -35,14 +35,6 @@ final class TerminalVoiceTranscriptionRegistry: Sendable {
 
     init() {}
 
-    var activeCount: Int {
-        state.withLock { $0.tasks.count }
-    }
-
-    var isShutDown: Bool {
-        state.withLock { $0.isShutDown }
-    }
-
     /// Reserves a slot for a new transcription. Returns `nil` when the registry
     /// is shut down or already at capacity.
     func reserveSlot() -> UUID? {

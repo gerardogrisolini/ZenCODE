@@ -417,7 +417,7 @@ extension ZenWindowSession {
     }
 
     /// Runs one turn in one chat-actor step (see
-    /// ``ZenWindowSteps/runTurn(_:controller:in:slotID:hooks:hiddenPrompts:didReserve:)``),
+    /// ``ZenWindowSteps/runTurn(_:controller:in:slotID:hooks:hiddenPrompts:)``),
     /// then shows how it ended, and returns it.
     @discardableResult
     func runTurn(
@@ -433,8 +433,7 @@ extension ZenWindowSession {
             in: sessionHost,
             slotID: slotID,
             hooks: hooks,
-            hiddenPrompts: hiddenPrompts,
-            didReserve: turnDidReserve
+            hiddenPrompts: hiddenPrompts
         )
         switch outcome {
         case .finished:

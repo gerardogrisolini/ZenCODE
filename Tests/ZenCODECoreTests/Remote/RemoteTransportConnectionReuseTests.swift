@@ -43,7 +43,7 @@ struct RemoteTransportConnectionReuseTests {
             let first = try await transport.sendRequest(server.request("/close-header"))
             #expect(first.body == Data("hello".utf8))
             #expect(transport.idleHTTPConnectionCount == 0)
-            #expect(await eventually { server.openConnectionCount == 0 })
+            #expect(await eventuallyHolds { server.openConnectionCount == 0 })
 
             let second = try await transport.sendRequest(server.request("/length"))
             #expect(second.body == Data("hello".utf8))
@@ -56,7 +56,7 @@ struct RemoteTransportConnectionReuseTests {
             let first = try await transport.sendRequest(server.request("/http10"))
             #expect(first.body == Data("hello".utf8))
             #expect(transport.idleHTTPConnectionCount == 0)
-            #expect(await eventually { server.openConnectionCount == 0 })
+            #expect(await eventuallyHolds { server.openConnectionCount == 0 })
 
             _ = try await transport.sendRequest(server.request("/length"))
             #expect(server.acceptedConnectionCount == 2)
@@ -69,7 +69,7 @@ struct RemoteTransportConnectionReuseTests {
             let first = try await transport.sendRequest(request)
             #expect(first.body == Data("hello".utf8))
             #expect(transport.idleHTTPConnectionCount == 0)
-            #expect(await eventually { server.openConnectionCount == 0 })
+            #expect(await eventuallyHolds { server.openConnectionCount == 0 })
         }
     }
 
@@ -87,14 +87,14 @@ struct RemoteTransportConnectionReuseTests {
                 }
                 #expect(received == Data("hello".utf8))
             }
-            #expect(await eventually { server.openConnectionCount == 0 })
+            #expect(await eventuallyHolds { server.openConnectionCount == 0 })
             #expect(transport.idleHTTPConnectionCount == 0)
 
             do {
                 // A complete response whose body is never read.
                 _ = try await transport.openHTTPStream(server.request("/length"))
             }
-            #expect(await eventually { server.openConnectionCount == 0 })
+            #expect(await eventuallyHolds { server.openConnectionCount == 0 })
             #expect(transport.idleHTTPConnectionCount == 0)
 
             let third = try await transport.sendRequest(server.request("/length"))
@@ -112,12 +112,12 @@ struct RemoteTransportConnectionReuseTests {
                     receivedFirstChunk.withLock { $0 = true }
                 }
             }
-            #expect(await eventually { receivedFirstChunk.withLock { $0 } })
+            #expect(await eventuallyHolds { receivedFirstChunk.withLock { $0 } })
             reader.cancel()
             await #expect(throws: (any Error).self) {
                 try await reader.value
             }
-            #expect(await eventually { server.openConnectionCount == 0 })
+            #expect(await eventuallyHolds { server.openConnectionCount == 0 })
             #expect(transport.idleHTTPConnectionCount == 0)
 
             let next = try await transport.sendRequest(server.request("/length"))
@@ -147,7 +147,7 @@ struct RemoteTransportConnectionReuseTests {
             #expect(third.body == Data("hello".utf8))
             #expect(server.acceptedConnectionCount == 2)
             // The expired connection was closed, the new one is idle.
-            #expect(await eventually { server.openConnectionCount == 1 })
+            #expect(await eventuallyHolds { server.openConnectionCount == 1 })
             #expect(transport.idleHTTPConnectionCount == 1)
         }
     }
@@ -158,7 +158,7 @@ struct RemoteTransportConnectionReuseTests {
 
         try await withFixture(configuration) { server, transport in
             _ = try await transport.sendRequest(server.request("/length"))
-            #expect(await eventually {
+            #expect(await eventuallyHolds {
                 transport.idleHTTPConnectionCount == 0 && server.openConnectionCount == 0
             })
 
@@ -175,7 +175,7 @@ struct RemoteTransportConnectionReuseTests {
 
             server.closeConnections()
             // The transport notices the close without any request.
-            #expect(await eventually { transport.idleHTTPConnectionCount == 0 })
+            #expect(await eventuallyHolds { transport.idleHTTPConnectionCount == 0 })
 
             let next = try await transport.sendRequest(server.request("/length"))
             #expect(next.status == 200)
@@ -199,7 +199,7 @@ struct RemoteTransportConnectionReuseTests {
                     }
                 }
                 // All three requests are in flight at the same time.
-                #expect(await eventually { server.gatedRequestCount == 3 })
+                #expect(await eventuallyHolds { server.gatedRequestCount == 3 })
                 #expect(server.acceptedConnectionCount == 3)
                 #expect(transport.idleHTTPConnectionCount == 0)
                 server.releaseGate()
@@ -225,13 +225,13 @@ struct RemoteTransportConnectionReuseTests {
                         _ = try await transport.sendRequest(server.request("/gate"))
                     }
                 }
-                #expect(await eventually { server.gatedRequestCount == 4 })
+                #expect(await eventuallyHolds { server.gatedRequestCount == 4 })
                 server.releaseGate()
                 try await group.waitForAll()
             }
             #expect(server.acceptedConnectionCount == 4)
             #expect(transport.idleHTTPConnectionCount == 2)
-            #expect(await eventually { server.openConnectionCount == 2 })
+            #expect(await eventuallyHolds { server.openConnectionCount == 2 })
         }
     }
 
@@ -243,7 +243,7 @@ struct RemoteTransportConnectionReuseTests {
 
             try await transport.shutdown()
             #expect(transport.idleHTTPConnectionCount == 0)
-            #expect(await eventually { server.openConnectionCount == 0 })
+            #expect(await eventuallyHolds { server.openConnectionCount == 0 })
             #expect(server.acceptedConnectionCount == 1)
         }
     }
@@ -259,8 +259,8 @@ struct RemoteTransportConnectionReuseTests {
 
             server.send(bytes)
             // The transport closes the connection without any request.
-            #expect(await eventually { transport.idleHTTPConnectionCount == 0 })
-            #expect(await eventually { server.openConnectionCount == 0 })
+            #expect(await eventuallyHolds { transport.idleHTTPConnectionCount == 0 })
+            #expect(await eventuallyHolds { server.openConnectionCount == 0 })
 
             let next = try await transport.sendRequest(server.request("/length"))
             #expect(next.status == 200)
@@ -281,7 +281,7 @@ struct RemoteTransportConnectionReuseTests {
             // Decided before the call returned: the connection never entered
             // the pool.
             #expect(transport.idleHTTPConnectionCount == 0)
-            #expect(await eventually { server.openConnectionCount == 0 })
+            #expect(await eventuallyHolds { server.openConnectionCount == 0 })
 
             // The next request gets its own response, not the spurious one.
             let next = try await transport.sendRequest(server.request("/length"))
@@ -336,7 +336,7 @@ struct RemoteTransportConnectionReuseTests {
             }
             // Three endpoints, two places: the least recently used went.
             #expect(transport.idleHTTPConnectionCount == 2)
-            #expect(await eventually { servers[0].openConnectionCount == 0 })
+            #expect(await eventuallyHolds { servers[0].openConnectionCount == 0 })
             #expect(servers[1].openConnectionCount == 1)
             #expect(servers[2].openConnectionCount == 1)
 
@@ -363,8 +363,8 @@ struct RemoteTransportConnectionReuseTests {
             #expect(first.status == 200)
             #expect(first.body == Data("hello".utf8))
             // The transport closes the connection wherever it caught the bytes.
-            #expect(await eventually { server.openConnectionCount == 0 })
-            #expect(await eventually { transport.idleHTTPConnectionCount == 0 })
+            #expect(await eventuallyHolds { server.openConnectionCount == 0 })
+            #expect(await eventuallyHolds { transport.idleHTTPConnectionCount == 0 })
 
             // The next request gets its own response, not the spurious one.
             let next = try await transport.sendRequest(server.request("/length"))
@@ -386,7 +386,7 @@ struct RemoteTransportConnectionReuseTests {
             // Decided before the end of the body was reported: the connection
             // never entered the pool.
             #expect(transport.idleHTTPConnectionCount == 0)
-            #expect(await eventually { server.openConnectionCount == 0 })
+            #expect(await eventuallyHolds { server.openConnectionCount == 0 })
 
             let next = try await transport.sendRequest(server.request("/length"))
             #expect(next.status == 200)
@@ -396,156 +396,11 @@ struct RemoteTransportConnectionReuseTests {
         }
     }
 
-    // MARK: - Components
     //
     // The tests below are tests of components: the pipeline is built here, with
     // the real guards and connection of the transport but without TLS and the
     // HTTP codec, and what `openHTTPConnection` and the pool install when is
     // done by hand. The wiring of `RemoteTransportCore` is not exercised.
-
-    /// A failure of the channel before the first request, a TLS handshake that
-    /// did not complete for one, is the outcome of the first exchange of a new
-    /// connection: it is neither dropped nor turned into a closed connection.
-    /// The connection is as `openHTTPConnection` returns it: no unusable
-    /// handler, which the pool installs at the first parking.
-    @Test func errorBeforeTheFirstRequestReachesTheFirstExchange() async throws {
-        try await withServers(1) { servers in
-            let components = try await makeComponentConnection(to: servers[0])
-            let connection = components.connection
-            // Its run-task, as the transport starts it, serving the exchange
-            // the opener hands over.
-            let run = Task {
-                try await components.asyncChannel.executeThenClose { inbound, _ in
-                    var iterator = inbound.makeAsyncIterator()
-                    while let exchange = await connection.nextExchange() {
-                        _ = try await exchange.bodyStorage.run(iterator: &iterator) { false }
-                    }
-                }
-            }
-
-            try await components.channel.eventLoop.submit {
-                components.channel.pipeline.fireErrorCaught(HandshakeFailure())
-            }.get()
-            // Neither discarded nor closed.
-            #expect(connection.isReusable)
-
-            let exchange = components.makeExchange()
-            #expect(connection.submit(exchange))
-            await #expect(throws: HandshakeFailure.self) {
-                _ = try await exchange.bodyStorage.receiveHead()
-            }
-            _ = try? await run.value
-        }
-    }
-
-    /// Before the first request the bytes stay unsolicited, as between two
-    /// exchanges: a server that speaks first gets the connection closed.
-    @Test func bytesBeforeTheFirstRequestCloseTheConnection() async throws {
-        try await withServers(1) { servers in
-            let server = servers[0]
-            let components = try await makeComponentConnection(to: server)
-            let connection = components.connection
-            let run = Task {
-                try await components.asyncChannel.executeThenClose { _, _ in
-                    _ = await connection.nextExchange()
-                }
-            }
-            #expect(await eventually { server.openConnectionCount == 1 })
-            #expect(connection.isReusable)
-
-            server.send("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nspuri")
-            #expect(await eventually { !connection.isReusable })
-            #expect(await eventually { !components.channel.isActive })
-
-            // Ends the run, which no handler ends: the connection is new.
-            connection.closeIfUnused()
-            _ = try? await run.value
-        }
-    }
-
-    /// A connection the pool handed out again, reserved after it was idle,
-    /// whose peer closes it before its opener submits the exchange. The pool
-    /// installs the unusable handler at the first parking, which is done here
-    /// by hand.
-    @Test func peerCloseWhileReservedClosesTheConnection() async throws {
-        try await withServers(1) { servers in
-            let server = servers[0]
-            let components = try await makeComponentConnection(to: server)
-            let channel = components.channel
-            let connection = components.connection
-            let pool = RemoteHTTPConnectionPool()
-            connection.closeWhenUnusable(removingFrom: pool)
-            // Its run-task, waiting for the exchange.
-            let runGotNoExchange = Mutex(false)
-            let run = Task {
-                try await components.asyncChannel.executeThenClose { _, _ in
-                    let exchange = await connection.nextExchange()
-                    runGotNoExchange.withLock { $0 = exchange == nil }
-                }
-            }
-            #expect(await eventually { server.openConnectionCount == 1 })
-            #expect(connection.isReusable)
-
-            server.closeConnections()
-            // The run-task ends and the channel is closed, without any request.
-            #expect(await eventually { runGotNoExchange.withLock { $0 } })
-            #expect(!connection.isReusable)
-            #expect(await eventually { !channel.isActive })
-
-            // The opener can no longer hand its exchange over: its request
-            // fails instead of waiting on a closed connection.
-            #expect(!connection.submit(components.makeExchange()))
-            #expect(pool.idleConnectionCount == 0)
-
-            // Ends the run even if the connection was left reserved.
-            connection.closeIfUnused()
-            _ = try? await run.value
-        }
-    }
-
-    @Test func releasedTransportClosesItsIdleConnections() async throws {
-        try await withServers(1) { servers in
-            let server = servers[0]
-            weak var released: RemoteTransportCore?
-            do {
-                let transport = RemoteTransportCore(httpPoolConfiguration: Self.neverExpiring)
-                released = transport
-                _ = try await transport.sendRequest(server.request("/length"))
-                #expect(transport.idleHTTPConnectionCount == 1)
-                #expect(server.openConnectionCount == 1)
-            }
-            // Nothing retains the transport, and its release, not the idle
-            // timeout, closes the connection.
-            #expect(await eventually { released == nil })
-            #expect(await eventually { server.openConnectionCount == 0 })
-            #expect(server.acceptedConnectionCount == 1)
-        }
-    }
-
-    @Test func exchangeRunningWhenTheTransportIsReleasedDoesNotPark() async throws {
-        try await withServers(1) { servers in
-            let server = servers[0]
-            weak var released: RemoteTransportCore?
-            let response: RemoteHTTPStreamingResponse
-            do {
-                let transport = RemoteTransportCore(httpPoolConfiguration: Self.neverExpiring)
-                released = transport
-                response = try await transport.openHTTPStream(server.request("/partial"))
-            }
-            #expect(await eventually { released == nil })
-
-            server.releaseGate()
-            var body = Data()
-            for try await chunk in response.body {
-                body.append(chunk)
-            }
-            #expect(body == Data("hello".utf8))
-            // The response ended cleanly, but the pool of the released
-            // transport no longer takes connections.
-            #expect(await eventually { server.openConnectionCount == 0 })
-            #expect(server.acceptedConnectionCount == 1)
-        }
-    }
 
     // MARK: - Fixture
 
@@ -553,7 +408,7 @@ struct RemoteTransportConnectionReuseTests {
     /// can close. The fixtures use it unless a test verifies the expiry: the 20
     /// seconds of the default pool would also run out while a stalled runner
     /// holds a test between the parking of a connection and its reuse.
-    private static var neverExpiring: RemoteHTTPConnectionPoolConfiguration {
+    static var neverExpiring: RemoteHTTPConnectionPoolConfiguration {
         var configuration = RemoteHTTPConnectionPoolConfiguration()
         configuration.idleTimeout = .seconds(3_600)
         return configuration
@@ -587,7 +442,7 @@ struct RemoteTransportConnectionReuseTests {
         }
     }
 
-    private func withServers(
+    func withServers(
         _ count: Int,
         _ body: ([LocalKeepAliveHTTPServer]) async throws -> Void
     ) async throws {
@@ -608,23 +463,11 @@ struct RemoteTransportConnectionReuseTests {
         }
     }
 
-    /// Polls `condition` until it holds, for at most 30 seconds.
-    private func eventually(_ condition: () -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(30))
-        while ContinuousClock.now < deadline {
-            if condition() {
-                return true
-            }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return condition()
-    }
-
     /// A new connection to `server`, as the transport builds it: the guards
     /// and the connection of the transport, minus TLS and the HTTP codec, which
     /// nothing here reaches. It starts reserved for its opener, with no unusable
     /// handler and no run-task.
-    private func makeComponentConnection(to server: LocalKeepAliveHTTPServer) async throws -> ComponentConnection {
+    func makeComponentConnection(to server: LocalKeepAliveHTTPServer) async throws -> ComponentConnection {
         let request = server.request("/length")
         let endpoint = try RemoteTransportEndpoint(httpURL: request.url)
         let connectionGuard = RemoteHTTPConnectionGuard()
@@ -661,10 +504,10 @@ struct RemoteTransportConnectionReuseTests {
 }
 
 /// The failure that stands for a TLS handshake that did not complete.
-private struct HandshakeFailure: Error {}
+struct HandshakeFailure: Error {}
 
 /// A connection built by hand from the components of the transport.
-private struct ComponentConnection: Sendable {
+struct ComponentConnection: Sendable {
     let channel: any Channel
     let asyncChannel: RemoteHTTPConnection.AsyncChannel
     let connection: RemoteHTTPConnection
@@ -681,221 +524,5 @@ private struct ComponentConnection: Sendable {
             lease: lease,
             runDidFinish: {}
         )
-    }
-}
-
-/// A cleartext HTTP/1.1 server on an ephemeral loopback port. It answers by
-/// request path and records every connection it accepts.
-private final class LocalKeepAliveHTTPServer: Sendable {
-    /// A request waiting for ``releaseGate()``, with what is written then.
-    private struct Gated {
-        let channel: any Channel
-        let reply: String
-    }
-
-    private struct State {
-        var accepted = 0
-        var requests = 0
-        var open: [ObjectIdentifier: any Channel] = [:]
-        var gated: [Gated] = []
-    }
-
-    private final class Recorder: Sendable {
-        let state = Mutex(State())
-
-        func didAccept(_ channel: any Channel) {
-            state.withLock { state in
-                state.accepted += 1
-                state.open[ObjectIdentifier(channel)] = channel
-            }
-        }
-
-        func didClose(_ channel: any Channel) {
-            state.withLock { state in
-                state.open[ObjectIdentifier(channel)] = nil
-                state.gated.removeAll { $0.channel === channel }
-            }
-        }
-
-        func respond(to path: String, on channel: any Channel) {
-            state.withLock { $0.requests += 1 }
-            switch path {
-            case "/length":
-                Self.write("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello", to: channel)
-            case "/sse":
-                Self.write(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n",
-                    to: channel
-                )
-                Self.write(Self.chunk("data: one\n\n"), to: channel)
-                Self.write(Self.chunk("data: two\n\n"), to: channel)
-                Self.write("0\r\n\r\n", to: channel)
-            case "/close-header":
-                Self.write("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello", to: channel)
-            case "/http10":
-                Self.write("HTTP/1.0 200 OK\r\nContent-Length: 5\r\n\r\nhello", to: channel)
-            case "/stall":
-                // Half of the announced body, then nothing.
-                Self.write("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhello", to: channel)
-            case "/trailing-response":
-                // The response, then a second one nobody asked for, in the
-                // same write.
-                Self.write(
-                    "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"
-                        + "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nspuri",
-                    to: channel
-                )
-            case "/trailing-byte":
-                // One byte after the end of the body, in the same write.
-                Self.write("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhellox", to: channel)
-            case "/separate-trailing-response":
-                // The response, then a second one nobody asked for, in a
-                // write of its own right after it.
-                Self.write("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello", to: channel)
-                Self.write("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nspuri", to: channel)
-            case "/separate-trailing-byte":
-                Self.write("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello", to: channel)
-                Self.write("x", to: channel)
-            case "/switching":
-                Self.write(
-                    "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: test\r\n\r\n",
-                    to: channel
-                )
-            case "/gate":
-                state.withLock {
-                    $0.gated.append(Gated(channel: channel, reply: "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"))
-                }
-            case "/partial":
-                // The head and the start of the body; the rest waits for
-                // `releaseGate()`.
-                state.withLock { $0.gated.append(Gated(channel: channel, reply: "lo")) }
-                Self.write("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhel", to: channel)
-            default:
-                Self.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n", to: channel)
-            }
-        }
-
-        static func write(_ text: String, to channel: any Channel) {
-            channel.writeAndFlush(ByteBuffer(string: text), promise: nil)
-        }
-
-        private static func chunk(_ text: String) -> String {
-            "\(String(text.utf8.count, radix: 16))\r\n\(text)\r\n"
-        }
-    }
-
-    private final class Handler: ChannelInboundHandler {
-        typealias InboundIn = ByteBuffer
-
-        private let recorder: Recorder
-        private var pending = ""
-
-        init(recorder: Recorder) {
-            self.recorder = recorder
-        }
-
-        func channelActive(context: ChannelHandlerContext) {
-            recorder.didAccept(context.channel)
-            context.fireChannelActive()
-        }
-
-        func channelInactive(context: ChannelHandlerContext) {
-            recorder.didClose(context.channel)
-            context.fireChannelInactive()
-        }
-
-        func channelRead(context: ChannelHandlerContext, data: NIOAny) {
-            pending += String(buffer: Self.unwrapInboundIn(data))
-            // The test requests carry no body: a head ends a request.
-            while let end = pending.range(of: "\r\n\r\n") {
-                let head = pending[..<end.lowerBound]
-                let parts = head.split(separator: "\r\n").first?.split(separator: " ") ?? []
-                pending.removeSubrange(..<end.upperBound)
-                recorder.respond(to: parts.count > 1 ? String(parts[1]) : "", on: context.channel)
-            }
-        }
-
-        func errorCaught(context: ChannelHandlerContext, error: any Error) {
-            context.close(promise: nil)
-        }
-    }
-
-    private let recorder: Recorder
-    private let listener: any Channel
-    let port: Int
-
-    init() async throws {
-        let recorder = Recorder()
-        let listener = try await ServerBootstrap(group: NIOSingletons.posixEventLoopGroup)
-            .childChannelInitializer { channel in
-                channel.eventLoop.makeCompletedFuture {
-                    try channel.pipeline.syncOperations.addHandler(Handler(recorder: recorder))
-                }
-            }
-            .bind(host: "127.0.0.1", port: 0)
-            .get()
-        self.recorder = recorder
-        self.listener = listener
-        port = try #require(listener.localAddress?.port)
-    }
-
-    /// Connections accepted since the server started.
-    var acceptedConnectionCount: Int {
-        recorder.state.withLock { $0.accepted }
-    }
-
-    /// Connections that are still open.
-    var openConnectionCount: Int {
-        recorder.state.withLock { $0.open.count }
-    }
-
-    /// Requests received on all connections.
-    var requestCount: Int {
-        recorder.state.withLock { $0.requests }
-    }
-
-    /// Requests to `/gate` and `/partial` waiting for ``releaseGate()``.
-    var gatedRequestCount: Int {
-        recorder.state.withLock { $0.gated.count }
-    }
-
-    func request(_ path: String, headers: [RemoteHTTPHeader] = []) -> RemoteHTTPStreamingRequest {
-        RemoteHTTPStreamingRequest(
-            url: URL(string: "http://127.0.0.1:\(port)\(path)")!,
-            headers: headers,
-            timeout: .seconds(30)
-        )
-    }
-
-    /// Completes every request waiting on `/gate` or `/partial`.
-    func releaseGate() {
-        let gated = recorder.state.withLock { state in
-            defer { state.gated.removeAll() }
-            return state.gated
-        }
-        for request in gated {
-            Recorder.write(request.reply, to: request.channel)
-        }
-    }
-
-    /// Writes `bytes` on every open connection, outside of any exchange.
-    func send(_ bytes: String) {
-        let channels = recorder.state.withLock { Array($0.open.values) }
-        for channel in channels {
-            Recorder.write(bytes, to: channel)
-        }
-    }
-
-    /// Closes every open connection from the server side.
-    func closeConnections() {
-        let channels = recorder.state.withLock { Array($0.open.values) }
-        for channel in channels {
-            channel.close(promise: nil)
-        }
-    }
-
-    func stop() async {
-        closeConnections()
-        _ = try? await listener.close().get()
     }
 }

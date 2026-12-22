@@ -393,8 +393,7 @@ extension MCPClient {
 
     private func request<Params: Encodable>(
         method: String,
-        params: Params,
-        onRequestWritten: (@Sendable () -> Void)? = nil
+        params: Params
     ) async throws -> JSONValue {
         if let terminalBridgeError {
             throw terminalBridgeError
@@ -429,7 +428,6 @@ extension MCPClient {
                     Task(name: "MCP local request write") { [self] in
                         do {
                             try await self.write(payload)
-                            onRequestWritten?()
                         } catch {
                             self.claimAndResumeResponse(id: requestID, with: .failure(error))
                         }

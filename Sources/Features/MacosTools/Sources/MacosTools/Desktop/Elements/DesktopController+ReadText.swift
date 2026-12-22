@@ -8,13 +8,7 @@ import ToolCore
 /// `DesktopTextReading`.
 extension DesktopController {
     static func readText(_ input: DesktopRunInput, action: String) throws -> DesktopRunOutput {
-        try requireAccessibility()
-        prepareAXMessaging()
-        guard input.element_ref?.nilIfBlank == nil else {
-            throw DesktopControlError.invalidArgument("element_ref", "is not used by read_text; select the window with window_id, pid, bundle_id, or app_name.")
-        }
-        let (limit, offset) = try DesktopListPaging.validated(limit: input.limit, offset: input.offset)
-        let maxDepth = try boundedInteger(input.max_depth ?? 30, name: "max_depth", range: 1...60)
+        let (limit, offset, maxDepth) = try listBounds(input, action: "read_text")
         let roleFilter = try DesktopElementPolicy.normalizedRoleFilter(input.role)
         let query = try DesktopElementPolicy.validatedQuery(input.query)
         let identifier = try DesktopElementPolicy.validatedIdentifier(input.identifier)

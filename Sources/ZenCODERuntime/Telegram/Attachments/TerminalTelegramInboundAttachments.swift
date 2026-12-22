@@ -300,9 +300,4 @@ public actor TerminalTelegramInboundAttachmentStore {
         }
         return removed
     }
-
-    /// Names of the received-but-unconsumed temporaries for a chat, sorted.
-    func storedFilenames(chatID: Int64) -> [String] {
-        Array((stored[chatID]?.keys ?? [:].keys)).sorted()
-    }
 }

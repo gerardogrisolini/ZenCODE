@@ -81,7 +81,7 @@ import ZenCODERuntime
 /// ``Environment/loadFoundNoArtifacts`` again, not even from a read still in
 /// flight.
 @ChatSessionActor
-final class TerminalArtifactsPanelController {
+final class TerminalArtifactsPanelController: TerminalPanelController {
     /// Why the panel closed: the reasons of the `/subagent` detail, since the
     /// terminal closes both panels in one teardown.
     typealias CloseReason = TerminalSubAgentDetailController.CloseReason
@@ -102,7 +102,7 @@ final class TerminalArtifactsPanelController {
     }
 
     /// Everything the controller reads, waits for, and draws through.
-    struct Environment {
+    struct Environment: TerminalPanelEnvironment {
         /// The session's file artifacts now
         /// (``ChatSessionController/fileArtifactSnapshot()``).
         var snapshot: @ChatSessionActor () async -> ChatFileArtifactSnapshot
@@ -120,67 +120,32 @@ final class TerminalArtifactsPanelController {
         /// it stays shown (the operator switched it to the whole file, or a
         /// read gave the file its complete texts or took them away): the
         /// terminal then routes the keys as ``readerMode`` says.
-        var modeDidChange: @ChatSessionActor (_ isChoosing: Bool) async -> Void
+        var modeDidChange: @ChatSessionActor (_ isChoosing: Bool) async -> Void = { _ in }
         /// Called once when the read of ``load()`` ends without files, while
         /// the panel still shows ``loadingRow``: the terminal closes the panel
         /// and says why.
-        var loadFoundNoArtifacts: @ChatSessionActor () async -> Void
+        var loadFoundNoArtifacts: @ChatSessionActor () async -> Void = { }
         /// The shared-chat messages not read yet, read at every frame for the
         /// badge of the bottom border
         /// (``TerminalSubAgentDetailPanel/BorderStatus/unreadSharedChatCount``).
-        var sharedChatUnreadCount: @ChatSessionActor () -> Int
+        var sharedChatUnreadCount: @ChatSessionActor () -> Int = { 0 }
         /// The ids of the entries already read (``Entry/readed``), read at every
         /// opening and every read of the snapshot. None by default.
-        var readEntryIDs: @ChatSessionActor () -> Set<String>
+        var readEntryIDs: @ChatSessionActor () -> Set<String> = { [] }
         /// Records that the entry `entryID` was read: the controller calls it
         /// when it shows the entry's diff, and only then. Nothing by default.
-        var markEntryRead: @ChatSessionActor (_ entryID: String) -> Void
+        var markEntryRead: @ChatSessionActor (_ entryID: String) -> Void = { _ in }
         /// Whether the rows carry ANSI styling.
         var standardErrorIsTerminal: Bool
         /// Waits for a duration; throws when its task is cancelled.
-        var sleep: @Sendable (Duration) async throws -> Void
+        var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
         /// The shortest time between the starts of two reads.
-        var reloadInterval: Duration
+        var reloadInterval: Duration = .milliseconds(500)
         /// How often the viewport is compared with the last frame's.
-        var viewportPollInterval: Duration
+        var viewportPollInterval: Duration = .milliseconds(200)
         /// Subscribes `observer` to the terminal resize signals and returns
         /// the cancellation of the subscription.
-        var subscribeResize: (_ observer: @escaping @Sendable () -> Void) -> (@Sendable () -> Void)
-
-        init(
-            snapshot: @escaping @ChatSessionActor () async -> ChatFileArtifactSnapshot,
-            viewport: @escaping @ChatSessionActor () -> (rows: Int, columns: Int),
-            present: @escaping @ChatSessionActor (_ lines: [String]) -> Void,
-            isCancelled: @escaping @ChatSessionActor () -> Bool,
-            onClosed: @escaping @ChatSessionActor (CloseReason) async -> Void,
-            modeDidChange: @escaping @ChatSessionActor (_ isChoosing: Bool) async -> Void = { _ in },
-            loadFoundNoArtifacts: @escaping @ChatSessionActor () async -> Void = { },
-            sharedChatUnreadCount: @escaping @ChatSessionActor () -> Int = { 0 },
-            readEntryIDs: @escaping @ChatSessionActor () -> Set<String> = { [] },
-            markEntryRead: @escaping @ChatSessionActor (_ entryID: String) -> Void = { _ in },
-            standardErrorIsTerminal: Bool,
-            sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-            reloadInterval: Duration = .milliseconds(500),
-            viewportPollInterval: Duration = .milliseconds(200),
-            subscribeResize: @escaping (_ observer: @escaping @Sendable () -> Void) -> (@Sendable () -> Void)
-                = TerminalPanelViewportWatch.subscribeToTerminalResize
-        ) {
-            self.snapshot = snapshot
-            self.viewport = viewport
-            self.present = present
-            self.isCancelled = isCancelled
-            self.onClosed = onClosed
-            self.modeDidChange = modeDidChange
-            self.loadFoundNoArtifacts = loadFoundNoArtifacts
-            self.sharedChatUnreadCount = sharedChatUnreadCount
-            self.readEntryIDs = readEntryIDs
-            self.markEntryRead = markEntryRead
-            self.standardErrorIsTerminal = standardErrorIsTerminal
-            self.sleep = sleep
-            self.reloadInterval = reloadInterval
-            self.viewportPollInterval = viewportPollInterval
-            self.subscribeResize = subscribeResize
-        }
+        var subscribeResize: (_ observer: @escaping @Sendable () -> Void) -> (@Sendable () -> Void) = TerminalPanelViewportWatch.subscribeToTerminalResize
     }
 
     /// The label of the panel's top border.
@@ -193,74 +158,63 @@ final class TerminalArtifactsPanelController {
     /// opened yet. It is not the `▸` the panel draws before the focused row,
     /// and one column wide, as the space that takes its place on a row read.
     nonisolated static let unreadMarker = "●"
-    /// The body of the panel while ``load()`` reads the snapshot: the one of
-    /// the `/tools logs` panel (``TerminalToolLogPanelController/loadingRow``).
-    nonisolated static let loadingRow = TerminalToolLogPanelController.loadingRow
     /// The help of the bottom border while ``load()`` reads the snapshot: only
     /// `Esc` (and `q`) act, closing the panel.
     nonisolated static let loadingHelpText = TerminalToolLogPanelController.loadingHelpText
 
     // MARK: State
 
-    private let environment: Environment
+    let environment: Environment
     /// The panel as the last frame drew it.
-    private(set) var panel = TerminalSubAgentDetailPanel(title: TerminalArtifactsPanelController.title)
+    var panel = TerminalSubAgentDetailPanel(title: TerminalArtifactsPanelController.title)
     /// The entries of the latest snapshot applied.
-    private(set) var entries: [Entry] = []
+    var entries: [Entry] = []
     /// Whether the panel opened on the list (``open(choosing:)``), so that
     /// `Esc` in a file's diff goes back to it. `false` for a panel that opened
     /// directly on a file (``open(entryID:in:)``), which `Esc` closes.
-    private(set) var returnsToList = false
+    var returnsToList = false
     /// The id of the file shown; `nil` while the operator chooses one.
     private(set) var entryID: String?
     /// The latest entry of the file shown. It stays when a read no longer
     /// lists the file.
-    private(set) var entry: Entry?
+    var entry: Entry?
     /// ``stop()`` ran: the controller calls nothing from now on.
     private(set) var isStopped = false
     /// The panel shows ``loadingRow`` while ``load()`` reads the snapshot.
     private(set) var isLoading = false
-    /// The snapshot reads, for tests.
-    private(set) var snapshotReadCount = 0
     /// The diff renderings (the cache missed), for tests.
     private(set) var diffRenderCount = 0
 
     /// The read of ``load()`` in flight.
     private var loadTask: Task<Void, Never>?
     /// A read was asked and not started yet.
-    private var reloadRequested = false
+    var reloadRequested = false
     /// Serves the requested reads, one at a time; `nil` while none is asked.
-    private var reloadTask: Task<Void, Never>?
+    var reloadTask: Task<Void, Never>?
     /// The reads started, and the one whose snapshot is applied.
-    private var startedReadCount: UInt64 = 0
-    private var appliedRead: UInt64 = 0
+    var startedReadCount: UInt64 = 0
+    var appliedRead: UInt64 = 0
     /// The viewport checks: the poll, the resize subscription, and the
     /// viewport of the last frame presented.
-    private let viewportWatch: TerminalPanelViewportWatch
+    let viewportWatch: TerminalPanelViewportWatch
     private var diffRows: DiffRows?
 
     /// Whether the operator switched the diff to the whole file (``toggleWholeFile()``,
     /// `F`). It is a preference of the panel: it holds from one file to the
     /// next while the panel is open, and takes effect only on a file that can
     /// show its whole file (``isShowingWholeFile(of:)``).
-    private(set) var showsWholeFile = false
+    var showsWholeFile = false
     /// Whether the file last asked about can show its whole file, so that
     /// the key routing and every frame do not diff it again.
-    private var wholeFileAvailability: WholeFileAvailability?
+    var wholeFileAvailability: WholeFileAvailability?
     /// The keys of the reader the terminal was told last
     /// (``Environment/modeDidChange``), to tell it again only when a read
     /// changes them.
-    private var reportedReaderMode: TerminalInteractiveLineReader.SubAgentDetailMode?
+    var reportedReaderMode: TerminalInteractiveLineReader.SubAgentDetailMode?
 
     init(environment: Environment) {
         self.environment = environment
-        viewportWatch = TerminalPanelViewportWatch(
-            viewport: environment.viewport,
-            isCancelled: environment.isCancelled,
-            sleep: environment.sleep,
-            pollInterval: environment.viewportPollInterval,
-            subscribeResize: environment.subscribeResize
-        )
+        viewportWatch = environment.makeViewportWatch()
     }
 
     // MARK: - Opening and closing
@@ -297,7 +251,6 @@ final class TerminalArtifactsPanelController {
     private func finishLoading() async {
         startedReadCount &+= 1
         let read = startedReadCount
-        snapshotReadCount += 1
         let snapshot = await environment.snapshot()
         guard !isStopped, !Task.isCancelled, isLoading, read > appliedRead else { return }
         appliedRead = read
@@ -360,59 +313,25 @@ final class TerminalArtifactsPanelController {
     /// was typed ahead of the switch to it and is ignored. Every other key is
     /// ignored, and so is every key after ``stop()``.
     func handle(_ action: TerminalSubAgentDetailAction) async {
-        guard !isStopped else { return }
-        if isLoading {
-            // Nothing to choose or scroll yet: only closing acts.
-            switch action {
-            case .close, .closeList:
+        guard await !handleShared(action) else { return }
+        switch (panel.mode, action) {
+        case let (.choosing(choices, focusedIndex), .confirm):
+            guard !choices.isEmpty else { return }
+            show(entryID: choices[min(max(0, focusedIndex), choices.count - 1)].id)
+            await notifyModeDidChange(isChoosing: false)
+        case (.choosing, .close), (.choosing, .closeList):
+            await close(reason: .dismissed)
+        case (.showing, .close):
+            guard returnsToList, !entries.isEmpty else {
                 await close(reason: .dismissed)
-            case .scrollUp, .scrollDown, .pageUp, .pageDown, .top, .bottom,
-                 .focusPrevious, .focusNext, .confirm, .memoryEntry, .memorySearch, .toggleWholeFile:
-                break
+                return
             }
+            showList(focusing: entryID)
+            await notifyModeDidChange(isChoosing: true)
+        case (.showing, .toggleWholeFile):
+            await toggleWholeFile()
+        default:
             return
-        }
-        switch panel.mode {
-        case let .choosing(choices, focusedIndex):
-            switch action {
-            case .scrollUp, .focusPrevious:
-                let previousMode = panel.mode
-                panel.apply(.focusPrevious, frameRows: environment.viewport().rows)
-                guard panel.mode != previousMode else { return }
-                render()
-            case .scrollDown, .focusNext:
-                let previousMode = panel.mode
-                panel.apply(.focusNext, frameRows: environment.viewport().rows)
-                guard panel.mode != previousMode else { return }
-                render()
-            case .confirm:
-                guard !choices.isEmpty else { return }
-                show(entryID: choices[min(max(0, focusedIndex), choices.count - 1)].id)
-                await notifyModeDidChange(isChoosing: false)
-            case .close, .closeList:
-                await close(reason: .dismissed)
-            case .pageUp, .pageDown, .top, .bottom, .memoryEntry, .memorySearch, .toggleWholeFile:
-                return
-            }
-        case .showing:
-            switch action {
-            case .scrollUp, .scrollDown, .pageUp, .pageDown, .top, .bottom:
-                panel.apply(action, frameRows: environment.viewport().rows)
-                // The diff keeps its position: it never follows its end.
-                panel.isFollowing = false
-                render()
-            case .close:
-                guard returnsToList, !entries.isEmpty else {
-                    await close(reason: .dismissed)
-                    return
-                }
-                showList(focusing: entryID)
-                await notifyModeDidChange(isChoosing: true)
-            case .toggleWholeFile:
-                await toggleWholeFile()
-            case .focusPrevious, .focusNext, .confirm, .closeList, .memoryEntry, .memorySearch:
-                return
-            }
         }
     }
 
@@ -457,21 +376,12 @@ final class TerminalArtifactsPanelController {
         loadTask = nil
     }
 
-    /// Stops the controller, then reports `reason` through
-    /// ``Environment/onClosed``. Only the first call after the controller
-    /// opened reports; a call after ``stop()`` does nothing.
-    func close(reason: CloseReason) async {
-        guard !isStopped else { return }
-        stop()
-        await environment.onClosed(reason)
-    }
-
     // MARK: - Reads
 
     /// Draws the list of the current entries, focused on the entry
     /// `focusedID` (the last, the newest, when `nil` or no longer listed), and
     /// leaves the file's diff.
-    private func showList(focusing focusedID: String?) {
+    func showList(focusing focusedID: String?) {
         entryID = nil
         entry = nil
         let choices = Self.choiceEntries(entries, standardErrorIsTerminal: environment.standardErrorIsTerminal)
@@ -488,14 +398,14 @@ final class TerminalArtifactsPanelController {
     }
 
     /// The counts come from the entries currently displayed, not the composer badge.
-    private var listTitle: String {
+    var listTitle: String {
         let unread = entries.filter { !$0.readed }.count
         return " 🪬 Artifacts (\(unread) unread / \(entries.count) total) "
     }
 
     /// Shows the diff of the entry `entryID` and records its reading: the
     /// only place a reading is recorded.
-    private func show(entryID: String) {
+    func show(entryID: String) {
         self.entryID = entryID
         markRead(entryID)
         entry = entries.first { $0.id == entryID }
@@ -505,160 +415,11 @@ final class TerminalArtifactsPanelController {
         render()
     }
 
-    // MARK: - Whole file
-
-    /// Whether `artifact` can show its whole file, with the changes highlighted,
-    /// and that shows more than its changed lines
-    /// (``FileChangeArtifactDiff/canShowWholeFile(_:contextLines:lineLimit:)``).
-    /// Kept for the file shown, so the diff is not computed for every key or
-    /// frame.
-    private func wholeFileIsAvailable(for artifact: FileChangeArtifact) -> Bool {
-        if let wholeFileAvailability, wholeFileAvailability.artifact == artifact {
-            return wholeFileAvailability.isAvailable
-        }
-        let isAvailable = FileChangeArtifactDiff.canShowWholeFile(artifact)
-        wholeFileAvailability = WholeFileAvailability(artifact: artifact, isAvailable: isAvailable)
-        return isAvailable
-    }
-
-    /// Whether the diff of `artifact` is drawn as the whole file: the operator
-    /// asked for it (``showsWholeFile``) and the file can show it.
-    func isShowingWholeFile(of artifact: FileChangeArtifact) -> Bool {
-        showsWholeFile && wholeFileIsAvailable(for: artifact)
-    }
-
-    /// What the keys of the panel do now, as the terminal's reader routes them:
-    /// the list (also while the panel loads), a file's diff that can show its
-    /// whole file, with the view `F` switches to, or the plain diff of a file
-    /// that cannot (``TerminalInteractiveLineReader/SubAgentDetailMode``).
-    var readerMode: TerminalInteractiveLineReader.SubAgentDetailMode {
-        if isLoading { return .list }
-        switch panel.mode {
-        case .choosing:
-            return .list
-        case .showing:
-            guard let entry, wholeFileIsAvailable(for: entry.artifact) else { return .detail }
-            return .artifactDetail(showsWholeFile: showsWholeFile)
-        }
-    }
-
-    /// Switches the file shown between its changed lines and its whole file,
-    /// and draws the other view from its first rows, which never follows the
-    /// scroll position of the one left. Does nothing when no file is shown or
-    /// the file cannot show its whole file.
-    private func toggleWholeFile() async {
-        guard case .showing = panel.mode, let entry, wholeFileIsAvailable(for: entry.artifact) else { return }
-        showsWholeFile.toggle()
-        panel.apply(.top, frameRows: environment.viewport().rows)
-        panel.isFollowing = false
-        render()
-        await notifyModeDidChange(isChoosing: false)
-    }
-
-    /// Tells the terminal that the keys of the panel changed
-    /// (``Environment/modeDidChange``), and remembers which ones it was told.
-    private func notifyModeDidChange(isChoosing: Bool) async {
-        reportedReaderMode = readerMode
-        await environment.modeDidChange(isChoosing)
-    }
-
-    /// Tells the terminal when a read changed the keys of the file's diff: the
-    /// file gained or lost the whole-file view.
-    private func reportReaderModeIfChanged() async {
-        guard !isStopped, !isLoading, case .showing = panel.mode,
-              readerMode != reportedReaderMode else { return }
-        await notifyModeDidChange(isChoosing: false)
-    }
-
-    /// Records the reading of the entry `entryID` and flags it read in the
-    /// entries, so that the list drawn when the diff is left shows it so. An
-    /// id no entry has records nothing.
-    private func markRead(_ entryID: String) {
-        guard let index = entries.firstIndex(where: { $0.id == entryID }), !entries[index].readed else { return }
-        entries[index].readed = true
-        environment.markEntryRead(entryID)
-    }
-
-    /// Runs the read asked, if any. `false` ends the reads: none was asked
-    /// (the reads are idle again), or the controller stopped.
-    private func readIfRequested() async -> Bool {
-        guard !isStopped else { return false }
-        guard reloadRequested else {
-            reloadTask = nil
-            return false
-        }
-        reloadRequested = false
-        await read()
-        return !isStopped
-    }
-
-    /// Reads the snapshot and applies it, unless a later read was applied.
-    private func read() async {
-        startedReadCount &+= 1
-        let read = startedReadCount
-        snapshotReadCount += 1
-        let snapshot = await environment.snapshot()
-        guard !isStopped, !Task.isCancelled, read > appliedRead else { return }
-        appliedRead = read
-        apply(snapshot)
-        await reportReaderModeIfChanged()
-    }
-
-    /// Replaces the entries with those of `snapshot` and draws them: the list
-    /// keeps its focus on the same entry (on the same position when that
-    /// entry is gone), a file's diff takes the file's new entry, if any.
-    private func apply(_ snapshot: ChatFileArtifactSnapshot) {
-        entries = Self.entries(snapshot, readEntryIDs: environment.readEntryIDs())
-        switch panel.mode {
-        case let .choosing(choices, focusedIndex):
-            let focusedID = choices.indices.contains(focusedIndex) ? choices[focusedIndex].id : nil
-            let refreshed = Self.choiceEntries(entries, standardErrorIsTerminal: environment.standardErrorIsTerminal)
-            let index = focusedID.flatMap { id in refreshed.firstIndex { $0.id == id } }
-                ?? min(max(0, focusedIndex), max(0, refreshed.count - 1))
-            panel.mode = .choosing(entries: refreshed, focusedIndex: index)
-            panel.title = listTitle
-        case .showing:
-            if let entryID, let refreshed = entries.first(where: { $0.id == entryID }) {
-                let wasShowingWholeFile = entry.map { isShowingWholeFile(of: $0.artifact) } ?? false
-                entry = refreshed
-                // A read can change the view by itself (the file gained or lost
-                // the whole-file view while the choice was made): the other view
-                // opens from its first rows, as a switch of the operator does,
-                // rather than at the offset of the view left.
-                if isShowingWholeFile(of: refreshed.artifact) != wasShowingWholeFile {
-                    panel.apply(.top, frameRows: environment.viewport().rows)
-                    panel.isFollowing = false
-                }
-            }
-        }
-        render()
-    }
-
-    // MARK: - Viewport
-
-    /// Starts the viewport checks: a poll every
-    /// ``Environment/viewportPollInterval`` and one at every resize signal.
-    private func watchViewport() {
-        guard !isStopped else { return }
-        viewportWatch.start(
-            isActive: { [weak self] in self.map { !$0.isStopped } ?? false },
-            layoutUnavailable: { [weak self] in await self?.close(reason: .layoutUnavailable) },
-            redraw: { [weak self] in self?.render() }
-        )
-    }
-
     // MARK: - Rendering
-
-    /// Draws the panel again for the current viewport, without reading the
-    /// snapshot: what changed is outside the panel's own data, the
-    /// shared-chat badge of the bottom border. Does nothing after ``stop()``.
-    func redraw() {
-        render()
-    }
 
     /// Draws the panel for the current viewport and presents it, with
     /// ``border`` in its bottom border.
-    private func render() {
+    func render() {
         guard !isStopped else { return }
         let viewport = viewportWatch.frameViewport()
         var headerRows: [String] = []
@@ -677,8 +438,7 @@ final class TerminalArtifactsPanelController {
             )
             bodyRows = renderedDiff(entry.artifact, width: width, showsWholeFile: wholeFile)
         }
-        panel.replace(headerRows: headerRows, bodyRows: bodyRows, frameRows: viewport.rows)
-        environment.present(panel.frameLines(rows: viewport.rows, columns: viewport.columns, border: border))
+        present(headerRows: headerRows, bodyRows: bodyRows, viewport: viewport)
     }
 
     /// What the bottom border says now: the unread shared-chat messages and
@@ -715,256 +475,5 @@ final class TerminalArtifactsPanelController {
         )
         diffRows = DiffRows(artifact: artifact, width: width, showsWholeFile: showsWholeFile, rows: rows)
         return rows
-    }
-
-    // MARK: - Entries and rows
-
-    /// ``loadingRow``, muted on a terminal, as the `/tools logs` panel draws it.
-    nonisolated static func loadingBodyRow(standardErrorIsTerminal: Bool) -> String {
-        TerminalToolLogPanelController.loadingBodyRow(standardErrorIsTerminal: standardErrorIsTerminal)
-    }
-
-    /// One entry per file of each turn of `snapshot`, from the oldest to the
-    /// newest: the finished turns, the oldest first, then the turn in progress;
-    /// within a turn, the files in the order of the snapshot. An entry's id joins the turn
-    /// number and the file's absolute path, with `#2`, `#3`… on a path a turn
-    /// lists more than once. An entry is read (``Entry/readed``) when its id is
-    /// in `readEntryIDs`, none by default: every entry is unread.
-    nonisolated static func entries(
-        _ snapshot: ChatFileArtifactSnapshot,
-        readEntryIDs: Set<String> = []
-    ) -> [Entry] {
-        let turns = snapshot.turns.enumerated().sorted { lhs, rhs in
-            let lhsInProgress = lhs.element.number == snapshot.activeTurnNumber
-            let rhsInProgress = rhs.element.number == snapshot.activeTurnNumber
-            if lhsInProgress != rhsInProgress { return rhsInProgress }
-            if lhs.element.number != rhs.element.number { return lhs.element.number < rhs.element.number }
-            return lhs.offset < rhs.offset
-        }.map(\.element)
-        var occurrences: [String: Int] = [:]
-        var entries: [Entry] = []
-        for turn in turns {
-            for artifact in turn.artifacts {
-                let base = "\(turn.number):\(artifact.absolutePath)"
-                let occurrence = occurrences[base, default: 0] + 1
-                occurrences[base] = occurrence
-                let id = occurrence == 1 ? base : "\(base)#\(occurrence)"
-                entries.append(Entry(
-                    id: id,
-                    turnNumber: turn.number,
-                    isInProgress: turn.number == snapshot.activeTurnNumber,
-                    artifact: artifact,
-                    readed: readEntryIDs.contains(id)
-                ))
-            }
-        }
-        return entries
-    }
-
-    /// The list's entries: one row per file, without detail rows. The rows
-    /// are the lines of a table whose columns are completed to the widest cell
-    /// of the list, so that each column starts at the same place in every row:
-    ///
-    /// - the read marker, first: ``unreadMarker`` (accent-colored on a terminal)
-    ///   on a file whose diff was not opened (``Entry/readed``), a space on one
-    ///   that was; both one column wide and followed by a space, so that the
-    ///   others do not move, and none of them the focus cursor the panel draws
-    ///   before it, which this table does not know;
-    /// - the turn (``turnText(_:standardErrorIsTerminal:)``), because the list
-    ///   is ordered by it;
-    /// - the file's status (`added`, `modified`, `deleted`, `unknown`);
-    /// - the `+`/`-` counts, their numbers aligned on the right; blank for a
-    ///   file whose evidence has none, and no column when no file has them;
-    /// - the file's path, last, followed by ` (binary)` for a binary file: a
-    ///   row wider than the panel loses the end of its path, never a column.
-    ///
-    /// What an artifact explains of itself is not listed: it heads the file's
-    /// detail (``headerRows(_:width:standardErrorIsTerminal:)``).
-    nonisolated static func choiceEntries(
-        _ entries: [Entry],
-        standardErrorIsTerminal: Bool
-    ) -> [TerminalSubAgentDetailPanel.ChoiceEntry] {
-        let turns = entries.map { turnText($0, standardErrorIsTerminal: standardErrorIsTerminal) }
-        let turnWidth = turns.map(TerminalANSIText.visibleWidth).max() ?? 0
-        let statusWidth = entries.map { $0.artifact.status.rawValue.count }.max() ?? 0
-        let counted = entries.map(\.artifact).filter(\.hasLineCounts)
-        let additionsWidth = counted.map { additionsText($0).count }.max() ?? 0
-        let deletionsWidth = counted.map { deletionsText($0).count }.max() ?? 0
-
-        func leading(_ text: String, width: Int) -> String {
-            String(repeating: " ", count: max(0, width - text.count))
-        }
-        func countsCell(_ artifact: FileChangeArtifact) -> String {
-            guard artifact.hasLineCounts else {
-                return String(repeating: " ", count: additionsWidth + 1 + deletionsWidth)
-            }
-            return leading(additionsText(artifact), width: additionsWidth)
-                + styledAdditions(artifact, standardErrorIsTerminal: standardErrorIsTerminal)
-                + " "
-                + leading(deletionsText(artifact), width: deletionsWidth)
-                + styledDeletions(artifact, standardErrorIsTerminal: standardErrorIsTerminal)
-        }
-        return zip(entries, turns).map { entry, turn in
-            var cells = [
-                TerminalCheckboxMenu.padded(turn, width: turnWidth),
-                TerminalCheckboxMenu.padded(entry.artifact.status.rawValue, width: statusWidth),
-            ]
-            if additionsWidth > 0 {
-                cells.append(countsCell(entry.artifact))
-            }
-            cells.append(pathText(entry.artifact))
-            let marker = readMarker(entry, standardErrorIsTerminal: standardErrorIsTerminal)
-            return TerminalSubAgentDetailPanel.ChoiceEntry(
-                id: entry.id,
-                title: marker + " " + cells.joined(separator: "  ")
-            )
-        }
-    }
-
-    /// The first column of a list row: ``unreadMarker`` for an unread entry,
-    /// styled on a terminal, a space for a read one.
-    private nonisolated static func readMarker(_ entry: Entry, standardErrorIsTerminal: Bool) -> String {
-        guard !entry.readed else { return " " }
-        guard standardErrorIsTerminal else { return unreadMarker }
-        return "\(TerminalStyle.Status.active)\(unreadMarker)\(TerminalStyle.reset)"
-    }
-
-    /// The header of a file's diff: the file's title, its turn (followed by
-    /// `whole file` while the diff shows the whole file), then its
-    /// explanation, if any, wrapped at `width`.
-    nonisolated static func headerRows(
-        _ entry: Entry,
-        width: Int,
-        showsWholeFile: Bool = false,
-        standardErrorIsTerminal: Bool
-    ) -> [String] {
-        var turn = turnText(entry, standardErrorIsTerminal: standardErrorIsTerminal)
-        if showsWholeFile {
-            turn += muted(" · whole file", standardErrorIsTerminal: standardErrorIsTerminal)
-        }
-        var rows = [
-            titleText(entry.artifact, standardErrorIsTerminal: standardErrorIsTerminal),
-            turn,
-        ]
-        if let explanation = explanationText(entry.artifact) {
-            rows += TerminalChat.wrapInline(explanation, width: max(1, width)).map {
-                muted($0, standardErrorIsTerminal: standardErrorIsTerminal)
-            }
-        }
-        return rows
-    }
-
-    /// The body of a file's diff: the changed lines with their context, or
-    /// with `showsWholeFile` the whole file with its changes highlighted,
-    /// numbered and rendered as the chat renders a file artifact
-    /// (``TerminalChat/fileArtifactDiffMarkdown(_:presentation:)``, drawn with
-    /// ``TerminalChat/detailPanelMarkdownRows(_:width:standardErrorIsTerminal:)``);
-    /// ``binaryRow`` for a binary file, ``noDiffRow`` without a diff. A file
-    /// whose evidence is a captured patch has no whole file to show, and
-    /// `showsWholeFile` leaves its patch as it is.
-    nonisolated static func bodyRows(
-        _ artifact: FileChangeArtifact,
-        width: Int,
-        showsWholeFile: Bool = false,
-        standardErrorIsTerminal: Bool
-    ) -> [String] {
-        guard !artifact.isBinary else { return [binaryRow] }
-        let presentation: TerminalChat.FileArtifactDiffPresentation = showsWholeFile ? .fullFile : .changedLines()
-        guard let markdown = TerminalChat.fileArtifactDiffMarkdown(artifact, presentation: presentation) else {
-            return [noDiffRow]
-        }
-        return TerminalChat.detailPanelMarkdownRows(
-            markdown,
-            width: width,
-            standardErrorIsTerminal: standardErrorIsTerminal
-        )
-    }
-
-    /// The status of the file, its displayed path, and the counts as the
-    /// header of a chat artifact shows them (`+n` green, `-n` red, left out
-    /// when the evidence has no counts), then ` (binary)` for a binary file.
-    nonisolated static func titleText(
-        _ artifact: FileChangeArtifact,
-        standardErrorIsTerminal: Bool
-    ) -> String {
-        var text = "\(artifact.status.rawValue) \(displayedPath(artifact))"
-        if artifact.hasLineCounts {
-            text += "  \(styledAdditions(artifact, standardErrorIsTerminal: standardErrorIsTerminal))"
-                + " \(styledDeletions(artifact, standardErrorIsTerminal: standardErrorIsTerminal))"
-        }
-        if artifact.isBinary {
-            text += " (binary)"
-        }
-        return text
-    }
-
-    /// The artifact's displayed path on one line; `(unknown path)` when it has
-    /// none.
-    private nonisolated static func displayedPath(_ artifact: FileChangeArtifact) -> String {
-        let path = InlineTextTruncation.inlineText(FileChangePresentationText.displayPath(of: artifact))
-        return path.nilIfBlank ?? FileChangePresentationText.unknownPath
-    }
-
-    /// The displayed path, followed by ` (binary)` for a binary file.
-    private nonisolated static func pathText(_ artifact: FileChangeArtifact) -> String {
-        displayedPath(artifact) + (artifact.isBinary ? " (binary)" : "")
-    }
-
-    private nonisolated static func additionsText(_ artifact: FileChangeArtifact) -> String {
-        "+\(artifact.additions)"
-    }
-
-    private nonisolated static func deletionsText(_ artifact: FileChangeArtifact) -> String {
-        "-\(artifact.deletions)"
-    }
-
-    /// ``additionsText(_:)``, green on a terminal as in a chat artifact's header.
-    private nonisolated static func styledAdditions(
-        _ artifact: FileChangeArtifact,
-        standardErrorIsTerminal: Bool
-    ) -> String {
-        guard standardErrorIsTerminal else { return additionsText(artifact) }
-        return "\(TerminalMarkdownPalette.detected.diffAddition)\(additionsText(artifact))\(TerminalStyle.reset)"
-    }
-
-    /// ``deletionsText(_:)``, red on a terminal as in a chat artifact's header.
-    private nonisolated static func styledDeletions(
-        _ artifact: FileChangeArtifact,
-        standardErrorIsTerminal: Bool
-    ) -> String {
-        guard standardErrorIsTerminal else { return deletionsText(artifact) }
-        return "\(TerminalMarkdownPalette.detected.diffRemoval)\(deletionsText(artifact))\(TerminalStyle.reset)"
-    }
-
-    /// `turn N`, muted, followed by `· in progress` for the turn in progress.
-    nonisolated static func turnText(_ entry: Entry, standardErrorIsTerminal: Bool) -> String {
-        let turn = "turn \(entry.turnNumber)"
-        guard entry.isInProgress else {
-            return muted(turn, standardErrorIsTerminal: standardErrorIsTerminal)
-        }
-        guard standardErrorIsTerminal else { return "\(turn) · in progress" }
-        return muted("\(turn) ·", standardErrorIsTerminal: true)
-            + " \(TerminalStyle.Status.active)in progress\(TerminalStyle.reset)"
-    }
-
-    /// The artifact's explanation on one line; `nil` when it has none.
-    private nonisolated static func explanationText(_ artifact: FileChangeArtifact) -> String? {
-        artifact.explanation.map(InlineTextTruncation.inlineText)?.nilIfBlank
-    }
-
-    private nonisolated static func muted(_ text: String, standardErrorIsTerminal: Bool) -> String {
-        standardErrorIsTerminal ? "\(TerminalStyle.Text.muted)\(text)\(TerminalStyle.reset)" : text
-    }
-
-    private struct DiffRows {
-        let artifact: FileChangeArtifact
-        let width: Int
-        let showsWholeFile: Bool
-        let rows: [String]
-    }
-
-    private struct WholeFileAvailability {
-        let artifact: FileChangeArtifact
-        let isAvailable: Bool
     }
 }

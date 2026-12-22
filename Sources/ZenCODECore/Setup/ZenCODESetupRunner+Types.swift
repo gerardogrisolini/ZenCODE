@@ -39,15 +39,7 @@ enum SetupSectionCategory {
 
 struct SetupSectionConfigurationResult {
     var manifest: AgentSettingsManifest?
-    var agentProfiles: [AgentProfile]?
-
-    init(
-        manifest: AgentSettingsManifest?,
-        agentProfiles: [AgentProfile]? = nil
-    ) {
-        self.manifest = manifest
-        self.agentProfiles = agentProfiles
-    }
+    var agentProfiles: [AgentProfile]? = nil
 }
 
 /// The terminal result of a setup run, reported to the caller so it can decide
@@ -484,7 +476,6 @@ enum SetupProviderPreset: String, CaseIterable, Hashable {
 
     var isAdvanced: Bool { self == .custom }
 }
-
 
 enum ZenCODESetupError: LocalizedError {
     case nonInteractiveTerminal

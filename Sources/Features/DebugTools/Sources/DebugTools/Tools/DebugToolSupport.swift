@@ -57,23 +57,21 @@ struct DebugRuntime: Sendable {
     }
 }
 
-protocol DebugTool: FeatureTool where Input == DebugArgs, Output == String {
-    static var spec: DebugToolSpec { get }
-    func perform(_ args: DebugArgs, _ runtime: DebugRuntime) async throws -> String
+protocol DebugTool: FeatureSpecTool {
+    /// The tool works on a debug session, which only the persistent process keeps.
+    static var needsSessionProcess: Bool { get }
+    func perform(_ args: FeatureArguments, _ runtime: DebugRuntime) async throws -> String
 }
 
 extension DebugTool {
-    static var name: String { spec.name }
-    static var description: String { spec.description }
-    static var inputSchema: String { spec.inputSchema }
-    static var presentation: ToolPresentationDefinition { spec.presentation }
+    static var needsSessionProcess: Bool { true }
 
-    func run(_ input: DebugArgs, context: FeatureContext) async throws -> String {
+    func run(_ input: FeatureArguments, context: FeatureContext) async throws -> String {
         try await execute(input, runtime: DebugRuntime.live(context))
     }
 
-    func execute(_ args: DebugArgs, runtime: DebugRuntime) async throws -> String {
-        if Self.spec.needsSessionProcess, !runtime.isPersistent {
+    func execute(_ args: FeatureArguments, runtime: DebugRuntime) async throws -> String {
+        if Self.needsSessionProcess, !runtime.isPersistent {
             throw DebugToolsError.persistentSessionRequired(tool: Self.spec.name)
         }
         let output = try await perform(args, runtime)
@@ -86,7 +84,7 @@ enum BreakpointArguments {
     static let description = "Breakpoints as objects: {\"file\": path, \"line\": n, \"condition\"?, \"hitCondition\"?, "
         + "\"logMessage\"?} for a source line, or {\"function\": name, \"condition\"?, \"hitCondition\"?} for a function."
 
-    static func parse(_ args: DebugArgs, runtime: DebugRuntime, allowShorthand: Bool) throws -> BreakpointRequest {
+    static func parse(_ args: FeatureArguments, runtime: DebugRuntime, allowShorthand: Bool) throws -> BreakpointRequest {
         var request = BreakpointRequest()
         var objects = try args.objects("breakpoints") ?? []
         if allowShorthand, args.string("file") != nil || args.string("function") != nil {
@@ -97,7 +95,7 @@ enum BreakpointArguments {
             objects.append(shorthand)
         }
         for object in objects {
-            let entry = DebugArgs(object)
+            let entry = FeatureArguments(object)
             if let function = entry.string("function") {
                 request.functions.append(FunctionBreakpoint(
                     name: function, condition: entry.string("condition"), hitCondition: entry.string("hitCondition")
@@ -117,7 +115,7 @@ enum BreakpointArguments {
                 logMessage: entry.string("logMessage")
             )))
         }
-        request.exceptionFilters = args.strings("exceptionFilters")
+        request.exceptionFilters = args.stringList("exceptionFilters")
         return request
     }
 
@@ -175,7 +173,7 @@ enum BreakpointArguments {
     }
 }
 
-extension DebugArgs {
-    var frameCount: Int { DebugText.clamp(int("frames"), default: 5, in: 0 ... 20) }
+extension FeatureArguments {
+    var frameCount: Int { FeatureText.clamp(int("frames"), default: 5, in: 0 ... 20) }
     var includeLocals: Bool { bool("includeLocals") ?? false }
 }

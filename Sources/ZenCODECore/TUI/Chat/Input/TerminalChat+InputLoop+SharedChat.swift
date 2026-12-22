@@ -52,8 +52,6 @@ actor TerminalSharedChatObservationSupervisor {
     private var generation = 0
     private var emptyRestartCount = 0
     private var isStopped = false
-    /// Automatic re-attachments performed after a non-cancelled end.
-    private(set) var recoveryCount = 0
 
     init(roomID: String, environment: Environment) {
         self.roomID = roomID
@@ -63,12 +61,6 @@ actor TerminalSharedChatObservationSupervisor {
     func start() async {
         guard !isStopped, current == nil else { return }
         await bind()
-    }
-
-    /// Observation currently attached, for callers that must address the live
-    /// observer identity. `nil` only while a replacement is being attached.
-    func currentObservation() -> AgentSharedChatCoordinator.Observation? {
-        current?.observation
     }
 
     /// Follows a `/new` or `/resume` room swap. Same-room ends are already
@@ -138,7 +130,6 @@ actor TerminalSharedChatObservationSupervisor {
             await environment.backoff(emptyRestartCount)
             guard !isStopped, generation == self.generation else { return }
         }
-        recoveryCount += 1
         await bind()
     }
 

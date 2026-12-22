@@ -52,8 +52,6 @@ public actor TurnFileChangeTracker {
     /// The repository root of `baseDirectoryURL` after the first successful
     /// lookup; a failed lookup is not cached and is retried on the next call.
     var cachedRepositoryRootPath: String?
-    /// The Git processes this tracker launched, as an internal test seam.
-    var gitInvocationCount = 0
 
     public init(baseDirectoryURL: URL) {
         let baseURL = baseDirectoryURL.standardizedFileURL

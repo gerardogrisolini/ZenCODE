@@ -52,25 +52,27 @@ extension ChannelCommandOutput {
     }
 }
 
-/// Sends a channel command's texts, in the terminal's words, to its sink:
-/// without their trailing line breaks, and never an empty one.
+/// Shows a command's texts, in order.
 struct ChannelCommandWriter: Sendable {
-    let output: ChannelCommandOutputSink
+    let message: @Sendable (String) async -> Void
+    let failure: @Sendable (String) async -> Void
 
-    func message(_ text: String) async {
-        let text = ChannelCommandOutput.trimmingTrailingNewlines(text)
-        guard !text.isEmpty else { return }
-        await output(.message(text))
+    /// Sends the texts to a channel's sink: without their trailing line breaks,
+    /// and never an empty one.
+    init(output: @escaping ChannelCommandOutputSink) {
+        message = { text in
+            let text = ChannelCommandOutput.trimmingTrailingNewlines(text)
+            if !text.isEmpty { await output(.message(text)) }
+        }
+        failure = { text in
+            let text = ChannelCommandOutput.trimmingTrailingNewlines(text)
+            if !text.isEmpty { await output(.failure(text)) }
+        }
     }
 
-    func failure(_ text: String) async {
-        let text = ChannelCommandOutput.trimmingTrailingNewlines(text)
-        guard !text.isEmpty else { return }
-        await output(.failure(text))
-    }
-
-    func notices(_ notices: [ChatSessionNotice]) async {
-        guard !notices.isEmpty else { return }
-        await output(.notices(notices))
+    /// Writes the texts in the transcript, each ending its line.
+    init(terminal: TerminalChatRenderCoordinator) {
+        message = { await terminal.writeSystemMessage($0.hasSuffix("\n") ? $0 : $0 + "\n") }
+        failure = { await terminal.writeFailureMessage($0.hasSuffix("\n") ? $0 : $0 + "\n") }
     }
 }

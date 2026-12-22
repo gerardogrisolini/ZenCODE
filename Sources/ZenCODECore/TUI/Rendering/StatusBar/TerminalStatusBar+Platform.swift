@@ -195,11 +195,10 @@ extension TerminalStatusBar {
         return nil
     }
 
-    /// Writes text to the terminal output. Uses the injected `outputSink` when
-    /// set (testing), otherwise writes to the controlling-terminal FileHandle as
-    /// one synchronized-output frame (DECSET 2026); the sink path is unwrapped.
+    /// Writes text to the controlling terminal as one synchronized-output frame
+    /// (DECSET 2026).
     func performOutput(_ text: String) {
-        TerminalSynchronizedOutput.write(text, output: output, sink: outputSink)
+        TerminalSynchronizedOutput.write(text, output: output)
     }
 
     func writeLocked(_ text: String) {

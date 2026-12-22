@@ -106,9 +106,15 @@ extension SwiftFeatureRuntime {
         }
         let command = ["swift", "build", "-c", "release", "--product", definition.executableName]
 
-        guard blockingErrors.isEmpty else {
-            return SwiftFeatureOptionalInstallReport(
-                ok: false,
+        // A report with errors describes a package that was not published.
+        func report(
+            _ errors: [String],
+            build: SwiftFeatureBuildReport? = nil,
+            built: Bool = false,
+            enabled: Bool = false
+        ) -> SwiftFeatureOptionalInstallReport {
+            SwiftFeatureOptionalInstallReport(
+                ok: errors.isEmpty,
                 id: id,
                 productName: definition.executableName,
                 sourcePath: sourceDirectoryURL.path,
@@ -117,40 +123,25 @@ extension SwiftFeatureRuntime {
                 packagePath: destinationPackageURL.path,
                 manifestPath: destinationManifestURL.path,
                 executablePath: destinationExecutableURL.path,
-                command: command,
-                copied: false,
-                built: false,
-                enabled: false,
-                errors: blockingErrors,
+                command: build?.command ?? command,
+                copied: errors.isEmpty,
+                built: built,
+                enabled: enabled,
+                errors: errors,
                 validation: validation,
-                build: nil
+                build: build
             )
+        }
+
+        guard blockingErrors.isEmpty else {
+            return report(blockingErrors)
         }
 
         // An executable from the source is deliberately excluded from the
         // staging copy. Publishing an enabled feature without a fresh build
         // would therefore advertise a feature that cannot be executed.
         guard shouldBuild || !shouldEnable else {
-            return SwiftFeatureOptionalInstallReport(
-                ok: false,
-                id: id,
-                productName: definition.executableName,
-                sourcePath: sourceDirectoryURL.path,
-                zenPackagePath: zenPackageRootURL.path,
-                destinationPath: destinationDirectoryURL.path,
-                packagePath: destinationPackageURL.path,
-                manifestPath: destinationManifestURL.path,
-                executablePath: destinationExecutableURL.path,
-                command: command,
-                copied: false,
-                built: false,
-                enabled: false,
-                errors: [
-                    "Optional feature '\(id)' cannot be enabled when build=false. Build it successfully first."
-                ],
-                validation: validation,
-                build: nil
-            )
+            return report(["Optional feature '\(id)' cannot be enabled when build=false. Build it successfully first."])
         }
 
         var buildReport: SwiftFeatureBuildReport?
@@ -179,24 +170,17 @@ extension SwiftFeatureRuntime {
                 }
             }
 
-            do {
-                buildReport = try await buildFeature(
+            let build = await Result {
+                try await buildFeature(
                     arguments: [
                         "manifestPath": staged.manifestURL.path,
                         "timeoutSeconds": Int(timeoutSeconds)
                     ]
                 )
-            } catch {
-                buildProgressTask?.cancel()
-                if let buildProgressTask {
-                    await buildProgressTask.value
-                }
-                throw error
             }
             buildProgressTask?.cancel()
-            if let buildProgressTask {
-                await buildProgressTask.value
-            }
+            await buildProgressTask?.value
+            buildReport = try build.get()
             if let buildReport {
                 let elapsedSeconds = max(0, Int(Date().timeIntervalSince(buildStartedAt)))
                 await progress?(
@@ -216,24 +200,7 @@ extension SwiftFeatureRuntime {
         }
 
         guard errors.isEmpty else {
-            return SwiftFeatureOptionalInstallReport(
-                ok: false,
-                id: id,
-                productName: definition.executableName,
-                sourcePath: sourceDirectoryURL.path,
-                zenPackagePath: zenPackageRootURL.path,
-                destinationPath: destinationDirectoryURL.path,
-                packagePath: destinationPackageURL.path,
-                manifestPath: destinationManifestURL.path,
-                executablePath: destinationExecutableURL.path,
-                command: buildReport?.command ?? command,
-                copied: false,
-                built: false,
-                enabled: false,
-                errors: errors,
-                validation: validation,
-                build: buildReport
-            )
+            return report(errors, build: buildReport)
         }
 
         // Enable the staged manifest before publication. `setFeature(id:)`
@@ -255,24 +222,7 @@ extension SwiftFeatureRuntime {
         await progress?("Refreshing the feature registry…")
         await reloadFeatureBundles()
 
-        return SwiftFeatureOptionalInstallReport(
-            ok: true,
-            id: id,
-            productName: definition.executableName,
-            sourcePath: sourceDirectoryURL.path,
-            zenPackagePath: zenPackageRootURL.path,
-            destinationPath: destinationDirectoryURL.path,
-            packagePath: destinationPackageURL.path,
-            manifestPath: destinationManifestURL.path,
-            executablePath: destinationExecutableURL.path,
-            command: buildReport?.command ?? command,
-            copied: true,
-            built: built,
-            enabled: shouldEnable,
-            errors: errors,
-            validation: validation,
-            build: buildReport
-        )
+        return report(errors, build: buildReport, built: built, enabled: shouldEnable)
     }
 
     func optionalFeatureSourceDirectoryURL(

@@ -18,8 +18,6 @@ import Synchronization
 public final class TerminalBlockingReadToken: Sendable {
     private struct State {
         var isCancelled = false
-        var isResolved = false
-        var hasEnteredBlockingRead = false
     }
 
     private let state = Mutex(State())
@@ -34,24 +32,6 @@ public final class TerminalBlockingReadToken: Sendable {
         state.withLock { $0.isCancelled }
     }
 
-    /// `true` once a blocking body has committed an outcome through
-    /// ``resolve(_:)``. Exposed for tests that pin the linearization point.
-    var isResolved: Bool {
-        state.withLock { $0.isResolved }
-    }
-
-    /// Records that the worker has reached the terminal read which may block.
-    /// Tests use this as the synchronization edge for cancellation latency: a
-    /// token can be published before its dispatch-queue worker has begun.
-    func markBlockingReadEntered() {
-        state.withLock { $0.hasEnteredBlockingRead = true }
-    }
-
-    /// `true` after the worker has reached a terminal read which may block.
-    var hasEnteredBlockingRead: Bool {
-        state.withLock { $0.hasEnteredBlockingRead }
-    }
-
     /// Atomically decides what a finished blocking body may publish.
     ///
     /// Reading `isCancelled()` and publishing the result as two separate steps
@@ -63,10 +43,7 @@ public final class TerminalBlockingReadToken: Sendable {
     /// published) or it follows a committed result. A key produced during
     /// teardown can no longer slip out.
     func resolve<Value: Sendable>(_ value: Value?) -> Value? {
-        state.withLock { state in
-            state.isResolved = true
-            return state.isCancelled ? nil : value
-        }
+        state.withLock { $0.isCancelled ? nil : value }
     }
 }
 

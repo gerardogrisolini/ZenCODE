@@ -106,13 +106,12 @@ extension TelegramChannel {
         )
     }
 
-    /// Plain-text send with a reply markup, returning the receipt. The
-    /// ``onTelegramMentionPickerMessage`` seam takes it over in tests.
+    /// Plain-text send with a reply markup, returning the receipt: names typed
+    /// by the operator never go through Markdown parsing.
     func sendReplyMarkupMessage(
         _ text: String, to chatID: Int64, replyMarkup: TerminalTelegramReplyMarkup,
         lease: TerminalTelegramRouteLease
     ) async -> Int? {
-        if let hook = onTelegramMentionPickerMessage { return await hook(text, chatID, replyMarkup) }
         guard let fence = wireFence(for: lease) else { return nil }
         do {
             return try await controlService.sendPlainMessageWithReceipt(

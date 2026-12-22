@@ -333,10 +333,6 @@ public actor DirectToolExecutor {
         await execJobRuntime.shutdown()
     }
 
-    func hasToolProviderRegistry(sessionID: String) -> Bool {
-        toolProviderRegistriesBySessionID[sessionID] != nil
-    }
-
     public func closeSubAgent(id: String) async -> Bool {
         await subAgentRuntime.closeAgent(id: id)
     }

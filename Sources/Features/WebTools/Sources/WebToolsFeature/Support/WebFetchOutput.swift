@@ -62,8 +62,6 @@ struct WebFetchOptions: Sendable, Equatable {
     /// with `format: html` (the HTML is returned whole).
     var ignoresScopeForHTML = false
 
-    init() {}
-
     init(_ input: WebFetchTool.Input) throws {
         maxBytes = min(max(input.maxBytes ?? Self.defaultMaxBytes, Self.maxBytesRange.lowerBound), Self.maxBytesRange.upperBound)
         let seconds = min(max(input.timeoutSeconds ?? Self.defaultTimeoutSeconds, Self.timeoutRange.lowerBound), Self.timeoutRange.upperBound)

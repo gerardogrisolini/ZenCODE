@@ -435,18 +435,14 @@ extension ZenCODESetupRunner {
     static func configureScheduledPrompts(
         tools: ZenCRONSetupTools = .live,
         supportDirectory: URL = ZenFileService.supportDirectoryURL(),
-        fileManager: FileManager = .default,
-        write: @escaping @Sendable (String) -> Void = { AgentOutput.standardError.writeString($0) },
-        selectOne: (String, [TerminalCheckboxMenuItem<ScheduledPromptsAction>], ScheduledPromptsAction) -> ScheduledPromptsAction? = {
-            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
-        }
+        fileManager: FileManager = .default
     ) async {
         let status = await ZenCRONSetupStatus.load(
             supportDirectory: supportDirectory,
             fileManager: fileManager,
             readVersion: tools.readVersion
         )
-        write(
+        AgentOutput.standardError.writeString(
             """
 
             \(SetupSection.scheduledPrompts.title)
@@ -457,11 +453,7 @@ extension ZenCODESetupRunner {
             """
         )
         let items = scheduledPromptsMenuItems(status: status)
-        guard selectOne(
-            SetupSection.scheduledPrompts.title,
-            items,
-            .build
-        ) == .build else {
+        guard TerminalCheckboxMenu.selectOne(title: SetupSection.scheduledPrompts.title, items: items, selected: .build) == .build else {
             return
         }
 
@@ -470,9 +462,9 @@ extension ZenCODESetupRunner {
                 tools: tools,
                 supportDirectory: supportDirectory,
                 fileManager: fileManager,
-                progress: { write("  • \($0)\n") }
+                progress: { AgentOutput.standardError.writeString("  • \($0)\n") }
             )
         }
-        write("\(outcome.message)\n")
+        AgentOutput.standardError.writeString("\(outcome.message)\n")
     }
 }

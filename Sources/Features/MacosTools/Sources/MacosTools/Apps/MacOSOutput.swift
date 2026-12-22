@@ -209,8 +209,8 @@ struct MailMessageDetail: Codable, Sendable {
     let subject: String?
     let sender: String?
     let reply_to: String?
-    let date_received: String?
-    let date_sent: String?
+    var date_received: String?
+    var date_sent: String?
     let read: Bool?
     let flagged: Bool?
     let to: [String]

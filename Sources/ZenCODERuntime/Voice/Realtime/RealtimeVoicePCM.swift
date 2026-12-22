@@ -85,11 +85,6 @@ package enum RealtimeVoicePCM {
             self.blockSampleCount = max(1, blockSampleCount)
         }
 
-        /// Samples held back, fewer than a whole block.
-        package var pendingSampleCount: Int {
-            pending.count
-        }
-
         /// Adds `samples` and returns every block they complete, encoded as
         /// PCM16 little-endian, in order.
         package mutating func append(_ samples: [Float]) -> [Data] {

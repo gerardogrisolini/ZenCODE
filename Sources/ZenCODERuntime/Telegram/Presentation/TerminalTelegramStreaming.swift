@@ -178,8 +178,6 @@ actor TerminalTelegramProgressCardLedger {
             try? await delete(owned.chatID, owned.messageID)
         }
     }
-
-    func currentOwnership() -> Ownership? { ownership }
 }
 
 /// One turn message that stays in the chat and is edited in place: a

@@ -47,7 +47,7 @@ public final class StdioLineReader: Sendable {
     private static let terminalPollEvents = Int16(POLLHUP | POLLERR | POLLNVAL)
     private static let pollTimeoutMilliseconds: Int32 = 200
 
-    private let fileDescriptor: Int32
+    private let fileDescriptor = STDIN_FILENO
     /// Serializes complete poll/read transactions. A descriptor has one shared
     /// cursor, so protecting only the byte buffer still lets concurrent callers
     /// steal each other's ready byte between `poll(2)` and `read(2)`.
@@ -56,43 +56,12 @@ public final class StdioLineReader: Sendable {
     /// Latches once the descriptor reports EOF/HUP/ERR so later `readLine`
     /// calls drain the remainder and stop instead of polling a dead fd.
     private let didReachEndOfInput = Mutex<Bool>(false)
-    /// Number of buffered bytes the newline scan examined, so a test can assert
-    /// that a long line is searched once instead of from the start after every
-    /// chunk (see ``LineBuffer/searchedBytes``).
-    private let scannedBytes = Mutex<UInt64>(0)
-    /// Number of times a read or drain has waited in `poll`.
-    ///
-    /// Makes "this reader is blocked waiting for input" observable instead of
-    /// merely assumed: a caller (in practice a test asserting cancellation
-    /// behaviour) can order itself against an in-flight read rather than
-    /// sleeping and hoping the loop was entered.
-    private let pollWaits = Mutex<UInt64>(0)
 
-    public init() {
-        self.fileDescriptor = STDIN_FILENO
-    }
-
-    /// Test seam: read from an arbitrary descriptor (for example a pipe) so
-    /// EOF/HUP/ERR handling can be exercised deterministically.
-    init(fileDescriptor: Int32) {
-        self.fileDescriptor = fileDescriptor
-    }
+    public init() {}
 
     /// `true` once the input descriptor reported EOF, HUP, or an error.
     var hasReachedEndOfInput: Bool {
         didReachEndOfInput.withLock { $0 }
-    }
-
-    /// How many times this reader has entered a `poll` wait.
-    var pollWaitCount: UInt64 {
-        pollWaits.withLock { $0 }
-    }
-
-    /// How many buffered bytes the newline scan examined. Each byte belongs to
-    /// one line, so reading `n` bytes scans them about once: a value that grows
-    /// with the square of a long line's length means the scan restarted.
-    var scannedByteCount: UInt64 {
-        scannedBytes.withLock { $0 }
     }
 
     /// Cancellation-aware read used by the off-actor bridges.
@@ -140,7 +109,6 @@ public final class StdioLineReader: Sendable {
                 events: Int16(POLLIN),
                 revents: 0
             )
-            pollWaits.withLock { $0 &+= 1 }
             let pollResult = poll(&descriptor, 1, Self.pollTimeoutMilliseconds)
             if isCancelled() {
                 return nil
@@ -280,11 +248,9 @@ public final class StdioLineReader: Sendable {
             // must not be searched from its start again at every read.
             let searchStart = min(buffer.searchedBytes, buffer.bytes.count)
             guard let newlineIndex = buffer.bytes[searchStart...].firstIndex(of: 0x0a) else {
-                scannedBytes.withLock { $0 &+= UInt64(buffer.bytes.count - searchStart) }
                 buffer.searchedBytes = buffer.bytes.count
                 return nil
             }
-            scannedBytes.withLock { $0 &+= UInt64(newlineIndex - searchStart + 1) }
             let lineBytes = Array(buffer.bytes[..<newlineIndex])
             buffer.bytes.removeSubrange(...newlineIndex)
             buffer.searchedBytes = 0
@@ -328,7 +294,6 @@ public final class StdioLineReader: Sendable {
                 events: Int16(POLLIN),
                 revents: 0
             )
-            pollWaits.withLock { $0 &+= 1 }
             let pollResult = poll(&descriptor, 1, timeout)
             if isCancelled() {
                 return

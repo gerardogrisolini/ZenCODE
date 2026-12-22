@@ -33,16 +33,8 @@ struct TerminalSharedChatReaderEntry: Sendable, Equatable {
     let id: UUID
     let route: String
     let text: String
-    /// Whether this entry is eligible for the reader's unread boundary. The
-    /// default keeps manually-created layout fixtures backward compatible.
+    /// Whether this entry is eligible for the reader's unread boundary.
     let countsTowardUnread: Bool
-
-    init(id: UUID, route: String, text: String, countsTowardUnread: Bool = true) {
-        self.id = id
-        self.route = route
-        self.text = text
-        self.countsTowardUnread = countsTowardUnread
-    }
 
     init(message: AgentSharedChat.Message, participantMap: [String: AgentSharedChat.Participant]) {
         id = message.id

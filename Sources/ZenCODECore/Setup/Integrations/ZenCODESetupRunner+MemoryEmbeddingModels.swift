@@ -72,14 +72,10 @@ extension ZenCODESetupRunner {
 
     /// Loads the live OpenRouter embedding catalog, falling back to
     /// ``openRouterEmbeddingModelsFallback`` (with a notice) when the request
-    /// fails or returns no models. The loader is injectable for tests.
-    static func loadOpenRouterEmbeddingModels(
-        loader: @Sendable () async throws -> [MemoryEmbeddingModelOption] = {
-            try await fetchOpenRouterEmbeddingModels()
-        }
-    ) async -> MemoryEmbeddingModelCatalog {
+    /// fails or returns no models.
+    static func loadOpenRouterEmbeddingModels() async -> MemoryEmbeddingModelCatalog {
         do {
-            let models = try await loader()
+            let models = try await fetchOpenRouterEmbeddingModels()
             if !models.isEmpty {
                 return MemoryEmbeddingModelCatalog(
                     models: models.sorted { $0.id < $1.id },

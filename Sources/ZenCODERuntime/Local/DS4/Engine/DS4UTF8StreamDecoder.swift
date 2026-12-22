@@ -13,11 +13,6 @@
 struct DS4UTF8StreamDecoder: Sendable {
     private var pendingBytes: [UInt8] = []
 
-    /// True while bytes of an incomplete scalar are held.
-    var hasPendingBytes: Bool {
-        !pendingBytes.isEmpty
-    }
-
     mutating func consume(_ buffer: UnsafeBufferPointer<UInt8>) -> String {
         guard !buffer.isEmpty else {
             return ""

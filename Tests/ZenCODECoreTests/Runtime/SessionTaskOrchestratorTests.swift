@@ -557,7 +557,7 @@ struct SessionTaskOrchestratorTests {
         }
     }
 
-    private func makeTwoTaskGraph(sessionID: String = "session") async throws -> SessionTaskOrchestrator {
+    func makeTwoTaskGraph(sessionID: String = "session") async throws -> SessionTaskOrchestrator {
         let orchestrator = SessionTaskOrchestrator()
         _ = try await orchestrator.createGraph(
             sessionID: sessionID, id: "graph", source: .manual, state: .active,

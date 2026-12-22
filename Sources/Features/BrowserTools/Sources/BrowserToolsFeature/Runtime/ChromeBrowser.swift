@@ -7,6 +7,7 @@
 //  Chrome/Chromium process lifecycle manager and CDP HTTP API client.
 //
 
+import FeatureKit
 import Foundation
 import Synchronization
 
@@ -59,10 +60,7 @@ struct ChromeBrowserConfiguration: Sendable {
     }
 
     static func defaultProfileDirectory(environment: [String: String]) -> URL {
-        let home = environment["HOME"] ?? NSHomeDirectory()
-        let support = environment["ZENCODE_SUPPORT_DIRECTORY"]
-        let base = support ?? "\(home)/.zencode"
-        return URL(fileURLWithPath: "\(base)/browser", isDirectory: true)
+        FeatureSupportDirectory.url(environment: environment).appendingPathComponent("browser", isDirectory: true)
     }
 }
 

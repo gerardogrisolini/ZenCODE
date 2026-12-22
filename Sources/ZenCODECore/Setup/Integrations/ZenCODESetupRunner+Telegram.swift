@@ -80,24 +80,10 @@ extension ZenCODESetupRunner {
         telegram: AgentTelegramSettingsManifest?,
         voice: AgentVoiceSettingsManifest?
     ) -> AgentSettingsManifest {
-        AgentSettingsManifest(
-            version: manifest.version,
-            providers: manifest.providers,
-            models: manifest.models,
-            selectedModelID: manifest.selectedModelID,
-            selectedThinkingSelection: manifest.selectedThinkingSelection,
-            telegram: telegram,
-            voice: voice,
-            remoteAPIKeysByProviderID: manifest.remoteAPIKeysByProviderID,
-            localExecAllowedCommands: manifest.localExecAllowedCommands,
-            chatGPTSubscriptionCredentials: manifest.chatGPTSubscriptionCredentials,
-            anthropicSubscriptionCredentials: manifest.anthropicSubscriptionCredentials,
-            subscriptionAccounts: manifest.subscriptionAccounts,
-            responseLanguage: manifest.responseLanguage,
-            memoryEmbedding: manifest.memoryEmbedding,
-            usageStatisticsEnabled: manifest.usageStatisticsEnabled,
-            diagnosticLogLevel: manifest.diagnosticLogLevel
-        )
+        manifest.updating {
+            $0.telegram = telegram
+            $0.voice = voice
+        }
     }
 
     /// The voice-message transcription staged along with `telegram`:
@@ -178,34 +164,11 @@ extension ZenCODESetupRunner {
     /// confirmation, returns to the menu with nothing changed. The download,
     /// offered when `offersVoiceMessageFiles` (Linux), first deletes the voices
     /// and files of earlier versions that are no longer used, and repairs files
-    /// that are damaged. `selectAction`, `configureRemoteControl`,
-    /// `selectVoiceMessages`, `downloadFiles` and `write` replace the terminal
-    /// interaction.
+    /// that are damaged.
     static func configureTelegramMenu(
         in initialManifest: AgentSettingsManifest,
         offersVoiceMessageFiles: Bool,
-        installation: SherpaOnnxVoiceInstallation = .standard(),
-        selectAction: (
-            String,
-            [TerminalCheckboxMenuItem<TelegramSetupAction>],
-            TelegramSetupAction
-        ) -> TelegramSetupAction? = {
-            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
-        },
-        configureRemoteControl: (AgentSettingsManifest) async throws -> AgentSettingsManifest = {
-            try await configureTelegramRemoteControl(in: $0)
-        },
-        selectVoiceMessages: (
-            String,
-            [TerminalCheckboxMenuItem<Bool>],
-            Bool
-        ) -> Bool? = {
-            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
-        },
-        downloadFiles: (SherpaOnnxVoiceInstallation) async throws -> Void = {
-            try await downloadVoiceMessageFiles(installation: $0)
-        },
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) }
+        installation: SherpaOnnxVoiceInstallation = .standard()
     ) async throws -> AgentSettingsManifest {
         var manifest = initialManifest
         var selected = TelegramSetupAction.remoteControl
@@ -215,7 +178,11 @@ extension ZenCODESetupRunner {
                 installation: installation,
                 offersVoiceMessageFiles: offersVoiceMessageFiles
             )
-            guard let action = selectAction(SetupSection.telegram.title, items, selected) else {
+            guard let action = TerminalCheckboxMenu.selectOne(
+                title: SetupSection.telegram.title,
+                items: items,
+                selected: selected
+            ) else {
                 return manifest
             }
             selected = action
@@ -224,23 +191,19 @@ extension ZenCODESetupRunner {
                 switch action {
                 case .remoteControl:
                     if let updated = try await returningToMenuOnCancel(nil, {
-                        try await configureRemoteControl(manifest)
+                        try await configureTelegramRemoteControl(in: manifest)
                     }) {
                         manifest = updated
                     }
                 case .voiceMessages:
                     if let updated = try returningToMenuOnCancel(nil, {
-                        try configureTelegramVoiceMessages(
-                            in: manifest,
-                            select: selectVoiceMessages,
-                            write: write
-                        )
+                        try configureTelegramVoiceMessages(in: manifest)
                     }) {
                         manifest = updated
                     }
                 case .downloadVoiceMessageFiles:
                     try await returningToMenuOnCancel(nil, {
-                        try await downloadFiles(installation)
+                        try await downloadVoiceMessageFiles(installation: installation)
                     })
                 }
             }
@@ -295,15 +258,12 @@ extension ZenCODESetupRunner {
     /// writes that Remote control comes first and returns `manifest`.
     /// Otherwise it asks, starting from the current state, and returns
     /// `manifest` with the transcription staged and every other setting kept;
-    /// Esc throws `ZenCODESetupError.cancelled`. `select` replaces the terminal
-    /// menu.
+    /// Esc throws `ZenCODESetupError.cancelled`.
     static func configureTelegramVoiceMessages(
-        in manifest: AgentSettingsManifest,
-        select: (String, [TerminalCheckboxMenuItem<Bool>], Bool) -> Bool?,
-        write: (String) -> Void
+        in manifest: AgentSettingsManifest
     ) throws -> AgentSettingsManifest {
         guard manifest.telegram?.isEnabled == true else {
-            write(voiceMessagesNeedRemoteControlNotice)
+            AgentOutput.standardError.writeString(voiceMessagesNeedRemoteControlNotice)
             return manifest
         }
         let items = [
@@ -318,7 +278,11 @@ extension ZenCODESetupRunner {
                 detail: "voice messages get a reply saying that transcription is off"
             )
         ]
-        guard let enabled = select("Voice messages", items, manifest.voice?.isConfigured == true) else {
+        guard let enabled = TerminalCheckboxMenu.selectOne(
+            title: "Voice messages",
+            items: items,
+            selected: manifest.voice?.isConfigured == true
+        ) else {
             throw ZenCODESetupError.cancelled
         }
         return manifestByUpdatingTelegram(
@@ -354,30 +318,28 @@ extension ZenCODESetupRunner {
     /// incomplete. When there is nothing to download, it only says that the
     /// files are installed.
     static func downloadVoiceMessageFiles(
-        installation: SherpaOnnxVoiceInstallation,
-        confirm: (String, Bool, String?) throws -> Bool = {
-            try promptYesNo($0, defaultValue: $1, help: $2)
-        },
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) }
+        installation: SherpaOnnxVoiceInstallation
     ) async throws {
         let installer = SherpaOnnxVoiceInstaller(installation: installation)
         if installer.removeUnusedFiles() {
-            write("Removed the voices and files of earlier versions that are no longer used.\n")
+            AgentOutput.standardError.writeString("Removed the voices and files of earlier versions that are no longer used.\n")
         }
         guard let toDownload = installation.transcriptionAssetsToDownload() else {
-            write("\(SherpaOnnxVoiceInstallError.unsupportedArchitecture.localizedDescription)\n\n")
+            AgentOutput.standardError.writeString(
+                "\(SherpaOnnxVoiceInstallError.unsupportedArchitecture.localizedDescription)\n\n"
+            )
             return
         }
         guard !toDownload.isEmpty else {
-            write("Voice-message files are already installed.\n\n")
+            AgentOutput.standardError.writeString("Voice-message files are already installed.\n\n")
             return
         }
         let list = toDownload.map { "\($0.title), \(megabytes($0.byteCount))" }
             .joined(separator: "; ")
-        guard try confirm(
+        guard try promptYesNo(
             "Download \(megabytes(totalByteCount(of: toDownload))) to transcribe Telegram voice messages?",
-            true,
-            "Downloads: \(list)."
+            defaultValue: true,
+            help: "Downloads: \(list)."
         ) else {
             return
         }
@@ -387,10 +349,12 @@ extension ZenCODESetupRunner {
                 printer.report(step)
             }
             printer.finish()
-            write("Voice-message files are installed. Telegram voice messages are transcribed on this machine.\n\n")
+            AgentOutput.standardError.writeString(
+                "Voice-message files are installed. Telegram voice messages are transcribed on this machine.\n\n"
+            )
         } catch {
             printer.finish()
-            write(
+            AgentOutput.standardError.writeString(
                 "Voice-message files download failed: \(error.localizedDescription)\n"
                     + "Nothing incomplete was installed; choose Download voice-message files again to retry.\n\n"
             )
@@ -403,21 +367,19 @@ extension ZenCODESetupRunner {
     /// the voice-message files if anything is in it, voices and files of earlier
     /// versions included, on every platform. It runs at each setup that
     /// completes with voice messages off, not only when they go from on to off.
-    /// A failure is written and setup goes on. `installation` and `write`
-    /// replace the support directory and the terminal.
+    /// A failure is written and setup goes on.
     static func removeVoiceMessageFilesIfVoiceMessagesAreDisabled(
         in manifest: AgentSettingsManifest,
-        installation: SherpaOnnxVoiceInstallation = .standard(),
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) }
+        installation: SherpaOnnxVoiceInstallation = .standard()
     ) {
         guard manifest.voice?.isConfigured != true, installation.hasContents else {
             return
         }
         do {
             try SherpaOnnxVoiceInstaller(installation: installation).removeAll()
-            write("Voice-message files removed: voice messages are disabled.\n")
+            AgentOutput.standardError.writeString("Voice-message files removed: voice messages are disabled.\n")
         } catch {
-            write("Voice-message files could not be removed: \(error.localizedDescription)\n")
+            AgentOutput.standardError.writeString("Voice-message files could not be removed: \(error.localizedDescription)\n")
         }
     }
 
@@ -433,15 +395,11 @@ extension ZenCODESetupRunner {
 
     static func promptTelegramSettings(
         existingSettings: AgentTelegramSettingsManifest?,
-        transport: any TelegramHTTPTransport = NIOTelegramHTTPTransport(),
-        confirm: (String, Bool) throws -> Bool = {
-            try ZenCODESetupRunner.promptYesNo($0, defaultValue: $1)
-        },
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) }
+        transport: any TelegramHTTPTransport = NIOTelegramHTTPTransport()
     ) async throws -> AgentTelegramSettingsManifest? {
-        let shouldEnableTelegram = try confirm(
+        let shouldEnableTelegram = try ZenCODESetupRunner.promptYesNo(
             "Enable Telegram remote control?",
-            existingSettings?.isConfigured == true
+            defaultValue: existingSettings?.isConfigured == true
         )
         guard shouldEnableTelegram else {
             return nil
@@ -449,15 +407,14 @@ extension ZenCODESetupRunner {
 
         let existingToken = existingSettings?.botToken?.nilIfBlank
         if existingSettings?.isEnabled == true {
-            let shouldReplacePairing = try confirm(
+            let shouldReplacePairing = try ZenCODESetupRunner.promptYesNo(
                 "Replace stored Telegram bot token and pairing?",
-                false
+                defaultValue: false
             )
             if !shouldReplacePairing {
                 await printStoredTelegramThreadedModeStatus(
                     botToken: existingToken,
-                    transport: transport,
-                    write: write
+                    transport: transport
                 )
                 return existingSettings
             }
@@ -465,7 +422,7 @@ extension ZenCODESetupRunner {
 
         let token: String
         if let existingToken,
-           try confirm("Use stored Telegram bot token for pairing?", true) {
+           try ZenCODESetupRunner.promptYesNo("Use stored Telegram bot token for pairing?", defaultValue: true) {
             token = existingToken
         } else {
             printTelegramBotTokenGuide()
@@ -475,7 +432,7 @@ extension ZenCODESetupRunner {
             )
         }
 
-        return try await pairTelegram(botToken: token, transport: transport, write: write)
+        return try await pairTelegram(botToken: token, transport: transport)
     }
 
     /// Status line for Telegram Threaded mode (Bot API 9.3 topics in the private
@@ -496,8 +453,7 @@ extension ZenCODESetupRunner {
     /// decoding) is ignored and prints nothing.
     static func printStoredTelegramThreadedModeStatus(
         botToken: String?,
-        transport: any TelegramHTTPTransport = NIOTelegramHTTPTransport(),
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) }
+        transport: any TelegramHTTPTransport = NIOTelegramHTTPTransport()
     ) async {
         guard let botToken = botToken?.nilIfBlank,
               let bot = try? await TerminalTelegramAPIClient(
@@ -505,7 +461,7 @@ extension ZenCODESetupRunner {
               ).getMe() else {
             return
         }
-        write("\(telegramThreadedModeStatus(hasTopicsEnabled: bot.hasTopicsEnabled))\n")
+        AgentOutput.standardError.writeString("\(telegramThreadedModeStatus(hasTopicsEnabled: bot.hasTopicsEnabled))\n")
     }
 
     static func printTelegramBotTokenGuide() {
@@ -524,14 +480,13 @@ extension ZenCODESetupRunner {
 
     static func pairTelegram(
         botToken: String,
-        transport: any TelegramHTTPTransport = NIOTelegramHTTPTransport(),
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) }
+        transport: any TelegramHTTPTransport = NIOTelegramHTTPTransport()
     ) async throws -> AgentTelegramSettingsManifest {
         let pairingService = TerminalTelegramPairingService(
             botToken: botToken, transport: transport
         )
         let bot = try await pairingService.prepare()
-        write("\(telegramThreadedModeStatus(hasTopicsEnabled: bot.hasTopicsEnabled))\n")
+        AgentOutput.standardError.writeString("\(telegramThreadedModeStatus(hasTopicsEnabled: bot.hasTopicsEnabled))\n")
         let botLabel = bot.username.map { "@\($0)" } ?? "your Telegram bot"
 
         // Deep-link grant: 128 bits of entropy, single use, 10-minute TTL.
@@ -561,13 +516,13 @@ extension ZenCODESetupRunner {
           Waiting for Telegram...
 
         """
-        write(instructions)
+        AgentOutput.standardError.writeString(instructions)
 
         let linkedChat = try await pairingService.waitForPairing(
             code: payload, deadline: pairingDeadline
         )
         let title = linkedChat.chatTitle?.nilIfBlank ?? "chat \(linkedChat.chatID)"
-        write("Telegram linked: \(title)\n")
+        AgentOutput.standardError.writeString("Telegram linked: \(title)\n")
         return AgentTelegramSettingsManifest(
             enabled: true,
             botToken: botToken,

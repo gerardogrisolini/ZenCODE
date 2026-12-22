@@ -16,11 +16,10 @@ import Synchronization
 import Testing
 @testable import ZenCODERuntime
 
-private typealias Owner = SwiftFeatureScreenShare.Owner
-private typealias Delivery = SwiftFeatureScreenShare.Delivery
+typealias Delivery = SwiftFeatureScreenShare.Delivery
 
 /// What a stand-in for the feature saw when the executor invoked it.
-private final class InvocationProbe: Sendable {
+final class InvocationProbe: Sendable {
     private let state = Mutex<(invocations: Int, activeOwner: Owner?, latestSequence: UInt64?)>(
         (0, nil, nil)
     )
@@ -40,7 +39,7 @@ private final class InvocationProbe: Sendable {
     }
 }
 
-private struct Fixture {
+struct ScreenShareGateFixture {
     let executor: DirectToolExecutor
     let runtime: SwiftFeatureRuntime
 
@@ -68,7 +67,7 @@ private struct Fixture {
 /// exist: a call that reaches it registers its persistent process before the
 /// start fails, so `persistentProcessesByFeatureID` tells whether the feature
 /// was reached.
-private func screenFeature() -> SwiftFeatureBundle {
+func screenFeature() -> SwiftFeatureBundle {
     let missing = FileManager.default.temporaryDirectory
         .appendingPathComponent("screen-share-gate-\(UUID().uuidString)", isDirectory: true)
         .appendingPathComponent(SwiftFeatureScreenShare.sourceFeatureID)
@@ -83,10 +82,10 @@ private func screenFeature() -> SwiftFeatureBundle {
 
 /// A fixture whose runtime loads `features` (none by default); `delivery` is
 /// what the executor declares for its model (`nil`: nothing, so `.unsupported`).
-private func makeFixture(
+func makeFixture(
     delivery: Delivery? = .imageItems,
     features: [SwiftFeatureBundle] = []
-) -> Fixture {
+) -> ScreenShareGateFixture {
     let runtime = SwiftFeatureRuntime(features: features)
     let executor = DirectToolExecutor(
         swiftFeatureRuntime: runtime,
@@ -95,12 +94,12 @@ private func makeFixture(
     if let delivery {
         runtime.screenShare.declare(delivery, executorID: executor.screenShareOwnerID)
     }
-    return Fixture(executor: executor, runtime: runtime)
+    return ScreenShareGateFixture(executor: executor, runtime: runtime)
 }
 
 /// Polls until the host asked the feature to stop the capture at least
 /// `count` times: the request is made by a task the release spawns.
-private func waitForStopRequests(
+func waitForStopRequests(
     of runtime: SwiftFeatureRuntime,
     atLeast count: Int = 1
 ) async throws -> Bool {
@@ -114,21 +113,10 @@ private func waitForStopRequests(
     return true
 }
 
-/// Runs `body` with the support directory scoped to a new UUID-named one, so
-/// nothing reads or writes the real `~/.zencode`.
-private func isolated<T>(_ body: () async throws -> T) async throws -> T {
-    let root = FileManager.default.temporaryDirectory
-        .appendingPathComponent("screen-share-gate-\(UUID().uuidString)", isDirectory: true)
-    defer { try? FileManager.default.removeItem(at: root) }
-    return try await AppStorageDirectory.withSupportDirectoryURL(root) {
-        try await body()
-    }
-}
-
-private let workingDirectory = FileManager.default.temporaryDirectory
+let screenShareWorkspace = FileManager.default.temporaryDirectory
     .appendingPathComponent("screen-share-gate-workspace", isDirectory: true)
 
-private func screenCall(
+func screenCall(
     _ action: String?,
     toolName: String = "macos.screen"
 ) -> DirectAgentToolCall {
@@ -147,7 +135,7 @@ private func screenCall(
     )
 }
 
-private func featureResult(streaming: Bool) -> SwiftFeatureInvocationResult {
+func featureResult(streaming: Bool) -> SwiftFeatureInvocationResult {
     SwiftFeatureInvocationResult(
         output: """
         {
@@ -161,7 +149,7 @@ private func featureResult(streaming: Bool) -> SwiftFeatureInvocationResult {
     )
 }
 
-private func frameEvent(sequence: UInt64) -> FeaturePersistentProcessEvent {
+func gateFrameEvent(sequence: UInt64) -> FeaturePersistentProcessEvent {
     .event(FeaturePersistentEvent(
         event: "screen.frame",
         attributes: [
@@ -175,7 +163,7 @@ private func frameEvent(sequence: UInt64) -> FeaturePersistentProcessEvent {
     ))
 }
 
-private struct StopFailure: Error {}
+struct StopFailure: Error {}
 
 @Suite
 struct ScreenShareGateTests {
@@ -183,7 +171,7 @@ struct ScreenShareGateTests {
 
     @Test
     func macosScreenAsksNoAuthorizationOfItsOwn() async throws {
-        try await isolated {
+        try await withIsolatedSupportDirectory {
             #expect(!DirectToolExecutor.destructiveGatedToolNames.contains("macos.screen"))
 
             // With a handler that would refuse everything, and with none: the
@@ -200,7 +188,7 @@ struct ScreenShareGateTests {
                     DirectToolExecutor.destructiveAuthorizationRequest(
                         sessionID: "session-1",
                         toolCall: call,
-                        workingDirectory: workingDirectory
+                        workingDirectory: screenShareWorkspace
                     ) == nil,
                     "\(action.debugDescription) builds no request"
                 )
@@ -208,7 +196,7 @@ struct ScreenShareGateTests {
                     let denial = await executor.deniedDestructiveToolOutputIfNeeded(
                         sessionID: "session-1",
                         toolCall: call,
-                        workingDirectory: workingDirectory
+                        workingDirectory: screenShareWorkspace
                     )
                     #expect(denial == nil, "\(action.debugDescription) is never denied by the host")
                 }
@@ -269,13 +257,13 @@ struct ScreenShareGateTests {
 
     @Test
     func aModelThatTakesNoFramesRefusesBeforeTheFeature() async throws {
-        try await isolated {
+        try await withIsolatedSupportDirectory {
             let fixture = makeFixture(delivery: nil, features: [screenFeature()])
 
             let result = await fixture.executor.execute(
                 sessionID: "session-1",
                 toolCall: screenCall("start"),
-                workingDirectory: workingDirectory
+                workingDirectory: screenShareWorkspace
             )
 
             #expect(result.status == .failed)
@@ -287,7 +275,7 @@ struct ScreenShareGateTests {
 
     @Test
     func anotherActiveShareRefusesBeforeTheFeature() async throws {
-        try await isolated {
+        try await withIsolatedSupportDirectory {
             let fixture = makeFixture(features: [screenFeature()])
             let other = Owner(executorID: UUID(), sessionID: "session-other")
             #expect(fixture.share.begin(owner: other) != nil)
@@ -295,7 +283,7 @@ struct ScreenShareGateTests {
             let result = await fixture.executor.execute(
                 sessionID: "session-1",
                 toolCall: screenCall("start"),
-                workingDirectory: workingDirectory
+                workingDirectory: screenShareWorkspace
             )
 
             #expect(result.status == .failed)
@@ -308,13 +296,13 @@ struct ScreenShareGateTests {
 
     @Test
     func aCallWithNoSessionRefusesBeforeTheFeature() async throws {
-        try await isolated {
+        try await withIsolatedSupportDirectory {
             let fixture = makeFixture(features: [screenFeature()])
 
             let result = await fixture.executor.execute(
                 sessionID: nil,
                 toolCall: screenCall("start"),
-                workingDirectory: workingDirectory
+                workingDirectory: screenShareWorkspace
             )
 
             #expect(result.status == .failed)
@@ -326,7 +314,7 @@ struct ScreenShareGateTests {
 
     @Test
     func theOwnerOfTheShareIsNotRefusedWhenItRestarts() async throws {
-        try await isolated {
+        try await withIsolatedSupportDirectory {
             let fixture = makeFixture(features: [screenFeature()])
             let owner = fixture.owner("session-1")
             #expect(fixture.share.begin(owner: owner) != nil)
@@ -334,7 +322,7 @@ struct ScreenShareGateTests {
             let result = await fixture.executor.execute(
                 sessionID: "session-1",
                 toolCall: screenCall("start"),
-                workingDirectory: workingDirectory
+                workingDirectory: screenShareWorkspace
             )
 
             // Not refused as busy: the call reaches the feature, whose
@@ -347,7 +335,7 @@ struct ScreenShareGateTests {
 
     @Test
     func theShareOpensOnlyWhereTheFeatureIsInvoked() async throws {
-        try await isolated {
+        try await withIsolatedSupportDirectory {
             // No feature serves the tool: nothing was invoked, so nothing was
             // opened.
             let fixture = makeFixture()
@@ -355,7 +343,7 @@ struct ScreenShareGateTests {
             let result = await fixture.executor.execute(
                 sessionID: "session-1",
                 toolCall: screenCall("start"),
-                workingDirectory: workingDirectory
+                workingDirectory: screenShareWorkspace
             )
 
             #expect(result.status == .failed)
@@ -365,7 +353,7 @@ struct ScreenShareGateTests {
 
     @Test
     func aSessionWithoutTheToolIsNotToldAboutSharing() async throws {
-        try await isolated {
+        try await withIsolatedSupportDirectory {
             // The model of the executor takes no frames, and a share of another
             // owner is live: every refusal of the host is there to be given.
             let fixture = makeFixture(delivery: nil, features: [screenFeature()])
@@ -383,7 +371,7 @@ struct ScreenShareGateTests {
                     _ = try await fixture.executor.executeThrowingResult(
                         sessionID: sessionID,
                         toolCall: screenCall("start"),
-                        workingDirectory: workingDirectory,
+                        workingDirectory: screenShareWorkspace,
                         allowedToolNames: allowedToolNames
                     )
                 }
@@ -404,7 +392,7 @@ struct ScreenShareGateTests {
                 _ = try await bare.executor.executeThrowingResult(
                     sessionID: nil,
                     toolCall: screenCall("start"),
-                    workingDirectory: workingDirectory,
+                    workingDirectory: screenShareWorkspace,
                     allowedToolNames: nil
                 )
             }
@@ -415,695 +403,11 @@ struct ScreenShareGateTests {
             #expect(fixture.share.activeOwner() == other)
         }
     }
-
-    // MARK: Ownership around the invocation
-
-    @Test
-    func aStartOpensTheShareBeforeTheFeatureIsInvoked() async throws {
-        try await isolated {
-            let fixture = makeFixture()
-            let owner = fixture.owner("session-1")
-            let share = fixture.share
-            let probe = InvocationProbe()
-
-            let result = try await fixture.executor.trackingScreenShare(
-                sessionID: "session-1",
-                toolCall: screenCall("start")
-            ) { _ in
-                // The feature sends its first frame before it answers `start`.
-                probe.record(activeOwner: share.activeOwner())
-                share.receiveForCapture(frameEvent(sequence: 1))
-                // The early frame is buffered, not yet usable for visual assistance.
-                #expect(share.streamingCapture(for: owner) == nil)
-                #expect(share.currentFrame(for: owner) == nil)
-                probe.record(
-                    activeOwner: share.activeOwner(),
-                    latestSequence: share.latestFrame(for: owner)?.sequence
-                )
-                return featureResult(streaming: true)
-            }
-
-            #expect(result != nil)
-            #expect(probe.ownerAtInvocation == owner)
-            #expect(probe.latestSequenceBeforeReturn == 1)
-            // A start that streams keeps the share, and the first frame.
-            #expect(share.activeOwner() == owner)
-            #expect(share.latestFrame(for: owner)?.sequence == 1)
-            #expect(share.currentFrame(for: owner)?.frame.sequence == 1)
-        }
-    }
-
-    @Test
-    func aStartThatDoesNotStreamClosesTheShare() async throws {
-        try await isolated {
-            let outputs = [
-                featureResult(streaming: false).output,
-                #"{"ok": true}"#,
-                "not json at all",
-                "[true]",
-                ""
-            ]
-            for output in outputs {
-                let fixture = makeFixture()
-                let share = fixture.share
-                let owner = fixture.owner("session-1")
-                let result = try await fixture.executor.trackingScreenShare(
-                    sessionID: "session-1",
-                    toolCall: screenCall("start")
-                ) { _ in
-                    share.receiveForCapture(frameEvent(sequence: 1))
-                    #expect(share.currentFrame(for: owner) == nil)
-                    return SwiftFeatureInvocationResult(output: output, attachments: [])
-                }
-
-                #expect(share.latestFrame(for: owner) == nil)
-                #expect(result?.output == output)
-                #expect(fixture.share.activeOwner() == nil, "\(output.debugDescription) is not streaming")
-            }
-        }
-    }
-
-    @Test
-    func aStartThatFailsClosesTheShare() async throws {
-        try await isolated {
-            let fixture = makeFixture()
-            let share = fixture.share
-            let probe = InvocationProbe()
-
-            await #expect(throws: StopFailure.self) {
-                _ = try await fixture.executor.trackingScreenShare(
-                    sessionID: "session-1",
-                    toolCall: screenCall("start")
-                ) { _ in
-                    probe.record(activeOwner: share.activeOwner())
-                    throw StopFailure()
-                }
-            }
-
-            #expect(probe.ownerAtInvocation == fixture.owner("session-1"))
-            #expect(share.activeOwner() == nil)
-        }
-    }
-
-    @Test
-    func aStartNoFeatureServedClosesTheShare() async throws {
-        try await isolated {
-            let fixture = makeFixture()
-
-            let result = try await fixture.executor.trackingScreenShare(
-                sessionID: "session-1",
-                toolCall: screenCall("start")
-            ) { _ in
-                nil
-            }
-
-            #expect(result == nil)
-            #expect(fixture.share.activeOwner() == nil)
-        }
-    }
-
-    @Test
-    func aStartThatFindsTheShareClosedFailsAndStopsTheCapture() async throws {
-        try await isolated {
-            // What closes a share while the feature is starting: the child that
-            // died, the end of this capture, the session that ends.
-            let closings: [(String, @Sendable (SwiftFeatureScreenShare, Owner) -> Void)] = [
-                ("processEnded", { share, _ in share.receive(.processEnded) }),
-                ("screen.ended", { share, _ in
-                    share.receiveForCapture(.event(FeaturePersistentEvent(
-                        event: "screen.ended",
-                        attributes: ["reason": "stopped"]
-                    )))
-                }),
-                ("end(owner:)", { share, owner in share.end(owner: owner) })
-            ]
-            for (name, close) in closings {
-                let fixture = makeFixture()
-                let share = fixture.share
-                let owner = fixture.owner("session-1")
-
-                let error = await #expect(throws: DirectToolError.self) {
-                    _ = try await fixture.executor.trackingScreenShare(
-                        sessionID: "session-1",
-                        toolCall: screenCall("start")
-                    ) { _ in
-                        close(share, owner)
-                        return featureResult(streaming: true)
-                    }
-                }
-
-                #expect(
-                    error?.localizedDescription == DirectToolExecutor.screenShareInterruptedMessage,
-                    "\(name) is reported as an interrupted start"
-                )
-                #expect(share.activeOwner() == nil, "\(name) leaves nothing shared")
-                let stopRequested = try await waitForStopRequests(of: fixture.runtime)
-                #expect(stopRequested, "\(name) stops the capture the feature started")
-            }
-        }
-    }
-
-    @Test
-    func aStartThatKeepsTheShareReturnsTheResultAndStopsNothing() async throws {
-        try await isolated {
-            let fixture = makeFixture()
-
-            let result = try await fixture.executor.trackingScreenShare(
-                sessionID: "session-1",
-                toolCall: screenCall("start")
-            ) { _ in
-                featureResult(streaming: true)
-            }
-
-            #expect(result != nil)
-            #expect(fixture.share.activeOwner() == fixture.owner("session-1"))
-            #expect(fixture.runtime.screenCaptureStopRequestCount == 0)
-        }
-    }
-
-    @Test
-    func aSecondStartOfTheOwnerKeepsTheFrameAndTheSequence() async throws {
-        try await isolated {
-            let fixture = makeFixture()
-            let owner = fixture.owner("session-1")
-            let share = fixture.share
-
-            _ = try await fixture.executor.trackingScreenShare(
-                sessionID: "session-1",
-                toolCall: screenCall("start")
-            ) { _ in
-                share.receiveForCapture(frameEvent(sequence: 7))
-                return featureResult(streaming: true)
-            }
-            #expect(share.latestFrame(for: owner)?.sequence == 7)
-
-            // The feature does not restart the capture on a second start, so the
-            // frame it already sent, and its numbering, stay.
-            let second = try await fixture.executor.trackingScreenShare(
-                sessionID: "session-1",
-                toolCall: screenCall("start")
-            ) { _ in
-                featureResult(streaming: true)
-            }
-
-            #expect(second != nil)
-            #expect(share.activeOwner() == owner)
-            #expect(share.latestFrame(for: owner)?.sequence == 7)
-            // A frame older than the one kept is still dropped.
-            share.receiveForCapture(frameEvent(sequence: 3))
-            #expect(share.latestFrame(for: owner)?.sequence == 7)
-            share.receiveForCapture(frameEvent(sequence: 8))
-            #expect(share.latestFrame(for: owner)?.sequence == 8)
-        }
-    }
-
-    @Test
-    func aStartNeverInvokesTheFeatureWhenTheShareCannotOpen() async throws {
-        try await isolated {
-            let fixture = makeFixture()
-            let other = Owner(executorID: UUID(), sessionID: "session-other")
-            #expect(fixture.share.begin(owner: other) != nil)
-            let probe = InvocationProbe()
-
-            await #expect(throws: DirectToolError.self) {
-                _ = try await fixture.executor.trackingScreenShare(
-                    sessionID: "session-1",
-                    toolCall: screenCall("start")
-                ) { _ in
-                    probe.record(activeOwner: nil)
-                    return featureResult(streaming: true)
-                }
-            }
-            await #expect(throws: DirectToolError.self) {
-                _ = try await fixture.executor.trackingScreenShare(
-                    sessionID: nil,
-                    toolCall: screenCall("start")
-                ) { _ in
-                    probe.record(activeOwner: nil)
-                    return featureResult(streaming: true)
-                }
-            }
-
-            #expect(probe.invocations == 0)
-            #expect(fixture.share.activeOwner() == other)
-        }
-    }
-
-    @Test
-    func stopClosesTheShareWhateverTheFeatureDoes() async throws {
-        try await isolated {
-            let fixture = makeFixture()
-            let owner = fixture.owner("session-1")
-
-            #expect(fixture.share.begin(owner: owner) != nil)
-            _ = try await fixture.executor.trackingScreenShare(
-                sessionID: "session-1",
-                toolCall: screenCall("stop")
-            ) { _ in
-                featureResult(streaming: false)
-            }
-            #expect(fixture.share.activeOwner() == nil)
-
-            // Even when the feature does not answer, the frames stop reaching
-            // the model.
-            #expect(fixture.share.begin(owner: owner) != nil)
-            await #expect(throws: StopFailure.self) {
-                _ = try await fixture.executor.trackingScreenShare(
-                    sessionID: "session-1",
-                    toolCall: screenCall("stop")
-                ) { _ in
-                    throw StopFailure()
-                }
-            }
-            #expect(fixture.share.activeOwner() == nil)
-        }
-    }
-
-    @Test
-    func aStopNeverReachesTheFeatureWhileAnotherOwnerHasTheShare() async throws {
-        try await isolated {
-            let fixture = makeFixture()
-            let other = Owner(executorID: UUID(), sessionID: "session-other")
-            #expect(fixture.share.begin(owner: other) != nil)
-            let probe = InvocationProbe()
-
-            for sessionID in ["session-1", "session-other", nil] as [String?] {
-                // The same session of another executor is another owner too, and
-                // a call with no session owns nothing.
-                let error = await #expect(throws: DirectToolError.self) {
-                    _ = try await fixture.executor.trackingScreenShare(
-                        sessionID: sessionID,
-                        toolCall: screenCall("stop")
-                    ) { _ in
-                        probe.record(activeOwner: nil)
-                        return featureResult(streaming: false)
-                    }
-                }
-                #expect(error?.localizedDescription == DirectToolExecutor.screenShareStopRefusalMessage)
-            }
-
-            #expect(probe.invocations == 0)
-            #expect(fixture.share.activeOwner() == other)
-            #expect(fixture.runtime.screenCaptureStopRequestCount == 0)
-        }
-    }
-
-    @Test
-    func aStatusOfAnotherSessionIsAnsweredByTheHostWithoutTheFeature() async throws {
-        try await isolated {
-            let fixture = makeFixture()
-            let other = Owner(executorID: UUID(), sessionID: "session-other")
-            #expect(fixture.share.begin(owner: other) != nil)
-            let probe = InvocationProbe()
-
-            // Another session, the same session of another executor, and a call
-            // with no session: none of them receives the frames of the share, and
-            // the feature, which has one capture, would say that it is streaming.
-            for sessionID in ["session-1", "session-other", nil] as [String?] {
-                let result = try await fixture.executor.trackingScreenShare(
-                    sessionID: sessionID,
-                    toolCall: screenCall("status")
-                ) { _ in
-                    probe.record(activeOwner: nil)
-                    return featureResult(streaming: true)
-                }
-
-                let output = try #require(result?.output)
-                #expect(DirectToolExecutor.screenShareIsStreaming(in: output) == false)
-                #expect(output.contains(DirectToolExecutor.screenShareElsewhereStatusMessage))
-                #expect(output.contains("shared by another session"))
-                #expect(output.contains("receives no frames"))
-            }
-
-            #expect(probe.invocations == 0)
-            // The share of the other owner is untouched, and nothing asked the
-            // feature to stop it.
-            #expect(fixture.share.activeOwner() == other)
-            #expect(fixture.runtime.screenCaptureStopRequestCount == 0)
-        }
-    }
-
-    @Test
-    func aStatusOfAnotherSessionNeverReachesTheRealFeature() async throws {
-        try await isolated {
-            // The real path, from the executor down to the feature runtime: the
-            // executable of the feature does not exist, so a call that reached it
-            // would register its persistent process before failing.
-            let fixture = makeFixture(features: [screenFeature()])
-            let other = Owner(executorID: UUID(), sessionID: "session-other")
-            #expect(fixture.share.begin(owner: other) != nil)
-
-            let result = await fixture.executor.execute(
-                sessionID: "session-1",
-                toolCall: screenCall("status"),
-                workingDirectory: workingDirectory
-            )
-
-            #expect(result.status != .failed)
-            #expect(result.output.contains("The screen is shared by another session"))
-            #expect(await fixture.runtime.persistentProcessesByFeatureID.isEmpty)
-            #expect(fixture.share.activeOwner() == other)
-
-            // The owner of the share, by contrast, does reach the feature.
-            let owner = fixture.owner("session-1")
-            fixture.share.endAll()
-            #expect(fixture.share.begin(owner: owner) != nil)
-            let reached = await fixture.executor.execute(
-                sessionID: "session-1",
-                toolCall: screenCall("status"),
-                workingDirectory: workingDirectory
-            )
-            #expect(!reached.output.contains("The screen is shared by another session"))
-            #expect(await fixture.runtime.persistentProcessesByFeatureID.count == 1)
-        }
-    }
-
-    @Test
-    func aStatusWithNoShareStillReachesTheFeature() async throws {
-        try await isolated {
-            let fixture = makeFixture()
-            let probe = InvocationProbe()
-
-            let result = try await fixture.executor.trackingScreenShare(
-                sessionID: "session-1",
-                toolCall: screenCall("status")
-            ) { _ in
-                probe.record(activeOwner: nil)
-                return featureResult(streaming: false)
-            }
-
-            #expect(probe.invocations == 1)
-            #expect(result?.output == featureResult(streaming: false).output)
-            #expect(fixture.share.activeOwner() == nil)
-        }
-    }
-
-    @Test
-    func aStopWithNoShareStillReachesTheFeature() async throws {
-        try await isolated {
-            // Nothing live host side does not mean nothing captures: the feature
-            // is asked, and the owner's own share closes whatever it answers.
-            let fixture = makeFixture()
-            let probe = InvocationProbe()
-
-            _ = try await fixture.executor.trackingScreenShare(
-                sessionID: "session-1",
-                toolCall: screenCall("stop")
-            ) { _ in
-                probe.record(activeOwner: nil)
-                return featureResult(streaming: false)
-            }
-
-            #expect(probe.invocations == 1)
-            #expect(fixture.share.activeOwner() == nil)
-        }
-    }
-
-    @Test
-    func aStopOfAnotherSessionDoesNotStartOrReachTheRealFeature() async throws {
-        try await isolated {
-            // The real path, from the executor down to the feature runtime: the
-            // executable of the feature does not exist, so a call that reached it
-            // would register its persistent process before failing.
-            let fixture = makeFixture(features: [screenFeature()])
-            let other = Owner(executorID: UUID(), sessionID: "session-other")
-            #expect(fixture.share.begin(owner: other) != nil)
-
-            let refused = await fixture.executor.execute(
-                sessionID: "session-1",
-                toolCall: screenCall("stop"),
-                workingDirectory: workingDirectory
-            )
-
-            #expect(refused.status == .failed)
-            #expect(refused.output.contains("only that session can stop it"))
-            #expect(await fixture.runtime.persistentProcessesByFeatureID.isEmpty)
-            #expect(fixture.share.activeOwner() == other)
-            #expect(fixture.runtime.screenCaptureStopRequestCount == 0)
-
-            // The owner of the share, by contrast, does reach the feature.
-            let owner = fixture.owner("session-1")
-            fixture.share.endAll()
-            #expect(fixture.share.begin(owner: owner) != nil)
-            let reached = await fixture.executor.execute(
-                sessionID: "session-1",
-                toolCall: screenCall("stop"),
-                workingDirectory: workingDirectory
-            )
-            #expect(!reached.output.contains("only that session can stop it"))
-            #expect(await fixture.runtime.persistentProcessesByFeatureID.count == 1)
-            #expect(fixture.share.activeOwner() == nil)
-        }
-    }
-
-    @Test
-    func statusClosesTheShareOnlyWhenTheFeatureSaysItIsNotStreaming() async throws {
-        try await isolated {
-            let fixture = makeFixture()
-            let owner = fixture.owner("session-1")
-
-            for output in [featureResult(streaming: true).output, "not json", #"{"ok": true}"#] {
-                #expect(fixture.share.begin(owner: owner) != nil)
-                _ = try await fixture.executor.trackingScreenShare(
-                    sessionID: "session-1",
-                    toolCall: screenCall("status")
-                ) { _ in
-                    SwiftFeatureInvocationResult(output: output, attachments: [])
-                }
-                #expect(fixture.share.activeOwner() == owner, "\(output.debugDescription) keeps the share")
-            }
-
-            _ = try await fixture.executor.trackingScreenShare(
-                sessionID: "session-1",
-                toolCall: screenCall("status")
-            ) { _ in
-                featureResult(streaming: false)
-            }
-            #expect(fixture.share.activeOwner() == nil)
-        }
-    }
-
-    @Test(arguments: [false, true])
-    func normalizedPointerInputRequiresAnImageFromTheSameSession(batch: Bool) async throws {
-        try await isolated {
-            let fixture = makeFixture()
-            let owner = fixture.owner("session-1")
-            let share = fixture.share
-            let click: [String: Any] = ["action": "click", "coordinate_space": "screen_normalized", "x": 0.5, "y": 0.5]
-            let arguments: [String: Any] = batch ? ["action": "batch", "steps": [click]] : click
-            let call = DirectAgentToolCall(
-                id: UUID().uuidString, name: "macos.run", argumentsObject: arguments,
-                argumentsJSON: String(decoding: try JSONSerialization.data(withJSONObject: arguments), as: UTF8.self)
-            )
-            func invoke(_ session: String?, expecting id: UUID? = nil) async throws {
-                let result = try await fixture.executor.trackingScreenShare(sessionID: session, toolCall: call) { actual in
-                    #expect(id != nil && actual == id)
-                    return featureResult(streaming: false)
-                }
-                #expect(result != nil)
-            }
-
-            await #expect(throws: DirectToolError.self) { try await invoke("session-1") }
-            let first = try #require(share.begin(owner: owner))
-            await #expect(throws: DirectToolError.self) { try await invoke("session-1") }
-            share.receiveForCapture(frameEvent(sequence: 1))
-            await #expect(throws: DirectToolError.self) { try await invoke(nil) }
-            await #expect(throws: DirectToolError.self) { try await invoke("session-2") }
-            try await invoke("session-1", expecting: first.id)
-            #expect(share.activeCapture() == first)
-            share.markImagesUnsupported(owner)
-            await #expect(throws: DirectToolError.self) { try await invoke("session-1") }
-            share.end(owner: owner)
-            let next = try #require(share.begin(owner: owner, awaitingStart: true))
-            share.receiveForCapture(frameEvent(sequence: 1))
-            await #expect(throws: DirectToolError.self) { try await invoke("session-1") }
-            try #require(share.confirmStart(next))
-            try await invoke("session-1", expecting: next.id)
-            share.end(owner: owner)
-            await #expect(throws: DirectToolError.self) { try await invoke("session-1") }
-        }
-    }
-
-    @Test
-    func otherToolsAreInvokedAsTheyAre() async throws {
-        try await isolated {
-            let fixture = makeFixture()
-            let owner = fixture.owner("session-1")
-            #expect(fixture.share.begin(owner: owner) != nil)
-            let probe = InvocationProbe()
-
-            let result = try await fixture.executor.trackingScreenShare(
-                sessionID: "session-1",
-                toolCall: screenCall("start", toolName: "macos.run")
-            ) { _ in
-                probe.record(activeOwner: nil)
-                return featureResult(streaming: false)
-            }
-
-            #expect(result != nil)
-            #expect(probe.invocations == 1)
-            #expect(fixture.share.activeOwner() == owner)
-        }
-    }
-
-    // MARK: Release
-
-    @Test
-    func closingTheSessionReleasesItsShare() async throws {
-        try await isolated {
-            let fixture = makeFixture()
-            let owned = fixture.owner("session-1")
-            #expect(fixture.share.begin(owner: owned) != nil)
-
-            // Another session of the same executor, and another executor: the
-            // share is not theirs to close.
-            await fixture.executor.removeToolProviders(sessionID: "session-2")
-            #expect(fixture.share.activeOwner() == owned)
-            let sibling = fixture.sibling()
-            await sibling.removeToolProviders(sessionID: "session-1")
-            #expect(fixture.share.activeOwner() == owned)
-
-            // Nothing of what was not the owner's asked the feature to stop.
-            #expect(fixture.runtime.screenCaptureStopRequestCount == 0)
-
-            await fixture.executor.removeToolProviders(sessionID: "session-1")
-            #expect(fixture.share.activeOwner() == nil)
-            let stopRequested = try await waitForStopRequests(of: fixture.runtime)
-            #expect(stopRequested)
-            // The model of the executor is still there for the next share.
-            #expect(fixture.share.delivery(executorID: fixture.executor.screenShareOwnerID) == .imageItems)
-        }
-    }
-
-    @Test
-    func shuttingTheExecutorDownReleasesAndForgetsIt() async throws {
-        try await isolated {
-            let fixture = makeFixture()
-            let executorID = fixture.executor.screenShareOwnerID
-            #expect(fixture.share.begin(owner: fixture.owner("session-1")) != nil)
-            fixture.share.markImagesUnsupported(fixture.owner("session-1"))
-
-            await fixture.executor.shutdown()
-
-            #expect(fixture.share.activeOwner() == nil)
-            #expect(fixture.share.delivery(executorID: executorID) == .unsupported)
-            #expect(!fixture.share.imagesUnsupported(fixture.owner("session-1")))
-        }
-    }
-
-    @Test
-    func shuttingTheExecutorDownStopsTheCapture() async throws {
-        try await isolated {
-            // The host asks the feature to stop when the executor shuts down with
-            // a live share: a change of model or of agent would otherwise leave
-            // the screen captured for the rest of the five minutes.
-            let fixture = makeFixture()
-            #expect(fixture.share.begin(owner: fixture.owner("session-1")) != nil)
-            #expect(fixture.runtime.screenCaptureStopRequestCount == 0)
-
-            await fixture.executor.shutdown()
-
-            let stopRequested = try await waitForStopRequests(of: fixture.runtime)
-            #expect(stopRequested)
-            #expect(fixture.share.activeOwner() == nil)
-        }
-    }
-
-    @Test
-    func shuttingDownWithNoShareOrAnotherExecutorsAsksNothing() async throws {
-        try await isolated {
-            let fixture = makeFixture()
-            let sibling = fixture.sibling()
-            let siblingOwner = Owner(executorID: sibling.screenShareOwnerID, sessionID: "session-1")
-
-            // No share at all, then a share of another executor, which is not this
-            // one's to stop.
-            await fixture.executor.shutdown()
-            #expect(fixture.share.begin(owner: siblingOwner) != nil)
-            await fixture.executor.shutdown()
-
-            #expect(fixture.runtime.screenCaptureStopRequestCount == 0)
-            #expect(fixture.share.activeOwner() == siblingOwner)
-        }
-    }
-
-    @Test
-    func shuttingDownDoesNotCloseTheShareOfAnotherExecutor() async throws {
-        try await isolated {
-            let fixture = makeFixture()
-            let sibling = fixture.sibling()
-            let siblingOwner = Owner(executorID: sibling.screenShareOwnerID, sessionID: "session-1")
-            #expect(fixture.share.begin(owner: siblingOwner) != nil)
-
-            await fixture.executor.shutdown()
-
-            #expect(fixture.share.activeOwner() == siblingOwner)
-            #expect(fixture.share.delivery(executorID: sibling.screenShareOwnerID) == .imageItems)
-        }
-    }
-
-    @Test
-    func aBackendThatReplacesAnotherCanShareOnceTheOldOneShutDown() async throws {
-        try await isolated {
-            // A change of model or of agent replaces the backend, and the old
-            // one shuts down with its executor. The share must be gone by then:
-            // the new executor is another owner, and would be refused.
-            let fixture = makeFixture()
-            #expect(fixture.share.begin(owner: fixture.owner("session-1")) != nil)
-            let replacement = fixture.sibling()
-
-            let beforeShutdown = DirectToolExecutor.screenShareStartRefusal(
-                sessionID: "session-1",
-                executorID: replacement.screenShareOwnerID,
-                delivery: fixture.share.delivery(executorID: replacement.screenShareOwnerID),
-                activeOwner: fixture.share.activeOwner()
-            )
-            #expect(beforeShutdown == .anotherShareActive)
-
-            await fixture.executor.shutdown()
-
-            let afterShutdown = DirectToolExecutor.screenShareStartRefusal(
-                sessionID: "session-1",
-                executorID: replacement.screenShareOwnerID,
-                delivery: fixture.share.delivery(executorID: replacement.screenShareOwnerID),
-                activeOwner: fixture.share.activeOwner()
-            )
-            #expect(afterShutdown == nil)
-        }
-    }
-
-    // MARK: The feature process
-
-    @Test
-    func stoppingTheCaptureNeverStartsTheFeature() async throws {
-        try await isolated {
-            // The executable does not exist: if the runtime tried to start the
-            // process, it would register it first.
-            let fixture = makeFixture(features: [screenFeature()])
-            #expect(fixture.share.begin(owner: fixture.owner("session-1")) != nil)
-
-            // The release closes the share and spawns the task that asks the
-            // feature to stop: wait for that task to have run before looking.
-            await fixture.executor.removeToolProviders(sessionID: "session-1")
-            let stopRequested = try await waitForStopRequests(of: fixture.runtime)
-            #expect(stopRequested)
-
-            // The same, called and awaited, and the shutdown of an executor that
-            // has nothing left to release.
-            await fixture.runtime.stopScreenCaptureIfRunning(UUID())
-            await fixture.executor.shutdown()
-
-            // The runtime is an actor: it answers after the stop it was asked has
-            // gone through its checks, and none of them registered a process.
-            #expect(await fixture.runtime.persistentProcessesByFeatureID.isEmpty)
-            #expect(fixture.share.activeOwner() == nil)
-        }
-    }
 }
 
 /// The feature `macos-tools` as a shell script: a real child that logs every
 /// request it receives, and answers each one as a `macos.screen` that streams.
-private struct ScriptedFeature {
+struct ScriptedFeature {
     let root: URL
     let executable: URL
 
@@ -1167,10 +471,10 @@ private struct ScriptedFeature {
 
 /// Runs `body` with a runtime whose `macos-tools` is a shell script, and shuts
 /// the runtime down, which ends the child, whatever `body` does.
-private func withScriptedFeature(
-    _ body: (ScriptedFeature, Fixture) async throws -> Void
+func withScriptedFeature(
+    _ body: (ScriptedFeature, ScreenShareGateFixture) async throws -> Void
 ) async throws {
-    try await isolated {
+    try await withIsolatedSupportDirectory {
         let feature = try ScriptedFeature()
         defer { try? FileManager.default.removeItem(at: feature.root) }
         let fixture = makeFixture(features: [feature.bundle])
@@ -1181,95 +485,5 @@ private func withScriptedFeature(
             throw error
         }
         await fixture.runtime.shutdown()
-    }
-}
-
-/// Polls until `condition` holds; a timeout only bounds a failure.
-private func waitUntil(_ condition: () -> Bool) async throws -> Bool {
-    let deadline = ContinuousClock.now.advanced(by: .seconds(30))
-    while !condition() {
-        guard ContinuousClock.now < deadline else {
-            return false
-        }
-        try await Task.sleep(for: .milliseconds(10))
-    }
-    return true
-}
-
-/// The stop of the capture against a live feature child, which the cases of
-/// `ScreenShareGateTests` cannot see: they run without one.
-// Serialized: each case spawns a real child through Foundation.Process, whose
-// exit servicing is process-global.
-@Suite(.serialized, .timeLimit(.minutes(1)))
-struct ScreenShareCaptureStopProcessTests {
-    @Test
-    func shuttingTheExecutorDownSendsTheStopToTheLiveChild() async throws {
-        try await withScriptedFeature { feature, fixture in
-            let started = await fixture.executor.execute(
-                sessionID: "session-1",
-                toolCall: screenCall("start"),
-                workingDirectory: feature.root
-            )
-            #expect(started.status != .failed, "\(started.output)")
-            #expect(fixture.share.activeOwner() == fixture.owner("session-1"))
-            #expect(await fixture.runtime.persistentProcessesByFeatureID.count == 1)
-            #expect(feature.screenActions() == ["start"])
-
-            // A change of model or of agent: the executor of the old backend goes.
-            await fixture.executor.shutdown()
-
-            let arrived = try await waitUntil { feature.screenActions().count >= 2 }
-            #expect(arrived)
-            #expect(feature.screenActions() == ["start", "stop"])
-            #expect(fixture.share.activeOwner() == nil)
-        }
-    }
-
-    @Test
-    func closingTheSessionSendsTheStopToTheLiveChild() async throws {
-        try await withScriptedFeature { feature, fixture in
-            let started = await fixture.executor.execute(
-                sessionID: "session-1",
-                toolCall: screenCall("start"),
-                workingDirectory: feature.root
-            )
-            #expect(started.status != .failed, "\(started.output)")
-
-            // Another session closing is not the owner's: nothing is stopped.
-            await fixture.executor.removeToolProviders(sessionID: "session-2")
-            #expect(fixture.runtime.screenCaptureStopRequestCount == 0)
-
-            await fixture.executor.removeToolProviders(sessionID: "session-1")
-
-            let arrived = try await waitUntil { feature.screenActions().count >= 2 }
-            #expect(arrived)
-            #expect(feature.screenActions() == ["start", "stop"])
-        }
-    }
-
-    @Test
-    func aDelayedStopTargetsOnlyTheRetiredCapture() async throws {
-        try await withScriptedFeature { feature, fixture in
-            let started = await fixture.executor.execute(
-                sessionID: "session-1",
-                toolCall: screenCall("start"),
-                workingDirectory: feature.root
-            )
-            #expect(started.status != .failed, "\(started.output)")
-            #expect(feature.screenActions() == ["start"])
-
-            let first = try #require(fixture.share.activeCapture())
-            #expect(feature.requests().first?.eventStreamID == first.id)
-            fixture.share.endAll()
-            let other = Owner(executorID: UUID(), sessionID: "session-other")
-            let second = try #require(fixture.share.begin(owner: other))
-
-            // A delayed cleanup must not target the capture now active, even
-            // though the same child is still serving requests.
-            await fixture.runtime.stopScreenCaptureIfRunning(first.id)
-            #expect(feature.screenActions() == ["start", "stop"])
-            #expect(feature.requests().last?.eventStreamID == first.id)
-            #expect(fixture.share.activeCapture() == second)
-        }
     }
 }

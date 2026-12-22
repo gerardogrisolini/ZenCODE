@@ -10,6 +10,21 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Added
+
+- **Feature authors:** `FeatureKit` has the building blocks its bundled REST
+  features share: a one-shot local sign-in page (`FeatureSetupFlow`,
+  `FeatureSetupServer`), owner-only files (`FeaturePrivateFile`), the project key
+  (`FeatureProjectKey`), loose tool arguments (`FeatureArguments`), and declarative
+  tool specs (`FeatureToolSpec`).
+
+### Changed
+
+- The code base is smaller, with no change to commands, tools, saved files, or
+  wire formats: the bundled GitHub, GitLab, Jira, and Figma features share one
+  sign-in server, `/feature` and `/cron` run the same code in the terminal and in
+  the app, and unused code is gone.
+
 ## [11.0.0] - 2026-12-22
 
 ### Added

@@ -23,11 +23,11 @@ import ZenCODERuntime
 /// drops the keys a terminal holds, and only those.
 @Suite
 struct AgentBindingMenuTests {
-    private typealias Runner = ZenCODEAgentProfileSetupRunner
+    typealias Runner = ZenCODEAgentProfileSetupRunner
 
     // MARK: Fixtures
 
-    private static func model(_ id: String) -> AgentSettingsModelManifest {
+    static func model(_ id: String) -> AgentSettingsModelManifest {
         AgentSettingsModelManifest(
             id: id,
             kind: .remoteAPI,
@@ -41,7 +41,7 @@ struct AgentBindingMenuTests {
         )
     }
 
-    private static func row(_ name: String, _ score: Double, date: String? = nil) -> ArenaLeaderboardEntry {
+    static func row(_ name: String, _ score: Double, date: String? = nil) -> ArenaLeaderboardEntry {
         ArenaLeaderboardEntry(
             modelName: name,
             organization: nil,
@@ -53,7 +53,7 @@ struct AgentBindingMenuTests {
         )
     }
 
-    private static func agent(
+    static func agent(
         _ role: AgentProfileRole,
         id: String? = nil,
         bindings: [AgentModelBinding] = []
@@ -68,8 +68,8 @@ struct AgentBindingMenuTests {
         )
     }
 
-    private static let alpha = model("p:alpha")
-    private static let bravo = model("p:bravo")
+    static let alpha = model("p:alpha")
+    static let bravo = model("p:bravo")
     private static let mystery = model("p:mystery")
     private static let models = [alpha, bravo, mystery]
     private static let leaderboard = [row("alpha", 2000, date: "2025-12-02"), row("bravo", 1000)]
@@ -91,7 +91,7 @@ struct AgentBindingMenuTests {
 
     // MARK: Scripted terminal
 
-    private enum Key: Equatable {
+    enum Key: Equatable {
         /// Enter on the entry under the cursor: "Done" when a menu opens.
         case enter
         case escape
@@ -103,7 +103,7 @@ struct AgentBindingMenuTests {
     /// `pending` until a menu reads it. When a menu opens, the operator types
     /// the keys of its turn in `script`, then the menu reads the oldest
     /// pending key; with none (EOF) it returns `nil`, like Esc.
-    private final class Terminal {
+    final class Terminal {
         var script: [[Key]]
         /// Typed while the leaderboard downloads, when no menu is open.
         let typedWhileDownloading: [Key]
@@ -167,7 +167,7 @@ struct AgentBindingMenuTests {
         }
     }
 
-    private static let assign = Key.choose(Runner.assignFromRankingChoice)
+    static let assign = Key.choose(Runner.assignFromRankingChoice)
 
     private static func run(
         _ terminal: Terminal,

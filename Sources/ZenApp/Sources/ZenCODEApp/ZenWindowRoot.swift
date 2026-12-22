@@ -104,22 +104,6 @@ struct ZenWindowRoot: View {
     static func abbreviatedPath(of workspace: URL) -> String {
         ZenTranscriptText.abbreviatedPath(workspace.standardizedFileURL.path(percentEncoded: false))
     }
-
-    /// The text of a failure to open a window.
-    static func describe(_ error: any Error) -> String {
-        if let hostError = error as? ChatSessionHostError {
-            switch hostError {
-            case .shutDown:
-                return "ZenCODE is shutting down."
-            default:
-                return "Could not open a session: \(hostError)."
-            }
-        }
-        if let localized = (error as? any LocalizedError)?.errorDescription {
-            return localized
-        }
-        return error.localizedDescription
-    }
 }
 
 /// The window when its session could not open.

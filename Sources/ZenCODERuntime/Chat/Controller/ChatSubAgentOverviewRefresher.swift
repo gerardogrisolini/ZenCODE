@@ -27,7 +27,7 @@ import Foundation
 /// ACP bridge, the headless runner) neither reads the snapshots nor runs the
 /// refresh.
 ///
-/// Every tick waits ``interval``, runs ``onTick`` when set, and publishes. The
+/// Every tick waits ``interval`` and publishes. The
 /// channel skips an overview whose signature it already rendered, so a tick
 /// with nothing new writes nothing.
 @ChatSessionActor
@@ -38,10 +38,6 @@ final class ChatSubAgentOverviewRefresher {
     /// How long each tick waits before it publishes. Read when the refresh
     /// starts; a test shortens it.
     var interval: Duration
-    /// Runs at the start of every tick, before the publication; `nil` in
-    /// production. A test awaits a gate there to hold a tick in flight. Read
-    /// when the refresh starts.
-    var onTick: (@Sendable () async -> Void)?
     /// Waits out ``interval``. A test replaces it with a gate it opens itself,
     /// before the refresh starts.
     var sleep: @Sendable (Duration) async throws -> Void
@@ -76,7 +72,6 @@ final class ChatSubAgentOverviewRefresher {
     ) {
         guard refreshTask == nil else { return }
         let interval = interval
-        let tick = onTick
         let sleep = sleep
         refreshTask = Task(name: "ZenCODE.Chat.sub-agent-overview-refresh") { [weak controller] in
             while !Task.isCancelled {
@@ -84,10 +79,6 @@ final class ChatSubAgentOverviewRefresher {
                     try await sleep(interval)
                 } catch {
                     return
-                }
-                guard !Task.isCancelled else { return }
-                if let tick {
-                    await tick()
                 }
                 guard !Task.isCancelled, let controller else { return }
                 await controller.publishSubAgentOverview(presenter: presenter)

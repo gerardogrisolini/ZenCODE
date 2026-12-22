@@ -43,12 +43,6 @@ enum DesktopBatchPolicy {
         .readClipboard, .writeClipboard, .wait, .waitFor
     ]
 
-    /// The allowed action names in the order of `DesktopAction`, as the input
-    /// schema lists them for `steps.items.action`.
-    static var allowedActionNames: [String] {
-        DesktopAction.allCases.filter(allowedActions.contains).map(\.rawValue)
-    }
-
     /// Why an action is never allowed in a step; nil for an allowed one.
     static func actionRefusal(_ action: DesktopAction) -> String? {
         guard !allowedActions.contains(action) else { return nil }
@@ -197,12 +191,6 @@ enum DesktopBatchPolicy {
         case error(index: Int)
         /// The time budget had no room left for the step at `index`.
         case timeBudget(index: Int, elapsed: Double, estimate: Double)
-
-        var index: Int {
-            switch self {
-            case let .error(index), let .timeBudget(index, _, _): return index
-            }
-        }
     }
 
     static func result(index: Int, output: DesktopRunOutput) -> DesktopBatchStepResult {
@@ -306,11 +294,10 @@ enum DesktopBatchPolicy {
     ///    default budget, 20 steps always fit once their texts are removed.
     static func fitted(
         _ steps: [DesktopBatchStepResult],
-        budget: Int = DesktopSafetyPolicy.maximumListPayloadCharacters,
-        size: (DesktopBatchStepResult) -> Int = { DesktopListPaging.encodedLength($0) }
+        budget: Int = DesktopSafetyPolicy.maximumListPayloadCharacters
     ) -> (steps: [DesktopBatchStepResult], note: String?) {
         var steps = steps
-        func total() -> Int { steps.reduce(0) { $0 + size($1) } }
+        func total() -> Int { steps.reduce(0) { $0 + DesktopListPaging.encodedLength($1) } }
         guard total() > budget else { return (steps, nil) }
 
         let last = steps.lastIndex { $0.skipped != true }
@@ -390,7 +377,7 @@ enum DesktopBatchPolicy {
             }
         }
         guard !reductions.isEmpty else { return (steps, nil) }
-        return (steps, "The steps were reduced to fit the response size budget: " + reductions.joined(separator: "; ")
+        return (steps, "The steps were reduced to fit the response { DesktopListPaging.encodedLength($0) } budget: " + reductions.joined(separator: "; ")
             + ". Run a step on its own for its full output.")
     }
 

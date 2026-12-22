@@ -1,24 +1,25 @@
+import FeatureKit
 import Foundation
 import ToolCore
 
-private let prNumber = GHParam("number", .integer, "Pull request number.")
+private let prNumber = FeatureToolParameter("number", .integer, "Pull request number.")
 
 struct GitHubPRListTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.prList",
         "Lists pull requests of a repository, one line each (number, state, title, author, branches, last update).",
         params: [
-            GHParam("state", .string, "open (default), closed, or all.", allowed: ["open", "closed", "all"]),
-            GHParam("base", .string, "Only PRs targeting this base branch."),
-            GHParam("head", .string, "Only PRs from this head, as \"owner:branch\"."),
-            GHParam("sort", .string, "created (default), updated, popularity, or long-running.", allowed: ["created", "updated", "popularity", "long-running"]),
-            GHParam("direction", .string, "asc or desc (default).", allowed: ["asc", "desc"]),
+            FeatureToolParameter("state", .string, "open (default), closed, or all.", allowed: ["open", "closed", "all"]),
+            FeatureToolParameter("base", .string, "Only PRs targeting this base branch."),
+            FeatureToolParameter("head", .string, "Only PRs from this head, as \"owner:branch\"."),
+            FeatureToolParameter("sort", .string, "created (default), updated, popularity, or long-running.", allowed: ["created", "updated", "popularity", "long-running"]),
+            FeatureToolParameter("direction", .string, "asc or desc (default).", allowed: ["asc", "desc"]),
             .limit, .page
         ],
         title: "GitHub pull requests", action: "List", kind: .search, target: ["repo"]
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         let repository = try runtime.repo(args)
         var query = args.pageQuery
         query.append(("state", try args.choice("state", ["open", "closed", "all"]) ?? "open"))
@@ -36,15 +37,15 @@ struct GitHubPRListTool: GitHubTool {
 }
 
 struct GitHubPRGetTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.prGet",
         "Shows one pull request: state, mergeability, size, reviewers, the latest review per reviewer, the status of its checks (failing or pending check runs with their job id for github.jobLogs), commit statuses, and the description.",
-        params: [prNumber, GHParam("maxBodyBytes", .integer, "Byte limit for the description, 0-20000 (default 4000).")],
+        params: [prNumber, FeatureToolParameter("maxBodyBytes", .integer, "Byte limit for the description, 0-20000 (default 4000).")],
         required: ["number"],
         title: "GitHub pull request", action: "Read", target: ["number"]
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         let repository = try runtime.repo(args)
         let number = try args.requirePositiveInt("number")
         let client = runtime.client
@@ -62,7 +63,7 @@ struct GitHubPRGetTool: GitHubTool {
         }
 
         if let sha = pr.str("head", "sha") {
-            let commitPath = "\(repository.apiPath)/commits/\(GitHubText.pathSegment(sha))"
+            let commitPath = "\(repository.apiPath)/commits/\(FeatureText.pathSegment(sha))"
             do {
                 let checks = try await client.json(
                     GitHubRequest("GET", "\(commitPath)/check-runs", query: [("per_page", "100")])
@@ -79,7 +80,7 @@ struct GitHubPRGetTool: GitHubTool {
                 sections.append("Commit statuses: \(status.str("state") ?? "?") — \(contexts)")
             }
         }
-        let bodyBytes = GitHubText.clamp(args.int("maxBodyBytes"), default: 4_000, in: 0...20_000)
+        let bodyBytes = FeatureText.clamp(args.int("maxBodyBytes"), default: 4_000, in: 0...20_000)
         if bodyBytes > 0 {
             sections.append("Description:\n\(GitHubRenderer.body(pr.str("body"), maxBytes: bodyBytes))")
         }
@@ -88,22 +89,22 @@ struct GitHubPRGetTool: GitHubTool {
 }
 
 struct GitHubPRCreateTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.prCreate",
         "Opens a pull request from head into base.",
         params: [
-            GHParam("title", .string, "Pull request title."),
-            GHParam("head", .string, "Branch with the changes; \"owner:branch\" for a fork."),
-            GHParam("base", .string, "Target branch. Defaults to the repository default branch."),
-            GHParam("body", .string, "Description in Markdown."),
-            GHParam("draft", .boolean, "Open as a draft.")
+            FeatureToolParameter("title", .string, "Pull request title."),
+            FeatureToolParameter("head", .string, "Branch with the changes; \"owner:branch\" for a fork."),
+            FeatureToolParameter("base", .string, "Target branch. Defaults to the repository default branch."),
+            FeatureToolParameter("body", .string, "Description in Markdown."),
+            FeatureToolParameter("draft", .boolean, "Open as a draft.")
         ],
         required: ["title", "head"],
         mutating: true,
         title: "GitHub pull request", action: "Create", target: ["title"]
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         let repository = try runtime.repo(args)
         let title = try args.requireString("title")
         let head = try args.requireString("head")
@@ -111,10 +112,10 @@ struct GitHubPRCreateTool: GitHubTool {
         if base == nil {
             base = try await runtime.client.json(GitHubRequest("GET", repository.apiPath)).str("default_branch")
         }
-        guard let base else { throw GitHubToolsError.missingArgument("base") }
+        guard let base else { throw FeatureArgumentError.missing("base") }
         let pr = try await runtime.client.json(GitHubRequest(
             "POST", "\(repository.apiPath)/pulls",
-            body: ghObject([
+            body: JSONValue.compactObject([
                 ("title", .string(title)), ("head", .string(head)), ("base", .string(base)),
                 ("body", args.text("body").json), ("draft", args.bool("draft").json)
             ])
@@ -125,16 +126,16 @@ struct GitHubPRCreateTool: GitHubTool {
 }
 
 struct GitHubPRUpdateTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.prUpdate",
         "Edits a pull request: title, body, base branch, state (open or closed), or draft status (draft=true converts to draft, draft=false marks ready for review).",
         params: [
             prNumber,
-            GHParam("title", .string, "New title."),
-            GHParam("body", .string, "New description."),
-            GHParam("base", .string, "New base branch."),
-            GHParam("state", .string, "open or closed.", allowed: ["open", "closed"]),
-            GHParam("draft", .boolean, "true converts to draft, false marks ready for review.")
+            FeatureToolParameter("title", .string, "New title."),
+            FeatureToolParameter("body", .string, "New description."),
+            FeatureToolParameter("base", .string, "New base branch."),
+            FeatureToolParameter("state", .string, "open or closed.", allowed: ["open", "closed"]),
+            FeatureToolParameter("draft", .boolean, "true converts to draft, false marks ready for review.")
         ],
         required: ["number"],
         mutating: true,
@@ -144,11 +145,11 @@ struct GitHubPRUpdateTool: GitHubTool {
     static let draftMutation = "mutation($id: ID!) { convertPullRequestToDraft(input: {pullRequestId: $id}) { pullRequest { isDraft } } }"
     static let readyMutation = "mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } } }"
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         let repository = try runtime.repo(args)
         let number = try args.requirePositiveInt("number")
         let path = "\(repository.apiPath)/pulls/\(number)"
-        let changes = ghObject([
+        let changes = JSONValue.compactObject([
             ("title", args.string("title").json), ("body", args.text("body").json),
             ("base", args.string("base").json), ("state", try args.choice("state", ["open", "closed"]).json)
         ])
@@ -166,7 +167,7 @@ struct GitHubPRUpdateTool: GitHubTool {
             }
             let result = try await runtime.client.json(GitHubRequest(
                 "POST", "/graphql",
-                body: ghObject([
+                body: JSONValue.compactObject([
                     ("query", .string(draft ? Self.draftMutation : Self.readyMutation)),
                     ("variables", .object(["id": .string(nodeID)]))
                 ])
@@ -182,28 +183,28 @@ struct GitHubPRUpdateTool: GitHubTool {
 }
 
 struct GitHubPRMergeTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.prMerge",
         "Merges a pull request with the merge, squash, or rebase method.",
         params: [
             prNumber,
-            GHParam("method", .string, "merge (default), squash, or rebase.", allowed: ["merge", "squash", "rebase"]),
-            GHParam("commitTitle", .string, "Title of the merge or squash commit."),
-            GHParam("commitMessage", .string, "Message of the merge or squash commit."),
-            GHParam("sha", .string, "Expected head SHA; the merge fails when the head has moved.")
+            FeatureToolParameter("method", .string, "merge (default), squash, or rebase.", allowed: ["merge", "squash", "rebase"]),
+            FeatureToolParameter("commitTitle", .string, "Title of the merge or squash commit."),
+            FeatureToolParameter("commitMessage", .string, "Message of the merge or squash commit."),
+            FeatureToolParameter("sha", .string, "Expected head SHA; the merge fails when the head has moved.")
         ],
         required: ["number"],
         mutating: true,
         title: "GitHub pull request", action: "Merge", target: ["number"]
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         let repository = try runtime.repo(args)
         let number = try args.requirePositiveInt("number")
         let method = try args.choice("method", ["merge", "squash", "rebase"]) ?? "merge"
         let result = try await runtime.client.json(GitHubRequest(
             "PUT", "\(repository.apiPath)/pulls/\(number)/merge",
-            body: ghObject([
+            body: JSONValue.compactObject([
                 ("merge_method", .string(method)), ("commit_title", args.string("commitTitle").json),
                 ("commit_message", args.text("commitMessage").json), ("sha", args.string("sha").json)
             ])
@@ -216,14 +217,14 @@ struct GitHubPRMergeTool: GitHubTool {
 }
 
 struct GitHubPRFilesTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.prFiles",
         "Lists the files changed by a pull request and, within a byte limit, their diffs.",
         params: [
             prNumber,
-            GHParam("includePatch", .boolean, "Include the diff of each file (default true)."),
-            GHParam("maxBytes", .integer, "Byte limit for all diffs together, 1000-200000 (default 20000)."),
-            GHParam("limit", .integer, "Maximum files per page, 1-100 (default 100)."),
+            FeatureToolParameter("includePatch", .boolean, "Include the diff of each file (default true)."),
+            FeatureToolParameter("maxBytes", .integer, "Byte limit for all diffs together, 1000-200000 (default 20000)."),
+            FeatureToolParameter("limit", .integer, "Maximum files per page, 1-100 (default 100)."),
             .page
         ],
         required: ["number"],
@@ -231,10 +232,10 @@ struct GitHubPRFilesTool: GitHubTool {
         title: "GitHub pull request files", action: "Read", target: ["number"]
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         let repository = try runtime.repo(args)
         let number = try args.requirePositiveInt("number")
-        let limit = GitHubText.clamp(args.int("limit"), default: 100, in: 1...100)
+        let limit = FeatureText.clamp(args.int("limit"), default: 100, in: 1...100)
         let response = try await runtime.client.send(GitHubRequest(
             "GET", "\(repository.apiPath)/pulls/\(number)/files",
             query: [("per_page", String(limit)), ("page", String(args.page))]
@@ -245,12 +246,12 @@ struct GitHubPRFilesTool: GitHubTool {
             + files.map(GitHubRenderer.fileLine).joined(separator: "\n")
             + GitHubRenderer.moreNote(response.hasNextPage, page: args.page)
         guard args.bool("includePatch") ?? true else { return output }
-        var remaining = GitHubText.clamp(args.int("maxBytes"), default: 20_000, in: 1_000...200_000)
+        var remaining = FeatureText.clamp(args.int("maxBytes"), default: 20_000, in: 1_000...200_000)
         var omitted = 0
         for file in files {
             guard let patch = file.str("patch") else { continue }
             guard remaining > 200 else { omitted += 1; continue }
-            let clipped = GitHubText.clip(patch, maxBytes: remaining)
+            let clipped = FeatureText.clip(patch, maxBytes: remaining)
             remaining -= min(patch.utf8.count, remaining)
             output += "\n\n--- \(file.str("filename") ?? "?")\n\(clipped)"
         }
@@ -260,21 +261,21 @@ struct GitHubPRFilesTool: GitHubTool {
 }
 
 struct GitHubPRCommentTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.prComment",
         "Adds a conversation comment to a pull request.",
-        params: [prNumber, GHParam("body", .string, "Comment text in Markdown.")],
+        params: [prNumber, FeatureToolParameter("body", .string, "Comment text in Markdown.")],
         required: ["number", "body"],
         mutating: true,
         title: "GitHub pull request", action: "Comment", target: ["number"]
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         try await postIssueComment(args, runtime, noun: "pull request")
     }
 }
 
-func postIssueComment(_ args: GHArgs, _ runtime: GHRuntime, noun: String) async throws -> String {
+func postIssueComment(_ args: FeatureArguments, _ runtime: GHRuntime, noun: String) async throws -> String {
     let repository = try runtime.repo(args)
     let number = try args.requirePositiveInt("number")
     let body = try args.requireString("body")
@@ -285,35 +286,35 @@ func postIssueComment(_ args: GHArgs, _ runtime: GHRuntime, noun: String) async 
 }
 
 struct GitHubPRReviewTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.prReview",
         "Submits a pull request review: APPROVE, REQUEST_CHANGES, or COMMENT, with an optional body and inline comments.",
         params: [
             prNumber,
-            GHParam("event", .string, "APPROVE, REQUEST_CHANGES, or COMMENT.", allowed: ["APPROVE", "REQUEST_CHANGES", "COMMENT"]),
-            GHParam("body", .string, "Review summary; required for REQUEST_CHANGES and for COMMENT without inline comments."),
-            GHParam("comments", .objectArray, "Inline comments, each {path, line, body} plus optional side (LEFT or RIGHT), startLine, startSide."),
-            GHParam("commitId", .string, "SHA the review applies to. Defaults to the latest commit.")
+            FeatureToolParameter("event", .string, "APPROVE, REQUEST_CHANGES, or COMMENT.", allowed: ["APPROVE", "REQUEST_CHANGES", "COMMENT"]),
+            FeatureToolParameter("body", .string, "Review summary; required for REQUEST_CHANGES and for COMMENT without inline comments."),
+            FeatureToolParameter("comments", .objectArray, "Inline comments, each {path, line, body} plus optional side (LEFT or RIGHT), startLine, startSide."),
+            FeatureToolParameter("commitId", .string, "SHA the review applies to. Defaults to the latest commit.")
         ],
         required: ["number", "event"],
         mutating: true,
         title: "GitHub pull request", action: "Review", target: ["number"]
     )
 
-    static func inlineComments(_ args: GHArgs) throws -> [JSONValue]? {
+    static func inlineComments(_ args: FeatureArguments) throws -> [JSONValue]? {
         guard let raw = args.value("comments")?.arrayValue, !raw.isEmpty else { return nil }
         return try raw.enumerated().map { index, entry in
             guard let object = entry.objectValue else {
                 throw GitHubToolsError.invalidArgument("comments[\(index)] must be an object.")
             }
-            let comment = GHArgs(object)
+            let comment = FeatureArguments(object)
             guard let path = comment.string("path"), let body = comment.string("body") else {
                 throw GitHubToolsError.invalidArgument("comments[\(index)] needs path and body.")
             }
             guard let line = comment.int("line"), line > 0 else {
                 throw GitHubToolsError.invalidArgument("comments[\(index)] needs a positive line.")
             }
-            return ghObject([
+            return JSONValue.compactObject([
                 ("path", .string(path)), ("body", .string(body)), ("line", .number(Double(line))),
                 ("side", .string(comment.string("side")?.uppercased() ?? "RIGHT")),
                 ("start_line", comment.int("startLine").json),
@@ -322,20 +323,20 @@ struct GitHubPRReviewTool: GitHubTool {
         }
     }
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         let repository = try runtime.repo(args)
         let number = try args.requirePositiveInt("number")
         guard let event = try args.choice("event", ["APPROVE", "REQUEST_CHANGES", "COMMENT"], lowercase: false) else {
-            throw GitHubToolsError.missingArgument("event")
+            throw FeatureArgumentError.missing("event")
         }
         let comments = try Self.inlineComments(args)
         let body = args.string("body")
         if body == nil, event == "REQUEST_CHANGES" || (event == "COMMENT" && comments == nil) {
-            throw GitHubToolsError.missingArgument("body")
+            throw FeatureArgumentError.missing("body")
         }
         let review = try await runtime.client.json(GitHubRequest(
             "POST", "\(repository.apiPath)/pulls/\(number)/reviews",
-            body: ghObject([
+            body: JSONValue.compactObject([
                 ("event", .string(event)), ("body", body.json), ("commit_id", args.string("commitId").json),
                 ("comments", comments.map(JSONValue.array))
             ])
@@ -346,28 +347,28 @@ struct GitHubPRReviewTool: GitHubTool {
 }
 
 struct GitHubPRRequestReviewersTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.prRequestReviewers",
         "Requests reviews on a pull request from users and/or teams.",
         params: [
             prNumber,
-            GHParam("reviewers", .stringArray, "User logins."),
-            GHParam("teamReviewers", .stringArray, "Team slugs of the owning organization.")
+            FeatureToolParameter("reviewers", .stringArray, "User logins."),
+            FeatureToolParameter("teamReviewers", .stringArray, "Team slugs of the owning organization.")
         ],
         required: ["number"],
         mutating: true,
         title: "GitHub pull request", action: "Request reviewers", target: ["number"]
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         let repository = try runtime.repo(args)
         let number = try args.requirePositiveInt("number")
         let reviewers = args.strings("reviewers") ?? []
         let teams = args.strings("teamReviewers") ?? []
-        guard !reviewers.isEmpty || !teams.isEmpty else { throw GitHubToolsError.missingArgument("reviewers") }
+        guard !reviewers.isEmpty || !teams.isEmpty else { throw FeatureArgumentError.missing("reviewers") }
         let pr = try await runtime.client.json(GitHubRequest(
             "POST", "\(repository.apiPath)/pulls/\(number)/requested_reviewers",
-            body: ghObject([
+            body: JSONValue.compactObject([
                 ("reviewers", reviewers.isEmpty ? nil : .array(reviewers.map(JSONValue.string))),
                 ("team_reviewers", teams.isEmpty ? nil : .array(teams.map(JSONValue.string)))
             ])

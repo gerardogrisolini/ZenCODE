@@ -10,7 +10,6 @@ enum GitLabSetupGuidance {
 }
 
 enum GitLabToolsError: LocalizedError, Sendable, Equatable {
-    case missingArgument(String)
     case invalidArgument(String)
     case authenticationRequired(tool: String)
     case confirmationRequired(tool: String)
@@ -25,8 +24,6 @@ enum GitLabToolsError: LocalizedError, Sendable, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case let .missingArgument(name):
-            return "Missing required argument: \(name)."
         case let .invalidArgument(message):
             return "Invalid argument: \(message)"
         case let .authenticationRequired(tool):

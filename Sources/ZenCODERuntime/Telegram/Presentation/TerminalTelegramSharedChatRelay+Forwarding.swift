@@ -180,7 +180,7 @@ extension TerminalTelegramSharedChatRelay {
         // would take the fast path and land in the queue *before* the producer
         // that asked for capacity first, silently reordering the transcript.
         if capacityWaiters.isEmpty, reservedSlots == 0, hasFreeCapacity {
-            reserveSlot()
+            reservedSlots += 1
             return true
         }
         let id = nextCapacityWaiterID
@@ -194,18 +194,10 @@ extension TerminalTelegramSharedChatRelay {
                         continuation: continuation
                     )
                 )
-                signalCapacityWaitEntry()
             }
         } onCancel: {
             Task { await self.cancelCapacityWaiter(id) }
         }
-    }
-
-    /// Takes the single outstanding reservation, recording the high-water mark
-    /// that makes the serialisation invariant observable.
-    private func reserveSlot() {
-        reservedSlots += 1
-        peakUncommittedReservations = max(peakUncommittedReservations, reservedSlots)
     }
 
     /// Releases the reservation of a producer that enqueued its card or gave up,
@@ -242,7 +234,7 @@ extension TerminalTelegramSharedChatRelay {
             // else may be admitted, not even into a slot that just freed.
             guard reservedSlots == 0, hasFreeCapacity else { return }
             capacityWaiters.removeFirst()
-            reserveSlot()
+            reservedSlots += 1
             waiter.continuation.resume(returning: true)
             return
         }
@@ -256,43 +248,6 @@ extension TerminalTelegramSharedChatRelay {
         }
         let waiter = capacityWaiters.remove(at: index)
         waiter.continuation.resume(returning: false)
-    }
-
-    /// Returns once at least `count` producers are parked waiting for capacity.
-    ///
-    /// Deterministic handshake for the backpressure tests: "these producers are
-    /// blocked, in this order" becomes an observed state instead of a timing
-    /// assumption, which is what lets a multi-producer test assert an exact
-    /// global sequence.
-    func waitUntilProducersAreBlocked(count: Int = 1) async {
-        guard capacityWaiters.count < count else { return }
-        await withCheckedContinuation { continuation in
-            capacityWaitObservers.append(
-                CapacityWaitObserver(threshold: count, continuation: continuation)
-            )
-        }
-    }
-
-    /// Number of identities the ledger holds: the cards admitted so far plus
-    /// the messages marked present (``markPresent(_:roomID:generation:)``),
-    /// within ``maximumLedgerEntries``.
-    ///
-    /// Read by tests only while the relay is provably quiescent (transport gated,
-    /// producers parked), where, with nothing marked, it is exactly the number of
-    /// cards admitted.
-    var ledgerEntryCount: Int {
-        forwardedOrder.count
-    }
-
-    private func signalCapacityWaitEntry() {
-        guard !capacityWaitObservers.isEmpty else { return }
-        let parked = capacityWaiters.count
-        let reached = capacityWaitObservers.filter { parked >= $0.threshold }
-        guard !reached.isEmpty else { return }
-        capacityWaitObservers.removeAll { parked >= $0.threshold }
-        for observer in reached {
-            observer.continuation.resume()
-        }
     }
 
     private func startDrainIfNeeded() {

@@ -1,3 +1,4 @@
+import FeatureKit
 import Foundation
 import ToolCore
 
@@ -6,7 +7,7 @@ struct GitHubRepository: Sendable, Equatable {
     let name: String
 
     var slug: String { "\(owner)/\(name)" }
-    var apiPath: String { "/repos/\(GitHubText.pathSegment(owner))/\(GitHubText.pathSegment(name))" }
+    var apiPath: String { "/repos/\(FeatureText.pathSegment(owner))/\(FeatureText.pathSegment(name))" }
 
     private static let allowedCharacters = CharacterSet(
         charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."
@@ -88,24 +89,5 @@ enum GitHubRepositoryResolver {
             throw GitHubToolsError.repositoryNotResolved("the origin remote is not a github.com repository.")
         }
         return repository
-    }
-
-    static func originURL(workingDirectory: URL, environment: [String: String]) -> String? {
-        var processEnvironment = environment
-        processEnvironment["GIT_TERMINAL_PROMPT"] = "0"
-        for arguments in [
-            ["git", "remote", "get-url", "origin"],
-            ["git", "config", "--get", "remote.origin.url"]
-        ] {
-            if let output = GitHubProcessCapture.run(
-                arguments,
-                workingDirectory: workingDirectory,
-                environment: processEnvironment,
-                timeout: 5
-            ), output.status == 0, let url = output.stdout.nilIfBlank {
-                return url
-            }
-        }
-        return nil
     }
 }

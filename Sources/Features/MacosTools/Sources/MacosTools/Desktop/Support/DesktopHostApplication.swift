@@ -14,17 +14,6 @@ enum DesktopHostApplication {
         let name: String
     }
 
-    static func firstApplicationAncestor(
-        startingAt pid: pid_t,
-        parentOf: (pid_t) -> pid_t?,
-        applicationName: (pid_t) -> String?,
-        maximumDepth: Int = 32
-    ) -> String? {
-        firstApplicationAncestorProcess(
-            startingAt: pid, parentOf: parentOf, applicationName: applicationName, maximumDepth: maximumDepth
-        )?.name
-    }
-
     static func firstApplicationAncestorProcess(
         startingAt pid: pid_t,
         parentOf: (pid_t) -> pid_t?,

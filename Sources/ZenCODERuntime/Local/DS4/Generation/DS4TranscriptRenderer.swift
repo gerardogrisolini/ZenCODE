@@ -86,41 +86,21 @@ enum DS4TranscriptRenderer {
         var toolsPrompt: String
         /// Mistral only: `DS4ToolsPrompt.availableToolsJSON`, the schemas of
         /// `[AVAILABLE_TOOLS]`; empty without tools.
-        var availableToolsJSON: String
+        var availableToolsJSON: String = ""
         /// Replay the reasoning of synthesized assistant turns.
         var preserveThinking: Bool
         /// Extra system text after the system prompt. Not used for the hints
         /// notes: they must not alter the initial KV prefix, so they are
         /// recorded on a user message (`DS4MessageKeys.hintsNote`).
-        var systemNote: String?
+        var systemNote: String? = nil
         /// Set when the model has a vision encoder: images of user messages
         /// and tool results are rendered as multimodal messages with the files
         /// it returns. `nil`: images are left out.
-        var imageFiles: (any DS4ImageFileResolving)?
+        var imageFiles: (any DS4ImageFileResolving)? = nil
         /// `DS4EngineInfo.tokenIdentity` of the engine the prompt is for. The
         /// token ids of a generated turn are replayed only when they carry the
         /// same identity; `nil` never replays ids.
-        var tokenIdentity: String?
-
-        init(
-            syntax: DS4ToolSyntax,
-            thinkMode: Int32,
-            toolsPrompt: String,
-            availableToolsJSON: String = "",
-            preserveThinking: Bool,
-            systemNote: String? = nil,
-            imageFiles: (any DS4ImageFileResolving)? = nil,
-            tokenIdentity: String? = nil
-        ) {
-            self.syntax = syntax
-            self.thinkMode = thinkMode
-            self.toolsPrompt = toolsPrompt
-            self.availableToolsJSON = availableToolsJSON
-            self.preserveThinking = preserveThinking
-            self.systemNote = systemNote
-            self.imageFiles = imageFiles
-            self.tokenIdentity = tokenIdentity
-        }
+        var tokenIdentity: String? = nil
     }
 
     /// Renders `messages` (first message = system prompt when its role is

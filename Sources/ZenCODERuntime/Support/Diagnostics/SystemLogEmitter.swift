@@ -130,12 +130,8 @@ enum SystemLogEmitter {
     /// First executable `logger(1)` candidate, probed without a shell.
     /// `isExecutableFile` is a seam so tests can drive resolution
     /// deterministically on any host.
-    static func resolveLoggerExecutable(
-        isExecutableFile: (String) -> Bool = {
-            FileManager.default.isExecutableFile(atPath: $0)
-        }
-    ) -> String? {
-        loggerCommandCandidates.first(where: isExecutableFile)
+    static func resolveLoggerExecutable() -> String? {
+        loggerCommandCandidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) })
     }
 
     /// Emits one record. The message must be redacted, bounded, and safe to

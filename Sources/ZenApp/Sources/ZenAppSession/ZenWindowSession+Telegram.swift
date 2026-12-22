@@ -121,14 +121,9 @@ extension ZenWindowSession {
         sharedChatConsumerStateDidChange()
         let sessionHost = sessionHost
         let slotID = slotID
-        let sleep = adoptedTelegramTurnSleep
         adoptedTelegramTurnTask = Task { [weak self] in
             while await ZenWindowSteps.isReserved(promptID, in: sessionHost, slotID: slotID) {
-                do {
-                    try await sleep(Self.adoptedTelegramTurnPollInterval)
-                } catch {
-                    return
-                }
+                guard (try? await Task.sleep(for: Self.adoptedTelegramTurnPollInterval)) != nil else { return }
             }
             guard !Task.isCancelled else { return }
             self?.adoptedTelegramTurnDidEnd(promptID)

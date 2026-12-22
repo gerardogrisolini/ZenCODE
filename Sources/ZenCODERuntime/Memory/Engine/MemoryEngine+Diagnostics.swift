@@ -224,7 +224,7 @@ struct MemoryEngineConfiguration: Sendable, Equatable {
 /// in `zen --setup › Diagnostic logging`), so this always delivers one redacted
 /// ERROR line to an installed presentation sink or the preserved stderr
 /// descriptor (never stdout), plus an opt-in system-log copy; the channels are
-/// distinct by design. `stderrWriter` is a test seam for the fallback emission.
+/// distinct by design.
 package enum MemorySemanticFallbackDiagnostics {
     package typealias VisibleErrorSink = @Sendable (String) -> Void
 
@@ -243,39 +243,29 @@ package enum MemorySemanticFallbackDiagnostics {
         ZenLogger.formattedMessage(level: level, category: .memory, message: message) + "\n"
     }
 
-    static func emitVisibleError(
-        message: String,
-        stderrWriter: ((Data) throws -> Void)? = nil
-    ) {
-        emitVisible(level: .error, message: message, stderrWriter: stderrWriter)
+    static func emitVisibleError(message: String) {
+        emitVisible(level: .error, message: message)
     }
 
-    /// Same channels as ``emitVisibleError(message:stderrWriter:)`` at warning
+    /// Same channels as ``emitVisibleError(message:)`` at warning
     /// level: for degradations that keep working — recall paused, a semantic
     /// bound missed — which the operator should still see once.
-    static func emitVisibleWarning(
-        message: String,
-        stderrWriter: ((Data) throws -> Void)? = nil
-    ) {
-        emitVisible(level: .warning, message: message, stderrWriter: stderrWriter)
+    static func emitVisibleWarning(message: String) {
+        emitVisible(level: .warning, message: message)
     }
 
     private static func emitVisible(
         level: ZenLogLevel,
-        message: String,
-        stderrWriter: ((Data) throws -> Void)?
+        message: String
     ) {
         let line = visibleLine(message: message, level: level)
-        let data = Data(line.utf8)
-        if let stderrWriter {
-            try? stderrWriter(data)
-        } else if let sink = visibleErrorSinks.withLock({ $0.last?.sink }) {
+        if let sink = visibleErrorSinks.withLock({ $0.last?.sink }) {
             sink(line)
         } else if !AppStorageDirectory.isRunningUnderTestHarness {
             // The raw descriptor is the production fallback; under the test
             // harness a line nobody captures would only clutter the runner's
-            // output (the writer seam above stays available to tests).
-            try? AgentOutput.standardError.write(contentsOf: data)
+            // output.
+            try? AgentOutput.standardError.write(contentsOf: Data(line.utf8))
         }
         // Opt-in system-log copy, separate from the always-written visible line.
         if level == .warning {

@@ -1,3 +1,4 @@
+import FeatureKit
 import Foundation
 import ToolCore
 
@@ -73,26 +74,6 @@ struct AtlassianSiteConfiguration: Hashable, Sendable {
     }
 }
 
-/// Locates the ZenCODE support directory exactly like the Jira tools do:
-/// `ZENCODE_SUPPORT_DIRECTORY` when set, otherwise `~/.zencode`.
-enum ConfluenceSupportDirectory {
-    static let environmentKey = "ZENCODE_SUPPORT_DIRECTORY"
-    private static let directoryName = ".zencode"
-
-    static func url(environment: [String: String], fileManager: FileManager = .default) -> URL {
-        if let configured = environment[environmentKey]?.nilIfBlank {
-            return URL(fileURLWithPath: configured, isDirectory: true).standardizedFileURL
-        }
-        let home: URL
-        if let path = environment["HOME"]?.nilIfBlank {
-            home = URL(fileURLWithPath: path, isDirectory: true)
-        } else {
-            home = fileManager.homeDirectoryForCurrentUser
-        }
-        return home.appendingPathComponent(directoryName, isDirectory: true).standardizedFileURL
-    }
-}
-
 /// Read-only access to the Atlassian configuration and API token stored by the
 /// Jira tools. Nothing here creates, modifies, or deletes a file.
 struct AtlassianCredentialReader: Sendable {
@@ -119,7 +100,7 @@ struct AtlassianCredentialReader: Sendable {
     }
 
     init(environment: [String: String], fileManager: FileManager = .default) {
-        self.init(supportDirectoryURL: ConfluenceSupportDirectory.url(environment: environment, fileManager: fileManager))
+        self.init(supportDirectoryURL: FeatureSupportDirectory.url(environment: environment))
     }
 
     var configurationURL: URL {
@@ -132,7 +113,7 @@ struct AtlassianCredentialReader: Sendable {
             .appendingPathComponent("credentials", isDirectory: true)
     }
 
-    /// Identical to `JiraFileCredentialStore.fileName(forAccount:)`: every
+    /// Identical to the file name the Jira tools write: every
     /// character outside the alphanumerics is percent-encoded, so no separator,
     /// dot, or traversal sequence can survive.
     static func tokenFileName(forAccount account: String) -> String {

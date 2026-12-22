@@ -45,7 +45,7 @@ enum TelegramSelectionMenuApply: Sendable, Equatable {
 /// ingress hands to ``handleSelectionMenuCallback(_:chatID:messageID:lease:)``,
 /// which rebuilds the menu from the controller and applies the choice through
 /// the controller's APIs. The callback data, at most
-/// ``selectionMenuCallbackDataLimit`` bytes, names an entry by its index and
+/// 64 bytes, names an entry by its index and
 /// carries the menu's token (``selectionMenuToken(itemIDs:context:)``), so a
 /// tap on a menu whose entries changed since it was sent is refused with
 /// ``selectionMenuOutOfDateText(command:)``. A multiple choice (the sessions
@@ -69,8 +69,6 @@ extension TelegramChannel {
     /// The callback data prefix of a `/sessions` button.
     nonisolated static let sessionsMenuCallbackPrefix = "zencode:sessions:"
 
-    /// Telegram's limit on the callback data of a button, in UTF-8 bytes.
-    nonisolated static let selectionMenuCallbackDataLimit = 64
     /// The most entry buttons a menu shows; a longer list shows a part of
     /// its entries and says so.
     nonisolated static let selectionMenuItemLimit = 90

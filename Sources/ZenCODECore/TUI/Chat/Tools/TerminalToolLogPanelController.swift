@@ -47,13 +47,13 @@ import ZenCODERuntime
 /// ``Environment/onClosed``, ``Environment/modeDidChange`` or
 /// ``Environment/loadDidFail`` again, not even from a read still in flight.
 @ChatSessionActor
-final class TerminalToolLogPanelController {
+final class TerminalToolLogPanelController: TerminalPanelController {
     /// Why the panel closed: the reasons of the `/subagent` detail, since the
     /// terminal closes every panel in one teardown.
     typealias CloseReason = TerminalSubAgentDetailController.CloseReason
 
     /// Everything the controller waits for and draws through.
-    struct Environment {
+    struct Environment: TerminalPanelEnvironment {
         /// The rows and columns of the panel's frame, read at every frame.
         var viewport: @ChatSessionActor () -> (rows: Int, columns: Int)
         /// Shows a frame: exactly `viewport().rows` lines, each
@@ -66,52 +66,25 @@ final class TerminalToolLogPanelController {
         /// Called when the panel moves between the record list (`isChoosing`)
         /// and a record's detail, and when a read of ``load(_:)`` opens the
         /// records.
-        var modeDidChange: @ChatSessionActor (_ isChoosing: Bool) async -> Void
+        var modeDidChange: @ChatSessionActor (_ isChoosing: Bool) async -> Void = { _ in }
         /// Called once when a read of ``load(_:)`` ends without records (the
         /// history holds no tool call of the session yet), while the panel
         /// still shows ``loadingRow``: the terminal closes the panel and says
         /// so.
-        var loadDidFail: @ChatSessionActor () async -> Void
+        var loadDidFail: @ChatSessionActor () async -> Void = { }
         /// The shared-chat messages not read yet, read at every frame for the
         /// badge of the bottom border
         /// (``TerminalSubAgentDetailPanel/BorderStatus/unreadSharedChatCount``).
-        var sharedChatUnreadCount: @ChatSessionActor () -> Int
+        var sharedChatUnreadCount: @ChatSessionActor () -> Int = { 0 }
         /// Whether the rows carry ANSI styling.
         var standardErrorIsTerminal: Bool
         /// Waits for a duration; throws when its task is cancelled.
-        var sleep: @Sendable (Duration) async throws -> Void
+        var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
         /// How often the viewport is compared with the last frame's.
-        var viewportPollInterval: Duration
+        var viewportPollInterval: Duration = .milliseconds(200)
         /// Subscribes `observer` to the terminal resize signals and returns
         /// the cancellation of the subscription.
-        var subscribeResize: (_ observer: @escaping @Sendable () -> Void) -> (@Sendable () -> Void)
-
-        init(
-            viewport: @escaping @ChatSessionActor () -> (rows: Int, columns: Int),
-            present: @escaping @ChatSessionActor (_ lines: [String]) -> Void,
-            isCancelled: @escaping @ChatSessionActor () -> Bool,
-            onClosed: @escaping @ChatSessionActor (CloseReason) async -> Void,
-            modeDidChange: @escaping @ChatSessionActor (_ isChoosing: Bool) async -> Void = { _ in },
-            loadDidFail: @escaping @ChatSessionActor () async -> Void = { },
-            sharedChatUnreadCount: @escaping @ChatSessionActor () -> Int = { 0 },
-            standardErrorIsTerminal: Bool,
-            sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-            viewportPollInterval: Duration = .milliseconds(200),
-            subscribeResize: @escaping (_ observer: @escaping @Sendable () -> Void) -> (@Sendable () -> Void)
-                = TerminalPanelViewportWatch.subscribeToTerminalResize
-        ) {
-            self.viewport = viewport
-            self.present = present
-            self.isCancelled = isCancelled
-            self.onClosed = onClosed
-            self.modeDidChange = modeDidChange
-            self.loadDidFail = loadDidFail
-            self.sharedChatUnreadCount = sharedChatUnreadCount
-            self.standardErrorIsTerminal = standardErrorIsTerminal
-            self.sleep = sleep
-            self.viewportPollInterval = viewportPollInterval
-            self.subscribeResize = subscribeResize
-        }
+        var subscribeResize: (_ observer: @escaping @Sendable () -> Void) -> (@Sendable () -> Void) = TerminalPanelViewportWatch.subscribeToTerminalResize
     }
 
     /// The label of the panel's top border.
@@ -126,9 +99,9 @@ final class TerminalToolLogPanelController {
 
     // MARK: State
 
-    private let environment: Environment
+    let environment: Environment
     /// The panel as the last frame drew it.
-    private(set) var panel = TerminalSubAgentDetailPanel(title: TerminalToolLogPanelController.title)
+    var panel = TerminalSubAgentDetailPanel(title: TerminalToolLogPanelController.title)
     /// The records in display order, the oldest first.
     private(set) var records: [TerminalToolLogRecord] = []
     /// Whether the panel opened on the list (``open(_:)`` with several
@@ -143,12 +116,10 @@ final class TerminalToolLogPanelController {
     private(set) var isStopped = false
     /// The panel shows ``loadingRow`` while ``load(_:)`` reads the records.
     private(set) var isLoading = false
-    /// The renderings of a detail (the cache missed), for tests.
-    private(set) var detailRenderCount = 0
 
     /// The viewport checks: the poll, the resize subscription, and the
     /// viewport of the last frame presented.
-    private let viewportWatch: TerminalPanelViewportWatch
+    let viewportWatch: TerminalPanelViewportWatch
     /// The rows of the detail last rendered, kept for its record index and its
     /// width.
     private var detailRows: DetailRows?
@@ -157,13 +128,7 @@ final class TerminalToolLogPanelController {
 
     init(environment: Environment) {
         self.environment = environment
-        viewportWatch = TerminalPanelViewportWatch(
-            viewport: environment.viewport,
-            isCancelled: environment.isCancelled,
-            sleep: environment.sleep,
-            pollInterval: environment.viewportPollInterval,
-            subscribeResize: environment.subscribeResize
-        )
+        viewportWatch = environment.makeViewportWatch()
     }
 
     // MARK: - Opening and closing
@@ -237,59 +202,24 @@ final class TerminalToolLogPanelController {
     /// detail was typed ahead of the switch to it and is ignored. Every other
     /// key is ignored, and so is every key after ``stop()``.
     func handle(_ action: TerminalSubAgentDetailAction) async {
-        guard !isStopped else { return }
-        if isLoading {
-            // Nothing to choose or scroll yet: only closing acts.
-            switch action {
-            case .close, .closeList:
+        guard await !handleShared(action) else { return }
+        switch (panel.mode, action) {
+        case let (.choosing(choices, focusedIndex), .confirm):
+            guard !choices.isEmpty,
+                  let index = Int(choices[min(max(0, focusedIndex), choices.count - 1)].id) else { return }
+            show(index: index)
+            await environment.modeDidChange(false)
+        case (.choosing, .close), (.choosing, .closeList):
+            await close(reason: .dismissed)
+        case (.showing, .close):
+            guard returnsToList, !records.isEmpty else {
                 await close(reason: .dismissed)
-            case .scrollUp, .scrollDown, .pageUp, .pageDown, .top, .bottom,
-                 .focusPrevious, .focusNext, .confirm, .memoryEntry, .memorySearch, .toggleWholeFile:
                 return
             }
+            showList(focusing: shownIndex)
+            await environment.modeDidChange(true)
+        default:
             return
-        }
-        switch panel.mode {
-        case let .choosing(choices, focusedIndex):
-            switch action {
-            case .scrollUp, .focusPrevious:
-                let previousMode = panel.mode
-                panel.apply(.focusPrevious, frameRows: environment.viewport().rows)
-                guard panel.mode != previousMode else { return }
-                render()
-            case .scrollDown, .focusNext:
-                let previousMode = panel.mode
-                panel.apply(.focusNext, frameRows: environment.viewport().rows)
-                guard panel.mode != previousMode else { return }
-                render()
-            case .confirm:
-                guard !choices.isEmpty else { return }
-                let focused = min(max(0, focusedIndex), choices.count - 1)
-                guard let index = Int(choices[focused].id) else { return }
-                show(index: index)
-                await environment.modeDidChange(false)
-            case .close, .closeList:
-                await close(reason: .dismissed)
-            case .pageUp, .pageDown, .top, .bottom, .memoryEntry, .memorySearch, .toggleWholeFile:
-                return
-            }
-        case .showing:
-            switch action {
-            case .scrollUp, .scrollDown, .pageUp, .pageDown, .top, .bottom:
-                panel.apply(action, frameRows: environment.viewport().rows)
-                // A detail keeps its position: it never follows its end.
-                panel.isFollowing = false
-                render()
-            case .close:
-                guard returnsToList, !records.isEmpty else {
-                    await close(reason: .dismissed)
-                    return
-                }
-                showList(focusing: shownIndex)
-                await environment.modeDidChange(true)
-            case .focusPrevious, .focusNext, .confirm, .closeList, .memoryEntry, .memorySearch, .toggleWholeFile:
-                return
-            }
         }
     }
 
@@ -310,15 +240,6 @@ final class TerminalToolLogPanelController {
         isLoading = false
         loadTask?.cancel()
         loadTask = nil
-    }
-
-    /// Stops the controller, then reports `reason` through
-    /// ``Environment/onClosed``. Only the first call after the controller
-    /// opened reports; a call after ``stop()`` does nothing.
-    func close(reason: CloseReason) async {
-        guard !isStopped else { return }
-        stop()
-        await environment.onClosed(reason)
     }
 
     // MARK: - Modes
@@ -350,31 +271,11 @@ final class TerminalToolLogPanelController {
         render()
     }
 
-    // MARK: - Viewport
-
-    /// Starts the viewport checks: a poll every
-    /// ``Environment/viewportPollInterval`` and one at every resize signal.
-    private func watchViewport() {
-        guard !isStopped else { return }
-        viewportWatch.start(
-            isActive: { [weak self] in self.map { !$0.isStopped } ?? false },
-            layoutUnavailable: { [weak self] in await self?.close(reason: .layoutUnavailable) },
-            redraw: { [weak self] in self?.render() }
-        )
-    }
-
     // MARK: - Rendering
-
-    /// Draws the panel again for the current viewport: what changed is outside
-    /// the panel's own data, the shared-chat badge of the bottom border. Does
-    /// nothing after ``stop()``.
-    func redraw() {
-        render()
-    }
 
     /// Draws the panel for the current viewport and presents it, with
     /// ``border`` in its bottom border.
-    private func render() {
+    func render() {
         guard !isStopped else { return }
         let viewport = viewportWatch.frameViewport()
         var headerRows: [String] = []
@@ -394,8 +295,7 @@ final class TerminalToolLogPanelController {
             )
             bodyRows = renderedDetail(record, index: shownIndex, width: width)
         }
-        panel.replace(headerRows: headerRows, bodyRows: bodyRows, frameRows: viewport.rows)
-        environment.present(panel.frameLines(rows: viewport.rows, columns: viewport.columns, border: border))
+        present(headerRows: headerRows, bodyRows: bodyRows, viewport: viewport)
     }
 
     /// What the bottom border says now: the unread shared-chat messages and
@@ -427,7 +327,6 @@ final class TerminalToolLogPanelController {
         if let detailRows, detailRows.index == index, detailRows.width == width {
             return detailRows.rows
         }
-        detailRenderCount += 1
         let rows = Self.bodyRows(record, width: width, standardErrorIsTerminal: environment.standardErrorIsTerminal)
         detailRows = DetailRows(index: index, width: width, rows: rows)
         return rows

@@ -123,18 +123,6 @@ public actor AgentCoreSessionRunner {
     /// session is live. The public initializer always uses the shared registry.
     let ds4EngineRegistry: DS4EngineRegistry
 
-    struct LifecycleResourceCounts: Equatable {
-        let promptSkillProviders: Int
-        let authorizationSessions: Int
-    }
-
-    func lifecycleResourceCounts() -> LifecycleResourceCounts {
-        LifecycleResourceCounts(
-            promptSkillProviders: promptSkillProvidersBySessionID.count,
-            authorizationSessions: authorizationRouter.retainedSessionCount
-        )
-    }
-
     public init(
         defaultToolAuthorizationHandler: AgentToolAuthorizationHandler? = nil,
         mcpRuntime: DirectMCPToolRuntime = DirectMCPToolRuntime(),

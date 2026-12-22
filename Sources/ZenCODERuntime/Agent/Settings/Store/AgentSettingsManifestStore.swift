@@ -86,11 +86,10 @@ public enum AgentSettingsManifestStore {
         try withManifestMutation {
             let current = try loadRequiredUnlocked(from: settingsURL())
             try saveUnlocked(
-                applying(
-                    current,
-                    selectedModelID: .some(modelID),
-                    selectedThinkingSelection: .some(thinkingSelection)
-                ),
+                current.updating {
+                    $0.selectedModelID = modelID
+                    $0.selectedThinkingSelection = thinkingSelection
+                },
                 to: settingsURL()
             )
         }
@@ -102,7 +101,7 @@ public enum AgentSettingsManifestStore {
         try withManifestMutation {
             let current = try loadRequiredUnlocked(from: settingsURL())
             try saveUnlocked(
-                applying(current, selectedThinkingSelection: .some(thinkingSelection)),
+                current.updating { $0.selectedThinkingSelection = thinkingSelection },
                 to: settingsURL()
             )
         }
@@ -131,7 +130,7 @@ public enum AgentSettingsManifestStore {
                 routingVersion: AgentTelegramSettingsManifest.currentRoutingVersion,
                 routes: routes
             )
-            try saveUnlocked(applying(current, telegram: .some(updated)), to: settingsURL())
+            try saveUnlocked(current.updating { $0.telegram = updated }, to: settingsURL())
         }
     }
 
@@ -154,12 +153,14 @@ public enum AgentSettingsManifestStore {
                       replaced != accounts else {
                     return
                 }
-                updated = applying(current, subscriptionAccounts: .some(AgentSubscriptionAccountsManifest(
-                    chatGPT: replaced,
-                    anthropic: current.subscriptionAccounts?.anthropic
-                )))
+                updated = current.updating {
+                    $0.subscriptionAccounts = AgentSubscriptionAccountsManifest(
+                        chatGPT: replaced,
+                        anthropic: current.subscriptionAccounts?.anthropic
+                    )
+                }
             } else {
-                updated = applying(current, chatGPTSubscriptionCredentials: .some(credentials))
+                updated = current.updating { $0.chatGPTSubscriptionCredentials = credentials }
             }
             try saveUnlocked(updated, to: settingsURL())
         }
@@ -181,44 +182,17 @@ public enum AgentSettingsManifestStore {
                       replaced != accounts else {
                     return
                 }
-                updated = applying(current, subscriptionAccounts: .some(AgentSubscriptionAccountsManifest(
-                    chatGPT: current.subscriptionAccounts?.chatGPT,
-                    anthropic: replaced
-                )))
+                updated = current.updating {
+                    $0.subscriptionAccounts = AgentSubscriptionAccountsManifest(
+                        chatGPT: current.subscriptionAccounts?.chatGPT,
+                        anthropic: replaced
+                    )
+                }
             } else {
-                updated = applying(current, anthropicSubscriptionCredentials: .some(credentials))
+                updated = current.updating { $0.anthropicSubscriptionCredentials = credentials }
             }
             try saveUnlocked(updated, to: settingsURL())
         }
-    }
-
-    private static func applying(
-        _ current: AgentSettingsManifest,
-        selectedModelID: String?? = nil,
-        selectedThinkingSelection: AgentThinkingSelection?? = nil,
-        telegram: AgentTelegramSettingsManifest?? = nil,
-        chatGPTSubscriptionCredentials: CodexAgentCredentials?? = nil,
-        anthropicSubscriptionCredentials: AnthropicSubscriptionCredentials?? = nil,
-        subscriptionAccounts: AgentSubscriptionAccountsManifest?? = nil
-    ) -> AgentSettingsManifest {
-        AgentSettingsManifest(
-            version: current.version,
-            providers: current.providers,
-            models: current.models,
-            selectedModelID: selectedModelID ?? current.selectedModelID,
-            selectedThinkingSelection: selectedThinkingSelection ?? current.selectedThinkingSelection,
-            telegram: telegram ?? current.telegram,
-            voice: current.voice,
-            remoteAPIKeysByProviderID: current.remoteAPIKeysByProviderID,
-            localExecAllowedCommands: current.localExecAllowedCommands,
-            chatGPTSubscriptionCredentials: chatGPTSubscriptionCredentials ?? current.chatGPTSubscriptionCredentials,
-            anthropicSubscriptionCredentials: anthropicSubscriptionCredentials ?? current.anthropicSubscriptionCredentials,
-            subscriptionAccounts: subscriptionAccounts ?? current.subscriptionAccounts,
-            responseLanguage: current.responseLanguage,
-            memoryEmbedding: current.memoryEmbedding,
-            usageStatisticsEnabled: current.usageStatisticsEnabled,
-            diagnosticLogLevel: current.diagnosticLogLevel
-        )
     }
 
     private static func manifestForCredentialUpdate() throws -> AgentSettingsManifest {

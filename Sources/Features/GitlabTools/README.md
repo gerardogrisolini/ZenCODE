@@ -7,7 +7,7 @@ Tool namespace: `gitlab.` — 32 tools. Modeled on `github-tools`; the login is 
 
 The project of a call is the working directory of that call. Its key replicates the host's
 `ProjectStorageKey.key(for:)`: `<stem>-<first 24 hex of SHA256(name)>`, where the name is the last
-component of the standardized path, trimmed, in NFC form (`Sources/GitlabTools/Project/GitLabProjectKey.swift`).
+component of the standardized path, trimmed, in NFC form (`FeatureProjectKey` of `FeatureKit`).
 As in the host, two folders with the same name are the same project and share one binding.
 
 ## Binding store

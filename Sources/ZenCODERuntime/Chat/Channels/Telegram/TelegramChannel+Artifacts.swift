@@ -115,7 +115,7 @@ extension TelegramChannel {
                 )
                 return
             }
-            let receipt = await sendArtifactConsentMessage(
+            let receipt = await sendReplyMarkupMessage(
                 summary,
                 to: chatID,
                 replyMarkup: TerminalTelegramArtifactConsentKeyboard.markup(offerID: offerID),
@@ -318,30 +318,6 @@ extension TelegramChannel {
         )
         guard succeeded else {
             throw CocoaError(.fileWriteUnknown)
-        }
-    }
-
-    /// Plain-text send with a reply markup, returning the receipt, so consent
-    /// keyboards never inherit Markdown parsing from operator-typed names.
-    private func sendArtifactConsentMessage(
-        _ text: String,
-        to chatID: Int64,
-        replyMarkup: TerminalTelegramReplyMarkup,
-        lease: TerminalTelegramRouteLease
-    ) async -> Int? {
-        if let onTelegramSystemMessage {
-            _ = await onTelegramSystemMessage(text, chatID)
-            return nil
-        }
-        guard let fence = wireFence(for: lease) else { return nil }
-        do {
-            return try await controlService.sendPlainMessageWithReceipt(
-                text, to: chatID, topicID: lease.effectiveMessageThreadID,
-                replyMarkup: replyMarkup, fence: fence
-            )
-        } catch {
-            controlState.lastError = TerminalTelegramControlError.operatorDescription(error)
-            return nil
         }
     }
 }

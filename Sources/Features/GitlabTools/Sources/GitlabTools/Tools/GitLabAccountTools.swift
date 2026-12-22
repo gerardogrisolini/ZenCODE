@@ -1,15 +1,16 @@
+import FeatureKit
 import Foundation
 import ToolCore
 
 struct GitLabAuthStatusTool: GitLabTool {
-    static let spec = GLToolSpec(
+    static let spec = FeatureToolSpec(
         "gitlab.authStatus",
         "Reports how the GitLab tools are authenticated for the project of the working directory: project name and key, the GitLab instance in use, where the credential comes from (project binding or environment), the user, token scopes and expiry when available, the instance version, and the default GitLab project. Warns when the origin remote points to another host. Never returns the token.",
         usesProject: false,
         title: "GitLab account", action: "Status", kind: .inspect
     )
 
-    func perform(_: GLArgs, _ runtime: GLRuntime) async throws -> String {
+    func perform(_: FeatureArguments, _ runtime: GLRuntime) async throws -> String {
         var lines = ["Project: \(runtime.project.name) (key \(runtime.project.key))",
                      "Working directory: \(runtime.project.workingDirectory.path)"]
         let credential: GitLabCredential
@@ -72,18 +73,18 @@ struct GitLabAuthStatusTool: GitLabTool {
 }
 
 struct GitLabSetupTool: GitLabTool {
-    static let spec = GLToolSpec(
+    static let spec = FeatureToolSpec(
         "gitlab.setup",
         "Manages the GitLab login of the current project (the project of the working directory) without exposing the token to the model. action=configure (default) opens a local browser page on macOS where the user enters the instance URL (gitlab.com or a company instance) and pastes a personal access token; both are validated against that instance and saved for this project only; it waits up to 10 minutes for the user. On Linux it validates ZENCODE_GITLAB_URL with ZENCODE_GITLAB_TOKEN or GITLAB_TOKEN and binds them to the project. action=status shows the saved binding without network access. action=clear removes the binding of this project only. Never pass a token as an argument and never ask the user for it in chat.",
         params: [
-            GLParam("action", .string, "configure (default), status, or clear.", allowed: ["configure", "status", "clear"]),
-            GLParam("url", .string, "Optional, not secret: instance URL to pre-fill in the form, for example https://gitlab.example.com. Defaults to the host of the origin remote, otherwise https://gitlab.com.")
+            FeatureToolParameter("action", .string, "configure (default), status, or clear.", allowed: ["configure", "status", "clear"]),
+            FeatureToolParameter("url", .string, "Optional, not secret: instance URL to pre-fill in the form, for example https://gitlab.example.com. Defaults to the host of the origin remote, otherwise https://gitlab.com.")
         ],
         usesProject: false,
         title: "GitLab account", action: "Setup", kind: .manage, target: ["action"]
     )
 
-    func perform(_ args: GLArgs, _ runtime: GLRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GLRuntime) async throws -> String {
         switch try args.choice("action", ["configure", "status", "clear"]) ?? "configure" {
         case "clear":
             return try GitLabSetupRunner.clear(runtime: runtime)
@@ -96,13 +97,13 @@ struct GitLabSetupTool: GitLabTool {
 }
 
 struct GitLabProjectGetTool: GitLabTool {
-    static let spec = GLToolSpec(
+    static let spec = FeatureToolSpec(
         "gitlab.projectGet",
         "Shows a GitLab project: id, description, visibility, default branch, counters, topics, merge settings, and the access level of the current token.",
         title: "GitLab project", action: "Read", target: ["project"]
     )
 
-    func perform(_ args: GLArgs, _ runtime: GLRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GLRuntime) async throws -> String {
         let project = try runtime.gitlabProject(args)
         let client = try runtime.client()
         let json = try await client.json(GitLabRequest("GET", project.apiPath))

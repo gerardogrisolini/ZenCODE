@@ -115,8 +115,6 @@ final class Watchdog: Sendable {
         process.withLock { $0 = spawned }
     }
 
-    var isActive: Bool { process.withLock { $0?.isRunning ?? false } }
-
     func register(_ pid: Int32) {
         process.withLock { try? $0?.write(Data(WatchdogProtocol.line(add: pid).utf8)) }
     }

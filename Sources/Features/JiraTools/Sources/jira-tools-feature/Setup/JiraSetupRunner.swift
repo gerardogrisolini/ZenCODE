@@ -1,17 +1,13 @@
+import FeatureKit
 import Foundation
 import ToolCore
 
 enum JiraSetupRunner {
     static func run() async -> Int32 {
-        do {
+        await FeatureConsole.runSetup {
             let result = try await authenticate(reason: .manual)
             let host = result.configuration.siteURL.host ?? result.configuration.siteURLString
-            writeLine("Jira connected: \(host) as \(result.accountName).", stderr: true)
-            return 0
-        } catch {
-            writeLine("", stderr: true)
-            writeLine("ZenCODE: \(error.localizedDescription)", stderr: true)
-            return 1
+            return "Jira connected: \(host) as \(result.accountName)."
         }
     }
 
@@ -38,15 +34,12 @@ enum JiraSetupRunner {
                 reason: reason.message
             )
         }
-        let service = JiraRESTService(configuration: resolved.configuration, apiToken: resolved.apiToken)
-        let accountName = try await service.validateCredentials()
-        try JiraConfigurationStore.save(resolved.configuration)
-        try JiraCredentialStore.save(resolved.apiToken, account: resolved.configuration.credentialAccount)
-        return JiraAuthenticatedConfiguration(
+        let result = try await JiraAuthenticatedConfiguration(
             configuration: resolved.configuration,
-            apiToken: resolved.apiToken,
-            accountName: accountName
+            apiToken: resolved.apiToken
         )
+        try result.persist()
+        return result
         #endif
     }
 }

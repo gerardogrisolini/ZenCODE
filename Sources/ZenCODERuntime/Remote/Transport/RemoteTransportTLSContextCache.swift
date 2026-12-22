@@ -57,11 +57,6 @@ final class RemoteTransportTLSContextCache: Sendable {
         entries = Mutex([])
     }
 
-    /// Number of cached contexts.
-    var count: Int {
-        entries.withLock { $0.count }
-    }
-
     func context(for tls: RemoteTransportTLSConfiguration) throws -> NIOSSLContext {
         let key = tls.additionalTrustRootPEMs
         if let cached = entries.withLock({ Self.touch(key, in: &$0, now: now()) }) {

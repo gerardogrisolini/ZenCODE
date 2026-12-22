@@ -204,20 +204,6 @@ public enum ResponsesStreamParser {
     // MARK: - Generic content text
 
     public static func streamContentText(from value: Any?) -> String? {
-        if let string = value as? String {
-            return string
-        }
-        if let items = value as? [[String: Any]] {
-            let text = items
-                .compactMap { item -> String? in
-                    if let text = item["text"] as? String {
-                        return text
-                    }
-                    return item["content"] as? String
-                }
-                .joined()
-            return text.isEmpty ? nil : text
-        }
-        return nil
+        RemoteGenerationClient.contentText(from: value, separator: "")
     }
 }

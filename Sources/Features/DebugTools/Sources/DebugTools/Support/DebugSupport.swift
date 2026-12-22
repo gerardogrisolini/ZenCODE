@@ -3,7 +3,6 @@ import Foundation
 import ToolCore
 
 enum DebugToolsError: LocalizedError, Sendable, Equatable {
-    case missingArgument(String)
     case invalidArgument(String)
     case confirmationRequired(tool: String, reason: String)
     case persistentSessionRequired(tool: String)
@@ -17,8 +16,6 @@ enum DebugToolsError: LocalizedError, Sendable, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case let .missingArgument(name):
-            return "Missing required argument: \(name)."
         case let .invalidArgument(message):
             return "Invalid argument: \(message)"
         case let .confirmationRequired(tool, reason):
@@ -50,7 +47,6 @@ enum DebugToolsError: LocalizedError, Sendable, Equatable {
 /// manifest's `invocationTimeoutSeconds` (180 here; the host default is 60), so
 /// setup plus the longest wait must stay well below it.
 enum DebugLimits {
-    static let hostInvocationTimeoutSeconds = 180.0
     static let defaultWaitSeconds = 30.0
     static let maximumWaitSeconds = 120.0
     static let requestTimeoutSeconds = 15.0
@@ -70,10 +66,6 @@ enum DebugLimits {
 }
 
 enum DebugText {
-    static func clamp(_ value: Int?, default fallback: Int, in range: ClosedRange<Int>) -> Int {
-        min(max(value ?? fallback, range.lowerBound), range.upperBound)
-    }
-
     /// Cuts text to a byte and line budget at a character boundary and says so.
     static func truncate(_ text: String, maxBytes: Int, maxLines: Int = .max) -> String {
         var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
@@ -109,64 +101,14 @@ enum DebugText {
     }
 }
 
-/// Loosely typed tool arguments: accepts camelCase or snake_case keys and
-/// numbers or booleans passed as strings.
-struct DebugArgs: Decodable, Sendable {
-    let values: [String: JSONValue]
-
-    init(_ values: [String: JSONValue] = [:]) {
-        self.values = values
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        self.values = (try? container.decode([String: JSONValue].self)) ?? [:]
-    }
-
-    static func snakeCase(_ key: String) -> String {
-        var result = ""
-        for character in key {
-            if character.isUppercase {
-                result.append("_")
-                result.append(contentsOf: character.lowercased())
-            } else {
-                result.append(character)
-            }
-        }
-        return result
-    }
-
-    func value(_ key: String) -> JSONValue? {
-        let found = values[key] ?? values[Self.snakeCase(key)]
-        if case .null? = found { return nil }
-        return found
-    }
-
-    func string(_ key: String) -> String? {
-        value(key)?.flexibleStringValue?.nilIfBlank
-    }
-
-    func int(_ key: String) -> Int? {
-        value(key)?.intValue
-    }
-
-    func double(_ key: String) -> Double? {
-        value(key)?.doubleValue
-    }
-
-    func bool(_ key: String) -> Bool? {
-        value(key)?.flexibleBoolValue
-    }
-
-    func strings(_ key: String) -> [String]? {
+extension FeatureArguments {
+    /// An array of strings kept as they are, or a single string.
+    func stringList(_ key: String) -> [String]? {
         guard let value = value(key) else { return nil }
         if let array = value.arrayValue {
             return array.compactMap(\.flexibleStringValue)
         }
-        if let string = value.stringValue {
-            return [string]
-        }
-        return nil
+        return value.stringValue.map { [$0] }
     }
 
     /// A JSON object, also accepted as a JSON-encoded string.
@@ -198,15 +140,11 @@ struct DebugArgs: Decodable, Sendable {
         }
     }
 
-    func requireString(_ key: String) throws -> String {
-        guard let value = string(key) else { throw DebugToolsError.missingArgument(key) }
-        return value
-    }
-
-    func choice(_ key: String, _ allowed: [String]) throws -> String? {
+    /// One of `allowed` in its own spelling, compared ignoring case.
+    func option(_ key: String, _ allowed: [String]) throws -> String? {
         guard let raw = string(key) else { return nil }
         guard let match = allowed.first(where: { $0.lowercased() == raw.lowercased() }) else {
-            throw DebugToolsError.invalidArgument("\(key) must be one of: \(allowed.joined(separator: ", ")).")
+            throw FeatureArgumentError.invalid("\(key) must be one of: \(allowed.joined(separator: ", ")).")
         }
         return match
     }
@@ -224,105 +162,23 @@ extension JSONValue {
     static func int(_ value: Int) -> JSONValue { .number(Double(value)) }
 }
 
-struct DebugParam: Sendable {
-    enum Kind: Sendable { case string, integer, number, boolean, object, stringArray, objectArray }
-
-    let name: String
-    let kind: Kind
-    let description: String
-    let allowed: [String]
-
-    init(_ name: String, _ kind: Kind, _ description: String, allowed: [String] = []) {
-        self.name = name
-        self.kind = kind
-        self.description = description
-        self.allowed = allowed
-    }
-
-    var schema: [String: Any] {
-        var schema: [String: Any] = ["description": description]
-        switch kind {
-        case .string: schema["type"] = "string"
-        case .integer: schema["type"] = "integer"
-        case .number: schema["type"] = "number"
-        case .boolean: schema["type"] = "boolean"
-        case .object: schema["type"] = "object"
-        case .stringArray:
-            schema["type"] = "array"
-            schema["items"] = ["type": "string"]
-        case .objectArray:
-            schema["type"] = "array"
-            schema["items"] = ["type": "object"]
-        }
-        if !allowed.isEmpty { schema["enum"] = allowed }
-        return schema
-    }
-
-    static let session = DebugParam(
+extension FeatureToolParameter {
+    static let session = FeatureToolParameter(
         "sessionId", .string,
         "Debug session id from debug.start. Optional when exactly one session exists."
     )
-    static let confirm = DebugParam(
+    static let approval = FeatureToolParameter(
         "confirm", .boolean,
         "Must be true for gated operations. Ask the user for explicit approval before setting it."
     )
-    static let timeout = DebugParam(
+    static let timeout = FeatureToolParameter(
         "timeoutSeconds", .number,
         "How long to wait for the next stop or exit, 0-\(Int(DebugLimits.maximumWaitSeconds)) "
             + "(default \(Int(DebugLimits.defaultWaitSeconds))). When it expires the current state is returned without error."
     )
-    static let threadId = DebugParam("threadId", .integer, "Thread id. Defaults to the thread of the last stop.")
-    static let frames = DebugParam("frames", .integer, "Stack frames shown in a stop summary, 0-20 (default 5).")
-    static let locals = DebugParam(
+    static let threadId = FeatureToolParameter("threadId", .integer, "Thread id. Defaults to the thread of the last stop.")
+    static let frames = FeatureToolParameter("frames", .integer, "Stack frames shown in a stop summary, 0-20 (default 5).")
+    static let locals = FeatureToolParameter(
         "includeLocals", .boolean, "Also list the arguments and local variables of the top frame in a stop summary (default false)."
     )
-}
-
-struct DebugToolSpec: Sendable {
-    let name: String
-    let summary: String
-    let params: [DebugParam]
-    let required: [String]
-    let needsSessionProcess: Bool
-    let title: String
-    let action: String
-    let kind: ToolPresentationKind
-    let target: [String]
-
-    init(
-        _ name: String,
-        _ summary: String,
-        params: [DebugParam] = [],
-        required: [String] = [],
-        needsSessionProcess: Bool = true,
-        title: String,
-        action: String,
-        kind: ToolPresentationKind,
-        target: [String] = []
-    ) {
-        self.name = name
-        self.summary = summary
-        self.params = params
-        self.required = required
-        self.needsSessionProcess = needsSessionProcess
-        self.title = title
-        self.action = action
-        self.kind = kind
-        self.target = target
-    }
-
-    var description: String { summary }
-
-    var inputSchema: String {
-        var properties: [String: Any] = [:]
-        for param in params { properties[param.name] = param.schema }
-        var schema: [String: Any] = ["type": "object", "properties": properties]
-        if !required.isEmpty { schema["required"] = required }
-        let data = (try? JSONSerialization.data(withJSONObject: schema, options: [.sortedKeys])) ?? Data("{}".utf8)
-        return String(decoding: data, as: UTF8.self)
-    }
-
-    var presentation: ToolPresentationDefinition {
-        .standard(title: title, action: action, kind: kind, targetKeyPaths: target)
-    }
 }

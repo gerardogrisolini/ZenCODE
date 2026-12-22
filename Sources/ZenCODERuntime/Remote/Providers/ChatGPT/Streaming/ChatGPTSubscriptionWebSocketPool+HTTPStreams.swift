@@ -87,18 +87,6 @@ extension ChatGPTSubscriptionWebSocketPool {
         }
     }
 
-    func hasActiveHTTPStream(scopeID: String) -> Bool {
-        state.withLock {
-            $0.activeHTTPStreams.values.contains { $0.scopeID == scopeID }
-        }
-    }
-
-    func hasPendingHTTPStream(scopeID: String) -> Bool {
-        state.withLock {
-            $0.pendingHTTPStreams.values.contains { $0.scopeID == scopeID }
-        }
-    }
-
     func usesHTTPFallback(scopeID: String) -> Bool {
         state.withLock {
             !$0.closedHTTPFallbackScopeIDs.contains(scopeID)

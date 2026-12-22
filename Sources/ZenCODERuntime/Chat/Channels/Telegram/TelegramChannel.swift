@@ -373,19 +373,6 @@ public final class TelegramChannel: ChatInteractionHost {
     /// its own. Created 0700 when used.
     var artifactStagingDirectory = TelegramChannel.defaultArtifactStagingDirectory
 
-    // MARK: - Test seams
-
-    /// Direct turn-message delivery when no progress reporter owns the
-    /// linked chat. `nil` in production.
-    var onDirectTelegramTurnMessage: (@Sendable (TerminalTelegramTurnPayload, Int64) async -> Bool)?
-    /// Bot-control messages. Production sends through the service.
-    var onTelegramSystemMessage: (@Sendable (String, Int64) async -> Bool)?
-    /// Route-aware bot-control messages; takes precedence over
-    /// ``onTelegramSystemMessage``. `nil` in production.
-    var onTelegramRoutedSystemMessage: (@Sendable (String, Int64, Int?) async -> Bool)?
-    /// Mention picker cards. Production uses the service.
-    var onTelegramMentionPickerMessage: (@Sendable (String, Int64, TerminalTelegramReplyMarkup) async -> Int?)?
-
     // MARK: - Turn boundaries
 
     /// How many ``finishTurn(ending:)`` calls are running: while one is, the

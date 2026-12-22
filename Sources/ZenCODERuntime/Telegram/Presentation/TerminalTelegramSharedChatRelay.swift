@@ -135,12 +135,6 @@ actor TerminalTelegramSharedChatRelay {
         let continuation: CheckedContinuation<Bool, Never>
     }
 
-    /// A test observer waiting for at least `threshold` parked producers.
-    struct CapacityWaitObserver {
-        let threshold: Int
-        let continuation: CheckedContinuation<Void, Never>
-    }
-
     let send: CardSender
     let validateLease: LeaseValidator
     /// Non-nil only while Telegram is active and bound to a room.
@@ -180,10 +174,6 @@ actor TerminalTelegramSharedChatRelay {
     /// cleared by every ledger reset, so a genuinely retired context can never
     /// be reopened from here.
     private var pendingReceipts: [PendingReceipt] = []
-    /// Number of callers currently parked inside ``waitForQuiescence()``.
-    /// Observed by ``waitUntilFenceIsWaiting()`` so a test can prove the fence
-    /// was entered instead of inferring it from scheduling.
-    private var fenceEntryObservers: [CheckedContinuation<Void, Never>] = []
     /// Producers suspended because the outbound queue is full, in arrival order.
     var capacityWaiters: [CapacityWaiter] = []
     var nextCapacityWaiterID = 0
@@ -194,18 +184,10 @@ actor TerminalTelegramSharedChatRelay {
     /// → enqueue section is serialised, which is what makes the queue order
     /// global rather than per producer.
     var reservedSlots = 0
-    /// High-water mark of ``reservedSlots``, so a test can assert the
-    /// serialisation invariant directly instead of inferring it from the
-    /// resulting order.
-    var peakUncommittedReservations = 0
     /// Set by ``shutdown()`` and never cleared: after teardown nothing may be
     /// admitted, and no producer may stay parked waiting for a worker that is
     /// gone.
     var isShutDown = false
-    /// Observers of ``waitUntilProducersAreBlocked(count:)``, each waiting for a
-    /// number of parked producers, so a test can prove the backpressure wait was
-    /// entered instead of inferring it from scheduling.
-    var capacityWaitObservers: [CapacityWaitObserver] = []
 
     init(validateLease: @escaping LeaseValidator, send: @escaping CardSender) {
         self.validateLease = validateLease
@@ -374,29 +356,7 @@ actor TerminalTelegramSharedChatRelay {
         while inFlightDeliveries > 0 {
             await withCheckedContinuation { continuation in
                 quiescenceWaiters.append(continuation)
-                signalFenceEntry()
             }
-        }
-    }
-
-    /// Returns once a caller is parked waiting for quiescence.
-    ///
-    /// This is the deterministic handshake the fence tests use: it proves the
-    /// rebind or teardown actually entered the wait, so "it has not returned
-    /// yet" is an observed state rather than a scheduling assumption.
-    func waitUntilFenceIsWaiting() async {
-        guard quiescenceWaiters.isEmpty else { return }
-        await withCheckedContinuation { continuation in
-            fenceEntryObservers.append(continuation)
-        }
-    }
-
-    private func signalFenceEntry() {
-        guard !fenceEntryObservers.isEmpty else { return }
-        let observers = fenceEntryObservers
-        fenceEntryObservers.removeAll()
-        for observer in observers {
-            observer.resume()
         }
     }
 
@@ -450,18 +410,6 @@ actor TerminalTelegramSharedChatRelay {
             return nil
         }
         return target
-    }
-
-    /// Waits until the outbound queue is drained and no send is in flight.
-    ///
-    /// The worker retires itself from inside the actor when the queue empties, so
-    /// this terminates once no card is pending. Used by teardown-sensitive tests
-    /// to observe delivery without polling.
-    func waitForPendingCards() async {
-        while let task = drainTask {
-            await task.value
-        }
-        await waitForQuiescence()
     }
 
     // MARK: - Ledger

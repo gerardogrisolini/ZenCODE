@@ -1,12 +1,6 @@
+import FeatureKit
 import Foundation
 import ToolCore
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#elseif canImport(Musl)
-import Musl
-#endif
 
 /// Non-secret half of a project binding, stored as `config.json`. The token
 /// is never part of it.
@@ -58,9 +52,8 @@ struct GitLabBindingStore: Sendable {
         self.rootURL = (rootURL ?? Self.defaultRootURL()).standardizedFileURL
     }
 
-    static func defaultRootURL(fileManager: FileManager = .default) -> URL {
-        GitLabFeatureStorageDirectory
-            .supportDirectoryURL(fileManager: fileManager)
+    static func defaultRootURL() -> URL {
+        FeatureSupportDirectory.url()
             .appendingPathComponent("gitlab", isDirectory: true)
             .appendingPathComponent("projects", isDirectory: true)
     }
@@ -125,8 +118,8 @@ struct GitLabBindingStore: Sendable {
             throw GitLabToolsError.invalidConfiguration("Refusing to store an empty GitLab token.")
         }
         let finalURL = try directoryURL(projectKey: project.key)
-        try createPrivateDirectory(rootURL.deletingLastPathComponent(), fileManager: fileManager)
-        try createPrivateDirectory(rootURL, fileManager: fileManager)
+        try FeaturePrivateFile.createDirectory(rootURL.deletingLastPathComponent(), fileManager: fileManager)
+        try FeaturePrivateFile.createDirectory(rootURL, fileManager: fileManager)
 
         let configuration = GitLabBindingConfiguration(
             baseURL: instance.baseURL,
@@ -141,19 +134,19 @@ struct GitLabBindingStore: Sendable {
 
         let stagingURL = rootURL.appendingPathComponent(".\(UUID().uuidString).tmp", isDirectory: true)
         do {
-            try createPrivateDirectory(stagingURL, fileManager: fileManager)
-            try Self.writeExclusively(
-                configurationData, to: stagingURL.appendingPathComponent(Self.configurationFileName).path
-            )
-            try Self.writeExclusively(Data(token.utf8), to: stagingURL.appendingPathComponent(Self.tokenFileName).path)
+            try FeaturePrivateFile.createDirectory(stagingURL, fileManager: fileManager)
+            for (name, data) in [(Self.configurationFileName, configurationData), (Self.tokenFileName, Data(token.utf8))] {
+                try FeaturePrivateFile.writeExclusively(data, to: stagingURL.appendingPathComponent(name).path)
+            }
             if fileManager.fileExists(atPath: finalURL.path) {
                 try fileManager.removeItem(at: finalURL)
             }
-            guard rename(stagingURL.path, finalURL.path) == 0 else {
-                throw GitLabToolsError.invalidConfiguration(
-                    "Unable to store the GitLab binding at \(finalURL.path) (errno \(errno))."
-                )
-            }
+            try FeaturePrivateFile.move(stagingURL, to: finalURL)
+        } catch let failure as FeaturePrivateFile.Failure {
+            try? fileManager.removeItem(at: stagingURL)
+            throw GitLabToolsError.invalidConfiguration(
+                "Unable to \(failure.step.rawValue) the GitLab binding at \(finalURL.path) (errno \(failure.code))."
+            )
         } catch {
             try? fileManager.removeItem(at: stagingURL)
             throw error
@@ -166,49 +159,10 @@ struct GitLabBindingStore: Sendable {
     @discardableResult
     func clear(projectKey: String, fileManager: FileManager = .default) throws -> Bool {
         let url = try directoryURL(projectKey: projectKey)
-        guard fileManager.fileExists(atPath: url.path) else { return false }
         do {
-            try fileManager.removeItem(at: url)
+            return try FeaturePrivateFile.remove(url, fileManager: fileManager)
         } catch {
-            if fileManager.fileExists(atPath: url.path) {
-                throw GitLabToolsError.invalidConfiguration("Unable to remove the GitLab binding at \(url.path).")
-            }
+            throw GitLabToolsError.invalidConfiguration("Unable to remove the GitLab binding at \(url.path).")
         }
-        return true
-    }
-
-    private func createPrivateDirectory(_ url: URL, fileManager: FileManager) throws {
-        try fileManager.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        try? fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
-    }
-
-    private static func writeExclusively(_ data: Data, to path: String) throws {
-        let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-        guard descriptor >= 0 else {
-            throw GitLabToolsError.invalidConfiguration("Unable to create \(path) (errno \(errno)).")
-        }
-        var succeeded = false
-        defer {
-            _ = close(descriptor)
-            if !succeeded {
-                _ = unlink(path)
-            }
-        }
-        try data.withUnsafeBytes { buffer in
-            guard let base = buffer.baseAddress else { return }
-            var offset = 0
-            while offset < buffer.count {
-                let written = write(descriptor, base + offset, buffer.count - offset)
-                if written < 0 {
-                    if errno == EINTR { continue }
-                    throw GitLabToolsError.invalidConfiguration("Unable to write \(path) (errno \(errno)).")
-                }
-                offset += written
-            }
-        }
-        guard fchmod(descriptor, 0o600) == 0, fsync(descriptor) == 0 else {
-            throw GitLabToolsError.invalidConfiguration("Unable to flush \(path) (errno \(errno)).")
-        }
-        succeeded = true
     }
 }

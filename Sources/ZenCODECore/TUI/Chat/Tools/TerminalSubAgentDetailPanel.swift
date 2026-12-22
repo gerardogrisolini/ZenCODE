@@ -138,17 +138,12 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
     struct BorderStatus: Sendable, Equatable {
         /// The shared-chat messages not read yet: the border shows
         /// `Chat: N new` while it is above zero.
-        var unreadSharedChatCount: Int
+        var unreadSharedChatCount: Int = 0
         /// The keys of the panel's mode, the
         /// ``TerminalPanelModeOverride/helpText`` of
         /// ``TerminalDetailPanel/Kind/panelModeOverride(for:detailReturnsToList:)``:
         /// segments separated by ` · `, the last one being how `Esc` leaves.
-        var help: String?
-
-        init(unreadSharedChatCount: Int = 0, help: String? = nil) {
-            self.unreadSharedChatCount = unreadSharedChatCount
-            self.help = help
-        }
+        var help: String? = nil
 
         /// The badge of the unread shared-chat messages, `nil` without any.
         var unreadBadge: String? {

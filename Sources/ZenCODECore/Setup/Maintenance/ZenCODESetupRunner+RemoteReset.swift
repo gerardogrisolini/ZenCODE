@@ -19,13 +19,9 @@ extension ZenCODESetupRunner {
     /// on an inference runtime.
     @discardableResult
     static func resetRemoteConfiguration(
-        fileManager: FileManager = .default,
-        configurationURLs: [URL]? = nil,
-        removalCheckpoint: ((Int) throws -> Void)? = nil
+        fileManager: FileManager = .default
     ) throws -> RemoteConfigurationResetResult {
-        let fileURLs = uniqueRemoteConfigurationURLs(
-            configurationURLs ?? remoteConfigurationURLs(fileManager: fileManager)
-        )
+        let fileURLs = uniqueRemoteConfigurationURLs(remoteConfigurationURLs(fileManager: fileManager))
         let supportDirectoryURL = fileURLs.first?.deletingLastPathComponent()
         let result = try SensitiveManifestCoordination.withExclusiveLock(
             supportDirectoryURL: supportDirectoryURL,
@@ -69,7 +65,6 @@ extension ZenCODESetupRunner {
                 for url in fileURLs where originalData[url.path] != nil {
                     try fileManager.removeItem(at: url)
                     removedURLs.append(url)
-                    try removalCheckpoint?(removedURLs.count)
                 }
                 if let supportDirectoryURL {
                     #if canImport(Darwin) || canImport(Glibc)

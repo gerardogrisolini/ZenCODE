@@ -104,8 +104,6 @@ final class TerminalCursorReport: Sendable {
         }
     }
 
-    var isFenced: Bool { state.withLock { $0.fenced } }
-
     /// Called exclusively by TerminalRawInput while serializing byte reads.
     /// Callbacks are dispatched: they can acquire the output lock only AFTER
     /// the raw reader releases its pending-byte lock. Output never takes that lock.

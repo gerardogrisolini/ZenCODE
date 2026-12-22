@@ -52,7 +52,7 @@ struct MemoryWriteSimilarityTests {
         return values
     }
 
-    private static func entry(
+    static func entry(
         _ id: String,
         _ content: String,
         cosine: Float? = nil,
@@ -79,7 +79,7 @@ struct MemoryWriteSimilarityTests {
         entry("subject", "lighthouse keeper logbook harbour", cosine: 1, model: model)
     }
 
-    private static func graph(_ entries: GraphEntry...) -> MemoryGraph {
+    static func graph(_ entries: GraphEntry...) -> MemoryGraph {
         var graph = MemoryGraph()
         for entry in entries {
             graph.addMemory(entry)

@@ -25,11 +25,6 @@ struct WebNetworkRequestPolicy: Sendable {
         self.resolver = resolver
     }
 
-    init(urlPolicy: WebURLPolicy, resolver: any WebHostResolving) {
-        self.urlPolicy = urlPolicy
-        self.resolver = resolver
-    }
-
     @discardableResult
     func validateRequestURL(_ rawURL: String) throws -> URL {
         let (url, host) = try validatedHost(of: rawURL)

@@ -16,9 +16,8 @@ import ZenCODERuntime
 
 /// `/feature` for a channel without a terminal.
 ///
-/// It runs the actions of the terminal's `/feature`
-/// (`TerminalChat+Features.swift`) on a session controller, with the same
-/// reports, the same failures, and the same prompts for the Builder. Bare
+/// It runs the actions of the terminal's `/feature` on a session controller:
+/// both are a ``FeatureCommandRunner``. Bare
 /// `/feature` lists the features and the usage; any argument that is not an
 /// action is the goal of a new feature, answered with
 /// ``TerminalChat/featureCreationPrompt(goal:)`` to run, with no question
@@ -62,41 +61,73 @@ public enum ChannelFeatureCommand {
             await output(.failure(unavailableMessage))
             return .none
         }
-        let runner = ChannelFeatureCommandRunner(
+        return await FeatureCommandRunner(
             controller: controller,
             featureRuntime: featureRuntime,
-            output: output
-        )
-        return await runner.run(line.trimmingCharacters(in: .whitespacesAndNewlines))
+            surface: ChannelFeatureCommandSurface(host: controller.host),
+            writer: ChannelCommandWriter(output: output)
+        ).run(line.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 }
 
-/// One run of ``ChannelFeatureCommand``.
+/// How the channel that runs `/feature` asks its questions.
 @ChatSessionActor
-private struct ChannelFeatureCommandRunner {
-    let controller: ChatSessionController
-    let featureRuntime: SwiftFeatureRuntime
-    let output: ChannelCommandOutputSink
+protocol FeatureCommandSurface {
+    /// Whether the channel can ask: otherwise `/feature list` is refused with
+    /// ``selectionMenuRefusal``, and `delete` and `promote` run without a
+    /// confirmation.
+    var isInteractive: Bool { get }
+    var selectionMenuRefusal: String { get }
+    /// A yes/no question that defaults to no; `nil` when the operator cancelled.
+    func confirm(_ label: String) async -> Bool?
+    /// The enable/disable menu, with `enabledIDs` ticked; `nil` when cancelled.
+    func chooseFeatures(_ statuses: [SwiftFeatureStatus], enabledIDs: Set<String>) async -> Set<String>?
+    /// The session's tools follow the features just changed.
+    func toolOptionsDidChange()
+}
 
-    private var writer: ChannelCommandWriter {
-        ChannelCommandWriter(output: output)
-    }
+/// The questions of a channel without a terminal, asked through its
+/// ``ChatInteractionHost``.
+private struct ChannelFeatureCommandSurface: FeatureCommandSurface {
+    let host: any ChatInteractionHost
+    let selectionMenuRefusal = "ZenCODE: /feature list requires an interactive channel."
 
-    /// The item IDs of the confirmation menu.
-    private enum ChoiceID {
-        static let yes = "yes"
-        static let no = "no"
-    }
-
-    private var host: any ChatInteractionHost {
-        controller.host
-    }
-
-    /// The host asks texts, choices, and menus: the terminal's
-    /// `stdinIsTerminal`.
-    private var isInteractive: Bool {
+    var isInteractive: Bool {
         host.capabilities.isSuperset(of: [.textInput, .singleChoice, .multipleChoice])
     }
+
+    func confirm(_ label: String) async -> Bool? {
+        await host.chooseOne(
+            title: label,
+            items: [ChatChoiceItem(id: "yes", title: "Yes"), ChatChoiceItem(id: "no", title: "No")],
+            selectedID: "no"
+        ).map { $0 == "yes" }
+    }
+
+    func chooseFeatures(_ statuses: [SwiftFeatureStatus], enabledIDs: Set<String>) async -> Set<String>? {
+        await host.chooseMany(
+            title: "Features",
+            items: statuses.map { status in
+                ChatChoiceItem(
+                    id: status.id,
+                    title: "\(TerminalChat.featureDisplayName(status)) [\(status.id)]",
+                    detail: TerminalChat.featureMenuDetail(status)
+                )
+            },
+            selectedIDs: enabledIDs
+        )
+    }
+
+    func toolOptionsDidChange() {}
+}
+
+/// One run of `/feature`, in the terminal or in another channel.
+@ChatSessionActor
+struct FeatureCommandRunner {
+    let controller: ChatSessionController
+    let featureRuntime: SwiftFeatureRuntime
+    let surface: any FeatureCommandSurface
+    let writer: ChannelCommandWriter
 
     // MARK: - Actions
 
@@ -210,10 +241,9 @@ private struct ChannelFeatureCommandRunner {
             await failure("ZenCODE: /feature promote requires an explicit --linux or --no-linux decision.")
             return
         }
-        if isInteractive {
-            guard await confirm(
-                "Promote '\(id)' into the ZenCODE Git checkout? This writes package and catalog files but never commits or pushes.",
-                defaultValue: false
+        if surface.isInteractive {
+            guard await surface.confirm(
+                "Promote '\(id)' into the ZenCODE Git checkout? This writes package and catalog files but never commits or pushes."
             ) == true else {
                 await message("Feature promotion cancelled.")
                 return
@@ -230,8 +260,8 @@ private struct ChannelFeatureCommandRunner {
         guard let id = await resolveFeatureIDOrReport(action: action, rawID: rawID) else {
             return
         }
-        if action == "delete", isInteractive {
-            guard await confirm("Delete generated feature '\(id)' permanently?", defaultValue: false) == true else {
+        if action == "delete", surface.isInteractive {
+            guard await surface.confirm("Delete generated feature '\(id)' permanently?") == true else {
                 await message("Feature deletion cancelled.")
                 return
             }
@@ -277,18 +307,14 @@ private struct ChannelFeatureCommandRunner {
     /// `/feature list`: the menu of the features, the enabled ones ticked;
     /// confirming enables and disables what changed.
     private func openSelectionMenu() async {
-        guard isInteractive else {
-            await failure("ZenCODE: /feature list requires an interactive channel.")
+        guard surface.isInteractive else {
+            await failure(surface.selectionMenuRefusal)
             return
         }
         let statuses = await featureRuntime.featureStatuses(includeTools: true, includeDisabled: true)
             .sorted(by: TerminalChat.featureStatusSortOrder)
         let enabledIDs = Set(statuses.filter(\.enabled).map(\.id))
-        guard let requestedIDs = await host.chooseMany(
-            title: "Features",
-            items: statuses.map(Self.choiceItem),
-            selectedIDs: enabledIDs
-        ) else {
+        guard let requestedIDs = await surface.chooseFeatures(statuses, enabledIDs: enabledIDs) else {
             return
         }
 
@@ -302,16 +328,6 @@ private struct ChannelFeatureCommandRunner {
         if changed {
             await updateSessionToolOptions()
         }
-    }
-
-    /// The row of `status` in the enable/disable menu, as the terminal's
-    /// checkbox menu shows it.
-    static func choiceItem(_ status: SwiftFeatureStatus) -> ChatChoiceItem {
-        ChatChoiceItem(
-            id: status.id,
-            title: "\(TerminalChat.featureDisplayName(status)) [\(status.id)]",
-            detail: TerminalChat.featureMenuDetail(status)
-        )
     }
 
     /// Enables or disables `id`; a disabled feature leaves the tool
@@ -332,6 +348,7 @@ private struct ChannelFeatureCommandRunner {
 
     private func updateSessionToolOptions() async {
         await controller.updateSessionToolOptions(discoverExternalTools: false)
+        surface.toolOptionsDidChange()
     }
 
     // MARK: - Prompts
@@ -340,29 +357,6 @@ private struct ChannelFeatureCommandRunner {
     /// requirements, otherwise left for them to complete.
     static func followUp(_ prompt: String, requirements: String?) -> ChannelCommandFollowUp {
         requirements != nil ? .runPrompt(prompt) : .prefillPrompt(prompt)
-    }
-
-    // MARK: - Questions
-
-    /// A yes/no question, as a choice whose highlight starts on
-    /// `defaultValue`; `nil` when the operator cancelled.
-    private func confirm(_ label: String, defaultValue: Bool) async -> Bool? {
-        let answer = await host.chooseOne(
-            title: label,
-            items: [
-                ChatChoiceItem(id: ChoiceID.yes, title: "Yes"),
-                ChatChoiceItem(id: ChoiceID.no, title: "No"),
-            ],
-            selectedID: defaultValue ? ChoiceID.yes : ChoiceID.no
-        )
-        switch answer {
-        case ChoiceID.yes:
-            return true
-        case ChoiceID.no:
-            return false
-        default:
-            return nil
-        }
     }
 
     // MARK: - Management tools
@@ -384,7 +378,7 @@ private struct ChannelFeatureCommandRunner {
         do {
             return try await featureRuntime.executeManagementTool(
                 toolCall: DirectAgentToolCall(
-                    id: "channel-\(name)-\(UUID().uuidString)",
+                    id: "feature-command-\(name)-\(UUID().uuidString)",
                     name: name,
                     argumentsObject: arguments,
                     argumentsJSON: jsonString(from: arguments)

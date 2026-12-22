@@ -59,7 +59,6 @@ final class ACPPromptUpdatePipeline: Sendable {
 
     private struct State {
         var tail: Task<Void, Never>?
-        var nextOrdinal = 1
     }
 
     /// The streamed messages the turn has open: the ids the next chunk of
@@ -84,14 +83,6 @@ final class ACPPromptUpdatePipeline: Sendable {
     private let isValid: @Sendable () async -> Bool
     private let canDeliver: @Sendable () async -> Bool
     private let thoughtNormalizer: Mutex<ACPChatGPTThoughtNormalizer?>
-    /// Test seam invoked by every raw task before it awaits its predecessor.
-    /// It proves that all task bodies may be scheduled in any order while the
-    /// writer-facing unit execution remains ordered by the predecessor chain.
-    private let onTaskStart: (@Sendable (Int) async -> Void)?
-    /// Test seam invoked after the predecessor completed, before writer calls.
-    private let onUnitStart: (@Sendable (Int) async -> Void)?
-    /// Test seam invoked after a unit has finished its writer work.
-    private let onUnitFinish: (@Sendable (Int) async -> Void)?
 
     init(
         sessionID: String,
@@ -101,10 +92,7 @@ final class ACPPromptUpdatePipeline: Sendable {
         normalizesChatGPTThoughts: Bool = false,
         isValid: @escaping @Sendable () async -> Bool = { true },
         canDeliver: @escaping @Sendable () async -> Bool = { true },
-        makeMessageID: @escaping @Sendable () -> String = { ZenCODEACPBridge.newMessageID() },
-        onTaskStart: (@Sendable (Int) async -> Void)? = nil,
-        onUnitStart: (@Sendable (Int) async -> Void)? = nil,
-        onUnitFinish: (@Sendable (Int) async -> Void)? = nil
+        makeMessageID: @escaping @Sendable () -> String = { ZenCODEACPBridge.newMessageID() }
     ) {
         self.sessionID = sessionID
         self.writer = writer
@@ -114,9 +102,6 @@ final class ACPPromptUpdatePipeline: Sendable {
         self.canDeliver = canDeliver
         self.makeMessageID = makeMessageID
         self.thoughtNormalizer = Mutex(normalizesChatGPTThoughts ? ACPChatGPTThoughtNormalizer() : nil)
-        self.onTaskStart = onTaskStart
-        self.onUnitStart = onUnitStart
-        self.onUnitFinish = onUnitFinish
     }
 
     /// Enqueues one unit and returns the task that runs it. Awaiting the
@@ -130,16 +115,11 @@ final class ACPPromptUpdatePipeline: Sendable {
     func enqueue(_ unit: Unit, onAccepted: (@Sendable () async -> Void)? = nil) -> Task<Void, Never> {
         state.withLock { state -> Task<Void, Never> in
             let predecessor = state.tail
-            let ordinal = state.nextOrdinal
-            state.nextOrdinal += 1
             let task = Task(name: "ZenCODEACP.prompt-update-pipeline") {
-                if let onTaskStart {
-                    await onTaskStart(ordinal)
-                }
                 if let predecessor {
                     await predecessor.value
                 }
-                await self.run(unit, ordinal: ordinal, onAccepted: onAccepted)
+                await self.run(unit, onAccepted: onAccepted)
             }
             state.tail = task
             return task
@@ -224,10 +204,7 @@ final class ACPPromptUpdatePipeline: Sendable {
         openMessages.withLock { $0.thought = nil }
     }
 
-    private func run(_ unit: Unit, ordinal: Int, onAccepted: (@Sendable () async -> Void)?) async {
-        if let onUnitStart {
-            await onUnitStart(ordinal)
-        }
+    private func run(_ unit: Unit, onAccepted: (@Sendable () async -> Void)?) async {
         switch unit.kind {
         case let .consume(update):
             // Fence admission, not delivery: close must flush accepted content.
@@ -287,9 +264,6 @@ final class ACPPromptUpdatePipeline: Sendable {
             await writer.sendCustomNotification(method: method, params: params)
         case .barrier:
             break
-        }
-        if let onUnitFinish {
-            await onUnitFinish(ordinal)
         }
     }
 }

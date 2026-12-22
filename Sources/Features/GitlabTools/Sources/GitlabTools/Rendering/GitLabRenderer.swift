@@ -1,11 +1,8 @@
+import FeatureKit
 import Foundation
 import ToolCore
 
 enum GitLabRenderer {
-    static func timestamp(_ date: Date) -> String {
-        ISO8601DateFormatter().string(from: date)
-    }
-
     /// `2026-12-08T17:03:50.123Z` -> `2026-12-08 17:03Z`; other time zones
     /// keep their offset.
     static func short(_ iso: String?) -> String {
@@ -21,19 +18,9 @@ enum GitLabRenderer {
         return "\(iso.prefix(10)) \(iso.dropFirst(11).prefix(5))\(zone)"
     }
 
-    static func date(_ iso: String?) -> Date? {
-        guard let iso else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fractional.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
-    }
-
     static func duration(seconds value: Double?) -> String? {
         guard let value, value.isFinite, value >= 0 else { return nil }
-        let seconds = Int(value)
-        if seconds >= 3600 { return "\(seconds / 3600)h\(seconds % 3600 / 60)m" }
-        if seconds >= 60 { return "\(seconds / 60)m\(seconds % 60)s" }
-        return "\(seconds)s"
+        return FeatureText.duration(seconds: Int(value))
     }
 
     static func byteCount(_ bytes: Int) -> String {
@@ -56,7 +43,7 @@ enum GitLabRenderer {
 
     static func body(_ text: String?, maxBytes: Int = 4_000) -> String {
         guard let text = text?.nilIfBlank else { return "(empty)" }
-        return GitLabText.clip(text, maxBytes: maxBytes)
+        return FeatureText.clip(text, maxBytes: maxBytes)
     }
 
     // MARK: Projects
@@ -64,7 +51,7 @@ enum GitLabRenderer {
     static func projectDetail(_ project: JSONValue, fallback: String) -> String {
         var lines = ["Project: \(project.str("path_with_namespace") ?? fallback) (id \(project.str("id") ?? "?"))"]
         if let description = project.str("description")?.nilIfBlank {
-            lines.append("Description: \(GitLabText.oneLine(description, max: 300))")
+            lines.append("Description: \(FeatureText.oneLine(description, max: 300))")
         }
         var traits = [project.str("visibility") ?? "unknown visibility"]
         if let parent = project.str("forked_from_project", "path_with_namespace") { traits.append("fork of \(parent)") }
@@ -114,13 +101,13 @@ enum GitLabRenderer {
 
     static func mergeRequestLine(_ mr: JSONValue) -> String {
         let labels = labels(mr)
-        return "!\(mr.str("iid") ?? "?") [\(mergeRequestState(mr))] \(GitLabText.oneLine(mr.str("title"))) — "
+        return "!\(mr.str("iid") ?? "?") [\(mergeRequestState(mr))] \(FeatureText.oneLine(mr.str("title"))) — "
             + "@\(mr.str("author", "username") ?? "unknown"), \(mr.str("source_branch") ?? "?") → \(mr.str("target_branch") ?? "?"), "
             + "updated \(short(mr.str("updated_at")))" + (labels.isEmpty ? "" : " {\(labels)}")
     }
 
     static func mergeRequestDetail(_ mr: JSONValue) -> String {
-        var lines = ["MR !\(mr.str("iid") ?? "?"): \(GitLabText.oneLine(mr.str("title"), max: 200))"]
+        var lines = ["MR !\(mr.str("iid") ?? "?"): \(FeatureText.oneLine(mr.str("title"), max: 200))"]
         var state = "State: \(mergeRequestState(mr))"
         if let mergedAt = mr.str("merged_at") {
             state += " at \(short(mergedAt))" + (mr.str("merged_by", "username") ?? mr.str("merge_user", "username")).map { " by @\($0)" }.orEmpty
@@ -199,13 +186,13 @@ enum GitLabRenderer {
 
     static func issueLine(_ issue: JSONValue) -> String {
         let labels = labels(issue)
-        return "#\(issue.str("iid") ?? "?") [\(issue.str("state") ?? "?")] \(GitLabText.oneLine(issue.str("title"))) — "
+        return "#\(issue.str("iid") ?? "?") [\(issue.str("state") ?? "?")] \(FeatureText.oneLine(issue.str("title"))) — "
             + "@\(issue.str("author", "username") ?? "unknown"), \(issue.int("user_notes_count") ?? 0) comments, "
             + "updated \(short(issue.str("updated_at")))" + (labels.isEmpty ? "" : " {\(labels)}")
     }
 
     static func issueDetail(_ issue: JSONValue) -> String {
-        var lines = ["Issue #\(issue.str("iid") ?? "?"): \(GitLabText.oneLine(issue.str("title"), max: 200))"]
+        var lines = ["Issue #\(issue.str("iid") ?? "?"): \(FeatureText.oneLine(issue.str("title"), max: 200))"]
         var state = "State: \(issue.str("state") ?? "?")"
         if let closedAt = issue.str("closed_at") {
             state += " at \(short(closedAt))" + issue.str("closed_by", "username").map { " by @\($0)" }.orEmpty
@@ -237,19 +224,17 @@ enum GitLabRenderer {
 
     // MARK: CI/CD
 
-    static let failingStatuses: Set<String> = ["failed", "canceled", "canceling"]
-
     static func pipelineLine(_ pipeline: JSONValue) -> String {
         var line = "pipeline \(pipeline.str("id") ?? "?") [\(pipeline.str("status") ?? "unknown")] "
             + "\(pipeline.str("ref") ?? "?"), \(pipeline.str("source") ?? "?"), \((pipeline.str("sha") ?? "").prefix(8))"
         if let created = pipeline.str("created_at") { line += ", \(short(created))" }
-        if let name = pipeline.str("name")?.nilIfBlank { line += " — \(GitLabText.oneLine(name, max: 90))" }
+        if let name = pipeline.str("name")?.nilIfBlank { line += " — \(FeatureText.oneLine(name, max: 90))" }
         return line
     }
 
     static func pipelineDetail(_ pipeline: JSONValue) -> String {
         var lines = ["Pipeline \(pipeline.str("id") ?? "?")" + (pipeline.str("iid").map { " (#\($0))" } ?? "")
-            + (pipeline.str("name")?.nilIfBlank.map { ": \(GitLabText.oneLine($0, max: 160))" } ?? "")]
+            + (pipeline.str("name")?.nilIfBlank.map { ": \(FeatureText.oneLine($0, max: 160))" } ?? "")]
         lines.append("Status: \(pipeline.str("status") ?? "unknown")"
             + (pipeline.str("detailed_status", "label").map { " (\($0))" } ?? ""))
         lines.append("Ref: \(pipeline.str("ref") ?? "?")\(pipeline.flag("tag") == true ? " (tag)" : "")  "
@@ -259,7 +244,7 @@ enum GitLabRenderer {
         if let elapsed = duration(seconds: pipeline.at("duration")?.doubleNumber) { timing += "  Duration: \(elapsed)" }
         if let coverage = pipeline.str("coverage") { timing += "  Coverage: \(coverage)%" }
         lines.append(timing)
-        if let errors = pipeline.str("yaml_errors")?.nilIfBlank { lines.append("YAML errors: \(GitLabText.oneLine(errors, max: 400))") }
+        if let errors = pipeline.str("yaml_errors")?.nilIfBlank { lines.append("YAML errors: \(FeatureText.oneLine(errors, max: 400))") }
         if let url = pipeline.str("web_url") { lines.append("URL: \(url)") }
         return lines.joined(separator: "\n")
     }
@@ -305,7 +290,7 @@ enum GitLabRenderer {
     // MARK: Releases
 
     static func releaseLine(_ release: JSONValue) -> String {
-        var line = "\(release.str("tag_name") ?? "?") — \(GitLabText.oneLine(release.str("name"), max: 100))"
+        var line = "\(release.str("tag_name") ?? "?") — \(FeatureText.oneLine(release.str("name"), max: 100))"
         line += ", released \(short(release.str("released_at")))"
         if release.flag("upcoming_release") == true { line += " (upcoming)" }
         if let author = release.str("author", "username") { line += ", @\(author)" }
@@ -313,7 +298,7 @@ enum GitLabRenderer {
     }
 
     static func releaseDetail(_ release: JSONValue, bodyBytes: Int = 6_000) -> String {
-        var lines = ["Release \(release.str("tag_name") ?? "?"): \(GitLabText.oneLine(release.str("name"), max: 200))"]
+        var lines = ["Release \(release.str("tag_name") ?? "?"): \(FeatureText.oneLine(release.str("name"), max: 200))"]
         lines.append("Released: \(short(release.str("released_at")))  Created: \(short(release.str("created_at")))"
             + (release.flag("upcoming_release") == true ? "  (upcoming)" : ""))
         if let author = release.str("author", "username") { lines.append("Author: @\(author)") }
@@ -380,17 +365,7 @@ enum GitLabLogDigest {
             line = rest[name.endIndex...]
         }
         // 2026-12-08T17:03:50.123456Z 00O message (timestamped traces)
-        let utf8 = line.utf8
-        guard utf8.count > 20 else { return line }
-        let fifth = utf8[utf8.index(utf8.startIndex, offsetBy: 4)]
-        let eleventh = utf8[utf8.index(utf8.startIndex, offsetBy: 10)]
-        guard fifth == UInt8(ascii: "-"), eleventh == UInt8(ascii: "T"),
-              let space = line.firstIndex(of: " "),
-              line.distance(from: line.startIndex, to: space) <= 34,
-              line[line.index(before: space)] == "Z" else {
-            return line
-        }
-        var rest = line[line.index(after: space)...]
+        guard var rest = FeatureText.dropTimestamp(line) else { return line }
         // Stream marker: two hex digits, O or E, optional "+", then a space.
         let marker = rest.prefix(5)
         if marker.count >= 4, marker.prefix(2).allSatisfy(\.isHexDigit),
@@ -405,66 +380,16 @@ enum GitLabLogDigest {
         return rest
     }
 
-    static func lines(of log: String) -> [Substring] {
-        var text = Substring(clean(log))
-        if text.hasPrefix("\u{FEFF}") { text = text.dropFirst() }
-        var lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(stripPrefix)
-        while let last = lines.last, last.isEmpty { lines.removeLast() }
-        return lines
-    }
-
-    static func errorLines(_ lines: [Substring]) -> [(number: Int, text: Substring)] {
+    static func render(log: String, tail: Int, includeErrors: Bool, grep: String?, maxBytes: Int) -> String {
+        let lines = FeatureText.logLines(clean(log), strip: stripPrefix)
         let markers = ["error:", "error ", "fatal:", "failed", "exception", "panic:", "traceback"]
-        return lines.enumerated().filter { entry in
-            let lowered = entry.element.lowercased()
-            return markers.contains(where: lowered.contains)
-        }.map { ($0.offset + 1, $0.element) }
-    }
-
-    static func render(
-        log: String,
-        tail: Int,
-        includeErrors: Bool,
-        grep: String?,
-        maxBytes: Int
-    ) -> String {
-        let lines = lines(of: log)
-        var sections: [String] = ["Log: \(lines.count) lines, \(log.utf8.count) bytes."]
-        let budget = max(maxBytes, 1_000)
-        var used = 0
-
-        func numbered(_ entries: [(number: Int, text: Substring)], cap: Int) -> String {
-            entries.suffix(cap).map { "\($0.number): \(GitLabText.oneLine(String($0.text), max: 400))" }
-                .joined(separator: "\n")
-        }
-
-        if includeErrors {
-            let errors = errorLines(lines)
-            if errors.isEmpty {
-                sections.append("Error lines: none found.")
-            } else {
-                let text = GitLabText.clip(numbered(errors, cap: 60), maxBytes: budget / 3, keep: .tail)
-                used += text.utf8.count
-                sections.append("Error lines (\(errors.count) found, last \(min(errors.count, 60)) shown):\n\(text)")
-            }
-        }
-        if let grep = grep?.nilIfBlank {
-            let needle = grep.lowercased()
-            let matches = lines.enumerated().filter { $0.element.lowercased().contains(needle) }
-                .map { (number: $0.offset + 1, text: $0.element) }
-            if matches.isEmpty {
-                sections.append("Lines matching \"\(grep)\": none.")
-            } else {
-                let text = GitLabText.clip(numbered(matches, cap: 80), maxBytes: budget / 3, keep: .tail)
-                used += text.utf8.count
-                sections.append("Lines matching \"\(grep)\" (\(matches.count) found, last \(min(matches.count, 80)) shown):\n\(text)")
-            }
-        }
-        if tail > 0 {
-            let shown = lines.suffix(tail)
-            let text = GitLabText.clip(shown.joined(separator: "\n"), maxBytes: max(budget - used, 500), keep: .tail)
-            sections.append("Last \(shown.count) lines:\n\(text)")
-        }
-        return sections.joined(separator: "\n\n")
+        return FeatureText.logExcerpt(
+            lines: lines,
+            byteCount: log.utf8.count,
+            errors: includeErrors ? FeatureText.lines(lines, containing: markers) : nil,
+            grep: grep,
+            tail: tail,
+            maxBytes: maxBytes
+        )
     }
 }

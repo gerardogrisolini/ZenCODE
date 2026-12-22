@@ -80,11 +80,6 @@ public actor SwiftFeatureRuntime {
     nonisolated var screenCaptureStopRequestCount: Int {
         screenCaptureStopRequestCounter.withLock { $0 }
     }
-    /// Runs the `swift build` (and `strip`) of a feature package once
-    /// ``buildFeature(manifestURL:arguments:)`` has validated it; `nil` runs
-    /// the real build. Internal seam: tests inject a build that does not run
-    /// `swift build`.
-    var featureBuildExecutor: SwiftFeatureBuildExecutor?
 
     public init(
         features explicitFeatures: [SwiftFeatureBundle]? = nil,

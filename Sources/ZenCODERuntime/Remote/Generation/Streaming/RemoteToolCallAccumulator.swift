@@ -69,7 +69,8 @@ public struct RemoteToolCallAccumulator {
         partialsByIndex[index] = partial
     }
 
-    public mutating func ingestResponseToolCallArgumentsDelta(_ event: [String: Any]) {
+    /// The call an arguments event belongs to, with the identifiers it carries.
+    private mutating func argumentsTarget(of event: [String: Any]) -> (index: Int, partial: PartialToolCall) {
         let index = responseIndex(from: event)
         var partial = partialsByIndex[index] ?? PartialToolCall()
         if let itemID = stringValue(event["item_id"]), !itemID.isEmpty {
@@ -80,6 +81,11 @@ public struct RemoteToolCallAccumulator {
             partial.id = callID
             indexesByCallID[callID] = index
         }
+        return (index, partial)
+    }
+
+    public mutating func ingestResponseToolCallArgumentsDelta(_ event: [String: Any]) {
+        var (index, partial) = argumentsTarget(of: event)
         if let delta = stringValue(event["delta"]), !delta.isEmpty {
             partial.arguments.append(delta)
         }
@@ -87,16 +93,7 @@ public struct RemoteToolCallAccumulator {
     }
 
     public mutating func ingestResponseToolCallArgumentsDone(_ event: [String: Any]) {
-        let index = responseIndex(from: event)
-        var partial = partialsByIndex[index] ?? PartialToolCall()
-        if let itemID = stringValue(event["item_id"]), !itemID.isEmpty {
-            partial.responseItemID = itemID
-            indexesByResponseItemID[itemID] = index
-        }
-        if let callID = stringValue(event["call_id"]), !callID.isEmpty {
-            partial.id = callID
-            indexesByCallID[callID] = index
-        }
+        var (index, partial) = argumentsTarget(of: event)
         if let name = stringValue(event["name"]), !name.isEmpty {
             partial.name = name
         }

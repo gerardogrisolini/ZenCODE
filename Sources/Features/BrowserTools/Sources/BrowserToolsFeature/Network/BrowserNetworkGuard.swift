@@ -88,12 +88,6 @@ struct BrowserNetworkRequestPolicy: Sendable {
         self.allowsLoopback = allowsLoopback
     }
 
-    init(urlPolicy: BrowserURLPolicy, resolver: any BrowserHostResolving, allowsLoopback: Bool = false) {
-        self.urlPolicy = urlPolicy
-        self.resolver = resolver
-        self.allowsLoopback = allowsLoopback
-    }
-
     /// Applies the URL, loopback, and resolved-address policy checks, resolving
     /// the request host off the cooperative thread pool so a slow or blocking
     /// DNS lookup cannot stall request interception. It is cancellation-aware:
@@ -219,6 +213,11 @@ final class BrowserNetworkGuard: Sendable {
     }
 
     deinit {
+        detach()
+    }
+
+    /// Stops consuming events and cancels the decisions in flight.
+    private func detach() {
         let (token, tasks) = state.withLock { state -> (UUID?, [Task<Void, Never>]) in
             state.isStopped = true
             state.queuedRequests.removeAll()
@@ -264,19 +263,7 @@ final class BrowserNetworkGuard: Sendable {
     }
 
     func stop() async {
-        let (token, tasks) = state.withLock { state -> (UUID?, [Task<Void, Never>]) in
-            state.isStopped = true
-            state.queuedRequests.removeAll()
-            let token = state.handlerToken
-            state.handlerToken = nil
-            let tasks = Array(state.decisionTasks.values)
-            state.decisionTasks.removeAll()
-            return (token, tasks)
-        }
-        if let token {
-            session.removeEventHandler(token)
-        }
-        tasks.forEach { $0.cancel() }
+        detach()
         _ = try? await session.send(method: "Fetch.disable")
     }
 

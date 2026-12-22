@@ -12,11 +12,6 @@
 import Foundation
 
 extension ChatSessionHost {
-    /// The open slots, in no particular order.
-    var slotIDs: [ChatSlotID] {
-        Array(slots.keys)
-    }
-
     /// The session `slotID` runs now, as the host knows it at this moment;
     /// `nil` for an unknown slot or a slot without session.
     public func incarnation(in slotID: ChatSlotID) -> ChatSessionIncarnation? {

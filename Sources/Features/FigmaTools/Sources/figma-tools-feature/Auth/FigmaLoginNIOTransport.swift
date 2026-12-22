@@ -4,22 +4,20 @@
 //
 //  Created by Gerardo Grisolini on 12/12/26.
 //
-//  SwiftNIO socket layer of the Figma sign-in server, used wherever the
-//  Network framework is unavailable (Linux). Routing and every security rule
-//  live in `FigmaLoginFlow`; this file only binds 127.0.0.1, reads one request
-//  per connection through `FigmaLoginHTTP.RequestReader` (so the request size
-//  limit is the same as on macOS), and writes the flow's response.
-//
-//  It is compiled on every platform so the macOS test run covers it too, but
-//  macOS keeps using `FigmaLoginNetworkTransport`.
+//  SwiftNIO socket layer of the Figma sign-in page, used wherever the Network
+//  framework is unavailable (Linux). Routing and every security rule live in
+//  FeatureKit's setup flow; this file only binds 127.0.0.1, reads one request
+//  per connection, and writes the flow's response. It is compiled on every
+//  platform, but macOS uses `FeatureSetupNetworkTransport`.
 //
 
+import FeatureKit
 import Foundation
 import NIOCore
 import NIOPosix
 import Synchronization
 
-final class FigmaLoginNIOTransport: FigmaLoginTransport {
+final class FigmaLoginNIOTransport: FeatureSetupTransport {
     private struct Lifecycle: Sendable {
         var group: MultiThreadedEventLoopGroup?
         var channel: (any Channel)?
@@ -30,7 +28,7 @@ final class FigmaLoginNIOTransport: FigmaLoginTransport {
 
     init() {}
 
-    func start(flow: FigmaLoginFlow) async throws -> UInt16 {
+    func start(handler: any FeatureSetupRequestHandler) async throws -> UInt16 {
         // One event loop is plenty for a single browser tab; it is created
         // here, not in `init`, so a transport that never starts owns no threads.
         let group: MultiThreadedEventLoopGroup? = lifecycle.withLock { lifecycle in
@@ -40,7 +38,7 @@ final class FigmaLoginNIOTransport: FigmaLoginTransport {
             return group
         }
         guard let group else {
-            throw FigmaToolsError.loginFailed("the sign-in page was stopped.")
+            throw handler.error(.stopped)
         }
 
         let channel: any Channel
@@ -50,7 +48,7 @@ final class FigmaLoginNIOTransport: FigmaLoginTransport {
                 .serverChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
                 .childChannelInitializer { channel in
                     channel.eventLoop.makeCompletedFuture {
-                        try channel.pipeline.syncOperations.addHandler(FigmaLoginNIOConnectionHandler(flow: flow))
+                        try channel.pipeline.syncOperations.addHandler(FigmaLoginNIOConnectionHandler(handler: handler))
                     }
                 }
                 // Loopback only, never a wildcard address: the page is for this machine.
@@ -58,7 +56,7 @@ final class FigmaLoginNIOTransport: FigmaLoginTransport {
                 .get()
         } catch {
             stop()
-            throw FigmaToolsError.loginFailed("unable to start the local sign-in page. \(error.localizedDescription)")
+            throw handler.error(.unableToStart(error.localizedDescription))
         }
 
         let isStillRunning = lifecycle.withLock { lifecycle -> Bool in
@@ -68,19 +66,16 @@ final class FigmaLoginNIOTransport: FigmaLoginTransport {
         }
         guard isStillRunning else {
             channel.close(promise: nil)
-            throw FigmaToolsError.loginFailed("the sign-in page was stopped.")
+            throw handler.error(.stopped)
         }
         guard let port = channel.localAddress?.port, let boundPort = UInt16(exactly: port) else {
             stop()
-            throw FigmaToolsError.loginFailed("the local sign-in page did not report a port.")
+            throw handler.error(.missingPort)
         }
 
         // A listener that dies on its own must fail the wait; after `stop()`
         // the result is already resolved and this is a no-op.
-        let state = flow.state
-        channel.closeFuture.whenComplete { _ in
-            state.resumeResult(with: .failure(FigmaToolsError.loginFailed("the sign-in page was stopped.")))
-        }
+        channel.closeFuture.whenComplete { _ in handler.fail(.stopped) }
         return boundPort
     }
 
@@ -105,12 +100,12 @@ final class FigmaLoginNIOTransport: FigmaLoginTransport {
 private final class FigmaLoginNIOConnectionHandler: ChannelInboundHandler, @unchecked Sendable {
     typealias InboundIn = ByteBuffer
 
-    private let flow: FigmaLoginFlow
-    private var reader = FigmaLoginHTTP.RequestReader()
+    private let handler: any FeatureSetupRequestHandler
+    private var reader = FeatureSetupHTTP.RequestReader()
     private var didDecideResponse = false
 
-    init(flow: FigmaLoginFlow) {
-        self.flow = flow
+    init(handler: any FeatureSetupRequestHandler) {
+        self.handler = handler
     }
 
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
@@ -125,17 +120,17 @@ private final class FigmaLoginNIOConnectionHandler: ChannelInboundHandler, @unch
             return
         case .tooLarge:
             didDecideResponse = true
-            Self.send(.requestTooLarge, on: channel)
+            Self.send(handler.requestTooLarge, on: channel)
         case let .request(request):
             didDecideResponse = true
-            flow.handle(request) { response in
+            handler.handle(request) { response in
                 Self.send(response, on: channel)
             }
         }
     }
 
     /// Safe from any thread: `Channel` hops to its event loop for the write.
-    private static func send(_ response: FigmaLoginHTTP.Response, on channel: any Channel) {
+    private static func send(_ response: FeatureSetupHTTP.Response, on channel: any Channel) {
         var buffer = channel.allocator.buffer(capacity: 0)
         buffer.writeBytes(response.serialized())
         channel.writeAndFlush(buffer).whenComplete { _ in

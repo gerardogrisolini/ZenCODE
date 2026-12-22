@@ -125,17 +125,6 @@ package struct RealtimeToolCall: Sendable, Equatable {
         }
     }
 
-    /// Builds a call from an already parsed arguments dictionary, as Gemini
-    /// sends it. A dictionary that cannot be represented as JSON yields empty,
-    /// invalid arguments.
-    package init(id: String, wireName: String, argumentsObject: [String: Any]) {
-        if case let .object(object)? = RealtimeWireJSON.jsonValue(argumentsObject) {
-            self.init(id: id, wireName: wireName, arguments: object)
-        } else {
-            self.init(id: id, wireName: wireName, arguments: [:], argumentsAreValid: false)
-        }
-    }
-
     /// The arguments as a JSON-compatible dictionary, materialized on demand.
     package var argumentsObject: [String: Any] {
         arguments.mapValues(\.jsonObject)

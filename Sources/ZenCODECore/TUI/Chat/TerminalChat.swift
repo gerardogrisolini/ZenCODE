@@ -199,27 +199,8 @@ public final class TerminalChat {
     /// The recompute in flight; one at a time, as the panel's `reload()`.
     var artifactsUnreadRefreshTask: Task<Void, Never>?
     var optionalCommandAvailability = TerminalOptionalCommandAvailability.load()
-    /// Reads and replaces the user's crontab for `/cron`. Tests install a
-    /// stand-in so no command ever touches the real crontab.
-    var crontabClient: any CrontabClient = SystemCrontabClient()
-    /// Runs a scheduled prompt immediately for `/cron run`. Tests install a
-    /// stand-in so no command ever launches a real job.
-    var cronJobRunner: any CronJobRunning = SystemCronJobRunner()
-    /// Finds the `zen` that ZenCRON will start, given the `PATH` of the ZenCODE
-    /// block, for `/cron add`. Tests install a stand-in so no command depends
-    /// on what is installed on the machine.
-    var cronZenLocator: @Sendable (String) -> String? = { ZenCronJobCommand.locateZen(onPath: $0) }
-    /// Checks the ZenCRON host that the lines written by `/cron add` run: it
-    /// must be installed by `zen --setup` and answer `--zencron-version`. Throws a
-    /// `ZenCrontabError` otherwise. Tests install a stand-in so no command
-    /// depends on what is installed on the machine nor starts a real process.
-    var cronZenCRONLocator: @Sendable () async throws -> ZenCRONInstallation.InstalledExecutable = {
-        try await ZenCRONInstallation.checkedInstalledExecutable()
-    }
-    /// The `/cron run` in flight; at most one runs at a time. Only its own task
-    /// clears it, once the report is written. Chat teardown cancels the task
-    /// (which terminates the child) without clearing it.
-    var activeCronRun: (number: Int, task: Task<Void, Never>)?
+    /// Runs `/cron`; it keeps the `/cron run` in flight.
+    let cronCommand = ChannelCronCommand()
     public let statusBar: TerminalStatusBar
 
     /// A terminal chat in a slot of `sessionHost` when one is given, whose
@@ -450,7 +431,7 @@ public final class TerminalChat {
         // passes here. The runner sends SIGTERM synchronously from its
         // cancellation handler, so the child is signalled even if ZenCODE
         // exits right after; the cancelled task prints no report.
-        activeCronRun?.task.cancel()
+        cronCommand.cancelActiveRun()
         // The slot's Telegram channel, if `/telegram on` created one: the
         // turn's Telegram side, the shared-chat relay, and the control
         // service, in that order, before the terminal's own services stop.

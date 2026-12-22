@@ -11,17 +11,6 @@
 import Foundation
 
 extension TerminalChatRenderCoordinator {
-    /// Rows the sub-agent section still owns at the current cursor position.
-    /// Zero once any other output has been written after it.
-    var ownedSubAgentOverviewRowCount: Int {
-        guard let block = activeSubAgentOverviewBlock,
-              ownsScreenReceipt(block.screenAnchor),
-              block.writeSequence == emittedWriteCount else {
-            return 0
-        }
-        return block.rows
-    }
-
     /// Fences live rewrite regions while the status bar changes its reserved rows.
     ///
     /// The status bar writes outside this coordinator. Ordinary Chat repaints

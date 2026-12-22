@@ -399,45 +399,46 @@ extension TerminalTelegramControlService {
         try ensureCurrentWireGeneration(wireGeneration)
     }
 
-    func editMessageText(
-        _ text: String, chatID: Int64, messageID: Int,
-        fence: TerminalTelegramWireFence
+    /// Runs one effect on an existing message of `chatID`, inside its fence.
+    private func onWire(
+        chatID: Int64,
+        fence: TerminalTelegramWireFence,
+        _ effect: (TerminalTelegramAPIClient) async throws -> Void
     ) async throws {
         let topicID = fence.lease.effectiveMessageThreadID
         let wireGeneration = try await beginWireEffect(fence: fence, chatID: chatID, topicID: topicID)
         defer { endWireEffect(fence: fence) }
-        let settings = try telegramSettings()
-        let token = try telegramToken(from: settings)
-        try await wireClient(token: token, generation: wireGeneration, fence: fence, chatID: chatID, topicID: topicID)
-            .editMessageText(text, chatID: chatID, messageID: messageID, governor: rateGovernor)
+        let token = try telegramToken(from: telegramSettings())
+        try await effect(
+            wireClient(token: token, generation: wireGeneration, fence: fence, chatID: chatID, topicID: topicID)
+        )
         try ensureCurrentWireGeneration(wireGeneration)
+    }
+
+    func editMessageText(
+        _ text: String, chatID: Int64, messageID: Int,
+        fence: TerminalTelegramWireFence
+    ) async throws {
+        try await onWire(chatID: chatID, fence: fence) {
+            try await $0.editMessageText(text, chatID: chatID, messageID: messageID, governor: rateGovernor)
+        }
     }
 
     func editMessageReplyMarkup(
         _ markup: TerminalTelegramReplyMarkup?, chatID: Int64, messageID: Int,
         fence: TerminalTelegramWireFence
     ) async throws {
-        let topicID = fence.lease.effectiveMessageThreadID
-        let wireGeneration = try await beginWireEffect(fence: fence, chatID: chatID, topicID: topicID)
-        defer { endWireEffect(fence: fence) }
-        let settings = try telegramSettings()
-        let token = try telegramToken(from: settings)
-        try await wireClient(token: token, generation: wireGeneration, fence: fence, chatID: chatID, topicID: topicID)
-            .editMessageReplyMarkup(markup, chatID: chatID, messageID: messageID, governor: rateGovernor)
-        try ensureCurrentWireGeneration(wireGeneration)
+        try await onWire(chatID: chatID, fence: fence) {
+            try await $0.editMessageReplyMarkup(markup, chatID: chatID, messageID: messageID, governor: rateGovernor)
+        }
     }
 
     func deleteMessage(
         chatID: Int64, messageID: Int, fence: TerminalTelegramWireFence
     ) async throws {
-        let topicID = fence.lease.effectiveMessageThreadID
-        let wireGeneration = try await beginWireEffect(fence: fence, chatID: chatID, topicID: topicID)
-        defer { endWireEffect(fence: fence) }
-        let settings = try telegramSettings()
-        let token = try telegramToken(from: settings)
-        try await wireClient(token: token, generation: wireGeneration, fence: fence, chatID: chatID, topicID: topicID)
-            .deleteMessage(chatID: chatID, messageID: messageID, governor: rateGovernor)
-        try ensureCurrentWireGeneration(wireGeneration)
+        try await onWire(chatID: chatID, fence: fence) {
+            try await $0.deleteMessage(chatID: chatID, messageID: messageID, governor: rateGovernor)
+        }
     }
 
     public func answerCallbackQuery(

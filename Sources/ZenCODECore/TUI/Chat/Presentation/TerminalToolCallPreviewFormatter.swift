@@ -117,7 +117,7 @@ struct TerminalToolCallPreviewFormatter: Sendable {
         let endedOnScreen: Bool
     }
 
-    private static let tabWidth = 4
+    static let tabWidth = 4
 
     private static let contentParameters: [String: ParameterRole] = [
         "path": .path,
@@ -146,7 +146,7 @@ struct TerminalToolCallPreviewFormatter: Sendable {
 
     /// The section headers of a Begin Patch payload, as `local.applyPatch`
     /// reads them.
-    private static let patchSectionPrefixes = ["*** Add File: ", "*** Update File: ", "*** Delete File: "]
+    static let patchSectionPrefixes = ["*** Add File: ", "*** Update File: ", "*** Delete File: "]
 
     /// The drawn tool named `name`, compared on letters and digits only and
     /// without case, so `local_write` is `local.write`; `nil` for any
@@ -180,55 +180,55 @@ struct TerminalToolCallPreviewFormatter: Sendable {
 
     /// Colors and repaints are written only to an interactive terminal; any
     /// other channel receives plain text without carriage returns.
-    private let isInteractive: Bool
+    let isInteractive: Bool
     /// The chat margin that the writer places before the first visible cell of
     /// a row; a repaint rewrites it after its carriage return.
-    private let lineInset: String
-    private let palette: TerminalMarkdownPalette
+    let lineInset: String
+    let palette: TerminalMarkdownPalette
 
-    private var tool: DrawnTool?
-    private var headerIsOpen = false
+    var tool: DrawnTool?
+    var headerIsOpen = false
     /// The open argument when it is drawn; `nil` between arguments and inside
     /// an argument that is not drawn.
-    private var parameter: ParameterRole?
+    var parameter: ParameterRole?
     /// The reading of the open argument when it is an edit list: it keeps its
     /// place in the JSON across fragments, and across an interruption.
-    private var editList = EditListDecoder()
-    private var path = ""
-    private var language: String?
+    var editList = EditListDecoder()
+    var path = ""
+    var language: String?
     /// The classification of the lines of the open patch argument, kept
     /// across its lines, and across an interruption.
-    private var diffState = TerminalCodeBlockRenderer.DiffState()
+    var diffState = TerminalCodeBlockRenderer.DiffState()
     /// The raw text of the current line of the open patch argument, from its
     /// start: an interruption ends its row on screen, not the line.
-    private var patchLine = ""
+    var patchLine = ""
     /// An interruption split the current patch line across rows: none of
     /// them is repainted.
-    private var patchLineIsSplit = false
+    var patchLineIsSplit = false
     /// The name of the open patch argument (`patch` or `diff`).
-    private var patchArgument = ""
+    var patchArgument = ""
     /// The raw text each patch argument of the call received, by name: the
     /// patch the call applies names its target (``DrawnCall/path``).
-    private var patchTexts: [String: String] = [:]
+    var patchTexts: [String: String] = [:]
     /// What the source rows already repainted left open (a block comment, a
     /// multi-line string), kept across rows and across an interruption like the
     /// state of a code block, so a row inside a construct that spans rows is
     /// colored as it is in the block the text ends up in. Each source (an
     /// argument, a string of an edit list) starts from nothing, and a patch,
     /// whose lines the code block highlights one at a time, never uses it.
-    private var syntaxState = TerminalCodeBlockRenderer.SyntaxState()
+    var syntaxState = TerminalCodeBlockRenderer.SyntaxState()
     /// The terminal-safe text written on the current source row, without the
     /// inset and the marker.
-    private var row = ""
-    private var rowWidth = 0
-    private var rowIsPrintableASCII = true
+    var row = ""
+    var rowWidth = 0
+    var rowIsPrintableASCII = true
     /// A carriage return ended the row: a line feed right after it completes
     /// the same CRLF break instead of starting another row.
-    private var swallowsLineFeed = false
+    var swallowsLineFeed = false
     /// An interruption ended a non-empty source row on screen: a line break
     /// right after the call reopens completes that row instead of drawing an
     /// empty one that is not in the source.
-    private var rowWasEndedByInterruption = false
+    var rowWasEndedByInterruption = false
 
     init(
         isInteractive: Bool,
@@ -248,7 +248,7 @@ struct TerminalToolCallPreviewFormatter: Sendable {
     /// A drawn call was interrupted by other output and is remembered: none of
     /// its rows is open on screen until its next drawn text
     /// (``resumes(with:)``), and its end or a new call forgets it.
-    private(set) var isSuspended = false
+    var isSuspended = false
 
     /// Whether `preview` reopens the suspended call: text of an argument it
     /// draws that writes something. The caller prepares the transcript
@@ -479,7 +479,7 @@ struct TerminalToolCallPreviewFormatter: Sendable {
     /// Repaints and ends the current source row, if there is one, with the
     /// marker of the argument open now: the one of its text, or the one of the
     /// string of an edit list that is open. The line of a patch ends with it.
-    private mutating func closeRow(columns: () -> Int) -> String {
+    mutating func closeRow(columns: () -> Int) -> String {
         switch parameter {
         case let .code(marker):
             return closeRow(marker: marker, columns: columns)
@@ -493,7 +493,7 @@ struct TerminalToolCallPreviewFormatter: Sendable {
         }
     }
 
-    private mutating func closeRow(marker: CodeMarker?, columns: () -> Int) -> String {
+    mutating func closeRow(marker: CodeMarker?, columns: () -> Int) -> String {
         guard !row.isEmpty else {
             resetRow()
             return ""
@@ -505,423 +505,5 @@ struct TerminalToolCallPreviewFormatter: Sendable {
         ) + "\n"
         resetRow()
         return output
-    }
-
-    // MARK: - Header
-
-    /// The path is only accumulated: it selects the language of the source
-    /// text and identifies the call, but the header stays the tool name alone,
-    /// so it is the same whether the path arrives before or after the source
-    /// text, and nothing is written. The compact tool block shows the path on
-    /// its status row.
-    private mutating func appendPath(_ text: String) -> String {
-        path += text
-        return ""
-    }
-
-    private func headerTitle() -> String {
-        guard let tool else {
-            return ""
-        }
-        let title = "\(ToolCallPresentation.toolIcon(for: tool.name))  \(tool.name)"
-        return styled(title, TerminalStyle.Tool.title)
-    }
-
-    /// Reopens the header of the suspended call with the tool name alone and
-    /// closes it at once: only source text reopens a call, and it goes on from
-    /// the row after the header.
-    private mutating func reopen() -> String {
-        isSuspended = false
-        headerIsOpen = true
-        return headerTitle() + closeHeader()
-    }
-
-    private mutating func closeHeader() -> String {
-        guard headerIsOpen else {
-            return ""
-        }
-        headerIsOpen = false
-        return "\n"
-    }
-
-    // MARK: - Source rows
-
-    /// One scalar of an edit list: the source text it decodes to is drawn row
-    /// by row with the marker of its string, and the end of a string closes
-    /// its row, as the end of the `old` or `new` argument of `local.edit`
-    /// does. Edits follow one another without a separator.
-    private mutating func appendEdit(
-        _ scalar: Unicode.Scalar,
-        columns: () -> Int
-    ) -> String {
-        var output = ""
-        for event in editList.consume(scalar) {
-            switch event {
-            case let .scalar(decoded, marker):
-                output += appendCode(decoded, marker: marker, columns: columns)
-            case let .stringEnded(marker):
-                output += closeRow(marker: marker, columns: columns)
-                // The next string is another source.
-                syntaxState = TerminalCodeBlockRenderer.SyntaxState()
-            }
-        }
-        return output
-    }
-
-    // MARK: - Patch rows
-
-    /// One scalar of a patch: it is written with the rules of source text
-    /// without a marker and kept in the raw text of its line, and a line break
-    /// ends the line (see ``ParameterRole/patch``).
-    private mutating func appendPatch(
-        _ scalar: Unicode.Scalar,
-        columns: () -> Int
-    ) -> String {
-        if Self.absorbsLineBreak(
-            scalar,
-            rowWasEnded: &rowWasEndedByInterruption,
-            pairsLineFeed: &swallowsLineFeed
-        ) {
-            // The line break that completes a row an interruption ended ends
-            // its line too; the line feed of a CRLF has no line open.
-            if !patchLine.isEmpty {
-                _ = completePatchLine(columns: columns)
-            }
-            return ""
-        }
-        switch scalar {
-        case "\n", "\r":
-            let output = completePatchLine(columns: columns) + "\n"
-            resetRow()
-            swallowsLineFeed = scalar == "\r"
-            return output
-        default:
-            patchLine.unicodeScalars.append(scalar)
-            return appendSourceScalar(scalar, marker: nil)
-        }
-    }
-
-    /// Classifies the patch line that ended, and returns the repaint of its
-    /// row when the row holds the whole line and can be repainted. A file
-    /// header selects the language of the lines that follow it.
-    private mutating func completePatchLine(columns: () -> Int) -> String {
-        let kind = diffState.classify(patchLine)
-        let output: String
-        if patchLineIsSplit {
-            output = ""
-        } else {
-            let language = language
-            let palette = palette
-            output = repaint(
-                marker: nil,
-                background: TerminalCodeBlockRenderer.diffRowTint(kind, palette: palette),
-                columns: columns
-            ) {
-                TerminalCodeBlockRenderer.renderDiffLine(
-                    $0,
-                    sourceLanguage: language,
-                    kind: kind,
-                    palette: palette
-                )
-            }
-        }
-        if let value = Self.patchFileHeaderPath(in: patchLine, kind: kind) {
-            // A header without a usable path (`/dev/null`) leaves only the
-            // diff colors.
-            language = TextUtilities.normalizedPatchPath(value, stripTabSuffix: true)
-                .flatMap(ToolLanguageHint.hint(forPath:))
-        }
-        patchLine = ""
-        patchLineIsSplit = false
-        return output
-    }
-
-    /// Ends the patch line open at the end of its argument, and its row.
-    private mutating func closePatchRow(columns: () -> Int) -> String {
-        let repainted = patchLine.isEmpty ? "" : completePatchLine(columns: columns)
-        let output = row.isEmpty ? "" : repainted + "\n"
-        resetRow()
-        return output
-    }
-
-    /// Ends the row of the open patch line on screen before other output, but
-    /// not the line, which goes on after the call reopens.
-    private mutating func suspendPatchRow() -> String {
-        guard !row.isEmpty else {
-            resetRow()
-            return ""
-        }
-        patchLineIsSplit = true
-        resetRow()
-        return "\n"
-    }
-
-    /// The raw path a patch line names when it is a file header: a Begin Patch
-    /// section line, or a `+++ ` line classified as a header.
-    private static func patchFileHeaderPath(
-        in line: String,
-        kind: TerminalCodeBlockRenderer.DiffLineKind
-    ) -> String? {
-        // Diff markers are ASCII bytes, so prefixes are compared on UTF-8.
-        let prefix = patchSectionPrefixes.first { line.utf8.starts(with: $0.utf8) }
-            ?? (kind == .header && line.utf8.starts(with: "+++ ".utf8) ? "+++ " : nil)
-        guard let prefix else {
-            return nil
-        }
-        return String(decoding: line.utf8.dropFirst(prefix.utf8.count), as: UTF8.self)
-    }
-
-    /// The target the tool block shows for the patch the call applies: the
-    /// text of `patch` unless it is empty, otherwise the one of `diff`, as
-    /// `local.applyPatch` chooses; empty when it names no file.
-    private func patchTarget() -> String {
-        let patch = patchTexts["patch"].flatMap { $0.isEmpty ? nil : $0 }
-            ?? patchTexts["diff"]
-            ?? ""
-        return ToolCallPresentation.patchDisplayTarget(from: ["patch": patch]) ?? ""
-    }
-
-    /// Whether `scalar` is a line break that completes a row already ended on
-    /// screen, and so writes nothing: the line break right after an
-    /// interruption that ended a row, or the line feed of a CRLF whose carriage
-    /// return ended the row. `rowWasEnded` and `pairsLineFeed` are the state of
-    /// ``rowWasEndedByInterruption`` and ``swallowsLineFeed``, updated as the
-    /// scalar changes them.
-    private static func absorbsLineBreak(
-        _ scalar: Unicode.Scalar,
-        rowWasEnded: inout Bool,
-        pairsLineFeed: inout Bool
-    ) -> Bool {
-        if rowWasEnded {
-            rowWasEnded = false
-            if scalar == "\n" || scalar == "\r" {
-                // The interruption already broke this row on screen.
-                pairsLineFeed = scalar == "\r"
-                return true
-            }
-        }
-        if pairsLineFeed {
-            pairsLineFeed = false
-            if scalar == "\n" {
-                return true
-            }
-        }
-        return false
-    }
-
-    private mutating func appendCode(
-        _ scalar: Unicode.Scalar,
-        marker: CodeMarker?,
-        columns: () -> Int
-    ) -> String {
-        if Self.absorbsLineBreak(
-            scalar,
-            rowWasEnded: &rowWasEndedByInterruption,
-            pairsLineFeed: &swallowsLineFeed
-        ) {
-            return ""
-        }
-        switch scalar {
-        case "\n", "\r":
-            // CRLF and a lone CR break the row like LF, as the tool blocks
-            // normalize them; neither reaches the terminal as a cursor move.
-            // An empty row still carries its marker and, when it has one, the
-            // tint of the whole row: the repaint reaches the right edge from
-            // the marker alone. A channel that is not interactive, or a row
-            // too narrow to repaint, keeps the plain marker.
-            let rowText: String
-            if row.isEmpty {
-                let repainted = repaintSourceRow(
-                    marker: marker,
-                    background: rowBackground(marker),
-                    columns: columns
-                )
-                rowText = repainted.isEmpty ? markerText(marker) : repainted
-            } else {
-                rowText = repaintSourceRow(
-                    marker: marker,
-                    background: rowBackground(marker),
-                    columns: columns
-                )
-            }
-            let output = rowText + "\n"
-            resetRow()
-            swallowsLineFeed = scalar == "\r"
-            return output
-        default:
-            return appendSourceScalar(scalar, marker: marker)
-        }
-    }
-
-    /// One scalar of source text that is not a line break, written on the
-    /// current row.
-    private mutating func appendSourceScalar(
-        _ scalar: Unicode.Scalar,
-        marker: CodeMarker?
-    ) -> String {
-        switch scalar {
-        case "\t":
-            // Tabs are expanded from the source column zero, not from the
-            // marker, as the diff renderer does.
-            let spaces = Self.tabWidth - rowWidth % Self.tabWidth
-            return appendRowText(String(repeating: " ", count: spaces), marker: marker)
-        default:
-            // A control scalar becomes its visible picture, a bidi or join
-            // control the replacement glyph: the text written and the text
-            // highlighted are the same terminal-safe text.
-            return appendRowText(
-                TerminalCodeBlockRenderer.terminalSafeSourceLine(String(scalar)),
-                marker: marker
-            )
-        }
-    }
-
-    private mutating func appendRowText(_ text: String, marker: CodeMarker?) -> String {
-        guard !text.isEmpty else {
-            return ""
-        }
-        let output = (row.isEmpty ? markerText(marker) : "") + text
-        row += text
-        rowWidth += TerminalANSIText.visibleWidth(text)
-        if rowIsPrintableASCII {
-            rowIsPrintableASCII = text.unicodeScalars.allSatisfy {
-                (0x20...0x7E).contains($0.value)
-            }
-        }
-        return output
-    }
-
-    /// The colored copy of the current source row, written over the plain one
-    /// from its first cell, or nothing when that copy could cover different
-    /// cells. The width is read last, only for a row that would otherwise be
-    /// repainted.
-    ///
-    /// The row is highlighted with what the rows before it left open
-    /// (``syntaxState``), and leaves open what it opens. It is tokenized
-    /// whether or not it is repainted: a row with non-ASCII text or wider than
-    /// the terminal is not repainted but still opens or closes a comment. A
-    /// channel that is not interactive repaints nothing, so nothing is
-    /// tokenized. A row that an interruption ended is a row of its own.
-    private mutating func repaintSourceRow(
-        marker: CodeMarker?,
-        background: String?,
-        columns: () -> Int
-    ) -> String {
-        let language = language
-        let palette = palette
-        var state = syntaxState
-        var isHighlighted = false
-        let output = repaint(marker: marker, background: background, columns: columns) {
-            isHighlighted = true
-            return TerminalCodeBlockRenderer.renderLine(
-                $0,
-                language: language,
-                palette: palette,
-                syntaxState: &state
-            )
-        }
-        if isInteractive, !isHighlighted, !row.isEmpty {
-            _ = TerminalCodeBlockRenderer.renderLine(
-                row,
-                language: language,
-                palette: palette,
-                syntaxState: &state
-            )
-        }
-        syntaxState = state
-        return output
-    }
-
-    /// ``repaintSourceRow(marker:background:columns:)`` with the colored copy
-    /// of the row that `highlight` returns, called only for a row that may be
-    /// repainted.
-    /// A row with a `background` tint is repainted even when its colors would
-    /// look the same, since the tint alone changes it.
-    private func repaint(
-        marker: CodeMarker?,
-        background: String?,
-        columns: () -> Int,
-        highlight: (String) -> String
-    ) -> String {
-        // A row with a tint is repainted even when it holds no source text:
-        // an empty line of an addition or a removal is still a tinted row.
-        guard isInteractive, rowIsPrintableASCII, !row.isEmpty || background != nil else {
-            return ""
-        }
-        let highlighted = highlight(row)
-        guard background != nil || highlighted != row,
-              TerminalANSIText.stripANSI(highlighted) == row else {
-            return ""
-        }
-        let markerWidth = marker.map { $0.text.utf8.count } ?? 0
-        let rowCells = TerminalTextMetrics.displayWidth(lineInset) + markerWidth + row.utf8.count
-        guard rowCells < columns() else {
-            return ""
-        }
-        let content = markerText(marker) + highlighted
-        // A row with text was written plain first: its copy goes back to the
-        // first cell and rewrites the margin. An empty row has nothing on
-        // screen yet, so its copy is its first write, and the writer places
-        // the margin before its marker; a carriage return and a margin of its
-        // own would put a second margin before the marker.
-        let start = row.isEmpty ? "" : "\r\(lineInset)"
-        guard let background else {
-            return "\(start)\(content)\(TerminalStyle.reset)"
-        }
-        // The tint covers the whole row, as the background of an artifact row
-        // does: every style reset of the row restores it, and `ESC[K` reaches
-        // the right edge without writing cells a later resize could wrap.
-        let tinted = content.replacingOccurrences(
-            of: TerminalStyle.reset,
-            with: "\(TerminalStyle.reset)\(background)"
-        )
-        return "\(start)\(background)\(tinted)\u{1B}[K\(TerminalStyle.reset)"
-    }
-
-    /// The tint of a whole row of an edit's old or new text: the one the
-    /// artifact rows of a removal or an addition carry.
-    private func rowBackground(_ marker: CodeMarker?) -> String? {
-        switch marker {
-        case .removal: palette.diffRemovalBackground
-        case .addition: palette.diffAdditionBackground
-        case nil: nil
-        }
-    }
-
-    private func markerText(_ marker: CodeMarker?) -> String {
-        guard let marker else {
-            return ""
-        }
-        let color = marker == .removal ? palette.diffRemoval : palette.diffAddition
-        return styled(marker.text, color)
-    }
-
-    private func styled(_ text: String, _ style: String) -> String {
-        isInteractive ? "\(style)\(text)\(TerminalStyle.reset)" : text
-    }
-
-    private mutating func resetRow() {
-        row = ""
-        rowWidth = 0
-        rowIsPrintableASCII = true
-        swallowsLineFeed = false
-        rowWasEndedByInterruption = false
-    }
-
-    private mutating func resetCall() {
-        tool = nil
-        isSuspended = false
-        headerIsOpen = false
-        parameter = nil
-        editList = EditListDecoder()
-        path = ""
-        language = nil
-        diffState = TerminalCodeBlockRenderer.DiffState()
-        syntaxState = TerminalCodeBlockRenderer.SyntaxState()
-        patchLine = ""
-        patchLineIsSplit = false
-        patchArgument = ""
-        patchTexts = [:]
-        resetRow()
     }
 }

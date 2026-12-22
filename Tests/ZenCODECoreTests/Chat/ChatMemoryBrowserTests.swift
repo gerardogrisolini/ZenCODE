@@ -233,7 +233,7 @@ struct ChatMemoryBrowserTests {
 
     // MARK: - Helpers
 
-    private static func profile(_ name: String) -> AgentProfile? {
+    static func profile(_ name: String) -> AgentProfile? {
         AgentProfileStore.defaultProfiles().first { $0.name == name }
     }
 }

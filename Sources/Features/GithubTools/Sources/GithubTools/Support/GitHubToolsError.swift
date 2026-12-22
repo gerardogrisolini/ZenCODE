@@ -9,9 +9,7 @@ enum GitHubSetupGuidance {
 }
 
 enum GitHubToolsError: LocalizedError, Sendable, Equatable {
-    case missingArgument(String)
     case invalidArgument(String)
-    case missingCredentials
     case authenticationRequired(tool: String)
     case confirmationRequired(tool: String)
     case repositoryNotResolved(String)
@@ -24,12 +22,8 @@ enum GitHubToolsError: LocalizedError, Sendable, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case let .missingArgument(name):
-            return "Missing required argument: \(name)."
         case let .invalidArgument(message):
             return "Invalid argument: \(message)"
-        case .missingCredentials:
-            return GitHubSetupGuidance.instruction
         case let .authenticationRequired(tool):
             return "\(tool) needs an authenticated GitHub token. \(GitHubSetupGuidance.instruction)"
         case let .confirmationRequired(tool):

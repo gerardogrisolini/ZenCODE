@@ -291,8 +291,7 @@ package struct ZenCronJobCommand: Sendable, Equatable {
     /// answers whether a candidate path is executable; by default it asks
     /// the file system.
     package static func locateZen(
-        onPath path: String,
-        isExecutableFile: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }
+        onPath path: String
     ) -> String? {
         for entry in path.split(separator: ":", omittingEmptySubsequences: true) {
             guard entry.hasPrefix("/") else { continue }
@@ -301,7 +300,7 @@ package struct ZenCronJobCommand: Sendable, Equatable {
                 directory.removeLast()
             }
             let candidate = directory == "/" ? "/\(zenExecutable)" : "\(directory)/\(zenExecutable)"
-            if isExecutableFile(candidate) {
+            if FileManager.default.isExecutableFile(atPath: candidate) {
                 return candidate
             }
         }

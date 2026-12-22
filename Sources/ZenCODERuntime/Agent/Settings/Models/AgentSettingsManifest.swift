@@ -34,37 +34,37 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
     public static let currentVersion = 15
     public static let minimumSupportedVersion = 4
 
-    public let version: Int
-    public let providers: [AgentSettingsProviderManifest]
-    public let models: [AgentSettingsModelManifest]
-    public let selectedModelID: String?
-    public let selectedThinkingSelection: AgentThinkingSelection?
-    public let telegram: AgentTelegramSettingsManifest?
-    public let voice: AgentVoiceSettingsManifest?
+    public package(set) var version: Int
+    public package(set) var providers: [AgentSettingsProviderManifest]
+    public package(set) var models: [AgentSettingsModelManifest]
+    public package(set) var selectedModelID: String?
+    public package(set) var selectedThinkingSelection: AgentThinkingSelection?
+    public package(set) var telegram: AgentTelegramSettingsManifest?
+    public package(set) var voice: AgentVoiceSettingsManifest?
     /// API keys by stable provider key (the JSON field name is unchanged).
-    public let remoteAPIKeysByProviderID: [String: String]
-    public let localExecAllowedCommands: [String]
-    public let chatGPTSubscriptionCredentials: CodexAgentCredentials?
-    public let anthropicSubscriptionCredentials: AnthropicSubscriptionCredentials?
+    public package(set) var remoteAPIKeysByProviderID: [String: String]
+    public package(set) var localExecAllowedCommands: [String]
+    public package(set) var chatGPTSubscriptionCredentials: CodexAgentCredentials?
+    public package(set) var anthropicSubscriptionCredentials: AnthropicSubscriptionCredentials?
     /// Names of the primary subscription accounts and the further accounts of
     /// the subscription providers (additive key; `nil` when there are none).
     /// The primary tokens stay in the two fields above.
-    public let subscriptionAccounts: AgentSubscriptionAccountsManifest?
+    public package(set) var subscriptionAccounts: AgentSubscriptionAccountsManifest?
     /// ISO language code (e.g. "it", "en") for the model's natural-language
     /// responses. When nil, the operating system language is used at runtime.
-    public let responseLanguage: String?
+    public package(set) var responseLanguage: String?
     /// Optional configuration for semantic memory embeddings. Legacy v11
     /// endpoint-only values decode unchanged (`model`/`providerID` nil). When
     /// the whole field is absent, the runtime may inherit the legacy endpoint
     /// environment variable; an explicit disabled value forces pure BM25
     /// retrieval.
-    public let memoryEmbedding: AgentMemoryEmbeddingSettingsManifest?
+    public package(set) var memoryEmbedding: AgentMemoryEmbeddingSettingsManifest?
     /// Opt-in usage statistics collection. Additive key, written only while `true`;
     /// a missing or mistyped value decodes as `false`.
-    public let usageStatisticsEnabled: Bool
+    public package(set) var usageStatisticsEnabled: Bool
     /// Minimum level of the opt-in diagnostic log (`nil` is off). Additive key,
     /// written as the lowercase level name; an unknown value decodes as `nil`.
-    public let diagnosticLogLevel: ZenLogLevel?
+    public package(set) var diagnosticLogLevel: ZenLogLevel?
 
     public init(
         version: Int = Self.currentVersion,
@@ -131,6 +131,31 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
         }
         self.usageStatisticsEnabled = usageStatisticsEnabled
         self.diagnosticLogLevel = diagnosticLogLevel
+    }
+
+    /// A copy with `changes` applied and every other setting kept, normalized as
+    /// a new manifest is.
+    package func updating(_ changes: (inout AgentSettingsManifest) -> Void) -> AgentSettingsManifest {
+        var copy = self
+        changes(&copy)
+        return AgentSettingsManifest(
+            version: copy.version,
+            providers: copy.providers,
+            models: copy.models,
+            selectedModelID: copy.selectedModelID,
+            selectedThinkingSelection: copy.selectedThinkingSelection,
+            telegram: copy.telegram,
+            voice: copy.voice,
+            remoteAPIKeysByProviderID: copy.remoteAPIKeysByProviderID,
+            localExecAllowedCommands: copy.localExecAllowedCommands,
+            chatGPTSubscriptionCredentials: copy.chatGPTSubscriptionCredentials,
+            anthropicSubscriptionCredentials: copy.anthropicSubscriptionCredentials,
+            subscriptionAccounts: copy.subscriptionAccounts,
+            responseLanguage: copy.responseLanguage,
+            memoryEmbedding: copy.memoryEmbedding,
+            usageStatisticsEnabled: copy.usageStatisticsEnabled,
+            diagnosticLogLevel: copy.diagnosticLogLevel
+        )
     }
 
     public init(from decoder: Decoder) throws {

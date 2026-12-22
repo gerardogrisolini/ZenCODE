@@ -33,11 +33,6 @@ final class ZenMarkdownCache<Key: Hashable & Sendable, Value: Sendable>: Sendabl
         self.capacity = max(1, capacity)
     }
 
-    /// The number of entries currently stored.
-    var count: Int {
-        storage.withLock { $0.entries.count }
-    }
-
     /// The cached value for `key`, refreshing its recency.
     func value(for key: Key) -> Value? {
         storage.withLock { storage in

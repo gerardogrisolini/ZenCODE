@@ -97,20 +97,12 @@ extension ZenCODESetupRunner {
     }
 
     static func readModelMetadata(
-        for model: AgentSettingsModelManifest,
-        promptContextWindow: (String, Int?) throws -> Int? = {
-            try promptOptionalContextWindow(forModel: $0, defaultValue: $1)
-        },
-        confirmThinkingSupport: (Bool) throws -> Bool = {
-            try promptYesNo("This model supports thinking?", defaultValue: $0)
-        },
-        selectThinkingLevels: (String, [TerminalCheckboxMenuItem<Int>], Set<Int>) throws -> Set<Int> = {
-            try promptMenuSelection(title: $0, items: $1, selected: $2)
-        }
+        for model: AgentSettingsModelManifest
     ) throws -> AgentSettingsModelManifest {
         AgentOutput.standardError.writeString("\nModel metadata for \(model.displayTitle)\n")
-        let configuredContextWindowLimit = try promptContextWindow(
-            model.modelID, model.configuredContextWindowLimit
+        let configuredContextWindowLimit = try promptOptionalContextWindow(
+            forModel: model.modelID,
+            defaultValue: model.configuredContextWindowLimit
         )
         let thinkingConfiguration = try promptThinkingSupport(
             forModel: model.modelID,
@@ -118,9 +110,7 @@ extension ZenCODESetupRunner {
             existingDefaultSelection: model.defaultThinkingSelection,
             fallbackSupport: model.provider.flatMap {
                 directDeepSeekThinkingSupport(modelID: model.modelID, baseURL: $0.baseURL)
-            },
-            confirmSupport: confirmThinkingSupport,
-            selectLevels: selectThinkingLevels
+            }
         )
         return modelWithMetadata(
             model,
@@ -295,15 +285,9 @@ extension ZenCODESetupRunner {
         forModel modelID: String,
         existingOptions: [AgentThinkingSelection]? = nil,
         existingDefaultSelection: AgentThinkingSelection? = nil,
-        fallbackSupport: ModelThinkingSupport? = nil,
-        confirmSupport: (Bool) throws -> Bool = {
-            try promptYesNo("This model supports thinking?", defaultValue: $0)
-        },
-        selectLevels: (String, [TerminalCheckboxMenuItem<Int>], Set<Int>) throws -> Set<Int> = {
-            try promptMenuSelection(title: $0, items: $1, selected: $2)
-        }
+        fallbackSupport: ModelThinkingSupport? = nil
     ) throws -> (options: [AgentThinkingSelection]?, defaultSelection: AgentThinkingSelection?) {
-        guard try confirmSupport(existingOptions?.isEmpty == false) else {
+        guard try promptYesNo("This model supports thinking?", defaultValue: existingOptions?.isEmpty == false) else {
             return (nil, nil)
         }
 
@@ -331,10 +315,10 @@ extension ZenCODESetupRunner {
         )
 
         while true {
-            let selectedIndexes = try selectLevels(
-                "Select supported thinking levels for \(modelID)",
-                menuItems,
-                defaultMenuSelection
+            let selectedIndexes = try promptMenuSelection(
+                title: "Select supported thinking levels for \(modelID)",
+                items: menuItems,
+                selected: defaultMenuSelection
             )
             let selectedOptions = selectedIndexes
                 .sorted()
@@ -474,56 +458,26 @@ extension ZenCODESetupRunner {
     /// as already configured; the caller refuses them (see `readProvider`).
     ///
     /// Esc on a family submenu returns to "Provider family"; Esc there throws
-    /// `ZenCODESetupError.cancelled`. `selectFamily` and `promptKind` (the
-    /// submenu of a family) replace the menus in tests.
+    /// `ZenCODESetupError.cancelled`.
     static func promptProviderKind(
-        configuredProviderIDs: Set<String> = [],
-        selectFamily: (
-            String,
-            [TerminalCheckboxMenuItem<SetupProviderFamily>],
-            SetupProviderFamily
-        ) -> SetupProviderFamily? = {
-            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
-        },
-        promptKind promptKindInFamily: ((SetupProviderFamily) throws -> SetupProviderKind)? = nil
+        configuredProviderIDs: Set<String> = []
     ) throws -> SetupProviderKind {
-        func promptFamily() throws -> SetupProviderFamily {
-            let selected = selectFamily(
-                "Provider family",
-                providerFamilyMenuItems(),
-                .openAI
-            )
-            guard let selected else {
-                throw ZenCODESetupError.cancelled
-            }
-            return selected
-        }
-
-        func promptKind(in family: SetupProviderFamily) throws -> SetupProviderKind {
-            if let promptKindInFamily {
-                return try promptKindInFamily(family)
-            }
-            return try promptMenuChoice(
-                title: family.submenuTitle,
-                items: providerKindMenuItems(
-                    for: family,
-                    configuredProviderIDs: configuredProviderIDs
-                ),
-                selected: preferredProviderKind(
-                    in: family,
-                    configuredProviderIDs: configuredProviderIDs
-                )
-            )
-        }
-
         // Esc on a family submenu comes back here, never to the submenu
         // itself, so a closed input still reaches the Esc of this menu.
         while true {
-            let family = try promptFamily()
+            let family = try promptMenuChoice(
+                title: "Provider family",
+                items: providerFamilyMenuItems(),
+                selected: .openAI
+            )
             let kind = try returningToMenuOnCancel(nil) { () throws -> SetupProviderKind in
                 // The submenu is what the chosen family opens.
                 try inSetupFrame(for: family, in: providerFamilyMenuItems()) {
-                    try promptKind(in: family)
+                    try promptMenuChoice(
+                        title: family.submenuTitle,
+                        items: providerKindMenuItems(for: family, configuredProviderIDs: configuredProviderIDs),
+                        selected: preferredProviderKind(in: family, configuredProviderIDs: configuredProviderIDs)
+                    )
                 }
             }
             if let kind {

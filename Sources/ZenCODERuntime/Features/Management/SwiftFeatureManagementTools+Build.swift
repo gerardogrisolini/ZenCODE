@@ -23,9 +23,7 @@ extension SwiftFeatureRuntime {
     }
 
     /// Builds the feature package of `manifestURL`; `arguments` supplies only
-    /// the timeout. The manifest and the package are validated here; the
-    /// `swift build` itself runs through ``featureBuildExecutor`` when one is
-    /// installed, otherwise for real.
+    /// the timeout. The manifest and the package are validated here.
     func buildFeature(
         manifestURL: URL,
         arguments: [String: Any]
@@ -94,17 +92,7 @@ extension SwiftFeatureRuntime {
             commandArguments: commandArguments,
             timeout: timeout
         )
-        if let featureBuildExecutor {
-            return try await featureBuildExecutor(invocation)
-        }
         return try await runFeatureBuild(invocation)
-    }
-
-    /// Installs the build ``buildFeature(manifestURL:arguments:)`` runs once
-    /// it has validated a package; `nil` restores the real `swift build`.
-    /// Internal seam for tests.
-    func setFeatureBuildExecutor(_ executor: SwiftFeatureBuildExecutor?) {
-        featureBuildExecutor = executor
     }
 
     /// Arguments for retrying a failed `swift build` once with SwiftPM's
@@ -287,9 +275,3 @@ struct SwiftFeatureBuildInvocation: Sendable {
     let commandArguments: [String]
     let timeout: TimeInterval
 }
-
-/// Runs a ``SwiftFeatureBuildInvocation`` and reports it, in place of the
-/// real `swift build`. Internal test seam of ``SwiftFeatureRuntime``.
-typealias SwiftFeatureBuildExecutor = @Sendable (
-    SwiftFeatureBuildInvocation
-) async throws -> SwiftFeatureBuildReport

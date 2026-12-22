@@ -278,8 +278,4 @@ final class ZenLogConfigurationStore: Sendable {
         let minimum = storedLevel.load(ordering: .relaxed)
         return minimum != Self.off && level.rawValue >= minimum
     }
-
-    func resolvedConfiguration() -> ZenLoggerConfiguration? {
-        ZenLoggerConfiguration(settingsLevel: ZenLogLevel(rawValue: storedLevel.load(ordering: .relaxed)))
-    }
 }

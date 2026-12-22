@@ -10,24 +10,24 @@ import Markdown
 import ZenCODERuntime
 
 public struct TerminalMarkdownStreamFormatter {
-    private static let reset = TerminalStyle.reset
-    private static let dim = TerminalStyle.Markdown.dim
+    static let reset = TerminalStyle.reset
+    static let dim = TerminalStyle.Markdown.dim
     private static let maxBufferedLineLength = 240
     private static let maxMarkdownBufferedLineLength = 2_000
     // Soft cap driving incremental streaming; only constructs still open (a list
     // item with many children) are affected, as lists/quotes flush per item/line.
-    private static let maxBufferedBlockLineCount = 16
-    private static let maxBufferedBlockCharacterCount = 2_000
+    static let maxBufferedBlockLineCount = 16
+    static let maxBufferedBlockCharacterCount = 2_000
     // Last-resort cap: the soft cap never truncates a block mid-structure, so a
     // single deeply-nested item keeps buffering until this force-flush bound.
-    private static let hardBufferedBlockLineCount = 80
-    private static let hardBufferedBlockCharacterCount = 12_000
+    static let hardBufferedBlockLineCount = 80
+    static let hardBufferedBlockCharacterCount = 12_000
     // Dedicated cap for GFM tables, which need the whole block for column widths
     // and are therefore exempt from the soft cap. Exceeding it degrades
     // explicitly (see `flushTruncatedTable`).
-    private static let maxBufferedTableLineCount = 64
-    private static let maxBufferedTableCharacterCount = 8_000
-    private static let tableTruncationMarker = "… table truncated"
+    static let maxBufferedTableLineCount = 64
+    static let maxBufferedTableCharacterCount = 8_000
+    static let tableTruncationMarker = "… table truncated"
     /// Characters that halt incremental streaming of a prose line: they could
     /// begin an inline element or a table cell separator, so everything from
     /// the first one stays buffered. Markers split across deltas are covered
@@ -73,14 +73,14 @@ public struct TerminalMarkdownStreamFormatter {
     // item. This keeps ascending numbers (1./2./3.) even when the source uses
     // the common lazy "1./1./1." convention, which would otherwise render as
     // 1./1./1. because each item is parsed as a standalone document.
-    private var streamingOrderedStart: Int?
-    private var nextOrderedNumber = 0
+    var streamingOrderedStart: Int?
+    var nextOrderedNumber = 0
     // Set once the active table block has hit its cap and emitted its
     // truncation marker. While true the table (quoted or not) stays open
     // so further table rows are routed here and discarded instead of being
     // flushed as new prose, keeping buffering bounded. A following non-table
     // line ends the block normally and resets this flag (see `flushBlock`).
-    private var tableTruncated = false
+    var tableTruncated = false
     /// Scalar length of the un-emitted pending tail. Scalar counts do not change
     /// when a subsequent delta completes a grapheme cluster, unlike
     /// `String.count`; that makes the buffering limit stable across combining,
@@ -492,161 +492,6 @@ public struct TerminalMarkdownStreamFormatter {
         return renderCompleteLine(line, appendsNewline: appendsNewline)
     }
 
-    /// Renders and clears the buffered multi-line block, parsing it as a single
-    /// markdown document so nested structure is preserved.
-    private mutating func flushBlock() -> String {
-        guard let kind = blockKind, !blockLines.isEmpty else {
-            blockKind = nil
-            blockLines = []
-            tableTruncated = false
-            return ""
-        }
-        let lines = blockLines
-        blockKind = nil
-        blockLines = []
-        tableTruncated = false
-        return renderBlock(lines: lines, kind: kind)
-    }
-
-    /// Renders an arbitrary slice of buffered lines as a single markdown
-    /// document. Shared by the full-block flush and the incremental/partial
-    /// list flushes so ordered-list renumbering is applied consistently.
-    private mutating func renderBlock(lines: [String], kind: BlockKind) -> String {
-        var sourceLines = kind == .list ? compactListBlockLines(lines) : lines
-        if kind == .list, streamingOrderedStart != nil {
-            let renumbered = renumberTopLevelOrderedMarkers(sourceLines, from: nextOrderedNumber)
-            sourceLines = renumbered.lines
-            nextOrderedNumber = renumbered.next
-        }
-        let source = sanitizedMarkdownSource(sourceLines.joined(separator: "\n"))
-        var renderer = makeRenderer()
-        return renderer.visit(Document(parsing: source)) + "\n"
-    }
-
-    private func shouldFlushBufferedBlock() -> Bool {
-        // Tables need the whole block for layout, so both a confirmed table and
-        // its one-line candidate (an arbitrarily long header awaiting a
-        // delimiter) use the dedicated cap; a partial table never takes the
-        // generic flush, which would yield an incoherent layout.
-        if blockKind == .table || blockKind == .quotedTable || blockKind == .tableCandidate {
-            return exceedsBufferCap(
-                lineCount: Self.maxBufferedTableLineCount,
-                characterCount: Self.maxBufferedTableCharacterCount
-            )
-        }
-        return exceedsBufferCap(
-            lineCount: Self.maxBufferedBlockLineCount,
-            characterCount: Self.maxBufferedBlockCharacterCount
-        )
-    }
-
-    private func exceedsBufferCap(lineCount: Int, characterCount: Int) -> Bool {
-        blockLines.count >= lineCount
-            || blockLines.reduce(0) { $0 + $1.count } >= characterCount
-    }
-
-    /// Handles the safety-limit trigger. For lists, flush only the completed
-    /// top-level items and keep the still-open item buffered so its nested
-    /// children are never promoted to the top level. Only fall back to a full
-    /// flush past the much higher hard cap to avoid unbounded buffering.
-    private mutating func flushBufferedBlockForSafety() -> String {
-        // Tables: render the rows accumulated so far as a complete table and
-        // append an explicit dim truncation marker, then mark the block as
-        // truncated so subsequent rows are discarded. This never flushes a
-        // half-table as raw markdown, which would corrupt the column layout.
-        if blockKind == .table || blockKind == .quotedTable {
-            return flushTruncatedTable()
-        }
-        if blockKind == .list {
-            if let partial = flushCompletedListItems(), !partial.isEmpty {
-                return partial
-            }
-            // No completed item to split off (a single deeply-nested item).
-            // Keep buffering until the hard cap, preserving hierarchy in the
-            // common case; force-flush only as a last resort.
-            return isPastHardBufferCap() ? flushBlock() : ""
-        }
-        // A blockquote with an open `**` span must defer flush until the span
-        // closes (or the hard cap), matching the guard in handleCompleteLine.
-        if blockKind == .blockQuote, !bufferedStrongMarkersAreBalanced() {
-            return isPastHardBufferCap() ? flushBlock() : ""
-        }
-        return flushBlock()
-    }
-
-    /// Explicit degradation for a table past its buffering cap: the buffered rows
-    /// render as one coherent table followed by a dim truncation marker. The
-    /// block stays open so further rows are discarded (bounded memory),
-    /// while a following non-table line ends it normally and is never lost.
-    private mutating func flushTruncatedTable() -> String {
-        let lines = blockLines
-        blockLines = []
-        tableTruncated = true
-        return renderBlock(lines: lines, kind: .table)
-            + "\(Self.dim)\(Self.tableTruncationMarker)\(Self.reset)\n"
-    }
-
-    /// Whether the buffered block has exceeded the much higher hard cap used
-    /// only as a last resort to bound buffering on pathological inputs.
-    private func isPastHardBufferCap() -> Bool {
-        exceedsBufferCap(
-            lineCount: Self.hardBufferedBlockLineCount,
-            characterCount: Self.hardBufferedBlockCharacterCount
-        )
-    }
-
-    /// Whether the incoming top-level list marker is a different type (ordered
-    /// vs unordered) than the current list block. In markdown such a change
-    /// starts a new list block, so the old one should be flushed in full and
-    /// numbering state reset.
-    private func listMarkerTypeChanged(toOrdered newIsOrdered: Bool) -> Bool {
-        newIsOrdered != (streamingOrderedStart != nil)
-    }
-
-    /// Flushes every completed top-level list item, leaving the last
-    /// (still-open) item and its continuation/nested lines buffered. Returns nil
-    /// when there is no completed item to split off (only one open item).
-    private mutating func flushCompletedListItems() -> String? {
-        guard blockKind == .list,
-              let split = lastTopLevelItemStartIndex(in: blockLines),
-              split > 0 else {
-            return nil
-        }
-        let toFlush = Array(blockLines[..<split])
-        blockLines = Array(blockLines[split...])
-        return renderBlock(lines: toFlush, kind: .list)
-    }
-
-    /// Starts a fresh list block and records whether it is an ordered list so
-    /// the streaming flush can keep ascending numbers across separately-rendered
-    /// items (the common "1./1./1." lazy convention renders as 1./2./3.).
-    private mutating func beginListBlock(line: String, trimmed: String) {
-        blockKind = .list
-        blockLines = [line]
-        if let start = leadingOrderedNumber(in: trimmed) {
-            streamingOrderedStart = start
-            nextOrderedNumber = start
-        } else {
-            streamingOrderedStart = nil
-            nextOrderedNumber = 0
-        }
-    }
-
-    private mutating func renderCompleteLine(
-        _ line: String,
-        appendsNewline: Bool
-    ) -> String {
-        let newline = appendsNewline ? "\n" : ""
-
-        guard mayContainMarkdown(in: line) else {
-            return "\(line)\(newline)"
-        }
-
-        let parsed = leadingIndent(in: sanitizedMarkdownSource(line))
-        var renderer = makeRenderer()
-        return "\(parsed.indent)\(renderer.visit(Document(parsing: parsed.body)))\(newline)"
-    }
-
     // MARK: - Incremental prose streaming
 
     /// Completes a line whose prefix was already streamed as plain text: only the
@@ -667,5 +512,4 @@ public struct TerminalMarkdownStreamFormatter {
             ? ""
             : renderInlineFragment(tail, forcesMarkdownParsing: forcesMarkdownParsing)) + newline
     }
-
 }

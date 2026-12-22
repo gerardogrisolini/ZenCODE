@@ -197,21 +197,6 @@ final class TerminalSignalRestoration: Sendable {
         return body()
     }
 
-    var hasInstalledHandlers: Bool { state.withLock { $0.uninstallHandlers != nil } }
-
-    var currentModes: Modes? {
-        state.withLock { state in
-            guard let raw = state.raw else { return nil }
-            return Modes(
-                enhancedKeyboardProtocol: raw.enhancedKeyboardProtocol,
-                bracketedPaste: raw.bracketedPaste,
-                primaryScreen: state.primaryScreenOwner != nil,
-                alternateScreen: state.alternateScreenOwner != nil,
-                synchronizedOutput: state.synchronizedFrameDepth > 0
-            )
-        }
-    }
-
     // MARK: - Signal handling
 
     func handleTerminatingSignal(_ signal: Int32) {

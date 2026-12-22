@@ -57,17 +57,6 @@ final class DS4ImageStaging: DS4ImageFileResolving, Sendable {
         removeAll()
     }
 
-    /// Files currently staged (not yet removed).
-    var stagedFiles: [URL] {
-        state.withLock { $0.created }
-    }
-
-    /// Distinct images that could not be staged (undecodable data URL,
-    /// unreadable file, unsupported scheme).
-    var failedImageCount: Int {
-        state.withLock { $0.failed.count }
-    }
-
     /// Images that failed to stage since the previous call (0 when none).
     func takeNewFailureCount() -> Int {
         state.withLock { state in

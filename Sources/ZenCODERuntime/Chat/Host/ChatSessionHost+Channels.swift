@@ -230,19 +230,12 @@ extension ChatSessionHost {
     // MARK: - Turn endings
 
     /// Presents `ending`, the end of a turn run on `slotID`, on the channel
-    /// that drives the slot now: its presenter when it presents endings
-    /// (``ChatSlotChannelPresenter``), else the handler of the descriptor
-    /// (``ChatSlotDescriptor/presentTurnEnding``). The channel that ran the
+    /// that drives the slot now, when its presenter presents endings
+    /// (``ChatSlotChannelPresenter``). The channel that ran the
     /// turn calls it instead of presenting the ending itself, because the
     /// turn may have moved to the other channel meanwhile.
     package func presentTurnEnding(_ ending: ChatTurnEnding, in slotID: ChatSlotID) async {
-        guard let slot = slots[slotID] else { return }
-        if await slot.slotPresenter.presentTurnEnding(ending) {
-            return
-        }
-        if slot.activeChannel == .primary, let handler = slot.presentTurnEndingHandler {
-            await handler(ending)
-        }
+        await slots[slotID]?.slotPresenter.presentTurnEnding(ending)
     }
 
     // MARK: - Telegram turns

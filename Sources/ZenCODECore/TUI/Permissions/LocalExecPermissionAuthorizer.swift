@@ -69,27 +69,4 @@ public actor LocalExecPermissionAuthorizer {
 
     // The `local.exec` policy is channel-neutral and lives in the runtime
     // (``LocalExecPermissionPolicy``); these keep the terminal adapter's names.
-
-    static func persistedCommandPermissionIdentities(for command: String) -> [String] {
-        LocalExecPermissionPolicy.persistedCommandPermissionIdentities(for: command)
-    }
-
-    static func isCommandPersistentlyAllowed(_ command: String) -> Bool {
-        LocalExecPermissionPolicy.isCommandPersistentlyAllowed(command)
-    }
-
-    static func isCommandPersistentlyAllowed(
-        _ command: String,
-        permissions: AgentPermissionsManifest?
-    ) -> Bool {
-        LocalExecPermissionPolicy.isCommandPersistentlyAllowed(command, permissions: permissions)
-    }
-
-    static func localExecPermissionCacheIdentities(for command: String) -> [String] {
-        LocalExecPermissionPolicy.localExecPermissionCacheIdentities(for: command)
-    }
-
-    static func permissionCacheKey(toolName: String, identity: String) -> String {
-        LocalExecPermissionPolicy.permissionCacheKey(toolName: toolName, identity: identity)
-    }
 }

@@ -96,9 +96,6 @@ actor DS4EngineRegistry {
     private var lockHeld = false
     private var lockWaiters: [LockWaiter] = []
 
-    /// Session ID of the lease currently running (diagnostics).
-    private(set) var activeLeaseSessionID: String?
-
     init(factory: @escaping Factory = DS4EngineRegistry.nativeFactory) {
         self.factory = factory
     }
@@ -106,15 +103,6 @@ actor DS4EngineRegistry {
     /// Identity of the open engine, if any.
     var currentIdentity: String? {
         current?.identity
-    }
-
-    /// Leases (and identity switches) waiting for the generation lock.
-    var queuedLeaseCount: Int {
-        lockWaiters.count
-    }
-
-    var isGenerationLockHeld: Bool {
-        lockHeld
     }
 
     // MARK: Engines
@@ -151,12 +139,8 @@ actor DS4EngineRegistry {
         _ body: @Sendable (any DS4Engine) async throws -> Value
     ) async throws -> Value {
         try await acquireLock()
-        defer {
-            activeLeaseSessionID = nil
-            releaseLock()
-        }
+        defer { releaseLock() }
         let engine = try await engineLocked(for: configuration, onStatus: onStatus)
-        activeLeaseSessionID = sessionID
         return try await body(engine)
     }
 
@@ -181,14 +165,10 @@ actor DS4EngineRegistry {
             return nil
         }
         try await acquireLock()
-        defer {
-            activeLeaseSessionID = nil
-            releaseLock()
-        }
+        defer { releaseLock() }
         guard let current, current.identity == identity else {
             return nil
         }
-        activeLeaseSessionID = sessionID
         return try await body(current.engine)
     }
 

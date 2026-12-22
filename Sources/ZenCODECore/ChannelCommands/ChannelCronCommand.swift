@@ -13,11 +13,9 @@ import Foundation
 import ToolCore
 import ZenCODERuntime
 
-/// `/cron` for a channel without a terminal.
+/// `/cron`, in the terminal and in the other channels.
 ///
-/// It runs the subcommands of the terminal's `/cron`
-/// (`TerminalChat+Cron.swift`) with the same parsing, validations, crontab
-/// edits, and texts: `list`, `add`, `remove`, `run`, and `mailto` on the
+/// It runs `list`, `add`, `remove`, `run`, and `mailto` on the
 /// ZenCODE block of the user's crontab, whose other lines are kept verbatim.
 /// `add` schedules the prompt in the working directory of the session that
 /// runs the command, and validates `-agent` against that session's agent
@@ -104,7 +102,10 @@ public final class ChannelCronCommand {
         controller: ChatSessionController,
         output: @escaping ChannelCommandOutputSink
     ) async {
-        let writer = ChannelCommandWriter(output: output)
+        await run(line, controller: controller, writer: ChannelCommandWriter(output: output))
+    }
+
+    func run(_ line: String, controller: ChatSessionController, writer: ChannelCommandWriter) async {
         let arguments = ChatCommandRegistry.arguments(
             from: line.trimmingCharacters(in: .whitespacesAndNewlines),
             commandPrefix: Self.descriptor.command

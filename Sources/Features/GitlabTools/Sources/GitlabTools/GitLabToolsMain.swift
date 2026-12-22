@@ -37,22 +37,6 @@ enum GitLabToolCatalog {
         AnyFeatureTool(GitLabReleaseUpdateTool()),
         AnyFeatureTool(GitLabAPITool())
     ]
-
-    /// Specs in catalog order, for tests and documentation.
-    static let specs: [GLToolSpec] = [
-        GitLabAuthStatusTool.spec, GitLabSetupTool.spec, GitLabProjectGetTool.spec,
-        GitLabMRListTool.spec, GitLabMRGetTool.spec, GitLabMRChangesTool.spec, GitLabMRCreateTool.spec,
-        GitLabMRUpdateTool.spec, GitLabMRMergeTool.spec, GitLabMRCommentTool.spec, GitLabMRApproveTool.spec,
-        GitLabMRDiscussionsTool.spec,
-        GitLabIssueListTool.spec, GitLabIssueGetTool.spec, GitLabIssueCreateTool.spec,
-        GitLabIssueUpdateTool.spec, GitLabIssueCommentTool.spec,
-        GitLabPipelineListTool.spec, GitLabPipelineGetTool.spec, GitLabJobLogsTool.spec,
-        GitLabPipelineCreateTool.spec, GitLabPipelineRetryTool.spec, GitLabPipelineCancelTool.spec,
-        GitLabJobRetryTool.spec, GitLabJobCancelTool.spec, GitLabJobPlayTool.spec, GitLabJobArtifactsTool.spec,
-        GitLabReleaseListTool.spec, GitLabReleaseGetTool.spec, GitLabReleaseCreateTool.spec,
-        GitLabReleaseUpdateTool.spec,
-        GitLabAPITool.spec
-    ]
 }
 
 @main

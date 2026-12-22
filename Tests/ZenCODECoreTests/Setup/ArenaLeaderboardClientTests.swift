@@ -15,7 +15,7 @@ import Testing
 struct ArenaLeaderboardClientTests {
     // MARK: Fixtures
 
-    private static func row(
+    static func row(
         name: String? = "model-a",
         score: String? = "1500.5",
         rank: String? = "1",

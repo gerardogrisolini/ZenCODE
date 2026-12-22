@@ -195,7 +195,7 @@ private struct ArtifactsPanelRig {
 @Suite
 @ChatSessionActor
 struct TerminalArtifactsWholeFileTests {
-    private typealias Controller = TerminalArtifactsPanelController
+    typealias Controller = TerminalArtifactsPanelController
     private typealias Mode = TerminalInteractiveLineReader.SubAgentDetailMode
 
     /// Twenty numbered lines: `row-01` … `row-20`.

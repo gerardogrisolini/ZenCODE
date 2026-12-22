@@ -1,3 +1,4 @@
+import FeatureKit
 import Foundation
 import ToolCore
 
@@ -17,10 +18,7 @@ enum GitHubRenderer {
         guard let start, let end, let from = formatter.date(from: start), let to = formatter.date(from: end) else {
             return nil
         }
-        let seconds = max(Int(to.timeIntervalSince(from)), 0)
-        if seconds >= 3600 { return "\(seconds / 3600)h\(seconds % 3600 / 60)m" }
-        if seconds >= 60 { return "\(seconds / 60)m\(seconds % 60)s" }
-        return "\(seconds)s"
+        return FeatureText.duration(seconds: max(Int(to.timeIntervalSince(from)), 0))
     }
 
     static func names(_ values: [JSONValue], key: String = "login") -> String {
@@ -33,7 +31,7 @@ enum GitHubRenderer {
 
     static func body(_ text: String?, maxBytes: Int = 4_000) -> String {
         guard let text = text?.nilIfBlank else { return "(empty)" }
-        return GitHubText.clip(text, maxBytes: maxBytes)
+        return FeatureText.clip(text, maxBytes: maxBytes)
     }
 
     // MARK: Pull requests
@@ -49,13 +47,13 @@ enum GitHubRenderer {
         let author = pr.str("user", "login") ?? "unknown"
         let head = pr.str("head", "label") ?? pr.str("head", "ref") ?? "?"
         let base = pr.str("base", "ref") ?? "?"
-        return "#\(number) [\(pullRequestState(pr))] \(GitHubText.oneLine(pr.str("title"))) — @\(author), "
+        return "#\(number) [\(pullRequestState(pr))] \(FeatureText.oneLine(pr.str("title"))) — @\(author), "
             + "\(head) → \(base), updated \(short(pr.str("updated_at")))"
     }
 
     static func pullRequestDetail(_ pr: JSONValue) -> String {
         var lines: [String] = []
-        lines.append("PR #\(pr.str("number") ?? "?"): \(GitHubText.oneLine(pr.str("title"), max: 200))")
+        lines.append("PR #\(pr.str("number") ?? "?"): \(FeatureText.oneLine(pr.str("title"), max: 200))")
         var state = "State: \(pullRequestState(pr))"
         if let mergedAt = pr.str("merged_at") {
             state += " at \(short(mergedAt))" + (pr.str("merged_by", "login").map { " by @\($0)" } ?? "")
@@ -147,13 +145,13 @@ enum GitHubRenderer {
 
     static func issueLine(_ issue: JSONValue) -> String {
         let labels = names(issue.list("labels"), key: "name")
-        return "#\(issue.str("number") ?? "?") [\(issue.str("state") ?? "?")] \(GitHubText.oneLine(issue.str("title"))) — "
+        return "#\(issue.str("number") ?? "?") [\(issue.str("state") ?? "?")] \(FeatureText.oneLine(issue.str("title"))) — "
             + "@\(issue.str("user", "login") ?? "unknown"), \(issue.int("comments") ?? 0) comments, "
             + "updated \(short(issue.str("updated_at")))" + (labels.isEmpty ? "" : " {\(labels)}")
     }
 
     static func issueDetail(_ issue: JSONValue) -> String {
-        var lines = ["Issue #\(issue.str("number") ?? "?"): \(GitHubText.oneLine(issue.str("title"), max: 200))"]
+        var lines = ["Issue #\(issue.str("number") ?? "?"): \(FeatureText.oneLine(issue.str("title"), max: 200))"]
         lines.append("State: \(issue.str("state") ?? "?")" + (issue.str("state_reason").map { " (\($0))" } ?? ""))
         lines.append("Author: @\(issue.str("user", "login") ?? "unknown")  Comments: \(issue.int("comments") ?? 0)")
         let labels = names(issue.list("labels"), key: "name")
@@ -181,14 +179,14 @@ enum GitHubRenderer {
     static func runLine(_ run: JSONValue) -> String {
         "run \(run.str("id") ?? "?") [\(runState(run))] \(run.str("name") ?? "?") #\(run.str("run_number") ?? "?") — "
             + "\(run.str("head_branch") ?? "?"), \(run.str("event") ?? "?"), \((run.str("head_sha") ?? "").prefix(7)), "
-            + "\(short(run.str("created_at"))) — \(GitHubText.oneLine(run.str("display_title"), max: 90))"
+            + "\(short(run.str("created_at"))) — \(FeatureText.oneLine(run.str("display_title"), max: 90))"
     }
 
     static func runDetail(_ run: JSONValue) -> String {
         var lines = ["Run \(run.str("id") ?? "?"): \(run.str("name") ?? "?") #\(run.str("run_number") ?? "?")"
             + " (attempt \(run.str("run_attempt") ?? "1"))"]
         lines.append("State: \(runState(run))")
-        lines.append("Title: \(GitHubText.oneLine(run.str("display_title"), max: 200))")
+        lines.append("Title: \(FeatureText.oneLine(run.str("display_title"), max: 200))")
         lines.append("Branch: \(run.str("head_branch") ?? "?")  Event: \(run.str("event") ?? "?")  SHA: \(run.str("head_sha") ?? "?")")
         lines.append("Actor: @\(run.str("actor", "login") ?? "unknown")  Workflow: \(run.str("path") ?? "?")")
         var timing = "Created: \(short(run.str("created_at")))  Updated: \(short(run.str("updated_at")))"
@@ -243,12 +241,12 @@ enum GitHubRenderer {
 
     static func releaseLine(_ release: JSONValue) -> String {
         "release \(release.str("id") ?? "?") \(release.str("tag_name") ?? "?")\(releaseFlags(release)) — "
-            + "\(GitHubText.oneLine(release.str("name"), max: 80)), published \(short(release.str("published_at") ?? release.str("created_at")))"
+            + "\(FeatureText.oneLine(release.str("name"), max: 80)), published \(short(release.str("published_at") ?? release.str("created_at")))"
     }
 
     static func releaseDetail(_ release: JSONValue, bodyBytes: Int = 6_000) -> String {
         var lines = ["Release \(release.str("id") ?? "?"): \(release.str("tag_name") ?? "?")\(releaseFlags(release))"]
-        lines.append("Name: \(GitHubText.oneLine(release.str("name"), max: 200))")
+        lines.append("Name: \(FeatureText.oneLine(release.str("name"), max: 200))")
         lines.append("Target: \(release.str("target_commitish") ?? "?")  Author: @\(release.str("author", "login") ?? "unknown")")
         lines.append("Created: \(short(release.str("created_at")))  Published: \(short(release.str("published_at")))")
         if let url = release.str("html_url") { lines.append("URL: \(url)") }
@@ -267,83 +265,21 @@ enum GitHubRenderer {
 
 /// Reduces an Actions job log to its error lines, optional matches, and tail.
 enum GitHubLogDigest {
-    static func stripTimestamp(_ line: Substring) -> Substring {
-        // 2026-12-08T17:03:50.1234567Z message
-        let utf8 = line.utf8
-        guard utf8.count > 20 else { return line }
-        let fifth = utf8[utf8.index(utf8.startIndex, offsetBy: 4)]
-        let eleventh = utf8[utf8.index(utf8.startIndex, offsetBy: 10)]
-        guard fifth == UInt8(ascii: "-"), eleventh == UInt8(ascii: "T"),
-              let space = line.firstIndex(of: " "),
-              line.distance(from: line.startIndex, to: space) <= 34,
-              line[line.index(before: space)] == "Z" else {
-            return line
-        }
-        return line[line.index(after: space)...]
-    }
-
-    static func lines(of log: String) -> [Substring] {
-        var text = Substring(log)
-        if text.hasPrefix("\u{FEFF}") { text = text.dropFirst() }
-        var lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(stripTimestamp)
-        while let last = lines.last, last.isEmpty { lines.removeLast() }
-        return lines
-    }
-
     static func errorLines(_ lines: [Substring]) -> [(number: Int, text: Substring)] {
         let annotated = lines.enumerated().filter { $0.element.contains("##[error]") }
         if !annotated.isEmpty { return annotated.map { ($0.offset + 1, $0.element) } }
-        let markers = ["error:", "fatal:", "failed", "exception"]
-        return lines.enumerated().filter { entry in
-            let lowered = entry.element.lowercased()
-            return markers.contains(where: lowered.contains)
-        }.map { ($0.offset + 1, $0.element) }
+        return FeatureText.lines(lines, containing: ["error:", "fatal:", "failed", "exception"])
     }
 
-    static func render(
-        log: String,
-        tail: Int,
-        includeErrors: Bool,
-        grep: String?,
-        maxBytes: Int
-    ) -> String {
-        let lines = lines(of: log)
-        var sections: [String] = ["Log: \(lines.count) lines, \(log.utf8.count) bytes."]
-        let budget = max(maxBytes, 1_000)
-        var used = 0
-
-        func numbered(_ entries: [(number: Int, text: Substring)], cap: Int) -> String {
-            entries.suffix(cap).map { "\($0.number): \(GitHubText.oneLine(String($0.text), max: 400))" }
-                .joined(separator: "\n")
-        }
-
-        if includeErrors {
-            let errors = errorLines(lines)
-            if errors.isEmpty {
-                sections.append("Error lines: none found.")
-            } else {
-                let text = GitHubText.clip(numbered(errors, cap: 60), maxBytes: budget / 3, keep: .tail)
-                used += text.utf8.count
-                sections.append("Error lines (\(errors.count) found, last \(min(errors.count, 60)) shown):\n\(text)")
-            }
-        }
-        if let grep = grep?.nilIfBlank {
-            let needle = grep.lowercased()
-            let matches = lines.enumerated().filter { $0.element.lowercased().contains(needle) }
-                .map { (number: $0.offset + 1, text: $0.element) }
-            if matches.isEmpty {
-                sections.append("Lines matching \"\(grep)\": none.")
-            } else {
-                let text = GitHubText.clip(numbered(matches, cap: 80), maxBytes: budget / 3, keep: .tail)
-                used += text.utf8.count
-                sections.append("Lines matching \"\(grep)\" (\(matches.count) found, last \(min(matches.count, 80)) shown):\n\(text)")
-            }
-        }
-        if tail > 0 {
-            let shown = lines.suffix(tail)
-            let text = GitHubText.clip(shown.joined(separator: "\n"), maxBytes: max(budget - used, 500), keep: .tail)
-            sections.append("Last \(shown.count) lines:\n\(text)")
-        }
-        return sections.joined(separator: "\n\n")
+    static func render(log: String, tail: Int, includeErrors: Bool, grep: String?, maxBytes: Int) -> String {
+        let lines = FeatureText.logLines(log) { FeatureText.dropTimestamp($0) ?? $0 }
+        return FeatureText.logExcerpt(
+            lines: lines,
+            byteCount: log.utf8.count,
+            errors: includeErrors ? errorLines(lines) : nil,
+            grep: grep,
+            tail: tail,
+            maxBytes: maxBytes
+        )
     }
 }

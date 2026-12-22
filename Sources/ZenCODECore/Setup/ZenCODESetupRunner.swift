@@ -396,15 +396,11 @@ public enum ZenCODESetupRunner {
         return manifest
     }
 
-    static func confirmRemoteConfigurationReset(
-        prompt: (String, Bool, String?) throws -> Bool = {
-            try promptYesNo($0, defaultValue: $1, help: $2)
-        }
-    ) throws -> Bool {
-        try prompt(
+    static func confirmRemoteConfigurationReset() throws -> Bool {
+        try promptYesNo(
             "Reset configuration?",
-            false,
-            "This removes provider settings, profiles, permissions, global ZenCODE context, and the saved-session index (sessions.json). Per-project session files (.session) are not removed."
+            defaultValue: false,
+            help: "This removes provider settings, profiles, permissions, global ZenCODE context, and the saved-session index (sessions.json). Per-project session files (.session) are not removed."
         )
     }
 

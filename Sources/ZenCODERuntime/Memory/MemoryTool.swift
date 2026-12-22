@@ -85,13 +85,15 @@ public enum MemoryTool {
                 memoryService: memoryService
             )
         case "memory.archive":
-            return try await archive(
+            return try await setArchived(
+                true,
                 arguments: request.arguments,
                 context: context,
                 memoryService: memoryService
             )
         case "memory.restore":
-            return try await restore(
+            return try await setArchived(
+                false,
                 arguments: request.arguments,
                 context: context,
                 memoryService: memoryService
@@ -354,19 +356,18 @@ public enum MemoryTool {
         )
     }
 
-    private static func archive(
+    private static func setArchived(
+        _ isArchived: Bool,
         arguments: [String: JSONValue],
         context: MemoryToolContext,
         memoryService: MemoryService
     ) async throws -> ToolExecutionOutput {
-        guard let entryID = arguments["id"]?.stringValue?
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-              !entryID.isEmpty else {
+        guard let entryID = arguments["id"]?.stringValue?.nilIfBlank else {
             throw MemoryServiceError.missingField("id")
         }
 
         let entry = try await memoryService.setArchived(
-            true,
+            isArchived,
             id: entryID,
             target: context.graphTarget,
             author: context.author
@@ -374,41 +375,11 @@ public enum MemoryTool {
 
         return ToolExecutionOutput(
             text: """
-            Archived memory entry.
+            \(isArchived ? "Archived" : "Restored") memory entry.
             \(renderEntry(entry))
             """,
             rawResult: .object([
-                "archived": .bool(true),
-                "entry": memoryJSONValue(entry)
-            ])
-        )
-    }
-
-    private static func restore(
-        arguments: [String: JSONValue],
-        context: MemoryToolContext,
-        memoryService: MemoryService
-    ) async throws -> ToolExecutionOutput {
-        guard let entryID = arguments["id"]?.stringValue?
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-              !entryID.isEmpty else {
-            throw MemoryServiceError.missingField("id")
-        }
-
-        let entry = try await memoryService.setArchived(
-            false,
-            id: entryID,
-            target: context.graphTarget,
-            author: context.author
-        )
-
-        return ToolExecutionOutput(
-            text: """
-            Restored memory entry.
-            \(renderEntry(entry))
-            """,
-            rawResult: .object([
-                "restored": .bool(true),
+                isArchived ? "archived" : "restored": .bool(true),
                 "entry": memoryJSONValue(entry)
             ])
         )

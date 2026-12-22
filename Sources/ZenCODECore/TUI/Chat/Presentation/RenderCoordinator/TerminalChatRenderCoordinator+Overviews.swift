@@ -447,22 +447,7 @@ extension TerminalChatRenderCoordinator {
         overviewState.signatures.removeValue(forKey: .subAgents)
         activeSubAgentOverviewPresentation = nil
         guard let block = activeSubAgentOverviewBlock else { return }
-        activeSubAgentOverviewBlock = nil
-        let columnWidth = freshColumnWidthProvider()
-        let maximumSafeRows = min(
-            block.maximumInPlaceRows ?? Int.max,
-            maximumInPlaceRows ?? Int.max
-        )
-        guard standardErrorIsTerminal,
-              ownsScreenReceipt(block.screenAnchor),
-              block.writeSequence == emittedWriteCount,
-              block.columnWidth == columnWidth,
-              block.rows + block.cursorGapRows <= maximumSafeRows else {
-            return
-        }
-        moveCursorAboveBottomOverlayGap(block.cursorGapRows)
-        guard clearOwnedRows(block.rows, expectedAnchor: block.screenAnchor) else { return }
-        restoreCursorState(block.cursorStateBeforeRender, for: .standardError)
+        _ = eraseSubAgentOverview(block, maximumInPlaceRows: maximumInPlaceRows)
     }
 
     /// Parks the currently visible Sub-Agents publication before another writer
@@ -475,26 +460,9 @@ extension TerminalChatRenderCoordinator {
         flushChatOutput()
         guard let block = activeSubAgentOverviewBlock else { return }
         let parkedOverview = activeSubAgentOverviewPresentation
-        activeSubAgentOverviewBlock = nil
         activeSubAgentOverviewPresentation = nil
         overviewState.signatures.removeValue(forKey: .subAgents)
-
-        let columnWidth = freshColumnWidthProvider()
-        guard standardErrorIsTerminal,
-              ownsScreenReceipt(block.screenAnchor),
-              block.writeSequence == emittedWriteCount,
-              block.columnWidth == columnWidth,
-              block.rows + block.cursorGapRows
-                <= min(
-                    block.maximumInPlaceRows ?? Int.max,
-                    maximumInPlaceRows ?? Int.max
-                ) else {
-            return
-        }
-
-        moveCursorAboveBottomOverlayGap(block.cursorGapRows)
-        guard clearOwnedRows(block.rows, expectedAnchor: block.screenAnchor) else { return }
-        restoreCursorState(block.cursorStateBeforeRender, for: .standardError)
+        guard eraseSubAgentOverview(block, maximumInPlaceRows: maximumInPlaceRows) else { return }
 
         guard let parkedOverview else { return }
         if let pending = overviewState.pending[.subAgents],
@@ -529,21 +497,26 @@ extension TerminalChatRenderCoordinator {
 
         flushChatOutput()
         guard let block = activeSubAgentOverviewBlock else { return }
+        _ = eraseSubAgentOverview(block, maximumInPlaceRows: maximumInPlaceRows)
+    }
+
+    /// Forgets the overview `block` and erases its rows while their geometry is
+    /// still proven; otherwise they stay in the transcript.
+    private func eraseSubAgentOverview(_ block: ActiveOverviewBlock, maximumInPlaceRows: Int?) -> Bool {
         activeSubAgentOverviewBlock = nil
         let columnWidth = freshColumnWidthProvider()
         guard standardErrorIsTerminal,
               ownsScreenReceipt(block.screenAnchor),
               block.writeSequence == emittedWriteCount,
               block.columnWidth == columnWidth,
-              block.rows + block.cursorGapRows <= min(
-                  block.maximumInPlaceRows ?? Int.max,
-                  maximumInPlaceRows ?? Int.max
-              ) else {
-            return
+              block.rows + block.cursorGapRows
+                <= min(block.maximumInPlaceRows ?? Int.max, maximumInPlaceRows ?? Int.max) else {
+            return false
         }
         moveCursorAboveBottomOverlayGap(block.cursorGapRows)
-        guard clearOwnedRows(block.rows, expectedAnchor: block.screenAnchor) else { return }
+        guard clearOwnedRows(block.rows, expectedAnchor: block.screenAnchor) else { return false }
         restoreCursorState(block.cursorStateBeforeRender, for: .standardError)
+        return true
     }
 
     func resetOverview(_ kind: OverviewKind, revision: Int? = nil) {

@@ -270,11 +270,10 @@ extension CDPSession {
         return BrowserDOMElementInfo(tagName: nodeName, attributes: attributes)
     }
 
-    func withResolvedDOMObject<T>(
-        _ target: BrowserAccessibilityTarget,
-        authorization: BrowserSnapshotAuthorization,
-        body: (String) async throws -> T
-    ) async throws -> T {
+    func resolvedObjectID(
+        of target: BrowserAccessibilityTarget,
+        authorization: BrowserSnapshotAuthorization
+    ) async throws -> String {
         let response = try await snapshotBoundRead(
             authorization,
             method: "DOM.resolveNode",
@@ -287,6 +286,15 @@ extension CDPSession {
         else {
             throw BrowserInteractionError.targetNoLongerAvailable(target.ref)
         }
+        return objectID
+    }
+
+    func withResolvedDOMObject<T>(
+        _ target: BrowserAccessibilityTarget,
+        authorization: BrowserSnapshotAuthorization,
+        body: (String) async throws -> T
+    ) async throws -> T {
+        let objectID = try await resolvedObjectID(of: target, authorization: authorization)
 
         do {
             // `body` performs the mutation through Runtime.callFunctionOn.
@@ -317,27 +325,30 @@ extension CDPSession {
                 "awaitPromise": true,
             ]
         )
+        guard let value = try Self.remoteObject(from: response)["value"] as? String else {
+            throw CDPError.invalidResponse("Browser action did not return a result")
+        }
+        return value
+    }
+
+    /// The remote object a `Runtime` call returned, empty when there is none;
+    /// throws the JavaScript exception it reports.
+    static func remoteObject(from response: [String: Any]) throws -> [String: Any] {
         let result = response["result"] as? [String: Any] ?? [:]
         if let exceptionDetails = result["exceptionDetails"] {
             let description = (exceptionDetails as? [String: Any])?["text"] as? String
                 ?? String(describing: exceptionDetails)
             throw CDPError.javaScriptError(description)
         }
-        guard let remoteObject = result["result"] as? [String: Any],
-              let value = remoteObject["value"] as? String
-        else {
-            throw CDPError.invalidResponse("Browser action did not return a result")
-        }
-        return value
+        return result["result"] as? [String: Any] ?? [:]
+    }
+
+    static func numbers(_ rawContent: [Any]) -> [Double] {
+        rawContent.compactMap { ($0 as? Double) ?? ($0 as? Int).map(Double.init) ?? ($0 as? NSNumber)?.doubleValue }
     }
 
     func boxCenter(_ rawContent: [Any]) -> (x: Double, y: Double)? {
-        let values = rawContent.compactMap { value -> Double? in
-            if let value = value as? Double { return value }
-            if let value = value as? Int { return Double(value) }
-            if let value = value as? NSNumber { return value.doubleValue }
-            return nil
-        }
+        let values = Self.numbers(rawContent)
         guard values.count >= 8 else { return nil }
         let x = (values[0] + values[2] + values[4] + values[6]) / 4
         let y = (values[1] + values[3] + values[5] + values[7]) / 4

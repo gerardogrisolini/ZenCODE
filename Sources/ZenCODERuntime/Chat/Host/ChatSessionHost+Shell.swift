@@ -241,11 +241,7 @@ extension ChatSessionHost {
     private func readShellSavedSessions(in workspace: URL) async {
         let read = nextShellRead()
         shellSavedSessionsReads[workspace] = read
-        let summaries = if let reader = shellSavedSessionsReader {
-            await reader(workspace)
-        } else {
-            await Self.savedSessionSummaries(in: workspace)
-        }
+        let summaries = await Self.savedSessionSummaries(in: workspace)
         guard let summaries,
               !isShutDown,
               shellWorkspaces.contains(workspace),

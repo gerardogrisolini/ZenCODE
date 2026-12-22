@@ -27,10 +27,4 @@ enum ZenToolCallPayload {
         guard case let .toolCallCompleted(call, result) = kind else { return kind }
         return .toolCallCompleted(call, result: result.metadataOnly(for: call))
     }
-
-    /// `kinds` with the tool payload of every result removed, but for the
-    /// output of the failed calls.
-    static func metadataOnly(_ kinds: [ChatTurnEntry.Kind]) -> [ChatTurnEntry.Kind] {
-        kinds.map(metadataOnly)
-    }
 }

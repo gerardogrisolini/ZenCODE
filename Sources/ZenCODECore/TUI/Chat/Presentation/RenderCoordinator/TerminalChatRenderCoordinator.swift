@@ -60,19 +60,6 @@ actor TerminalChatRenderCoordinator {
     /// (``TerminalSubAgentPartialResponse``, shared with Telegram).
     typealias SubAgentPartialResponse = TerminalSubAgentPartialResponse
 
-    struct Snapshot: Sendable, Equatable {
-        let activeToolCallID: String?
-        let activeToolRenderedRowCount: Int
-        let deferredTaskGraphOverviewRender: Bool
-        let deferredSubAgentOverviewRender: Bool
-        let lastRenderedTaskGraphOverviewSignature: String?
-        let lastRenderedSubAgentOverviewSignature: String?
-        let isStreamingThoughtOutput: Bool
-        /// Physical rows currently owned by the sub-agent overview, or `0` when
-        /// no section can be rewritten in place.
-        let activeSubAgentOverviewRowCount: Int
-    }
-
     let standardOutput: FileHandle?
     let standardError: FileHandle?
     var standardOutputState: ChannelState

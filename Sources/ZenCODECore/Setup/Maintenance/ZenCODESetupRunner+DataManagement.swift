@@ -86,16 +86,8 @@ extension ZenCODESetupRunner {
 
     /// The single-select submenu presented when the operator chooses
     /// "Data management". Returns `nil` when the operator goes back with Esc.
-    static func promptDataManagementAction(
-        selectOne: (
-            String,
-            [TerminalCheckboxMenuItem<DataManagementAction>],
-            DataManagementAction
-        ) -> DataManagementAction? = {
-            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
-        }
-    ) -> DataManagementAction? {
-        selectOne("Data management", dataManagementMenuItems(), .export)
+    static func promptDataManagementAction() -> DataManagementAction? {
+        TerminalCheckboxMenu.selectOne(title: "Data management", items: dataManagementMenuItems(), selected: .export)
     }
 
     /// Runs the data management submenu until the operator leaves it.
@@ -273,30 +265,19 @@ extension ZenCODESetupRunner {
     /// cleanup was skipped and returns; nothing to clean, no group selected,
     /// skipped browser groups and a cleanup that could not delete some paths
     /// return as well, after the step's own messages, so the export goes on.
-    ///
-    /// `write`, `selectGroups` and `confirmDeletion` replace the terminal in
-    /// tests.
     static func runDataExportCleanupStep(
         supportDirectoryURL: URL,
-        fileManager: FileManager = .default,
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
-        selectGroups: ([TerminalCheckboxMenuItem<SupportCleanupGroup>]) -> Set<SupportCleanupGroup>? = {
-            selectSupportCleanupGroups($0)
-        },
-        confirmDeletion: () throws -> Bool = { try confirmSupportCleanupDeletion() }
+        fileManager: FileManager = .default
     ) throws {
         let outcome = try runSupportDirectoryCleanupStep(
             supportDirectoryURL: supportDirectoryURL,
-            fileManager: fileManager,
-            write: write,
-            selectGroups: selectGroups,
-            confirmDeletion: confirmDeletion
+            fileManager: fileManager
         )
         switch outcome {
         case .menuCancelled, .confirmationCancelled:
             throw ZenCODESetupError.cancelled
         case .declined:
-            write("Cleanup skipped: nothing was deleted.\n\n")
+            AgentOutput.standardError.writeString("Cleanup skipped: nothing was deleted.\n\n")
         case .nothingToClean, .noGroupSelected, .applied:
             break
         }

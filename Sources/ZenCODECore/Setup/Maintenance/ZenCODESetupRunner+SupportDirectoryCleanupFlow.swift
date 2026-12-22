@@ -130,51 +130,41 @@ extension ZenCODESetupRunner {
     /// from `confirmDeletion` is mapped (to ``SupportCleanupStepOutcome/confirmationCancelled``);
     /// any other error propagates. Nothing is deleted unless the outcome is
     /// ``SupportCleanupStepOutcome/applied(_:)``. No copy is kept.
-    ///
-    /// `write`, `selectGroups` and `confirmDeletion` replace the terminal in
-    /// tests.
     static func runSupportDirectoryCleanupStep(
         supportDirectoryURL: URL,
-        fileManager: FileManager = .default,
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
-        selectGroups: ([TerminalCheckboxMenuItem<SupportCleanupGroup>]) -> Set<SupportCleanupGroup>? = {
-            selectSupportCleanupGroups($0)
-        },
-        confirmDeletion: () throws -> Bool = { try confirmSupportCleanupDeletion() }
+        fileManager: FileManager = .default
     ) throws -> SupportCleanupStepOutcome {
-        write("Measuring the regenerable data under \(supportDirectoryURL.path)…\n")
+        AgentOutput.standardError.writeString("Measuring the regenerable data under \(supportDirectoryURL.path)…\n")
         let inventory = supportCleanupInventory(
             supportDirectoryURL: supportDirectoryURL,
             fileManager: fileManager
         )
         if let skipped = renderSupportCleanupSkippedGroups(inventory) {
-            write(skipped + "\n")
+            AgentOutput.standardError.writeString(skipped + "\n")
         }
         let items = supportCleanupMenuItems(inventory)
         guard !items.isEmpty else {
-            write("Nothing to clean under \(supportDirectoryURL.path).\n\n")
+            AgentOutput.standardError.writeString("Nothing to clean under \(supportDirectoryURL.path).\n\n")
             return .nothingToClean
         }
 
-        guard let selection = selectGroups(items) else {
+        guard let selection = selectSupportCleanupGroups(items) else {
             return .menuCancelled
         }
         let selectedGroups = inventory.filter {
             $0.skipReason == nil && selection.contains($0.group)
         }
         guard !selectedGroups.isEmpty else {
-            write("No group selected.\n\n")
+            AgentOutput.standardError.writeString("No group selected.\n\n")
             return .noGroupSelected
         }
 
-        write(
-            "\n"
-                + renderSupportCleanupReport(selectedGroups, supportDirectoryURL: supportDirectoryURL)
-                + "\n\n"
+        AgentOutput.standardError.writeString(
+            "\n" + renderSupportCleanupReport(selectedGroups, supportDirectoryURL: supportDirectoryURL) + "\n\n"
         )
         let confirmed: Bool
         do {
-            confirmed = try confirmDeletion()
+            confirmed = try confirmSupportCleanupDeletion()
         } catch ZenCODESetupError.cancelled {
             return .confirmationCancelled
         }
@@ -187,7 +177,7 @@ extension ZenCODESetupRunner {
             supportDirectoryURL: supportDirectoryURL,
             fileManager: fileManager
         )
-        write(renderSupportCleanupSummary(result) + "\n\n")
+        AgentOutput.standardError.writeString(renderSupportCleanupSummary(result) + "\n\n")
         return .applied(result)
     }
 
@@ -198,33 +188,13 @@ extension ZenCODESetupRunner {
     static func runSupportDirectoryCleanup(
         fileManager: FileManager = .default
     ) throws {
-        try runSupportDirectoryCleanup(
+        let outcome = try runSupportDirectoryCleanupStep(
             supportDirectoryURL: ZenFileService.supportDirectoryURL(fileManager: fileManager),
             fileManager: fileManager
         )
-    }
-
-    /// ``runSupportDirectoryCleanup(fileManager:)`` on an explicit support
-    /// directory, with the terminal replaceable in tests.
-    static func runSupportDirectoryCleanup(
-        supportDirectoryURL: URL,
-        fileManager: FileManager = .default,
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
-        selectGroups: ([TerminalCheckboxMenuItem<SupportCleanupGroup>]) -> Set<SupportCleanupGroup>? = {
-            selectSupportCleanupGroups($0)
-        },
-        confirmDeletion: () throws -> Bool = { try confirmSupportCleanupDeletion() }
-    ) throws {
-        let outcome = try runSupportDirectoryCleanupStep(
-            supportDirectoryURL: supportDirectoryURL,
-            fileManager: fileManager,
-            write: write,
-            selectGroups: selectGroups,
-            confirmDeletion: confirmDeletion
-        )
         switch outcome {
         case .declined, .confirmationCancelled:
-            write("Cleanup cancelled.\n\n")
+            AgentOutput.standardError.writeString("Cleanup cancelled.\n\n")
         case .nothingToClean, .noGroupSelected, .menuCancelled, .applied:
             break
         }

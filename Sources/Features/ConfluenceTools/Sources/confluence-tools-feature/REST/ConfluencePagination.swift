@@ -5,16 +5,10 @@ import ToolCore
 struct ConfluenceListPage<Item: Sendable>: Sendable {
     var items: [Item]
     /// Opaque cursor of the next page, already validated.
-    var nextCursor: String?
+    var nextCursor: String? = nil
     /// `true` when Confluence announced a next page with a link that did not
     /// pass validation, so the continuation was dropped instead of followed.
-    var continuationRejected: Bool
-
-    init(items: [Item], nextCursor: String? = nil, continuationRejected: Bool = false) {
-        self.items = items
-        self.nextCursor = nextCursor
-        self.continuationRejected = continuationRejected
-    }
+    var continuationRejected: Bool = false
 }
 
 /// The validated `limit` and `cursor` of a list call.

@@ -95,62 +95,20 @@ struct BrowserNetworkEntry: Codable, Hashable, Sendable {
     var resourceType: String
 
     // Additive diagnostics.
-    var mimeType: String?
-    var encodedDataLength: Int64?
-    var durationMilliseconds: Double?
-    var timing: BrowserNetworkTiming?
-    var fromCache: Bool?
-    var fromDiskCache: Bool?
-    var fromPrefetchCache: Bool?
-    var fromServiceWorker: Bool?
-    var initiator: BrowserNetworkInitiator?
-    var redirectChain: [BrowserNetworkRedirectHop]
-    var requestHeaders: [BrowserNetworkHeader]?
-    var responseHeaders: [BrowserNetworkHeader]?
-    var headersTruncated: Bool?
-    var responseBody: BrowserNetworkResponseBody?
-
-    init(
-        method: String?,
-        url: String,
-        status: Int?,
-        failure: String?,
-        resourceType: String,
-        mimeType: String? = nil,
-        encodedDataLength: Int64? = nil,
-        durationMilliseconds: Double? = nil,
-        timing: BrowserNetworkTiming? = nil,
-        fromCache: Bool? = nil,
-        fromDiskCache: Bool? = nil,
-        fromPrefetchCache: Bool? = nil,
-        fromServiceWorker: Bool? = nil,
-        initiator: BrowserNetworkInitiator? = nil,
-        redirectChain: [BrowserNetworkRedirectHop] = [],
-        requestHeaders: [BrowserNetworkHeader]? = nil,
-        responseHeaders: [BrowserNetworkHeader]? = nil,
-        headersTruncated: Bool? = nil,
-        responseBody: BrowserNetworkResponseBody? = nil
-    ) {
-        self.method = method
-        self.url = url
-        self.status = status
-        self.failure = failure
-        self.resourceType = resourceType
-        self.mimeType = mimeType
-        self.encodedDataLength = encodedDataLength
-        self.durationMilliseconds = durationMilliseconds
-        self.timing = timing
-        self.fromCache = fromCache
-        self.fromDiskCache = fromDiskCache
-        self.fromPrefetchCache = fromPrefetchCache
-        self.fromServiceWorker = fromServiceWorker
-        self.initiator = initiator
-        self.redirectChain = redirectChain
-        self.requestHeaders = requestHeaders
-        self.responseHeaders = responseHeaders
-        self.headersTruncated = headersTruncated
-        self.responseBody = responseBody
-    }
+    var mimeType: String? = nil
+    var encodedDataLength: Int64? = nil
+    var durationMilliseconds: Double? = nil
+    var timing: BrowserNetworkTiming? = nil
+    var fromCache: Bool? = nil
+    var fromDiskCache: Bool? = nil
+    var fromPrefetchCache: Bool? = nil
+    var fromServiceWorker: Bool? = nil
+    var initiator: BrowserNetworkInitiator? = nil
+    var redirectChain: [BrowserNetworkRedirectHop] = []
+    var requestHeaders: [BrowserNetworkHeader]? = nil
+    var responseHeaders: [BrowserNetworkHeader]? = nil
+    var headersTruncated: Bool? = nil
+    var responseBody: BrowserNetworkResponseBody? = nil
 }
 
 struct BrowserNetworkSummary: Codable, Sendable {

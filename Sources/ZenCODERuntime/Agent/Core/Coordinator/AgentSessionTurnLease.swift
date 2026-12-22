@@ -21,14 +21,8 @@ package actor AgentSessionTurnLease {
 
     private var heldSessionIDs: Set<String> = []
     private var waitersBySessionID: [String: [Waiter]] = [:]
-    /// Test-only observation seam. It is synchronous so it fires at the exact
-    /// point a continuation enters the FIFO queue, rather than eventually from
-    /// a task scheduled by the observer.
-    private let onWaiterEnqueued: (@Sendable (String) -> Void)?
 
-    package init(onWaiterEnqueued: (@Sendable (String) -> Void)? = nil) {
-        self.onWaiterEnqueued = onWaiterEnqueued
-    }
+    package init() {}
 
     package func withLease<Result: Sendable>(
         sessionID: String,
@@ -76,7 +70,6 @@ package actor AgentSessionTurnLease {
             waitersBySessionID[sessionID, default: []].append(
                 Waiter(id: waiterID, continuation: continuation)
             )
-            onWaiterEnqueued?(sessionID)
         }
     }
 

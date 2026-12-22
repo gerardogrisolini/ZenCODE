@@ -113,6 +113,18 @@ extension DesktopController {
         return axWindowSnapshot(values: windowSnapshotAttributes.map { copyAXRaw(element, attribute: $0 as CFString) as AnyObject? })
     }
 
+    static func axPoint(_ object: AnyObject?) -> CGPoint? {
+        guard let object, CFGetTypeID(object) == AXValueGetTypeID() else { return nil }
+        var point = CGPoint.zero
+        return AXValueGetValue(object as! AXValue, .cgPoint, &point) ? point : nil
+    }
+
+    static func axSize(_ object: AnyObject?) -> CGSize? {
+        guard let object, CFGetTypeID(object) == AXValueGetTypeID() else { return nil }
+        var size = CGSize.zero
+        return AXValueGetValue(object as! AXValue, .cgSize, &size) ? size : nil
+    }
+
     /// Decodes raw attribute values (in `windowSnapshotAttributes` order); an
     /// `AXError` placeholder, a missing value, or a wrong type reads as unknown.
     static func axWindowSnapshot(values raw: [AnyObject?]) -> AXWindowSnapshot {
@@ -123,18 +135,8 @@ extension DesktopController {
             return object
         }
         func value(_ index: Int) -> AnyObject? { values.indices.contains(index) ? values[index] : nil }
-        func point(_ object: AnyObject?) -> CGPoint? {
-            guard let object, CFGetTypeID(object) == AXValueGetTypeID() else { return nil }
-            var point = CGPoint.zero
-            return AXValueGetValue(object as! AXValue, .cgPoint, &point) ? point : nil
-        }
-        func size(_ object: AnyObject?) -> CGSize? {
-            guard let object, CFGetTypeID(object) == AXValueGetTypeID() else { return nil }
-            var size = CGSize.zero
-            return AXValueGetValue(object as! AXValue, .cgSize, &size) ? size : nil
-        }
         var frame: CGRect?
-        if let origin = point(value(1)), let extent = size(value(2)) {
+        if let origin = axPoint(value(1)), let extent = axSize(value(2)) {
             frame = CGRect(origin: origin, size: extent)
         }
         return AXWindowSnapshot(

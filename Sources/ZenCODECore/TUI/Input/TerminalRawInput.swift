@@ -43,10 +43,9 @@ public final class TerminalRawInput: Sendable {
     /// Reads and speculative rollback share one lock; no other raw-input
     /// consumer can observe a probe half-committed or overtake replayed bytes.
     private let pendingReadBytes = Mutex<[UInt8]>([])
-    private let cursorReports: TerminalCursorReport
+    private let cursorReports = TerminalCursorReport.shared
     private let state: Mutex<State>
     public init() {
-        cursorReports = .shared
         if let inputFileDescriptor = Self.openPreferredInputFileDescriptor() {
             let controlFileDescriptor = Self.openTerminalControlFileDescriptor(
                 inputFileDescriptor: inputFileDescriptor
@@ -66,22 +65,6 @@ public final class TerminalRawInput: Sendable {
             self.inputFileDescriptorLabel = "terminal"
             self.state = Mutex(State(rawModeFailureDescription: Self.noForegroundTerminalDescription))
         }
-    }
-
-    init(
-        fileDescriptor: Int32,
-        controlFileDescriptor: Int32 = -1,
-        ownsFileDescriptors: Bool = false,
-        inputLabel: String = "injected",
-        cursorReports: TerminalCursorReport = TerminalCursorReport()
-    ) {
-        self.cursorReports = cursorReports
-        self.fileDescriptor = fileDescriptor
-        self.shouldCloseFileDescriptor = ownsFileDescriptors
-        self.controlFileDescriptor = controlFileDescriptor
-        self.shouldCloseControlFileDescriptor = ownsFileDescriptors
-        self.inputFileDescriptorLabel = inputLabel
-        self.state = Mutex(State())
     }
 
     deinit {

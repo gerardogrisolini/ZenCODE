@@ -362,40 +362,9 @@ extension ZenCODESetupRunner {
     /// of an action (`ZenCODESetupError.cancelled`), returns to the graph list;
     /// the graphs of a multiple selection already cleaned or deleted before the
     /// Esc stay so, the others are untouched. A graph list closed by the end of
-    /// input returns to Data management as well. `selectGraph`, `selectAction`,
-    /// `runAction` and `write` replace the terminal in tests; `selectGraph`
-    /// receives the title, the rows and the graph to put the cursor on, and
-    /// returns the chosen graphs in inventory order.
+    /// input returns to Data management as well.
     static func runMemoryCleanupMenu(
-        fileManager: FileManager = .default,
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
-        selectGraph: (
-            String,
-            [TerminalCheckboxMenuItem<MemoryGraphInventoryItem>],
-            MemoryGraphInventoryItem
-        ) -> [MemoryGraphInventoryItem]? = { title, items, focused in
-            guard let choice = TerminalCheckboxMenu.selectWithFocus(
-                title: title,
-                items: items,
-                selected: [],
-                focused: focused
-            ) else {
-                return nil
-            }
-            return memoryGraphSelection(
-                selected: choice.selected,
-                focused: choice.focused,
-                in: items.map(\.value)
-            )
-        },
-        selectAction: (
-            String,
-            [TerminalCheckboxMenuItem<MemoryCleanupAction>],
-            MemoryCleanupAction
-        ) -> MemoryCleanupAction? = {
-            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
-        },
-        runAction: ((MemoryCleanupAction, [MemoryGraphInventoryItem]) async throws -> Void)? = nil
+        fileManager: FileManager = .default
     ) async throws {
         let supportDirectoryURL = ZenFileService.supportDirectoryURL(fileManager: fileManager)
         let workspaceURL = AgentConfiguration.launchWorkingDirectoryURL(
@@ -409,25 +378,31 @@ extension ZenCODESetupRunner {
                 fileManager: fileManager
             )
             guard let first = inventory.first else {
-                write(
+                AgentOutput.standardError.writeString(
                     "No memory graphs found under \(memoryDirectoryURL(supportDirectoryURL: supportDirectoryURL).path).\n\n"
                 )
                 return
             }
 
-            guard let items = selectGraph(
-                "Clean memory: graphs",
-                memoryGraphMenuItems(inventory),
-                first
-            ), !items.isEmpty else {
+            guard let choice = TerminalCheckboxMenu.selectWithFocus(
+                title: "Clean memory: graphs",
+                items: memoryGraphMenuItems(inventory),
+                selected: [],
+                focused: first
+            ) else {
+                return
+            }
+            // In inventory order, whatever the order they were ticked in.
+            let items = memoryGraphSelection(selected: choice.selected, focused: choice.focused, in: inventory)
+            guard !items.isEmpty else {
                 return
             }
 
             let actionItems = memoryCleanupActionItems(for: items)
-            guard let action = selectAction(
-                memoryCleanupActionTitle(for: items),
-                actionItems,
-                .clean
+            guard let action = TerminalCheckboxMenu.selectOne(
+                title: memoryCleanupActionTitle(for: items),
+                items: actionItems,
+                selected: .clean
             ) else {
                 continue
             }
@@ -437,21 +412,13 @@ extension ZenCODESetupRunner {
                 try await inSetupFrame(for: action, in: actionItems) {
                     switch action {
                     case .clean:
-                        if let runAction {
-                            try await runAction(action, items)
-                        } else {
-                            try await runMemoryGraphCleanup(items)
-                        }
+                        try await runMemoryGraphCleanup(items)
                     case .deleteFolder:
-                        if let runAction {
-                            try await runAction(action, items)
-                        } else {
-                            try await runMemoryFolderDeletion(items, fileManager: fileManager)
-                        }
+                        try await runMemoryFolderDeletion(items, fileManager: fileManager)
                     }
                 }
             } catch ZenCODESetupError.cancelled {
-                write(
+                AgentOutput.standardError.writeString(
                     action == .deleteFolder ? "Deletion cancelled.\n\n" : "Cleanup cancelled.\n\n"
                 )
                 continue

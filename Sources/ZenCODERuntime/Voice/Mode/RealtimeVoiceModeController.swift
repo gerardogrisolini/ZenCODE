@@ -338,11 +338,6 @@ package actor RealtimeVoiceModeController: VoiceModeController {
         scheduleIdleCheck()
     }
 
-    /// Whether the wait before the controller pauses for inactivity runs.
-    var isIdleCheckScheduled: Bool {
-        idleTask != nil
-    }
-
     private func scheduleIdleCheck() {
         idleTask?.cancel()
         idleTask = nil

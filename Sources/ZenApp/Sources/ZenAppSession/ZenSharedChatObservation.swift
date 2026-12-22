@@ -101,13 +101,6 @@ final class ZenSharedChatObservation {
     private var emptyRestartCount = 0
     private(set) var isStopped = false
 
-    /// The attaches made, for tests.
-    private(set) var attachCount = 0
-    /// The detaches made, for tests.
-    private(set) var detachCount = 0
-    /// The replacements attached after a stream ended on its own, for tests.
-    private(set) var recoveryCount = 0
-
     init(environment: Environment) {
         self.environment = environment
     }
@@ -141,7 +134,6 @@ final class ZenSharedChatObservation {
         let task = eventTask
         eventTask = nil
         task?.cancel()
-        detachCount += 1
         let environment = environment
         return Task {
             await task?.value
@@ -182,8 +174,8 @@ final class ZenSharedChatObservation {
     /// dropped.
     ///
     /// `operation` (and any hook it awaits) must never await the chain
-    /// itself (``flushConsumerBusy()``, another `serialized(_:)`, a
-    /// give-back of the window): it would wait on itself.
+    /// itself (another `serialized(_:)`, a give-back of the
+    /// window): it would wait on itself.
     func serialized<T: Sendable>(_ operation: @escaping @Sendable () async -> T) async -> T {
         let previous = busyTask
         let task = Task {
@@ -194,13 +186,6 @@ final class ZenSharedChatObservation {
         return await task.value
     }
 
-    /// Waits until every declaration and operation made so far reached the
-    /// Core. Never called from an operation on the chain (``serialized(_:)``,
-    /// hooks included): it would wait on itself.
-    func flushConsumerBusy() async {
-        await busyTask?.value
-    }
-
     // MARK: - Binding
 
     private func bind() async {
@@ -208,11 +193,9 @@ final class ZenSharedChatObservation {
         generation &+= 1
         let generation = generation
         let observation = await environment.attach(roomID)
-        attachCount += 1
         guard !isStopped, generation == self.generation, self.observation == nil else {
             // A stop or a room change landed while attaching: release the
             // subscription instead of leaking it into a retired generation.
-            detachCount += 1
             await environment.detach(observation)
             return
         }
@@ -242,7 +225,6 @@ final class ZenSharedChatObservation {
         // two observers of this window.
         observation = nil
         eventTask = nil
-        detachCount += 1
         await environment.detach(ended)
         guard !isStopped, generation == self.generation else { return }
         guard await handlers?.mayRecover(roomID) == true else { return }
@@ -254,7 +236,6 @@ final class ZenSharedChatObservation {
             await environment.backoff(emptyRestartCount)
             guard !isStopped, generation == self.generation else { return }
         }
-        recoveryCount += 1
         await bind()
     }
 }

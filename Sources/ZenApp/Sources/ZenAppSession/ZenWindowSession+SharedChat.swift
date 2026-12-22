@@ -225,7 +225,6 @@ extension ZenWindowSession {
         _ trigger: AgentSharedChatAutoTrigger,
         observation: ZenSharedChatObservation.Observation
     ) async {
-        await sharedChatTriggerWillResolve?()
         let runner = self.runner
         let triggerID = trigger.id
         let triggerRoomID = trigger.roomID
@@ -380,11 +379,9 @@ extension ZenWindowSession {
         resolution: AgentSharedChatAutoTriggerResolution
     ) async -> AgentSharedChatAutoTriggerClaimResult {
         let runner = self.runner
-        let willResolve = sharedChatClaimWillResolve
         let triggerID = trigger.id
         return await sharedChatObservation.serialized {
-            await willResolve?(resolution)
-            return await runner.resolveSharedChatAutoTrigger(
+            await runner.resolveSharedChatAutoTrigger(
                 id: triggerID,
                 observation: observation,
                 resolution: resolution

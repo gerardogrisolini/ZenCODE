@@ -306,13 +306,11 @@ package enum SupportDirectoryArchive {
 
     /// Exports to a temporary sibling, then publishes it with a rollbackable
     /// replacement so overwriting an archive can never lose both files: the old
-    /// archive is renamed aside and any failure restores it. `publishCheckpoint`
-    /// is a test seam firing after the old archive was moved aside.
+    /// archive is renamed aside and any failure restores it.
     package static func exportReplacingExisting(
         from sourceDirectoryURL: URL,
         to archiveURL: URL,
-        fileManager: FileManager = .default,
-        publishCheckpoint: (() throws -> Void)? = nil
+        fileManager: FileManager = .default
     ) throws -> ExportResult {
         let sourceURL = sourceDirectoryURL.standardizedFileURL
         let destinationURL = archiveURL.standardizedFileURL
@@ -356,7 +354,6 @@ package enum SupportDirectoryArchive {
                 try fileManager.moveItem(at: destinationURL, to: quarantineURL)
                 previousMovedAside = true
             }
-            try publishCheckpoint?()
             try fileManager.moveItem(at: temporaryURL, to: destinationURL)
         } catch {
             let commitError = error

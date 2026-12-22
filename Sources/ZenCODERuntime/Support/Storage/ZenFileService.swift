@@ -92,9 +92,7 @@ public enum ZenFileService {
         overwriteSettings: Bool,
         stagedAgentProfiles agentProfiles: [AgentProfile]?,
         expectedBaseline: SetupManifestBaseline? = nil,
-        fileManager: FileManager = .default,
-        commitCheckpoint: ((Int) throws -> Void)? = nil,
-        transactionCleanup: ((URL, FileManager) throws -> Void)? = nil
+        fileManager: FileManager = .default
     ) throws -> ZenFileResult {
         guard let settingsManifest else {
             return try ensureBaseFiles(fileManager: fileManager)
@@ -191,9 +189,7 @@ public enum ZenFileService {
 
             try commitManifests(
                 writes,
-                fileManager: fileManager,
-                checkpoint: commitCheckpoint,
-                transactionCleanup: transactionCleanup
+                fileManager: fileManager
             )
 
             var createdFilenames: [String] = []
@@ -252,9 +248,7 @@ public enum ZenFileService {
     /// hold `SensitiveManifestCoordination.withExclusiveLock`.
     static func commitManifests(
         _ writes: [CoordinatedManifestWrite],
-        fileManager: FileManager,
-        checkpoint: ((Int) throws -> Void)?,
-        transactionCleanup: ((URL, FileManager) throws -> Void)?
+        fileManager: FileManager
     ) throws {
         guard !writes.isEmpty else { return }
 
@@ -296,7 +290,7 @@ public enum ZenFileService {
         )
 
         do {
-            for (index, write) in writes.enumerated() {
+            for write in writes {
                 // SensitiveFilePermissions stages and atomically replaces each
                 // individual file while the shared cross-process lock prevents
                 // settings/profile writers from interleaving this batch.
@@ -305,11 +299,10 @@ public enum ZenFileService {
                     to: write.url,
                     fileManager: fileManager
                 )
-                try checkpoint?(index + 1)
             }
-            try (transactionCleanup ?? SensitiveManifestCoordination.clearTransaction)(
-                supportDirectoryURL,
-                fileManager
+            try SensitiveManifestCoordination.clearTransaction(
+                supportDirectoryURL: supportDirectoryURL,
+                fileManager: fileManager
             )
         } catch {
             let commitError = error
@@ -371,9 +364,9 @@ public enum ZenFileService {
                     rollback: rollbackFailures.joined(separator: "; ")
                 )
             }
-            try (transactionCleanup ?? SensitiveManifestCoordination.clearTransaction)(
-                supportDirectoryURL,
-                fileManager
+            try SensitiveManifestCoordination.clearTransaction(
+                supportDirectoryURL: supportDirectoryURL,
+                fileManager: fileManager
             )
             throw commitError
         }

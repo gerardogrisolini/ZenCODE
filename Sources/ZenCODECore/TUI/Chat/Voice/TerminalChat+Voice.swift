@@ -16,13 +16,6 @@ import ZenCODERuntime
 extension TerminalChat {
     static let voiceRequiresInteractiveTerminalMessage = "ZenCODE: /voice is available only in the interactive terminal.\n"
 
-    /// The controller of the voice session; settable by tests, which install
-    /// a controller without starting it.
-    var voiceController: (any VoiceModeController)? {
-        get { voiceSession.controller }
-        set { voiceSession.controller = newValue }
-    }
-
     /// Event queue of the running interactive panel loop; `nil` outside it,
     /// where live voice cannot run.
     var voiceEventQueue: TerminalChatEventQueue? {

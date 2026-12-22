@@ -88,12 +88,6 @@ extension TelegramChannel {
         _ message: String, to chatID: Int64, topicID: Int? = nil,
         fence: TerminalTelegramWireFence
     ) async -> Bool {
-        if let onTelegramRoutedSystemMessage {
-            return await onTelegramRoutedSystemMessage(message, chatID, topicID)
-        }
-        if let onTelegramSystemMessage {
-            return await onTelegramSystemMessage(message, chatID)
-        }
         do {
             controlState = try await controlService.sendMessage(
                 message, to: chatID, topicID: topicID, fence: fence
@@ -125,9 +119,6 @@ extension TelegramChannel {
         }
         if let reporter = activeProgressReporter, reporter.chatID == chatID {
             return await reporter.send(payload)
-        }
-        if let onDirectTelegramTurnMessage {
-            return await onDirectTelegramTurnMessage(payload, chatID)
         }
         return await sendSystemMessage(payload.text, to: chatID, lease: lease)
     }

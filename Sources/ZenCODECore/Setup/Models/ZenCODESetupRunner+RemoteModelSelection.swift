@@ -117,10 +117,7 @@ extension ZenCODESetupRunner {
     /// checked configures none; Esc throws `ZenCODESetupError.cancelled`.
     static func promptModelMetadataIndexes(
         providerName: String,
-        models: [AgentSettingsModelManifest],
-        select: (String, [TerminalCheckboxMenuItem<Int>], Set<Int>) -> Set<Int>? = {
-            TerminalCheckboxMenu.select(title: $0, items: $1, selected: $2)
-        }
+        models: [AgentSettingsModelManifest]
     ) throws -> Set<Int> {
         guard !models.isEmpty else {
             return []
@@ -136,8 +133,7 @@ extension ZenCODESetupRunner {
         return try promptMenuSelection(
             title: "Configure context window / thinking for \(providerName)",
             items: items,
-            selected: defaultModelMetadataIndexes(models),
-            select: select
+            selected: defaultModelMetadataIndexes(models)
         )
     }
 
@@ -241,6 +237,25 @@ extension ZenCODESetupRunner {
             ]
         }
 
+        return try await selectedModelManifests(
+            from: catalogModels,
+            providerID: providerID,
+            providerName: providerName,
+            baseURL: baseURL,
+            apiKey: apiKey,
+            chatEndpoint: chatEndpoint
+        )
+    }
+
+    /// Asks which of `catalogModels` to configure, and completes their metadata.
+    private static func selectedModelManifests(
+        from catalogModels: [OpenRouterModelInfo],
+        providerID: String,
+        providerName: String,
+        baseURL: String,
+        apiKey: String?,
+        chatEndpoint: AgentRemoteChatEndpoint
+    ) async throws -> [AgentSettingsModelManifest] {
         let selectedModels = try selectRemoteModels(from: catalogModels)
         let enrichedModels = try await enrichModelsWithOpenRouterMetadata(
             selectedModels,
@@ -452,24 +467,13 @@ extension ZenCODESetupRunner {
             }
 
             if !catalogModels.isEmpty {
-                let selectedModels = try selectRemoteModels(from: catalogModels)
-                let enrichedModels = try await enrichModelsWithOpenRouterMetadata(
-                    selectedModels,
-                    providerBaseURL: baseURL,
-                    apiKey: apiKey
-                )
-                let manifests = enrichedModels.map {
-                    remoteModelManifest(
-                        from: $0,
-                        providerID: providerID,
-                        providerName: providerName,
-                        baseURL: baseURL,
-                        chatEndpoint: chatEndpoint
-                    )
-                }
-                return try completeModelMetadataIfNeeded(
+                return try await selectedModelManifests(
+                    from: catalogModels,
+                    providerID: providerID,
                     providerName: providerName,
-                    models: manifests
+                    baseURL: baseURL,
+                    apiKey: apiKey,
+                    chatEndpoint: chatEndpoint
                 )
             }
         }

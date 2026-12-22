@@ -1,15 +1,16 @@
+import FeatureKit
 import Foundation
 import ToolCore
 
 struct GitHubAuthStatusTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.authStatus",
         "Reports how the GitHub tools are authenticated: account login, where the token comes from, its OAuth scopes (from X-OAuth-Scopes), rate limits, and the default repository of the working directory. Never returns the token.",
         usesRepo: false,
         title: "GitHub account", action: "Status", kind: .inspect
     )
 
-    func perform(_: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         var lines: [String] = []
         if let token = runtime.client.token {
             do {
@@ -45,7 +46,7 @@ struct GitHubAuthStatusTool: GitHubTool {
             }
             if !parts.isEmpty { lines.append("Rate limit: " + parts.joined(separator: "; ")) }
         }
-        if let repository = try? runtime.repo(GHArgs()) {
+        if let repository = try? runtime.repo(FeatureArguments()) {
             lines.append("Default repository: \(repository.slug) (origin remote of the working directory)")
         } else {
             lines.append("Default repository: none detected; pass repo=\"owner/name\".")
@@ -55,15 +56,15 @@ struct GitHubAuthStatusTool: GitHubTool {
 }
 
 struct GitHubSetupTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.setup",
         "Configures the GitHub token without exposing it to the model. action=configure (default) opens a local browser page on macOS where the user pastes a personal access token, validates it, and stores it in the feature credential store (owner-only file); it waits up to 10 minutes for the user. On Linux it validates the token found in ZENCODE_GITHUB_TOKEN, GH_TOKEN, or GITHUB_TOKEN. action=clear removes the stored token. Never pass a token as an argument.",
-        params: [GHParam("action", .string, "configure (default) or clear.", allowed: ["configure", "clear"])],
+        params: [FeatureToolParameter("action", .string, "configure (default) or clear.", allowed: ["configure", "clear"])],
         usesRepo: false,
         title: "GitHub account", action: "Setup", kind: .manage
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         switch try args.choice("action", ["configure", "clear"]) ?? "configure" {
         case "clear":
             return try GitHubSetupRunner.clear()
@@ -74,17 +75,17 @@ struct GitHubSetupTool: GitHubTool {
 }
 
 struct GitHubRepoGetTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.repoGet",
         "Shows a GitHub repository: description, visibility, default branch, counters, topics, license, and the permissions of the current token.",
         title: "GitHub repository", action: "Read", target: ["repo"]
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         let repository = try runtime.repo(args)
         let repo = try await runtime.client.json(GitHubRequest("GET", repository.apiPath))
         var lines = ["Repository: \(repo.str("full_name") ?? repository.slug)"]
-        if let description = repo.str("description")?.nilIfBlank { lines.append("Description: \(GitHubText.oneLine(description, max: 300))") }
+        if let description = repo.str("description")?.nilIfBlank { lines.append("Description: \(FeatureText.oneLine(description, max: 300))") }
         var traits = [repo.str("visibility") ?? (repo.flag("private") == true ? "private" : "public")]
         if repo.flag("fork") == true { traits.append("fork of \(repo.str("parent", "full_name") ?? "?")") }
         if repo.flag("archived") == true { traits.append("archived") }
