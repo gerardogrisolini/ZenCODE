@@ -10,6 +10,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+## [11.0.0] - 2026-12-22
+
 ### Added
 
 - **Assign from Arena ranking:** `zen --setup` › Agent model bindings has a new
@@ -9350,7 +9352,8 @@ First stable release.
 - Removed local inference in favor of remote providers.
 - Removed the dedicated Xcode agent profile.
 
-[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v10.2.0...HEAD
+[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v11.0.0...HEAD
+[11.0.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v10.2.0...v11.0.0
 [10.2.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v10.1.1...v10.2.0
 [10.1.1]: https://github.com/gerardogrisolini/ZenCODE/compare/v10.1.0...v10.1.1
 [10.1.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v10.0.0...v10.1.0
