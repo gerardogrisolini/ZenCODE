@@ -37,8 +37,21 @@ extension ChatSessionController {
         )
     }
 
-    /// `/skills`: asks the host for the prompt skills and applies them.
+    /// `/skills`: asks the host for the prompt skills and applies them, then
+    /// reports what the catalog could not load.
     public func chooseSkills() async -> ChatSelectionOutcome {
+        let outcome = await chooseInstalledSkills()
+        let issues = skillCatalogIssues()
+        guard !issues.isEmpty else {
+            return outcome
+        }
+        return ChatSelectionOutcome(
+            change: outcome.change,
+            notices: outcome.notices + [.skillCatalogIssues(issues)]
+        )
+    }
+
+    private func chooseInstalledSkills() async -> ChatSelectionOutcome {
         guard host.capabilities.contains(.multipleChoice) else {
             return ChatSelectionOutcome(notices: [
                 .requiresInteractiveHost(.skillSelection(selected: selectedPromptSkills())),
@@ -148,7 +161,7 @@ extension ChatSessionController {
             ])
         }
 
-        availableSkillsCache = nil
+        skillCatalogCache = nil
         selection.skillNames.insert(result.skill.canonicalName)
         await presentSessionStateChanged()
         await updateRuntimePromptSkills()
@@ -197,7 +210,7 @@ extension ChatSessionController {
                 .skillSelectionUsage,
             ])
         }
-        availableSkillsCache = nil
+        skillCatalogCache = nil
         selection.skillNames.subtract(names)
         await presentSessionStateChanged()
         await updateRuntimePromptSkills()

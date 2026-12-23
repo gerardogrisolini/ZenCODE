@@ -104,6 +104,9 @@ public enum ChatSessionNotice: Sendable, Equatable {
     /// No skill is installed to select or uninstall (`chooseSkills()`,
     /// `uninstallSkillsInteractively`).
     case noPromptSkillsInstalled
+    /// What the skill catalog could not load, one line per file, folder, or
+    /// link left out (`chooseSkills()`).
+    case skillCatalogIssues([PromptSkillCatalogIssue])
     /// The uninstall menu was confirmed with nothing ticked
     /// (`uninstallSkillsInteractively`).
     case noSkillsSelectedForUninstall

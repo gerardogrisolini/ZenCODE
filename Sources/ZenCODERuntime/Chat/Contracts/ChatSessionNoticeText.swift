@@ -67,6 +67,8 @@ public enum ChatSessionNoticeText {
             return "ZenCODE: /skills install requires a GitHub URL or local path.\n"
         case .noPromptSkillsInstalled:
             return "No prompt skills installed by the app.\n"
+        case let .skillCatalogIssues(issues):
+            return skillCatalogIssuesText(issues)
         case .noSkillsSelectedForUninstall:
             return "No skills selected for uninstall.\n"
         case let .skillsUninstalled(skills):

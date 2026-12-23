@@ -2332,6 +2332,11 @@ The selection belongs to the session it is made in. A delegated sub-agent runs
 with the skills its own profile declares, never with the session's (see
 [Tool Authority](agents.md#tool-authority)).
 
+A folder with a `SKILL.md` is one skill: a `SKILL.md` deeper inside it is one of
+its files, not another skill. `/skills` also lists what it could not load from
+`~/.zencode/skills` and why: a `SKILL.md` that cannot be read, a second folder
+with the same skill name, or a symbolic link, which is not followed.
+
 ## Saved Sessions
 
 ```text

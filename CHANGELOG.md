@@ -20,6 +20,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
   (`FeatureProjectKey`), loose tool arguments (`FeatureArguments`), declarative
   tool specs (`FeatureToolSpec`), and the strict percent-encoding of a query
   string (`FeatureAPIPath.percentEncodedQuery`).
+- `/skills` lists the skills it could not load and why: a `SKILL.md` that cannot
+  be read, a second folder with the same skill name, or a symbolic link, which is
+  not followed. They used to disappear without a message.
 
 ### Changed
 
@@ -45,6 +48,11 @@ Release tags follow the strict `vX.Y.Z` contract described in
   affect only the session they are used in. **Integrators:**
   `DirectSubAgentRuntime.installPromptSkillToolProvider(_:)` and
   `promptSkillToolProvider` are deprecated and have no effect.
+- **Skills:** a folder with a `SKILL.md` is one skill: a `SKILL.md` deeper inside
+  it, such as an example or a template, is no longer listed as another skill.
+  Among folders with the same skill name the one `/skills install` writes to is
+  used, then the shallower one, then the first in path order, instead of the one
+  the filesystem happened to list first.
 
 ### Fixed
 

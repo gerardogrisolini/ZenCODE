@@ -135,4 +135,22 @@ extension ChatSessionNoticeText {
         }
         return "Selected skills: \(skills.map(\.title).joined(separator: ", "))\n"
     }
+
+    /// A heading, then one line for each file, folder, or link the skill
+    /// catalog left out.
+    static func skillCatalogIssuesText(_ issues: [PromptSkillCatalogIssue]) -> String {
+        var text = "Skills not loaded:\n"
+        for issue in issues {
+            let reason = switch issue.reason {
+            case let .unreadable(description):
+                description
+            case let .duplicate(usedPath):
+                "same skill as \(usedPath), which is the one used."
+            case .symbolicLink:
+                "symbolic links are not followed."
+            }
+            text += "- \(issue.path): \(reason)\n"
+        }
+        return text
+    }
 }

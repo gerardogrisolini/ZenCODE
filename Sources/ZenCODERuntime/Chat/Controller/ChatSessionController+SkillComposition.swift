@@ -11,15 +11,24 @@ extension ChatSessionController {
     // MARK: - Skills
 
     public func availableSkills() -> [PromptSkill] {
-        if let availableSkillsCache {
-            return availableSkillsCache
+        skillCatalog().skills
+    }
+
+    /// What the skill catalog could not load, as `/skills` reports it.
+    package func skillCatalogIssues() -> [PromptSkillCatalogIssue] {
+        skillCatalog().issues
+    }
+
+    private func skillCatalog() -> PromptSkillCatalogReport {
+        if let skillCatalogCache {
+            return skillCatalogCache
         }
 
-        let skills = PromptSkillCatalog.discoverSkills(
+        let report = PromptSkillCatalog.discover(
             searchRoots: PromptSkillCatalog.appCatalogSearchRoots()
         )
-        availableSkillsCache = skills
-        return skills
+        skillCatalogCache = report
+        return report
     }
 
     /// The installed skills the session selected, as the terminal's startup

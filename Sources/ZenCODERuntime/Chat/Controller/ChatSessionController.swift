@@ -147,9 +147,9 @@ public final class ChatSessionController {
     var composedInputs: ComposedInputs?
     /// The allowed tools and the feature catalog revision they were read at.
     var composedTools: (names: Set<String>, catalogRevision: UInt64)?
-    /// The installed prompt skills, discovered on first use. Cleared when a
-    /// skill is installed or uninstalled.
-    var availableSkillsCache: [PromptSkill]?
+    /// The installed prompt skills and what could not be loaded, discovered on
+    /// first use. Cleared when a skill is installed or uninstalled.
+    var skillCatalogCache: PromptSkillCatalogReport?
 
     /// A controller that only runs turns: session operations and the MCP part
     /// of the tool catalog are unavailable (``managementRuntime`` is `nil`).

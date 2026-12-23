@@ -20,7 +20,8 @@ import ZenCODERuntime
 /// argument, leaving a client unable to name a skill it cannot see. A bare
 /// `/skills` therefore answers the installed catalog here, as the terminal's
 /// menu lists it: one row per installed skill, numbered as the shared parser
-/// numbers them, the selected ones ticked, then the usage line. Every line
+/// numbers them, the selected ones ticked, then what could not be loaded, if
+/// anything, and the usage line. Every line
 /// with arguments runs the shared command on the selection the session runs
 /// with, handed to the controller first, so `all`, `none`, a skill name, a
 /// number, and `install <url|path>` mean what they mean in the terminal —
@@ -59,7 +60,8 @@ extension ZenCODEACPBridge {
                 selected: effectiveAgentSkills(
                     sessionID: sessionID,
                     selectedAgent: session.selectedAgent
-                )
+                ),
+                issues: await controller.skillCatalogIssues()
             ))
         }
 
@@ -99,14 +101,16 @@ extension ZenCODEACPBridge {
     }
 
     /// `/skills` as ACP answers it: the selected skills, the installed ones
-    /// numbered and ticked, and the usage line.
+    /// numbered and ticked, what the catalog could not load, and the usage
+    /// line.
     ///
     /// The numbers are the shared parser's: `/skills <number>` names the row
     /// with that number in `available`, which is the catalog order a selection
     /// is parsed against.
     static func skillsCatalogText(
         available: [PromptSkill],
-        selected: [PromptSkill]
+        selected: [PromptSkill],
+        issues: [PromptSkillCatalogIssue] = []
     ) -> String {
         var lines = [sharedText(for: .selectedSkills(selected))]
         if available.isEmpty {
@@ -121,6 +125,9 @@ extension ZenCODEACPBridge {
                 let marker = selectedNames.contains(skill.canonicalName) ? " [selected]" : ""
                 lines.append("  \(index + 1). \(skill.title)\(canonicalName)\(marker)")
             }
+        }
+        if !issues.isEmpty {
+            lines.append(sharedText(for: .skillCatalogIssues(issues)))
         }
         lines.append(sharedText(for: .skillSelectionUsage))
         return lines.joined(separator: "\n")

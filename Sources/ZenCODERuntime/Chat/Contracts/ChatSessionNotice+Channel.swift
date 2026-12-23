@@ -80,6 +80,7 @@ extension ChatSessionNotice {
              .selectedSkills,
              .skillSelectionUsage,
              .noPromptSkillsInstalled,
+             .skillCatalogIssues,
              .noSkillsSelectedForUninstall,
              .skillsUninstalled,
              .skillInstallStarted,

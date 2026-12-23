@@ -2041,9 +2041,17 @@ delegation depth, and a profile without skills yields an empty `skills.list`.
 A prompt skill has exactly one identifier: its canonical name, the `name:` of its
 `SKILL.md` front matter. `PromptSkill` has no `id`; `sourceHash` is a fingerprint
 of the content, kept as metadata, and is neither an identifier nor a comparison
-key (it changes with every edit of the skill). `PromptSkillCatalog.discoverSkills`
-deduplicates by name, compared case-insensitively, and the first skill found in
-the order of the search roots wins. The name is what every layer exchanges:
+key (it changes with every edit of the skill). `PromptSkillCatalog.discover` reads
+each search root in order. A folder that holds a `SKILL.md` is a skill and is not
+searched further, so a `SKILL.md` below it is one of its resources, not another
+skill; folders without one are searched, so skills can be grouped. Skills are
+deduplicated by name, compared case-insensitively: the first search root wins,
+then the folder `/skills install` writes to (`<root>/<name>`), then the shallower
+folder, then the path order, so the choice never depends on the order in which the
+filesystem lists the entries. Symbolic links are not followed. Whatever is left
+out (a `SKILL.md` that cannot be read, a duplicate, a link) is returned as
+`PromptSkillCatalogIssue` values, and `/skills` lists them. The name is what every
+layer exchanges:
 `skills.list` returns only each skill's `name` and `description`, and
 `skills.read` takes that name (exact first, then case-insensitively; a title or a
 hash selects nothing, and an ambiguous match lists the candidate names); the
