@@ -83,6 +83,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - **ACP:** `/skills install` adds the installed skill to the skills the session
   runs with. It used to replace them, so the skills of the agent profile, or the
   ones chosen earlier with `/skills`, were dropped without notice.
+- **Skills:** the front matter of `SKILL.md` is read more faithfully. Only
+  top-level keys count, so a `name`, `description`, or `title` nested under
+  another key such as `metadata` no longer replaces the skill's own.
+  A value that continues on indented lines, plain or quoted, is read whole
+  instead of being cut at the first line, quoted values decode their escapes, and
+  a trailing `# comment` is no longer part of a skill's name. A skill whose name
+  came from one of these misreadings changes name: a profile or a saved selection
+  that used the old name has to be updated.
 
 ## [11.0.0] - 2026-12-22
 
