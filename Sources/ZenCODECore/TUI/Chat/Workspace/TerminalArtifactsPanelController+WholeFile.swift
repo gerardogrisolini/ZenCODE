@@ -12,67 +12,40 @@ import ZenCODERuntime
 extension TerminalArtifactsPanelController {
     // MARK: - Whole file
 
-    /// Whether `artifact` can show its whole file, with the changes highlighted,
-    /// and that shows more than its changed lines
-    /// (``FileChangeArtifactDiff/canShowWholeFile(_:contextLines:lineLimit:)``).
-    /// Kept for the file shown, so the diff is not computed for every key or
-    /// frame.
-    private func wholeFileIsAvailable(for artifact: FileChangeArtifact) -> Bool {
-        if let wholeFileAvailability, wholeFileAvailability.artifact == artifact {
-            return wholeFileAvailability.isAvailable
-        }
-        let isAvailable = FileChangeArtifactDiff.canShowWholeFile(artifact)
-        wholeFileAvailability = WholeFileAvailability(artifact: artifact, isAvailable: isAvailable)
-        return isAvailable
-    }
-
-    /// Whether the diff of `artifact` is drawn as the whole file: the operator
-    /// asked for it (``showsWholeFile``) and the file can show it.
-    func isShowingWholeFile(of artifact: FileChangeArtifact) -> Bool {
-        showsWholeFile && wholeFileIsAvailable(for: artifact)
+    /// `artifact` with the texts its whole file is drawn from, when the operator
+    /// asked for it (``showsWholeFile``): the file read from disk, once for each
+    /// time it is asked (``wholeFileRead``). `nil` when there is no file to
+    /// read, and the diff stays on the changed lines.
+    func wholeFileArtifact(of artifact: FileChangeArtifact) -> FileChangeArtifact? {
+        guard showsWholeFile else { return nil }
+        if let wholeFileRead, wholeFileRead.artifact == artifact { return wholeFileRead.complete }
+        let complete = FileChangeArtifactDiff.readingWholeFile(of: artifact)
+        wholeFileRead = WholeFileRead(artifact: artifact, complete: complete)
+        return complete
     }
 
     /// What the keys of the panel do now, as the terminal's reader routes them:
-    /// the list (also while the panel loads), a file's diff that can show its
-    /// whole file, with the view `F` switches to, or the plain diff of a file
-    /// that cannot (``TerminalInteractiveLineReader/SubAgentDetailMode``).
+    /// the list (also while the panel loads), or a file's diff, with the view
+    /// `F` switches to (``TerminalInteractiveLineReader/SubAgentDetailMode``).
     var readerMode: TerminalInteractiveLineReader.SubAgentDetailMode {
         if isLoading { return .list }
-        switch panel.mode {
-        case .choosing:
-            return .list
-        case .showing:
-            guard let entry, wholeFileIsAvailable(for: entry.artifact) else { return .detail }
-            return .artifactDetail(showsWholeFile: showsWholeFile)
+        return switch panel.mode {
+        case .choosing: .list
+        case .showing: .artifactDetail(showsWholeFile: showsWholeFile)
         }
     }
 
     /// Switches the file shown between its changed lines and its whole file,
-    /// and draws the other view from its first rows, which never follows the
-    /// scroll position of the one left. Does nothing when no file is shown or
-    /// the file cannot show its whole file.
+    /// read again from disk, and draws the other view from its first rows. Does
+    /// nothing when no file is shown.
     func toggleWholeFile() async {
-        guard case .showing = panel.mode, let entry, wholeFileIsAvailable(for: entry.artifact) else { return }
+        guard !isLoading, case .showing = panel.mode else { return }
         showsWholeFile.toggle()
+        wholeFileRead = nil
         panel.apply(.top, frameRows: environment.viewport().rows)
         panel.isFollowing = false
         render()
-        await notifyModeDidChange(isChoosing: false)
-    }
-
-    /// Tells the terminal that the keys of the panel changed
-    /// (``Environment/modeDidChange``), and remembers which ones it was told.
-    func notifyModeDidChange(isChoosing: Bool) async {
-        reportedReaderMode = readerMode
-        await environment.modeDidChange(isChoosing)
-    }
-
-    /// Tells the terminal when a read changed the keys of the file's diff: the
-    /// file gained or lost the whole-file view.
-    private func reportReaderModeIfChanged() async {
-        guard !isStopped, !isLoading, case .showing = panel.mode,
-              readerMode != reportedReaderMode else { return }
-        await notifyModeDidChange(isChoosing: false)
+        await environment.modeDidChange(false)
     }
 
     /// Records the reading of the entry `entryID` and flags it read in the
@@ -105,7 +78,6 @@ extension TerminalArtifactsPanelController {
         guard !isStopped, !Task.isCancelled, read > appliedRead else { return }
         appliedRead = read
         apply(snapshot)
-        await reportReaderModeIfChanged()
     }
 
     /// Replaces the entries with those of `snapshot` and draws them: the list
@@ -123,16 +95,7 @@ extension TerminalArtifactsPanelController {
             panel.title = listTitle
         case .showing:
             if let entryID, let refreshed = entries.first(where: { $0.id == entryID }) {
-                let wasShowingWholeFile = entry.map { isShowingWholeFile(of: $0.artifact) } ?? false
                 entry = refreshed
-                // A read can change the view by itself (the file gained or lost
-                // the whole-file view while the choice was made): the other view
-                // opens from its first rows, as a switch of the operator does,
-                // rather than at the offset of the view left.
-                if isShowingWholeFile(of: refreshed.artifact) != wasShowingWholeFile {
-                    panel.apply(.top, frameRows: environment.viewport().rows)
-                    panel.isFollowing = false
-                }
             }
         }
         render()

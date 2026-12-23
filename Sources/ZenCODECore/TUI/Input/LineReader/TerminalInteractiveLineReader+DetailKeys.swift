@@ -39,9 +39,8 @@ extension TerminalInteractiveLineReader {
         /// The detail of a `/memory` entry the operator may act on: the keys
         /// of ``detail``, and the letters of `actions`, in either case.
         case memoryDetail(MemoryEntryActions)
-        /// The detail of an `/artifacts` file whose whole file can be shown
-        /// (``FileChangeArtifactDiff/canShowWholeFile(_:contextLines:lineLimit:)``):
-        /// the keys of ``detail``, and `F`, in either case
+        /// The detail of an `/artifacts` file: the keys of ``detail``, and
+        /// `F`, in either case
         /// (``TerminalSubAgentDetailAction/toggleWholeFile``). The value only
         /// chooses the help the border shows, whether `F` switches to the
         /// whole file or back to the changed lines; it changes no key.

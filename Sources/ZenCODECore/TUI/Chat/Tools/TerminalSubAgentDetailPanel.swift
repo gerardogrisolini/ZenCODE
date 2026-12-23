@@ -37,7 +37,7 @@ public enum TerminalSubAgentDetailAction: Sendable, Equatable {
     /// controllers of the other panels ignore it, and ``TerminalSubAgentDetailPanel``
     /// leaves it alone.
     case memorySearch(MemorySearchAction)
-    /// `F` in the detail of an `/artifacts` file whose whole file can be shown
+    /// `F` in the detail of an `/artifacts` file
     /// (``TerminalInteractiveLineReader/SubAgentDetailMode/artifactDetail(showsWholeFile:)``):
     /// switches between the changed lines with their context and the whole
     /// file with its changes highlighted. No other panel routes it, and the

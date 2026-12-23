@@ -61,6 +61,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- **Whole file in the artifacts detail:** `F` in the `/artifacts` panel was never
+  offered, since a turn keeps only the patch of a modified file. The file is now
+  read from disk when `F` is pressed, and `F` is there for every file. The
+  **Whole file** button of the macOS app does the same.
 - **Memory across sessions:** an open session no longer brings back entries
   from a deleted memory folder when it writes or flushes counters, or treats a
   note archived or deleted elsewhere as an active duplicate.

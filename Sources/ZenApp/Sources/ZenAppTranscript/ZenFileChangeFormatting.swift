@@ -97,55 +97,28 @@ public enum ZenFileChangeFormatting {
         UnifiedDiffClassifier.sourceLineNumbers(lines.map(\.text))
     }
 
-    /// The diff of an artifact in its two views, from one line diff, when its
-    /// evidence establishes one: the complete old and new texts (only an added
-    /// or deleted status establishes the absent side), else the captured patch.
-    /// ``ZenArtifactDiffs/changes`` is the changed lines with their context, and
-    /// ``ZenArtifactDiffs/wholeFile`` is the same diff as one hunk with every line
-    /// of the file, the unchanged ones between the changed ones, when the
-    /// evidence holds the complete texts and the changed lines leave some of
-    /// them out (``FileChangeArtifactDiff/canShowWholeFile(rows:contextLines:)``).
-    /// A captured patch does not hold the unchanged lines, so it has no whole
-    /// file. Both are `nil` when the texts do not differ.
-    public static func artifactDiffs(_ artifact: FileChangeArtifact) -> ZenArtifactDiffs {
-        guard !artifact.isBinary, let evidence = FileChangeArtifactDiff.evidence(of: artifact) else {
-            return ZenArtifactDiffs(changes: nil, wholeFile: nil)
-        }
+    /// The diff of an artifact, when its evidence establishes one: the changed
+    /// lines with their context, from the complete old and new texts (only an
+    /// added or deleted status establishes the absent side), else the captured
+    /// patch. `nil` when the texts do not differ.
+    public static func artifactDiff(_ artifact: FileChangeArtifact) -> ZenArtifactDiff? {
+        guard !artifact.isBinary, let evidence = FileChangeArtifactDiff.evidence(of: artifact) else { return nil }
         switch evidence {
         case let .patch(patch):
-            return ZenArtifactDiffs(changes: .patch(patchLines(patch)), wholeFile: nil)
+            return .patch(patchLines(patch))
         case let .texts(old, new):
             let rows = FileChangeLineDiff.rows(old: old, new: new, lineLimit: ZenToolCallFormatting.diffLineLimit)
             let hunks = ZenToolCallFormatting.contextHunks(rows)
-            guard !hunks.isEmpty else { return ZenArtifactDiffs(changes: nil, wholeFile: nil) }
-            return ZenArtifactDiffs(
-                changes: .hunks(hunks),
-                wholeFile: FileChangeArtifactDiff.canShowWholeFile(rows: rows) ? .hunks([rows]) : nil
-            )
+            return hunks.isEmpty ? nil : .hunks(hunks)
         }
     }
 }
 
 /// The diff a file artifact shows.
 public enum ZenArtifactDiff: Sendable, Equatable {
-    /// Changed lines with their context, or the whole file
-    /// (``ZenArtifactDiffs/wholeFile``), from the complete old and new texts.
+    /// Changed lines with their context, or the whole file, from the complete
+    /// old and new texts.
     case hunks([[ZenTranscriptDiffRow]])
     /// A captured unified patch.
     case patch([ZenPatchLine])
-}
-
-/// The two views of the diff of a file artifact
-/// (``ZenFileChangeFormatting/artifactDiffs(_:)``).
-public struct ZenArtifactDiffs: Sendable, Equatable {
-    /// The changed lines with their context, or the captured patch.
-    public let changes: ZenArtifactDiff?
-    /// The whole file with its changes highlighted: only when it shows more
-    /// than ``changes``.
-    public let wholeFile: ZenArtifactDiff?
-
-    public init(changes: ZenArtifactDiff?, wholeFile: ZenArtifactDiff?) {
-        self.changes = changes
-        self.wholeFile = wholeFile
-    }
 }

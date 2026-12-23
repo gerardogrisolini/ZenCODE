@@ -1623,12 +1623,14 @@ artifact and at the end of the turn; nothing is written in the transcript, so an
 thinking/assistant stream is never interrupted. Without the interactive layout
 `/artifacts` prints the history through the same Markdown renderer.
 The detail of a file of the panel can show the whole file instead of its changed
-lines: `FileChangeArtifactDiff.canShowWholeFile(_:contextLines:lineLimit:)` (shared
-with the app) decides whether it has more to show than its hunks, the controller
-exposes it as `readerMode` (`.artifactDetail(showsWholeFile:)` of
+lines. A turn keeps only the patch of a modified file, never its text:
+`FileChangeArtifactDiff.readingWholeFile(of:)` (shared with the app) reads the
+file from the worktree each time the view is asked for and takes the patch back to
+get the old text, or shows the file as it is when the patch no longer fits. The
+controller exposes the view as `readerMode` (`.artifactDetail(showsWholeFile:)` of
 `SubAgentDetailMode`, the only mode that binds `F` to
 `TerminalSubAgentDetailAction.toggleWholeFile`) and tells the terminal whenever
-a switch or a read changes it, and the diff is the `.fullFile` presentation of
+a switch changes it, and the diff is the `.fullFile` presentation of
 `FileChangeArtifactDiff` (one hunk with every line); the other panels route
 neither the mode nor the key.
 Whether the operator opened an artifact row (`readed`) is presentation state of

@@ -4,7 +4,7 @@
 //
 //  The whole file of the `/artifacts` panel: `F` in the detail of a file
 //  switches between its changed lines and the whole file with its changes
-//  highlighted, only on a file that can show it, with the help of the bottom
+//  highlighted, with the help of the bottom
 //  border, the header, the preference that holds from one file to the next, and
 //  the keys the terminal is told after a read. Every case draws into a
 //  recorder, never a terminal.
@@ -116,7 +116,8 @@ struct TerminalArtifactsWholeFileTests {
         status: FileChangeArtifact.Status = .modified,
         oldText: String? = nil,
         newText: String? = nil,
-        patch: String? = nil
+        patch: String? = nil,
+        explanation: String? = nil
     ) -> FileChangeArtifact {
         FileChangeArtifact(
             absolutePath: "/w/" + path,
@@ -126,7 +127,8 @@ struct TerminalArtifactsWholeFileTests {
             deletions: status == .added ? 0 : 1,
             oldText: oldText,
             newText: newText,
-            patch: patch
+            patch: patch,
+            explanation: explanation
         )
     }
 
@@ -254,27 +256,58 @@ struct TerminalArtifactsWholeFileTests {
         rig.controller.stop()
     }
 
-    // MARK: - Files without a whole-file view
+    @Test("The file of a turn, which keeps only its patch, is read again when F asks for the whole file")
+    func theFileOfATurnIsReadAgain() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("File.swift")
+        let edited = Self.original.replacingOccurrences(of: "row-10\n", with: "ten\n")
+        try Self.original.write(to: file, atomically: true, encoding: .utf8)
+        let tracker = TurnFileChangeTracker(baseDirectoryURL: directory)
+        await tracker.captureBaselineIfNeeded(for: ToolRequest(name: "local.edit", arguments: ["path": .string("File.swift")]))
+        try edited.write(to: file, atomically: true, encoding: .utf8)
+        let summary = try #require(await tracker.makeSummary())
 
-    @Test("A file that cannot show its whole file keeps the plain detail and ignores the key")
-    func aFileWithoutAWholeFileKeepsThePlainDetail() async {
-        let unavailable: [(String, FileChangeArtifact)] = [
-            ("added", Self.artifact(status: .added, newText: Self.original)),
-            ("deleted", Self.artifact(status: .deleted, oldText: Self.original)),
-            ("patch only", Self.artifact(patch: "@@ -1 +1 @@\n-row-01\n+one\n")),
-            ("short file", Self.artifact(oldText: "a\nb\nc\n", newText: "a\nB\nc\n")),
+        let rig = ArtifactsPanelRig(Self.snapshot(
+            FileChangeArtifactMapper.artifacts(from: summary, workingDirectory: directory)
+        ))
+        await rig.openFocusedFile()
+        let recorder = rig.recorder
+        #expect(recorder.bottomBorder.contains("F whole file"))
+        #expect(!recorder.text.contains("row-01"))
+
+        await rig.controller.handle(.toggleWholeFile)
+        for line in ["row-01", "row-10", "ten", "row-20", "turn 1 · whole file"] {
+            #expect(recorder.text.contains(line), "\(line)")
+        }
+        await rig.controller.handle(.toggleWholeFile)
+        #expect(!recorder.text.contains("row-01"))
+
+        // After a later change of the same lines F shows the file as it is now.
+        try Self.original.write(to: file, atomically: true, encoding: .utf8)
+        await rig.controller.handle(.toggleWholeFile)
+        #expect(recorder.text.contains("row-01"))
+        #expect(!recorder.text.contains("ten"))
+        rig.controller.stop()
+    }
+
+    @Test("F is there for every file, also one with nothing to read")
+    func theKeyIsThereForEveryFile() async {
+        let artifacts = [
+            Self.artifact(status: .added, newText: Self.original),
+            Self.artifact(status: .deleted, oldText: Self.original),
+            Self.artifact(patch: "@@ -1 +1 @@\n-row-01\n+one\n", explanation: "Diff truncated"),
+            Self.artifact(oldText: "a\nb\nc\n", newText: "a\nB\nc\n"),
         ]
-        for (name, artifact) in unavailable {
+        for artifact in artifacts {
             let rig = ArtifactsPanelRig(Self.snapshot([artifact]))
             await rig.openFocusedFile()
-            let framesBefore = rig.recorder.frames.count
-
-            #expect(rig.controller.readerMode == .detail, "\(name)")
-            #expect(!rig.recorder.bottomBorder.contains("whole file"), "\(name)")
+            #expect(rig.recorder.bottomBorder.contains("F whole file"))
             await rig.controller.handle(.toggleWholeFile)
-            #expect(!rig.controller.showsWholeFile, "\(name)")
-            #expect(rig.recorder.frames.count == framesBefore, "\(name)")
-            #expect(rig.recorder.readerModes == [.detail], "\(name)")
+            #expect(rig.recorder.bottomBorder.contains("F changes"))
+            #expect(!rig.recorder.text.contains(Controller.noDiffRow))
             rig.controller.stop()
         }
     }
@@ -294,20 +327,12 @@ struct TerminalArtifactsWholeFileTests {
 
     // MARK: - The preference
 
-    @Test("The whole-file choice holds from one file to the next, and a file that cannot show it stays plain")
+    @Test("The whole-file choice holds from one file to the next")
     func theChoiceHoldsFromOneFileToTheNext() async {
-        let added = Self.artifact("New.swift", status: .added, newText: "x\ny\n")
-        let rig = ArtifactsPanelRig(Self.snapshot([Self.longFile("A.swift"), Self.longFile("B.swift"), added]))
+        let rig = ArtifactsPanelRig(Self.snapshot([Self.longFile("A.swift"), Self.longFile("B.swift")]))
         let recorder = rig.recorder
         rig.controller.open(choosing: rig.source.snapshot)
 
-        // The newest file is the added one: nothing to switch.
-        await rig.controller.handle(.confirm)
-        #expect(rig.controller.readerMode == .detail)
-        await rig.controller.handle(.close)
-        #expect(rig.controller.readerMode == .list)
-
-        await rig.controller.handle(.focusPrevious)
         await rig.controller.handle(.confirm)
         #expect(rig.controller.readerMode == .artifactDetail(showsWholeFile: false))
         await rig.controller.handle(.toggleWholeFile)
@@ -321,44 +346,10 @@ struct TerminalArtifactsWholeFileTests {
         #expect(recorder.text.contains("row-01"))
         #expect(recorder.text.contains("turn 1 · whole file"))
         #expect(recorder.bottomBorder.contains("F changes"))
-
-        // The file that cannot show it is plain even with the choice made.
-        await rig.controller.handle(.close)
-        await rig.controller.handle(.focusNext)
-        await rig.controller.handle(.focusNext)
-        await rig.controller.handle(.confirm)
-        #expect(rig.controller.showsWholeFile)
-        #expect(rig.controller.readerMode == .detail)
-        #expect(!recorder.text.contains("whole file"))
         rig.controller.stop()
     }
 
     // MARK: - Reads
-
-    @Test("A read that gives the file its complete texts tells the terminal about the new key")
-    func aReadThatChangesWhatTheFileCanDoIsReported() async {
-        // At first only the captured patch of the file is known.
-        let patchOnly = Self.artifact(patch: "@@ -10 +10 @@\n-row-10\n+ten\n")
-        let rig = ArtifactsPanelRig(Self.snapshot([patchOnly]))
-        await rig.openFocusedFile()
-        #expect(rig.controller.readerMode == .detail)
-        #expect(rig.recorder.readerModes == [.detail])
-
-        // Its complete texts arrive in a later read of the same entry.
-        rig.source.snapshot = Self.snapshot([Self.longFile()])
-        rig.controller.reload()
-        await rig.wait { rig.recorder.readerModes.count == 2 }
-        #expect(rig.recorder.readerModes == [.detail, .artifactDetail(showsWholeFile: false)])
-        #expect(rig.recorder.bottomBorder.contains("F whole file"))
-
-        // And the file loses them again.
-        rig.source.snapshot = Self.snapshot([patchOnly])
-        rig.controller.reload()
-        await rig.wait { rig.recorder.readerModes.count == 3 }
-        #expect(rig.recorder.readerModes.last == .detail)
-        #expect(!rig.recorder.bottomBorder.contains("whole file"))
-        rig.controller.stop()
-    }
 
     @Test("A read that leaves the keys as they were tells the terminal nothing")
     func aReadThatKeepsTheKeysIsNotReported() async {
@@ -418,8 +409,8 @@ struct TerminalArtifactsWholeFileTests {
         #expect(file.split(separator: "\n").count > changes.split(separator: "\n").count)
     }
 
-    @Test("A binary file and a file without a diff say so, whatever the view")
-    func binaryAndEmptyFilesIgnoreTheView() {
+    @Test("A binary file says so, whatever the view")
+    func binaryFilesIgnoreTheView() {
         let binary = FileChangeArtifact(
             absolutePath: "/w/logo.png",
             displayPath: "logo.png",
@@ -429,8 +420,5 @@ struct TerminalArtifactsWholeFileTests {
         )
         #expect(Controller.bodyRows(binary, width: 40, showsWholeFile: true, standardErrorIsTerminal: false)
             == [Controller.binaryRow])
-        let nothing = Self.artifact(oldText: Self.original, newText: Self.original)
-        #expect(Controller.bodyRows(nothing, width: 40, showsWholeFile: true, standardErrorIsTerminal: false)
-            == [Controller.noDiffRow])
     }
 }

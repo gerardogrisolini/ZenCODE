@@ -97,11 +97,51 @@ struct FileChangeDiffTests {
         let distant = Self.artifact(oldText: old, newText: old.replacingOccurrences(of: "line 5\n", with: "five\n"))
         #expect(FileChangeArtifactDiff.unifiedDiff(for: distant, scope: .changedLines(contextLines: 1))
             == " line 4\n-line 5\n+five\n line 6".withHunk("-4,3 +4,3"))
-        #expect(FileChangeArtifactDiff.unifiedDiff(for: Self.artifact(oldText: old, newText: old), scope: .fullFile) == nil)
+        #expect(FileChangeArtifactDiff.unifiedDiff(
+            for: Self.artifact(oldText: old, newText: old), scope: .changedLines(contextLines: 3)
+        ) == nil)
 
         // A captured patch is presented trimmed.
         let patched = Self.artifact(patch: "\n@@ -1 +1 @@\n-a\n+b\n\n")
         #expect(FileChangeArtifactDiff.unifiedDiff(for: patched, scope: .fullFile) == "@@ -1 +1 @@\n-a\n+b")
+    }
+
+    @Test(arguments: [
+        ("a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n", "a\nB\nc\nd\ne\nf\ng\nh\ni\nnew\nj\n"),
+        // Removals and insertions at the start and at the end.
+        ("a\nb\nc\nd\ne\nf\ng\nh\n", "b\nc\nd\ne\nf\ng\n"),
+        ("b\nc\nd\ne\nf\ng\n", "a\nb\nc\nd\ne\nf\ng\nh\n"),
+        // The final line break: added, removed, missing on both sides.
+        ("a\nb", "a\nb\n"),
+        ("a\nb\n", "a\nb"),
+        ("a\nb", "A\nb"),
+        // Source that looks like a file header, and an emptied file.
+        ("-- note\nx\n", "++ note\nx\n"),
+        ("a\n", ""),
+    ])
+    func readingTheWholeFileTakesTheCapturedPatchBack(old: String, new: String) async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("f.txt")
+        try Data(old.utf8).write(to: file)
+        let tracker = TurnFileChangeTracker(baseDirectoryURL: directory)
+        await tracker.captureBaselineIfNeeded(for: ToolRequest(name: "local.edit", arguments: ["path": .string("f.txt")]))
+        try Data(new.utf8).write(to: file)
+        let summary = try #require(await tracker.makeSummary())
+        let artifact = try #require(FileChangeArtifactMapper.artifacts(from: summary, workingDirectory: directory).first)
+        #expect(artifact.newText == nil)
+
+        let complete = try #require(FileChangeArtifactDiff.readingWholeFile(of: artifact))
+        #expect(complete.oldText == old)
+        #expect(complete.newText == new)
+
+        // A file that changed since is read as it is now; a missing one is not read.
+        try Data("other\n".utf8).write(to: file)
+        #expect(FileChangeArtifactDiff.readingWholeFile(of: artifact)?.newText == "other\n")
+        try FileManager.default.removeItem(at: file)
+        #expect(FileChangeArtifactDiff.readingWholeFile(of: artifact) == nil)
     }
 
     @Test

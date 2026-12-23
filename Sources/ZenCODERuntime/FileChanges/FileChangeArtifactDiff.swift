@@ -15,8 +15,8 @@ import ToolCore
 /// Markdown block that holds a text, shared by the channels that show patches:
 /// the terminal draws the diff with its numbered `artifact-diff` blocks, ACP
 /// writes it in a plain `diff` block, and the macOS app draws the structured
-/// rows of ``FileChangeLineDiff``. Nothing here reads the worktree or changes
-/// the persisted and wire shape of a diff.
+/// rows of ``FileChangeLineDiff``. Only ``readingWholeFile(of:)`` reads the
+/// worktree, and nothing here changes the persisted and wire shape of a diff.
 public enum FileChangeArtifactDiff {
     /// What the evidence of an artifact establishes.
     public enum Evidence: Sendable, Equatable {
@@ -118,16 +118,15 @@ public enum FileChangeArtifactDiff {
         // Retain line terminators in the comparison so a final-newline-only
         // edit is still visible, without manufacturing an extra blank line.
         let rows = FileChangeLineDiff.rows(old: old, new: new)
-        guard rows.contains(where: { $0.kind != .context }) else { return nil }
-
         let hunks: [Range<Int>]
         switch scope {
         case .fullFile:
             // One hunk keeps unchanged evidence once, rather than printing two files.
-            hunks = [rows.indices]
+            hunks = rows.isEmpty ? [] : [rows.indices]
         case let .changedLines(contextLines):
             hunks = FileChangeLineDiff.hunkRanges(of: rows, context: contextLines)
         }
+        guard !hunks.isEmpty else { return nil }
 
         var output: [String] = []
         for hunk in hunks {

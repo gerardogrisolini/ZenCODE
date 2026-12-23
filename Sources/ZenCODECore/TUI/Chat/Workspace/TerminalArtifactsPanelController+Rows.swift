@@ -256,8 +256,10 @@ extension TerminalArtifactsPanelController {
         let rows: [String]
     }
 
-    struct WholeFileAvailability {
+    /// The outcome of reading the file of `artifact` again: `complete` is `nil`
+    /// when there is no file to read.
+    struct WholeFileRead {
         let artifact: FileChangeArtifact
-        let isAvailable: Bool
+        let complete: FileChangeArtifact?
     }
 }
