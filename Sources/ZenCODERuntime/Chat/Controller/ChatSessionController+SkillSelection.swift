@@ -38,17 +38,16 @@ extension ChatSessionController {
     }
 
     /// `/skills`: asks the host for the prompt skills and applies them, then
-    /// reports what the catalog could not load.
+    /// reports the selected names that are not installed and what the catalog
+    /// could not load.
     public func chooseSkills() async -> ChatSelectionOutcome {
         let outcome = await chooseInstalledSkills()
+        var notices = outcome.notices + uninstalledSkillNotices()
         let issues = skillCatalogIssues()
-        guard !issues.isEmpty else {
-            return outcome
+        if !issues.isEmpty {
+            notices.append(.skillCatalogIssues(issues))
         }
-        return ChatSelectionOutcome(
-            change: outcome.change,
-            notices: outcome.notices + [.skillCatalogIssues(issues)]
-        )
+        return ChatSelectionOutcome(change: outcome.change, notices: notices)
     }
 
     private func chooseInstalledSkills() async -> ChatSelectionOutcome {

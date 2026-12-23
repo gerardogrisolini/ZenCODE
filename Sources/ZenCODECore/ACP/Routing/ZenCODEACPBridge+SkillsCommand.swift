@@ -20,7 +20,8 @@ import ZenCODERuntime
 /// argument, leaving a client unable to name a skill it cannot see. A bare
 /// `/skills` therefore answers the installed catalog here, as the terminal's
 /// menu lists it: one row per installed skill, numbered as the shared parser
-/// numbers them, the selected ones ticked, then what could not be loaded, if
+/// numbers them, the selected ones ticked, then the skills the agent's profile
+/// declares that are not installed, then what could not be loaded, if
 /// anything, and the usage line. Every line
 /// with arguments runs the shared command on the selection the session runs
 /// with, handed to the controller first, so `all`, `none`, a skill name, a
@@ -52,16 +53,25 @@ extension ZenCODEACPBridge {
         let controller = session.controller
         let arguments = ChatCommandRegistry.arguments(from: line, commandPrefix: Self.skillsCommandToken)
         guard !arguments.isEmpty else {
+            let available = await controller.availableSkills()
+            let issues = await controller.skillCatalogIssues()
             // The selection is what the turns run with, not the controller's
             // menu state: ACP applies the profile's skills to the runner
             // without ever filling that menu.
+            let selected = effectiveAgentSkills(
+                sessionID: sessionID,
+                selectedAgent: session.selectedAgent
+            )
+            // Only a session without a `/skills` selection runs with the
+            // profile's skills, so only then is a missing one worth naming.
+            let profile = sessions[sessionID]?.skillOverride == nil
+                ? session.selectedAgent ?? configuration.selectedAgent
+                : nil
             return .immediate(Self.skillsCatalogText(
-                available: await controller.availableSkills(),
-                selected: effectiveAgentSkills(
-                    sessionID: sessionID,
-                    selectedAgent: session.selectedAgent
-                ),
-                issues: await controller.skillCatalogIssues()
+                available: available,
+                selected: selected,
+                issues: issues,
+                notInstalled: profile?.uninstalledSkillNames(availableSkills: available) ?? []
             ))
         }
 
@@ -101,8 +111,8 @@ extension ZenCODEACPBridge {
     }
 
     /// `/skills` as ACP answers it: the selected skills, the installed ones
-    /// numbered and ticked, what the catalog could not load, and the usage
-    /// line.
+    /// numbered and ticked, the names `notInstalled` of the skills that are
+    /// missing, what the catalog could not load, and the usage line.
     ///
     /// The numbers are the shared parser's: `/skills <number>` names the row
     /// with that number in `available`, which is the catalog order a selection
@@ -110,7 +120,8 @@ extension ZenCODEACPBridge {
     static func skillsCatalogText(
         available: [PromptSkill],
         selected: [PromptSkill],
-        issues: [PromptSkillCatalogIssue] = []
+        issues: [PromptSkillCatalogIssue] = [],
+        notInstalled: [String] = []
     ) -> String {
         var lines = [sharedText(for: .selectedSkills(selected))]
         if available.isEmpty {
@@ -125,6 +136,9 @@ extension ZenCODEACPBridge {
                 let marker = selectedNames.contains(skill.canonicalName) ? " [selected]" : ""
                 lines.append("  \(index + 1). \(skill.title)\(canonicalName)\(marker)")
             }
+        }
+        if !notInstalled.isEmpty {
+            lines.append(sharedText(for: .skillsNotInstalled(notInstalled)))
         }
         if !issues.isEmpty {
             lines.append(sharedText(for: .skillCatalogIssues(issues)))

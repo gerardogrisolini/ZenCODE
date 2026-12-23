@@ -2337,6 +2337,9 @@ its files, not another skill. `/skills` also lists what it could not load from
 `~/.zencode/skills` and why: a `SKILL.md` that cannot be read, a second folder
 with the same skill name, or a symbolic link, which is not followed.
 
+A skill that an agent profile or a saved session names but that is not installed
+is ignored, with a warning: `Skills not installed: …`.
+
 ## Saved Sessions
 
 ```text

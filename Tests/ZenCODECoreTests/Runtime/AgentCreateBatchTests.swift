@@ -133,6 +133,36 @@ struct AgentCreateBatchTests {
         }
     }
 
+    @Test func warnsAboutTheDeclaredSkillsThatAreNotInstalled() async throws {
+        try await Self.withWorkspace { workspace in
+            try Self.installSkill("declared-skill")
+            let profile = AgentProfile(
+                id: "developer",
+                name: "Developer",
+                role: .developer,
+                tools: ["sub-agents"],
+                skills: [
+                    AgentProfileSkill(name: "declared-skill"),
+                    AgentProfileSkill(name: "ghost-skill"),
+                ]
+            )
+            let probe = BatchBackendProbe()
+            let runtime = Self.makeRuntime(probe, profile: profile)
+
+            let response = try await runtime.createAgents(
+                arguments: Self.batch([Self.item("alpha")]),
+                workingDirectory: workspace,
+                parentAllowedToolNames: nil
+            )
+
+            #expect(response.hasSuffix(
+                "\nWarning: agent \"alpha\" uses profile \"Developer\", "
+                    + "which declares skills that are not installed: ghost-skill."
+            ))
+            await runtime.shutdown()
+        }
+    }
+
     // MARK: - Rollback
 
     @Test func aFailureAtTheSecondAgentRemovesTheFirstAndShutsItDown() async throws {

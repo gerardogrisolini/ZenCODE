@@ -176,6 +176,9 @@ extension ChatSessionController {
         await effectivePresenter(for: nil).presentSessionNotice(
             .sessionLoaded(name: savedSession.name, messageCount: savedSession.messageCount)
         )
+        for notice in uninstalledSkillNotices() {
+            await effectivePresenter(for: nil).presentSessionNotice(notice)
+        }
 
         // The only place that reads a DS4 KV checkpoint: loading a saved session.
         let checkpointNotice = await restoreEngineCheckpoint(forSavedSession: savedSession)

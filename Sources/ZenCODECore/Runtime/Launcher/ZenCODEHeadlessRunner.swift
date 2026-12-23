@@ -146,8 +146,12 @@ public enum ZenCODEHeadlessRunner {
     /// allowlist would hold only the intrinsic prompt-skill tools and no skill
     /// would be selected. The skills always come from the profile: `--skills`
     /// / `ZENCODE_AGENT_SKILLS` are an interactive startup selection and are
-    /// deliberately not applied here. Profile application has no output, and
-    /// tool authorization is untouched: consent-requiring actions still go
+    /// deliberately not applied here. Profile application writes one thing, on
+    /// standard error: a warning naming the profile's skills that are not
+    /// installed. `zen` silences standard error for a `--jsonl` run and for a
+    /// Mail delivery, so the warning is seen on standard error of a text-mode
+    /// headless run; standard output and its records are never touched. Tool
+    /// authorization is untouched too: consent-requiring actions still go
     /// through the non-interactive authorizer.
     ///
     /// The prompt carries no response-language section, as for an interactive
@@ -174,6 +178,12 @@ public enum ZenCODEHeadlessRunner {
             retainsFileArtifactHistory: false
         )
         await chatSession.applyInitialAgentSelectionIfNeeded()
+        let uninstalledSkillNames = chatSession.uninstalledSelectedSkillNames()
+        if !uninstalledSkillNames.isEmpty {
+            AgentOutput.standardError.writeString(
+                "ZenCODE: skills not installed: \(uninstalledSkillNames.joined(separator: ", "))\n"
+            )
+        }
         let sessionConfiguration = await chatSession.currentSessionConfiguration(
             discoverExternalTools: false,
             responseLanguageSection: nil

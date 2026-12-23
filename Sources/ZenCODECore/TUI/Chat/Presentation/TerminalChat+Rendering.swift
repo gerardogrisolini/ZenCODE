@@ -52,6 +52,11 @@ extension TerminalChat {
         let activeSkills = Self.renderActiveSkills(chatSession.selectedPromptSkills())
             .trimmingCharacters(in: .whitespacesAndNewlines)
         lines.append(activeSkills)
+        let uninstalledSkillNames = chatSession.uninstalledSelectedSkillNames()
+        if !uninstalledSkillNames.isEmpty {
+            lines.append(ChatSessionNoticeText.text(for: .skillsNotInstalled(uninstalledSkillNames))
+                .trimmingCharacters(in: .newlines))
+        }
 
         let commands = "Commands: \(visibleCommandNamesForCurrentAgent().joined(separator: ", "))"
 

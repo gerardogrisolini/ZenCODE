@@ -38,8 +38,24 @@ extension ChatSessionController {
         return Self.promptSkills(withNames: selection.skillNames, in: skills)
     }
 
+    /// The selected names that no installed skill answers to, sorted: the
+    /// skills the session runs without.
+    public func uninstalledSelectedSkillNames() -> [String] {
+        let skills = availableSkills()
+        return selection.skillNames
+            .filter { Self.skill(matching: $0, in: skills) == nil }
+            .sorted()
+    }
+
+    /// The warning about ``uninstalledSelectedSkillNames()``; no notice when
+    /// every selected skill is installed.
+    func uninstalledSkillNotices() -> [ChatSessionNotice] {
+        let names = uninstalledSelectedSkillNames()
+        return names.isEmpty ? [] : [.skillsNotInstalled(names)]
+    }
+
     /// The canonical names of the skills among `availableSkills` that `agent`
-    /// declares. Shared with ACP, which derives an agent's skills the same way.
+    /// declares. ACP derives an agent's skills with it.
     package nonisolated static func promptSkillNames(
         of agent: AgentProfile,
         in availableSkills: [PromptSkill]
@@ -143,15 +159,17 @@ extension ChatSessionController {
         return try AgentProfileStore.loadRequired()
     }
 
-    /// Selects the tools and prompt skills `agent` declares.
+    /// Selects the tools and prompt skills `agent` declares. A declared skill
+    /// that is not installed stays selected by name, as in a restored session:
+    /// the turns run without it, and the session can say it is missing.
     func applyAgentProfile(_ agent: AgentProfile) async {
         let items = await toolSelectionItems()
         selection.toolKeys = Self.toolSelectionKeys(
             from: agent.tools,
             items: items
         )
-        selection.skillNames = Self.promptSkillNames(
-            of: agent,
+        selection.skillNames = Self.canonicalSkillNames(
+            agent.skills.map(\.name),
             in: availableSkills()
         )
     }

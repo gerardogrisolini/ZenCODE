@@ -107,6 +107,9 @@ public enum ChatSessionNotice: Sendable, Equatable {
     /// What the skill catalog could not load, one line per file, folder, or
     /// link left out (`chooseSkills()`).
     case skillCatalogIssues([PromptSkillCatalogIssue])
+    /// The selection names skills that are not installed, so the session runs
+    /// without them (`selectAgent(_:)`, `loadSavedSession`, `chooseSkills()`).
+    case skillsNotInstalled([String])
     /// The uninstall menu was confirmed with nothing ticked
     /// (`uninstallSkillsInteractively`).
     case noSkillsSelectedForUninstall

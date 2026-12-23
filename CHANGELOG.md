@@ -23,6 +23,11 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - `/skills` lists the skills it could not load and why: a `SKILL.md` that cannot
   be read, a second folder with the same skill name, or a symbolic link, which is
   not followed. They used to disappear without a message.
+- A warning names the skills that an agent profile or a saved session selects but
+  that are not installed: in the startup summary of the terminal, after an agent
+  switch or a session load, in `/skills`, on standard error of a text-mode
+  headless run, and in the result of `agent.create` for a delegated agent. They
+  used to be ignored without a message.
 
 ### Changed
 

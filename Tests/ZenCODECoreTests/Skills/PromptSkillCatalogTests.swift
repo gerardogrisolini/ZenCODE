@@ -87,6 +87,13 @@ struct PromptSkillCatalogTests {
             ZenCODEACPBridge.skillsCatalogText(available: [skill], selected: [])
                 == "\(catalog)\n\(usage)"
         )
+        #expect(
+            ZenCODEACPBridge.skillsCatalogText(
+                available: [skill],
+                selected: [],
+                notInstalled: ["ghost"]
+            ) == "\(catalog)\nSkills not installed: ghost\n\(usage)"
+        )
 
         let text = ZenCODEACPBridge.skillsCatalogText(
             available: [skill],

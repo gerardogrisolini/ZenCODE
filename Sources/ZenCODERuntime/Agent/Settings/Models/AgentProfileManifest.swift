@@ -449,4 +449,19 @@ public struct AgentProfile: Codable, Hashable, Sendable {
     public func selectedSkillNames(availableSkills: [PromptSkill]) -> Set<String> {
         Set(skills.compactMap { $0.matchingSkillName(in: availableSkills) })
     }
+
+    /// The names this profile's skills declare that no skill among
+    /// `availableSkills` answers to (see
+    /// ``AgentProfileSkill/matchingSkillName(in:)``), in declaration order,
+    /// each skill once.
+    public func uninstalledSkillNames(availableSkills: [PromptSkill]) -> [String] {
+        var seenKeys = Set<String>()
+        return skills.compactMap { skill in
+            guard skill.matchingSkillName(in: availableSkills) == nil else {
+                return nil
+            }
+            let key = PromptSkillCatalog.skillNameKey(skill.name).nilIfBlank ?? skill.name
+            return seenKeys.insert(key).inserted ? skill.name : nil
+        }
+    }
 }

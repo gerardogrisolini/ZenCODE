@@ -39,7 +39,8 @@ extension DirectSubAgentRuntime {
         var createdIDs: [String] = []
         var createdBackends: [(sessionID: String, backend: any AgentRuntimeBackend)] = []
         var claimReceipts: [TaskClaimReceipt] = []
-        /// Role-resolution notes report the chosen profile and binding.
+        /// Role-resolution notes report the chosen profile and binding; the
+        /// batch appends its warnings.
         var advisories: [String]
     }
 
@@ -207,7 +208,24 @@ extension DirectSubAgentRuntime {
             in: batch,
             progress: &progress
         )
-        await openSession(of: item, on: backend, context: context, receipt: receipt, in: batch)
+        // Read once: the session runs with the installed skills of the profile
+        // and the batch warns about the ones that are not installed.
+        let skills = Self.promptSkills(declaredBy: item.profile)
+        if !skills.notInstalled.isEmpty {
+            progress.advisories.append(
+                "Warning: agent \"\(item.payload.name)\" uses profile \"\(item.profile.name)\", "
+                    + "which declares skills that are not installed: "
+                    + "\(skills.notInstalled.joined(separator: ", "))."
+            )
+        }
+        await openSession(
+            of: item,
+            on: backend,
+            context: context,
+            receipt: receipt,
+            promptSkills: skills.installed,
+            in: batch
+        )
 
         let record = Self.makeAgentRecord(
             for: item,
@@ -359,6 +377,7 @@ extension DirectSubAgentRuntime {
         on backend: any AgentRuntimeBackend,
         context: BackendContext,
         receipt: TaskClaimReceipt?,
+        promptSkills: [PromptSkill],
         in batch: AgentCreationBatch
     ) async {
         let payload = item.payload
@@ -395,24 +414,30 @@ extension DirectSubAgentRuntime {
         // creation. The provider is registered even when it is empty, since
         // `skills.list` and `skills.read` are intrinsic tools of every child.
         await backend.updateToolProviders(
-            [PromptSkillSessionProvider(skills: Self.promptSkills(declaredBy: item.profile))
+            [PromptSkillSessionProvider(skills: promptSkills)
                 .asToolProvider()],
             sessionID: item.sessionID
         )
     }
 
     /// The installed skills `profile` declares, in catalog order, derived as
-    /// for a session of that profile. A profile that declares none has none,
-    /// without reading the catalog.
-    static func promptSkills(declaredBy profile: AgentProfile) -> [PromptSkill] {
+    /// for a session of that profile, and the declared names that are not
+    /// installed. A profile that declares none has neither, without reading the
+    /// catalog.
+    static func promptSkills(
+        declaredBy profile: AgentProfile
+    ) -> (installed: [PromptSkill], notInstalled: [String]) {
         guard !profile.skills.isEmpty else {
-            return []
+            return ([], [])
         }
         let availableSkills = PromptSkillCatalog.discoverSkills(
             searchRoots: PromptSkillCatalog.appCatalogSearchRoots()
         )
         let skillNames = profile.selectedSkillNames(availableSkills: availableSkills)
-        return availableSkills.filter { skillNames.contains($0.canonicalName) }
+        return (
+            availableSkills.filter { skillNames.contains($0.canonicalName) },
+            profile.uninstalledSkillNames(availableSkills: availableSkills)
+        )
     }
 
     // MARK: - Rollback

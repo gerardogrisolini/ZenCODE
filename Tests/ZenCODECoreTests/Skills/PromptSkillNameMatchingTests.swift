@@ -69,6 +69,22 @@ struct PromptSkillNameMatchingTests {
     }
 
     @Test
+    func uninstalledSkillsAreTheDeclaredNamesNoSkillAnswersTo() {
+        let profile = AgentProfile(
+            id: "developer",
+            name: "Developer",
+            role: .developer,
+            skills: [AgentProfileSkill(name: "pdf_tools"), AgentProfileSkill(name: "ghost")]
+        )
+
+        #expect(profile.uninstalledSkillNames(availableSkills: [Self.skill]) == ["ghost"])
+        #expect(
+            ChatSessionNoticeText.text(for: .skillsNotInstalled(["ghost", "other"]))
+                == "Skills not installed: ghost, other\n"
+        )
+    }
+
+    @Test
     func setupListsOnlyUninstalledSkillsAsMissing() {
         let items = ZenCODEAgentProfileSetupRunner.skillCheckboxItems(
             availableSkills: [Self.skill],

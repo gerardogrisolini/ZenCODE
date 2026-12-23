@@ -69,6 +69,8 @@ public enum ChatSessionNoticeText {
             return "No prompt skills installed by the app.\n"
         case let .skillCatalogIssues(issues):
             return skillCatalogIssuesText(issues)
+        case let .skillsNotInstalled(names):
+            return "Skills not installed: \(names.joined(separator: ", "))\n"
         case .noSkillsSelectedForUninstall:
             return "No skills selected for uninstall.\n"
         case let .skillsUninstalled(skills):
