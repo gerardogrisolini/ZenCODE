@@ -205,7 +205,9 @@ and exit with status 1. Run `zen --setup`, then start `zen` again.
 When a required file exists but cannot be used (an invalid `settings.json` or
 `agents.json`), the next line gives the reason and names the file, for example
 the profile whose skill has no `name`. The `--jsonl` error record keeps its
-fixed wording.
+fixed wording. `zen --setup` shows the same reason and asks before it rewrites
+the file: the default answer leaves the file as it is, and a file you choose to
+rewrite is first kept as `settings.json.invalid` or `agents.json.invalid`.
 
 To reconfigure ZenCODE later, leave the chat (`/exit`) and run `zen --setup`.
 The TUI has no `/setup` command: it is an unknown command, and the in-place
@@ -296,6 +298,7 @@ Creates files under `~/.zencode/`:
 - `permissions.json` — persistent runtime approvals.
 - `agents.json` — agent profiles, authorized model bindings, tools, and instructions.
 - `agents.json.invalid` — the copy setup keeps of an `agents.json` it could not read, when you choose to rewrite it. Only the latest one is kept, and **Reset configuration** removes it.
+- `settings.json.invalid` — the copy setup keeps of a `settings.json` it could not read, when you choose to rewrite it. It may hold keys and tokens and is readable only by you. Only the latest one is kept, and **Reset configuration** removes it.
 - `AGENTS.md` — global operating guidance shared across workspaces. This is
   separate from an optional project `AGENTS.md` in the working directory.
 - `memory/` — project memory graphs: one `memory.graph.json` per project with its binary vectors file `memory.graph.json.vectors`, under the project key (see below).
@@ -2333,9 +2336,16 @@ with the skills its own profile declares, never with the session's (see
 [Tool Authority](agents.md#tool-authority)).
 
 A folder with a `SKILL.md` is one skill: a `SKILL.md` deeper inside it is one of
-its files, not another skill. `/skills` also lists what it could not load from
-`~/.zencode/skills` and why: a `SKILL.md` that cannot be read, a second folder
-with the same skill name, or a symbolic link, which is not followed.
+its files, not another skill. A symbolic link to such a folder is a skill too: it
+is read from the folder the link points to, and `/skills uninstall` removes only
+the link, never that folder. `~/.zencode/skills` can itself be a link to a
+folder. A linked folder without a `SKILL.md` is not searched for skills. What a
+link points to is not part of an exported backup, which lists the links it
+skipped (see [Data Management](#data-management-backup-exportimport)): a linked
+skill, or every skill when `~/.zencode/skills` itself is a link. `/skills` also
+lists what it could not load from `~/.zencode/skills` and why: a `SKILL.md` that
+cannot be read, a second folder with the same skill name, a broken symbolic link,
+or a linked folder that is not a skill.
 
 A skill that an agent profile or a saved session names but that is not installed
 is ignored, with a warning: `Skills not installed: …`.
@@ -3012,7 +3022,7 @@ tries again. It does not restart it after an intentional stop (status `0`).
 
 ## Troubleshooting
 
-- **``ZenCODE is not configured. Run `zen --setup` to configure it, then start zen again.``**: required configuration (`settings.json` or `agents.json`) is missing or invalid, or no model is configured. Run `zen --setup`, complete it, and start `zen` again; no mode except ACP opens setup by itself. Use `zen --setup` later to reconfigure. When a file is invalid, the line that follows names it and the problem: fix the file by hand to keep its content, or let setup rewrite it from Agents.
+- **``ZenCODE is not configured. Run `zen --setup` to configure it, then start zen again.``**: required configuration (`settings.json` or `agents.json`) is missing or invalid, or no model is configured. Run `zen --setup`, complete it, and start `zen` again; no mode except ACP opens setup by itself. Use `zen --setup` later to reconfigure. When a file is invalid, the line that follows names it and the problem: fix the file by hand to keep its content, or let setup rewrite it (it asks when it opens for `settings.json`, and from Agents for `agents.json`), which keeps the previous file with the `.invalid` suffix.
 - **An ACP client reports "Authentication required: ZenCODE is not configured"**: start the client's **Set up ZenCODE** method, or run `zen --setup` in a terminal, complete setup, and restart the agent in the client. See [ACP Mode](#acp-mode).
 - **Model not found**: run `/models` or check `settings.json`.
 - **A profile is never chosen for delegation**: check its role compatibility, its tool grant, and that it has a model binding with a capability — see [bindings.md](bindings.md).

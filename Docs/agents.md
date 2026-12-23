@@ -87,7 +87,7 @@ there is no automatic migration. An `agents.json` with a profile without
 `role`, or with any other value, is invalid. ZenCODE
 then requires `zen --setup` and reports the profile, for example
 `profile 'Developer' is missing the required "role" field (one of: developer, builder, generic, planner, reviewer, reporter, tester).`;
-`zen --setup` asks `agents.json exists but is invalid. Rewrite it?` and, when
+`zen --setup` asks `agents.json is invalid. Rewrite it?` and, when
 confirmed, starts over and offers to create the recommended profiles.
 
 Set the role in `zen --setup` (the **Role** choice) or edit `agents.json`.

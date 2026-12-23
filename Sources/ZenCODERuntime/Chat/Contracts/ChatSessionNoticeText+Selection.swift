@@ -147,7 +147,9 @@ extension ChatSessionNoticeText {
             case let .duplicate(usedPath):
                 "same skill as \(usedPath), which is the one used."
             case .symbolicLink:
-                "symbolic links are not followed."
+                "symbolic link to a folder without a SKILL.md, which is not searched."
+            case .brokenSymbolicLink:
+                "broken symbolic link."
             }
             text += "- \(issue.path): \(reason)\n"
         }

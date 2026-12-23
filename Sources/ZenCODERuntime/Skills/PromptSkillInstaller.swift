@@ -113,7 +113,9 @@ public enum PromptSkillInstaller {
     /// The source directory recorded on a discovered skill is treated as
     /// untrusted input. Every destination is validated before any item is
     /// removed, so a stale or unsafe skill cannot make the operation delete
-    /// outside the catalog (or the catalog root itself).
+    /// outside the catalog (or the catalog root itself). A root may be a link to
+    /// a folder. A linked skill is removed as the link it is: the folder it
+    /// points to is never touched.
     public static func uninstall(
         skills: [PromptSkill],
         allowedRoots: [URL]? = nil,
@@ -136,11 +138,15 @@ public enum PromptSkillInstaller {
         }
 
         var removedPaths: Set<String> = []
-        for destinationURL in destinations {
-            guard removedPaths.insert(destinationURL.path).inserted else {
+        for destination in destinations {
+            guard removedPaths.insert(destination.url.path).inserted else {
                 continue
             }
-            try fileManager.removeItem(at: destinationURL)
+            if destination.isSymbolicLink {
+                try removeSymbolicLink(at: destination.url)
+            } else {
+                try fileManager.removeItem(at: destination.url)
+            }
         }
     }
 

@@ -139,6 +139,7 @@ extension ZenCODESetupRunner {
             AgentProfileStore.agentsManifestURL(fileManager: .default),
             AgentProfileStore.invalidManifestCopyURL(fileManager: .default),
             AgentSettingsManifestStore.settingsURL(fileManager: .default),
+            AgentSettingsManifestStore.invalidManifestCopyURL(fileManager: .default),
             AgentPermissionsManifestStore.permissionsURL(fileManager: .default)
         ]
     }

@@ -10,6 +10,9 @@ import Synchronization
 
 public enum AgentSettingsManifestStore {
     public static let settingsFilename = "settings.json"
+    /// The copy `zen --setup` keeps of a settings manifest it could not load,
+    /// before rewriting it.
+    package static let invalidManifestCopyFilename = settingsFilename + ".invalid"
     /// Serializes in-process settings writes and read-modify-write updates;
     /// `SensitiveManifestCoordination` supplies the cross-process boundary.
     private static let manifestMutationLock = Mutex<Void>(())
@@ -53,13 +56,53 @@ public enum AgentSettingsManifestStore {
         }
     }
 
+    /// Where ``keepInvalidManifestCopy(fileManager:)`` puts its copy: next to
+    /// the settings manifest.
+    package static func invalidManifestCopyURL(fileManager: FileManager = .default) -> URL {
+        settingsURL(fileManager: fileManager)
+            .deletingLastPathComponent()
+            .appendingPathComponent(invalidManifestCopyFilename)
+            .standardizedFileURL
+    }
+
+    /// Copies the current bytes of the settings manifest, whatever they
+    /// contain, to ``invalidManifestCopyURL(fileManager:)``, replacing an
+    /// earlier copy. Nothing is decoded. Returns the URL of the copy, or `nil`
+    /// when there is no settings manifest. The copy may hold API keys and
+    /// tokens, so it is written with the permissions of a sensitive file, under
+    /// the same locks the store writes the settings manifest with.
+    package static func keepInvalidManifestCopy(
+        fileManager: FileManager = .default
+    ) throws -> URL? {
+        let url = settingsURL(fileManager: fileManager)
+        let copyURL = invalidManifestCopyURL(fileManager: fileManager)
+        var keptURL: URL?
+        try withManifestMutation(
+            supportDirectoryURL: url.deletingLastPathComponent(),
+            fileManager: fileManager
+        ) {
+            guard fileManager.fileExists(atPath: url.path) else {
+                return
+            }
+            try SensitiveFilePermissions.write(
+                Data(contentsOf: url),
+                to: copyURL,
+                fileManager: fileManager
+            )
+            keptURL = copyURL
+        }
+        return keptURL
+    }
+
     private static func withManifestMutation(
         supportDirectoryURL: URL? = nil,
+        fileManager: FileManager = .default,
         _ operation: () throws -> Void
     ) throws {
         try manifestMutationLock.withLock { _ in
             try SensitiveManifestCoordination.withExclusiveLock(
                 supportDirectoryURL: supportDirectoryURL,
+                fileManager: fileManager,
                 operation: operation
             )
         }

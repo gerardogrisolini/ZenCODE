@@ -100,6 +100,89 @@ struct PromptSkillInstallerTests {
         }
     }
 
+    @Test
+    func uninstallingLinkedSkillRemovesOnlyTheLink() throws {
+        try withSandbox { sandbox in
+            let target = try sandbox.makeSkill("v1", files: ["a.txt": "one"])
+            let link = sandbox.rootURL.appendingPathComponent("linked")
+            try FileManager.default.createDirectory(
+                at: sandbox.rootURL,
+                withIntermediateDirectories: true
+            )
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+
+            let linked = PromptSkillCatalog.discoverSkills(searchRoots: [sandbox.rootURL])
+            #expect(linked.map(\.sourceDirectoryPath) == [link.path])
+            try PromptSkillInstaller.uninstall(skills: linked, allowedRoots: [sandbox.rootURL])
+
+            #expect(try entries(of: sandbox.rootURL) == [])
+            #expect(try entries(of: target) == ["SKILL.md", "a.txt"])
+            #expect(try text(of: "SKILL.md", in: target).contains("Version v1."))
+            #expect(try text(of: "a.txt", in: target) == "one")
+
+            // A real folder in a linked root goes; the link to the root stays.
+            _ = try sandbox.install(target)
+            let linkedRoot = sandbox.url.appendingPathComponent("mirror")
+            try FileManager.default.createSymbolicLink(
+                at: linkedRoot,
+                withDestinationURL: sandbox.rootURL
+            )
+            let installed = PromptSkillCatalog.discoverSkills(searchRoots: [linkedRoot])
+            #expect(installed.count == 1)
+            try PromptSkillInstaller.uninstall(skills: installed, allowedRoots: [linkedRoot])
+
+            #expect(try entries(of: sandbox.rootURL) == [])
+            let linkedRootType = try FileManager.default
+                .attributesOfItem(atPath: linkedRoot.path)[.type] as? FileAttributeType
+            #expect(linkedRootType == .typeSymbolicLink)
+        }
+    }
+
+    @Test
+    func uninstallRefusesLinkReachedThroughAnotherLinkedFolder() throws {
+        try withSandbox { sandbox in
+            let target = try sandbox.makeSkill("v1", files: [:])
+            let outside = sandbox.url.appendingPathComponent("outside", isDirectory: true)
+            for directory in [sandbox.rootURL, outside] {
+                try FileManager.default.createDirectory(
+                    at: directory,
+                    withIntermediateDirectories: true
+                )
+            }
+            try FileManager.default.createSymbolicLink(
+                at: sandbox.rootURL.appendingPathComponent("group"),
+                withDestinationURL: outside
+            )
+            try FileManager.default.createSymbolicLink(
+                at: outside.appendingPathComponent("x"),
+                withDestinationURL: target
+            )
+            // Not what discovery records: the path is untrusted input.
+            let skill = PromptSkill(
+                canonicalName: "sample-skill",
+                title: "Sample Skill",
+                summary: "Sample skill.",
+                promptBody: "Instructions.",
+                sourceDirectoryPath: sandbox.rootURL.appendingPathComponent("group/x").path,
+                sourceHash: "hash"
+            )
+
+            #expect {
+                try PromptSkillInstaller.uninstall(
+                    skills: [skill],
+                    allowedRoots: [sandbox.rootURL]
+                )
+            } throws: { error in
+                if case PromptSkillInstallerError.unsafeSkillPath = error {
+                    return true
+                }
+                return false
+            }
+            #expect(try entries(of: outside) == ["x"])
+            #expect(try entries(of: target) == ["SKILL.md"])
+        }
+    }
+
     /// One temporary folder holds both the skill sources and the destination
     /// root, so no test reaches the user's catalog.
     private struct Sandbox {

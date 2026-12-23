@@ -2058,14 +2058,20 @@ deduplicated by name, compared with the key described below: the first search
 root wins,
 then the folder `/skills install` writes to (`<root>/<name>`), then the shallower
 folder, then the path order, so the choice never depends on the order in which the
-filesystem lists the entries. Symbolic links are not followed. Whatever is left
-out (a `SKILL.md` that cannot be read, a duplicate, a link) is returned as
-`PromptSkillCatalogIssue` values, and `/skills` lists them. Every comparison of a
-skill name uses one key (`PromptSkillCatalog.skillNameKey`): case and accents are
-ignored and any run of characters that are not letters or digits counts as one
-separator, so `pdf_tools`, `PDF Tools`, and `pdf-tools` name the same skill in a
-profile, in `/skills` and `--skills`, in a saved session, and in `skills.read`.
-The name is what every layer exchanges:
+filesystem lists the entries. A symbolic link to a folder that holds a `SKILL.md`
+is a skill, read through the link, and a search root may itself be a link to a
+folder. A linked folder without a `SKILL.md` is never searched, so a link can
+neither loop nor bring in skills that could not be uninstalled one by one:
+`PromptSkillInstaller.uninstall` removes a linked skill with `unlink`, never the
+folder it points to, and `/skills install` never copies a link, so only the
+operator puts one in the catalog. Whatever is left out (a `SKILL.md` that cannot
+be read, a duplicate, a broken link, a linked folder that is not a skill) is
+returned as `PromptSkillCatalogIssue` values, and `/skills` lists them. Every
+comparison of a skill name uses one key (`PromptSkillCatalog.skillNameKey`): case
+and accents are ignored and any run of characters that are not letters or digits
+counts as one separator, so `pdf_tools`, `PDF Tools`, and `pdf-tools` name the
+same skill in a profile, in `/skills` and `--skills`, in a saved session, and in
+`skills.read`. The name is what every layer exchanges:
 `skills.list` returns only each skill's `name` and `description`, and
 `skills.read` takes that name (exact first, then with that key; a title or a
 hash selects nothing, and an ambiguous match lists the candidate names); the

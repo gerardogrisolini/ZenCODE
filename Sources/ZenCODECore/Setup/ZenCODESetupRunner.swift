@@ -50,27 +50,15 @@ public enum ZenCODESetupRunner {
             """
         )
 
-        let settingsURL = AgentSettingsManifestStore.settingsURL()
-        var manifest: AgentSettingsManifest?
-        if FileManager.default.fileExists(atPath: settingsURL.path) {
-            do {
-                manifest = try AgentSettingsManifestStore.loadRequired(from: settingsURL)
-            } catch {
-                // The first menu of this run: Esc leaves setup with
-                // settings.json untouched.
-                guard let rewrite = try returningToMenuOnCancel(nil, {
-                    try promptYesNo(
-                        "settings.json exists but is invalid. Rewrite it?",
-                        defaultValue: true
-                    )
-                }) else {
-                    printSetupNotSaved()
-                    return .cancelled
-                }
-                guard rewrite else {
-                    throw error
-                }
-            }
+        // The question to rewrite an invalid settings.json is the first menu of
+        // this run: Esc leaves setup with settings.json untouched. The outer
+        // `nil` is that Esc; `manifest` is `nil` when there are no settings to
+        // start from.
+        guard let manifest = try returningToMenuOnCancel(nil, {
+            try loadExistingSettingsIfPresent(at: AgentSettingsManifestStore.settingsURL())
+        }) else {
+            printSetupNotSaved()
+            return .cancelled
         }
 
         if manifest == nil {
@@ -187,6 +175,44 @@ public enum ZenCODESetupRunner {
             )
             printCompletion(after: quickSetupOutcome)
             return .configured
+        }
+    }
+
+    /// The saved settings, or `nil` when there is no settings.json or the
+    /// operator chose to rewrite one that cannot be loaded. Every load error
+    /// gets that question, an unsupported version included, since setup cannot
+    /// go on without a manifest. Before that `nil` the current file is copied
+    /// aside
+    /// (``AgentSettingsManifestStore/keepInvalidManifestCopy(fileManager:)``),
+    /// since saving the setup replaces it; settings.json itself is not changed
+    /// here. `write` and `confirm` replace the terminal in tests.
+    static func loadExistingSettingsIfPresent(
+        at url: URL,
+        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
+        confirm: (String, Bool) throws -> Bool = { try promptYesNo($0, defaultValue: $1) }
+    ) throws -> AgentSettingsManifest? {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            return nil
+        }
+
+        do {
+            return try AgentSettingsManifestStore.loadRequired(from: url)
+        } catch {
+            write(
+                """
+                \(error.localizedDescription)
+                Rewriting settings.json replaces everything in it: providers, models, keys, and sign-ins. The current file is kept as \(AgentSettingsManifestStore.invalidManifestCopyFilename).
+
+
+                """
+            )
+            guard try confirm("settings.json is invalid. Rewrite it?", false) else {
+                throw error
+            }
+            if let copyURL = try AgentSettingsManifestStore.keepInvalidManifestCopy() {
+                write("Kept the previous file, which may hold keys and tokens: \(copyURL.path)\n")
+            }
+            return nil
         }
     }
 

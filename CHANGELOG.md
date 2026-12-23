@@ -21,8 +21,13 @@ Release tags follow the strict `vX.Y.Z` contract described in
   tool specs (`FeatureToolSpec`), and the strict percent-encoding of a query
   string (`FeatureAPIPath.percentEncodedQuery`).
 - `/skills` lists the skills it could not load and why: a `SKILL.md` that cannot
-  be read, a second folder with the same skill name, or a symbolic link, which is
-  not followed. They used to disappear without a message.
+  be read, a second folder with the same skill name, a broken symbolic link, or a
+  linked folder that is not a skill. They used to disappear without a message.
+- **Skills:** a symbolic link to a skill folder in `~/.zencode/skills` is a skill:
+  it is listed, selected, and read like an installed one, and `/skills uninstall`
+  removes only the link, never the folder it points to. `~/.zencode/skills` can
+  itself be a link to a folder. Both used to be ignored. A linked folder that
+  holds no `SKILL.md` is not searched for skills.
 - A warning names the skills that an agent profile or a saved session selects but
   that are not installed: in the startup summary of the terminal, after an agent
   switch or a session load, in `/skills`, on standard error of a text-mode
@@ -93,10 +98,13 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - **Invalid configuration files:** a launch stopped because `agents.json` or
   `settings.json` cannot be read now prints the reason and the file after the
   not-configured message, instead of the message alone. `zen --setup` shows the
-  reason for `agents.json` too, no longer proposes rewriting it by default, says
-  that rewriting replaces every agent in it, and keeps the previous file as
-  `agents.json.invalid`, which Reset configuration removes. Its menu marks
-  Agents as `invalid` instead of `configured` while the file cannot be loaded.
+  reason too, no longer proposes rewriting the file by default, says what
+  rewriting replaces (every agent in `agents.json`; providers, models, keys, and
+  sign-ins in `settings.json`), and keeps the previous file as
+  `agents.json.invalid` or `settings.json.invalid`, which Reset configuration
+  removes. The copy of `settings.json` may hold keys and tokens and is readable
+  only by its owner. The setup menu marks Agents as `invalid` instead of
+  `configured` while the file cannot be loaded.
 - **ACP:** `/skills install` adds the installed skill to the skills the session
   runs with. It used to replace them, so the skills of the agent profile, or the
   ones chosen earlier with `/skills`, were dropped without notice.

@@ -8,12 +8,29 @@
 import Foundation
 import ToolCore
 
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#endif
+
 extension PromptSkillInstaller {
+    /// What `uninstall` removes for one skill.
+    struct UninstallDestination {
+        /// The item in the catalog, spelled below its root.
+        let url: URL
+        /// Whether it is a symbolic link to a skill folder, of which only the
+        /// link is removed.
+        let isSymbolicLink: Bool
+    }
+
     static func uninstallDestination(
         for skill: PromptSkill,
         allowedRoots: [URL],
         fileManager: FileManager
-    ) throws -> URL {
+    ) throws -> UninstallDestination {
         guard let sourceDirectoryPath = skill.sourceDirectoryPath?.nilIfBlank else {
             throw PromptSkillInstallerError.skillNotFound(skill.canonicalName)
         }
@@ -25,24 +42,41 @@ extension PromptSkillInstaller {
         let resolvedDestinationURL = destinationURL
             .resolvingSymlinksInPath()
             .standardizedFileURL
+        // Asked of the path: the resource values of a directory URL may be
+        // those of the folder a link points to.
+        let itemType = (try? fileManager.attributesOfItem(atPath: destinationURL.path))?[.type]
+        let isSymbolicLink = (itemType as? FileAttributeType) == .typeSymbolicLink
 
         for rootURL in allowedRoots {
-            let rootValues = try? rootURL.resourceValues(forKeys: [
-                .isDirectoryKey,
-                .isSymbolicLinkKey
-            ])
-            guard rootValues?.isSymbolicLink != true,
-                  rootValues?.isDirectory == true else {
-                continue
-            }
-
+            // A root may be a link to a folder: what counts is the folder.
             let resolvedRootURL = rootURL
                 .resolvingSymlinksInPath()
                 .standardizedFileURL
-            guard destinationURL.path != rootURL.path,
+            var rootIsDirectory: ObjCBool = false
+            guard fileManager.fileExists(atPath: resolvedRootURL.path, isDirectory: &rootIsDirectory),
+                  rootIsDirectory.boolValue,
+                  destinationURL.path != rootURL.path,
                   isContained(destinationURL, in: rootURL) else {
                 continue
             }
+
+            if isSymbolicLink {
+                // The link has to be in the catalog itself, not reached through
+                // a linked folder that leads outside, and stand for a skill.
+                let resolvedParentURL = destinationURL
+                    .deletingLastPathComponent()
+                    .resolvingSymlinksInPath()
+                    .standardizedFileURL
+                guard isContained(resolvedParentURL, in: resolvedRootURL) else {
+                    throw PromptSkillInstallerError.unsafeSkillPath(destinationURL.path)
+                }
+                try validateSkillFile(
+                    destinationURL.appendingPathComponent("SKILL.md"),
+                    containedIn: resolvedDestinationURL
+                )
+                return UninstallDestination(url: destinationURL, isSymbolicLink: true)
+            }
+
             guard isContained(resolvedDestinationURL, in: resolvedRootURL) else {
                 throw PromptSkillInstallerError.unsafeSkillPath(
                     resolvedDestinationURL.path
@@ -60,10 +94,20 @@ extension PromptSkillInstaller {
 
             let skillURL = destinationURL.appendingPathComponent("SKILL.md")
             try validateSkillFile(skillURL, containedIn: resolvedRootURL)
-            return destinationURL
+            return UninstallDestination(url: destinationURL, isSymbolicLink: false)
         }
 
         throw PromptSkillInstallerError.unsafeSkillPath(destinationURL.path)
+    }
+
+    /// Removes the symbolic link at `url` itself. `unlink` does not follow a
+    /// link and does not remove a folder, so what the link points to is never
+    /// touched.
+    static func removeSymbolicLink(at url: URL) throws {
+        // `path` has no trailing slash, which would name the folder instead.
+        guard unlink(url.path) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
     }
 
     static func validateSkillFile(

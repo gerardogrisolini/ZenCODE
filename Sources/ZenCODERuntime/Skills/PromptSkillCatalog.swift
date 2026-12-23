@@ -23,8 +23,12 @@ public struct PromptSkillCatalogIssue: Hashable, Sendable {
         /// Another `SKILL.md`, at `usedPath`, names the same skill and is the
         /// one used.
         case duplicate(usedPath: String)
-        /// A symbolic link to a folder, which is not followed.
+        /// A symbolic link to a folder that holds no `SKILL.md`. A linked
+        /// folder is a skill only when it holds one, and is never searched
+        /// further.
         case symbolicLink
+        /// A symbolic link to something that does not exist.
+        case brokenSymbolicLink
     }
 
     /// The `SKILL.md`, folder, or link that was left out.
@@ -97,8 +101,12 @@ public enum PromptSkillCatalog {
     /// one of its resources, not another skill. Folders without one are
     /// searched, so skills can be grouped. A `SKILL.md` in a root itself is a
     /// skill too, and the folders next to it are still searched. Hidden items
-    /// are skipped, and symbolic links to folders are not followed, a linked
-    /// search root included.
+    /// are skipped.
+    ///
+    /// A symbolic link to a folder that holds a `SKILL.md` is a skill, read
+    /// through the link; a linked folder without one is never searched. A
+    /// search root may itself be a link to a folder. What is found through a
+    /// link is spelled below the link, not below its target.
     ///
     /// The canonical name is the only identity: skills are deduplicated by
     /// their name, compared with ``skillNameKey(_:)``. Of the files that name
@@ -234,12 +242,21 @@ public enum PromptSkillCatalog {
         into findings: inout Findings,
         fileManager: FileManager
     ) {
+        // The folder the enumerator walks: the one a linked root points to,
+        // since it does not walk into a link.
+        let folderURL: URL
         switch itemType(at: searchRoot, fileManager: fileManager) {
         case .typeSymbolicLink?:
-            findings.leaveOut(searchRoot, because: .symbolicLink)
-            return
+            guard fileManager.fileExists(atPath: searchRoot.path) else {
+                findings.leaveOut(searchRoot, because: .brokenSymbolicLink)
+                return
+            }
+            guard isDirectory(at: searchRoot, fileManager: fileManager) else {
+                return
+            }
+            folderURL = searchRoot.resolvingSymlinksInPath()
         case .typeDirectory?:
-            break
+            folderURL = searchRoot
         default:
             return
         }
@@ -251,7 +268,7 @@ public enum PromptSkillCatalog {
 
         var failures: [(url: URL, description: String)] = []
         guard let enumerator = fileManager.enumerator(
-            at: searchRoot,
+            at: folderURL,
             includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles, .skipsPackageDescendants],
             errorHandler: { url, error in
@@ -269,8 +286,17 @@ public enum PromptSkillCatalog {
             let url = spelled(itemURL, depth: depth, below: searchRoot)
             switch itemType(at: url, fileManager: fileManager) {
             case .typeSymbolicLink?:
-                if isDirectory(at: url, fileManager: fileManager) {
-                    findings.leaveOut(url, because: .symbolicLink)
+                // The enumerator does not walk into a link, so a linked folder
+                // is a skill or is left out: nothing below it is searched.
+                if !fileManager.fileExists(atPath: url.path) {
+                    findings.leaveOut(url, because: .brokenSymbolicLink)
+                } else if isDirectory(at: url, fileManager: fileManager) {
+                    let skillURL = url.appendingPathComponent("SKILL.md")
+                    if isRegularFile(at: skillURL, fileManager: fileManager) {
+                        findings.add(SkillFile(url: skillURL, rootIndex: rootIndex, depth: depth))
+                    } else {
+                        findings.leaveOut(url, because: .symbolicLink)
+                    }
                 }
             case .typeDirectory?:
                 let skillURL = url.appendingPathComponent("SKILL.md")
