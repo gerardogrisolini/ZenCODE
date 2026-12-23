@@ -11,12 +11,12 @@ import ToolCore
 /// A prompt skill a profile declares in `agents.json`, as `{"name": "…"}`.
 ///
 /// The skill's canonical name (the `name:` of its `SKILL.md`) is its only
-/// identifier: it is compared case-insensitively with the installed skills'
-/// names. `title`, `summary`, and `symbolName` are optional descriptive
-/// metadata that never take part in the comparison. A `name` that is missing,
-/// blank, or not a string makes decoding fail with
-/// ``AgentProfileSkillDecodingError``; any other key (such as the former `id`)
-/// is ignored.
+/// identifier: it is compared with the installed skills' names as everywhere
+/// else (``PromptSkillCatalog/skillNameKey(_:)``). `title`, `summary`, and
+/// `symbolName` are optional descriptive metadata that never take part in the
+/// comparison. A `name` that is missing, blank, or not a string makes decoding
+/// fail with ``AgentProfileSkillDecodingError``; any other key (such as the
+/// former `id`) is ignored.
 public struct AgentProfileSkill: Codable, Hashable, Sendable {
     public let name: String
     public let title: String?
@@ -64,12 +64,15 @@ public struct AgentProfileSkill: Codable, Hashable, Sendable {
     }
 
     /// The canonical name of the installed skill this entry names, compared
-    /// case-insensitively, or `nil` when no installed skill has that name.
+    /// with ``PromptSkillCatalog/skillNameKey(_:)``, or `nil` when no installed
+    /// skill has that name.
     public func matchingSkillName(in availableSkills: [PromptSkill]) -> String? {
-        guard let nameKey = name.selectionKey.nilIfBlank else {
+        guard let nameKey = PromptSkillCatalog.skillNameKey(name).nilIfBlank else {
             return nil
         }
-        return availableSkills.first { $0.canonicalName.selectionKey == nameKey }?.canonicalName
+        return availableSkills.first {
+            PromptSkillCatalog.skillNameKey($0.canonicalName) == nameKey
+        }?.canonicalName
     }
 }
 
@@ -118,11 +121,5 @@ public enum AgentProfileStoreError: LocalizedError {
             return "The ZenCODE agents file \(url.path) contains ambiguous profile references: "
                 + references.joined(separator: ", ")
         }
-    }
-}
-
-extension String {
-    package var selectionKey: String {
-        AgentProfileStore.profileReferenceKey(self)
     }
 }

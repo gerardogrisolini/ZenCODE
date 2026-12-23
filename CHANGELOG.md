@@ -99,6 +99,12 @@ Release tags follow the strict `vX.Y.Z` contract described in
   a trailing `# comment` is no longer part of a skill's name. A skill whose name
   came from one of these misreadings changes name: a profile or a saved selection
   that used the old name has to be updated.
+- **Skills:** a skill name is compared in one way everywhere. A profile in
+  `agents.json` now finds a skill written with other separators or capitals than
+  its catalog name (`pdf_tools` or `PDF Tools` for `pdf-tools`), as `/skills` and
+  `--skills` already did, and a saved session finds its skills again when their
+  catalog name changed only in that way. `skills.read` follows the same rule, so
+  it no longer accepts a name with the separators left out (`pdftools`).
 
 ## [11.0.0] - 2026-12-22
 

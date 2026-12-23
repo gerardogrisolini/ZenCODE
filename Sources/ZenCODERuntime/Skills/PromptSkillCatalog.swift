@@ -101,12 +101,11 @@ public enum PromptSkillCatalog {
     /// search root included.
     ///
     /// The canonical name is the only identity: skills are deduplicated by
-    /// their name, compared case-insensitively (see ``skillNameKey(_:)``). Of
-    /// the files that name the same skill, the one in the earlier search root
-    /// is used; then the one in the folder `/skills install` writes to
-    /// (`<root>/<name>`); then the one in the shallower folder; then the first
-    /// in path order. The choice does not depend on the order in which the
-    /// file system lists the entries.
+    /// their name, compared with ``skillNameKey(_:)``. Of the files that name
+    /// the same skill, the one in the earlier search root is used; then the one
+    /// in the folder `/skills install` writes to (`<root>/<name>`); then the
+    /// one in the shallower folder; then the first in path order. The choice
+    /// does not depend on the order in which the file system lists the entries.
     public static func discover(
         searchRoots: [URL]? = nil,
         fileManager: FileManager = .default
@@ -172,11 +171,17 @@ public enum PromptSkillCatalog {
         )
     }
 
-    /// The case-insensitive key two skill names are compared with when the
-    /// catalog is deduplicated: the one the chat's skill selection uses
-    /// (``TerminalSelection/lookupKey(_:)``).
-    static func skillNameKey(_ name: String) -> String {
-        let key = TerminalSelection.lookupKey(name)
+    /// The locale ``skillNameKey(_:)`` folds with, so that the key of a name
+    /// does not depend on the locale of the user.
+    private static let nameKeyLocale = Locale(identifier: "en_US_POSIX")
+
+    /// The key a skill name is compared with everywhere: the catalog, profiles,
+    /// `/skills` and `--skills`, saved sessions, and `skills.read`. Case and
+    /// accents do not count, and any run of characters that are not letters or
+    /// digits counts as one separator, so `pdf_tools`, `PDF Tools`, and
+    /// `pdf-tools` name the same skill.
+    package static func skillNameKey(_ name: String) -> String {
+        let key = TerminalSelection.lookupKey(name, locale: nameKeyLocale)
         return key.isEmpty ? name.lowercased() : key
     }
 

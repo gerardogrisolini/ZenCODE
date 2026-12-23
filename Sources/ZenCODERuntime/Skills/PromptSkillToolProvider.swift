@@ -152,7 +152,9 @@ public enum PromptSkillToolProvider {
     }
 
     /// The selected skill `identifier` names: its canonical name exactly, else
-    /// its canonical name compared case-insensitively. The name is the only
+    /// its canonical name compared with the key every skill name is compared
+    /// with (``PromptSkillCatalog/skillNameKey(_:)``), which ignores case,
+    /// accents, and the punctuation between words. The name is the only
     /// identifier; neither a title nor a content hash selects a skill.
     public static func selectedSkill(
         matching identifier: String,
@@ -165,11 +167,11 @@ public enum PromptSkillToolProvider {
             return skill
         }
 
-        let normalizedIdentifier = normalizedKey(identifier)
-        let normalizedMatches = selectedSkills.filter { skill in
-            normalizedKey(skill.canonicalName) == normalizedIdentifier
+        let identifierKey = PromptSkillCatalog.skillNameKey(identifier)
+        let keyMatches = selectedSkills.filter { skill in
+            PromptSkillCatalog.skillNameKey(skill.canonicalName) == identifierKey
         }
-        if let skill = try uniqueSkill(normalizedMatches, identifier: identifier) {
+        if let skill = try uniqueSkill(keyMatches, identifier: identifier) {
             return skill
         }
 
@@ -330,15 +332,6 @@ public enum PromptSkillToolProvider {
                 matches: skillsByName.keys.sorted()
             )
         }
-    }
-
-    private static func normalizedKey(_ value: String) -> String {
-        value
-            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-            .unicodeScalars
-            .filter(CharacterSet.alphanumerics.contains)
-            .map(String.init)
-            .joined()
     }
 
     fileprivate struct Request {

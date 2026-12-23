@@ -61,11 +61,10 @@ extension ChatSessionController {
     }
 
     /// The skills among `availableSkills` that `skillNames` names, compared as
-    /// the selection compares them: with the normalized, case-insensitive
-    /// ``selectionKey(_:)``, so a name a saved session holds still matches an
-    /// installed skill. A name matching no installed skill selects nothing.
-    /// Shared with ACP, which adopts the selection a restored session was
-    /// saved with.
+    /// the selection compares them: with ``selectionKey(_:)``, so a name a
+    /// saved session holds still matches an installed skill. A name matching no
+    /// installed skill selects nothing. Shared with ACP, which adopts the
+    /// selection a restored session was saved with.
     package nonisolated static func promptSkills(
         matching skillNames: some Sequence<String>,
         in availableSkills: [PromptSkill]
@@ -75,6 +74,20 @@ extension ChatSessionController {
             return []
         }
         return availableSkills.filter { tokens.contains(selectionKey($0.canonicalName)) }
+    }
+
+    /// The selection `skillNames` makes, as the canonical names it holds: a
+    /// name an installed skill answers to (compared with ``selectionKey(_:)``)
+    /// becomes that skill's canonical name, and a name no installed skill has
+    /// is kept as it is, so the selection finds the skill again if it is
+    /// reinstalled.
+    package nonisolated static func canonicalSkillNames(
+        _ skillNames: some Sequence<String>,
+        in availableSkills: [PromptSkill]
+    ) -> Set<String> {
+        Set(skillNames.map { skillName in
+            skill(matching: skillName, in: availableSkills)?.canonicalName ?? skillName
+        })
     }
 
     public func applyInitialSkillSelectionIfNeeded() throws {
@@ -100,9 +113,9 @@ extension ChatSessionController {
         }
     }
 
-    /// The skill whose canonical name `rawToken` names, compared with the
-    /// normalized, case-insensitive ``selectionKey(_:)``. The name is the
-    /// only identifier: neither the title nor the content hash matches.
+    /// The skill whose canonical name `rawToken` names, compared with
+    /// ``selectionKey(_:)``. The name is the only identifier: neither the
+    /// title nor the content hash matches.
     nonisolated static func skill(
         matching rawToken: String,
         in availableSkills: [PromptSkill]
@@ -118,7 +131,7 @@ extension ChatSessionController {
     }
 
     nonisolated static func selectionKey(_ value: String) -> String {
-        TerminalSelection.lookupKey(value)
+        PromptSkillCatalog.skillNameKey(value)
     }
 
     // MARK: - Agents

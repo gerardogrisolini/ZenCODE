@@ -45,8 +45,8 @@ extension ZenCODEAgentProfileSetupRunner {
 
     /// The prompt skills of the agent being added or edited. Skills are
     /// identified by their canonical name: the saved names are matched to the
-    /// installed skills case-insensitively. Esc throws
-    /// `ZenCODESetupError.cancelled`, so the agent is left as it was.
+    /// installed skills with ``PromptSkillCatalog/skillNameKey(_:)``. Esc
+    /// throws `ZenCODESetupError.cancelled`, so the agent is left as it was.
     static func promptSkillSelection(
         title: String,
         defaultSkills: [AgentProfileSkill]
@@ -75,12 +75,15 @@ extension ZenCODEAgentProfileSetupRunner {
 
     /// The menu entries of the setup's skill selection: every installed skill
     /// (valued by its canonical name), then the `selectedSkillNames` that no
-    /// installed skill has, compared case-insensitively.
+    /// installed skill has, compared with
+    /// ``PromptSkillCatalog/skillNameKey(_:)``.
     static func skillCheckboxItems(
         availableSkills: [PromptSkill],
         selectedSkillNames: Set<String>
     ) -> [TerminalCheckboxMenuItem<String>] {
-        let availableNameKeys = Set(availableSkills.map { $0.canonicalName.selectionKey })
+        let availableNameKeys = Set(availableSkills.map {
+            PromptSkillCatalog.skillNameKey($0.canonicalName)
+        })
         let availableItems = availableSkills.map { skill in
             let canonicalName = skill.canonicalName == skill.title
                 ? ""
@@ -92,7 +95,7 @@ extension ZenCODEAgentProfileSetupRunner {
             )
         }
         let missingItems = selectedSkillNames
-            .filter { !availableNameKeys.contains($0.selectionKey) }
+            .filter { !availableNameKeys.contains(PromptSkillCatalog.skillNameKey($0)) }
             .sorted()
             .map { skillName in
                 TerminalCheckboxMenuItem(

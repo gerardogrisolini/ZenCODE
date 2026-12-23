@@ -130,7 +130,10 @@ extension ChatSessionController {
             from: savedSession.selectedTools,
             items: items
         )
-        selection.skillNames = Set(savedSession.selectedSkillNames)
+        selection.skillNames = Self.canonicalSkillNames(
+            savedSession.selectedSkillNames,
+            in: availableSkills()
+        )
         // After the whole selection is installed, so no composition made meanwhile is kept.
         recompose()
         await presentSessionStateChanged()

@@ -19,7 +19,7 @@ start by `AgentProfileStore`.
 | `instructions` | System-prompt fragment defining the role and constraints |
 | `tools` | Allowed tool groups and feature packages |
 | `readOnly` | Enforces only non-mutating catalog-owned core tools (`false` by default) |
-| `skills` | Optional prompt skills from the app catalog, as `[{"name": "swift-review"}]`. A skill is identified only by its name (the `name:` of its `SKILL.md`), compared without regard to case; `title`, `summary`, and `symbolName` are optional descriptive metadata that never take part in the match. `name` is required: an entry without it, such as the former `{"id": "<hash>"}`, makes `agents.json` invalid (there is no migration), and `zen --setup` offers to rewrite the file after showing the reason, keeping a copy as `agents.json.invalid` |
+| `skills` | Optional prompt skills from the app catalog, as `[{"name": "swift-review"}]`. A skill is identified only by its name (the `name:` of its `SKILL.md`), compared without regard to case, accents, or the punctuation between its words (`pdf_tools`, `PDF Tools`, and `pdf-tools` name the same skill); `title`, `summary`, and `symbolName` are optional descriptive metadata that never take part in the match. `name` is required: an entry without it, such as the former `{"id": "<hash>"}`, makes `agents.json` invalid (there is no migration), and `zen --setup` offers to rewrite the file after showing the reason, keeping a copy as `agents.json.invalid` |
 | `modelBindings` | Models explicitly authorized for the profile — see [bindings.md](bindings.md) |
 | `defaultModelBindingID` | Profile default for direct/profile-selected sessions; delegation still names a binding explicitly |
 | `symbolName` | SF Symbol shown in the TUI picker (presentational only) |

@@ -2045,23 +2045,28 @@ key (it changes with every edit of the skill). `PromptSkillCatalog.discover` rea
 each search root in order. A folder that holds a `SKILL.md` is a skill and is not
 searched further, so a `SKILL.md` below it is one of its resources, not another
 skill; folders without one are searched, so skills can be grouped. Skills are
-deduplicated by name, compared case-insensitively: the first search root wins,
+deduplicated by name, compared with the key described below: the first search
+root wins,
 then the folder `/skills install` writes to (`<root>/<name>`), then the shallower
 folder, then the path order, so the choice never depends on the order in which the
 filesystem lists the entries. Symbolic links are not followed. Whatever is left
 out (a `SKILL.md` that cannot be read, a duplicate, a link) is returned as
-`PromptSkillCatalogIssue` values, and `/skills` lists them. The name is what every
-layer exchanges:
+`PromptSkillCatalogIssue` values, and `/skills` lists them. Every comparison of a
+skill name uses one key (`PromptSkillCatalog.skillNameKey`): case and accents are
+ignored and any run of characters that are not letters or digits counts as one
+separator, so `pdf_tools`, `PDF Tools`, and `pdf-tools` name the same skill in a
+profile, in `/skills` and `--skills`, in a saved session, and in `skills.read`.
+The name is what every layer exchanges:
 `skills.list` returns only each skill's `name` and `description`, and
-`skills.read` takes that name (exact first, then case-insensitively; a title or a
+`skills.read` takes that name (exact first, then with that key; a title or a
 hash selects nothing, and an ambiguous match lists the candidate names); the
 session selection (`ChatSessionSelection.skillNames`) and the menus hold names;
 and saved sessions persist the selection as `selectedSkillNames`. A session saved
 while skills were identified by hash carries `selectedSkillIDs` instead: it still
 loads (the old key is ignored, the format version is unchanged) with no skill
 selected. In `agents.json` a profile declares its skills as
-`"skills": [{"name": "…"}]`, matched to the installed skills by name without
-regard to case, never by `title` or `summary` (optional metadata). An entry
+`"skills": [{"name": "…"}]`, matched to the installed skills by name with that
+key, never by `title` or `summary` (optional metadata). An entry
 without a usable `name`, such as the former `{"id": "<hash>"}`, makes the
 manifest invalid (`AgentProfileSkillDecodingError`, through
 `AgentProfileStoreError.invalidFile`); there is no migration: the launch and
