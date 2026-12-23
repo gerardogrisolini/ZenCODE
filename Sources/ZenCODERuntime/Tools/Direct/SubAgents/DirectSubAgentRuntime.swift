@@ -74,10 +74,13 @@ public actor DirectSubAgentRuntime {
     public let profileCatalogProvider: DirectSubAgentProfileCatalogProvider
     let coordinatesLiveManifestReads: Bool
     public var taskOrchestrator: SessionTaskOrchestrator?
-    /// The parent session's prompt-skill tool provider, propagated to each
-    /// delegated sub-agent so that `skills.list` and `skills.read` remain
-    /// intrinsic and always-on at every delegation depth.
-    public var promptSkillToolProvider: AgentToolProvider?
+    /// Always `nil`: a delegated agent runs with the prompt skills of its own
+    /// profile, so no provider of the delegating session is kept. Only source
+    /// compatibility remains.
+    @available(*, deprecated, message: "Delegated agents run with the prompt skills of their own profile; nothing is propagated from the delegating session.")
+    public var promptSkillToolProvider: AgentToolProvider? {
+        nil
+    }
     /// Shared only with the backend descendants of this runtime; unlike tasks it
     /// is never checkpointed or restored.
     public let sharedChat: AgentSharedChat
@@ -363,13 +366,11 @@ public actor DirectSubAgentRuntime {
         responseLanguageSectionProvider = provider
     }
 
-    /// Stores the parent session's prompt-skill provider so that newly
-    /// created sub-agents inherit the same skill selection. Called from
-    /// `DirectToolExecutor.updateToolProviders` whenever the parent session
-    /// registers or refreshes its tool providers.
-    public func installPromptSkillToolProvider(_ provider: AgentToolProvider?) {
-        promptSkillToolProvider = provider
-    }
+    /// Has no effect: newly created sub-agents run with the prompt skills of
+    /// their own profile, not with those of the delegating session. Only source
+    /// compatibility remains.
+    @available(*, deprecated, message: "Delegated agents run with the prompt skills of their own profile; nothing is propagated from the delegating session.")
+    public func installPromptSkillToolProvider(_ provider: AgentToolProvider?) {}
 
     func takeTasklessDelegationReservation(
         from agent: inout AgentRecord

@@ -155,6 +155,12 @@ public enum PromptSkillInstaller {
             .appendingPathComponent("SKILL.md")
             .standardizedFileURL
         let payload = try PromptSkillMarkdownParser.parse(url: sourceSkillURL)
+        // Resolved once: a symbolic link to a skill folder stands for the
+        // folder it points at, both when it is compared and when it is copied
+        // (the enumerator does not walk into a linked root).
+        let resolvedSourceDirectoryURL = standardizedSourceDirectoryURL
+            .resolvingSymlinksInPath()
+            .standardizedFileURL
         let destinationRootURL = (
             explicitDestinationRootURL
                 ?? PromptSkillCatalog.appCatalogSearchRoots(fileManager: fileManager)[0]
@@ -168,31 +174,38 @@ public enum PromptSkillInstaller {
             withIntermediateDirectories: true
         )
 
-        let sourcePath = standardizedSourceDirectoryURL.path
-        let destinationPath = destinationURL.path
-        if sourcePath == destinationPath {
-            return PromptSkillInstallResult(
-                skill: PromptSkill(payload: payload),
-                destinationURL: destinationURL,
-                sourceURL: sourceURL
-            )
-        }
-        if sourcePath.hasPrefix(destinationPath + "/") {
-            throw PromptSkillInstallerError.unsafeInstallDestination(
-                source: sourcePath,
-                destination: destinationPath
-            )
+        // Source and destination are compared as directories, not as strings:
+        // a symbolic link or another letter case spells the installed folder
+        // differently, and replacing it with itself would destroy it. A
+        // symbolic link at the destination is not the installed folder: the
+        // link is replaced and its target is left alone.
+        if let installed = itemIdentity(atPath: destinationURL.path, fileManager: fileManager),
+           installed.type == .typeDirectory {
+            if itemIdentity(atPath: resolvedSourceDirectoryURL.path, fileManager: fileManager)?
+                .isSameItem(as: installed) == true {
+                return try installResult(at: destinationURL, sourceURL: sourceURL)
+            }
+            if hasAncestor(installed, above: resolvedSourceDirectoryURL, fileManager: fileManager) {
+                throw PromptSkillInstallerError.unsafeInstallDestination(
+                    source: standardizedSourceDirectoryURL.path,
+                    destination: destinationURL.path
+                )
+            }
         }
 
-        if fileManager.fileExists(atPath: destinationURL.path) {
-            try fileManager.removeItem(at: destinationURL)
-        }
-        try copySkillDirectory(
-            from: standardizedSourceDirectoryURL,
-            to: destinationURL,
+        try replaceSkillDirectory(
+            at: destinationURL,
+            withCopyOf: resolvedSourceDirectoryURL,
             fileManager: fileManager
         )
+        return try installResult(at: destinationURL, sourceURL: sourceURL)
+    }
 
+    /// Reads the installed `SKILL.md`, so the result records the catalog path.
+    private static func installResult(
+        at destinationURL: URL,
+        sourceURL: URL
+    ) throws -> PromptSkillInstallResult {
         let installedPayload = try PromptSkillMarkdownParser.parse(
             url: destinationURL.appendingPathComponent("SKILL.md")
         )
@@ -201,6 +214,102 @@ public enum PromptSkillInstaller {
             destinationURL: destinationURL,
             sourceURL: sourceURL
         )
+    }
+
+    /// Copies the source next to the installed folder and swaps the two only
+    /// when the copy is complete and readable, so the installed skill is not
+    /// touched by an install that cannot be finished.
+    private static func replaceSkillDirectory(
+        at destinationURL: URL,
+        withCopyOf sourceDirectoryURL: URL,
+        fileManager: FileManager
+    ) throws {
+        let stagingURL = hiddenSiblingURL(of: destinationURL, purpose: "installing")
+        // After a successful swap there is nothing left at the staging path.
+        defer {
+            try? fileManager.removeItem(at: stagingURL)
+        }
+        try copySkillDirectory(
+            from: sourceDirectoryURL,
+            to: stagingURL,
+            fileManager: fileManager
+        )
+        _ = try PromptSkillMarkdownParser.parse(
+            url: stagingURL.appendingPathComponent("SKILL.md")
+        )
+
+        guard itemIdentity(atPath: destinationURL.path, fileManager: fileManager) != nil else {
+            try fileManager.moveItem(at: stagingURL, to: destinationURL)
+            return
+        }
+        let replacedURL = hiddenSiblingURL(of: destinationURL, purpose: "replaced")
+        try fileManager.moveItem(at: destinationURL, to: replacedURL)
+        do {
+            try fileManager.moveItem(at: stagingURL, to: destinationURL)
+        } catch {
+            try? fileManager.moveItem(at: replacedURL, to: destinationURL)
+            throw error
+        }
+        try? fileManager.removeItem(at: replacedURL)
+    }
+
+    /// A unique hidden name next to `directoryURL`: the catalog and the
+    /// installer skip hidden items, and a sibling is on the same volume, so
+    /// moving between the two is a rename. The folder name is cut short to
+    /// leave room within the filesystem's name limit.
+    private static func hiddenSiblingURL(
+        of directoryURL: URL,
+        purpose: String
+    ) -> URL {
+        let name = directoryURL.lastPathComponent.prefix(48)
+        return directoryURL
+            .deletingLastPathComponent()
+            .appendingPathComponent(
+                ".\(name).\(purpose)-\(UUID().uuidString)",
+                isDirectory: true
+            )
+    }
+
+    /// Which item a path names, however the path is spelled.
+    private struct ItemIdentity {
+        let device: UInt64
+        let inode: UInt64
+        let type: FileAttributeType
+
+        func isSameItem(as other: ItemIdentity) -> Bool {
+            device == other.device && inode == other.inode
+        }
+    }
+
+    /// `nil` when there is nothing at `path`. A final symbolic link is reported
+    /// as itself, not followed. Read through `attributesOfItem`, without naming
+    /// `struct stat`, whose defining Clang module is not stable under
+    /// `MemberImportVisibility` on Linux.
+    private static func itemIdentity(
+        atPath path: String,
+        fileManager: FileManager
+    ) -> ItemIdentity? {
+        guard let attributes = try? fileManager.attributesOfItem(atPath: path),
+              let device = (attributes[.systemNumber] as? NSNumber)?.uint64Value,
+              let inode = (attributes[.systemFileNumber] as? NSNumber)?.uint64Value,
+              let type = attributes[.type] as? FileAttributeType else {
+            return nil
+        }
+        return ItemIdentity(device: device, inode: inode, type: type)
+    }
+
+    /// Whether one of the directories above `url` is `directory`.
+    private static func hasAncestor(
+        _ directory: ItemIdentity,
+        above url: URL,
+        fileManager: FileManager
+    ) -> Bool {
+        let components = url.pathComponents
+        return components.indices.dropFirst().contains { count in
+            let ancestorPath = NSString.path(withComponents: Array(components.prefix(count)))
+            return itemIdentity(atPath: ancestorPath, fileManager: fileManager)?
+                .isSameItem(as: directory) == true
+        }
     }
 
     static func destinationDirectoryName(for payload: PromptSkillPayload) -> String {

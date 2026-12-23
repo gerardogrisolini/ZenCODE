@@ -96,6 +96,13 @@ later compatibility release (Migration Rule 7): the plan progress is in no
 session configuration any more (see `ChatTurnRequest.includesActivePlanProgress`),
 so the parameter has no effect.
 
+**Announced deprecation: the sub-agent prompt-skill provider.**
+`DirectSubAgentRuntime.installPromptSkillToolProvider(_:)` and
+`DirectSubAgentRuntime.promptSkillToolProvider` are `@available(*, deprecated)`
+and stay source compatible, to be removed in a later compatibility release
+(Migration Rule 7): a delegated agent runs with the prompt skills of its own
+profile, so the method has no effect and the property is always `nil`.
+
 **Announced migration: unused Chat API.** The public symbols of
 `Sources/ZenCODERuntime/Chat` that no package of the repository used (`zen` and
 the rest of the root package, the macOS app in `Sources/ZenApp`, the feature
@@ -2020,6 +2027,13 @@ or are not regular files. Revocation is non-retroactive
 without sacrificing the continuation). A session persisted with a legacy
 eager/lazy skill catalog is normalized to the static instruction on restore,
 which is a one-time full replay; subsequent selection changes are cache-stable.
+
+A delegated agent has a provider of its own. `DirectSubAgentRuntime` opens its
+session with a `PromptSkillSessionProvider` that holds the installed skills its
+profile declares (`AgentProfile.selectedSkillNames(availableSkills:)`), read
+from the catalog when the agent is created. Nothing reaches it from the session
+that delegates: that session's selection is neither inherited nor merged, at any
+delegation depth, and a profile without skills yields an empty `skills.list`.
 
 A prompt skill has exactly one identifier: its canonical name, the `name:` of its
 `SKILL.md` front matter. `PromptSkill` has no `id`; `sourceHash` is a fingerprint

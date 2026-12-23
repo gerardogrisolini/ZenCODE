@@ -82,6 +82,7 @@ actor BatchRecordingBackend: InertAgentBackend {
     private let probe: BatchBackendProbe
     private(set) var session: Session?
     private(set) var providerSessionID: String?
+    private(set) var toolProviders: [AgentToolProvider] = []
 
     init(number: Int, agentID: String, probe: BatchBackendProbe) {
         self.number = number
@@ -126,7 +127,8 @@ actor BatchRecordingBackend: InertAgentBackend {
         await probe.onOrchestratorInstall?("\(agentID)_session", orchestrator)
     }
 
-    func updateToolProviders(_: [AgentToolProvider], sessionID: String?) {
+    func updateToolProviders(_ providers: [AgentToolProvider], sessionID: String?) {
+        toolProviders = providers
         providerSessionID = sessionID
         record("providers")
     }

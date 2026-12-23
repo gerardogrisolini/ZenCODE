@@ -552,7 +552,12 @@ Write authority normally comes from the selected profile's configured tools. A c
   reporting/control-plane operation; `tasks.create`, `tasks.retry`, and
   `tasks.cancel` are never offered to an ordinary child, task-bound or not (see
   below).
-- Every child receives the intrinsic `skills.list` and `skills.read` tools.
+- Every child receives the intrinsic `skills.list` and `skills.read` tools,
+  which expose the installed prompt skills its own profile declares (`skills` in
+  `agents.json`). The skills selected in the session that delegates are neither
+  inherited nor merged, at any delegation depth: a child whose profile declares
+  no skill has none, and the delegated coordinator of the Assistant follows the
+  same rule.
 - **No ordinary child delegates or owns the task graph.** Whatever its grant (an
   unrestricted or pattern grant included), an ordinary sub-agent is neither
   offered nor allowed to run `agent.create`, `agent.wait`, `agent.close`,

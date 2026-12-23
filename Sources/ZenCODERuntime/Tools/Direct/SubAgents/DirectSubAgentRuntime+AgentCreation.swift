@@ -389,15 +389,30 @@ extension DirectSubAgentRuntime {
             thinkingSelection: context.thinkingSelection,
             preserveThinking: false
         )
-        // Propagate the parent session's prompt-skill provider so the
-        // sub-agent can actually execute `skills.list` and `skills.read`
-        // through its own backend executor.
-        if let promptSkillToolProvider {
-            await backend.updateToolProviders(
-                [promptSkillToolProvider],
-                sessionID: item.sessionID
-            )
+        // The child runs with the prompt skills of its own profile: nothing
+        // is inherited from the delegating session, nor merged with its
+        // selection, at any delegation depth. The list is a snapshot taken at
+        // creation. The provider is registered even when it is empty, since
+        // `skills.list` and `skills.read` are intrinsic tools of every child.
+        await backend.updateToolProviders(
+            [PromptSkillSessionProvider(skills: Self.promptSkills(declaredBy: item.profile))
+                .asToolProvider()],
+            sessionID: item.sessionID
+        )
+    }
+
+    /// The installed skills `profile` declares, in catalog order, derived as
+    /// for a session of that profile. A profile that declares none has none,
+    /// without reading the catalog.
+    static func promptSkills(declaredBy profile: AgentProfile) -> [PromptSkill] {
+        guard !profile.skills.isEmpty else {
+            return []
         }
+        let availableSkills = PromptSkillCatalog.discoverSkills(
+            searchRoots: PromptSkillCatalog.appCatalogSearchRoots()
+        )
+        let skillNames = profile.selectedSkillNames(availableSkills: availableSkills)
+        return availableSkills.filter { skillNames.contains($0.canonicalName) }
     }
 
     // MARK: - Rollback

@@ -32,7 +32,6 @@ struct AgentCreateBatchTests {
                 languageRequests.withLock { $0.append(rootSessionID) }
                 return "## Response language\nAnswer in Italian."
             }
-            await runtime.installPromptSkillToolProvider(AgentToolProvider(tools: []) { _ in "" })
 
             let response = try await runtime.createAgents(
                 arguments: Self.batch([Self.item("alpha"), Self.item("beta")]),
@@ -98,6 +97,42 @@ struct AgentCreateBatchTests {
         }
     }
 
+    // MARK: - Prompt skills
+
+    @Test func eachAgentListsOnlyTheSkillsItsProfileDeclares() async throws {
+        try await Self.withWorkspace { workspace in
+            try Self.installSkill("declared-skill")
+            try Self.installSkill("other-skill")
+            // System profiles, so both are visible to a project without a
+            // saved agent selection.
+            let declaring = AgentProfile(
+                id: "developer",
+                name: "Developer",
+                role: .developer,
+                tools: ["sub-agents"],
+                skills: [AgentProfileSkill(name: "declared-skill")]
+            )
+            let bare = AgentProfile(id: "reviewer", name: "Reviewer", role: .reviewer)
+            let probe = BatchBackendProbe()
+            let runtime = Self.makeRuntime(probe, profile: declaring, otherProfiles: [bare])
+
+            _ = try await runtime.createAgents(
+                arguments: Self.batch([
+                    Self.item("alpha"),
+                    Self.item("beta", ["profile": .string("Reviewer")]),
+                ]),
+                workingDirectory: workspace,
+                parentAllowedToolNames: nil
+            )
+
+            try #require(probe.backends.count == 2)
+            #expect(try await Self.skillList(of: probe.backends[0])
+                == #"{"skills":[{"description":"Test skill declared-skill.","name":"declared-skill"}]}"#)
+            #expect(try await Self.skillList(of: probe.backends[1]) == #"{"skills":[]}"#)
+            await runtime.shutdown()
+        }
+    }
+
     // MARK: - Rollback
 
     @Test func aFailureAtTheSecondAgentRemovesTheFirstAndShutsItDown() async throws {
@@ -116,7 +151,7 @@ struct AgentCreateBatchTests {
 
             #expect(await runtime.snapshots().isEmpty)
             #expect(probe.journal == [
-                "1:borrowed+", "1:events", "1:language", "1:session",
+                "1:borrowed+", "1:events", "1:language", "1:session", "1:providers",
                 "1:borrowed-", "1:shutdown records=0 chat=0",
             ])
             await runtime.shutdown()
@@ -231,7 +266,9 @@ struct AgentCreateBatchTests {
             #expect(response.contains(
                 "\nWarning: task \"a\" has complexity 8 but agent \"alpha\" uses profile \"Developer\""
             ))
-            #expect(probe.journal == ["1:borrowed+", "1:events", "1:orchestrator", "1:session"])
+            #expect(probe.journal == [
+                "1:borrowed+", "1:events", "1:orchestrator", "1:session", "1:providers",
+            ])
             await runtime.shutdown()
         }
     }
@@ -391,17 +428,49 @@ struct AgentCreateBatchTests {
         ["agents": .array(items.map { .object($0) })]
     }
 
+    /// Installs a prompt skill in the catalog of the isolated support
+    /// directory of ``withWorkspace(_:)``.
+    private static func installSkill(_ name: String) throws {
+        let directory = PromptSkillCatalog.appCatalogSearchRoots()[0]
+            .appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try """
+        ---
+        name: \(name)
+        description: Test skill \(name).
+        ---
+
+        Guidance of \(name).
+        """.write(
+            to: directory.appendingPathComponent("SKILL.md"),
+            atomically: true,
+            encoding: .utf8
+        )
+    }
+
+    /// What `skills.list` answers through the provider registered on `backend`.
+    private static func skillList(of backend: BatchRecordingBackend) async throws -> String {
+        let provider = try #require(await backend.toolProviders.first)
+        return try await provider.executor(
+            AgentToolCall(id: "list", name: "skills.list", argumentsJSON: "{}")
+        )
+    }
+
+    /// `profile` answers every reference but the names of `otherProfiles`.
     private static func makeRuntime(
         _ probe: BatchBackendProbe,
         profile: AgentProfile = developer,
+        otherProfiles: [AgentProfile] = [],
         models: [AgentSettingsModelManifest] = [],
         parentRole: AgentProfileRole = .developer
     ) -> DirectSubAgentRuntime {
         DirectSubAgentRuntime(
             contextualBackendFactory: { try probe.makeBackend($0) },
-            profileResolver: { _ in profile },
+            profileResolver: { payload in
+                otherProfiles.first { $0.name == payload.profileReference } ?? profile
+            },
             modelCatalogProvider: { .available(models: models) },
-            profileCatalogProvider: { [profile] },
+            profileCatalogProvider: { [profile] + otherProfiles },
             coordinatesLiveManifestReads: false,
             parentProfileID: parentRole.rawValue,
             parentProfileRole: parentRole

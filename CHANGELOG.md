@@ -37,6 +37,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
   wire formats: the bundled GitHub, GitLab, Jira, and Figma features share one
   sign-in server, `/feature` and `/cron` run the same code in the terminal and in
   the app, and unused code is gone.
+- **Sub-agents:** a delegated agent runs with the prompt skills its own profile
+  declares in `agents.json`, at every delegation depth, the delegated
+  coordinator of the Assistant included. It no longer inherits the skills
+  selected in the session that delegates, and the two are never merged: a
+  profile without skills gives its agents none, and `/skills` or `--skills`
+  affect only the session they are used in. **Integrators:**
+  `DirectSubAgentRuntime.installPromptSkillToolProvider(_:)` and
+  `promptSkillToolProvider` are deprecated and have no effect.
 
 ### Fixed
 
@@ -57,6 +65,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
   terminal they are also always read when the turn ends, which was skipped when
   a file-editing tool had already refreshed them, and after `/undo`, and tool
   calls close to each other no longer hold the update back until they stop.
+- **Skills:** reinstalling a skill no longer loses the installed version when
+  the new copy cannot be completed, for example because its folder contains a
+  symbolic link: the files are copied next to the installed folder and take its
+  place only when the copy is complete, and a failed first install leaves no
+  partial folder behind. Installing from the installed folder itself, reached
+  through a symbolic link or written in another letter case, no longer empties
+  it, and a path that is a symbolic link to a skill folder can be installed
+  from.
 
 ## [11.0.0] - 2026-12-22
 

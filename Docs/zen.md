@@ -2322,6 +2322,10 @@ zen --skills all                 # initial selection at launch
 zen --skills "review,swift"
 ```
 
+The selection belongs to the session it is made in. A delegated sub-agent runs
+with the skills its own profile declares, never with the session's (see
+[Tool Authority](agents.md#tool-authority)).
+
 ## Saved Sessions
 
 ```text
