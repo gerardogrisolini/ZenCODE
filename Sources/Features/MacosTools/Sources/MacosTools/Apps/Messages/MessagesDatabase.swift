@@ -248,14 +248,6 @@ enum MessagesDatabase {
         guard parts.count == 3, parts[1] == "-" || parts[1] == "+" else { return nil }
         return (parts[0], parts[1], parts[2])
     }
-
-    /// Extracts the identifier, not the full identity of a Messages chat.
-    static func normalizedSelector(_ selector: String?) -> String? {
-        guard let selector = selector?.trimmingCharacters(in: .whitespacesAndNewlines), !selector.isEmpty else {
-            return nil
-        }
-        return chatGUIDParts(selector).map { String($0.identifier) } ?? selector
-    }
 }
 
 /// Extracts the plain text stored in `message.attributedBody`, a typedstream

@@ -41,10 +41,8 @@ final class TerminalChatEventQueue: Sendable {
     private let storage: Storage
     let events: AsyncStream<TerminalChatRuntimeEvent>
 
-    var capacity: Int { storage.capacity }
-
-    init(capacity: Int = TerminalChatEventQueue.defaultCapacity) {
-        let storage = Storage(capacity: max(1, capacity))
+    init() {
+        let storage = Storage(capacity: max(1, TerminalChatEventQueue.defaultCapacity))
         self.storage = storage
         // Storage owns the buffer rather than AsyncStream so admission can apply
         // the explicit overflow policy before yielding an event.
@@ -102,26 +100,6 @@ final class TerminalChatEventQueue: Sendable {
         storage.finish()
     }
 
-    var isFinished: Bool {
-        storage.isFinished
-    }
-
-    /// Number of recoverable render events evicted to make room. Diagnostics and
-    /// saturation tests only; no terminal input/lifecycle event contributes.
-    var evictedEventCount: Int {
-        storage.evictedEventCount
-    }
-
-    /// Number of non-blocking offers refused because the hard bound was full.
-    var rejectedEventCount: Int {
-        storage.rejectedEventCount
-    }
-
-    /// Unconsumed events currently buffered. Always `<= capacity`.
-    var bufferedEventCount: Int {
-        storage.bufferedEventCount
-    }
-
     deinit {
         storage.finish()
     }
@@ -148,8 +126,6 @@ private final class Storage: Sendable {
         var isFinished = false
         var buffer: [TerminalChatRuntimeEvent] = []
         var waiter: CheckedContinuation<TerminalChatRuntimeEvent?, Never>?
-        var evictedEventCount = 0
-        var rejectedEventCount = 0
     }
 
     let capacity: Int
@@ -172,11 +148,9 @@ private final class Storage: Sendable {
             }
             if state.buffer.count == capacity {
                 guard let renderIndex = Self.oldestEvictableRenderIndex(in: state.buffer) else {
-                    state.rejectedEventCount += 1
                     return .result(.rejectedFull)
                 }
                 state.buffer.remove(at: renderIndex)
-                state.evictedEventCount += 1
             }
             state.buffer.append(event)
             return .result(.accepted)
@@ -242,22 +216,6 @@ private final class Storage: Sendable {
         }
         // Existing buffered events remain readable before termination.
         waiter?.resume(returning: nil)
-    }
-
-    var isFinished: Bool {
-        state.withLock { $0.isFinished }
-    }
-
-    var evictedEventCount: Int {
-        state.withLock { $0.evictedEventCount }
-    }
-
-    var rejectedEventCount: Int {
-        state.withLock { $0.rejectedEventCount }
-    }
-
-    var bufferedEventCount: Int {
-        state.withLock { $0.buffer.count }
     }
 
     /// Only participant-roster changes may be removed under overflow.

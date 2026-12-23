@@ -219,24 +219,15 @@ extension ZenCODESetupRunner {
             provider: .chatGPT, accessToken: credentials.accessToken,
             accountID: credentials.accountID, existingModels: existingModels
         )
-        let models = try selectSubscriptionModelCandidates(
+        let models = try selectedSubscriptionModels(
             candidates,
             title: "ChatGPT Subscription models",
-            defaultModels: existingModels
-        ).map { candidate in
-            existingModels.first(where: { $0.modelID == candidate.modelID }) ?? subscriptionModelManifest(
-                candidate: candidate,
-                providerID: id,
-                providerName: name,
-                baseURL: baseURL,
-                chatEndpoint: chatEndpoint
-            )
-        }
-
-        guard !models.isEmpty else {
-            throw ZenCODESetupError.noModelsConfigured
-        }
-
+            existingModels: existingModels,
+            providerID: id,
+            providerName: name,
+            baseURL: baseURL,
+            chatEndpoint: chatEndpoint
+        )
         accounts = accounts.replacingCredentials(credentials, accountID: activeAccountID)
         accounts = try await addSubscriptionAccounts(to: accounts, providerTitle: "ChatGPT") {
             AgentOutput.standardError.writeString(
@@ -255,6 +246,36 @@ extension ZenCODESetupRunner {
             chatGPTSubscriptionCredentials: isAdditionalSubscriptionAccount(activeAccountID) ? nil : credentials,
             chatGPTSubscriptionAccounts: accounts
         )
+    }
+
+    /// The models chosen among `candidates`; one already configured keeps its
+    /// settings.
+    private static func selectedSubscriptionModels(
+        _ candidates: [SubscriptionModelCandidate],
+        title: String,
+        existingModels: [AgentSettingsModelManifest],
+        providerID: String,
+        providerName: String,
+        baseURL: String,
+        chatEndpoint: AgentRemoteChatEndpoint
+    ) throws -> [AgentSettingsModelManifest] {
+        let models = try selectSubscriptionModelCandidates(
+            candidates,
+            title: title,
+            defaultModels: existingModels
+        ).map { candidate in
+            existingModels.first(where: { $0.modelID == candidate.modelID }) ?? subscriptionModelManifest(
+                candidate: candidate,
+                providerID: providerID,
+                providerName: providerName,
+                baseURL: baseURL,
+                chatEndpoint: chatEndpoint
+            )
+        }
+        guard !models.isEmpty else {
+            throw ZenCODESetupError.noModelsConfigured
+        }
+        return models
     }
 
     static func readAnthropicSubscriptionProvider(
@@ -286,24 +307,15 @@ extension ZenCODESetupRunner {
             catalogScopeID: credentials.catalogScopeID,
             existingModels: existingModels
         )
-        let models = try selectSubscriptionModelCandidates(
+        let models = try selectedSubscriptionModels(
             candidates,
             title: "Claude Subscription models",
-            defaultModels: existingModels
-        ).map { candidate in
-            existingModels.first(where: { $0.modelID == candidate.modelID }) ?? subscriptionModelManifest(
-                candidate: candidate,
-                providerID: id,
-                providerName: name,
-                baseURL: baseURL,
-                chatEndpoint: chatEndpoint
-            )
-        }
-
-        guard !models.isEmpty else {
-            throw ZenCODESetupError.noModelsConfigured
-        }
-
+            existingModels: existingModels,
+            providerID: id,
+            providerName: name,
+            baseURL: baseURL,
+            chatEndpoint: chatEndpoint
+        )
         accounts = accounts.replacingCredentials(credentials, accountID: activeAccountID)
         accounts = try await addSubscriptionAccounts(
             to: accounts,

@@ -111,11 +111,7 @@ public struct SessionTaskGraphStore: Sendable {
             guard current == expected else {
                 throw SessionTaskGraphStoreError.staleCheckpoint(sessionID)
             }
-            guard fileManager.fileExists(atPath: fileURL.path) else {
-                return false
-            }
-            try fileManager.removeItem(at: fileURL)
-            return true
+            return try fileManager.removeItemIfExists(at: fileURL)
         }
     }
 
@@ -266,11 +262,7 @@ public struct SessionTaskGraphStore: Sendable {
         }
         try SensitiveFilePermissions.hardenExistingFile(at: fileURL, fileManager: fileManager)
         return try withLock(for: fileURL, exclusive: true, fileManager: fileManager) {
-            guard fileManager.fileExists(atPath: fileURL.path) else {
-                return false
-            }
-            try fileManager.removeItem(at: fileURL)
-            return true
+            return try fileManager.removeItemIfExists(at: fileURL)
         }
     }
 

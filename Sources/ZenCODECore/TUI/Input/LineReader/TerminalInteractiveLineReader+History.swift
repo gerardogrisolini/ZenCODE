@@ -23,12 +23,6 @@ extension TerminalInteractiveLineReader {
         }
     }
 
-    /// Oldest-first prompt input retained only for this execution of `zen`;
-    /// conversation creation/loading never replaces it.
-    var commandHistory: [String] {
-        withPanelLock { $0.history }
-    }
-
     func recordHistoryLocked(_ line: String, state: inout State) {
         let trimmedLine = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedLine.isEmpty else {

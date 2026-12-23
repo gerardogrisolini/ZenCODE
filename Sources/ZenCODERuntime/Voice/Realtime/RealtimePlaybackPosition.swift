@@ -23,8 +23,8 @@ package struct RealtimePlaybackPosition: Sendable, Equatable {
     /// When the queued playback ends, if it was not dropped.
     private var playbackEnd: ContinuousClock.Instant?
 
-    package init(sampleRate: Int = RealtimeVoicePCM.sampleRate) {
-        bytesPerSecond = max(1, sampleRate) * 2
+    package init() {
+        bytesPerSecond = max(1, RealtimeVoicePCM.sampleRate) * 2
     }
 
     /// Records a chunk of `byteCount` bytes received at `now`; `queued` when

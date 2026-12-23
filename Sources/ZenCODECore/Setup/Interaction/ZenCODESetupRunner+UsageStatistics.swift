@@ -34,24 +34,7 @@ extension ZenCODESetupRunner {
         _ manifest: AgentSettingsManifest?,
         enabled: Bool
     ) -> AgentSettingsManifest {
-        AgentSettingsManifest(
-            version: manifest?.version ?? AgentSettingsManifest.currentVersion,
-            providers: manifest?.providers ?? [],
-            models: manifest?.models ?? [],
-            selectedModelID: manifest?.selectedModelID,
-            selectedThinkingSelection: manifest?.selectedThinkingSelection,
-            telegram: manifest?.telegram,
-            voice: manifest?.voice,
-            remoteAPIKeysByProviderID: manifest?.remoteAPIKeysByProviderID ?? [:],
-            localExecAllowedCommands: manifest?.localExecAllowedCommands ?? [],
-            chatGPTSubscriptionCredentials: manifest?.chatGPTSubscriptionCredentials,
-            anthropicSubscriptionCredentials: manifest?.anthropicSubscriptionCredentials,
-            subscriptionAccounts: manifest?.subscriptionAccounts,
-            responseLanguage: manifest?.responseLanguage,
-            memoryEmbedding: manifest?.memoryEmbedding,
-            usageStatisticsEnabled: enabled,
-            diagnosticLogLevel: manifest?.diagnosticLogLevel
-        )
+        (manifest ?? AgentSettingsManifest(models: [])).updating { $0.usageStatisticsEnabled = enabled }
     }
 
     static func usageStatisticsSetupDetail(_ manifest: AgentSettingsManifest?) -> String {

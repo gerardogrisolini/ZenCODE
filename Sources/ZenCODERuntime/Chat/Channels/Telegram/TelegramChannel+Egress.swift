@@ -42,6 +42,14 @@ extension TelegramChannel {
 
     /// Sends a bot-control message to the linked chat on `lease`, when the
     /// route is still valid.
+    /// Tells the chat that an operation failed with `error`.
+    func sendOperationFailed(_ error: any Error, lease: TerminalTelegramRouteLease) async {
+        await sendSystemMessageIfLinked(
+            Self.noticeText(.operationFailed(description: error.localizedDescription)),
+            lease: lease
+        )
+    }
+
     func sendSystemMessageIfLinked(
         _ message: String,
         lease: TerminalTelegramRouteLease
@@ -88,12 +96,6 @@ extension TelegramChannel {
         _ message: String, to chatID: Int64, topicID: Int? = nil,
         fence: TerminalTelegramWireFence
     ) async -> Bool {
-        if let onTelegramRoutedSystemMessage {
-            return await onTelegramRoutedSystemMessage(message, chatID, topicID)
-        }
-        if let onTelegramSystemMessage {
-            return await onTelegramSystemMessage(message, chatID)
-        }
         do {
             controlState = try await controlService.sendMessage(
                 message, to: chatID, topicID: topicID, fence: fence
@@ -125,9 +127,6 @@ extension TelegramChannel {
         }
         if let reporter = activeProgressReporter, reporter.chatID == chatID {
             return await reporter.send(payload)
-        }
-        if let onDirectTelegramTurnMessage {
-            return await onDirectTelegramTurnMessage(payload, chatID)
         }
         return await sendSystemMessage(payload.text, to: chatID, lease: lease)
     }
@@ -270,7 +269,7 @@ extension TelegramChannel {
         Documents and images you send are received selectively (text, markdown, csv, json, yaml, pdf, rtf, word, odt and images) and kept as private temporaries.
         While /plan is asking questions, ordinary replies continue that same runtime discussion.
         While /goal is waiting for an answer, ordinary replies continue that same workflow task graph.
-        Permission replies: /allow ID, /always ID, /deny ID.
+        Permission replies: /allow, /always, /deny.
         Gated operations (shell commands, deletions, git push/restore) are asked here.
         """
     }

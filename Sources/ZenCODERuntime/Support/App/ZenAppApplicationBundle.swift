@@ -93,20 +93,16 @@ extension ZenAppInstallation {
         var iconFailure: String?
     }
 
-    /// The applications directory the bundle is added to: `applications` when
+    /// The applications directory the bundle is added to: the default one when
     /// `supportDirectory` is the default `~/.zencode`, `nil` otherwise. The
     /// Finder starts the bundle without `ZENCODE_SUPPORT_DIRECTORY`, so it
     /// reads `~/.zencode`: a `zen --ui` that works on another support
     /// directory does not replace it.
-    static func applicationsDirectory(
-        supportDirectory: URL,
-        defaultSupportDirectory: URL,
-        applications: URL = defaultApplicationsDirectory
-    ) -> URL? {
+    static func applicationsDirectory(supportDirectory: URL, defaultSupportDirectory: URL) -> URL? {
         func resolved(_ url: URL) -> String {
             url.standardizedFileURL.resolvingSymlinksInPath().path
         }
-        return resolved(supportDirectory) == resolved(defaultSupportDirectory) ? applications : nil
+        return resolved(supportDirectory) == resolved(defaultSupportDirectory) ? defaultApplicationsDirectory : nil
     }
 
     /// The `Info.plist` of the bundle, for the ZenCODE `version`; with
@@ -187,13 +183,12 @@ extension ZenAppInstallation {
         layout: Layout,
         version: String,
         writeIcon: (_ icon: URL) async throws -> Void,
-        sign: (_ bundle: URL) async throws -> Void,
-        fileManager: FileManager = .default
+        sign: (_ bundle: URL) async throws -> Void
     ) async throws -> ApplicationBundleInstall {
         let applications = destination.deletingLastPathComponent().path
         // `attributesOfItem` does not follow a final symbolic link: a link is
         // not a directory, so it is never replaced.
-        let existing = try? fileManager.attributesOfItem(atPath: destination.path)
+        let existing = try? FileManager.default.attributesOfItem(atPath: destination.path)
         if let existing {
             guard existing[.type] as? FileAttributeType == .typeDirectory,
                   bundleIdentifier(ofApplicationAt: destination) == applicationBundleIdentifier else {
@@ -205,25 +200,25 @@ extension ZenAppInstallation {
             "\(stagingDirectoryPrefix)\(UUID().uuidString)",
             isDirectory: true
         )
-        defer { try? fileManager.removeItem(at: staging) }
+        defer { try? FileManager.default.removeItem(at: staging) }
         let bundle = staging.appendingPathComponent(applicationBundleName, isDirectory: true)
         let contents = bundle.appendingPathComponent("Contents", isDirectory: true)
         let executables = contents.appendingPathComponent("MacOS", isDirectory: true)
         let resources = contents.appendingPathComponent("Resources", isDirectory: true)
 
         do {
-            try fileManager.createDirectory(at: executables, withIntermediateDirectories: true)
-            try fileManager.createDirectory(at: resources, withIntermediateDirectories: true)
-            try fileManager.copyItem(
+            try FileManager.default.createDirectory(at: executables, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(
                 at: current.appendingPathComponent(productName, isDirectory: false).resolvingSymlinksInPath(),
                 to: executables.appendingPathComponent(productName, isDirectory: false)
             )
-            let bundleNames = try fileManager
+            let bundleNames = try FileManager.default
                 .contentsOfDirectory(atPath: current.path)
                 .filter { $0.hasSuffix(".bundle") }
                 .sorted()
             for name in bundleNames {
-                try fileManager.copyItem(
+                try FileManager.default.copyItem(
                     at: current.appendingPathComponent(name).resolvingSymlinksInPath(),
                     to: resources.appendingPathComponent(name)
                 )
@@ -236,14 +231,14 @@ extension ZenAppInstallation {
         var iconFailure: String?
         do {
             try await writeIcon(icon)
-            if !fileManager.fileExists(atPath: icon.path) {
+            if !FileManager.default.fileExists(atPath: icon.path) {
                 iconFailure = "no icon was written"
             }
         } catch {
             iconFailure = error.localizedDescription
         }
         if iconFailure != nil {
-            try? fileManager.removeItem(at: icon)
+            try? FileManager.default.removeItem(at: icon)
         }
 
         do {
@@ -267,21 +262,21 @@ extension ZenAppInstallation {
         let replaced = existing != nil
         if replaced {
             do {
-                try fileManager.moveItem(at: destination, to: previous)
+                try FileManager.default.moveItem(at: destination, to: previous)
             } catch {
                 throw ApplicationBundleError.placementFailed(path: destination.path, reason: error.localizedDescription)
             }
         }
         do {
-            try fileManager.moveItem(at: bundle, to: destination)
+            try FileManager.default.moveItem(at: bundle, to: destination)
         } catch {
             if replaced {
-                try? fileManager.moveItem(at: previous, to: destination)
+                try? FileManager.default.moveItem(at: previous, to: destination)
             }
             throw ApplicationBundleError.placementFailed(path: destination.path, reason: error.localizedDescription)
         }
         if replaced {
-            try? fileManager.removeItem(at: previous)
+            try? FileManager.default.removeItem(at: previous)
         }
         return ApplicationBundleInstall(replaced: replaced, iconFailure: iconFailure)
     }

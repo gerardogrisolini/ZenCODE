@@ -18,126 +18,6 @@ import Foundation
 import Testing
 @testable import ZenCODERuntime
 
-private typealias Owner = SwiftFeatureScreenShare.Owner
-private typealias Frame = SwiftFeatureScreenShare.Frame
-
-private let sampleJPEG = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0xFF, 0xD9])
-
-/// A frame captured at 2001-01-01T00:00:00Z, as the share keeps it from
-/// ``frameEvent(sequence:)``.
-private func sampleFrame(sequence: UInt64) -> Frame {
-    Frame(
-        sequence: sequence,
-        jpeg: sampleJPEG,
-        width: 768,
-        height: 432,
-        capturedAt: Date(timeIntervalSinceReferenceDate: 0)
-    )
-}
-
-/// A valid `screen.frame` event of the feature.
-private func frameEvent(sequence: UInt64) -> FeaturePersistentProcessEvent {
-    .event(FeaturePersistentEvent(
-        event: SwiftFeatureScreenShare.frameEventName,
-        attributes: [
-            "sequence": String(sequence),
-            "width": "768",
-            "height": "432",
-            "capturedAt": "2001-01-01T00:00:00Z",
-            "contentType": SwiftFeatureScreenShare.jpegContentType
-        ],
-        data: sampleJPEG
-    ))
-}
-
-/// A confirmed share of a new owner whose executor declared
-/// `.imagePerRequest`, with the frame `sequence` when one is given.
-private func makeSharedScreen(sequence: UInt64? = 1) throws -> (SwiftFeatureScreenShare, Owner) {
-    let share = SwiftFeatureScreenShare()
-    let owner = Owner(executorID: UUID(), sessionID: "session-\(UUID().uuidString)")
-    share.declare(.imagePerRequest, executorID: owner.executorID)
-    _ = try #require(share.begin(owner: owner))
-    if let sequence {
-        share.receiveForCapture(frameEvent(sequence: sequence))
-    }
-    return (share, owner)
-}
-
-private func mayChangeScreen(_ arguments: [String: Any]) -> Bool {
-    DirectToolExecutor.desktopActionMayChangeScreen(arguments: arguments)
-}
-
-/// A `macos.run` call with `arguments`, as the model wrote it.
-private func runCall(_ arguments: [String: Any], toolName: String = "macos.run") throws -> DirectAgentToolCall {
-    DirectAgentToolCall(
-        id: "call-\(UUID().uuidString)",
-        name: toolName,
-        argumentsObject: arguments,
-        argumentsJSON: String(
-            decoding: try JSONSerialization.data(withJSONObject: arguments, options: [.sortedKeys]),
-            as: UTF8.self
-        )
-    )
-}
-
-private func featureResult() -> SwiftFeatureInvocationResult {
-    SwiftFeatureInvocationResult(output: #"{"ok": true}"#, attachments: [])
-}
-
-private struct ActionFailure: Error {}
-
-/// An executor on its own runtime that declared `.imagePerRequest`.
-private struct ExecutorFixture {
-    let executor: DirectToolExecutor
-    let runtime: SwiftFeatureRuntime
-
-    init() {
-        runtime = SwiftFeatureRuntime(features: [])
-        executor = DirectToolExecutor(
-            swiftFeatureRuntime: runtime,
-            subAgentContextualBackendFactory: DirectSubAgentRuntime.unavailableContextualBackendFactory
-        )
-        runtime.screenShare.declare(.imagePerRequest, executorID: executor.screenShareOwnerID)
-    }
-
-    var share: SwiftFeatureScreenShare { runtime.screenShare }
-
-    func owner(_ sessionID: String) -> Owner {
-        Owner(executorID: executor.screenShareOwnerID, sessionID: sessionID)
-    }
-
-    /// Runs `call` for `sessionID` through the executor's tracking, with a
-    /// feature that answers or fails.
-    @discardableResult
-    func run(
-        _ call: DirectAgentToolCall,
-        sessionID: String?,
-        failing: Bool = false
-    ) async throws -> SwiftFeatureInvocationResult? {
-        try await executor.trackingScreenShare(sessionID: sessionID, toolCall: call) { _ in
-            if failing {
-                throw ActionFailure()
-            }
-            return featureResult()
-        }
-    }
-}
-
-/// Runs `body` with the support directory scoped to a new UUID-named one, so
-/// nothing reads or writes the real `~/.zencode`.
-private func isolated<T>(_ body: () async throws -> T) async throws -> T {
-    let root = FileManager.default.temporaryDirectory
-        .appendingPathComponent("screen-frame-desktop-action-\(UUID().uuidString)", isDirectory: true)
-    defer { try? FileManager.default.removeItem(at: root) }
-    return try await AppStorageDirectory.withSupportDirectoryURL(root) {
-        try await body()
-    }
-}
-
-private func elapsed(since start: ContinuousClock.Instant) -> Duration {
-    start.duration(to: .now)
-}
-
 @Suite
 struct ScreenFrameDesktopActionTests {
     // MARK: - Which actions mark the share
@@ -209,7 +89,7 @@ struct ScreenFrameDesktopActionTests {
         #expect(share.desktopActionMarker(for: owner) == .init(frameSequence: 0, endedAt: first))
 
         // A later action replaces it, with the sequence of the latest frame.
-        share.receiveForCapture(frameEvent(sequence: 3))
+        share.receiveForCapture(SampleScreen.event(sequence: 3))
         let second = first.advanced(by: .milliseconds(10))
         #expect(share.markDesktopAction(for: owner, at: second))
         #expect(share.desktopActionMarker(for: owner) == .init(frameSequence: 3, endedAt: second))
@@ -251,12 +131,12 @@ struct ScreenFrameDesktopActionTests {
 
     @Test
     func aDesktopActionMarksTheShareOfItsOwnerWhenItEnds() async throws {
-        try await isolated {
+        try await withIsolatedSupportDirectory {
             let fixture = ExecutorFixture()
             let owner = fixture.owner("session-1")
             let share = fixture.share
             _ = try #require(share.begin(owner: owner))
-            share.receiveForCapture(frameEvent(sequence: 2))
+            share.receiveForCapture(SampleScreen.event(sequence: 2))
             let start = ContinuousClock.now
 
             let result = try await fixture.executor.trackingScreenShare(
@@ -278,11 +158,11 @@ struct ScreenFrameDesktopActionTests {
 
     @Test
     func aDesktopActionThatFailsMarksTheShareToo() async throws {
-        try await isolated {
+        try await withIsolatedSupportDirectory {
             let fixture = ExecutorFixture()
             let owner = fixture.owner("session-1")
             _ = try #require(fixture.share.begin(owner: owner))
-            fixture.share.receiveForCapture(frameEvent(sequence: 5))
+            fixture.share.receiveForCapture(SampleScreen.event(sequence: 5))
 
             await #expect(throws: ActionFailure.self) {
                 try await fixture.run(try runCall(["action": "click", "x": 10, "y": 10]), sessionID: "session-1", failing: true)
@@ -293,11 +173,11 @@ struct ScreenFrameDesktopActionTests {
 
     @Test
     func aNormalizedPointerActionMarksTheShareToo() async throws {
-        try await isolated {
+        try await withIsolatedSupportDirectory {
             let fixture = ExecutorFixture()
             let owner = fixture.owner("session-1")
             let capture = try #require(fixture.share.begin(owner: owner))
-            fixture.share.receiveForCapture(frameEvent(sequence: 1))
+            fixture.share.receiveForCapture(SampleScreen.event(sequence: 1))
             let click: [String: Any] = [
                 "action": "click", "coordinate_space": "screen_normalized", "x": 0.5, "y": 0.5
             ]
@@ -315,11 +195,11 @@ struct ScreenFrameDesktopActionTests {
 
     @Test
     func readOnlyActionsAndOtherToolsLeaveNoMark() async throws {
-        try await isolated {
+        try await withIsolatedSupportDirectory {
             let fixture = ExecutorFixture()
             let owner = fixture.owner("session-1")
             _ = try #require(fixture.share.begin(owner: owner))
-            fixture.share.receiveForCapture(frameEvent(sequence: 1))
+            fixture.share.receiveForCapture(SampleScreen.event(sequence: 1))
 
             for arguments: [String: Any] in [
                 ["action": "list_windows"],
@@ -337,7 +217,7 @@ struct ScreenFrameDesktopActionTests {
 
     @Test
     func onlyTheOwnerOfAConfirmedShareIsMarked() async throws {
-        try await isolated {
+        try await withIsolatedSupportDirectory {
             let fixture = ExecutorFixture()
             let owner = fixture.owner("session-1")
             let close = try runCall(["action": "close_window"])
@@ -375,7 +255,7 @@ struct ScreenFrameDesktopActionTests {
             in: share, for: owner, settleLimit: .seconds(60), pollInterval: .milliseconds(5)
         )
 
-        #expect(attachment == .frame(sampleFrame(sequence: 4)))
+        #expect(attachment == .frame(SampleScreen.frame(sequence: 4)))
         #expect(attachment == RemoteGenerationClient.screenAttachment(in: share, for: owner))
         #expect(elapsed(since: start) < .seconds(30))
     }
@@ -411,14 +291,14 @@ struct ScreenFrameDesktopActionTests {
     func aFrameNewerThanTheActionGoesAtOnce() async throws {
         let (share, owner) = try makeSharedScreen(sequence: 1)
         #expect(share.markDesktopAction(for: owner))
-        share.receiveForCapture(frameEvent(sequence: 2))
+        share.receiveForCapture(SampleScreen.event(sequence: 2))
         let start = ContinuousClock.now
 
         let attachment = try await RemoteGenerationClient.settledScreenAttachment(
             in: share, for: owner, settleLimit: .seconds(60), pollInterval: .milliseconds(5)
         )
 
-        #expect(attachment == .frameAfterDesktopAction(sampleFrame(sequence: 2), .newerThanAction))
+        #expect(attachment == .frameAfterDesktopAction(SampleScreen.frame(sequence: 2), .newerThanAction))
         #expect(elapsed(since: start) < .seconds(30))
     }
 
@@ -434,10 +314,10 @@ struct ScreenFrameDesktopActionTests {
             )
         }
         try await Task.sleep(for: .milliseconds(30))
-        share.receiveForCapture(frameEvent(sequence: 2))
+        share.receiveForCapture(SampleScreen.event(sequence: 2))
         let attachment = try await waiting.value
 
-        #expect(attachment == .frameAfterDesktopAction(sampleFrame(sequence: 2), .newerThanAction))
+        #expect(attachment == .frameAfterDesktopAction(SampleScreen.frame(sequence: 2), .newerThanAction))
         #expect(elapsed(since: start) < .seconds(30))
     }
 
@@ -452,7 +332,7 @@ struct ScreenFrameDesktopActionTests {
             in: share, for: owner, settleLimit: settleLimit, pollInterval: .milliseconds(10)
         )
 
-        #expect(attachment == .frameAfterDesktopAction(sampleFrame(sequence: 3), .olderThanAction))
+        #expect(attachment == .frameAfterDesktopAction(SampleScreen.frame(sequence: 3), .olderThanAction))
         #expect(ContinuousClock.now >= endedAt.advanced(by: settleLimit))
     }
 
@@ -466,7 +346,7 @@ struct ScreenFrameDesktopActionTests {
             in: share, for: owner, settleLimit: .seconds(10), pollInterval: .milliseconds(5)
         )
 
-        #expect(attachment == .frameAfterDesktopAction(sampleFrame(sequence: 3), .olderThanAction))
+        #expect(attachment == .frameAfterDesktopAction(SampleScreen.frame(sequence: 3), .olderThanAction))
         #expect(elapsed(since: start) < .seconds(10))
     }
 
@@ -510,12 +390,12 @@ struct ScreenFrameDesktopActionTests {
 
     @Test
     func aRequestIsolatedForTheMemoryNeverWaits() async throws {
-        try await isolated {
+        try await withIsolatedSupportDirectory {
             let fixture = ExecutorFixture()
             let sessionID = "session-\(UUID().uuidString)"
             let owner = fixture.owner(sessionID)
             _ = try #require(fixture.share.begin(owner: owner))
-            fixture.share.receiveForCapture(frameEvent(sequence: 1))
+            fixture.share.receiveForCapture(SampleScreen.event(sequence: 1))
             // A mark in the future: anything but the isolated path would wait
             // for more than a minute.
             #expect(fixture.share.markDesktopAction(for: owner, at: ContinuousClock.now.advanced(by: .seconds(60))))
@@ -537,7 +417,7 @@ struct ScreenFrameDesktopActionTests {
 
     @Test
     func theLabelIsUnchangedWithoutAMark() {
-        let frame = sampleFrame(sequence: 42)
+        let frame = SampleScreen.frame(sequence: 42)
         let unchanged = "Shared screen (main display), frame 42 captured 2001-01-01T00:00:00Z. ZenCODE attaches the "
             + "latest frame to each request while sharing is active; it is not kept in the conversation.\n\n"
             + RemoteGenerationClient.screenGuidance
@@ -547,7 +427,7 @@ struct ScreenFrameDesktopActionTests {
 
     @Test
     func theLabelSaysWhenTheFrameArrivedAfterTheLastAction() {
-        #expect(RemoteGenerationClient.screenFrameLabel(for: sampleFrame(sequence: 42), actionTiming: .newerThanAction)
+        #expect(RemoteGenerationClient.screenFrameLabel(for: SampleScreen.frame(sequence: 42), actionTiming: .newerThanAction)
             == "Shared screen (main display), frame 42 captured 2001-01-01T00:00:00Z. "
             + "It arrived after the last macos.run action ended. ZenCODE attaches the "
             + "latest frame to each request while sharing is active; it is not kept in the conversation.\n\n"
@@ -556,7 +436,7 @@ struct ScreenFrameDesktopActionTests {
 
     @Test
     func theLabelWarnsWhenTheFramePredatesTheLastAction() {
-        #expect(RemoteGenerationClient.screenFrameLabel(for: sampleFrame(sequence: 42), actionTiming: .olderThanAction)
+        #expect(RemoteGenerationClient.screenFrameLabel(for: SampleScreen.frame(sequence: 42), actionTiming: .olderThanAction)
             == "Shared screen (main display), frame 42 captured 2001-01-01T00:00:00Z. "
             + "It was captured before the last macos.run action ended, and the screen has not visibly changed "
             + "since: the action may still be in progress or may have had no visible effect. Verify the real "
@@ -568,7 +448,7 @@ struct ScreenFrameDesktopActionTests {
 
     @Test(arguments: [RemoteScreenFrameActionTiming.newerThanAction, .olderThanAction])
     func everyFormatCarriesTheLabelOfTheTiming(_ timing: RemoteScreenFrameActionTiming) throws {
-        let frame = sampleFrame(sequence: 9)
+        let frame = SampleScreen.frame(sequence: 9)
         let attachment = RemoteScreenAttachment.frameAfterDesktopAction(frame, timing)
         let label = RemoteGenerationClient.screenFrameLabel(for: frame, actionTiming: timing)
         let dataURL = RemoteGenerationClient.screenFrameDataURL(for: frame)
@@ -608,7 +488,7 @@ struct ScreenFrameDesktopActionTests {
         let blocks = try #require(messages.last?["content"] as? [[String: Any]])
         #expect(blocks.first?["text"] as? String == label)
         let source = try #require(blocks.last?["source"] as? [String: Any])
-        #expect(source["data"] as? String == sampleJPEG.base64EncodedString())
+        #expect(source["data"] as? String == SampleScreen.jpeg.base64EncodedString())
         #expect(source["media_type"] as? String == SwiftFeatureScreenShare.jpegContentType)
     }
 }

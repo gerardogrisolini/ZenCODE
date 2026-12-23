@@ -24,71 +24,17 @@ extension TerminalSubAgentOverviewLayout {
         density: Density = .full,
         standardErrorIsTerminal: Bool = AgentOutput.standardErrorIsTerminal
     ) -> [Line] {
-        let activity = SubAgentActivity(snapshot)
-        var lines: [Line] = []
-
-        switch activity.phase {
-        case let .thinking(paragraph):
-            // Mirror the coordinator's two-level thinking layout: its stable
-            // title is always emitted first, and the model-authored paragraph
-            // occupies the separate rewrite slot below it. Therefore a new
-            // paragraph can replace only the value without ever turning the
-            // title into a growing transcript.
-            lines.append(thinkingPlaceholderLine)
-            if let paragraph,
-               let rendered = TerminalChat.renderSubAgentThinkingMarkdown(
-                   paragraph,
-                   standardErrorIsTerminal: standardErrorIsTerminal
-               ) {
-                lines.append(
-                    entryLine(rendered, density: density)
-                )
+        activityLines(
+            for: snapshot,
+            density: density,
+            thinkingParagraphLine: { paragraph in
+                TerminalChat.renderSubAgentThinkingMarkdown(paragraph, standardErrorIsTerminal: standardErrorIsTerminal)
+                    .map { entryLine($0, density: density) }
+            },
+            toolLines: toolPresentation.map { presentation in
+                { toolLines(presentation, density: density, standardErrorIsTerminal: standardErrorIsTerminal) }
             }
-        case let .message(text):
-            lines.append(
-                entryLine(
-                    SubAgentPresentation.messagePrefix + InlineTextTruncation.inlineText(text),
-                    density: density
-                )
-            )
-        case .none:
-            break
-        }
-
-        if let toolName = activity.toolName {
-            if let toolPresentation {
-                lines.append(contentsOf: toolLines(
-                    toolPresentation,
-                    density: density,
-                    standardErrorIsTerminal: standardErrorIsTerminal
-                ))
-            } else {
-                lines.append(
-                    toolFallbackLine(
-                        name: toolName,
-                        target: activity.toolTarget,
-                        density: density
-                    )
-                )
-            }
-        }
-
-        if activity.showsThinkingPlaceholder {
-            lines.append(thinkingPlaceholderLine)
-        }
-
-        if let limit = density.activityLineLimit, lines.count > limit {
-            // A constrained presentation may omit the replaceable value, but
-            // never the thinking header. This retains the coordinator's stable
-            // title even in the one-row dense fallback.
-            if case .thinking = activity.phase {
-                lines = Array(lines.prefix(limit))
-            } else {
-                lines = Array(lines.suffix(limit))
-            }
-        }
-
-        return lines
+        )
     }
 
     /// Uses the canonical tool row factory, changing only the available width
@@ -126,8 +72,7 @@ extension TerminalSubAgentOverviewLayout {
             statusDetail: presentation.lifecycle.compactStatusDetail,
             contentInsetWidth: 0,
             // The canonical renderer reserves its own final safety column.
-            columnWidth: wrapWidth + 1,
-            includesSourceChanges: false
+            columnWidth: wrapWidth + 1
         )
         let reset = TerminalStyle.reset
         var compactRows = rows.compactRows

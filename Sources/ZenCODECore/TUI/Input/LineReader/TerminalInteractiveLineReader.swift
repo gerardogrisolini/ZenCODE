@@ -170,29 +170,15 @@ public final class TerminalInteractiveLineReader: Sendable {
         }
     }
 
-    let rawInput: TerminalRawInput
-    let consentInputOwnership: TerminalConsentInputOwnership
+    let rawInput = TerminalRawInput()
+    let consentInputOwnership = TerminalConsentInputOwnership.shared
     /// Resolves a plain `CR` to Shift+Enter, a plain `DEL`/`BS` to
     /// Option+Backspace and the layout's Option+</> characters to draft-wide
     /// motion where the terminal cannot encode the modifier.
-    let modifierKeyState: TerminalModifierKeyState
+    let modifierKeyState = TerminalModifierKeyState.system()
     let state = Mutex(State())
 
-    public init() {
-        rawInput = TerminalRawInput()
-        consentInputOwnership = .shared
-        modifierKeyState = .system()
-    }
-
-    init(
-        rawInput: TerminalRawInput,
-        consentInputOwnership: TerminalConsentInputOwnership = .shared,
-        modifierKeyState: TerminalModifierKeyState = .system()
-    ) {
-        self.rawInput = rawInput
-        self.consentInputOwnership = consentInputOwnership
-        self.modifierKeyState = modifierKeyState
-    }
+    public init() {}
 
     func withPanelLock<T: Sendable>(
         _ body: @Sendable (inout State) throws -> T
@@ -206,20 +192,15 @@ public final class TerminalInteractiveLineReader: Sendable {
         readSingleKeyInternal(prompt: prompt, shouldCancel: nil)
     }
 
-    func readSingleKey(
-        prompt: String,
-        shouldCancel: @escaping @Sendable () -> Bool,
-        screen: TerminalPrimaryScreen? = nil
-    ) -> String? {
-        readSingleKeyInternal(prompt: prompt, shouldCancel: shouldCancel, screen: screen)
+    func readSingleKey(prompt: String, shouldCancel: @escaping @Sendable () -> Bool) -> String? {
+        readSingleKeyInternal(prompt: prompt, shouldCancel: shouldCancel)
     }
 
     private func readSingleKeyInternal(
         prompt: String,
-        shouldCancel: (@Sendable () -> Bool)?,
-        screen injectedScreen: TerminalPrimaryScreen? = nil
+        shouldCancel: (@Sendable () -> Bool)?
     ) -> String? {
-        let modal = (injectedScreen ?? TerminalPrimaryScreen.active).map { TerminalModalSession(screen: $0) }
+        let modal = TerminalPrimaryScreen.active.map { TerminalModalSession(screen: $0) }
         defer { modal?.close() }
         if let modal {
             modal.updateDialog(TerminalDialogPresentation(prompt: prompt))

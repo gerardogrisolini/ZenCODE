@@ -46,7 +46,6 @@ public enum ZenCODEAgentProfileSetupRunner {
     @discardableResult
     static func configureInteractively(
         currentAgents: [AgentProfile]?,
-        persist: Bool,
         createsRecommendedAgentsWithoutAsking: Bool = false
     ) throws -> [AgentProfile] {
         guard TerminalRawInput.supportsInteractiveInput() else {
@@ -76,14 +75,7 @@ public enum ZenCODEAgentProfileSetupRunner {
         )
 
         let normalizedAgents = preparedAgentsForSave(agents)
-        if persist {
-            try AgentProfileStore.save(normalizedAgents)
-        }
-        AgentOutput.standardError.writeString(
-            persist
-                ? "\nUpdated: agents.json (\(normalizedAgents.count) agents)\n\n"
-                : "\nStaged: agents.json (\(normalizedAgents.count) agents)\n\n"
-        )
+        AgentOutput.standardError.writeString("\nStaged: agents.json (\(normalizedAgents.count) agents)\n\n")
         return normalizedAgents
     }
 
@@ -97,16 +89,25 @@ public enum ZenCODEAgentProfileSetupRunner {
         return (ensuredURL, !existedBefore)
     }
 
-    private static func loadExistingAgentsIfPresent(at url: URL) throws -> [AgentProfile]? {
+    /// The saved agents, or `nil` when there is no agents.json or the operator
+    /// chose to rewrite an invalid one. Before that `nil` the current file is
+    /// copied aside (``AgentProfileStore/keepInvalidManifestCopy(fileManager:)``),
+    /// since saving the setup replaces it. `write` and `confirm` replace the
+    /// terminal in tests.
+    static func loadExistingAgentsIfPresent(
+        at url: URL,
+        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
+        confirm: (String, Bool) throws -> Bool = { try promptYesNo($0, defaultValue: $1) }
+    ) throws -> [AgentProfile]? {
         guard FileManager.default.fileExists(atPath: url.path) else {
             return nil
         }
 
         do {
             let agents = try AgentProfileStore.loadRequired()
-            AgentOutput.standardError.writeString("Configured agents:\n")
+            write("Configured agents:\n")
             printAgents(agents)
-            AgentOutput.standardError.writeString("\n")
+            write("\n")
             return agents
         } catch {
             // Only corrupt JSON is safely recoverable by regenerating the
@@ -117,12 +118,19 @@ public enum ZenCODEAgentProfileSetupRunner {
                   case .invalidFile = profileError else {
                 throw error
             }
-            let shouldOverwrite = try promptYesNo(
-                "agents.json exists but is invalid. Rewrite it?",
-                defaultValue: true
+            write(
+                """
+                \(profileError.localizedDescription)
+                Rewriting agents.json replaces every agent in it. The current file is kept as \(AgentProfileStore.invalidManifestCopyFilename).
+
+
+                """
             )
-            guard shouldOverwrite else {
+            guard try confirm("agents.json is invalid. Rewrite it?", false) else {
                 throw error
+            }
+            if let copyURL = try AgentProfileStore.keepInvalidManifestCopy() {
+                write("Kept the previous file: \(copyURL.path)\n")
             }
             return nil
         }
@@ -202,20 +210,9 @@ public enum ZenCODEAgentProfileSetupRunner {
     /// `ZenCODESetupError.cancelled`, which discards every change of this
     /// visit (the section ends without staging anything). Esc inside Add
     /// agent, an agent's edit or Delete configured agents returns to this
-    /// menu with that step discarded. `selectChoice`, `readAgent` and
-    /// `promptDeletion` replace the terminal in tests.
+    /// menu with that step discarded.
     static func editAgents(
-        _ initialAgents: [AgentProfile],
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
-        selectChoice: (String, [TerminalCheckboxMenuItem<Int>], Int) -> Int? = {
-            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
-        },
-        readAgent: (AgentProfile?) throws -> AgentProfile = {
-            try readAgent(defaultAgent: $0)
-        },
-        promptDeletion: ([AgentProfile]) throws -> Set<Int> = {
-            try promptAgentIndexes($0)
-        }
+        _ initialAgents: [AgentProfile]
     ) throws -> [AgentProfile] {
         var agents = initialAgents
         while true {
@@ -245,11 +242,7 @@ public enum ZenCODEAgentProfileSetupRunner {
                 )
             })
 
-            guard let choice = selectChoice(
-                "Agents",
-                items,
-                0
-            ) else {
+            guard let choice = TerminalCheckboxMenu.selectOne(title: "Agents", items: items, selected: 0) else {
                 throw ZenCODESetupError.cancelled
             }
             if choice == 0 {
@@ -260,8 +253,7 @@ public enum ZenCODEAgentProfileSetupRunner {
                 if let agent = try ZenCODESetupRunner.inSetupFrame(for: choice, in: items, {
                     try ZenCODESetupRunner.returningToMenuOnCancel(
                         "Add agent cancelled.",
-                        write: write,
-                        { try readAgent(nil) }
+                        { try readAgent(defaultAgent: nil) }
                     )
                 }) {
                     agents.append(agent)
@@ -272,8 +264,7 @@ public enum ZenCODEAgentProfileSetupRunner {
                 let deletedAgentIndexes = try ZenCODESetupRunner.inSetupFrame(for: choice, in: items, {
                     try ZenCODESetupRunner.returningToMenuOnCancel(
                         "Deletion cancelled.",
-                        write: write,
-                        { try promptDeletion(agents) }
+                        { try promptAgentIndexes(agents) }
                     )
                 }) ?? []
                 if !deletedAgentIndexes.isEmpty {
@@ -291,8 +282,7 @@ public enum ZenCODEAgentProfileSetupRunner {
             if let agent = try ZenCODESetupRunner.inSetupFrame(for: choice, in: items, {
                 try ZenCODESetupRunner.returningToMenuOnCancel(
                     "Edit \(editedAgent.displayName) cancelled.",
-                    write: write,
-                    { try readAgent(editedAgent) }
+                    { try readAgent(defaultAgent: editedAgent) }
                 )
             }) {
                 agents[index] = agent

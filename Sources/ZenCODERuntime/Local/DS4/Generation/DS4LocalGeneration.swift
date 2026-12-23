@@ -23,14 +23,6 @@ struct DS4LocalGeneration: Sendable {
         let registry: DS4EngineRegistry
         let resolveConfiguration: ConfigurationResolver
 
-        init(
-            registry: DS4EngineRegistry,
-            resolveConfiguration: @escaping ConfigurationResolver
-        ) {
-            self.registry = registry
-            self.resolveConfiguration = resolveConfiguration
-        }
-
         /// `DS4EngineRegistry.shared` and the real manifest mapping.
         static let production = Environment(
             registry: .shared,
@@ -68,11 +60,8 @@ enum DS4EngineConfigurationMapping {
     /// The full engine configuration. The library must be `.built` for the
     /// manifest's root, backend and architecture; otherwise
     /// `DS4EngineError.libraryUnavailable` carries the manual build command.
-    static func configuration(
-        for manifest: AgentDS4RuntimeManifest,
-        supportDirectory: URL = AppStorageDirectory.appSupportDirectoryURL(),
-        fileManager: FileManager = .default
-    ) throws -> DS4EngineConfiguration {
+    static func configuration(for manifest: AgentDS4RuntimeManifest) throws -> DS4EngineConfiguration {
+        let supportDirectory = AppStorageDirectory.appSupportDirectoryURL()
         let hint = DS4EngineBuilder.manualCommand(for: buildRequest(for: manifest, supportDirectory: supportDirectory))
         let status = libraryStatus(for: manifest, supportDirectory: supportDirectory)
         let libraryURL: URL
@@ -93,7 +82,7 @@ enum DS4EngineConfigurationMapping {
         }
         return DS4EngineConfiguration(
             libraryURL: libraryURL,
-            options: try options(for: manifest, fileManager: fileManager),
+            options: try options(for: manifest),
             contextSize: manifest.contextWindow,
             buildHint: hint
         )
@@ -141,10 +130,7 @@ enum DS4EngineConfigurationMapping {
     /// and resolved by the manifest resolvers (missing, symlinked or escaping
     /// files throw). Boolean options are passed only when enabled, optional
     /// values only when set; `extra_arg` keeps the manifest order.
-    static func options(
-        for manifest: AgentDS4RuntimeManifest,
-        fileManager: FileManager = .default
-    ) throws -> [DS4EngineOption] {
+    static func options(for manifest: AgentDS4RuntimeManifest) throws -> [DS4EngineOption] {
         var options: [DS4EngineOption] = []
         func add(_ key: String, _ value: String) {
             options.append(DS4EngineOption(key: key, value: value))
@@ -156,11 +142,11 @@ enum DS4EngineConfigurationMapping {
         }
 
         add("ds4_root", manifest.rootDirectory)
-        add("model_path", try manifest.requiredModelURL(fileManager: fileManager).path)
-        if let url = try manifest.resolvedMTPURL(fileManager: fileManager) {
+        add("model_path", try manifest.requiredModelURL(fileManager: .default).path)
+        if let url = try manifest.resolvedMTPURL(fileManager: .default) {
             add("mtp_path", url.path)
         }
-        if let url = try manifest.resolvedVisionURL(fileManager: fileManager) {
+        if let url = try manifest.resolvedVisionURL(fileManager: .default) {
             add("vision_path", url.path)
         }
         add("backend", manifest.backend.rawValue)

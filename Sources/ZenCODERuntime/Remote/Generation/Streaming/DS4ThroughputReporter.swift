@@ -10,7 +10,6 @@
 
 import Foundation
 import Synchronization
-import ToolCore
 
 /// Turns the DS4 prefill progress and per-token generation callbacks (engine
 /// thread) into live `.metrics` events that carry only the throughput.
@@ -54,14 +53,9 @@ final class DS4ThroughputReporter: Sendable {
 
     private let state = Mutex(State())
     private let continuation: AsyncStream<DirectAgentEvent>.Continuation
-    private let now: @Sendable () -> ContinuousClock.Instant
 
-    init(
-        continuation: AsyncStream<DirectAgentEvent>.Continuation,
-        now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
-    ) {
+    init(continuation: AsyncStream<DirectAgentEvent>.Continuation) {
         self.continuation = continuation
-        self.now = now
     }
 
     /// Progress callback of `sync`. Only `prefill*` events with a known total
@@ -71,7 +65,7 @@ final class DS4ThroughputReporter: Sendable {
         guard event.hasPrefix("prefill"), total > 0 else {
             return
         }
-        let instant = now()
+        let instant = ContinuousClock.now
         let throughput = state.withLock { state -> DirectAgentGenerationThroughput? in
             let baseline: PrefillBaseline
             if event == Self.prefillStartEvent {
@@ -113,7 +107,7 @@ final class DS4ThroughputReporter: Sendable {
     /// phase switches to generation at once, so the label shows it before the
     /// first token. That update does not delay the one of the first token.
     func beginGeneration(prefillTokensPerSecond: Double?) {
-        let instant = now()
+        let instant = ContinuousClock.now
         let throughput = state.withLock { state -> DirectAgentGenerationThroughput? in
             state.generationStartedAt = instant
             state.generatedTokens = 0
@@ -134,7 +128,7 @@ final class DS4ThroughputReporter: Sendable {
 
     /// `onText` callback of `generate`: one call per committed token.
     func recordGeneratedToken() {
-        let instant = now()
+        let instant = ContinuousClock.now
         let throughput = state.withLock { state -> DirectAgentGenerationThroughput? in
             state.generatedTokens += 1
             let startedAt = state.generationStartedAt ?? instant

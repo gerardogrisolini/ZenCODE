@@ -142,13 +142,15 @@ struct ZenCODEMain {
     }
 
     /// Stops a run that the setup gate refused: the not-configured message on
-    /// standard error (without the `ZenCODE: ` prefix), or its framed error
-    /// record on standard output when `--jsonl` owns it; then exits 1.
+    /// standard error (without the `ZenCODE: ` prefix), followed by the reason
+    /// when a required file cannot be used, or its framed error record on
+    /// standard output when `--jsonl` owns it, which keeps its fixed wording;
+    /// then exits 1.
     private static func exitNotConfigured(jsonl: Bool) -> Never {
         if jsonl {
             ZenCODEHeadlessJSONLProtocol.writeFramedError(ZenCODESetupRequirement.NotConfiguredError())
         } else {
-            AgentOutput.standardError.writeString("\(ZenCODESetupRequirement.notConfiguredMessage)\n")
+            AgentOutput.standardError.writeString("\(ZenCODESetupRequirement.notConfiguredText())\n")
         }
         Foundation.exit(1)
     }

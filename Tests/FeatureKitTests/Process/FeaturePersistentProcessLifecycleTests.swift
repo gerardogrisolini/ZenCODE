@@ -42,6 +42,15 @@ struct FeaturePersistentProcessLifecycleTests {
         attributes: ["after": "response"]
     )
 
+    /// A process of the event fixture that appends its events to `log`.
+    private static func loggedProcess(_ fixture: (root: URL, executable: URL), _ log: EventLog) -> FeaturePersistentProcess {
+        FeaturePersistentProcess(
+            executableURL: fixture.executable,
+            workingDirectory: fixture.root,
+            eventHandler: { log.append($0) }
+        )
+    }
+
     private static func invokeRequest(_ toolName: String = "sample.run") -> FeaturePersistentRequest {
         FeaturePersistentRequest(
             operation: .invoke,
@@ -84,11 +93,7 @@ struct FeaturePersistentProcessLifecycleTests {
         let fixture = try Self.makeEventFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         let log = EventLog()
-        let process = FeaturePersistentProcess(
-            executableURL: fixture.executable,
-            workingDirectory: fixture.root,
-            eventHandler: { log.append($0) }
-        )
+        let process = Self.loggedProcess(fixture, log)
 
         let first = try await process.response(to: Self.invokeRequest(), timeout: 30)
         #expect(first == Data("ok".utf8))
@@ -127,11 +132,7 @@ struct FeaturePersistentProcessLifecycleTests {
         let fixture = try Self.makeEventFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         let log = EventLog()
-        let process = FeaturePersistentProcess(
-            executableURL: fixture.executable,
-            workingDirectory: fixture.root,
-            eventHandler: { log.append($0) }
-        )
+        let process = Self.loggedProcess(fixture, log)
         _ = try await process.response(to: Self.invokeRequest(), timeout: 30)
 
         await process.shutdown()
@@ -146,11 +147,7 @@ struct FeaturePersistentProcessLifecycleTests {
         let fixture = try Self.makeEventFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         let log = EventLog()
-        let process = FeaturePersistentProcess(
-            executableURL: fixture.executable,
-            workingDirectory: fixture.root,
-            eventHandler: { log.append($0) }
-        )
+        let process = Self.loggedProcess(fixture, log)
         _ = try await process.response(to: Self.invokeRequest(), timeout: 30)
         let firstChild = try #require(await process.processIdentifier)
 
@@ -202,11 +199,7 @@ struct FeaturePersistentProcessLifecycleTests {
         let fixture = try Self.makeEventFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         let log = EventLog()
-        let process = FeaturePersistentProcess(
-            executableURL: fixture.executable,
-            workingDirectory: fixture.root,
-            eventHandler: { log.append($0) }
-        )
+        let process = Self.loggedProcess(fixture, log)
 
         // Never started: the request fails and nothing is spawned.
         await Self.expectClosed {

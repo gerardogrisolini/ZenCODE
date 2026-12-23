@@ -38,10 +38,9 @@ extension ChatSessionHost {
     /// chat, its owner, and the persisted routes. Every route change is saved
     /// back to the settings
     /// (``AgentSettingsManifestStore/saveTelegramRoutes(_:ownerUserID:)``).
-    static func makeTelegramRouter(
-        settings: AgentTelegramSettingsManifest? = AgentSettingsManifestStore.load()?.telegram
-    ) -> TerminalTelegramSessionRouter {
-        TerminalTelegramSessionRouter(
+    static func makeTelegramRouter() -> TerminalTelegramSessionRouter {
+        let settings = AgentSettingsManifestStore.load()?.telegram
+        return TerminalTelegramSessionRouter(
             linkedChatID: settings?.linkedChatID,
             ownerUserID: settings?.ownerUserID,
             routes: settings?.routes ?? [],

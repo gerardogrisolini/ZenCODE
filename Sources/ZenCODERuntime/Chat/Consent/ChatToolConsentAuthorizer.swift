@@ -265,10 +265,6 @@ public actor ChatToolConsentAuthorizer {
         decisionKeysBySessionID.removeAll()
     }
 
-    func cachedDecisionCount(sessionID: String) -> Int {
-        decisionKeysBySessionID[sessionID]?.count ?? 0
-    }
-
     // MARK: - Cache keys
 
     private static func cacheKeys(for request: AgentToolAuthorizationRequest) -> CacheKeys {

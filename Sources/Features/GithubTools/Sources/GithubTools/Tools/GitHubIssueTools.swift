@@ -1,26 +1,27 @@
+import FeatureKit
 import Foundation
 import ToolCore
 
-private let issueNumber = GHParam("number", .integer, "Issue number.")
+private let issueNumber = FeatureToolParameter("number", .integer, "Issue number.")
 
 struct GitHubIssueListTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.issueList",
         "Lists issues of a repository (pull requests are left out), one line each.",
         params: [
-            GHParam("state", .string, "open (default), closed, or all.", allowed: ["open", "closed", "all"]),
-            GHParam("labels", .stringArray, "Only issues with all these labels."),
-            GHParam("assignee", .string, "Login, \"none\", or \"*\"."),
-            GHParam("creator", .string, "Login of the author."),
-            GHParam("since", .string, "Only issues updated after this ISO 8601 timestamp."),
-            GHParam("sort", .string, "created (default), updated, or comments.", allowed: ["created", "updated", "comments"]),
-            GHParam("direction", .string, "asc or desc (default).", allowed: ["asc", "desc"]),
+            FeatureToolParameter("state", .string, "open (default), closed, or all.", allowed: ["open", "closed", "all"]),
+            FeatureToolParameter("labels", .stringArray, "Only issues with all these labels."),
+            FeatureToolParameter("assignee", .string, "Login, \"none\", or \"*\"."),
+            FeatureToolParameter("creator", .string, "Login of the author."),
+            FeatureToolParameter("since", .string, "Only issues updated after this ISO 8601 timestamp."),
+            FeatureToolParameter("sort", .string, "created (default), updated, or comments.", allowed: ["created", "updated", "comments"]),
+            FeatureToolParameter("direction", .string, "asc or desc (default).", allowed: ["asc", "desc"]),
             .limit, .page
         ],
         title: "GitHub issues", action: "List", kind: .search, target: ["repo"]
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         let repository = try runtime.repo(args)
         var query = args.pageQuery
         query.append(("state", try args.choice("state", ["open", "closed", "all"]) ?? "open"))
@@ -46,29 +47,29 @@ struct GitHubIssueListTool: GitHubTool {
 }
 
 struct GitHubIssueGetTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.issueGet",
         "Shows one issue (or the conversation of a pull request): state, labels, assignees, description, and its latest comments.",
         params: [
             issueNumber,
-            GHParam("comments", .integer, "How many of the latest comments to include, 0-50 (default 10)."),
-            GHParam("maxBodyBytes", .integer, "Byte limit for the description, 0-20000 (default 4000).")
+            FeatureToolParameter("comments", .integer, "How many of the latest comments to include, 0-50 (default 10)."),
+            FeatureToolParameter("maxBodyBytes", .integer, "Byte limit for the description, 0-20000 (default 4000).")
         ],
         required: ["number"],
         title: "GitHub issue", action: "Read", target: ["number"]
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         let repository = try runtime.repo(args)
         let number = try args.requirePositiveInt("number")
         let path = "\(repository.apiPath)/issues/\(number)"
         let issue = try await runtime.client.json(GitHubRequest("GET", path))
         var sections = [GitHubRenderer.issueDetail(issue)]
-        let bodyBytes = GitHubText.clamp(args.int("maxBodyBytes"), default: 4_000, in: 0...20_000)
+        let bodyBytes = FeatureText.clamp(args.int("maxBodyBytes"), default: 4_000, in: 0...20_000)
         if bodyBytes > 0 {
             sections.append("Description:\n\(GitHubRenderer.body(issue.str("body"), maxBytes: bodyBytes))")
         }
-        let wanted = GitHubText.clamp(args.int("comments"), default: 10, in: 0...50)
+        let wanted = FeatureText.clamp(args.int("comments"), default: 10, in: 0...50)
         let total = issue.int("comments") ?? 0
         if wanted > 0, total > 0 {
             // Comments are returned oldest first: read the last page that holds the latest ones.
@@ -91,26 +92,26 @@ struct GitHubIssueGetTool: GitHubTool {
 }
 
 struct GitHubIssueCreateTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.issueCreate",
         "Opens an issue.",
         params: [
-            GHParam("title", .string, "Issue title."),
-            GHParam("body", .string, "Description in Markdown."),
-            GHParam("labels", .stringArray, "Label names."),
-            GHParam("assignees", .stringArray, "Logins to assign."),
-            GHParam("milestone", .integer, "Milestone number.")
+            FeatureToolParameter("title", .string, "Issue title."),
+            FeatureToolParameter("body", .string, "Description in Markdown."),
+            FeatureToolParameter("labels", .stringArray, "Label names."),
+            FeatureToolParameter("assignees", .stringArray, "Logins to assign."),
+            FeatureToolParameter("milestone", .integer, "Milestone number.")
         ],
         required: ["title"],
         mutating: true,
         title: "GitHub issue", action: "Create", target: ["title"]
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         let repository = try runtime.repo(args)
         let issue = try await runtime.client.json(GitHubRequest(
             "POST", "\(repository.apiPath)/issues",
-            body: ghObject([
+            body: JSONValue.compactObject([
                 ("title", .string(try args.requireString("title"))), ("body", args.text("body").json),
                 ("labels", args.strings("labels").json), ("assignees", args.strings("assignees").json),
                 ("milestone", args.int("milestone").json)
@@ -121,29 +122,29 @@ struct GitHubIssueCreateTool: GitHubTool {
 }
 
 struct GitHubIssueUpdateTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.issueUpdate",
         "Edits an issue: title, body, state (open or closed, with an optional reason), labels, assignees, or milestone. labels and assignees replace the current sets.",
         params: [
             issueNumber,
-            GHParam("title", .string, "New title."),
-            GHParam("body", .string, "New description."),
-            GHParam("state", .string, "open or closed.", allowed: ["open", "closed"]),
-            GHParam("stateReason", .string, "completed, not_planned, or reopened.", allowed: ["completed", "not_planned", "reopened"]),
-            GHParam("labels", .stringArray, "Replaces all labels; an empty array removes them."),
-            GHParam("assignees", .stringArray, "Replaces all assignees; an empty array removes them."),
-            GHParam("milestone", .integer, "Milestone number; 0 clears it.")
+            FeatureToolParameter("title", .string, "New title."),
+            FeatureToolParameter("body", .string, "New description."),
+            FeatureToolParameter("state", .string, "open or closed.", allowed: ["open", "closed"]),
+            FeatureToolParameter("stateReason", .string, "completed, not_planned, or reopened.", allowed: ["completed", "not_planned", "reopened"]),
+            FeatureToolParameter("labels", .stringArray, "Replaces all labels; an empty array removes them."),
+            FeatureToolParameter("assignees", .stringArray, "Replaces all assignees; an empty array removes them."),
+            FeatureToolParameter("milestone", .integer, "Milestone number; 0 clears it.")
         ],
         required: ["number"],
         mutating: true,
         title: "GitHub issue", action: "Update", target: ["number"]
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         let repository = try runtime.repo(args)
         let number = try args.requirePositiveInt("number")
         let milestone: JSONValue? = args.int("milestone").map { $0 == 0 ? .null : .number(Double($0)) }
-        let changes = ghObject([
+        let changes = JSONValue.compactObject([
             ("title", args.string("title").json), ("body", args.text("body").json),
             ("state", try args.choice("state", ["open", "closed"]).json),
             ("state_reason", try args.choice("stateReason", ["completed", "not_planned", "reopened"]).json),
@@ -161,16 +162,16 @@ struct GitHubIssueUpdateTool: GitHubTool {
 }
 
 struct GitHubIssueCommentTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.issueComment",
         "Adds a comment to an issue.",
-        params: [issueNumber, GHParam("body", .string, "Comment text in Markdown.")],
+        params: [issueNumber, FeatureToolParameter("body", .string, "Comment text in Markdown.")],
         required: ["number", "body"],
         mutating: true,
         title: "GitHub issue", action: "Comment", target: ["number"]
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         try await postIssueComment(args, runtime, noun: "issue")
     }
 }

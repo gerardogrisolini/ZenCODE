@@ -20,13 +20,9 @@ extension ZenCRONInstallation {
     /// - Files whose content did not change are left alone, so their
     ///   modification dates do not trigger a rebuild.
     /// - Entries of `destination` that no longer exist in `source` are removed.
-    package static func syncPackage(
-        from source: URL,
-        to destination: URL,
-        fileManager: FileManager = .default
-    ) throws {
-        try fileManager.createDirectory(at: destination, withIntermediateDirectories: true)
-        try mirrorDirectory(from: source, to: destination, fileManager: fileManager)
+    package static func syncPackage(from source: URL, to destination: URL) throws {
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        try mirrorDirectory(from: source, to: destination, fileManager: .default)
     }
 
     private enum EntryKind {

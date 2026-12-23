@@ -81,13 +81,12 @@ extension TerminalToolLogRecord {
     private static let maximumDetailLineScalars = 12_000
 
     /// The records of `entries`, in their order, their titles completed with
-    /// `toolDescriptors` (see ``init(entry:toolDescriptors:timeZone:)``).
+    /// `toolDescriptors` (see ``init(entry:toolDescriptors:formatter:)``).
     static func records(
         _ entries: [ToolCallHistoryEntry],
-        toolDescriptors: [String: DirectToolDescriptor] = [:],
-        timeZone: TimeZone = .current
+        toolDescriptors: [String: DirectToolDescriptor] = [:]
     ) -> [TerminalToolLogRecord] {
-        let formatter = timeFormatter(timeZone: timeZone)
+        let formatter = timeFormatter(timeZone: TimeZone.current)
         return entries.map {
             TerminalToolLogRecord(entry: $0, toolDescriptors: toolDescriptors, formatter: formatter)
         }
@@ -97,7 +96,7 @@ extension TerminalToolLogRecord {
     ///
     /// The title opens with the marker of the outcome (``succeededMarker`` for
     /// `completed`, ``failedMarker`` for any other status), then the time of
-    /// the call in `timeZone`, the tool, the call's main parameter, and the
+    /// the call, the tool, the call's main parameter, and the
     /// duration, joined by ``titleSeparator``. The parameter is the compact
     /// target the chat shows for the call
     /// (`ToolCallPresentation.compactTarget(for:)`), found with the
@@ -107,14 +106,6 @@ extension TerminalToolLogRecord {
     /// (the history keeps long ones as a cut string), has none. The status
     /// itself is only in the detail: its `Time:` and `Source:` lines, then the
     /// entry as indented JSON.
-    init(
-        entry: ToolCallHistoryEntry,
-        toolDescriptors: [String: DirectToolDescriptor] = [:],
-        timeZone: TimeZone = .current
-    ) {
-        self.init(entry: entry, toolDescriptors: toolDescriptors, formatter: Self.timeFormatter(timeZone: timeZone))
-    }
-
     private init(
         entry: ToolCallHistoryEntry,
         toolDescriptors: [String: DirectToolDescriptor],

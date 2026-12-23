@@ -13,18 +13,16 @@ import Foundation
 /// and its ``prompt`` is built by the Core, so every consumer (terminal UI,
 /// ACP, tests, headless drivers) injects exactly the same text.
 public struct AgentSharedChatAutoTrigger: Sendable, Equatable, Identifiable {
-    public let id: UUID
+    public let id: UUID = UUID()
     public let roomID: String
     public let messages: [AgentSharedChat.Message]
     public let prompt: String
 
     init(
-        id: UUID = UUID(),
         roomID: String,
         messages: [AgentSharedChat.Message],
         prompt: String
     ) {
-        self.id = id
         self.roomID = roomID
         self.messages = messages
         self.prompt = prompt

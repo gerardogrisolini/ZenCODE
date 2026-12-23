@@ -54,7 +54,6 @@ enum ZenAppIconExport {
     @MainActor
     static func run(
         arguments: [String],
-        loadSymbol: () -> NSImage? = { ZenAppIcon.loadSymbol() },
         writeError: (String) -> Void = { FileHandle.standardError.write(Data($0.utf8)) }
     ) -> Int32? {
         guard arguments.count > 1, arguments[1] == option else {
@@ -65,7 +64,7 @@ enum ZenAppIconExport {
             return 2
         }
         do {
-            guard let symbol = loadSymbol() else {
+            guard let symbol = ZenAppIcon.loadSymbol() else {
                 throw ExportError.missingSymbol
             }
             let data = try icnsData(icon: ZenAppIcon.tile(symbol: symbol))

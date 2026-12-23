@@ -69,11 +69,10 @@ extension ZenCODESetupRunner {
     /// alphabetically (case-insensitive).
     static func memoryGraphInventory(
         supportDirectoryURL: URL,
-        currentWorkspaceURL: URL,
-        fileManager: FileManager = .default
+        currentWorkspaceURL: URL
     ) -> [MemoryGraphInventoryItem] {
         let memoryDirectoryURL = memoryDirectoryURL(supportDirectoryURL: supportDirectoryURL)
-        guard let names = try? fileManager.contentsOfDirectory(atPath: memoryDirectoryURL.path) else {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: memoryDirectoryURL.path) else {
             return []
         }
         let currentKey = ProjectStorageKey.key(for: currentWorkspaceURL)
@@ -81,19 +80,19 @@ extension ZenCODESetupRunner {
         for name in names {
             let directoryURL = memoryDirectoryURL.appendingPathComponent(name, isDirectory: true)
             var isDirectory: ObjCBool = false
-            guard fileManager.fileExists(atPath: directoryURL.path, isDirectory: &isDirectory),
+            guard FileManager.default.fileExists(atPath: directoryURL.path, isDirectory: &isDirectory),
                   isDirectory.boolValue else {
                 continue
             }
             let graphURL = directoryURL
                 .appendingPathComponent(MemoryGraphLocation.graphFilename, isDirectory: false)
                 .standardizedFileURL
-            guard fileManager.fileExists(atPath: graphURL.path) else {
+            guard FileManager.default.fileExists(atPath: graphURL.path) else {
                 continue
             }
-            let attributes = try? fileManager.attributesOfItem(atPath: graphURL.path)
+            let attributes = try? FileManager.default.attributesOfItem(atPath: graphURL.path)
             // A graph is its JSON plus, from graph version 4, the vectors file.
-            let vectorsSize = (try? fileManager.attributesOfItem(
+            let vectorsSize = (try? FileManager.default.attributesOfItem(
                 atPath: JSONMemoryPersistence.vectorsURL(forGraphAt: graphURL).path
             ))?[.size] as? NSNumber
             let graphSize = (attributes?[.size] as? NSNumber)?.int64Value
@@ -119,7 +118,7 @@ extension ZenCODESetupRunner {
         }
     }
 
-    private static func memoryDirectoryURL(supportDirectoryURL: URL) -> URL {
+    static func memoryDirectoryURL(supportDirectoryURL: URL) -> URL {
         supportDirectoryURL.appendingPathComponent(
             MemoryGraphLocation.directoryName,
             isDirectory: true
@@ -233,7 +232,7 @@ extension ZenCODESetupRunner {
         return actions
     }
 
-    private static func memoryGraphDisplayName(_ item: MemoryGraphInventoryItem) -> String {
+    static func memoryGraphDisplayName(_ item: MemoryGraphInventoryItem) -> String {
         item.isGlobal ? "Assistant memory" : item.directoryName
     }
 
@@ -327,10 +326,37 @@ extension ZenCODESetupRunner {
             )
             lines += entryLines(report.removedSuperseded)
             if report.clearedEmbeddings > 0 {
-                lines.append("A cleared vector is regenerated when its entry is next written, updated or restored, or by Data management › Rebuild memory embeddings.")
+                lines += embeddingRemovalLines(report)
             }
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// Which provider Graph hygiene removes vectors for, why, and what follows.
+    /// The same text serves the preview and the result of a cleanup.
+    private static func embeddingRemovalLines(_ report: MemoryCleanupReport) -> [String] {
+        let cleared = report.clearedEmbeddings
+        let kept = report.keptEmbeddings
+        let provider: String
+        let reason: String
+        if let model = report.embeddingModel {
+            // An unnamed model is identified by its endpoint, not a model name.
+            provider = model.hasPrefix("openai-compatible-endpoint-")
+                ? "unnamed model (endpoint identity: \(model))"
+                : "model \(model)"
+            reason = kept == 0
+                ? "No vectors match this model. Graph hygiene removes all \(cleared)."
+                : "Graph hygiene removes \(plural(cleared, "incompatible vector")) and keeps \(plural(kept, "matching vector"))."
+        } else {
+            provider = "none configured"
+            reason = "Without a provider, Graph hygiene removes all \(cleared) embedding vectors."
+        }
+        return [
+            "Embedding provider: \(provider)",
+            reason,
+            "The notes remain searchable by keyword (BM25). Deselect Graph hygiene to keep the vectors.",
+            "Data management › Rebuild memory embeddings sends note text to the configured provider."
+        ]
     }
 
     private static func entryLines(_ entries: [MemoryCleanupReport.EntrySummary]) -> [String] {
@@ -350,269 +376,5 @@ extension ZenCODESetupRunner {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.string(from: date)
-    }
-
-    // MARK: - Interactive flow
-
-    /// Lets the operator pick one or more graphs and clean them, or delete the
-    /// memory folders of other projects, until they leave. The graph list is a
-    /// multiple selection (Space/X ticks, A all, N none); Enter takes the ticked
-    /// graphs, or the one under the cursor when none is ticked. Esc on the graph
-    /// list returns to Data management. Esc on the action menu, or on a prompt
-    /// of an action (`ZenCODESetupError.cancelled`), returns to the graph list;
-    /// the graphs of a multiple selection already cleaned or deleted before the
-    /// Esc stay so, the others are untouched. A graph list closed by the end of
-    /// input returns to Data management as well. `selectGraph`, `selectAction`,
-    /// `runAction` and `write` replace the terminal in tests; `selectGraph`
-    /// receives the title, the rows and the graph to put the cursor on, and
-    /// returns the chosen graphs in inventory order.
-    static func runMemoryCleanupMenu(
-        fileManager: FileManager = .default,
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
-        selectGraph: (
-            String,
-            [TerminalCheckboxMenuItem<MemoryGraphInventoryItem>],
-            MemoryGraphInventoryItem
-        ) -> [MemoryGraphInventoryItem]? = { title, items, focused in
-            guard let choice = TerminalCheckboxMenu.selectWithFocus(
-                title: title,
-                items: items,
-                selected: [],
-                focused: focused
-            ) else {
-                return nil
-            }
-            return memoryGraphSelection(
-                selected: choice.selected,
-                focused: choice.focused,
-                in: items.map(\.value)
-            )
-        },
-        selectAction: (
-            String,
-            [TerminalCheckboxMenuItem<MemoryCleanupAction>],
-            MemoryCleanupAction
-        ) -> MemoryCleanupAction? = {
-            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
-        },
-        runAction: ((MemoryCleanupAction, [MemoryGraphInventoryItem]) async throws -> Void)? = nil
-    ) async throws {
-        let supportDirectoryURL = ZenFileService.supportDirectoryURL(fileManager: fileManager)
-        let workspaceURL = AgentConfiguration.launchWorkingDirectoryURL(
-            arguments: ZenCODECommandLineArgumentSanitizer.sanitized(CommandLine.arguments),
-            environment: ProcessInfo.processInfo.environment
-        )
-        while true {
-            let inventory = memoryGraphInventory(
-                supportDirectoryURL: supportDirectoryURL,
-                currentWorkspaceURL: workspaceURL,
-                fileManager: fileManager
-            )
-            guard let first = inventory.first else {
-                write(
-                    "No memory graphs found under \(memoryDirectoryURL(supportDirectoryURL: supportDirectoryURL).path).\n\n"
-                )
-                return
-            }
-
-            guard let items = selectGraph(
-                "Clean memory: graphs",
-                memoryGraphMenuItems(inventory),
-                first
-            ), !items.isEmpty else {
-                return
-            }
-
-            let actionItems = memoryCleanupActionItems(for: items)
-            guard let action = selectAction(
-                memoryCleanupActionTitle(for: items),
-                actionItems,
-                .clean
-            ) else {
-                continue
-            }
-
-            do {
-                // What the chosen action opens shows it in its top border.
-                try await inSetupFrame(for: action, in: actionItems) {
-                    switch action {
-                    case .clean:
-                        if let runAction {
-                            try await runAction(action, items)
-                        } else {
-                            try await runMemoryGraphCleanup(items)
-                        }
-                    case .deleteFolder:
-                        if let runAction {
-                            try await runAction(action, items)
-                        } else {
-                            try await runMemoryFolderDeletion(items, fileManager: fileManager)
-                        }
-                    }
-                }
-            } catch ZenCODESetupError.cancelled {
-                write(
-                    action == .deleteFolder ? "Deletion cancelled.\n\n" : "Cleanup cancelled.\n\n"
-                )
-                continue
-            }
-        }
-    }
-
-    /// Rules and thresholds, asked once, then for each graph in order its
-    /// preview, a confirmation and one atomic cleanup. A "no" skips that graph
-    /// and goes on with the next; Esc (`ZenCODESetupError.cancelled`) stops
-    /// the whole run, leaving the graphs already cleaned as they are.
-    private static func runMemoryGraphCleanup(
-        _ items: [MemoryGraphInventoryItem]
-    ) async throws {
-        guard let choice = TerminalCheckboxMenu.selectWithFocus(
-            title: "Clean memory: rules",
-            items: memoryCleanupRuleItems(),
-            selected: defaultMemoryCleanupRules,
-            focused: nil
-        ) else {
-            return
-        }
-        let rules = choice.selected
-        guard !rules.isEmpty else {
-            AgentOutput.standardError.writeString("No rule selected.\n\n")
-            return
-        }
-
-        var archivedRetentionDays = MemoryCleanupPolicy.defaultArchivedRetentionDays
-        if rules.contains(.removeArchived) {
-            archivedRetentionDays = try promptDays(
-                "Remove archived entries older than (days)",
-                defaultValue: MemoryCleanupPolicy.defaultArchivedRetentionDays,
-                minimum: 0
-            )
-        }
-        var staleInactivityDays = MemoryCleanupPolicy.defaultStaleInactivityDays
-        if rules.contains(.archiveStale) {
-            staleInactivityDays = try promptDays(
-                "Archive entries unchanged for at least (days)",
-                defaultValue: MemoryCleanupPolicy.defaultStaleInactivityDays,
-                minimum: 1
-            )
-        }
-        let policy = memoryCleanupPolicy(
-            rules: rules,
-            archivedRetentionDays: archivedRetentionDays,
-            staleInactivityDays: staleInactivityDays
-        )
-
-        for (index, item) in items.enumerated() {
-            try await cleanMemoryGraph(
-                item,
-                policy: policy,
-                heading: items.count > 1
-                    ? "[\(index + 1)/\(items.count)] \(memoryGraphDisplayName(item))"
-                    : nil
-            )
-        }
-    }
-
-    /// Preview, confirmation, then one atomic cleanup of one graph. `heading`
-    /// names the graph above its preview when several graphs are cleaned in a
-    /// row; it also turns a "no" into a skip instead of a cancellation.
-    private static func cleanMemoryGraph(
-        _ item: MemoryGraphInventoryItem,
-        policy: MemoryCleanupPolicy,
-        heading: String?
-    ) async throws {
-        let store = try await MemoryGraphStoreRegistry.shared.store(graphURL: item.graphURL)
-        let preview = try await store.cleanupPreview(policy)
-        AgentOutput.standardError.writeString(
-            (heading.map { "\n\($0)" } ?? "")
-                + "\n"
-                + renderMemoryCleanupReport(preview, graphURL: item.graphURL, policy: policy)
-                + "\n\n"
-        )
-        guard !preview.isEmpty else {
-            return
-        }
-
-        let backup = JSONMemoryPersistence.backupURLs(forGraphAt: item.graphURL)
-        let backupPath = backup.graph.path
-        guard try promptYesNo(
-            "Apply this cleanup to \(item.graphURL.path)?",
-            defaultValue: false,
-            help: "The current graph is first copied to \(backupPath) and its vectors to \(backup.vectors.lastPathComponent) (replacing any previous copy); the cleanup is one atomic transaction."
-        ) else {
-            AgentOutput.standardError.writeString(
-                heading == nil ? "Cleanup cancelled.\n\n" : "Skipped \(memoryGraphDisplayName(item)).\n\n"
-            )
-            return
-        }
-
-        let applied = try await store.cleanup(policy)
-        var summary = "Cleanup applied.\n"
-            + renderMemoryCleanupReport(applied, graphURL: item.graphURL, policy: policy)
-            + "\n"
-        if !applied.isEmpty {
-            summary += "Backup: \(backupPath) and \(backup.vectors.lastPathComponent)\n"
-        }
-        AgentOutput.standardError.writeString(summary + "\n")
-    }
-
-    /// Deletes the whole memory directory of the other projects, and of the
-    /// Assistant's global graph, among `items`, after one explicit
-    /// confirmation naming the exact paths. No copy is kept. The current
-    /// project's directory is never deleted: it is in use.
-    private static func runMemoryFolderDeletion(
-        _ items: [MemoryGraphInventoryItem],
-        fileManager: FileManager
-    ) async throws {
-        let targets = items.filter { !$0.isCurrent }
-        guard let first = targets.first else {
-            return
-        }
-        let directoryLines = targets.map { "  \($0.directoryURL.path)" }.joined(separator: "\n")
-        let intro = targets.count == 1
-            ? "This removes the directory and every file in it:"
-            : "This removes these directories and every file in them:"
-        AgentOutput.standardError.writeString(
-            """
-            \(intro)
-            \(directoryLines)
-            No copy is kept; export a backup from Data management first if needed.
-
-            """
-        )
-        let question = targets.count == 1
-            ? (first.isGlobal ? "Delete the Assistant's memory folder?" : "Delete this project's memory folder?")
-            : "Delete these \(targets.count) memory folders?"
-        guard try promptYesNo(question, defaultValue: false) else {
-            AgentOutput.standardError.writeString("Deletion cancelled.\n\n")
-            return
-        }
-        for target in targets {
-            await MemoryGraphStoreRegistry.shared.remove(graphURL: target.graphURL)
-            try fileManager.removeItem(at: target.directoryURL)
-            AgentOutput.standardError.writeString("Deleted \(target.directoryURL.path)\n")
-        }
-        AgentOutput.standardError.writeString("\n")
-    }
-
-    /// Asks for a whole number of days, repeating until it is valid.
-    private static func promptDays(
-        _ label: String,
-        defaultValue: Int,
-        minimum: Int
-    ) throws -> Int {
-        while true {
-            let rawValue = try promptString(
-                label,
-                defaultValue: String(defaultValue),
-                allowEmpty: false
-            )
-            if let days = parseCleanupDays(rawValue, minimum: minimum) {
-                return days
-            }
-            AgentOutput.standardError.writeString(
-                "Enter a whole number of days, \(minimum) or more.\n"
-            )
-        }
     }
 }

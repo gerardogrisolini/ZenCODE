@@ -282,15 +282,16 @@ private func waitUntil(
     let file = directory.appendingPathComponent("memory.json")
     let selector = BlockingSelector()
     let configuration = configurationWithoutEvidenceGate(checkpointSize: 1)
-    let memory = try await MemoryEngine.open(
+    // A graph that was never saved: any file that appears is attributable to
+    // this test's own actions, and the first healthy write must still seed it.
+    var unsaved = MemoryGraph()
+    unsaved.addMemory(EngineMemoryEntry(id: "actors", category: .fact, content: "actors protect mutable state"))
+    let memory = MemoryEngine(
+        graph: unsaved,
         persistence: JSONMemoryPersistence(url: file),
         selector: selector,
         configuration: configuration
     )
-    _ = try await memory.remember("actors protect mutable state", id: "actors")
-    // Remove the durable file so any later persistence is attributable to this
-    // test's own actions rather than to the setup write.
-    try FileManager.default.removeItem(at: file)
 
     let recall = Task<MemoryRecallResult, Error> {
         try await memory.recallDetailed("actors")

@@ -8,21 +8,15 @@
 /// Plain-text presentation of a turn's file-change summary, shared by the
 /// channels that show it as text.
 package enum TurnFileChangeSummaryPresentation {
-    /// The summary title and one line per file. `includesCommandHint` adds the
-    /// `/undo` and `/changes` hint of channels that offer those commands.
-    package static func text(
-        _ summary: TurnFileChangeSummary,
-        includesCommandHint: Bool
-    ) -> String {
+    /// The summary title, one line per file, and the `/undo` and `/changes` hint.
+    package static func text(_ summary: TurnFileChangeSummary) -> String {
         let title = summary.fileCount == 1
             ? "1 file"
             : "\(summary.fileCount) files"
 
         var lines = ["", "🪬 Summary: \(title)  +\(summary.totalAdditions) -\(summary.totalDeletions)"]
         lines.append(contentsOf: summary.entries.map(entry))
-        if includesCommandHint {
-            lines.append(FileChangePresentationText.commandHint(canUndo: summary.canUndo))
-        }
+        lines.append(FileChangePresentationText.commandHint(canUndo: summary.canUndo))
         return lines.joined(separator: "\n") + "\n"
     }
 

@@ -161,7 +161,7 @@ actor AgentCorePromptTurnRecorder {
 }
 
 extension AgentRuntimeSessionSnapshot {
-    init(configuration: AgentCoreSessionConfiguration) {
+    package init(configuration: AgentCoreSessionConfiguration) {
         self.init(
             sessionID: configuration.sessionID,
             modelID: configuration.modelID,

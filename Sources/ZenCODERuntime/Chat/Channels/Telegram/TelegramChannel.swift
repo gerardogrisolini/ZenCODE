@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 /// The Telegram channel of one slot of a ``ChatSessionHost``: the linked
 /// chat drives the slot's session while the slot is handed to it
@@ -373,19 +372,6 @@ public final class TelegramChannel: ChatInteractionHost {
     /// its own. Created 0700 when used.
     var artifactStagingDirectory = TelegramChannel.defaultArtifactStagingDirectory
 
-    // MARK: - Test seams
-
-    /// Direct turn-message delivery when no progress reporter owns the
-    /// linked chat. `nil` in production.
-    var onDirectTelegramTurnMessage: (@Sendable (TerminalTelegramTurnPayload, Int64) async -> Bool)?
-    /// Bot-control messages. Production sends through the service.
-    var onTelegramSystemMessage: (@Sendable (String, Int64) async -> Bool)?
-    /// Route-aware bot-control messages; takes precedence over
-    /// ``onTelegramSystemMessage``. `nil` in production.
-    var onTelegramRoutedSystemMessage: (@Sendable (String, Int64, Int?) async -> Bool)?
-    /// Mention picker cards. Production uses the service.
-    var onTelegramMentionPickerMessage: (@Sendable (String, Int64, TerminalTelegramReplyMarkup) async -> Int?)?
-
     // MARK: - Turn boundaries
 
     /// How many ``finishTurn(ending:)`` calls are running: while one is, the
@@ -495,30 +481,4 @@ public final class TelegramChannel: ChatInteractionHost {
     var drivesSlot: Bool {
         host?.activeChannel(in: slotID) == .telegram
     }
-
-    // MARK: - Session
-
-    /// The controller of the session the slot runs now; `nil` between
-    /// sessions or once the host is gone.
-    var controller: ChatSessionController? {
-        host?.incarnation(in: slotID)?.controller
-    }
-
-    /// The id of the session the slot runs now, or the last one it ran.
-    var sessionID: String {
-        host?.incarnation(in: slotID)?.sessionID ?? lastKnownSessionID
-    }
-
-    /// Whether the slot's session generates a turn right now, as the host
-    /// holds the prompt reservation; `false` for a slot without session.
-    var isSessionGenerating: Bool {
-        host?.incarnation(in: slotID)?.activePromptID != nil
-    }
-
-    // MARK: - Detach and shutdown
-
-    /// What ``detach()`` tells the primary channel once the link stopped, and
-    /// what a primary channel without a Telegram channel answers to
-    /// `/telegram off`.
-    public nonisolated static let stoppedNoticeText = "Telegram remote control stopped.\n"
 }

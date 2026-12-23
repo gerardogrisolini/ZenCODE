@@ -34,29 +34,24 @@ package actor MemoryGraphStore {
     nonisolated let hasEmbedder: Bool
     /// Shared with the engine so mutation-time embedding degradation is
     /// observable without making the operation fail.
-    private let semanticFailureReporter: @Sendable (String) -> Void
+    let semanticFailureReporter: @Sendable (String) -> Void = MemoryEmbeddingFallback.defaultReporter
 
     init(
         graphURL: URL,
         engine: MemoryEngine,
-        embedder: (any EmbeddingProvider)?,
-        semanticFailureReporter: @escaping @Sendable (String) -> Void = MemoryEmbeddingFallback.defaultReporter
+        embedder: (any EmbeddingProvider)?
     ) {
         self.graphURL = graphURL
         self.engine = engine
         self.embedder = embedder
         self.hasEmbedder = embedder != nil
-        self.semanticFailureReporter = semanticFailureReporter
     }
 
     // MARK: - Opening
 
     /// Opens the persisted JSON graph, or an empty graph when it is absent.
     /// Opening is read-only; the first mutation persists the graph atomically.
-    static func open(
-        graphURL: URL,
-        semanticFailureReporter: @escaping @Sendable (String) -> Void = MemoryEmbeddingFallback.defaultReporter
-    ) async throws -> MemoryGraphStore {
+    static func open(graphURL: URL) async throws -> MemoryGraphStore {
         let embedder = MemoryEmbedding.provider()
         let persistence = JSONMemoryPersistence(url: graphURL)
         let initialGraph: MemoryGraph
@@ -72,13 +67,12 @@ package actor MemoryGraphStore {
             embedder: embedder,
             persistence: persistence,
             selector: ScoreThresholdMemorySelector(),
-            semanticFailureReporter: semanticFailureReporter
+            semanticFailureReporter: MemoryEmbeddingFallback.defaultReporter
         )
         return MemoryGraphStore(
             graphURL: graphURL,
             engine: engine,
-            embedder: embedder,
-            semanticFailureReporter: semanticFailureReporter
+            embedder: embedder
         )
     }
 
@@ -128,11 +122,16 @@ package actor MemoryGraphStore {
         // on (`maxDepth`, off by default) — up to the requested limit. The
         // recall selector's relative threshold is a guard for what gets injected
         // unasked into a turn; a caller that asked for N results judges them.
+        //
+        // A filter must act before that cut, or better ranked entries it
+        // excludes would use up the limit: the ranking then keeps every hit and
+        // the limit applies to the matching ones. The corpus is not narrowed, so
+        // the filter never changes how relevant an entry is to the query.
         let recalled = try await engine.searchReadOnlyDetailed(
             query,
             scope: .all,
             graph: fresh,
-            limit: cappedLimit
+            limit: filter == .none ? cappedLimit : max(cappedLimit, fresh.memories.count)
         ).candidates
         var active = recalled.map(\.memory).filter { $0.active && filter.matches($0) }
 
@@ -255,13 +254,20 @@ package actor MemoryGraphStore {
             ? .autoTimestamped(normalizedContent)
             : .literal(normalizedContent)
 
-        // Fast path only: an already-visible duplicate costs no embedding or
-        // transaction; the check inside the transaction is authoritative.
-        if let existing = Self.activeDuplicate(
+        // An already-visible duplicate costs no embedding. The local snapshot
+        // only suggests it: another store may have archived, changed or removed
+        // the entry since, so the durable graph confirms it in a transaction,
+        // which fails when that graph cannot be read (a read-only snapshot would
+        // fall back to the local one). The insertion below checks again.
+        let isLocalDuplicate = Self.activeDuplicate(
             matching: duplicationKey,
             in: await engine.snapshot(),
             visibility: visibility
-        ) {
+        ) != nil
+        if isLocalDuplicate,
+           let existing = try await engine.transaction({ graph in
+               Self.activeDuplicate(matching: duplicationKey, in: graph, visibility: visibility)
+           }) {
             return WriteResult(entry: existing, created: false, similar: [], tagHints: [])
         }
 
@@ -310,7 +316,7 @@ package actor MemoryGraphStore {
     /// For every tag that only the written entry carries, the existing tags
     /// sharing a word with it (`linux-validation` → `linux`, `validation`),
     /// so vocabulary converges instead of growing one single-use tag per note.
-    static func tagHints(for entry: GraphEntry, in graph: MemoryGraph, limit: Int = 5) -> [TagHint] {
+    static func tagHints(for entry: GraphEntry, in graph: MemoryGraph) -> [TagHint] {
         let usage: [(name: String, count: Int)] = graph.tags.values
             .map { (name: $0.name, count: Int($0.count)) }
             .filter { $0.count > 0 }
@@ -325,147 +331,11 @@ package actor MemoryGraphStore {
                     if lhs.count != rhs.count { return lhs.count > rhs.count }
                     return lhs.name < rhs.name
                 }
-                .prefix(limit)
+                .prefix(5)
                 .map { TagHint.Existing(name: $0.name, count: $0.count) }
             guard !related.isEmpty else { return nil }
             return TagHint(tag: tag, existing: Array(related))
         }
-    }
-
-    /// Fraction of the new entry's own BM25 score (for its content as the
-    /// query) that an existing entry must reach to be reported as similar.
-    static let similarityThreshold: Float = 0.5
-    static let similarityLimit = 3
-
-    /// Raw cosine between the vectors of two entries from which the existing
-    /// one is reported as similar even with few words in common: the
-    /// "chains" of one fact (release 8.0.3 → 8.1.0, the phases of a plan that
-    /// was then completed) share little vocabulary but sit close in the
-    /// embedding space.
-    ///
-    /// Measured on the real graph of this project with `Qwen3-Embedding-4B`
-    /// (Q4_K_M GGUF), 452 active entries: 35 pairs reach a cosine of 0.85 or
-    /// more, all of them entries about the same subject, the maximum is 0.917,
-    /// and no pair is a true duplicate. Like the recall thresholds
-    /// (``MemoryEngineConfiguration/recallSemanticThresholdModels``) the value
-    /// is a raw cosine of the models it was measured on, so it applies only to
-    /// them (``semanticSimilarityModelMarkers``).
-    static let semanticSimilarityThreshold: Float = 0.85
-    /// How many entries found only through their vector are reported, besides
-    /// the lexical ones.
-    static let semanticSimilarityLimit = 3
-    /// Lowercased fragments of the embedding model ids the cosine threshold was
-    /// measured on, matched as substrings of the model of the new entry: the
-    /// ids of the remote models (`qwen/qwen3-embedding-4b`, `-8b`) contain it,
-    /// as did those of the retired local embeddings (10.1.0–10.2.0).
-    static let semanticSimilarityModelMarkers: Set<String> = ["qwen3-embedding"]
-
-    /// Whether the cosine rule applies to vectors of `model`: it is one of the
-    /// models ``semanticSimilarityThreshold`` was measured on.
-    static func appliesSemanticSimilarity(toModel model: String?) -> Bool {
-        guard let model else { return false }
-        let lowered = model.lowercased()
-        return semanticSimilarityModelMarkers.contains { lowered.contains($0) }
-    }
-
-    /// Active entries that overlap `entry`: those whose words cover much of its
-    /// content (the lexical rule) and, when `entry` has a vector of a calibrated
-    /// model, those whose vector is close to its own (the semantic rule).
-    ///
-    /// The lexical rule is scored relative to the entry itself so the measure
-    /// does not depend on corpus statistics, and reports at most `limit`
-    /// entries. The semantic rule compares the vector of `entry` with every
-    /// other active entry of `graph` that has one from the same model and with
-    /// the same dimensions, and adds, after the lexical entries, at most
-    /// `semanticLimit` entries the lexical rule did not report, by decreasing
-    /// cosine and then by id. A lexical entry that also reaches
-    /// `semanticThreshold` carries its cosine too. No embedding request, no
-    /// network: the vector of `entry` was computed by the write.
-    static func similarActiveEntries(
-        to entry: GraphEntry,
-        in graph: MemoryGraph,
-        threshold: Float = similarityThreshold,
-        limit: Int = similarityLimit,
-        semanticThreshold: Float = semanticSimilarityThreshold,
-        semanticLimit: Int = semanticSimilarityLimit
-    ) -> [SimilarEntry] {
-        let lexical = lexicallySimilarActiveEntries(to: entry, in: graph, threshold: threshold, limit: limit)
-        let semantic = semanticallySimilarActiveEntries(to: entry, in: graph, threshold: semanticThreshold)
-        guard !semantic.isEmpty else { return lexical }
-
-        let cosines = Dictionary(uniqueKeysWithValues: semantic.map { ($0.entry.id, $0.cosine) })
-        let enriched = lexical.map { similar in
-            SimilarEntry(
-                entry: similar.entry,
-                basis: .lexical,
-                similarity: similar.similarity,
-                cosine: cosines[similar.entry.id]
-            )
-        }
-        let lexicalIDs = Set(lexical.map(\.entry.id))
-        let onlySemantic = semantic
-            .filter { !lexicalIDs.contains($0.entry.id) }
-            .prefix(max(semanticLimit, 0))
-            .map { SimilarEntry(entry: $0.entry, basis: .semantic, similarity: $0.cosine, cosine: $0.cosine) }
-        return enriched + onlySemantic
-    }
-
-    /// The lexical rule alone: see ``similarActiveEntries(to:in:threshold:limit:semanticThreshold:semanticLimit:)``.
-    /// Only the engine's lexical scoring is used. `/memory verify` reuses it
-    /// for the detail of one entry, without the vectors.
-    static func lexicallySimilarActiveEntries(
-        to entry: GraphEntry,
-        in graph: MemoryGraph,
-        threshold: Float,
-        limit: Int
-    ) -> [SimilarEntry] {
-        let corpus = graph.memories.values.filter(\.active)
-        guard corpus.count > 1 else { return [] }
-        let ranking = MemorySearch.lexicalBM25(
-            memories: Array(corpus),
-            query: entry.content,
-            scope: .all,
-            limit: corpus.count
-        )
-        guard let selfScore = ranking.first(where: { $0.id == entry.id })?.score, selfScore > 0 else {
-            return []
-        }
-        return ranking
-            .filter { $0.id != entry.id && $0.score / selfScore >= threshold }
-            .prefix(limit)
-            .compactMap { scored in
-                graph.memories[scored.id].map { SimilarEntry(entry: $0, similarity: scored.score / selfScore) }
-            }
-    }
-
-    /// The semantic rule alone: every other active entry of `graph` whose vector
-    /// has a cosine of at least `threshold` to the vector of `entry`, best
-    /// first (ties by id). Empty unless `entry` has a non-empty vector of a
-    /// calibrated model; an entry compares only with vectors of exactly the
-    /// same model and the same dimensions.
-    private static func semanticallySimilarActiveEntries(
-        to entry: GraphEntry,
-        in graph: MemoryGraph,
-        threshold: Float
-    ) -> [(entry: GraphEntry, cosine: Float)] {
-        guard let vector = entry.embedding, !vector.isEmpty,
-              let model = entry.embeddingModel,
-              appliesSemanticSimilarity(toModel: model) else {
-            return []
-        }
-        return graph.memories.values
-            .compactMap { other -> (entry: GraphEntry, cosine: Float)? in
-                guard other.id != entry.id, other.active,
-                      let cosine = MemorySearch.semanticSimilarity(of: other, to: vector, modelID: model),
-                      cosine >= threshold else {
-                    return nil
-                }
-                return (entry: other, cosine: cosine)
-            }
-            .sorted { lhs, rhs in
-                if lhs.cosine != rhs.cosine { return lhs.cosine > rhs.cosine }
-                return lhs.entry.id < rhs.entry.id
-            }
     }
 
     /// Replaces the content of an existing entry in place, preserving its id,
@@ -593,176 +463,5 @@ package actor MemoryGraphStore {
             return entry
         }
         return await embeddedAfterRestore(entry)
-    }
-
-    /// The restored entry with a vector from the store's embedder when it
-    /// lacked a compatible one, or `entry` unchanged. Never throws: the restore
-    /// is already durable, so a failing endpoint, a failing save or a
-    /// cancellation only leaves the entry without a vector.
-    private func embeddedAfterRestore(_ entry: GraphEntry) async -> GraphEntry {
-        guard let embedder,
-              entry.active,
-              !entry.embeddingMatches(model: embedder.modelID) else {
-            return entry
-        }
-        do {
-            let embedded = try await MemoryEmbeddingFallback.embed(
-                entry.content,
-                with: embedder,
-                operation: "restore",
-                reporter: semanticFailureReporter
-            )
-            guard let values = embedded.values, let model = embedded.model else {
-                return entry
-            }
-            let id = entry.id
-            let content = entry.content
-            return try await engine.transaction { graph -> GraphEntry in
-                guard var current = graph.memories[id] else {
-                    return entry
-                }
-                guard current.active,
-                      current.content == content,
-                      !current.embeddingMatches(model: model) else {
-                    return current
-                }
-                current.setEmbedding(values, model: model)
-                graph.memories[id] = current
-                return current
-            }
-        } catch is CancellationError {
-            return entry
-        } catch {
-            semanticFailureReporter(
-                MemorySemanticFallbackDiagnostics.mutationFallbackMessage(
-                    operation: "restore",
-                    error: error
-                )
-            )
-            return entry
-        }
-    }
-
-    func delete(id rawIdentifier: String, visibility: MemoryAuthorScope? = nil) async throws {
-        let id = try MemoryIdentifier.validated(rawIdentifier)
-        let removed = try await engine.transaction { graph -> Bool in
-            guard let entry = graph.memories[id], visibility?.allows(entry) ?? true else {
-                return false
-            }
-            graph.removeMemory(id: id)
-            return true
-        }
-        guard removed else {
-            throw MemoryServiceError.entryNotFound(rawIdentifier)
-        }
-    }
-
-    // MARK: - Cleanup
-
-    /// What ``cleanup(_:now:)`` would change right now. Reads one coherent
-    /// snapshot and mutates nothing: no save, no backup.
-    package func cleanupPreview(
-        _ policy: MemoryCleanupPolicy,
-        now: Date = Date()
-    ) async throws -> MemoryCleanupReport {
-        let graph = try await engine.freshSnapshotForReadOnly()
-        return MemoryCleanup.plan(
-            graph,
-            policy: policy,
-            now: now,
-            embeddingModel: embedder?.modelID
-        ).report
-    }
-
-    /// Cleans the graph in one engine transaction and returns the report of what
-    /// was applied.
-    ///
-    /// The plan is recomputed on the graph the transaction reloads under the
-    /// file lock, so the report can differ from an earlier preview when another
-    /// process wrote in between. A plan that changes nothing leaves the graph
-    /// file and the backup alone. Otherwise the pre-cleanup graph and its
-    /// vectors file are first copied next to the graph
-    /// (`JSONMemoryPersistence.backupURLs(forGraphAt:)`, replacing any
-    /// previous copy) inside the same transaction: a failing backup throws
-    /// before anything is saved.
-    @discardableResult
-    package func cleanup(
-        _ policy: MemoryCleanupPolicy,
-        now: Date = Date()
-    ) async throws -> MemoryCleanupReport {
-        let embeddingModel = embedder?.modelID
-        let graphURL = graphURL
-        return try await engine.transaction { graph in
-            let (cleaned, report) = MemoryCleanup.plan(
-                graph,
-                policy: policy,
-                now: now,
-                embeddingModel: embeddingModel
-            )
-            guard !report.isEmpty else { return report }
-            try JSONMemoryPersistence.writeBackup(of: graph, forGraphAt: graphURL)
-            graph = cleaned
-            return report
-        }
-    }
-
-    // MARK: - Helpers
-
-    /// Each retry is caused by a *concurrent* commit on the same entry; the last
-    /// round commits unconditionally.
-    private static let maximumUpdateAttempts = 3
-
-    private enum UpdateOutcome: Sendable {
-        case updated(GraphEntry)
-        case missing
-        /// The transaction produced a different text than the one embedded.
-        case staleEmbedding(String)
-    }
-
-    /// An embedding paired with the exact text it describes.
-    private struct EmbeddedContent: Sendable {
-        let content: String
-        let values: [Float]?
-        let model: String?
-    }
-
-    private func embedded(_ content: String) async throws -> EmbeddedContent {
-        let embedded = try await MemoryEmbeddingFallback.embed(
-            content,
-            with: embedder,
-            operation: "update",
-            reporter: semanticFailureReporter
-        )
-        return EmbeddedContent(
-            content: content,
-            values: embedded.values,
-            model: embedded.model
-        )
-    }
-
-    /// The active entry a write would duplicate, if any: newest-first (deterministic
-    /// when nodes share content) and case-insensitive; what may be ignored is
-    /// decided by the key (see ``MemoryDeduplicationKey``). Only entries
-    /// `visibility` allows count.
-    private static func activeDuplicate(
-        matching key: MemoryDeduplicationKey,
-        in graph: MemoryGraph,
-        visibility: MemoryAuthorScope?
-    ) -> GraphEntry? {
-        ordered(graph.memories.values).first { entry in
-            entry.active && key.matches(entry) && (visibility?.allows(entry) ?? true)
-        }
-    }
-
-    /// Journal order: newest first, with a stable tie-break.
-    static func ordered(
-        _ entries: some Sequence<GraphEntry>
-    ) -> [GraphEntry] {
-        entries.sorted { lhs, rhs in
-            if lhs.createdAt != rhs.createdAt {
-                return lhs.createdAt > rhs.createdAt
-            }
-            return lhs.id < rhs.id
-        }
     }
 }

@@ -112,10 +112,10 @@ public enum AgentPermissionsManifestStore {
     }
 
     static func appendingLocalExecAllowedCommandIdentities(
-        _ identities: [String],
-        to url: URL = permissionsURL()
+        _ identities: [String]
     ) throws -> AgentPermissionsManifest {
-        try SensitiveManifestCoordination.withExclusiveLock(
+        let url = permissionsURL()
+        return try SensitiveManifestCoordination.withExclusiveLock(
             supportDirectoryURL: url.deletingLastPathComponent()
         ) {
             let current: AgentPermissionsManifest

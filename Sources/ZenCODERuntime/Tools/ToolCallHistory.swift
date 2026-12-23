@@ -220,8 +220,7 @@ final class ToolCallHistory: Sendable {
         workingDirectory: URL,
         result: DirectAgentToolResult,
         duration: Duration?,
-        error: Error?,
-        date: Date = Date()
+        error: Error?
     ) {
         guard let owner = Self.owner(sessionID: sessionID, rootSessionID: rootSessionID) else {
             return
@@ -236,7 +235,7 @@ final class ToolCallHistory: Sendable {
                 result: result,
                 duration: duration,
                 error: error,
-                date: date
+                date: Date()
             ),
             owner: owner
         )

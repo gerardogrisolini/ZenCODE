@@ -19,7 +19,8 @@ extension TerminalSessionStoreTests {
         transcriptHistory: [AgentRuntimeMessage]? = nil,
         activePlan: TerminalSessionPlan? = nil,
         queuedPlans: [TerminalSessionPlan]? = nil,
-        taskGraph: TaskGraphSnapshot? = nil
+        taskGraph: TaskGraphSnapshot? = nil,
+        skillSelectionIsExplicit: Bool? = nil
     ) -> TerminalSavedSession {
         TerminalSavedSession(
             name: name,
@@ -72,7 +73,8 @@ extension TerminalSessionStoreTests {
                     AgentRuntimeMessage(role: .user, content: "ciao"),
                 ],
                 sessionID: "terminal-test"
-            )
+            ),
+            skillSelectionIsExplicit: skillSelectionIsExplicit
         )
     }
 

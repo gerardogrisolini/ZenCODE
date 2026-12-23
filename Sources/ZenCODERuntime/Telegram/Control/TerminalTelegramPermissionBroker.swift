@@ -14,11 +14,6 @@ enum TerminalTelegramPermissionDecision: Sendable, Equatable {
     case deny
 }
 
-struct TerminalTelegramPermissionCommand: Sendable, Equatable {
-    let decision: TerminalTelegramPermissionDecision
-    let requestID: String?
-}
-
 enum TerminalTelegramPermissionMessageResult: Sendable, Equatable {
     case notHandled
     case handled(reply: String?)
@@ -48,20 +43,26 @@ private enum TerminalTelegramPermissionResolution: Sendable, Equatable {
     case cancelled
 }
 
+/// The permission requests of one channel, asked in the chat one at a time: a
+/// reply decides the request the chat shows, so it names none.
 actor TerminalTelegramPermissionBroker {
     static let defaultTimeoutNanoseconds: UInt64 = 600_000_000_000
 
     private struct PendingRequest {
-        let id: String
-        let lease: TerminalTelegramRouteLease
+        let id: UUID
         let request: AgentToolAuthorizationRequest
+        let sendMessage: @Sendable (String) async -> Bool
         let continuation: CheckedContinuation<TerminalTelegramPermissionResolution, Never>
-        let timeoutTask: Task<Void, Never>?
+        /// Runs from the moment the request is asked.
+        var timeoutTask: Task<Void, Never>?
+        /// `true` once the chat received the request: a reply sent before,
+        /// such as a second tap on the previous one, never decides it.
+        var isShown = false
     }
 
-    private var nextRequestCounter = 0
-    private var pendingRequests: [String: PendingRequest] = [:]
-    private var pendingRequestIDsByLease: [TerminalTelegramRouteLease: [String]] = [:]
+    /// The requests waiting for a decision on each route, in arrival order:
+    /// the first one is asked in the chat, the others wait for their turn.
+    private var pendingRequestsByLease: [TerminalTelegramRouteLease: [PendingRequest]] = [:]
     /// Session-scoped "always" decisions, keyed exactly like the terminal
     /// authorizer's cache so the same command approved remotely is not asked
     /// again through a different surface.
@@ -98,7 +99,6 @@ actor TerminalTelegramPermissionBroker {
     func authorize(
         _ request: AgentToolAuthorizationRequest,
         lease: TerminalTelegramRouteLease,
-        timeoutNanoseconds: UInt64 = TerminalTelegramPermissionBroker.defaultTimeoutNanoseconds,
         sendMessage: @escaping @Sendable (String) async -> Bool
     ) async -> TerminalTelegramPermissionOutcome {
         guard !isAlreadyAuthorized(request, lease: lease) else {
@@ -106,44 +106,24 @@ actor TerminalTelegramPermissionBroker {
         }
         let cacheKeys = Self.permissionCacheKeys(for: request)
 
-        let requestID = newRequestID()
+        let requestID = UUID()
         let resolution = await withTaskCancellationHandler(
             operation: {
                 await withCheckedContinuation { continuation in
-                    let timeoutTask = makeTimeoutTask(
-                        requestID: requestID,
-                        timeoutNanoseconds: timeoutNanoseconds
-                    )
-                    pendingRequests[requestID] = PendingRequest(
+                    pendingRequestsByLease[lease, default: []].append(PendingRequest(
                         id: requestID,
-                        lease: lease,
                         request: request,
-                        continuation: continuation,
-                        timeoutTask: timeoutTask
-                    )
-                    pendingRequestIDsByLease[lease, default: []].append(requestID)
-
-                    let message = Self.permissionRequestMessage(
-                        requestID: requestID,
-                        request: request,
-                        timeoutNanoseconds: timeoutNanoseconds
-                    )
-                    Task(name: "ZenCODE.Telegram.permission-request") {
-                        // A request nobody received must fail closed at once
-                        // instead of holding the turn until the timeout.
-                        guard await sendMessage(message) else {
-                            self.resolveRequest(
-                                id: requestID,
-                                resolution: .undeliverable
-                            )
-                            return
-                        }
+                        sendMessage: sendMessage,
+                        continuation: continuation
+                    ))
+                    if pendingRequestsByLease[lease]?.count == 1 {
+                        askFirstRequest(on: lease)
                     }
                 }
             },
             onCancel: {
                 Task(name: "ZenCODE.Telegram.permission-cancellation") {
-                    await self.resolveRequest(id: requestID, resolution: .cancelled)
+                    await self.resolveRequest(id: requestID, lease: lease, resolution: .cancelled)
                 }
             }
         )
@@ -161,7 +141,7 @@ actor TerminalTelegramPermissionBroker {
         case .undeliverable:
             return .undeliverable
         case .timedOut:
-            _ = await sendMessage(Self.permissionTimedOutMessage(requestID: requestID))
+            _ = await sendMessage(Self.permissionTimedOutMessage)
             return .timedOut
         }
     }
@@ -187,96 +167,74 @@ actor TerminalTelegramPermissionBroker {
         }
     }
 
+    /// Whether the chat shows a request on `lease` that waits for a decision.
+    func isShowingRequest(on lease: TerminalTelegramRouteLease) -> Bool {
+        shownRequest(on: lease) != nil
+    }
+
+    private func shownRequest(on lease: TerminalTelegramRouteLease) -> PendingRequest? {
+        pendingRequestsByLease[lease]?.first.flatMap { $0.isShown ? $0 : nil }
+    }
+
     func handleMessage(
         _ text: String,
         lease: TerminalTelegramRouteLease
     ) -> TerminalTelegramPermissionMessageResult {
-        let pendingIDs = pendingRequestIDs(for: lease)
-        guard !pendingIDs.isEmpty else {
-            guard Self.permissionCommand(from: text) != nil else {
-                return .notHandled
-            }
-            return .handled(reply: Self.noPendingPermissionRequestMessage())
+        let decision = Self.permissionDecision(from: text)
+        guard let shown = shownRequest(on: lease) else {
+            return decision == nil ? .notHandled : .handled(reply: "No permission request is pending.")
         }
-
-        guard let command = Self.permissionCommand(from: text) else {
-            return .handled(reply: Self.pendingPermissionReminder(requestIDs: pendingIDs))
+        guard let decision else {
+            return .handled(reply: Self.pendingPermissionReminder)
         }
-
-        let requestID: String
-        if let explicitRequestID = command.requestID {
-            requestID = explicitRequestID
-            guard pendingIDs.contains(requestID) else {
-                return .handled(
-                    reply: Self.unknownPermissionRequestMessage(
-                        requestID: requestID,
-                        pendingRequestIDs: pendingIDs
-                    )
-                )
-            }
-        } else {
-            guard pendingIDs.count == 1, let onlyRequestID = pendingIDs.first else {
-                return .handled(reply: Self.ambiguousPermissionRequestMessage(requestIDs: pendingIDs))
-            }
-            requestID = onlyRequestID
-        }
-
-        guard resolveRequest(id: requestID, resolution: .decision(command.decision)) else {
-            return .handled(
-                reply: Self.unknownPermissionRequestMessage(
-                    requestID: requestID,
-                    pendingRequestIDs: pendingIDs
-                )
-            )
-        }
-
-        return .handled(
-            reply: Self.permissionResolvedMessage(
-                requestID: requestID,
-                decision: command.decision
-            )
-        )
+        resolveRequest(id: shown.id, lease: lease, resolution: .decision(decision))
+        return .handled(reply: Self.permissionResolvedMessage(decision: decision))
     }
 
-    static func permissionCommand(from text: String) -> TerminalTelegramPermissionCommand? {
-        let parts = text
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .split(whereSeparator: \.isWhitespace)
-        guard let rawCommand = parts.first else {
-            return nil
-        }
+    /// The commands a permission request suggests, each with what it does.
+    private static let suggestedReplies: [(command: String, effect: String)] = [
+        ("/allow", "allow once"),
+        ("/always", "allow always"),
+        ("/deny", "reject")
+    ]
 
-        guard String(rawCommand).hasPrefix("/") else {
+    /// The lines that suggest ``suggestedReplies``, one per command.
+    private static let suggestedReplyLines = suggestedReplies.map { "\($0.command) — \($0.effect)" }
+
+    /// Where `text` contains the commands ZenCODE suggests, in order: the ones
+    /// opening a line of ``suggestedReplyLines``. The same words anywhere
+    /// else, in the command to authorize or in a response, are ordinary text.
+    static func suggestedReplyRanges(in text: String) -> [Range<String.Index>] {
+        zip(suggestedReplies, suggestedReplyLines).flatMap { reply, line in
+            text.ranges(of: line)
+                .filter { $0.lowerBound == text.startIndex || text[text.index(before: $0.lowerBound)].isNewline }
+                .map { $0.lowerBound ..< text.index($0.lowerBound, offsetBy: reply.command.count) }
+        }
+        .sorted { $0.lowerBound < $1.lowerBound }
+    }
+
+    /// The decision of a permission reply (`/allow`, `/always`, `/deny`), or
+    /// `nil` for any other text. What follows the command is ignored.
+    static func permissionDecision(from text: String) -> TerminalTelegramPermissionDecision? {
+        guard let command = text.split(whereSeparator: \.isWhitespace).first,
+              command.hasPrefix("/") else {
             return nil
         }
-        let command = normalizedCommand(String(rawCommand))
-        let decision: TerminalTelegramPermissionDecision
-        switch command {
+        switch normalizedCommand(String(command)) {
         case "allow":
-            decision = .allowOnce
+            return .allowOnce
         case "always":
-            decision = .allowAlways
+            return .allowAlways
         case "deny":
-            decision = .deny
+            return .deny
         default:
             return nil
         }
-
-        let requestID = parts
-            .dropFirst()
-            .first
-            .flatMap { normalizedRequestID(String($0)) }
-        return TerminalTelegramPermissionCommand(decision: decision, requestID: requestID)
     }
 
-    static func permissionRequestMessage(
-        requestID: String,
-        request: AgentToolAuthorizationRequest,
-        timeoutNanoseconds: UInt64 = TerminalTelegramPermissionBroker.defaultTimeoutNanoseconds
-    ) -> String {
+    static func permissionRequestMessage(request: AgentToolAuthorizationRequest) -> String {
         var lines = [
             "🔐 Permission required",
-            "Request ID: \(requestID)",
             "",
             request.title.nilIfBlank ?? "ZenCODE wants to run a gated operation.",
             "",
@@ -290,16 +248,12 @@ actor TerminalTelegramPermissionBroker {
             request.command,
             ""
         ]
-        if let deadline = Self.timeoutDescription(timeoutNanoseconds) {
+        if let deadline = Self.timeoutDescription(TerminalTelegramPermissionBroker.defaultTimeoutNanoseconds) {
             lines.append("Reply within \(deadline):")
         } else {
             lines.append("Reply with:")
         }
-        lines.append(contentsOf: [
-            "/allow \(requestID) — allow once",
-            "/always \(requestID) — allow always",
-            "/deny \(requestID) — reject"
-        ])
+        lines.append(contentsOf: suggestedReplyLines)
         return lines.joined(separator: "\n")
     }
 
@@ -315,48 +269,60 @@ actor TerminalTelegramPermissionBroker {
         return minutes == 1 ? "1 minute" : "\(minutes) minutes"
     }
 
-    private func newRequestID() -> String {
-        nextRequestCounter += 1
-        let suffix = String(nextRequestCounter, radix: 36, uppercase: true)
-        return String(UUID().uuidString.prefix(5)).uppercased() + suffix
+    /// Asks the first request waiting on `lease` in the chat and starts its
+    /// timeout.
+    private func askFirstRequest(on lease: TerminalTelegramRouteLease) {
+        guard let asked = pendingRequestsByLease[lease]?.first else { return }
+        pendingRequestsByLease[lease]?[0].timeoutTask = makeTimeoutTask(requestID: asked.id, lease: lease)
+        Task(name: "ZenCODE.Telegram.permission-request") {
+            // A request nobody received must fail closed at once instead of
+            // holding the turn until the timeout.
+            if await asked.sendMessage(Self.permissionRequestMessage(request: asked.request)) {
+                self.markShown(asked.id, lease: lease)
+            } else {
+                self.resolveRequest(id: asked.id, lease: lease, resolution: .undeliverable)
+            }
+        }
+    }
+
+    private func markShown(_ requestID: UUID, lease: TerminalTelegramRouteLease) {
+        guard pendingRequestsByLease[lease]?.first?.id == requestID else { return }
+        pendingRequestsByLease[lease]?[0].isShown = true
     }
 
     private func makeTimeoutTask(
-        requestID: String,
-        timeoutNanoseconds: UInt64
-    ) -> Task<Void, Never>? {
-        guard timeoutNanoseconds > 0 else {
-            return nil
-        }
-        return Task(name: "ZenCODE.Telegram.permission-timeout") { [weak self] in
+        requestID: UUID,
+        lease: TerminalTelegramRouteLease
+    ) -> Task<Void, Never> {
+        Task(name: "ZenCODE.Telegram.permission-timeout") { [weak self] in
             do {
-                try await Task.sleep(nanoseconds: timeoutNanoseconds)
+                try await Task.sleep(nanoseconds: TerminalTelegramPermissionBroker.defaultTimeoutNanoseconds)
             } catch {
                 return
             }
-            _ = await self?.resolveRequest(id: requestID, resolution: .timedOut)
+            await self?.resolveRequest(id: requestID, lease: lease, resolution: .timedOut)
         }
     }
 
-    @discardableResult
+    /// Ends the request `requestID` with `resolution` and, when it was the one
+    /// the chat showed, asks the next one. A request already ended changes
+    /// nothing.
     private func resolveRequest(
-        id requestID: String,
+        id requestID: UUID,
+        lease: TerminalTelegramRouteLease,
         resolution: TerminalTelegramPermissionResolution
-    ) -> Bool {
-        guard let pending = pendingRequests.removeValue(forKey: requestID) else {
-            return false
+    ) {
+        guard let index = pendingRequestsByLease[lease]?.firstIndex(where: { $0.id == requestID }),
+              let resolved = pendingRequestsByLease[lease]?.remove(at: index) else {
+            return
         }
-        pending.timeoutTask?.cancel()
-        pendingRequestIDsByLease[pending.lease]?.removeAll { $0 == requestID }
-        if pendingRequestIDsByLease[pending.lease]?.isEmpty == true {
-            pendingRequestIDsByLease.removeValue(forKey: pending.lease)
+        resolved.timeoutTask?.cancel()
+        resolved.continuation.resume(returning: resolution)
+        if pendingRequestsByLease[lease]?.isEmpty == true {
+            pendingRequestsByLease.removeValue(forKey: lease)
+        } else if index == 0 {
+            askFirstRequest(on: lease)
         }
-        pending.continuation.resume(returning: resolution)
-        return true
-    }
-
-    private func pendingRequestIDs(for lease: TerminalTelegramRouteLease) -> [String] {
-        pendingRequestIDsByLease[lease] ?? []
     }
 
     private static func normalizedCommand(_ rawCommand: String) -> String {
@@ -372,51 +338,22 @@ actor TerminalTelegramPermissionBroker {
             .lowercased()
     }
 
-    private static func normalizedRequestID(_ rawRequestID: String) -> String? {
-        let requestID = rawRequestID
-            .filter { $0.isLetter || $0.isNumber }
-            .uppercased()
-        return requestID.isEmpty ? nil : requestID
-    }
-
     private static func permissionResolvedMessage(
-        requestID: String,
         decision: TerminalTelegramPermissionDecision
     ) -> String {
         switch decision {
         case .allowOnce:
-            return "✅ Permission \(requestID) allowed once. Continuing."
+            return "✅ Permission allowed once. Continuing."
         case .allowAlways:
-            return "✅ Permission \(requestID) allowed always. Continuing."
+            return "✅ Permission allowed always. Continuing."
         case .deny:
-            return "⛔ Permission \(requestID) denied. The operation will not run."
+            return "⛔ Permission denied. The operation will not run."
         }
     }
 
-    private static func permissionTimedOutMessage(requestID: String) -> String {
-        "⌛ Permission \(requestID) timed out. The operation will not run."
-    }
+    private static let permissionTimedOutMessage =
+        "⌛ Permission request timed out. The operation will not run."
 
-    private static func pendingPermissionReminder(requestIDs: [String]) -> String {
-        """
-        🔐 Permission request pending.
-        Reply with /allow \(requestIDs.first, default: "ID"), /always \(requestIDs.first, default: "ID"), or /deny \(requestIDs.first, default: "ID").
-        """
-    }
-
-    private static func ambiguousPermissionRequestMessage(requestIDs: [String]) -> String {
-        "Multiple permission requests are pending. Include the request ID: \(requestIDs.joined(separator: ", "))."
-    }
-
-    private static func noPendingPermissionRequestMessage() -> String {
-        "No permission request is pending."
-    }
-
-
-    private static func unknownPermissionRequestMessage(
-        requestID: String,
-        pendingRequestIDs: [String]
-    ) -> String {
-        "No pending permission request \(requestID). Pending: \(pendingRequestIDs.joined(separator: ", "))."
-    }
+    private static let pendingPermissionReminder =
+        "🔐 Permission request pending. Reply with:\n" + suggestedReplyLines.joined(separator: "\n")
 }

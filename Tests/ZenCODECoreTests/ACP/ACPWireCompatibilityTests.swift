@@ -6,95 +6,8 @@
 //
 
 import Foundation
-import Synchronization
 @testable import ZenCODECore
 import Testing
-import ToolCore
-
-private final class ACPWireRecordingTransport: Sendable {
-    private let messages = Mutex<[Data]>([])
-
-    var sink: ACPWriter.Sink {
-        { [self] data in
-            messages.withLock { $0.append(data) }
-        }
-    }
-
-    private var decodedMessages: [[String: Any]] {
-        messages.withLock { rawMessages in
-            rawMessages.compactMap { data in
-                guard let object = try? JSONSerialization.jsonObject(with: data) else {
-                    return nil
-                }
-                return object as? [String: Any]
-            }
-        }
-    }
-
-    func response(id: Int) -> [String: Any]? {
-        decodedMessages.first { message in
-            guard let rawID = message["id"] as? NSNumber else {
-                return false
-            }
-            return rawID.intValue == id
-        }
-    }
-
-    func errorCode(id: Int) -> Int? {
-        response(id: id)?["error"]
-            .flatMap { ($0 as? [String: Any])?["code"] }
-            .flatMap { ($0 as? NSNumber)?.intValue }
-    }
-
-    /// Payloads of the `session/update` notifications, in wire order, from
-    /// the message at `index` on.
-    func sessionUpdates(from index: Int = 0) -> [[String: Any]] {
-        decodedMessages.dropFirst(index).compactMap { message in
-            guard message["method"] as? String == "session/update",
-                  let params = message["params"] as? [String: Any] else {
-                return nil
-            }
-            return params["update"] as? [String: Any]
-        }
-    }
-
-    /// How many messages reached the wire so far.
-    var messageCount: Int {
-        messages.withLock { $0.count }
-    }
-}
-
-/// One prompt's `session/update` stream, split the way the wire baseline
-/// compares it: the exact order of every `sessionUpdate` kind except `plan`,
-/// and the `plan` updates kept apart.
-///
-/// The position of `plan` is deliberately not part of the order. The task
-/// graph observer publishes it from its own task, concurrently with the turn
-/// that publishes every other update, so where it lands depends on actor
-/// scheduling. When the observer loses the race, `finishTaskPresentation`
-/// publishes it at the end of the turn, deduplicating on `lastPlan`, so it is
-/// still published exactly once.
-struct ACPSessionUpdateStream {
-    /// `sessionUpdate` kinds in wire order, `plan` excluded.
-    let orderedKinds: [String]
-    /// The `plan` updates, in wire order.
-    let plans: [[String: Any]]
-
-    init(updates: [[String: Any]]) {
-        var orderedKinds: [String] = []
-        var plans: [[String: Any]] = []
-        for update in updates {
-            guard let kind = update["sessionUpdate"] as? String else { continue }
-            if kind == "plan" {
-                plans.append(update)
-            } else {
-                orderedKinds.append(kind)
-            }
-        }
-        self.orderedKinds = orderedKinds
-        self.plans = plans
-    }
-}
 
 private func makeACPWireBridge(
     transport: ACPWireRecordingTransport,
@@ -122,6 +35,20 @@ private func makeACPWireBridge(
         backendFactory: backendFactory,
         setupRequired: setupRequired
     )
+}
+
+private extension ZenCODEACPBridge {
+    /// ``installSession(configuration:selectedAgent:)`` without its result,
+    /// which is not `Sendable` and so cannot leave the bridge.
+    func installACPWireSession(
+        configuration: AgentCoreSessionConfiguration,
+        selectedAgent: AgentProfile
+    ) async throws {
+        _ = try await installSession(
+            configuration: configuration,
+            selectedAgent: selectedAgent
+        )
+    }
 }
 
 /// The exact `initialize` line the ACP Registry validator sends (Python
@@ -411,26 +338,8 @@ extension ACPCompatibilityTests {
             try await bridge.sessionRunner.createSession(configuration: sessionConfiguration)
             await bridge.installTestSession(sessionConfiguration)
 
-            var nextRequestID = 0
-            /// Sends `line` as a prompt and returns the agent messages it wrote.
             func prompt(_ line: String) async throws -> [String] {
-                nextRequestID += 1
-                let firstMessage = transport.messageCount
-                await bridge.handleMessage([
-                    "jsonrpc": "2.0",
-                    "id": nextRequestID,
-                    "method": "session/prompt",
-                    "params": [
-                        "sessionId": sessionID,
-                        "prompt": [["type": "text", "text": line]] as [[String: Any]]
-                    ] as [String: Any]
-                ])
-                #expect(transport.errorCode(id: nextRequestID) == nil, "\(line.debugDescription)")
-                let result = try #require(transport.response(id: nextRequestID)?["result"] as? [String: Any])
-                #expect(result["stopReason"] as? String == "end_turn", "\(line.debugDescription)")
-                return transport.sessionUpdates(from: firstMessage)
-                    .filter { $0["sessionUpdate"] as? String == "agent_message_chunk" }
-                    .compactMap { ($0["content"] as? [String: Any])?["text"] as? String }
+                try await transport.prompt(line, sessionID: sessionID, on: bridge)
             }
 
             // Telegram drives the slot: every line but the ones that take it
@@ -489,26 +398,8 @@ extension ACPCompatibilityTests {
                 try await turn.ownWrite("a.txt", "secret a1\n")
             }
 
-            var nextRequestID = 0
-            /// Sends `line` as a prompt and returns the agent messages it wrote.
             func prompt(_ line: String) async throws -> [String] {
-                nextRequestID += 1
-                let firstMessage = transport.messageCount
-                await bridge.handleMessage([
-                    "jsonrpc": "2.0",
-                    "id": nextRequestID,
-                    "method": "session/prompt",
-                    "params": [
-                        "sessionId": sessionID,
-                        "prompt": [["type": "text", "text": line]] as [[String: Any]]
-                    ] as [String: Any]
-                ])
-                #expect(transport.errorCode(id: nextRequestID) == nil, "\(line.debugDescription)")
-                let result = try #require(transport.response(id: nextRequestID)?["result"] as? [String: Any])
-                #expect(result["stopReason"] as? String == "end_turn", "\(line.debugDescription)")
-                return transport.sessionUpdates(from: firstMessage)
-                    .filter { $0["sessionUpdate"] as? String == "agent_message_chunk" }
-                    .compactMap { ($0["content"] as? [String: Any])?["text"] as? String }
+                try await transport.prompt(line, sessionID: sessionID, on: bridge)
             }
 
             let usage = "Use /undo, /undo file <path>, /undo turn <n>, or /undo task <id>."
@@ -540,60 +431,271 @@ extension ACPCompatibilityTests {
             #expect(await backend.prompts().isEmpty)
         }
     }
+
+    /// `/skills install` in an ACP session adds the installed skill to the
+    /// skills the session runs with, whether the agent profile declares them or
+    /// an earlier `/skills` chose them, and no line reaches the model.
+    @Test
+    func skillsInstallAddsToTheSkillsTheSessionRunsWith() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("acp-wire-skills-\(UUID().uuidString)", isDirectory: true)
+        let workspace = root.appendingPathComponent("workspace", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        try await AppStorageDirectory.withSupportDirectoryURL(root.appendingPathComponent("support")) {
+            func writeSkill(_ name: String, in parent: URL) throws -> URL {
+                let directory = parent.appendingPathComponent(name, isDirectory: true)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try """
+                ---
+                name: \(name)
+                description: Test skill \(name).
+                ---
+
+                Guidance of \(name).
+                """.write(
+                    to: directory.appendingPathComponent("SKILL.md"),
+                    atomically: true,
+                    encoding: .utf8
+                )
+                return directory
+            }
+
+            let catalog = PromptSkillCatalog.appCatalogSearchRoots()[0]
+            _ = try writeSkill("alpha", in: catalog)
+            _ = try writeSkill("beta", in: catalog)
+            let sources = root.appendingPathComponent("sources", isDirectory: true)
+            let gamma = try writeSkill("gamma", in: sources)
+            let delta = try writeSkill("delta", in: sources)
+            let profile = AgentProfile(
+                id: "developer",
+                name: "Developer",
+                role: .developer,
+                skills: [AgentProfileSkill(name: "alpha"), AgentProfileSkill(name: "beta")]
+            )
+
+            let transport = ACPWireRecordingTransport()
+            let backend = SingleReplyACPBackend()
+            let bridge = try makeACPWireBridge(transport: transport, backendFactory: { _, _ in backend })
+            let sessionID = "acp-wire-skills-\(UUID().uuidString)"
+            let sessionConfiguration = AgentCoreSessionConfiguration(
+                sessionID: sessionID,
+                modelID: "test-model",
+                workingDirectory: workspace,
+                systemPrompt: "ACP skills baseline",
+                cacheKey: nil,
+                history: [],
+                allowedToolNames: nil
+            )
+            try await bridge.sessionRunner.createSession(configuration: sessionConfiguration)
+            try await bridge.installACPWireSession(
+                configuration: sessionConfiguration,
+                selectedAgent: profile
+            )
+
+            func prompt(_ line: String) async throws {
+                _ = try await transport.prompt(line, sessionID: sessionID, on: bridge)
+            }
+            func effectiveSkillNames() async -> [String] {
+                await bridge.effectiveAgentSkills(sessionID: sessionID, selectedAgent: profile)
+                    .map(\.canonicalName)
+            }
+
+            try await prompt("/skills install \(gamma.path)")
+            let addedToProfile = await effectiveSkillNames()
+            #expect(addedToProfile == ["alpha", "beta", "gamma"])
+
+            try await prompt("/skills beta")
+            let chosen = await effectiveSkillNames()
+            #expect(chosen == ["beta"])
+            try await prompt("/skills install \(delta.path)")
+            let addedToChoice = await effectiveSkillNames()
+            #expect(addedToChoice == ["beta", "delta"])
+
+            #expect(await backend.prompts().isEmpty)
+        }
+    }
+
+    /// `/skills none` is restored as a choice after `zen --acp` restarted. A
+    /// session without any `/skills`, and a file whose empty selection does
+    /// not say it was chosen, come back with the skills of the profile.
+    @Test
+    func skillsNoneSurvivesARestartOnlyWhenTheFileSaysItWasChosen() async throws {
+        try await withSkillSelectionWorkspace { workspace, profile in
+            let transport = ACPWireRecordingTransport()
+            let first = try makeSkillSelectionBridge(
+                profile,
+                transport: transport,
+                backend: SingleReplyACPBackend()
+            )
+            // Opens a session, runs `line` in it, and saves it as a turn does.
+            func savedSessionID(after line: String?) async throws -> String {
+                let session = try await openAdditionalDirectoriesSession(first, workspace: workspace)
+                if let line {
+                    _ = try await transport.prompt(line, sessionID: session.sessionID, on: first)
+                }
+                let epoch = await first.sessionEpochForTesting(sessionID: session.sessionID)
+                await first.saveSession(
+                    sessionID: session.sessionID,
+                    epoch: epoch,
+                    snapshot: endOfTurnSnapshot(of: session)
+                )
+                return session.sessionID
+            }
+            let none = try await savedSessionID(after: "/skills none")
+            let untouched = try await savedSessionID(after: nil)
+            await first.shutdown()
+
+            #expect(try await restoredSkillNames(of: none, in: workspace, profile: profile) == [])
+            #expect(try await restoredSkillNames(of: untouched, in: workspace, profile: profile) == ["alpha"])
+
+            // The same file without the key, as files were written before it.
+            let file = try #require(TerminalSessionStore.autosavedSessionFiles(
+                sessionID: none,
+                autosaveChannel: TerminalSavedSession.acpAutosaveChannel
+            ).first)
+            var propertyList = try #require(
+                try PropertyListSerialization.propertyList(
+                    from: Data(contentsOf: file.url),
+                    format: nil
+                ) as? [String: Any]
+            )
+            #expect(propertyList.removeValue(forKey: "skillSelectionIsExplicit") != nil)
+            try PropertyListSerialization.data(
+                fromPropertyList: propertyList,
+                format: .binary,
+                options: 0
+            ).write(to: file.url)
+
+            #expect(try await restoredSkillNames(of: none, in: workspace, profile: profile) == ["alpha"])
+        }
+    }
+
+    /// `/skills` saves the conversation as soon as it applies a selection, so
+    /// the choice survives a process that ends before another turn.
+    @Test
+    func skillsSelectionIsSavedWithoutWaitingForATurn() async throws {
+        try await withSkillSelectionWorkspace { workspace, profile in
+            let transport = ACPWireRecordingTransport()
+            let backend = SingleReplyACPBackend()
+            let first = try makeSkillSelectionBridge(profile, transport: transport, backend: backend)
+            let sessionID = "acp-wire-skills-save-\(UUID().uuidString)"
+            // A conversation the client brings: something to save, and no turn.
+            try await first.resumeSession(
+                id: nil,
+                params: acpSessionRequest(
+                    workspace: workspace,
+                    sessionID: sessionID,
+                    withHistory: true,
+                    extra: [:]
+                )
+            )
+            #expect(await first.savedACPSession(id: sessionID, workingDirectory: workspace) == nil)
+
+            _ = try await transport.prompt("/skills beta", sessionID: sessionID, on: first)
+
+            let saved = try #require(await first.savedACPSession(id: sessionID, workingDirectory: workspace))
+            #expect(saved.selectedSkillNames == ["beta"])
+            #expect(saved.skillSelectionIsExplicit == true)
+            #expect(saved.history.map(\.content) == ["Hello", "Hi"])
+            #expect(await backend.prompts().isEmpty)
+            await first.shutdown()
+
+            #expect(try await restoredSkillNames(of: sessionID, in: workspace, profile: profile) == ["beta"])
+        }
+    }
+
+    /// Runs `body` with a workspace and a support directory of its own, never
+    /// the real `~/.zencode`, whose catalog holds `alpha` and `beta`, and with
+    /// an agent profile that declares `alpha`.
+    private func withSkillSelectionWorkspace(
+        _ body: (URL, AgentProfile) async throws -> Void
+    ) async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("acp-wire-skill-selection-\(UUID().uuidString)", isDirectory: true)
+        let workspace = root.appendingPathComponent("workspace", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        try await AppStorageDirectory.withSupportDirectoryURL(root.appendingPathComponent("support")) {
+            for name in ["alpha", "beta"] {
+                let directory = PromptSkillCatalog.appCatalogSearchRoots()[0]
+                    .appendingPathComponent(name, isDirectory: true)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try "---\nname: \(name)\ndescription: Test skill \(name).\n---\n\nGuidance of \(name).\n"
+                    .write(
+                        to: directory.appendingPathComponent("SKILL.md"),
+                        atomically: true,
+                        encoding: .utf8
+                    )
+            }
+            try await body(workspace, AgentProfile(
+                id: "developer",
+                name: "Developer",
+                role: .developer,
+                skills: [AgentProfileSkill(name: "alpha")]
+            ))
+        }
+    }
+
+    private func makeSkillSelectionBridge(
+        _ profile: AgentProfile,
+        transport: ACPWireRecordingTransport,
+        backend: SingleReplyACPBackend
+    ) throws -> ZenCODEACPBridge {
+        try makeBridge(
+            models: [
+                AgentSettingsModelManifest(
+                    id: "test-model",
+                    kind: .remoteAPI,
+                    modelID: "local/test-model"
+                )
+            ],
+            availableAgents: [profile],
+            backendFactory: { _, _ in backend },
+            writer: ACPWriter(sink: transport.sink)
+        )
+    }
+
+    /// The skills the session `sessionID` runs with once a second bridge, as
+    /// `zen --acp` after a restart, restored it from its saved file.
+    private func restoredSkillNames(
+        of sessionID: String,
+        in workspace: URL,
+        profile: AgentProfile
+    ) async throws -> [String] {
+        let restarted = try makeSkillSelectionBridge(
+            profile,
+            transport: ACPWireRecordingTransport(),
+            backend: SingleReplyACPBackend()
+        )
+        try await restarted.resumeSession(
+            id: nil,
+            params: acpSessionRequest(
+                workspace: workspace,
+                sessionID: sessionID,
+                withHistory: false,
+                extra: [:]
+            )
+        )
+        #expect(await restarted.selectedAgentIDForTesting(sessionID: sessionID) == profile.id)
+        let names = await restarted.effectiveAgentSkills(sessionID: sessionID, selectedAgent: profile)
+            .map(\.canonicalName)
+        await restarted.shutdown()
+        return names
+    }
 }
 
 /// Minimal backend whose model answers every prompt with one content event,
 /// so the reply path of a turn is on the wire. It records the prompts it
 /// receives.
-private actor SingleReplyACPBackend: AgentRuntimeBackend {
+private actor SingleReplyACPBackend: InertAgentBackend {
     private var receivedPrompts: [String] = []
 
     /// The prompts the model received, in order.
     func prompts() -> [String] {
         receivedPrompts
-    }
-
-    func createSession(
-        id _: String,
-        cwd _: String,
-        systemPrompt _: String?,
-        history _: [AgentRuntimeMessage],
-        cacheKey _: String?,
-        allowedToolNames _: Set<String>?,
-        thinkingSelection _: AgentThinkingSelection?,
-        preserveThinking _: Bool
-    ) {}
-
-    func createSessionIfNeeded(
-        id _: String,
-        cwd _: String,
-        systemPrompt _: String?,
-        history _: [AgentRuntimeMessage],
-        cacheKey _: String?,
-        allowedToolNames _: Set<String>?,
-        thinkingSelection _: AgentThinkingSelection?,
-        preserveThinking _: Bool
-    ) {}
-
-    func updateSessionOptions(
-        id _: String,
-        systemPrompt _: String?,
-        allowedToolNames _: Set<String>?,
-        thinkingSelection _: AgentThinkingSelection?,
-        preserveThinking _: Bool
-    ) {}
-
-    func closeSession(id _: String) {}
-    func shutdown() async {}
-
-    func preloadModel(
-        onEvent _: @escaping @Sendable (DirectAgentEvent) async -> Void
-    ) async throws -> String {
-        "test-model"
-    }
-
-    func activeToolDescriptors() async -> [DirectToolDescriptor] {
-        []
     }
 
     func sendPrompt(

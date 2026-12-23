@@ -142,12 +142,9 @@ extension LocalExecPermissionAuthorizer {
         LocalExecPermissionPolicy.nonInteractiveConsentMessage(for: request)
     }
 
-    static func terminalPrompt(
-        for request: AgentToolAuthorizationRequest,
-        terminalColumns: Int? = nil
-    ) -> String {
+    static func terminalPrompt(for request: AgentToolAuthorizationRequest) -> String {
         let useColor = AgentOutput.standardErrorIsTerminal
-        let columns = terminalColumns ?? TerminalWidth.current(
+        let columns = TerminalWidth.current(
             descriptors: [AgentOutput.standardError.fileDescriptor],
             fallback: 100,
             forceRefresh: true

@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 public enum TerminalTelegramControlError: LocalizedError, Sendable, Equatable {
     case missingConfiguration

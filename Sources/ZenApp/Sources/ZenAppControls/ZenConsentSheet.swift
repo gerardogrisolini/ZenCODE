@@ -116,7 +116,8 @@ struct ZenConsentContent: Equatable {
         min(max(contentHeight, lineHeight), lineHeight * CGFloat(maximumVisibleCommandLines))
     }
 
-    init(request: AgentToolAuthorizationRequest, homeDirectory: String = NSHomeDirectory()) {
+    init(request: AgentToolAuthorizationRequest) {
+        let homeDirectory = NSHomeDirectory()
         title = "Tool consent: \(ChatConsentText.oneLine(request.toolName))"
 
         let command = ChatConsentCommandLine(request: request)

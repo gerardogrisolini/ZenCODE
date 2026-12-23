@@ -1,6 +1,4 @@
 import Foundation
-import ToolCore
-import ZenPackageMetadata
 
 extension SwiftFeatureRuntime {
     struct MaterializedFeaturePackage {
@@ -75,8 +73,7 @@ extension SwiftFeatureRuntime {
         sourceDirectoryURL: URL,
         zenPackageRootURL: URL,
         displayName: String,
-        enabled: Bool,
-        overwrite: Bool
+        enabled: Bool
     ) throws -> MaterializedFeaturePackage {
         let featureRootURL = featureRootURL()
         let destinationDirectoryURL = featureRootURL
@@ -95,7 +92,7 @@ extension SwiftFeatureRuntime {
         let copied = try installFeatureDirectory(
             sourceDirectoryURL: sourceDirectoryURL,
             destinationDirectoryURL: destinationDirectoryURL,
-            overwrite: overwrite
+            overwrite: true
         ) { stagingURL in
             try Self.write(contents, to: stagingURL)
         }

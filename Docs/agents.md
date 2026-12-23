@@ -19,7 +19,7 @@ start by `AgentProfileStore`.
 | `instructions` | System-prompt fragment defining the role and constraints |
 | `tools` | Allowed tool groups and feature packages |
 | `readOnly` | Enforces only non-mutating catalog-owned core tools (`false` by default) |
-| `skills` | Optional prompt skills from the app catalog, as `[{"name": "swift-review"}]`. A skill is identified only by its name (the `name:` of its `SKILL.md`), compared without regard to case; `title`, `summary`, and `symbolName` are optional descriptive metadata that never take part in the match. `name` is required: an entry without it, such as the former `{"id": "<hash>"}`, makes `agents.json` invalid (there is no migration), and `zen --setup` offers to rewrite the file |
+| `skills` | Optional prompt skills from the app catalog, as `[{"name": "swift-review"}]`. A skill is identified only by its name (the `name:` of its `SKILL.md`), compared without regard to case, accents, or the punctuation between its words (`pdf_tools`, `PDF Tools`, and `pdf-tools` name the same skill); `title`, `summary`, and `symbolName` are optional descriptive metadata that never take part in the match. `name` is required: an entry without it, such as the former `{"id": "<hash>"}`, makes `agents.json` invalid (there is no migration), and `zen --setup` offers to rewrite the file after showing the reason, keeping a copy as `agents.json.invalid` |
 | `modelBindings` | Models explicitly authorized for the profile — see [bindings.md](bindings.md) |
 | `defaultModelBindingID` | Profile default for direct/profile-selected sessions; delegation still names a binding explicitly |
 | `symbolName` | SF Symbol shown in the TUI picker (presentational only) |
@@ -87,7 +87,7 @@ there is no automatic migration. An `agents.json` with a profile without
 `role`, or with any other value, is invalid. ZenCODE
 then requires `zen --setup` and reports the profile, for example
 `profile 'Developer' is missing the required "role" field (one of: developer, builder, generic, planner, reviewer, reporter, tester).`;
-`zen --setup` asks `agents.json exists but is invalid. Rewrite it?` and, when
+`zen --setup` asks `agents.json is invalid. Rewrite it?` and, when
 confirmed, starts over and offers to create the recommended profiles.
 
 Set the role in `zen --setup` (the **Role** choice) or edit `agents.json`.
@@ -552,7 +552,12 @@ Write authority normally comes from the selected profile's configured tools. A c
   reporting/control-plane operation; `tasks.create`, `tasks.retry`, and
   `tasks.cancel` are never offered to an ordinary child, task-bound or not (see
   below).
-- Every child receives the intrinsic `skills.list` and `skills.read` tools.
+- Every child receives the intrinsic `skills.list` and `skills.read` tools,
+  which expose the installed prompt skills its own profile declares (`skills` in
+  `agents.json`). The skills selected in the session that delegates are neither
+  inherited nor merged, at any delegation depth: a child whose profile declares
+  no skill has none, and the delegated coordinator of the Assistant follows the
+  same rule.
 - **No ordinary child delegates or owns the task graph.** Whatever its grant (an
   unrestricted or pattern grant included), an ordinary sub-agent is neither
   offered nor allowed to run `agent.create`, `agent.wait`, `agent.close`,

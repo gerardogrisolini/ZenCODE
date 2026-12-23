@@ -202,6 +202,13 @@ on standard error (with `--jsonl`, as the framed JSONL `error` record of
 category `configuration` on standard output; see the [protocol guide](jsonl.md))
 and exit with status 1. Run `zen --setup`, then start `zen` again.
 
+When a required file exists but cannot be used (an invalid `settings.json` or
+`agents.json`), the next line gives the reason and names the file, for example
+the profile whose skill has no `name`. The `--jsonl` error record keeps its
+fixed wording. `zen --setup` shows the same reason and asks before it rewrites
+the file: the default answer leaves the file as it is, and a file you choose to
+rewrite is first kept as `settings.json.invalid` or `agents.json.invalid`.
+
 To reconfigure ZenCODE later, leave the chat (`/exit`) and run `zen --setup`.
 The TUI has no `/setup` command: it is an unknown command, and the in-place
 reconfiguration that restored the conversation no longer exists.
@@ -290,6 +297,8 @@ Creates files under `~/.zencode/`:
 - `settings.json` — provider/model configuration, the names of the subscription accounts and the tokens of the further ones (`subscriptionAccounts`, see [Subscription Accounts](#subscription-accounts)), selected model, optional Telegram, voice (the switch of Telegram voice-message transcription), memory-embedding settings (endpoint, optional model), and the optional `usageStatisticsEnabled` and `diagnosticLogLevel` keys (see [Usage Statistics](#usage-statistics) and [Diagnostics](#diagnostics)).
 - `permissions.json` — persistent runtime approvals.
 - `agents.json` — agent profiles, authorized model bindings, tools, and instructions.
+- `agents.json.invalid` — the copy setup keeps of an `agents.json` it could not read, when you choose to rewrite it. Only the latest one is kept, and **Reset configuration** removes it.
+- `settings.json.invalid` — the copy setup keeps of a `settings.json` it could not read, when you choose to rewrite it. It may hold keys and tokens and is readable only by you. Only the latest one is kept, and **Reset configuration** removes it.
 - `AGENTS.md` — global operating guidance shared across workspaces. This is
   separate from an optional project `AGENTS.md` in the working directory.
 - `memory/` — project memory graphs: one `memory.graph.json` per project with its binary vectors file `memory.graph.json.vectors`, under the project key (see below).
@@ -440,7 +449,10 @@ directory between machines in one step:
   (superseded entries, dangling links, links beyond 12 per entry, unused tags
   and clusters, unusable embedding vectors). The days are asked each time
   and never saved. A preview shows the counts and the titles that would be
-  affected; nothing changes until you confirm (default No). The current graph is
+  affected; nothing changes until you confirm (default No). If graph hygiene
+  would clear embedding vectors, the preview shows the model or the absence of
+  a provider. Without a provider it clears **all** vectors, not the notes. Leave
+  graph hygiene unchecked to keep them. The current graph is
   then copied to `memory.graph.json.bak` and its vectors to
   `memory.graph.json.vectors.bak` next to it, replacing any previous copy, and
   the cleanup is applied as one atomic transaction. The copy is never loaded by
@@ -1237,6 +1249,7 @@ Commands start with `/`:
 - `/memory` — browse the project memory of the current agent in a panel: its entries in the graph of the working directory, active and archived, newest first. Where the agent's memory tools allow it, the panel also archives, restores, and deletes the entry shown. `/` searches the entries in the panel, and the macOS app's memory sidebar has a search field for them; both run the search of `memory.search` and list what it finds by relevance. The panel needs the interactive terminal layout; without it, `/memory` prints a read-only index instead. Every `/memory` line also runs while a prompt is generating, as `/artifacts` does: the bare command, `/memory context`, and a wrong argument, which answers with the usage. In the macOS app the bare `/memory` shows or hides the memory sidebar instead, also while a prompt is generating, and `/memory context` and any other argument run there too. See [Browsing Project Memory](#browsing-project-memory).
 - `/memory context` — print the `<project-memory>` block that was sent to the model with the last prompt of the current session, as it was sent, followed by one line with its size in characters and an estimate of the tokens it takes (four characters per token: an estimate, not the model tokenizer's count); or say that the last prompt had none (also when the session has no prompt yet).
 - `/memory verify` — a manual, read-only check of the active entries of the selected agent in the project's graph, against the checkout and against each other. It flags a cited path that is missing or a file changed since the entry, and lists pairs to consolidate or in possible conflict. Its hints are not verdicts, and nothing is changed. See [Verifying project memory](memory.md#verifying-project-memory-with-memory-verify).
+- `/memory verify page <n>` — show six entries with missing or changed sources at a time, newest first. Pages start at 1. Each page rechecks the current graph.
 - `/memory verify <id>` — the same check for one entry, with the entries to consolidate it with and those in possible conflict with it.
 
 **Attachments:**
@@ -1246,7 +1259,7 @@ Commands start with `/`:
 
 **Files and changes:**
 - `/open [file-or-url]` — list and open referenced files/URLs, or open one directly.
-- `/artifacts` — open the panel of the files changed in the current session; interactive terminal only, available even while a prompt is running, and it accepts no arguments. Like `/tools logs`, it opens at once on `Loading… please wait.` and reads the files in the background, since reading the turn in progress diffs every file it changed: only `Esc` and `q` act meanwhile, closing the panel and stopping the read, and with no changed file the panel closes and says so (`No file artifacts in the current session.`). It uses the panel and the keys of `/subagent`: the list shows one row per file and turn, from the oldest turn to the newest, the turn in progress last, and opens on the last row (the newest file), as the `/tools logs` list does, with aligned columns: the turn (`turn N`, followed by `in progress` for the turn in progress), the file's status, its `+`/`-` counts, and its path; a `●` before the turn marks a file whose diff you have not opened yet, until you open it (opening the panel, moving the focus, and the panel's updates do not count; closing and reopening the panel keeps it, a new row of the same file starts unread, and a new or loaded session starts over; nothing is saved), and the same rows are the `Artifacts N` badge of the composer, hidden at zero and `99+` past 99 (see [Session File Artifacts](#session-file-artifacts) for what it counts during a turn); `↑`/`↓` choose, stopping at the first and last file, `Enter` opens the file, and `Esc` or `q` close. A file's detail shows a header (the file's status, path, and counts, its turn, and the artifact's explanation, if any), fixed at the top just below the top border, above its numbered diff (the changed lines with their context, as the artifacts are rendered; one line for a binary file or a file without a diff), which scrolls under it; it opens at the top, scrolls with `↑`/`↓`, `PgUp`/`PgDn`, `Home`/`End`, and `Esc` goes back to the list, on that file. For a modified file whose evidence holds its complete old and new texts and that has lines outside the changed hunks, `F` switches the diff from the changed lines with their context to the whole file with its changes highlighted, and back, drawing the other view from its first rows; the header then adds `whole file` after the turn, and the bottom border names the view `F` switches to (`F whole file` or `F changes`). The key is offered only for such a file: an added or deleted file, a short file whose hunks already cover it, a binary file, and a file known only by its captured patch have nothing more to show, so they keep the plain detail and the key does nothing. The choice belongs to the panel: it holds from one file to the next while the panel is open, it is not saved, and a read that gives a file its complete texts, or takes them away, adds or removes the key at once and, when that changes the view the choice gives it, draws the file again from its first rows. Like the `/subagent` detail the panel is modal, in the list and in a file's detail: it hides the bottom of the screen, shows its keys (and the unread shared-chat messages) in its bottom border, and takes every key, swallowing those it does not bind, so the draft stays as you left it until the panel closes. With a single changed file the detail opens directly, and `Esc` closes the panel there. The panel follows the new artifacts and the end of the turn, keeping the focused file and the scroll position; only one panel is open at a time, so `/subagent` replaces it, and it closes like the `/subagent` detail (a consent request writes `Artifacts panel closed: a tool asks for consent.`). Without the interactive layout it prints the artifacts of the finished turns, grouped by turn. See [Session File Artifacts](#session-file-artifacts).
+- `/artifacts` — open the panel of the files changed in the current session; interactive terminal only, available even while a prompt is running, and it accepts no arguments. Like `/tools logs`, it opens at once on `Loading… please wait.` and reads the files in the background, since reading the turn in progress diffs every file it changed: only `Esc` and `q` act meanwhile, closing the panel and stopping the read, and with no changed file the panel closes and says so (`No file artifacts in the current session.`). It uses the panel and the keys of `/subagent`: the list shows one row per file and turn, from the oldest turn to the newest, the turn in progress last, and opens on the last row (the newest file), as the `/tools logs` list does, with aligned columns: the turn (`turn N`, followed by `in progress` for the turn in progress), the file's status, its `+`/`-` counts, and its path; a `●` before the turn marks a file whose diff you have not opened yet, until you open it (opening the panel, moving the focus, and the panel's updates do not count; closing and reopening the panel keeps it, a new row of the same file starts unread, and a new or loaded session starts over; nothing is saved), and the same rows are the `Artifacts N` badge of the composer, hidden at zero and `99+` past 99 (see [Session File Artifacts](#session-file-artifacts) for what it counts during a turn); `↑`/`↓` choose, stopping at the first and last file, `Enter` opens the file, and `Esc` or `q` close. A file's detail shows a header (the file's status, path, and counts, its turn, and the artifact's explanation, if any), fixed at the top just below the top border, above its numbered diff (the changed lines with their context, as the artifacts are rendered; one line for a binary file or a file without a diff), which scrolls under it; it opens at the top, scrolls with `↑`/`↓`, `PgUp`/`PgDn`, `Home`/`End`, and `Esc` goes back to the list, on that file. `F` switches the diff from the changed lines with their context to the whole file with its changes highlighted, and back, drawing the other view from its first rows. The session keeps only the patch of a file, so `F` reads the file from disk at that moment: a file that changed after that turn shows as it is now, without highlights when the patch no longer fits it, and a file that is gone or binary keeps its diff. While the whole file is shown the header adds `whole file` after the turn, and the bottom border names the view `F` switches to (`F whole file` or `F changes`). The choice belongs to the panel: it holds from one file to the next while the panel is open, it is not saved, and an update of the file's artifact reads it from disk again. Like the `/subagent` detail the panel is modal, in the list and in a file's detail: it hides the bottom of the screen, shows its keys (and the unread shared-chat messages) in its bottom border, and takes every key, swallowing those it does not bind, so the draft stays as you left it until the panel closes. With a single changed file the detail opens directly, and `Esc` closes the panel there. The panel follows the new artifacts and the end of the turn, keeping the focused file and the scroll position; only one panel is open at a time, so `/subagent` replaces it, and it closes like the `/subagent` detail (a consent request writes `Artifacts panel closed: a tool asks for consent.`). Without the interactive layout it prints the artifacts of the finished turns, grouped by turn. See [Session File Artifacts](#session-file-artifacts).
 - `/changes` — show the tracked file change summary; after an undo, only the part of the last turn that was not reverted.
 - `/changes diff` — include patches.
 - `/stats [today|week|month|all]` — show the requests, tokens, and times of the optional [usage statistics](#usage-statistics) by date, provider, and model; the last 7 days without an argument. Available even while a prompt is running.
@@ -1420,7 +1433,8 @@ guessing a task breakdown from prose.
 `/telegram on` moves the chat to the linked Telegram chat, which drives the
 session from then on: prompts, voice notes, `/plan`, `/goal`, `/review`,
 replies to pending questions, and the permission replies `/allow`, `/always`,
-and `/deny` come from the chat, which also answers `/start`, `/help`,
+and `/deny` come from the chat (tap them in the permission request), which
+also answers `/start`, `/help`,
 `/status`, `/changes`, `/diff`, and `/chat`, and opens the selection menus
 `/sessions`, `/models`, `/think`, and `/agents` (inline buttons; like in the
 terminal, they are refused while a response is generating); `/undo` stays in
@@ -2317,6 +2331,25 @@ zen --skills all                 # initial selection at launch
 zen --skills "review,swift"
 ```
 
+The selection belongs to the session it is made in. A delegated sub-agent runs
+with the skills its own profile declares, never with the session's (see
+[Tool Authority](agents.md#tool-authority)).
+
+A folder with a `SKILL.md` is one skill: a `SKILL.md` deeper inside it is one of
+its files, not another skill. A symbolic link to such a folder is a skill too: it
+is read from the folder the link points to, and `/skills uninstall` removes only
+the link, never that folder. `~/.zencode/skills` can itself be a link to a
+folder. A linked folder without a `SKILL.md` is not searched for skills. What a
+link points to is not part of an exported backup, which lists the links it
+skipped (see [Data Management](#data-management-backup-exportimport)): a linked
+skill, or every skill when `~/.zencode/skills` itself is a link. `/skills` also
+lists what it could not load from `~/.zencode/skills` and why: a `SKILL.md` that
+cannot be read, a second folder with the same skill name, a broken symbolic link,
+or a linked folder that is not a skill.
+
+A skill that an agent profile or a saved session names but that is not installed
+is ignored, with a warning: `Skills not installed: …`.
+
 ## Saved Sessions
 
 ```text
@@ -2492,8 +2525,8 @@ Without the interactive layout, `/memory` prints the same entries as a
 read-only text index and opens nothing: the newest 50, archived ones included and
 marked `[Archived]`, each with its category, title, ID, tags, and dates, and
 `More entries exist than the 50 shown.` when there are more; never an entry's
-content or vector. `/memory context` opens no panel in any channel, `/memory verify` and
-`/memory verify <id>` answer the check described below, and any other argument
+content or vector. `/memory context` opens no panel in any channel. `/memory verify`,
+`/memory verify page <n>` and `/memory verify <id>` answer the check described below, and any other argument
 answers the usage.
 
 In the macOS app the bare `/memory`, and the **Memory** button of the toolbar,
@@ -2508,7 +2541,7 @@ and any other argument run the shared command there too, and are refused
 while a prompt is generating. See
 [app.md](app.md#memory-sidebar).
 
-`/memory verify` and `/memory verify <id>` run a read-only check of the entries against the checkout and against each other. It only reports hints to inspect and changes nothing; see [Verifying project memory](memory.md#verifying-project-memory-with-memory-verify).
+`/memory verify` and `/memory verify <id>` run a read-only check of the entries against the checkout and against each other. Use `/memory verify page 2` to see the next six entries with signals. The check only reports hints to inspect and changes nothing; see [Verifying project memory](memory.md#verifying-project-memory-with-memory-verify).
 
 ## ACP Mode
 
@@ -2517,8 +2550,10 @@ zen --acp --working-directory /path/to/project
 ```
 
 stdout contains only ACP JSON-RPC messages. Clients provide prompts, sessions,
-and tool exposure. `--agent`, `--model`, `--working-directory`, `--skills`, and
-token environment variables still apply. After a `session/new` reply, the client
+and tool exposure. `--agent`, `--model`, `--working-directory`, and token
+environment variables still apply. `--skills` (and `ZENCODE_AGENT_SKILLS`) is
+accepted but not applied: an ACP session runs with the skills of its agent
+profile until `/skills` chooses others. After a `session/new` reply, the client
 may be asked through `elicitation/create` (when it advertises form support) whether to resume the task
 graphs that earlier sessions left incomplete (see [Recovering Incomplete Tasks at
 Startup](#recovering-incomplete-tasks-at-startup)).
@@ -2665,13 +2700,16 @@ conversation with `session/load` or `session/resume` and sends only its
 agent.
 
 - **Saving.** At the end of every turn the session is saved, with its model,
-  agent, thinking level, and the tools and skills of its agent, under
+  agent, thinking level, the tools of its agent, and the skills it runs with
+  (its agent's, or the ones `/skills` chose), under
   `~/.zencode/sessions/<project key>/` (see [Project Key](#project-key)) like
   any saved session, marked as saved by ACP. The turns the linked Telegram
   chat runs on the session are saved too. A session without turns saves
   nothing, a save that fails is only logged and never changes a reply or a
   turn, nothing expires, and the saved-session index `sessions.json`, which
-  records the sessions you save, is not changed.
+  records the sessions you save, is not changed. A `/skills` choice is saved as
+  soon as the command applies it, without waiting for the next turn, and
+  `/skills none` is restored as a choice.
 - **Name.** The first save names the session after its first prompt, as
   `/sessions save` does, or after its id when the prompt has no text. When
   another session already has a saved session with that name, ` (2)`, ` (3)`,
@@ -2984,7 +3022,7 @@ tries again. It does not restart it after an intentional stop (status `0`).
 
 ## Troubleshooting
 
-- **``ZenCODE is not configured. Run `zen --setup` to configure it, then start zen again.``**: required configuration (`settings.json` or `agents.json`) is missing or invalid, or no model is configured. Run `zen --setup`, complete it, and start `zen` again; no mode except ACP opens setup by itself. Use `zen --setup` later to reconfigure.
+- **``ZenCODE is not configured. Run `zen --setup` to configure it, then start zen again.``**: required configuration (`settings.json` or `agents.json`) is missing or invalid, or no model is configured. Run `zen --setup`, complete it, and start `zen` again; no mode except ACP opens setup by itself. Use `zen --setup` later to reconfigure. When a file is invalid, the line that follows names it and the problem: fix the file by hand to keep its content, or let setup rewrite it (it asks when it opens for `settings.json`, and from Agents for `agents.json`), which keeps the previous file with the `.invalid` suffix.
 - **An ACP client reports "Authentication required: ZenCODE is not configured"**: start the client's **Set up ZenCODE** method, or run `zen --setup` in a terminal, complete setup, and restart the agent in the client. See [ACP Mode](#acp-mode).
 - **Model not found**: run `/models` or check `settings.json`.
 - **A profile is never chosen for delegation**: check its role compatibility, its tool grant, and that it has a model binding with a capability — see [bindings.md](bindings.md).

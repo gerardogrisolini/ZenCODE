@@ -412,12 +412,9 @@ package struct ZenCrontabDocument: Sendable, Equatable {
     ///
     /// The caller must have validated that `job.prompt` and `job.promptFile`
     /// are single lines; this method does not reject line breaks.
-    package mutating func appendEntry(
-        schedule: ZenCronSchedule,
-        job: ZenCronJobCommand,
-        id: UUID = UUID(),
-        createdAt: Date = .now
-    ) {
+    package mutating func appendEntry(schedule: ZenCronSchedule, job: ZenCronJobCommand) {
+        let id = UUID()
+        let createdAt = Date.now
         let timestamp = Self.makeDateFormatter(fractionalSeconds: false).string(from: createdAt)
         let cronCommand = ZenCronJobCommand.cronEscape(job.encode())
         let entry = ZenCronEntry(

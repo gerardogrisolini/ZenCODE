@@ -73,11 +73,6 @@ public actor TurnFileChangeCoordinator {
         guard didPublishSummary else { return [:] }
         return await tracker.finalImagesByDisplayPath
     }
-
-    /// The Git processes the tracker launched, as an internal test seam.
-    func gitInvocationCount() async -> Int {
-        await tracker.gitInvocationCount
-    }
 }
 
 public enum TurnFileChangeUndoError: LocalizedError, Sendable, Equatable {

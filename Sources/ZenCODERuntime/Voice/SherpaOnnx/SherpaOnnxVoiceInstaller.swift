@@ -16,31 +16,17 @@ import Crypto
 import Dispatch
 import Foundation
 
-/// Streams a download. Production uses `SherpaOnnxHTTPDownloader`; tests
-/// inject local data.
-package protocol SherpaOnnxAssetDownloading: Sendable {
-    /// Delivers the body of `url` to `onChunk`, refusing more than
-    /// `maximumByteCount` bytes.
-    func download(
-        _ url: URL,
-        maximumByteCount: Int64,
-        onChunk: (Data) throws -> Void
-    ) async throws
-}
-
 /// HTTPS download over the shared SwiftNIO transport. GitHub release
 /// downloads redirect to a signed storage URL, so redirects are followed
 /// (HTTPS only, bounded); a body that stalls for a minute is aborted.
-struct SherpaOnnxHTTPDownloader: SherpaOnnxAssetDownloading {
+struct SherpaOnnxHTTPDownloader {
     static let maximumRedirects = 5
     static let idleTimeoutNanoseconds: UInt64 = 60 * 1_000_000_000
 
-    let transport: RemoteTransportCore
+    let transport = RemoteTransportCore()
 
-    init(transport: RemoteTransportCore = RemoteTransportCore()) {
-        self.transport = transport
-    }
-
+    /// Delivers the body of `url` to `onChunk`, refusing more than
+    /// `maximumByteCount` bytes.
     func download(
         _ url: URL,
         maximumByteCount: Int64,
@@ -106,14 +92,10 @@ package struct SherpaOnnxVoiceInstaller: Sendable {
     ]
 
     let installation: SherpaOnnxVoiceInstallation
-    let downloader: any SherpaOnnxAssetDownloading
+    let downloader = SherpaOnnxHTTPDownloader()
 
-    package init(
-        installation: SherpaOnnxVoiceInstallation,
-        downloader: any SherpaOnnxAssetDownloading = SherpaOnnxHTTPDownloader()
-    ) {
+    package init(installation: SherpaOnnxVoiceInstallation) {
         self.installation = installation
-        self.downloader = downloader
     }
 
     /// Installs every transcription file that is missing or not usable, which
@@ -241,11 +223,11 @@ package struct SherpaOnnxVoiceInstaller: Sendable {
 
     /// `tar` and `bzip2` unpack the `.tar.bz2` archives; both are checked
     /// before anything is downloaded.
-    static func checkUnpackingTools(fileManager: FileManager = .default) throws {
-        guard SupportDirectoryArchive.locateTarExecutable(fileManager: fileManager) != nil else {
+    static func checkUnpackingTools() throws {
+        guard SupportDirectoryArchive.locateTarExecutable(fileManager: FileManager.default) != nil else {
             throw SherpaOnnxVoiceInstallError.missingTool("tar")
         }
-        guard bzip2Candidates.contains(where: { fileManager.isExecutableFile(atPath: $0) }) else {
+        guard bzip2Candidates.contains(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
             throw SherpaOnnxVoiceInstallError.missingTool("bzip2")
         }
     }

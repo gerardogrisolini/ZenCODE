@@ -17,6 +17,9 @@ protocol MemoryPersistence: Sendable {
 /// ZenCODE processes. The closure is deliberately synchronous: it executes
 /// while the durable store's exclusive lock is held, so loading, mutation and
 /// atomic replacement form one read-modify-write transaction.
+///
+/// `initialGraph` seeds a store that has never held a durable graph. A durable
+/// graph that existed and is gone was deleted: it must not be seeded again.
 protocol MemoryTransactionalPersistence: MemoryPersistence {
     func transaction<T: Sendable>(
         initialGraph: MemoryGraph?,
@@ -88,6 +91,11 @@ package actor JSONMemoryPersistence: MemoryReadOnlyReloadPersistence {
     /// one recorded here, so a save that changes no vector leaves it alone.
     private var knownVectors: (identity: FileIdentity, data: Data)?
 
+    /// Whether this persistence has ever read or published the graph file. From
+    /// then on a missing file means that the graph was deleted, here or by
+    /// another process, and no longer that it was never saved.
+    private var hasSeenDurableGraph = false
+
     /// Number of graphs decoded from disk. Test seam only.
     private(set) var diskDecodeCount = 0
 
@@ -153,22 +161,43 @@ package actor JSONMemoryPersistence: MemoryReadOnlyReloadPersistence {
     /// Performs a full transaction while holding a separate, stable lock file.
     /// Locking `url` itself would be ineffective because `Data.WritingOptions.atomic`
     /// replaces that inode on every save. The adjacent lock inode is never
-    /// replaced, so `flock` coordinates macOS and Linux processes correctly.
+    /// replaced while its directory exists, so `flock` coordinates macOS and
+    /// Linux processes correctly; a lock deleted with its directory is noticed
+    /// by `withExclusiveFileLock`.
+    ///
+    /// A graph this persistence has seen and that is now missing was deleted. The
+    /// caller's `initialGraph` still holds its entries, so it is ignored and the
+    /// body runs on an empty graph. If the body adds no entry (a flush of recall
+    /// maintenance, whose entries are gone, only moves counters) nothing is
+    /// published, and the deleted directory is not left behind again.
     public func transaction<T: Sendable>(
         initialGraph: MemoryGraph? = nil,
         _ body: @Sendable (inout MemoryGraph) throws -> T
     ) async throws -> (result: T, graph: MemoryGraph, didChange: Bool) {
         try withExclusiveFileLock {
             // An initial graph can live only in the engine until its first
-            // mutation. Seed only a genuinely absent file; once any process has
+            // mutation. Seed only a file that never existed; once any process has
             // committed, always reload that durable graph under this lock.
-            var graph = if FileManager.default.fileExists(atPath: url.path) {
-                try loadSynchronously()
+            let fileExists = FileManager.default.fileExists(atPath: url.path)
+            let wasDeleted = !fileExists && hasSeenDurableGraph
+            var published = false
+            defer {
+                if wasDeleted, !published { removeDirectoryHoldingOnlyTheLock() }
+            }
+            var graph: MemoryGraph
+            if fileExists {
+                graph = try loadSynchronously()
+            } else if wasDeleted {
+                forgetDurableCopies()
+                graph = MemoryGraph()
             } else {
-                initialGraph ?? MemoryGraph()
+                graph = initialGraph ?? MemoryGraph()
             }
             let original = graph
             let result = try body(&graph)
+            if wasDeleted, graph.memories.isEmpty {
+                return (result, original, false)
+            }
             let didChange = graph != original
             if didChange {
                 // Last controllable boundary before the graph becomes durable.
@@ -181,12 +210,20 @@ package actor JSONMemoryPersistence: MemoryReadOnlyReloadPersistence {
                 // publish, which is the commit point.
                 try Task.checkCancellation()
                 try saveSynchronously(graph)
+                published = true
             }
             return (result, graph, didChange)
         }
     }
 
-    private var lockURL: URL {
+    /// Drops the decoded graph and the vectors bytes of a graph that no longer
+    /// exists on disk.
+    func forgetDurableCopies() {
+        cached = nil
+        knownVectors = nil
+    }
+
+    var lockURL: URL {
         url.appendingPathExtension("lock")
     }
 
@@ -202,6 +239,7 @@ package actor JSONMemoryPersistence: MemoryReadOnlyReloadPersistence {
                 cached = nil
                 return MemoryGraph()
             }
+            hasSeenDurableGraph = true
             let before = StoreIdentity(
                 graph: graphIdentity,
                 vectors: Self.identityIfPresent(ofFileAt: vectorsURL.path)
@@ -345,9 +383,10 @@ package actor JSONMemoryPersistence: MemoryReadOnlyReloadPersistence {
         _ = try publishPrivately(graphData, to: backup.graph, checkingCancellation: false)
     }
 
+    /// Publishes `graph`. The caller holds the lock, which prepared the
+    /// directory: it is not created again here, so a directory removed by hand
+    /// during a transaction fails the save instead of coming back with its data.
     private func saveSynchronously(_ graph: MemoryGraph) throws {
-        let directory = url.deletingLastPathComponent()
-        try Self.prepareOwnerOnlyDirectory(directory)
         let vectorsData = try MemoryVectorFile.encode(graph)
         let graphData = try Self.encodeGraph(graph)
         // The vectors file first, then the JSON. Whatever a crash or an unlocked
@@ -377,6 +416,7 @@ package actor JSONMemoryPersistence: MemoryReadOnlyReloadPersistence {
             to: url,
             checkingCancellation: !publishedVectors
         )
+        hasSeenDurableGraph = true
         // Re-prime from the bytes just published, so the next read — typically
         // the next turn's recall — pays no decode. Decoding what this build has
         // just encoded cannot fail; should it ever, the cache is dropped rather
@@ -464,7 +504,7 @@ package actor JSONMemoryPersistence: MemoryReadOnlyReloadPersistence {
     }
 
     /// Creates the graph directory owner-only, or tightens an existing one.
-    private static func prepareOwnerOnlyDirectory(_ directory: URL) throws {
+    static func prepareOwnerOnlyDirectory(_ directory: URL) throws {
         let fileManager = FileManager.default
         guard fileManager.fileExists(atPath: directory.path) else {
             try fileManager.createDirectory(
@@ -488,49 +528,5 @@ package actor JSONMemoryPersistence: MemoryReadOnlyReloadPersistence {
         restrictIfPermissive(graphURL, to: 0o600)
         restrictIfPermissive(vectorsURL, to: 0o600)
         restrictIfPermissive(lockURL, to: 0o600)
-    }
-
-    /// Clears every mode bit outside `allowed`. Never adds a bit, never throws:
-    /// a store that cannot be tightened (foreign owner, read-only mount) must
-    /// still be readable.
-    @discardableResult
-    private static func restrictIfPermissive(_ url: URL, to allowed: Int) -> Bool {
-        let fileManager = FileManager.default
-        guard let attributes = try? fileManager.attributesOfItem(atPath: url.path),
-              let current = (attributes[.posixPermissions] as? NSNumber)?.intValue else {
-            return false
-        }
-        let restricted = current & allowed
-        guard restricted != current else { return false }
-        return (try? fileManager.setAttributes(
-            [.posixPermissions: restricted],
-            ofItemAtPath: url.path
-        )) != nil
-    }
-
-    private static func errnoError() -> POSIXError {
-        POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-    }
-
-    private func withExclusiveFileLock<T>(_ body: () throws -> T) throws -> T {
-        try Self.prepareOwnerOnlyDirectory(lockURL.deletingLastPathComponent())
-        let descriptor = open(lockURL.path, O_CREAT | O_RDWR, 0o600)
-        guard descriptor >= 0 else { throw Self.errnoError() }
-        defer { _ = close(descriptor) }
-        // `open(..., 0600)` only governs creation, so a lock file left
-        // group/other-writable by an older build keeps that mode. Tighten it
-        // here too; like every other upgrade this is best effort and never
-        // turns a permission quirk into a failed memory operation.
-        Self.restrictIfPermissive(lockURL, to: 0o600)
-        guard flock(descriptor, LOCK_EX) == 0 else {
-            throw Self.errnoError()
-        }
-        defer { _ = flock(descriptor, LOCK_UN) }
-        return try body()
-    }
-
-    /// Minimal envelope used only to read `graph_version` before full decoding.
-    private struct GraphVersionEnvelope: Decodable {
-        let graphVersion: UInt32?
     }
 }

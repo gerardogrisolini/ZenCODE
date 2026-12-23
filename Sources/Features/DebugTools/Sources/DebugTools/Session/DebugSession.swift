@@ -1,261 +1,31 @@
 import Foundation
 import ToolCore
 
-/// Bounded log of program and adapter output with absolute byte offsets, so a
-/// caller can page through it even after old entries were dropped.
-struct OutputBuffer: Sendable {
-    struct Entry: Sendable {
-        let offset: Int
-        let category: String
-        let text: String
-    }
-
-    struct Slice: Sendable, Equatable {
-        var text: String
-        var nextOffset: Int
-        var firstAvailableOffset: Int
-        var endOffset: Int
-        /// True when `offset` pointed at output that was already dropped.
-        var skippedDropped: Bool
-    }
-
-    let capacity: Int
-    private(set) var entries: [Entry] = []
-    private(set) var endOffset = 0
-    private var storedBytes = 0
-
-    init(capacity: Int = DebugLimits.outputBufferBytes) {
-        self.capacity = capacity
-    }
-
-    var firstAvailableOffset: Int { entries.first?.offset ?? endOffset }
-
-    mutating func append(category: String, text: String) {
-        guard !text.isEmpty else { return }
-        var text = text
-        if text.utf8.count > capacity {
-            text = String(decoding: Array(text.utf8.suffix(capacity)), as: UTF8.self)
-        }
-        let size = text.utf8.count
-        entries.append(Entry(offset: endOffset, category: category, text: text))
-        endOffset += size
-        storedBytes += size
-        while storedBytes > capacity, entries.count > 1 {
-            storedBytes -= entries.removeFirst().text.utf8.count
-        }
-    }
-
-    /// Output from `offset`, limited in bytes and lines. A `[category]` header
-    /// line marks every change of category; headers do not consume offsets.
-    func read(from offset: Int, categories: Set<String>? = nil, maxBytes: Int, maxLines: Int) -> Slice {
-        let start = max(offset, 0)
-        var slice = Slice(
-            text: "", nextOffset: max(start, firstAvailableOffset), firstAvailableOffset: firstAvailableOffset,
-            endOffset: endOffset, skippedDropped: start < firstAvailableOffset
-        )
-        var usedBytes = 0
-        var usedLines = 0
-        var lastCategory: String?
-        for entry in entries {
-            let size = entry.text.utf8.count
-            guard entry.offset + size > start else { continue }
-            guard categories?.contains(entry.category) ?? true else {
-                slice.nextOffset = entry.offset + size
-                continue
-            }
-            var text = Substring(entry.text)
-            var entryStart = entry.offset
-            if start > entry.offset {
-                let bytes = Array(entry.text.utf8.dropFirst(start - entry.offset))
-                text = Substring(String(decoding: bytes, as: UTF8.self))
-                entryStart = start
-            }
-            let (piece, complete) = Self.prefix(text, maxBytes: maxBytes - usedBytes, maxLines: maxLines - usedLines)
-            if !piece.isEmpty {
-                if lastCategory != entry.category {
-                    if !slice.text.isEmpty, !slice.text.hasSuffix("\n") { slice.text += "\n" }
-                    slice.text += "[\(entry.category)]\n"
-                    lastCategory = entry.category
-                }
-                slice.text += piece
-                usedBytes += piece.utf8.count
-                usedLines += piece.reduce(0) { $1 == "\n" ? $0 + 1 : $0 }
-            }
-            slice.nextOffset = entryStart + piece.utf8.count
-            if !complete { break }
-        }
-        return slice
-    }
-
-    /// The longest prefix within both budgets, cut at a character boundary.
-    private static func prefix(_ text: Substring, maxBytes: Int, maxLines: Int) -> (String, complete: Bool) {
-        var result = ""
-        var bytes = 0
-        var lines = 0
-        for character in text {
-            let size = String(character).utf8.count
-            if bytes + size > maxBytes || lines >= maxLines { return (result, false) }
-            result.append(character)
-            bytes += size
-            if character == "\n" { lines += 1 }
-        }
-        return (result, true)
-    }
-}
-
-struct StopInfo: Sendable, Equatable {
-    var reason: String
-    var description: String?
-    var text: String?
-    var threadId: Int?
-    var hitBreakpointIds: [Int] = []
-}
-
-enum SessionStatus: Sendable, Equatable {
-    case starting
-    case running
-    case stopped(StopInfo)
-    case ended(exitCode: Int?)
-
-    var label: String {
-        switch self {
-        case .starting: return "starting"
-        case .running: return "running"
-        case .stopped: return "stopped"
-        case .ended: return "ended"
-        }
-    }
-}
-
-struct SourceBreakpoint: Sendable, Equatable {
-    var line: Int
-    var condition: String?
-    var hitCondition: String?
-    var logMessage: String?
-    var id: Int?
-    var verified: Bool?
-    var actualLine: Int?
-    var message: String?
-    /// The alias of the file the adapter verified the breakpoint with, when
-    /// it is not the path the breakpoint was set with.
-    var resolvedPath: String?
-    /// What the adapter answered for each alias of the file the breakpoint
-    /// was sent with, in alias order. `id`, `verified`, `actualLine` and
-    /// `message` above summarise them as one logical breakpoint.
-    var aliasStates: [BreakpointAliasState] = []
-
-    /// The alias that defines the logical state: the first verified one,
-    /// otherwise the first the breakpoint was sent with.
-    var primaryState: BreakpointAliasState? {
-        aliasStates.first { $0.verified == true } ?? aliasStates.first
-    }
-
-    var verifiedAlias: String? { aliasStates.first { $0.verified == true }?.path }
-
-    mutating func summarise(displayPath: String) {
-        let primary = primaryState
-        id = primary?.id
-        verified = primary?.verified
-        actualLine = primary?.line
-        message = primary?.message
-        resolvedPath = primary?.verified == true && primary?.path != displayPath ? primary?.path : nil
-    }
-}
-
-/// The adapter's answer for a source breakpoint under one path of its file.
-struct BreakpointAliasState: Sendable, Equatable {
-    var path: String
-    var id: Int?
-    var verified: Bool?
-    var line: Int?
-    var message: String?
-}
-
-/// One source file with breakpoints: the path the user named it with and
-/// every path that names the same file.
-struct SourceFileBreakpoints: Sendable, Equatable {
-    var path: String
-    var aliases: [String]
-    var breakpoints: [SourceBreakpoint] = []
-}
-
-struct FunctionBreakpoint: Sendable, Equatable {
-    var name: String
-    var condition: String?
-    var hitCondition: String?
-    var id: Int?
-    var verified: Bool?
-    var message: String?
-}
-
-/// Breakpoints requested in one call (`debug.start` or `debug.breakpoints`).
-struct BreakpointRequest: Sendable, Equatable {
-    var source: [(file: String, breakpoint: SourceBreakpoint)] = []
-    var functions: [FunctionBreakpoint] = []
-    var exceptionFilters: [String]?
-
-    var isEmpty: Bool { source.isEmpty && functions.isEmpty && exceptionFilters == nil }
-
-    static func == (lhs: BreakpointRequest, rhs: BreakpointRequest) -> Bool {
-        lhs.source.map(\.file) == rhs.source.map(\.file) && lhs.source.map(\.breakpoint) == rhs.source.map(\.breakpoint)
-            && lhs.functions == rhs.functions && lhs.exceptionFilters == rhs.exceptionFilters
-    }
-}
-
-struct StackFrameInfo: Sendable, Equatable {
-    var id: Int
-    var name: String
-    var path: String?
-    var line: Int?
-
-    var location: String {
-        guard let path else { return "<no source>" }
-        return line.map { "\(path):\($0)" } ?? path
-    }
-}
-
-struct VariableInfo: Sendable, Equatable {
-    var name: String
-    var value: String
-    var type: String?
-    var reference: Int
-}
-
-struct SessionDescriptor: Sendable {
-    enum Mode: String, Sendable { case launch, attach }
-
-    let id: String
-    let adapter: ResolvedAdapter
-    let mode: Mode
-    let program: String?
-    let createdAt: Date
-}
-
 /// One debug session: a DAP connection, the adapter process, and the state
 /// derived from the adapter's events.
 actor DebugSession {
     nonisolated let descriptor: SessionDescriptor
-    private let connection: DAPConnection
-    private let process: SpawnedProcess?
-    private let watchdog: Watchdog?
+    let connection: DAPConnection
+    let process: SpawnedProcess?
+    let watchdog: Watchdog?
 
-    private(set) var status: SessionStatus = .starting
+    var status: SessionStatus = .starting
     private(set) var version = 0
     private(set) var capabilities: [String: JSONValue] = [:]
     private(set) var lastActivity = Date()
-    private(set) var isClosed = false
-    private(set) var endNote: String?
+    var isClosed = false
+    var endNote: String?
     private(set) var debuggeePID: Int32?
-    private var exitCode: Int?
+    var exitCode: Int?
     private var initializedSeen = false
     private var launchResult: Result<Void, Error>?
     private var output = OutputBuffer()
     private var reportedOutputOffset = 0
-    private var sourceFiles: [SourceFileBreakpoints] = []
-    private var sourceSyncBusy = false
-    private var sourceSyncWaiters: [CheckedContinuation<Void, Never>] = []
-    private var functionBreakpoints: [FunctionBreakpoint] = []
-    private var exceptionFilters: [String] = []
+    var sourceFiles: [SourceFileBreakpoints] = []
+    var sourceSyncBusy = false
+    var sourceSyncWaiters: [CheckedContinuation<Void, Never>] = []
+    var functionBreakpoints: [FunctionBreakpoint] = []
+    var exceptionFilters: [String] = []
     private var knownThreads: Set<Int> = []
     private var lastStoppedThread: Int?
     private var waiters: [Int: CheckedContinuation<Void, Never>] = [:]
@@ -360,7 +130,7 @@ actor DebugSession {
         launchResult = result
     }
 
-    private var isEnded: Bool {
+    var isEnded: Bool {
         if case .ended = status { return true }
         return false
     }
@@ -445,7 +215,7 @@ actor DebugSession {
         }
     }
 
-    private func bump() {
+    func bump() {
         version += 1
         let pending = waiters
         waiters.removeAll()
@@ -501,7 +271,7 @@ actor DebugSession {
         }
     }
 
-    private func requireActive(_ action: String) throws {
+    func requireActive(_ action: String) throws {
         if isEnded || isClosed {
             throw DebugToolsError.invalidState("Session \(id) has ended; \(action) is not possible.")
         }
@@ -676,300 +446,6 @@ actor DebugSession {
         )
     }
 
-    // MARK: - Breakpoints
-
-    var breakpointSnapshot: (source: [String: [SourceBreakpoint]], functions: [FunctionBreakpoint], exceptions: [String]) {
-        var source: [String: [SourceBreakpoint]] = [:]
-        for file in sourceFiles { source[file.path] = file.breakpoints }
-        return (source, functionBreakpoints, exceptionFilters)
-    }
-
-    /// The aliases each file with breakpoints is known to the adapter by.
-    var sourceFileAliases: [String: [String]] {
-        var result: [String: [String]] = [:]
-        for file in sourceFiles { result[file.path] = file.aliases }
-        return result
-    }
-
-    /// Index of the entry for `file` (a lexical path): the entry set with
-    /// that path, or with any other path of the same file.
-    private func sourceFileIndex(_ file: String, aliases: [String]) -> Int? {
-        sourceFiles.firstIndex { $0.path == file }
-            ?? sourceFiles.firstIndex { entry in entry.aliases.contains { aliases.contains($0) } }
-    }
-
-    /// Adds or replaces breakpoints, then synchronises every touched file.
-    func apply(_ request: BreakpointRequest) async throws {
-        try requireActive("setting breakpoints")
-        var touched: [String] = []
-        for (file, breakpoint) in request.source {
-            if breakpoint.condition != nil, !capability("supportsConditionalBreakpoints") {
-                throw unsupportedBreakpoint("conditional breakpoints")
-            }
-            if breakpoint.hitCondition != nil, !capability("supportsHitConditionalBreakpoints") {
-                throw unsupportedBreakpoint("hit-count breakpoints")
-            }
-            if breakpoint.logMessage != nil, !capability("supportsLogPoints") {
-                throw unsupportedBreakpoint("logpoints")
-            }
-            let aliases = SourcePaths.aliases(of: file)
-            let index: Int
-            if let existing = sourceFileIndex(file, aliases: aliases) {
-                index = existing
-                for alias in aliases where !sourceFiles[index].aliases.contains(alias) {
-                    sourceFiles[index].aliases.append(alias)
-                }
-            } else {
-                sourceFiles.append(SourceFileBreakpoints(path: file, aliases: aliases))
-                index = sourceFiles.count - 1
-            }
-            var list = sourceFiles[index].breakpoints
-            list.removeAll { $0.line == breakpoint.line }
-            list.append(breakpoint)
-            sourceFiles[index].breakpoints = list.sorted { $0.line < $1.line }
-            let path = sourceFiles[index].path
-            if !touched.contains(path) { touched.append(path) }
-        }
-        if !request.functions.isEmpty {
-            guard capability("supportsFunctionBreakpoints") else { throw unsupportedBreakpoint("function breakpoints") }
-            for function in request.functions {
-                functionBreakpoints.removeAll { $0.name == function.name }
-                functionBreakpoints.append(function)
-            }
-        }
-        if let filters = request.exceptionFilters {
-            let declared = declaredExceptionFilters.map(\.filter)
-            let unknown = filters.filter { !declared.contains($0) }
-            guard unknown.isEmpty else {
-                throw DebugToolsError.invalidArgument(
-                    "unknown exception filters \(unknown.joined(separator: ", ")). The adapter declares: "
-                        + (declared.isEmpty ? "none" : declared.joined(separator: ", ")) + "."
-                )
-            }
-            exceptionFilters = filters
-        }
-        for file in touched { try await syncSource(file) }
-        if !request.functions.isEmpty { try await syncFunctions() }
-        if request.exceptionFilters != nil { try await syncExceptions() }
-    }
-
-    /// Removes breakpoints. With no selector, removes everything.
-    func clear(file: String?, line: Int?, function: String?, exceptions: Bool, all: Bool) async throws {
-        try requireActive("clearing breakpoints")
-        if all {
-            for path in sourceFiles.map(\.path) {
-                if let index = sourceFiles.firstIndex(where: { $0.path == path }) { sourceFiles[index].breakpoints = [] }
-                try await syncSource(path)
-            }
-            sourceFiles.removeAll()
-            if !functionBreakpoints.isEmpty {
-                functionBreakpoints.removeAll()
-                try await syncFunctions()
-            }
-            if !exceptionFilters.isEmpty {
-                exceptionFilters.removeAll()
-                try await syncExceptions()
-            }
-            return
-        }
-        if let file {
-            if let index = sourceFileIndex(file, aliases: SourcePaths.aliases(of: file)) {
-                let path = sourceFiles[index].path
-                if let line {
-                    sourceFiles[index].breakpoints.removeAll { $0.line == line || $0.actualLine == line }
-                } else {
-                    sourceFiles[index].breakpoints.removeAll()
-                }
-                try await syncSource(path)
-                sourceFiles.removeAll { $0.path == path && $0.breakpoints.isEmpty }
-            } else {
-                // Nothing recorded for this file: still tell the adapter, as before.
-                _ = try await sendSourceBreakpoints(file, [])
-            }
-        }
-        if let function {
-            functionBreakpoints.removeAll { $0.name == function }
-            try await syncFunctions()
-        }
-        if exceptions {
-            exceptionFilters.removeAll()
-            try await syncExceptions()
-        }
-    }
-
-    private func unsupportedBreakpoint(_ what: String) -> DebugToolsError {
-        .unsupported("The \(descriptor.adapter.kind.rawValue) adapter does not support \(what).")
-    }
-
-    /// Sends the breakpoints of one file to the adapter under every alias of
-    /// the file, so the adapter resolves the one its debug symbols record.
-    /// A breakpoint already verified under an alias is sent only under that
-    /// one; when several aliases verify the same breakpoint, one is kept, so
-    /// a logical breakpoint never stops (or logs) twice.
-    private func syncSource(_ path: String) async throws {
-        await acquireSourceSync()
-        defer { releaseSourceSync() }
-        for attempt in 0 ..< 2 {
-            guard let entry = sourceFiles.first(where: { $0.path == path }) else { return }
-            let known = Dictionary(entry.breakpoints.map { ($0.line, $0.verifiedAlias) }, uniquingKeysWith: { first, _ in first })
-            for alias in entry.aliases {
-                guard let current = sourceFiles.first(where: { $0.path == path }) else { return }
-                let list = current.breakpoints.filter { breakpoint in
-                    guard let verifiedAlias = known[breakpoint.line] ?? nil else { return true }
-                    return verifiedAlias == alias
-                }
-                let results = try await sendSourceBreakpoints(alias, list)
-                record(results, for: list.map(\.line), alias: alias, path: path)
-            }
-            // A breakpoint that lost its verification is offered again under every alias.
-            let lost = sourceFiles.first { $0.path == path }?.breakpoints.contains { breakpoint in
-                (known[breakpoint.line] ?? nil) != nil && breakpoint.verifiedAlias == nil
-            } ?? false
-            if attempt == 0, !lost { break }
-        }
-        try await withdrawDuplicates(path)
-    }
-
-    /// Keeps a breakpoint that several aliases verified under the first of
-    /// them only. The caller holds the source synchronisation.
-    private func withdrawDuplicates(_ path: String) async throws {
-        guard let entry = sourceFiles.first(where: { $0.path == path }) else { return }
-        for alias in entry.aliases {
-            guard let current = sourceFiles.first(where: { $0.path == path }) else { return }
-            let sent = current.breakpoints.filter { breakpoint in breakpoint.aliasStates.contains { $0.path == alias } }
-            let kept = sent.filter { breakpoint in
-                breakpoint.verifiedAlias == alias || breakpoint.aliasStates.first { $0.path == alias }?.verified != true
-            }
-            guard kept.count != sent.count else { continue }
-            let results = try await sendSourceBreakpoints(alias, kept)
-            record(results, for: kept.map(\.line), alias: alias, path: path)
-        }
-    }
-
-    /// Same clean-up when the aliases were verified later, by `breakpoint`
-    /// events (gdb resolves pending breakpoints once the symbols are loaded).
-    private func withdrawDuplicatesAfterEvent(_ path: String) async {
-        await acquireSourceSync()
-        defer { releaseSourceSync() }
-        guard !isEnded, !isClosed else { return }
-        try? await withdrawDuplicates(path)
-    }
-
-    /// Source synchronisations run one at a time: each spans several
-    /// requests, and the actor is re-entrant while it waits for the answers.
-    private func acquireSourceSync() async {
-        guard sourceSyncBusy else {
-            sourceSyncBusy = true
-            return
-        }
-        await withCheckedContinuation { sourceSyncWaiters.append($0) }
-    }
-
-    private func releaseSourceSync() {
-        if sourceSyncWaiters.isEmpty {
-            sourceSyncBusy = false
-        } else {
-            sourceSyncWaiters.removeFirst().resume()
-        }
-    }
-
-    private func sendSourceBreakpoints(_ file: String, _ list: [SourceBreakpoint]) async throws -> [JSONValue] {
-        let payload: [JSONValue] = list.map { breakpoint in
-            var object: [String: JSONValue] = ["line": .int(breakpoint.line)]
-            if let condition = breakpoint.condition { object["condition"] = .string(condition) }
-            if let hitCondition = breakpoint.hitCondition { object["hitCondition"] = .string(hitCondition) }
-            if let logMessage = breakpoint.logMessage { object["logMessage"] = .string(logMessage) }
-            return .object(object)
-        }
-        let body = try await connection.request("setBreakpoints", .object([
-            "source": .object(["path": .string(file), "name": .string((file as NSString).lastPathComponent)]),
-            "breakpoints": .array(payload),
-            "lines": .array(list.map { .int($0.line) }),
-            "sourceModified": .bool(false)
-        ]))
-        return body["breakpoints"]?.arrayValue ?? []
-    }
-
-    /// Stores the adapter's answer for `alias`: the breakpoints on `lines`
-    /// get the matching result, every other breakpoint of the file is no
-    /// longer set under that alias.
-    private func record(_ results: [JSONValue], for lines: [Int], alias: String, path: String) {
-        guard let fileIndex = sourceFiles.firstIndex(where: { $0.path == path }) else { return }
-        for index in sourceFiles[fileIndex].breakpoints.indices {
-            var breakpoint = sourceFiles[fileIndex].breakpoints[index]
-            let position = lines.firstIndex(of: breakpoint.line)
-            let existing = breakpoint.aliasStates.firstIndex { $0.path == alias }
-            if let position {
-                let result = position < results.count ? results[position] : nil
-                let state = BreakpointAliasState(
-                    path: alias,
-                    id: result?["id"]?.intValue,
-                    verified: result?["verified"]?.boolValue,
-                    line: result?["line"]?.intValue,
-                    message: result?["message"]?.stringValue
-                )
-                if let existing { breakpoint.aliasStates[existing] = state } else { breakpoint.aliasStates.append(state) }
-            } else if let existing {
-                breakpoint.aliasStates.remove(at: existing)
-            }
-            breakpoint.summarise(displayPath: path)
-            sourceFiles[fileIndex].breakpoints[index] = breakpoint
-        }
-    }
-
-    private func syncFunctions() async throws {
-        let payload: [JSONValue] = functionBreakpoints.map { breakpoint in
-            var object: [String: JSONValue] = ["name": .string(breakpoint.name)]
-            if let condition = breakpoint.condition { object["condition"] = .string(condition) }
-            if let hitCondition = breakpoint.hitCondition { object["hitCondition"] = .string(hitCondition) }
-            return .object(object)
-        }
-        let body = try await connection.request("setFunctionBreakpoints", .object(["breakpoints": .array(payload)]))
-        let results = body["breakpoints"]?.arrayValue ?? []
-        for index in functionBreakpoints.indices where index < results.count {
-            functionBreakpoints[index].id = results[index]["id"]?.intValue
-            functionBreakpoints[index].verified = results[index]["verified"]?.boolValue
-            functionBreakpoints[index].message = results[index]["message"]?.stringValue
-        }
-    }
-
-    private func syncExceptions() async throws {
-        _ = try await connection.request(
-            "setExceptionBreakpoints", .object(["filters": .array(exceptionFilters.map { .string($0) })])
-        )
-    }
-
-    /// Applies a `breakpoint` event (for example a pending breakpoint resolved
-    /// when a library is loaded).
-    private func update(breakpoint: JSONValue) {
-        guard let id = breakpoint["id"]?.intValue else { return }
-        for fileIndex in sourceFiles.indices {
-            for index in sourceFiles[fileIndex].breakpoints.indices {
-                guard let stateIndex = sourceFiles[fileIndex].breakpoints[index].aliasStates.firstIndex(where: { $0.id == id })
-                else { continue }
-                var updated = sourceFiles[fileIndex].breakpoints[index]
-                if let verified = breakpoint["verified"]?.boolValue { updated.aliasStates[stateIndex].verified = verified }
-                if let line = breakpoint["line"]?.intValue { updated.aliasStates[stateIndex].line = line }
-                if let message = breakpoint["message"]?.stringValue {
-                    updated.aliasStates[stateIndex].message = message
-                } else if breakpoint["verified"]?.boolValue == true {
-                    // The message explained why it was not verified.
-                    updated.aliasStates[stateIndex].message = nil
-                }
-                let path = sourceFiles[fileIndex].path
-                updated.summarise(displayPath: path)
-                sourceFiles[fileIndex].breakpoints[index] = updated
-                if updated.aliasStates.count(where: { $0.verified == true }) > 1 {
-                    Task { await withdrawDuplicatesAfterEvent(path) }
-                }
-                return
-            }
-        }
-        if let index = functionBreakpoints.firstIndex(where: { $0.id == id }) {
-            if let verified = breakpoint["verified"]?.boolValue { functionBreakpoints[index].verified = verified }
-        }
-    }
-
     // MARK: - Output
 
     func readOutput(from offset: Int?, categories: Set<String>?, maxBytes: Int, maxLines: Int) -> OutputBuffer.Slice {
@@ -981,61 +457,11 @@ actor DebugSession {
     }
 
     /// Program output not yet shown in a state summary, as a short tail.
-    func takeNewProgramOutput(maxBytes: Int = 2_000, maxLines: Int = 20) -> (text: String, more: Bool, nextOffset: Int) {
+    func takeNewProgramOutput() -> (text: String, more: Bool, nextOffset: Int) {
         let slice = output.read(
-            from: reportedOutputOffset, categories: ["stdout", "stderr"], maxBytes: maxBytes, maxLines: maxLines
+            from: reportedOutputOffset, categories: ["stdout", "stderr"], maxBytes: 2_000, maxLines: 20
         )
         reportedOutputOffset = slice.nextOffset
         return (slice.text, slice.nextOffset < slice.endOffset, slice.nextOffset)
-    }
-
-    // MARK: - Teardown
-
-    /// Disconnects and makes sure no process started for this session
-    /// survives. `terminateDebuggee` defaults to true for launch and false for
-    /// attach. Idempotent.
-    func close(terminateDebuggee: Bool?) async {
-        guard !isClosed else { return }
-        isClosed = true
-        let launched = descriptor.mode == .launch
-        let terminate = terminateDebuggee ?? launched
-
-        // Snapshot before `disconnect`: helpers that left the adapter's process
-        // group (macOS `debugserver --setsid`) are re-parented to pid 1 once
-        // the adapter exits and could no longer be found.
-        var victims: [Int32] = []
-        if let process, process.isRunning {
-            victims = ProcessTree.descendants(of: process.pid)
-        }
-        if launched, terminate, let debuggeePID, !victims.contains(debuggeePID), ProcessTree.isAlive(debuggeePID) {
-            victims.append(debuggeePID)
-        }
-
-        if await !connection.isClosed {
-            var arguments: [String: JSONValue] = [:]
-            if capability("supportTerminateDebuggee") { arguments["terminateDebuggee"] = .bool(terminate) }
-            _ = try? await connection.request("disconnect", .object(arguments), timeout: 3)
-        }
-        await connection.close()
-
-        if let process {
-            _ = await process.waitForExit(timeout: 2)
-            if launched, !terminate {
-                // The caller asked to leave a launched program alive: only the adapter itself goes.
-                if process.isRunning { ProcessTree.terminate(group: nil, pids: [process.pid], graceSeconds: 1) }
-            } else {
-                let pids = (process.isRunning ? [process.pid] : []) + victims.filter(ProcessTree.isAlive)
-                ProcessTree.terminate(group: process.pid, pids: pids, graceSeconds: 1.5)
-            }
-            watchdog?.unregister(process.pid)
-        } else if launched, terminate, !victims.isEmpty {
-            ProcessTree.terminate(group: nil, pids: victims, graceSeconds: 1.5)
-        }
-
-        if !isEnded {
-            endNote = endNote ?? "the session was closed"
-            status = .ended(exitCode: exitCode)
-        }
-        bump()
     }
 }

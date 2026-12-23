@@ -9,7 +9,6 @@
 //
 
 import Foundation
-import ToolCore
 
 extension RemoteGenerationClient {
     public func sendPrompt(

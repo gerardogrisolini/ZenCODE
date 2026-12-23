@@ -128,8 +128,7 @@ extension TurnFileChangeTracker {
     /// Every call of the tracker is read-only; `--no-optional-locks` keeps
     /// `git status` from taking `.git/index.lock` against another agent's commit.
     func runGit(arguments: [String]) async throws -> AsyncProcessResult {
-        gitInvocationCount += 1
-        return try await AsyncProcessRunner.run(
+        try await AsyncProcessRunner.run(
             executableURL: GitExecutableResolver.executableURL(),
             arguments: ["--no-optional-locks"] + arguments,
             environment: DeveloperToolEnvironment.processEnvironment(),
@@ -193,13 +192,7 @@ extension TurnFileChangeTracker {
             guard absolutePath == basePath || absolutePath.hasPrefix(basePath + "/") else {
                 continue
             }
-            guard snapshotsByPath[absolutePath] == nil else {
-                continue
-            }
-
-            var isDirectory: ObjCBool = false
-            let exists = fileManager.fileExists(atPath: absolutePath, isDirectory: &isDirectory)
-            if exists && isDirectory.boolValue {
+            guard existenceIfTrackable(absolutePath) != nil else {
                 continue
             }
 

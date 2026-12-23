@@ -81,13 +81,8 @@ package enum RealtimeVoicePCM {
         package let blockSampleCount: Int
         private var pending: [Float] = []
 
-        package init(blockSampleCount: Int = RealtimeVoicePCM.blockSampleCount) {
-            self.blockSampleCount = max(1, blockSampleCount)
-        }
-
-        /// Samples held back, fewer than a whole block.
-        package var pendingSampleCount: Int {
-            pending.count
+        package init() {
+            self.blockSampleCount = max(1, RealtimeVoicePCM.blockSampleCount)
         }
 
         /// Adds `samples` and returns every block they complete, encoded as

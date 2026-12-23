@@ -240,9 +240,7 @@ public enum TerminalCheckboxMenu {
         helpLines: [String]?,
         titleForSelection: ((Set<Value>) -> String)? = nil,
         reservedBottomRows: Int,
-        shouldCancel: (@Sendable () -> Bool)?,
-        rawInput: TerminalRawInput? = nil,
-        screen: TerminalPrimaryScreen? = nil
+        shouldCancel: (@Sendable () -> Bool)?
     ) -> (selected: Set<Value>, focused: Value)? {
         guard !items.isEmpty else {
             AgentOutput.standardError.writeString("\(title)\nNo selectable items.\n")
@@ -259,9 +257,7 @@ public enum TerminalCheckboxMenu {
             helpLines: helpLines,
             titleForSelection: titleForSelection,
             reservedBottomRows: reservedBottomRows,
-            shouldCancel: shouldCancel,
-            rawInput: rawInput,
-            screen: screen
+            shouldCancel: shouldCancel
         ), case let .multiple(selectedValues) = result.state,
            items.indices.contains(result.focusedIndex) else { return nil }
         return (selectedValues, items[result.focusedIndex].value)
@@ -308,9 +304,7 @@ public enum TerminalCheckboxMenu {
         focusedIndex initialFocusedIndex: Int,
         header: [String] = [],
         reservedBottomRows: Int,
-        shouldCancel: (@Sendable () -> Bool)?,
-        rawInput injectedRawInput: TerminalRawInput? = nil,
-        screen: TerminalPrimaryScreen? = nil
+        shouldCancel: (@Sendable () -> Bool)?
     ) -> SelectionState<Value>? {
         selectMenuCore(
             title: title,
@@ -319,9 +313,7 @@ public enum TerminalCheckboxMenu {
             focusedIndex: initialFocusedIndex,
             header: header,
             reservedBottomRows: reservedBottomRows,
-            shouldCancel: shouldCancel,
-            rawInput: injectedRawInput,
-            screen: screen
+            shouldCancel: shouldCancel
         )?.state
     }
 
@@ -339,9 +331,7 @@ public enum TerminalCheckboxMenu {
         helpLines helpLinesOverride: [String]? = nil,
         titleForSelection: ((Set<Value>) -> String)? = nil,
         reservedBottomRows: Int,
-        shouldCancel: (@Sendable () -> Bool)?,
-        rawInput injectedRawInput: TerminalRawInput? = nil,
-        screen: TerminalPrimaryScreen? = nil
+        shouldCancel: (@Sendable () -> Bool)?
     ) -> (state: SelectionState<Value>, focusedIndex: Int)? {
         var state = initialState
         var focusedIndex = initialFocusedIndex
@@ -351,11 +341,11 @@ public enum TerminalCheckboxMenu {
         var headerOffset = 0
         // Read once, on entry: where the menu was opened from.
         let frameTitle = TerminalMenuFrame.title
-        let modal = TerminalModalSession(screen: screen)
+        let modal = TerminalModalSession()
         defer { modal.close() }
         let layoutCancelled = modal.cancellationCheck
         let cancel: @Sendable () -> Bool = { layoutCancelled() || shouldCancel?() == true }
-        let rawInput = injectedRawInput ?? TerminalRawInput()
+        let rawInput = TerminalRawInput()
         return rawInput.withRawTerminal {
             while true {
                 if cancel() { return nil }
@@ -491,172 +481,4 @@ public enum TerminalCheckboxMenu {
             return nil
         }
     }
-
-    static func apply<Value: Hashable>(
-        key: Key,
-        items: [TerminalCheckboxMenuItem<Value>],
-        state: inout SelectionState<Value>,
-        focusedIndex: inout Int
-    ) -> SelectionAction {
-        switch key {
-        case .up:
-            focusedIndex = max(0, focusedIndex - 1)
-            if case .single = state { state = .single(items[focusedIndex].value) }
-        case .down:
-            focusedIndex = min(items.count - 1, focusedIndex + 1)
-            if case .single = state { state = .single(items[focusedIndex].value) }
-        case .toggle:
-            switch state {
-            case var .multiple(selectedValues):
-                let item = items[focusedIndex]
-                guard item.isSelectable else { break }
-                selectedValues.formSymmetricDifference([item.value])
-                state = .multiple(selectedValues)
-            case .single:
-                state = .single(items[focusedIndex].value)
-                return .submit
-            }
-        case .selectAll:
-            if case .multiple = state {
-                state = .multiple(Set(items.lazy.filter(\.isSelectable).map(\.value)))
-            }
-        case .selectNone:
-            if case .multiple = state { state = .multiple([]) }
-        case .submit:
-            if case .single = state { state = .single(items[focusedIndex].value) }
-            return .submit
-        case .cancel:
-            return .cancel
-        case .tab:
-            break
-        case .resize:
-            break
-        case .unknown:
-            break
-        }
-        return .continue
-    }
-
-    public static func promptLine(
-        title: String,
-        prompt: String,
-        defaultValue: String? = nil,
-        allowEmpty: Bool = true,
-        help: String? = nil,
-        reservedBottomRows: Int = 0
-    ) -> String? {
-        promptLine(
-            title: title,
-            prompt: prompt,
-            defaultValue: defaultValue,
-            allowEmpty: allowEmpty,
-            help: help,
-            reservedBottomRows: reservedBottomRows,
-            shouldCancel: nil
-        )
-    }
-
-    static func promptLine(
-        title: String,
-        prompt: String,
-        defaultValue: String?,
-        allowEmpty: Bool,
-        help: String?,
-        reservedBottomRows: Int,
-        shouldCancel: (@Sendable () -> Bool)?
-    ) -> String? {
-        let rawInput = TerminalRawInput()
-        guard rawInput.beginRawMode() else {
-            return fallbackPromptLine(
-                title: title, prompt: prompt, defaultValue: defaultValue,
-                allowEmpty: allowEmpty, help: help, reservedBottomRows: reservedBottomRows
-            )
-        }
-        let modal = TerminalModalSession()
-        let layoutCancelled = modal.cancellationCheck
-        let cancel: @Sendable () -> Bool = { layoutCancelled() || shouldCancel?() == true }
-        var inputBuffer = ""
-        defer {
-            rawInput.restoreRawMode()
-            modal.close()
-        }
-        let suffix = defaultValue.map { " [\($0)]" } ?? ""
-        let frameTitle = TerminalMenuFrame.title
-        func repaint(_ value: String) {
-            modal.update(.init(title: title, help: inputHelpLines(help),
-                lines: [.init(text: "\(prompt)\(suffix): ", itemIndex: 0)],
-                focusedIndex: 0, input: value, frameTitle: frameTitle))
-        }
-        while true {
-            if cancel() { return nil }
-            let generation = TerminalResizeCoordinator.shared.currentGeneration()
-            repaint(inputBuffer)
-            switch readInputLine(rawInput: rawInput, shouldCancel: cancel,
-                                 initialValue: inputBuffer, resizeGeneration: generation,
-                                 onChange: repaint) {
-            case let .resized(value): inputBuffer = value
-            case let .submitted(rawValue):
-                guard !modal.isCancelled else { return nil }
-                let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                inputBuffer = ""
-                if value == "?", help != nil { continue }
-                if value.isEmpty, let defaultValue { return modal.accepted(defaultValue) }
-                if value.isEmpty, allowEmpty { return modal.accepted("") }
-                if !value.isEmpty { return modal.accepted(value) }
-            case .cancel, .endOfInput: return nil
-            }
-        }
-    }
-
-    static func fallbackPromptLine(
-        title: String,
-        prompt: String,
-        defaultValue: String?,
-        allowEmpty: Bool,
-        help: String?,
-        reservedBottomRows: Int
-    ) -> String? {
-        readPromptLine(
-            title: title, prompt: prompt, defaultValue: defaultValue,
-            allowEmpty: allowEmpty, help: help, reservedBottomRows: reservedBottomRows
-        ) {
-            Swift.readLine().map(InputLineReadResult.submitted) ?? .endOfInput
-        }
-    }
-
-    static func readPromptLine(
-        title: String,
-        prompt: String,
-        defaultValue: String?,
-        allowEmpty: Bool,
-        help: String?,
-        reservedBottomRows: Int,
-        screen: TerminalPrimaryScreen? = nil,
-        read: () -> InputLineReadResult
-    ) -> String? {
-        let modal = TerminalModalSession(screen: screen)
-        defer { modal.close() }
-        let frameTitle = TerminalMenuFrame.title
-        var inputBuffer = ""
-        while true {
-            guard !modal.isCancelled else { return nil }
-            let suffix = defaultValue.map { " [\($0)]" } ?? ""
-            modal.update(.init(title: title, help: inputHelpLines(help),
-                lines: [.init(text: "\(prompt)\(suffix): ", itemIndex: 0)],
-                focusedIndex: 0, input: inputBuffer, frameTitle: frameTitle))
-            switch read() {
-            case let .submitted(rawValue):
-                guard !modal.isCancelled else { return nil }
-                inputBuffer = ""
-                let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                if value == "?", help != nil { continue }
-                if value.isEmpty, let defaultValue { return modal.accepted(defaultValue) }
-                if value.isEmpty, allowEmpty { return modal.accepted("") }
-                if !value.isEmpty { return modal.accepted(value) }
-            case let .resized(value): inputBuffer = value
-            case .cancel, .endOfInput: return nil
-            }
-        }
-    }
-
 }

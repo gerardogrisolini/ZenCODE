@@ -85,13 +85,15 @@ public enum MemoryTool {
                 memoryService: memoryService
             )
         case "memory.archive":
-            return try await archive(
+            return try await setArchived(
+                true,
                 arguments: request.arguments,
                 context: context,
                 memoryService: memoryService
             )
         case "memory.restore":
-            return try await restore(
+            return try await setArchived(
+                false,
                 arguments: request.arguments,
                 context: context,
                 memoryService: memoryService
@@ -110,7 +112,7 @@ public enum MemoryTool {
         let limit = parsedLimit(from: arguments)
         let offset = parsedOffset(from: arguments)
         let detail = parsedDetail(from: arguments)
-        let filter = parsedFilter(from: arguments)
+        let filter = try parsedFilter(from: arguments, tool: "memory.read")
 
         // One extra entry tells whether the journal continues past this page.
         let page = try await memoryService.readEntries(
@@ -161,7 +163,7 @@ public enum MemoryTool {
         let includeArchived = parsedIncludeArchived(from: arguments)
         let limit = parsedLimit(from: arguments)
         let detail = parsedDetail(from: arguments)
-        let filter = parsedFilter(from: arguments)
+        let filter = try parsedFilter(from: arguments, tool: "memory.search")
 
         let entries = try await memoryService.searchEntries(
             query: query,
@@ -228,6 +230,8 @@ public enum MemoryTool {
         guard let content = parsedContent(from: arguments) else {
             throw MemoryServiceError.missingField("content")
         }
+        let category = try parsedCategory(from: arguments, tool: "memory.write") ?? .fact
+        let tags = try parsedTags(from: arguments, tool: "memory.write") ?? []
 
         let stamped = contentWithTimestampIfNeeded(
             content,
@@ -237,8 +241,8 @@ public enum MemoryTool {
             content: stamped.content,
             target: context.graphTarget,
             author: context.author,
-            category: parsedCategory(from: arguments),
-            tags: parsedTags(from: arguments) ?? [],
+            category: category,
+            tags: tags,
             // Only a stamp this call generated may be ignored by the duplicate
             // check; a `Timestamp:` the author supplied is content.
             generatedTimestamp: stamped.generatedTimestamp
@@ -331,13 +335,14 @@ public enum MemoryTool {
         guard let content = parsedContent(from: arguments) else {
             throw MemoryServiceError.missingField("content")
         }
+        let tags = try parsedTags(from: arguments, tool: "memory.update")
 
         let entry = try await memoryService.updateEntry(
             id: rawIdentifier,
             content: content,
             target: context.graphTarget,
             author: context.author,
-            tags: parsedTags(from: arguments),
+            tags: tags,
             updatedAt: context.currentDate,
             timeZone: context.currentTimeZone
         )
@@ -354,19 +359,18 @@ public enum MemoryTool {
         )
     }
 
-    private static func archive(
+    private static func setArchived(
+        _ isArchived: Bool,
         arguments: [String: JSONValue],
         context: MemoryToolContext,
         memoryService: MemoryService
     ) async throws -> ToolExecutionOutput {
-        guard let entryID = arguments["id"]?.stringValue?
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-              !entryID.isEmpty else {
+        guard let entryID = arguments["id"]?.stringValue?.nilIfBlank else {
             throw MemoryServiceError.missingField("id")
         }
 
         let entry = try await memoryService.setArchived(
-            true,
+            isArchived,
             id: entryID,
             target: context.graphTarget,
             author: context.author
@@ -374,41 +378,11 @@ public enum MemoryTool {
 
         return ToolExecutionOutput(
             text: """
-            Archived memory entry.
+            \(isArchived ? "Archived" : "Restored") memory entry.
             \(renderEntry(entry))
             """,
             rawResult: .object([
-                "archived": .bool(true),
-                "entry": memoryJSONValue(entry)
-            ])
-        )
-    }
-
-    private static func restore(
-        arguments: [String: JSONValue],
-        context: MemoryToolContext,
-        memoryService: MemoryService
-    ) async throws -> ToolExecutionOutput {
-        guard let entryID = arguments["id"]?.stringValue?
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-              !entryID.isEmpty else {
-            throw MemoryServiceError.missingField("id")
-        }
-
-        let entry = try await memoryService.setArchived(
-            false,
-            id: entryID,
-            target: context.graphTarget,
-            author: context.author
-        )
-
-        return ToolExecutionOutput(
-            text: """
-            Restored memory entry.
-            \(renderEntry(entry))
-            """,
-            rawResult: .object([
-                "restored": .bool(true),
+                isArchived ? "archived" : "restored": .bool(true),
                 "entry": memoryJSONValue(entry)
             ])
         )

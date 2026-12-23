@@ -46,8 +46,7 @@ enum FeatureProcessTerminationEscalator {
     static func escalate(
         _ process: Process,
         exitSignal: FeatureProcessExitSignal,
-        grace: Duration = defaultGrace,
-        reapBudget: Duration = defaultReapBudget
+        grace: Duration = defaultGrace
     ) async -> Bool {
         if !exitSignal.hasExited {
             send(SIGTERM, to: process)
@@ -63,7 +62,7 @@ enum FeatureProcessTerminationEscalator {
         // The exit monitor owns Linux reaping independently from Foundation's
         // shared manager run loop, so this wait remains bounded even when
         // another long-running Process has parked that manager.
-        await reap(exitSignal, within: reapBudget)
+        await reap(exitSignal, within: defaultReapBudget)
         return true
     }
 

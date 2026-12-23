@@ -1,3 +1,4 @@
+import FeatureKit
 import Foundation
 import Testing
 @testable import confluence_tools_feature
@@ -6,12 +7,12 @@ import Testing
 struct ConfigurationTests {
     @Test
     func supportDirectoryHonorsOverrideThenHome() {
-        let overridden = ConfluenceSupportDirectory.url(
+        let overridden = FeatureSupportDirectory.url(
             environment: ["ZENCODE_SUPPORT_DIRECTORY": " /tmp/zen-support ", "HOME": "/home/someone"]
         )
         #expect(overridden.path == "/tmp/zen-support")
 
-        let fallback = ConfluenceSupportDirectory.url(environment: ["ZENCODE_SUPPORT_DIRECTORY": "  ", "HOME": "/home/someone"])
+        let fallback = FeatureSupportDirectory.url(environment: ["ZENCODE_SUPPORT_DIRECTORY": "  ", "HOME": "/home/someone"])
         #expect(fallback.path == "/home/someone/.zencode")
     }
 

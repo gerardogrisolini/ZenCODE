@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 extension AgentSharedChat {
 
@@ -113,7 +112,7 @@ extension AgentSharedChat {
                 break
             }
             sourceScalarCount += 1
-            sourceUTF8Count += utf8Length(of: scalar)
+            sourceUTF8Count += UTF8.width(scalar)
 
             if isLineBreakScalar(scalar) {
                 finishCurrentLine()
@@ -180,7 +179,7 @@ extension AgentSharedChat {
                 break
             }
             sourceScalarCount += 1
-            sourceUTF8Count += utf8Length(of: scalar)
+            sourceUTF8Count += UTF8.width(scalar)
             // Whitespace-like controls (including CR/LF) collapse to a single
             // separator so words never fuse; the remaining controls vanish.
             if isWhitespaceScalar(scalar) || isLineBreakScalar(scalar) {
@@ -248,24 +247,12 @@ extension AgentSharedChat {
 
     // MARK: - Scalar/UTF-8 bounds
 
-    /// Returns the encoded UTF-8 size without first materialising a `String`.
-    /// This is the second half of every length bound: scalar count protects
-    /// combining-mark attacks, while bytes protect an all-non-ASCII payload.
-    static func utf8Length(of scalar: Unicode.Scalar) -> Int {
-        switch scalar.value {
-        case 0...0x7F:
-            return 1
-        case 0x80...0x7FF:
-            return 2
-        case 0x800...0xFFFF:
-            return 3
-        default:
-            return 4
-        }
-    }
+    // `UTF8.width` gives the encoded size without materialising a `String`.
+    // It is the second half of every length bound: scalar count protects
+    // combining-mark attacks, while bytes protect an all-non-ASCII payload.
 
     static func canConsume(_ scalar: Unicode.Scalar, scalarCount: Int, utf8Count: Int, scalarLimit: Int, utf8Limit: Int) -> Bool {
-        let scalarBytes = utf8Length(of: scalar)
+        let scalarBytes = UTF8.width(scalar)
         return scalarCount < scalarLimit
             && utf8Count <= utf8Limit - scalarBytes
     }
@@ -290,7 +277,7 @@ extension AgentSharedChat {
         }
         scalars.append(scalar)
         scalarCount += 1
-        utf8Count += utf8Length(of: scalar)
+        utf8Count += UTF8.width(scalar)
         return true
     }
 
@@ -315,7 +302,7 @@ extension AgentSharedChat {
             utf8Limit: utf8Limit
         ), let removed = scalars.popLast() {
             scalarCount -= 1
-            utf8Count -= utf8Length(of: removed)
+            utf8Count -= UTF8.width(removed)
         }
         guard canConsume(
             ellipsis,
@@ -328,7 +315,7 @@ extension AgentSharedChat {
         }
         scalars.append(ellipsis)
         scalarCount += 1
-        utf8Count += utf8Length(of: ellipsis)
+        utf8Count += UTF8.width(ellipsis)
     }
 
     static func isWithinBounds(_ raw: String, scalarLimit: Int, utf8Limit: Int) -> Bool {
@@ -345,7 +332,7 @@ extension AgentSharedChat {
                 return false
             }
             scalarCount += 1
-            utf8Count += utf8Length(of: scalar)
+            utf8Count += UTF8.width(scalar)
         }
         return true
     }
@@ -375,7 +362,7 @@ extension AgentSharedChat {
                 break
             }
             sourceScalarCount += 1
-            sourceUTF8Count += utf8Length(of: scalar)
+            sourceUTF8Count += UTF8.width(scalar)
             if !hasContent, isWhitespaceScalar(scalar) {
                 continue
             }

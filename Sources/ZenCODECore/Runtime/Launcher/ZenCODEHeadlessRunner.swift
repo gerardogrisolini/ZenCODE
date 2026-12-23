@@ -8,21 +8,9 @@
 import Foundation
 import ZenCODERuntime
 
-/// Minimal lifecycle surface used by the headless turn executor. Production
-/// delegates to `AgentCoreSessionRunner`; tests can supply a controlled actor
-/// without replacing the CLI or weakening the real session composition. The
-/// turn itself runs through the shared ``ChatSessionController``.
-protocol ZenCODEHeadlessSessionRunning: ChatSessionRuntime {
-    /// Creates the session and installs its prompt-skill selection.
-    func headlessCreateSession(
-        configuration: AgentCoreSessionConfiguration,
-        promptSkills: [PromptSkill]
-    ) async throws
-    func headlessCloseSession(id: String) async throws
-    func headlessShutdown() async
-}
-
-extension AgentCoreSessionRunner: ZenCODEHeadlessSessionRunning {
+/// Session lifecycle of the headless turn executor. The turn itself runs
+/// through the shared ``ChatSessionController``.
+extension AgentCoreSessionRunner {
     /// Mirrors `TerminalChat.createCurrentSession()`: `createSession` installs
     /// an empty session-scoped skill provider, so the selection is applied
     /// right after it. Without this step a headless turn never sees the
@@ -158,8 +146,12 @@ public enum ZenCODEHeadlessRunner {
     /// allowlist would hold only the intrinsic prompt-skill tools and no skill
     /// would be selected. The skills always come from the profile: `--skills`
     /// / `ZENCODE_AGENT_SKILLS` are an interactive startup selection and are
-    /// deliberately not applied here. Profile application has no output, and
-    /// tool authorization is untouched: consent-requiring actions still go
+    /// deliberately not applied here. Profile application writes one thing, on
+    /// standard error: a warning naming the profile's skills that are not
+    /// installed. `zen` silences standard error for a `--jsonl` run and for a
+    /// Mail delivery, so the warning is seen on standard error of a text-mode
+    /// headless run; standard output and its records are never touched. Tool
+    /// authorization is untouched too: consent-requiring actions still go
     /// through the non-interactive authorizer.
     ///
     /// The prompt carries no response-language section, as for an interactive
@@ -186,6 +178,12 @@ public enum ZenCODEHeadlessRunner {
             retainsFileArtifactHistory: false
         )
         await chatSession.applyInitialAgentSelectionIfNeeded()
+        let uninstalledSkillNames = chatSession.uninstalledSelectedSkillNames()
+        if !uninstalledSkillNames.isEmpty {
+            AgentOutput.standardError.writeString(
+                "ZenCODE: skills not installed: \(uninstalledSkillNames.joined(separator: ", "))\n"
+            )
+        }
         let sessionConfiguration = await chatSession.currentSessionConfiguration(
             discoverExternalTools: false,
             responseLanguageSection: nil
@@ -203,7 +201,7 @@ public enum ZenCODEHeadlessRunner {
     static func runTurn(
         configuration: AgentConfiguration,
         prompt: String,
-        sessionRunner: any ZenCODEHeadlessSessionRunning,
+        sessionRunner: AgentCoreSessionRunner,
         sessionConfiguration: AgentCoreSessionConfiguration,
         promptSkills: [PromptSkill] = [],
         consentAuthorizer: ChatToolConsentAuthorizer? = nil,

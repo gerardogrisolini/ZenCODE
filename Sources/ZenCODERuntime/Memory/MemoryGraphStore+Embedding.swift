@@ -173,11 +173,7 @@ package enum MemoryEmbedding {
 struct ScoreThresholdMemorySelector: MemorySelector {
     /// A candidate is selected when its score is at least this fraction of the
     /// strongest candidate's score (`0.5`: within a factor of two of the best).
-    let relativeThreshold: Float
-
-    init(relativeThreshold: Float = 0.5) {
-        self.relativeThreshold = relativeThreshold
-    }
+    let relativeThreshold: Float = 0.5
 
     func select(
         context: String,

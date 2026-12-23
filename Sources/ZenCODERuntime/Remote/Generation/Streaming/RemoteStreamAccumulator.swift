@@ -40,12 +40,6 @@ public struct RemoteStreamAccumulator {
         (reasoningClosingMarkerBytes.map(\.count).max() ?? 1) - 1
     )
 
-    /// Internal diagnostic used by the regression test to keep the cross-delta
-    /// boundary state independent of the total reasoning response size.
-    var reasoningClosingMarkerLookbehindByteCount: Int {
-        reasoningClosingMarkerPrefix.utf8.count
-    }
-
     public init() {}
 
     // MARK: - Ingest

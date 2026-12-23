@@ -1,3 +1,4 @@
+import FeatureKit
 import Foundation
 import ToolCore
 
@@ -24,15 +25,7 @@ enum GitLabSetupRunner {
     /// `--setup` entry point for running the flow from a terminal, for the
     /// project of the current directory.
     static func run() async -> Int32 {
-        do {
-            let context = FeatureContextShim.current()
-            writeLine(try await configure(runtime: context, url: nil), stderr: true)
-            return 0
-        } catch {
-            writeLine("", stderr: true)
-            writeLine("ZenCODE: \(error.localizedDescription)", stderr: true)
-            return 1
-        }
+        await FeatureConsole.runSetup { try await configure(runtime: .live(FeatureContext()), url: nil) }
     }
 
     /// Validates a candidate token against `GET <base>/api/v4/user`; scopes
@@ -40,7 +33,7 @@ enum GitLabSetupRunner {
     static func validate(
         instance: GitLabInstance,
         token: String,
-        transport: any GitLabTransport
+        transport: any FeatureHTTPTransport
     ) async throws -> GitLabValidatedLogin {
         let client = GitLabClient(
             instance: instance, token: GitLabToken(value: token, source: .projectBinding), transport: transport
@@ -83,14 +76,9 @@ enum GitLabSetupRunner {
     /// validated first and then bound to the current project only.
     static func configure(runtime: GLRuntime, url: String?) async throws -> String {
         #if os(macOS)
-        let context = GitLabSetupPageContext(
-            projectName: runtime.project.name,
-            workingDirectory: runtime.project.workingDirectory.path,
-            projectKey: runtime.project.key,
-            prefilledURL: try prefilledURL(explicit: url, originURL: runtime.originURL())
-        )
         let result = try await GitLabBrowserSetup.authenticate(
-            context: context, project: runtime.project, store: runtime.store, transport: runtime.transport
+            runtime: runtime,
+            prefilledURL: try prefilledURL(explicit: url, originURL: runtime.originURL())
         )
         return boundMessage(instance: result.instance, login: result.login, runtime: runtime)
         #else
@@ -163,23 +151,5 @@ enum GitLabSetupRunner {
         return removed
             ? "The GitLab binding of \(scope) was removed. Bindings of other projects and environment variables are unaffected."
             : "There is no GitLab binding for \(scope); nothing was removed."
-    }
-}
-
-/// Builds a runtime for the `--setup` command-line entry point.
-enum FeatureContextShim {
-    static func current() -> GLRuntime {
-        let environment = ProcessInfo.processInfo.environment
-        let workingDirectory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-        let project = GitLabProjectIdentity(workingDirectory: workingDirectory)
-        let store = GitLabBindingStore()
-        return GLRuntime(
-            project: project,
-            store: store,
-            binding: store.load(projectKey: project.key),
-            transport: GitLabURLSessionTransport(),
-            originURL: { GitLabProjectResolver.originURL(workingDirectory: workingDirectory, environment: environment) },
-            environment: environment
-        )
     }
 }

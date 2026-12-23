@@ -304,30 +304,6 @@ public final class ZenWindowSession: Identifiable {
     /// observed: a view observes the properties derived from it.
     @ObservationIgnored public internal(set) var snapshot: ChatSessionSnapshot?
 
-    /// The block still streaming as rows, reasoning first: `<liveBlockID>-thought`
-    /// and `<liveBlockID>-assistant`, each when it is not empty. Computed from
-    /// ``liveThought``, ``liveAssistantText``, ``liveTurnID``, and
-    /// ``liveBlockID``.
-    public var liveItems: [ZenTranscriptItem] {
-        guard let liveBlockID else { return [] }
-        var items: [ZenTranscriptItem] = []
-        if !liveThought.isEmpty {
-            items.append(ZenTranscriptItem(
-                id: "\(liveBlockID)-thought",
-                turnID: liveTurnID,
-                content: .thought(liveThought, isStreaming: true)
-            ))
-        }
-        if !liveAssistantText.isEmpty {
-            items.append(ZenTranscriptItem(
-                id: "\(liveBlockID)-assistant",
-                turnID: liveTurnID,
-                content: .assistantText(liveAssistantText, isStreaming: true)
-            ))
-        }
-        return items
-    }
-
     /// The saved sessions of the workspace, most recently saved first, from
     /// the shell of the runtime.
     public var savedSessions: [ChatSavedSessionSummary] {
@@ -372,28 +348,10 @@ public final class ZenWindowSession: Identifiable {
     @ObservationIgnored let hiddenPrompts = ZenHiddenPromptMailbox()
     /// The incarnation the window follows.
     @ObservationIgnored var current: ChatSessionIncarnation
-    /// Awaited by the turn step right after it reserved the prompt, for
-    /// tests.
-    @ObservationIgnored var turnDidReserve: (@Sendable () async -> Void)?
-    /// Awaited before each snapshot is applied, for tests; when `nil`, a
-    /// snapshot is applied without suspending.
-    @ObservationIgnored var snapshotWillApply: (@Sendable () async -> Void)?
     /// The observation of the current session's shared-chat room.
     @ObservationIgnored let sharedChatObservation: ZenSharedChatObservation
     /// The window as the host of the app's voice session.
     @ObservationIgnored let voiceHost: ZenWindowVoiceHost
-    /// Awaited before an auto-trigger of the shared chat is answered, for
-    /// tests.
-    @ObservationIgnored var sharedChatTriggerWillResolve: (@Sendable () async -> Void)?
-    /// Awaited on the chain of the busy declarations right before the
-    /// window's own answer to an auto-trigger (its claim, `.started`, or its
-    /// give-back, `.declined`) reaches the Core, for tests. It runs on the
-    /// chain, so it must never await the chain itself
-    /// (``ZenSharedChatObservation/flushConsumerBusy()``,
-    /// ``ZenSharedChatObservation/serialized(_:)``, a give-back): it would
-    /// wait on itself.
-    @ObservationIgnored var sharedChatClaimWillResolve:
-        (@Sendable (AgentSharedChatAutoTriggerResolution) async -> Void)?
 
     // MARK: Telegram
 
@@ -410,11 +368,6 @@ public final class ZenWindowSession: Identifiable {
     /// (``adoptedTelegramTurnDidEnd(_:)``), and when the window closes, never
     /// while it streams, so observing it costs no extra updates.
     var adoptedTelegramPromptID: UUID?
-    /// Waits between two reads of the adopted turn's reservation; throws when
-    /// the task is cancelled. Replaced by tests.
-    @ObservationIgnored var adoptedTelegramTurnSleep: @Sendable (Duration) async throws -> Void = {
-        try await Task.sleep(for: $0)
-    }
     /// Follows ``adoptedTelegramPromptID`` until its reservation is released.
     @ObservationIgnored var adoptedTelegramTurnTask: Task<Void, Never>?
 
@@ -442,8 +395,6 @@ public final class ZenWindowSession: Identifiable {
     /// The latest read of the status facts; an older read that ends later is
     /// dropped.
     @ObservationIgnored var statusFactsGeneration = 0
-    /// The number of reads of the status facts, for tests.
-    @ObservationIgnored var statusFactsReadCount = 0
     /// The context window the latest snapshot reported; `nil` until a turn
     /// reports one.
     @ObservationIgnored var lastSnapshotContextWindow: DirectAgentContextWindowStatus?
@@ -496,7 +447,7 @@ public final class ZenWindowSession: Identifiable {
     /// ``current`` reaches it. `nil` while the load runs and once cleared.
     @ObservationIgnored var savedSessionLoadAnchor: ZenWindowSteps.Anchor?
 
-    private init(
+    init(
         id: UUID,
         workspace: URL,
         runtime: ZenAppRuntime,
@@ -527,136 +478,5 @@ public final class ZenWindowSession: Identifiable {
             await sessionHost.incarnation(in: slotID)?.controller.memoryBrowser()
         })
         voiceHost.window.set(self)
-    }
-
-    /// Opens a slot for `workspace` on a runner of its own and starts its
-    /// first session clean, as a first launch on `workspace` would: from the
-    /// defaults of that folder's project (``ChatSessionHost/newSession(in:sessionID:)``),
-    /// with the agent's tools and skills and the launch's `--skills` applied.
-    /// Every later `/sessions new` typed in the window keeps the selection of
-    /// the session it replaces. The slot's runner takes the app's access mode
-    /// before the first session starts; a toggle that ends while the window
-    /// opens reaches it once ``ZenAppRuntime`` registered the window. On a
-    /// failure the slot is closed, and the host shuts its runner down with it.
-    static func open(
-        runtime: ZenAppRuntime,
-        workspace: URL
-    ) async throws -> ZenWindowSession {
-        let id = UUID()
-        let hooks = ZenWindowHooks()
-        let presenter = ZenWindowPresenter()
-        let sessionHost = runtime.sessionHost
-        let descriptor = ChatSlotDescriptor(
-            identity: .window(id.uuidString.lowercased()),
-            workingDirectory: workspace,
-            presenter: presenter,
-            interaction: .pendingRequests(
-                capabilities: capabilities,
-                gatesWorkspaceAccess: false,
-                openExternal: runtime.openExternal
-            ),
-            authorizer: runtime.authorizer,
-            channelHooks: hooks,
-            commandRegistry: ZenAppCommands.registry,
-            defaultOrigin: .app,
-            publishesState: true,
-            keepsSelectionOnNewSession: true,
-            usesDedicatedRunner: true
-        )
-        let slotID = try await sessionHost.openSlot(descriptor)
-        await ZenWindowSteps.bind(hooks: hooks, presenter: presenter, to: sessionHost, slotID: slotID)
-        do {
-            guard let runner = await sessionHost.runner(in: slotID) else {
-                throw ChatSessionHostError.unknownSlot
-            }
-            // The app's access mode, before the slot's first session starts.
-            let accessMode = runtime.localExecAccessMode
-            await runner.setLocalExecAccessMode(accessMode)
-            let sessionID = "\(ChatSlotDescriptor.defaultSessionIDPrefix)-\(UUID().uuidString.lowercased())"
-            let incarnation = try await sessionHost.newSession(in: slotID, sessionID: sessionID)
-            await incarnation.controller.applyInitialAgentSelectionIfNeeded()
-            try await incarnation.controller.applyInitialSkillSelectionIfNeeded()
-            let controller = incarnation.controller
-            // As the terminal does before its startup summary, create the
-            // runtime session and load the model. Reading the tool descriptors
-            // then uses the live backend, including runtime-discovered feature
-            // tools such as Xcode, whose discovery may request authorization.
-            // The hooks start the first session's task-graph observer when
-            // the session is created (`sessionDidCreate(reason:)`) and move
-            // it with the session from now on.
-            try await controller.startInitialSession()
-            let window = ZenWindowSession(
-                id: id,
-                workspace: workspace,
-                runtime: runtime,
-                hooks: hooks,
-                presenter: presenter,
-                incarnation: incarnation,
-                runner: runner,
-                localExecAccessMode: accessMode
-            )
-            await window.start()
-            // The startup offer of the task graphs earlier sessions left
-            // incomplete, as the window's line, only when there is something
-            // to offer (ZenWindowSession+ResumeTaskGraph.swift). The window
-            // is not returned yet, so only a line of its new room could start
-            // during the pre-check; the window then offers nothing.
-            if await window.hasOfferableResumableTaskGraphs(), !window.isBusy {
-                window.startExclusive { [weak window] _ in
-                    await window?.runResumableTaskGraphOffer()
-                }
-            }
-            return window
-        } catch {
-            // The host shuts the slot's runner down with the slot.
-            await sessionHost.closeSlot(slotID)
-            throw error
-        }
-    }
-
-    private func start() async {
-        await ZenWindowSteps.setHandlers(
-            presenter: presenter,
-            hooks: hooks,
-            fileMutation: { [weak self] in
-                Task { @MainActor in self?.refreshGitStatus() }
-            },
-            statusFacts: { [weak self] in
-                Task { @MainActor in self?.statusFactsDidChange() }
-            },
-            savedSessionLoadStep: { [weak self] step in
-                Task { @MainActor in self?.savedSessionLoadDidReach(step) }
-            },
-            voiceHost: voiceHost
-        )
-        observeSnapshots(of: current)
-        startSharedChat()
-        await followSharedChat(of: current)
-        let incarnations = await sessionHost.incarnations(in: slotID)
-        incarnationTask = Task { [weak self] in
-            for await incarnation in incarnations {
-                guard let self else { return }
-                await self.follow(incarnation)
-            }
-        }
-        await refreshStatus()
-        refreshGitStatus()
-    }
-
-    // MARK: - Testing
-
-    /// Waits until no line runs, beside or queued, no turn adopted from
-    /// Telegram runs, no mention is being sent, and no status read is
-    /// scheduled; `false` when `timeout` passed first.
-    func waitUntilIdle(timeout: Duration = .seconds(10)) async -> Bool {
-        let deadline = ContinuousClock.now + timeout
-        while ContinuousClock.now < deadline {
-            if lineTask == nil, besideTasks.isEmpty, mentionTasks.isEmpty, queuedLines.isEmpty,
-               adoptedTelegramPromptID == nil, statusTask == nil {
-                return true
-            }
-            try? await Task.sleep(for: .milliseconds(5))
-        }
-        return false
     }
 }

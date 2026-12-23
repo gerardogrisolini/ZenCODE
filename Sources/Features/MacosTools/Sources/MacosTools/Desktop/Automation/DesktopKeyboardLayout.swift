@@ -50,37 +50,34 @@ struct CarbonKeyTranslator: DesktopKeyTranslating {
     }
 
     func character(forKeyCode keyCode: CGKeyCode, layer: DesktopKeyLayer) -> String? {
-        guard let bytes = CFDataGetBytePtr(layoutData) else { return nil }
-        let modifierState = layer.ucModifierState
-        let keyboardType = self.keyboardType
-        return bytes.withMemoryRebound(to: UCKeyboardLayout.self, capacity: 1) { layout in
-            var deadKeyState: UInt32 = 0
-            var length = 0
-            var characters = [UniChar](repeating: 0, count: 4)
-            let status = UCKeyTranslate(
-                layout, keyCode, UInt16(kUCKeyActionDown), modifierState,
-                keyboardType, OptionBits(kUCKeyTranslateNoDeadKeysMask),
-                &deadKeyState, characters.count, &length, &characters
-            )
-            guard status == noErr, length > 0 else { return nil }
-            return String(utf16CodeUnits: characters, count: length)
-        }
+        guard let (text, _) = translate(keyCode, layer: layer, options: OptionBits(kUCKeyTranslateNoDeadKeysMask)),
+              !text.isEmpty else { return nil }
+        return text
     }
 
     func isDeadKey(keyCode: CGKeyCode, layer: DesktopKeyLayer) -> Bool {
-        guard let bytes = CFDataGetBytePtr(layoutData) else { return false }
-        let modifierState = layer.ucModifierState
-        let keyboardType = self.keyboardType
+        guard let (text, deadKeyState) = translate(keyCode, layer: layer, options: 0) else { return false }
+        return text.isEmpty && deadKeyState != 0
+    }
+
+    /// What pressing the key produces; nil when the layout cannot say.
+    private func translate(
+        _ keyCode: CGKeyCode,
+        layer: DesktopKeyLayer,
+        options: OptionBits
+    ) -> (text: String, deadKeyState: UInt32)? {
+        guard let bytes = CFDataGetBytePtr(layoutData) else { return nil }
         return bytes.withMemoryRebound(to: UCKeyboardLayout.self, capacity: 1) { layout in
             var deadKeyState: UInt32 = 0
             var length = 0
             var characters = [UniChar](repeating: 0, count: 4)
             let status = UCKeyTranslate(
-                layout, keyCode, UInt16(kUCKeyActionDown), modifierState,
-                keyboardType, 0,
+                layout, keyCode, UInt16(kUCKeyActionDown), layer.ucModifierState,
+                keyboardType, options,
                 &deadKeyState, characters.count, &length, &characters
             )
-            return status == noErr && length == 0 && deadKeyState != 0
+            guard status == noErr else { return nil }
+            return (String(utf16CodeUnits: characters, count: length), deadKeyState)
         }
     }
 }

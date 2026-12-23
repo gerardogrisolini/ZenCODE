@@ -160,3 +160,58 @@ struct DeterministicHashEmbeddingProvider: EmbeddingProvider {
         return hash
     }
 }
+
+/// A new directory of its own under the system temporary directory.
+func makeMemoryTestDirectory() throws -> URL {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("memory-tests-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    return directory
+}
+
+/// A graph with one entry in the persisted format; `embeddingLiteral` is the
+/// JSON of its vector, `nil` for an entry without one.
+func memoryGraphFixtureJSON(
+    version: Int = 2,
+    embeddingLiteral: String? = "[1.0, 0.0]",
+    id: String = "mem_1",
+    content: String = "Swift runs on Linux"
+) -> String {
+    let embeddingLine = embeddingLiteral.map { "\"embedding\": \($0),\n" } ?? ""
+    return """
+    {
+      "graph_version": \(version),
+      "memories": {
+        "\(id)": {
+          "id": "\(id)",
+          "category": "fact",
+          "content": "\(content)",
+          "tags": ["swift", "linux"],
+          "search_text": "swift runs on linux swift linux",
+          "created_at": "2026-08-07T12:00:00Z",
+          "updated_at": "2026-08-07T12:00:00Z",
+          "access_count": 0,
+          "trust": "high",
+          "strength": 1,
+          "active": true,
+          \(embeddingLine)"embedding_model": "example-embedding-v1",
+          "confidence": 1.0
+        }
+      },
+      "tags": {
+        "tag:swift": {
+          "id": "tag:swift",
+          "name": "swift",
+          "count": 1,
+          "created_at": "2026-08-07T12:00:00Z"
+        }
+      },
+      "clusters": {},
+      "edges": {
+        "\(id)": [{"target":"tag:swift","kind":"has_tag"}]
+      },
+      "reverse_edges": {"tag:swift":["\(id)"]},
+      "metadata": {"retrieval_count":0,"link_discovery_count":0}
+    }
+    """
+}

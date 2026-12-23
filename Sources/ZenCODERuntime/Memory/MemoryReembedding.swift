@@ -108,9 +108,9 @@ package struct MemoryReembeddingProgress: Sendable, Equatable {
     package var failed = 0
     package var total = 0
 
-    package init(processed: Int = 0, failed: Int = 0, total: Int = 0) {
-        self.processed = processed
-        self.failed = failed
+    package init(total: Int = 0) {
+        self.processed = 0
+        self.failed = 0
         self.total = total
     }
 }
@@ -290,7 +290,7 @@ package enum MemoryReembedding {
 /// stop request (Esc), the abort reason, the vector dimension observed in the
 /// first successful answer, and the failures counted before any success.
 package final class MemoryReembeddingRun: Sendable {
-    let options: MemoryReembedding.Options
+    let options: MemoryReembedding.Options = .default
 
     private struct State {
         var stopRequested = false
@@ -302,8 +302,7 @@ package final class MemoryReembeddingRun: Sendable {
 
     private let state = Mutex(State())
 
-    package init(options: MemoryReembedding.Options = .default) {
-        self.options = options
+    package init() {
     }
 
     /// Esc: no new request starts; requests in flight finish and are saved.

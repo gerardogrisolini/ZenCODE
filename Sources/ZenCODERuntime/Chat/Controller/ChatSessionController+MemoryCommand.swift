@@ -11,8 +11,8 @@ extension ChatSessionController {
     /// The most entries the text index of `/memory` lists.
     nonisolated static let memoryIndexEntryLimit = 50
 
-    /// `/memory`, `/memory context`, and `/memory verify [id]`: the shared,
-    /// read-only memory command.
+    /// `/memory`, `/memory context`, and `/memory verify [id|page <n>]`: the
+    /// shared, read-only memory command.
     ///
     /// - `/memory` answers with ``ChatSessionNotice/memoryIndex(_:)``, the
     ///   index of the project memory of the selected agent as text, archived
@@ -23,7 +23,9 @@ extension ChatSessionController {
     ///   sent with (``sessionMemoryCommand()``).
     /// - `/memory verify` and `/memory verify <id>` answer with the check of the
     ///   agent's active entries, or of one of them, against the checkout and
-    ///   each other (``memoryVerifyCommand(id:)``).
+    ///   each other (``memoryVerifyCommand(id:page:)``).
+    /// - `/memory verify page <n>` (`n` from 1) answers with that page of the
+    ///   entries with signals, which the summary only begins.
     ///
     /// Nothing is written: no entry, no graph file, no recall maintenance. Any
     /// other argument answers ``ChatSessionNotice/memoryUsage``, so a channel
@@ -46,8 +48,13 @@ extension ChatSessionController {
             return await sessionMemoryCommand()
         case ("verify", 1):
             return await memoryVerifyCommand(id: nil)
-        case ("verify", 2):
+        case ("verify", 2) where arguments[1].lowercased() != "page":
             return await memoryVerifyCommand(id: arguments[1])
+        case ("verify", 3) where arguments[1].lowercased() == "page":
+            guard let page = Int(arguments[2]), page > 0 else {
+                return ChatCommandOutcome(notices: [.memoryUsage])
+            }
+            return await memoryVerifyCommand(id: nil, page: page)
         default:
             return ChatCommandOutcome(notices: [.memoryUsage])
         }
@@ -99,14 +106,15 @@ extension ChatSessionController {
         }
     }
 
-    /// `/memory verify [id]`: the read-only check of the selected agent's
-    /// active entries in its memory graph, or of the one with `id`, through
-    /// ``MemoryService/verifyEntries(target:author:limits:)`` and
-    /// ``MemoryService/verifyEntry(id:target:author:limits:)``, on the graph and
+    /// `/memory verify [id|page <n>]`: the read-only check of the selected
+    /// agent's active entries in its memory graph, or of the one with `id`,
+    /// through ``MemoryService/verifyEntries(target:author:flaggedOffset:)``
+    /// and ``MemoryService/verifyEntry(id:target:author:)``, on the graph and
     /// as the author `/memory` reads (``memoryCommandScope()``): another
     /// agent's entries are neither checked nor named, the global memory of the
     /// Assistant is not opened, and nothing is written, embedded, or recalled.
-    /// `id` is the ID as it was typed, in any case.
+    /// `id` is the ID as it was typed, in any case; `page` (from 1, without an
+    /// `id`) lists one page of the entries with signals.
     ///
     /// The answer is one text notice (``ChatSessionNotice/memoryVerification(_:)``,
     /// built by ``ChatMemoryVerificationText``) and no action: the report is for
@@ -115,7 +123,7 @@ extension ChatSessionController {
     /// active entry of the agent, or is not an ID, and a read that fails are
     /// ``ChatSessionNotice/operationFailed(description:)``; a cancelled call
     /// answers nothing.
-    func memoryVerifyCommand(id: String?) async -> ChatCommandOutcome {
+    func memoryVerifyCommand(id: String?, page: Int? = nil) async -> ChatCommandOutcome {
         let scope = memoryCommandScope()
         do {
             let service = MemoryService()
@@ -123,10 +131,14 @@ extension ChatSessionController {
             if let id {
                 outcome = try await service.verifyEntry(id: id, target: scope.target, author: scope.agentName)
             } else {
-                outcome = try await service.verifyEntries(target: scope.target, author: scope.agentName)
+                outcome = try await service.verifyEntries(
+                    target: scope.target,
+                    author: scope.agentName,
+                    flaggedOffset: page.map { ChatMemoryVerificationText.pageOffset($0) } ?? 0
+                )
             }
             return ChatCommandOutcome(notices: [
-                ChatMemoryVerificationText.notice(for: outcome, author: scope.author, requestedID: id),
+                ChatMemoryVerificationText.notice(for: outcome, author: scope.author, requestedID: id, page: page),
             ])
         } catch is CancellationError {
             return ChatCommandOutcome()

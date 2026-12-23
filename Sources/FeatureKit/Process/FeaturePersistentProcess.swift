@@ -15,7 +15,7 @@ import Musl
 /// only this session so the next request can start a clean child. There is no
 /// global registry or on-disk state.
 public actor FeaturePersistentProcess {
-    private static let maximumResponseFrameBytes = FeaturePersistentWire.maximumResponseFrameBytes
+    static let maximumResponseFrameBytes = FeaturePersistentWire.maximumResponseFrameBytes
     private static let maximumDiagnosticBytes = 65_536
     /// When the exit of the child is observed before its stdout reached EOF, how
     /// long the reader may still deliver the child's last events before
@@ -25,28 +25,28 @@ public actor FeaturePersistentProcess {
     private let executableURL: URL
     private let workingDirectory: URL?
     private let environment: [String: String]?
-    private let eventHandler: (@Sendable (FeaturePersistentProcessEvent) -> Void)?
+    let eventHandler: (@Sendable (FeaturePersistentProcessEvent) -> Void)?
 
-    private var process: Process?
-    private var inputHandle: FileHandle?
-    private var outputHandle: FileHandle?
-    private var errorHandle: FileHandle?
-    private var stdoutReader: Task<Void, Never>?
-    private var stderrReader: Task<Void, Never>?
-    private var generation: UUID?
-    private var stdoutBuffer = Data()
+    var process: Process?
+    var inputHandle: FileHandle?
+    var outputHandle: FileHandle?
+    var errorHandle: FileHandle?
+    var stdoutReader: Task<Void, Never>?
+    var stderrReader: Task<Void, Never>?
+    var generation: UUID?
+    var stdoutBuffer = Data()
     private var stderrTail = Data()
 
-    private var pendingResponse: PendingResponse?
+    var pendingResponse: PendingResponse?
     /// The child (generation) whose end the `eventHandler` has not been told yet.
     /// Cleared when `.processEnded` is delivered, which also stops further events
     /// of that child, so `.processEnded` is the last thing it reports.
-    private var pendingEndNotice: UUID?
+    var pendingEndNotice: UUID?
     private var isPerformingRequest = false
     private var requestWaiters: [CheckedContinuation<Void, Never>] = []
     private var isClosing = false
 
-    private struct PendingResponse {
+    struct PendingResponse {
         let id: UUID
         let continuation: CheckedContinuation<Data, Error>
     }
@@ -54,7 +54,7 @@ public actor FeaturePersistentProcess {
     /// Reader tasks must not retain their owner for the lifetime of the child;
     /// otherwise the actor and its task properties form a cycle and `deinit`
     /// can never close an abandoned session.
-    private final class WeakOwner: Sendable {
+    final class WeakOwner: Sendable {
         weak let value: FeaturePersistentProcess?
 
         init(_ value: FeaturePersistentProcess) {
@@ -369,170 +369,7 @@ public actor FeaturePersistentProcess {
         }
     }
 
-    private func writePayload(_ payload: Data, generation: UUID) async throws {
-        #if canImport(Darwin) || canImport(Glibc) || canImport(Musl)
-        guard self.generation == generation,
-              let inputHandle else {
-            throw transportError(kind: .closed, message: "Feature persistent process is not connected.")
-        }
-
-        let descriptor = inputHandle.fileDescriptor
-        var offset = 0
-        while offset < payload.count {
-            try Task.checkCancellation()
-            guard self.generation == generation else {
-                throw transportError(kind: .closed, message: "Feature persistent process was replaced during write.")
-            }
-
-            let bytesWritten = payload.withUnsafeBytes { rawBuffer -> Int in
-                guard let baseAddress = rawBuffer.baseAddress else {
-                    return 0
-                }
-                return write(descriptor, baseAddress.advanced(by: offset), rawBuffer.count - offset)
-            }
-            if bytesWritten > 0 {
-                offset += bytesWritten
-                continue
-            }
-
-            let capturedErrno = errno
-            if capturedErrno == EINTR {
-                continue
-            }
-            if capturedErrno == EAGAIN || capturedErrno == EWOULDBLOCK {
-                try await Task.sleep(for: .milliseconds(5))
-                continue
-            }
-            throw POSIXError(POSIXErrorCode(rawValue: capturedErrno) ?? .EIO)
-        }
-        #else
-        _ = payload
-        _ = generation
-        throw transportError(kind: .unavailable, message: "Persistent feature processes are unavailable on this platform.")
-        #endif
-    }
-
-    private enum Stream {
-        case stdout
-        case stderr
-    }
-
-    private nonisolated static func readLoop(
-        descriptor: Int32,
-        stream: Stream,
-        owner: WeakOwner,
-        generation: UUID
-    ) async {
-        #if canImport(Darwin) || canImport(Glibc) || canImport(Musl)
-        var scratch = [UInt8](repeating: 0, count: 16_384)
-        while !Task.isCancelled {
-            let bytesRead = scratch.withUnsafeMutableBytes { rawBuffer -> Int in
-                guard let baseAddress = rawBuffer.baseAddress else {
-                    return 0
-                }
-                return read(descriptor, baseAddress, rawBuffer.count)
-            }
-            if bytesRead > 0 {
-                await owner.value?.received(Data(scratch[0 ..< bytesRead]), from: stream, generation: generation)
-                continue
-            }
-            if bytesRead == 0 {
-                await owner.value?.streamClosed(stream, generation: generation)
-                return
-            }
-
-            let capturedErrno = errno
-            if capturedErrno == EINTR {
-                continue
-            }
-            if capturedErrno == EAGAIN || capturedErrno == EWOULDBLOCK {
-                do {
-                    // Readers remain alive for the whole agent session; avoid a
-                    // high-frequency idle wake-up loop while retaining low
-                    // interactive response latency.
-                    try await Task.sleep(for: .milliseconds(20))
-                } catch {
-                    return
-                }
-                continue
-            }
-
-            await owner.value?.streamFailed(
-                stream,
-                message: POSIXError(POSIXErrorCode(rawValue: capturedErrno) ?? .EIO)
-                    .localizedDescription,
-                generation: generation
-            )
-            return
-        }
-        #else
-        _ = descriptor
-        _ = stream
-        _ = owner
-        _ = generation
-        #endif
-    }
-
-    private func received(_ chunk: Data, from stream: Stream, generation: UUID) {
-        guard self.generation == generation else {
-            return
-        }
-        if stream == .stderr {
-            appendDiagnostic(chunk)
-            return
-        }
-
-        stdoutBuffer.append(chunk)
-        guard stdoutBuffer.count <= Self.maximumResponseFrameBytes else {
-            failCurrentRequest(
-                transportError(kind: .malformedResponse, message: "Feature persistent response exceeded the frame limit.")
-            )
-            return
-        }
-
-        while let newline = stdoutBuffer.firstIndex(of: 0x0A) {
-            let frame = stdoutBuffer.subdata(in: stdoutBuffer.startIndex ..< newline)
-            stdoutBuffer.removeSubrange(stdoutBuffer.startIndex ... newline)
-            guard !frame.isEmpty else {
-                continue
-            }
-            guard let decodedFrame = try? JSONDecoder().decode(FeaturePersistentFrame.self, from: frame) else {
-                failCurrentRequest(
-                    transportError(kind: .malformedResponse, message: "Feature persistent process returned an invalid response frame.")
-                )
-                return
-            }
-            let response: FeaturePersistentResponse
-            switch decodedFrame {
-            case let .event(event):
-                // An event belongs to no request: it neither completes nor fails
-                // the one in flight. Events after `.processEnded` are dropped.
-                if pendingEndNotice == generation {
-                    eventHandler?(.event(event))
-                }
-                continue
-            case let .response(decodedResponse):
-                response = decodedResponse
-            }
-            guard response.id == pendingResponse?.id else {
-                continue
-            }
-            let pending = pendingResponse
-            pendingResponse = nil
-            if let error = response.error, !error.isEmpty {
-                pending?.continuation.resume(throwing: transportError(kind: .remote, message: error))
-            } else if let responseData = response.responseData {
-                pending?.continuation.resume(returning: responseData)
-            } else {
-                pending?.continuation.resume(throwing: transportError(
-                    kind: .malformedResponse,
-                    message: "Feature persistent response did not include a payload."
-                ))
-            }
-        }
-    }
-
-    private func streamClosed(_ stream: Stream, generation: UUID) {
+    func streamClosed(_ stream: OutputStreamKind, generation: UUID) {
         guard self.generation == generation else {
             return
         }
@@ -547,7 +384,7 @@ public actor FeaturePersistentProcess {
         deliverProcessEnded(generation: generation)
     }
 
-    private func streamFailed(_ stream: Stream, message: String, generation: UUID) {
+    func streamFailed(_ stream: OutputStreamKind, message: String, generation: UUID) {
         guard self.generation == generation else {
             return
         }
@@ -588,7 +425,7 @@ public actor FeaturePersistentProcess {
     }
 
     /// Reports `.processEnded` for `generation` at most once.
-    private func deliverProcessEnded(generation: UUID) {
+    func deliverProcessEnded(generation: UUID) {
         guard pendingEndNotice == generation else {
             return
         }
@@ -603,20 +440,20 @@ public actor FeaturePersistentProcess {
         failCurrentRequest(error)
     }
 
-    private func failCurrentRequest(_ error: Error) {
+    func failCurrentRequest(_ error: Error) {
         let pending = pendingResponse
         pendingResponse = nil
         pending?.continuation.resume(throwing: error)
     }
 
-    private func appendDiagnostic(_ chunk: Data) {
+    func appendDiagnostic(_ chunk: Data) {
         stderrTail.append(chunk)
         if stderrTail.count > Self.maximumDiagnosticBytes {
             stderrTail = Data(stderrTail.suffix(Self.maximumDiagnosticBytes))
         }
     }
 
-    private func transportError(
+    func transportError(
         kind: FeaturePersistentProcessError.Kind,
         message: String
     ) -> FeaturePersistentProcessError {
@@ -626,52 +463,5 @@ public actor FeaturePersistentProcess {
             stderr: String(decoding: stderrTail, as: UTF8.self)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         )
-    }
-
-    private func closeCurrentProcess(failure: FeaturePersistentProcessError) async {
-        let endedGeneration = pendingEndNotice
-        let pending = pendingResponse
-        pendingResponse = nil
-        pending?.continuation.resume(throwing: failure)
-
-        let stdoutReader = stdoutReader
-        self.stdoutReader = nil
-        let stderrReader = stderrReader
-        self.stderrReader = nil
-        stdoutReader?.cancel()
-        stderrReader?.cancel()
-
-        let currentProcess = process
-        process = nil
-        generation = nil
-        let inputHandle = inputHandle
-        self.inputHandle = nil
-        let outputHandle = outputHandle
-        self.outputHandle = nil
-        let errorHandle = errorHandle
-        self.errorHandle = nil
-
-        currentProcess?.terminationHandler = nil
-        if let currentProcess, currentProcess.isRunning {
-            FeatureProcessTreeSupervisor.terminateImmediately(currentProcess)
-        }
-        FeatureProcessDescriptors.closeQuietly(inputHandle)
-
-        // Join cancelled readers before closing their descriptors. This avoids
-        // an old reader racing a recycled file-descriptor number owned by an
-        // unrelated process or pipe.
-        if let stdoutReader {
-            _ = await stdoutReader.value
-        }
-        if let stderrReader {
-            _ = await stderrReader.value
-        }
-        FeatureProcessDescriptors.closeQuietly(outputHandle)
-        FeatureProcessDescriptors.closeQuietly(errorHandle)
-
-        stdoutBuffer.removeAll(keepingCapacity: true)
-        if let endedGeneration {
-            deliverProcessEnded(generation: endedGeneration)
-        }
     }
 }

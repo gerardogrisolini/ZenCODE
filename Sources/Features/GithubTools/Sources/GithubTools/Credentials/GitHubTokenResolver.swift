@@ -1,3 +1,4 @@
+import FeatureKit
 import Foundation
 import ToolCore
 
@@ -69,7 +70,7 @@ enum GitHubGitCredential {
         processEnvironment["GIT_ASKPASS"] = ""
         processEnvironment["SSH_ASKPASS"] = ""
         processEnvironment["GCM_INTERACTIVE"] = "never"
-        guard let output = GitHubProcessCapture.run(
+        guard let output = FeatureProcessCapture.run(
             ["git", "-c", "credential.interactive=never", "credential", "fill"],
             environment: processEnvironment,
             stdin: "protocol=https\nhost=github.com\n\n",

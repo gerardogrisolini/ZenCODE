@@ -24,19 +24,16 @@ enum TerminalTelegramUpdateOffsetStore {
 
     private static let filename = "telegram-updates.json"
 
-    static func loadRequired(
-        botID: Int64,
-        from url: URL = defaultURL(),
-        fileManager: FileManager = .default
-    ) throws -> Int? {
-        guard fileManager.fileExists(atPath: url.path) else {
+    static func loadRequired(botID: Int64) throws -> Int? {
+        let url = defaultURL()
+        guard FileManager.default.fileExists(atPath: url.path) else {
             return nil
         }
         return try mutationLock.withLock { _ in
             try SensitiveManifestCoordination.withExclusiveLock(
                 supportDirectoryURL: url.deletingLastPathComponent()
             ) {
-                try SensitiveFilePermissions.hardenExistingFile(at: url, fileManager: fileManager)
+                try SensitiveFilePermissions.hardenExistingFile(at: url, fileManager: FileManager.default)
                 let data = try Data(contentsOf: url)
                 let manifest = try JSONDecoder().decode(Manifest.self, from: data)
                 guard manifest.version == 1 else {
@@ -47,19 +44,15 @@ enum TerminalTelegramUpdateOffsetStore {
         }
     }
 
-    static func save(
-        updateID: Int,
-        botID: Int64,
-        to url: URL = defaultURL(),
-        fileManager: FileManager = .default
-    ) throws {
+    static func save(updateID: Int, botID: Int64) throws {
+        let url = defaultURL()
         try mutationLock.withLock { _ in
             try SensitiveManifestCoordination.withExclusiveLock(
                 supportDirectoryURL: url.deletingLastPathComponent()
             ) {
                 var manifest = Manifest()
-                if fileManager.fileExists(atPath: url.path) {
-                    try SensitiveFilePermissions.hardenExistingFile(at: url, fileManager: fileManager)
+                if FileManager.default.fileExists(atPath: url.path) {
+                    try SensitiveFilePermissions.hardenExistingFile(at: url, fileManager: FileManager.default)
                     let data = try Data(contentsOf: url)
                     manifest = try JSONDecoder().decode(Manifest.self, from: data)
                     guard manifest.version == 1 else {
@@ -76,7 +69,7 @@ enum TerminalTelegramUpdateOffsetStore {
                 try SensitiveFilePermissions.write(
                     encoder.encode(manifest),
                     to: url,
-                    fileManager: fileManager
+                    fileManager: FileManager.default
                 )
             }
         }

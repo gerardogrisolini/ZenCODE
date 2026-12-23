@@ -9,7 +9,6 @@ enum DesktopWaitCondition: String, CaseIterable, Sendable {
     case elementPresent = "element_present"
     case elementAbsent = "element_absent"
 
-    var isWindowCondition: Bool { self == .windowPresent || self == .windowAbsent }
     var isElementCondition: Bool { self == .elementPresent || self == .elementAbsent }
 
     /// "app_active, window_present, window_absent, element_present, element_absent".

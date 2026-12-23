@@ -58,8 +58,6 @@ extension ChatGPTSubscriptionWebSocketPool {
             throw error
         }
 
-        await beforeHTTPStreamRegistration()
-
         let didRegister = state.withLock { state -> Bool in
             // `shutdown()` and `closeHTTPFallbackScope` remove a pending token
             // before cancelling its opener. The opener may nevertheless win its
@@ -84,18 +82,6 @@ extension ChatGPTSubscriptionWebSocketPool {
     func releaseHTTPStream(_ lease: HTTPStreamLease) {
         _ = state.withLock {
             $0.activeHTTPStreams.removeValue(forKey: lease.token)
-        }
-    }
-
-    func hasActiveHTTPStream(scopeID: String) -> Bool {
-        state.withLock {
-            $0.activeHTTPStreams.values.contains { $0.scopeID == scopeID }
-        }
-    }
-
-    func hasPendingHTTPStream(scopeID: String) -> Bool {
-        state.withLock {
-            $0.pendingHTTPStreams.values.contains { $0.scopeID == scopeID }
         }
     }
 

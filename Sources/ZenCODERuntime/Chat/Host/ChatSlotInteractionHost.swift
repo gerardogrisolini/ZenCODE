@@ -104,11 +104,6 @@ final class ChatSlotInteractionHost: ChatInteractionHost, Sendable {
         return (lhs as AnyObject) === (rhs as AnyObject)
     }
 
-    /// The number of requests waiting for an answer, for tests.
-    var openRequestCount: Int {
-        state.withLock { $0.openRequests.count }
-    }
-
     var capabilities: ChatChannelCapabilities {
         state.withLock { $0.activeHost.capabilities }
     }

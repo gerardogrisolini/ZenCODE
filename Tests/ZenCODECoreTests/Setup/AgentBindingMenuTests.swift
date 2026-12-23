@@ -23,11 +23,11 @@ import ZenCODERuntime
 /// drops the keys a terminal holds, and only those.
 @Suite
 struct AgentBindingMenuTests {
-    private typealias Runner = ZenCODEAgentProfileSetupRunner
+    typealias Runner = ZenCODEAgentProfileSetupRunner
 
     // MARK: Fixtures
 
-    private static func model(_ id: String) -> AgentSettingsModelManifest {
+    static func model(_ id: String) -> AgentSettingsModelManifest {
         AgentSettingsModelManifest(
             id: id,
             kind: .remoteAPI,
@@ -41,7 +41,7 @@ struct AgentBindingMenuTests {
         )
     }
 
-    private static func row(_ name: String, _ score: Double, date: String? = nil) -> ArenaLeaderboardEntry {
+    static func row(_ name: String, _ score: Double, date: String? = nil) -> ArenaLeaderboardEntry {
         ArenaLeaderboardEntry(
             modelName: name,
             organization: nil,
@@ -53,7 +53,7 @@ struct AgentBindingMenuTests {
         )
     }
 
-    private static func agent(
+    static func agent(
         _ role: AgentProfileRole,
         id: String? = nil,
         bindings: [AgentModelBinding] = []
@@ -68,8 +68,8 @@ struct AgentBindingMenuTests {
         )
     }
 
-    private static let alpha = model("p:alpha")
-    private static let bravo = model("p:bravo")
+    static let alpha = model("p:alpha")
+    static let bravo = model("p:bravo")
     private static let mystery = model("p:mystery")
     private static let models = [alpha, bravo, mystery]
     private static let leaderboard = [row("alpha", 2000, date: "2025-12-02"), row("bravo", 1000)]
@@ -91,7 +91,7 @@ struct AgentBindingMenuTests {
 
     // MARK: Scripted terminal
 
-    private enum Key: Equatable {
+    enum Key: Equatable {
         /// Enter on the entry under the cursor: "Done" when a menu opens.
         case enter
         case escape
@@ -103,7 +103,7 @@ struct AgentBindingMenuTests {
     /// `pending` until a menu reads it. When a menu opens, the operator types
     /// the keys of its turn in `script`, then the menu reads the oldest
     /// pending key; with none (EOF) it returns `nil`, like Esc.
-    private final class Terminal {
+    final class Terminal {
         var script: [[Key]]
         /// Typed while the leaderboard downloads, when no menu is open.
         let typedWhileDownloading: [Key]
@@ -167,7 +167,7 @@ struct AgentBindingMenuTests {
         }
     }
 
-    private static let assign = Key.choose(Runner.assignFromRankingChoice)
+    static let assign = Key.choose(Runner.assignFromRankingChoice)
 
     private static func run(
         _ terminal: Terminal,
@@ -214,7 +214,6 @@ struct AgentBindingMenuTests {
         // report, a blank row, and the table of the assigned agents.
         var table = TerminalChat.renderAgentModelBindingsTable(
             agents: assigned.agents,
-            selectedAgent: nil,
             columns: 197
         ).components(separatedBy: "\n")
         while table.last?.trimmingCharacters(in: .whitespaces).isEmpty == true {
@@ -383,137 +382,5 @@ struct AgentBindingMenuTests {
 
         let assigned = AgentBindingRanking.assign(to: Self.agents, models: Self.models, leaderboard: Self.leaderboard)
         #expect(result == AgentProfileStore.normalizedAgentsForSave(assigned.agents))
-    }
-
-    // MARK: A real terminal
-
-    private struct TerminalUnavailable: Error {}
-    private struct TimedOut: Error {}
-
-    /// A pseudo-terminal: the controller, where the test types, and the
-    /// terminal, which the menus read. It starts in the normal (canonical)
-    /// mode a terminal has while no menu is open. The same `openpty` call on
-    /// Darwin and Glibc.
-    private static func openPseudoTerminal() throws -> (controller: Int32, terminal: Int32) {
-        var controller: Int32 = -1
-        var terminal: Int32 = -1
-        guard openpty(&controller, &terminal, nil, nil, nil) == 0 else { throw TerminalUnavailable() }
-        var attributes = termios()
-        guard tcgetattr(terminal, &attributes) == 0 else {
-            close(terminal)
-            close(controller)
-            throw TerminalUnavailable()
-        }
-        attributes.c_lflag |= tcflag_t(ICANON | ECHO)
-        attributes.c_iflag |= tcflag_t(ICRNL)
-        guard tcsetattr(terminal, TCSANOW, &attributes) == 0 else {
-            close(terminal)
-            close(controller)
-            throw TerminalUnavailable()
-        }
-        return (controller, terminal)
-    }
-
-    /// What a menu does when it opens: the line being edited becomes readable.
-    private static func makeNonCanonical(_ terminal: Int32) throws {
-        var attributes = termios()
-        guard tcgetattr(terminal, &attributes) == 0 else { throw TerminalUnavailable() }
-        attributes.c_lflag &= ~tcflag_t(ICANON | ECHO)
-        guard tcsetattr(terminal, TCSANOW, &attributes) == 0 else { throw TerminalUnavailable() }
-    }
-
-    private static func type(_ text: String, into controller: Int32) {
-        let bytes = Array(text.utf8)
-        #expect(bytes.withUnsafeBytes { write(controller, $0.baseAddress, $0.count) } == bytes.count)
-    }
-
-    private static func isReadable(_ descriptor: Int32, timeoutMilliseconds: Int32 = 0) -> Bool {
-        var entry = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
-        return poll(&entry, 1, timeoutMilliseconds) > 0 && entry.revents & Int16(POLLIN) != 0
-    }
-
-    private static func readAvailable(from descriptor: Int32) -> [UInt8] {
-        var bytes: [UInt8] = []
-        var byte: UInt8 = 0
-        while isReadable(descriptor), read(descriptor, &byte, 1) == 1 {
-            bytes.append(byte)
-        }
-        return bytes
-    }
-
-    private static func waitUntilReadable(_ descriptor: Int32) throws {
-        let deadline = Date().addingTimeInterval(30)
-        while !isReadable(descriptor, timeoutMilliseconds: 50) {
-            guard Date() < deadline else { throw TimedOut() }
-        }
-    }
-
-    /// Waits until the terminal has echoed an Esc (as `^[`, or as itself):
-    /// the line discipline has taken it into the line being edited.
-    private static func waitForEchoOfEscape(on controller: Int32) throws {
-        let deadline = Date().addingTimeInterval(30)
-        var echo: [UInt8] = []
-        while !(echo.contains(0x1B) || String(decoding: echo, as: UTF8.self).contains("^[")) {
-            guard Date() < deadline else { throw TimedOut() }
-            if isReadable(controller, timeoutMilliseconds: 50) {
-                echo += readAvailable(from: controller)
-            }
-        }
-    }
-
-    /// Enter and Esc typed while no menu is open: Enter ends a line, the Esc
-    /// starts the next one.
-    private static func typeEnterAndEscapeWhileWaiting(on pty: (controller: Int32, terminal: Int32)) throws {
-        type("\r\u{1B}", into: pty.controller)
-        try waitUntilReadable(pty.terminal)
-        try waitForEchoOfEscape(on: pty.controller)
-    }
-
-    @Test
-    func withoutTheDiscardTheNextMenuWouldReadTheKeysTypedWhileWaiting() throws {
-        let pty = try Self.openPseudoTerminal()
-        defer {
-            close(pty.terminal)
-            close(pty.controller)
-        }
-        try Self.typeEnterAndEscapeWhileWaiting(on: pty)
-
-        try Self.makeNonCanonical(pty.terminal)
-
-        // Enter (as a newline) would choose "Done", the Esc would cancel.
-        #expect(Self.readAvailable(from: pty.terminal) == [0x0A, 0x1B])
-    }
-
-    @Test
-    func theDiscardDropsTheKeysTypedWhileWaitingAndKeepsTheLaterOnes() throws {
-        let pty = try Self.openPseudoTerminal()
-        defer {
-            close(pty.terminal)
-            close(pty.controller)
-        }
-        try Self.typeEnterAndEscapeWhileWaiting(on: pty)
-
-        #expect(Runner.discardPendingTerminalInput(fileDescriptor: pty.terminal))
-        try Self.makeNonCanonical(pty.terminal)
-
-        #expect(!Self.isReadable(pty.terminal))
-        // A key typed once the menu is back reaches it.
-        Self.type("\u{1B}", into: pty.controller)
-        try Self.waitUntilReadable(pty.terminal)
-        #expect(Self.readAvailable(from: pty.terminal) == [0x1B])
-    }
-
-    @Test
-    func aDescriptorThatIsNotATerminalKeepsItsInput() throws {
-        var descriptors: [Int32] = [0, 0]
-        try #require(pipe(&descriptors) == 0)
-        defer {
-            close(descriptors[0])
-            close(descriptors[1])
-        }
-        Self.type("\r", into: descriptors[1])
-
-        #expect(!Runner.discardPendingTerminalInput(fileDescriptor: descriptors[0]))
-        #expect(Self.readAvailable(from: descriptors[0]) == [0x0D])
     }
 }

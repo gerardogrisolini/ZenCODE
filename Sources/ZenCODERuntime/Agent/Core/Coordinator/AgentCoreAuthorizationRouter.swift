@@ -59,6 +59,4 @@ struct AgentCoreAuthorizationRouter {
     func knows(sessionID: String) -> Bool {
         sessionHandlers[sessionID] != nil
     }
-
-    var retainedSessionCount: Int { sessionHandlers.count }
 }

@@ -19,37 +19,9 @@ import ZenCODECore
 struct ChatPublicAPITests {
     @Test("A host app composes a session, runs a command and a turn, and reads the slot's channel state")
     func aHostAppComposesASessionThroughThePublicAPI() async throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("chat-public-api-\(UUID().uuidString)", isDirectory: true)
-        let support = root.appendingPathComponent("support", isDirectory: true)
-        let workspace = root.appendingPathComponent("workspace", isDirectory: true)
-        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        try await AppStorageDirectory.withSupportDirectoryURL(support) {
-            // Composition: a hosted configuration, the environment without a
-            // feature runtime (a sandboxed app starts no feature process), the
-            // runner from the public factory, the host over it, then a slot
-            // with its first session.
-            let configuration = try AgentConfiguration(
-                hostedModelID: "public-api-model",
-                availableAgents: AgentProfileStore.defaultProfiles(),
-                availableModels: [
-                    AgentSettingsModelManifest(
-                        id: "public-api-model",
-                        kind: .remoteAPI,
-                        modelID: "local/public-api-model"
-                    ),
-                ],
-                workingDirectory: workspace,
-                appMode: true
-            )
-            let environment = ChatSessionEnvironment(
-                configuration: configuration,
-                featureRuntime: nil,
-                userHomeDirectoryURL: nil
-            )
+        try await withHostedAppEnvironment { environment, workspace in
+            // Composition: the environment of a hosted app, the runner from the
+            // public factory, the host over it, then a slot with its first session.
             let presenter = AppPresenter()
             let host = AppInteractionHost()
             let authorizer = ChatToolConsentAuthorizer(host: host)
@@ -198,33 +170,7 @@ struct ChatPublicAPITests {
 
     @Test("A host app observes a session through the reducer and answers its pending requests")
     func aHostAppObservesASessionThroughThePublicAPI() async throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("chat-public-api-\(UUID().uuidString)", isDirectory: true)
-        let support = root.appendingPathComponent("support", isDirectory: true)
-        let workspace = root.appendingPathComponent("workspace", isDirectory: true)
-        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        try await AppStorageDirectory.withSupportDirectoryURL(support) {
-            let configuration = try AgentConfiguration(
-                hostedModelID: "public-api-model",
-                availableAgents: AgentProfileStore.defaultProfiles(),
-                availableModels: [
-                    AgentSettingsModelManifest(
-                        id: "public-api-model",
-                        kind: .remoteAPI,
-                        modelID: "local/public-api-model"
-                    ),
-                ],
-                workingDirectory: workspace,
-                appMode: true
-            )
-            let environment = ChatSessionEnvironment(
-                configuration: configuration,
-                featureRuntime: nil,
-                userHomeDirectoryURL: nil
-            )
+        try await withHostedAppEnvironment { environment, workspace in
             let backend = ScriptedACPCommandBackend()
             // The composition of Docs/embedding.md, with a scripted backend: a
             // slot that publishes state and asks with pending requests.
@@ -360,7 +306,6 @@ struct ChatPublicAPITests {
             return "other"
         }
     }
-
 }
 
 // MARK: - A host app's channel types
@@ -476,38 +421,4 @@ private func makeObservedSession(
         reducer: reducer,
         host: host
     )
-}
-
-/// The view model of `Docs/embedding.md`, on the main actor.
-@MainActor
-private final class SessionViewModel {
-    private(set) var snapshot: ChatSessionSnapshot?
-    private let host: ChatPendingRequestHost
-
-    init(host: ChatPendingRequestHost) {
-        self.host = host
-    }
-
-    /// Runs until the task that calls it is cancelled.
-    func observe(_ reducer: ChatSessionStateReducer) async {
-        for await snapshot in await reducer.snapshots() {
-            self.snapshot = snapshot
-        }
-    }
-
-    func answer(_ request: ChatPendingRequest, with answer: ChatPendingRequest.Answer?) async {
-        await host.resolve(request.id, answer: answer)
-    }
-}
-
-/// The catch-up of `Docs/embedding.md`.
-private func entries(
-    after lastSeen: Int,
-    epoch: UInt64,
-    in snapshot: ChatSessionSnapshot
-) -> [ChatTurnEntry]? {
-    guard snapshot.epoch == epoch, lastSeen + 1 >= snapshot.firstRetainedSequence else {
-        return nil
-    }
-    return snapshot.log.filter { $0.sequence > lastSeen }
 }

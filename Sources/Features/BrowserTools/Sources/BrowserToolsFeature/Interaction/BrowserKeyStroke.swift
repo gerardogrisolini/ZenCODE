@@ -168,9 +168,10 @@ struct BrowserKeyStroke: Equatable, Sendable {
     }
 
     /// The platform's select-all shortcut, used before replacing editor text.
-    static func selectAll(platform: BrowserKeyPlatform = .current) -> BrowserKeyStroke {
+    static func selectAll() -> BrowserKeyStroke {
+        let platform: BrowserKeyPlatform = .current
         // `try!` is safe: the literal is a supported combination.
-        try! resolve(platform == .macOS ? "Meta+A" : "Control+A", platform: platform)
+        return try! resolve(platform == .macOS ? "Meta+A" : "Control+A", platform: platform)
     }
 
     /// A soft line break. Shift+Enter inserts a newline in rich-text editors

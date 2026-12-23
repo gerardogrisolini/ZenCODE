@@ -87,12 +87,7 @@ extension SessionTaskOrchestrator {
         touchGraph(&graph, at: now)
         try validate(graph)
         sessionState.graphs[graph.id] = graph
-        try commit(
-            sessionID: sessionID,
-            state: sessionState,
-            eventKind: .updated,
-            graphID: graph.id
-        )
+        try commit(sessionID: sessionID, state: sessionState, eventKind: .updated, graphID: graph.id)
         return receipts
     }
 
@@ -275,12 +270,7 @@ extension SessionTaskOrchestrator {
         touchGraph(&graph, at: now)
         updateGraphCompletion(&graph, at: now)
         sessionState.graphs[graph.id] = graph
-        try commit(
-            sessionID: sessionID,
-            state: sessionState,
-            eventKind: .updated,
-            graphID: graph.id
-        )
+        try commit(sessionID: sessionID, state: sessionState, eventKind: .updated, graphID: graph.id)
         return view(for: task, in: graph)
     }
 
@@ -315,12 +305,7 @@ extension SessionTaskOrchestrator {
         touchGraph(&graph, at: now)
         try validate(graph)
         sessionState.graphs[graph.id] = graph
-        try commit(
-            sessionID: sessionID,
-            state: sessionState,
-            eventKind: .updated,
-            graphID: graph.id
-        )
+        try commit(sessionID: sessionID, state: sessionState, eventKind: .updated, graphID: graph.id)
         return true
     }
 
@@ -387,12 +372,7 @@ extension SessionTaskOrchestrator {
         updateGraphCompletion(&graph, at: now)
         try validate(graph)
         sessionState.graphs[graph.id] = graph
-        try commit(
-            sessionID: sessionID,
-            state: sessionState,
-            eventKind: .updated,
-            graphID: graph.id
-        )
+        try commit(sessionID: sessionID, state: sessionState, eventKind: .updated, graphID: graph.id)
         return true
     }
 

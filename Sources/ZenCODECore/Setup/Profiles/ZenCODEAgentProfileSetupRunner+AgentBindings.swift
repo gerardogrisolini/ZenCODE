@@ -19,32 +19,9 @@ extension ZenCODEAgentProfileSetupRunner {
     /// changes of this visit; Esc discards them and returns the agent as it
     /// was, back in the "Agent model bindings" menu. Esc while adding or
     /// editing a binding returns to this menu with that binding unchanged.
-    /// `selectAction`, `promptBinding` (Add model binding) and `editBinding`
-    /// (the action menu of a binding) replace the terminal in tests.
     static func configureModelBindingsForAgent(
         _ initialAgent: AgentProfile,
-        models: [AgentSettingsModelManifest],
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
-        selectAction: (
-            String,
-            [TerminalCheckboxMenuItem<AgentModelBindingMenuAction>],
-            AgentModelBindingMenuAction
-        ) -> AgentModelBindingMenuAction? = {
-            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
-        },
-        promptBinding: (
-            AgentProfile,
-            [AgentSettingsModelManifest]
-        ) throws -> AgentModelBinding? = {
-            try promptModelBinding(for: $0, existingBinding: nil, models: $1)
-        },
-        editBinding: (
-            AgentModelBinding,
-            AgentProfile,
-            [AgentSettingsModelManifest]
-        ) throws -> AgentProfile? = {
-            try editModelBinding($0, for: $1, models: $2)
-        }
+        models: [AgentSettingsModelManifest]
     ) throws -> AgentProfile {
         var agent = initialAgent
 
@@ -71,12 +48,14 @@ extension ZenCODEAgentProfileSetupRunner {
                 )
             })
 
-            guard let action = selectAction(
-                "Model bindings for \(agent.displayName)",
-                items,
-                .done
+            guard let action = TerminalCheckboxMenu.selectOne(
+                title: "Model bindings for \(agent.displayName)",
+                items: items,
+                selected: .done
             ) else {
-                write("\nModel bindings for \(initialAgent.displayName) cancelled; changes not saved.\n\n")
+                AgentOutput.standardError.writeString(
+                    "\nModel bindings for \(initialAgent.displayName) cancelled; changes not saved.\n\n"
+                )
                 return initialAgent
             }
 
@@ -90,8 +69,7 @@ extension ZenCODEAgentProfileSetupRunner {
                 let prompted = try ZenCODESetupRunner.inSetupFrame(for: action, in: items, {
                     try ZenCODESetupRunner.returningToMenuOnCancel(
                         "Add model binding cancelled.",
-                        write: write,
-                        { try promptBinding(currentAgent, models) }
+                        { try promptModelBinding(for: currentAgent, existingBinding: nil, models: models) }
                     )
                 })
                 // `nil` (Esc) or `.some(nil)` ("No dedicated model"): nothing to add.
@@ -115,8 +93,7 @@ extension ZenCODEAgentProfileSetupRunner {
                 let edited = try ZenCODESetupRunner.inSetupFrame(for: action, in: items, {
                     try ZenCODESetupRunner.returningToMenuOnCancel(
                         "Edit binding cancelled.",
-                        write: write,
-                        { try editBinding(binding, currentAgent, models) }
+                        { try editModelBinding(binding, for: currentAgent, models: models) }
                     )
                 })
                 // `nil` (Esc in Edit binding) or `.some(nil)` (Esc on the
@@ -133,25 +110,11 @@ extension ZenCODEAgentProfileSetupRunner {
     /// operator leaves the menu with Esc: the binding is then unchanged.
     /// Esc inside Edit binding throws `ZenCODESetupError.cancelled`, again
     /// with the binding unchanged; choosing "No dedicated model" there removes
-    /// it. `selectAction` and `promptBinding` replace the terminal in tests.
+    /// it.
     static func editModelBinding(
         _ binding: AgentModelBinding,
         for agent: AgentProfile,
-        models: [AgentSettingsModelManifest],
-        selectAction: (
-            String,
-            [TerminalCheckboxMenuItem<AgentModelBindingEditAction>],
-            AgentModelBindingEditAction
-        ) -> AgentModelBindingEditAction? = {
-            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
-        },
-        promptBinding: (
-            AgentProfile,
-            AgentModelBinding,
-            [AgentSettingsModelManifest]
-        ) throws -> AgentModelBinding? = {
-            try promptModelBinding(for: $0, existingBinding: $1, models: $2)
-        }
+        models: [AgentSettingsModelManifest]
     ) throws -> AgentProfile? {
         let actions: [TerminalCheckboxMenuItem<AgentModelBindingEditAction>] = [
             TerminalCheckboxMenuItem(
@@ -172,11 +135,7 @@ extension ZenCODEAgentProfileSetupRunner {
                 detail: "the model will no longer be available to this agent"
             )
         ]
-        guard let action = selectAction(
-            bindingDisplayTitle(binding),
-            actions,
-            .edit
-        ) else {
+        guard let action = TerminalCheckboxMenu.selectOne(title: bindingDisplayTitle(binding), items: actions, selected: .edit) else {
             return nil
         }
 
@@ -185,7 +144,7 @@ extension ZenCODEAgentProfileSetupRunner {
             // Only Edit binding opens prompts; Make default and Remove binding
             // act at once.
             let prompted = try ZenCODESetupRunner.inSetupFrame(for: action, in: actions, {
-                try promptBinding(agent, binding, models)
+                try promptModelBinding(for: agent, existingBinding: binding, models: models)
             })
             guard let updatedBinding = prompted else {
                 let remainingBindings = agent.modelBindings.filter { $0.id != binding.id }

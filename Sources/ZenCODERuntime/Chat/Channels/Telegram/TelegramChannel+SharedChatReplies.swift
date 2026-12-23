@@ -10,7 +10,6 @@
 //
 
 import Foundation
-import ToolCore
 
 extension TelegramChannel {
     // MARK: - Replies

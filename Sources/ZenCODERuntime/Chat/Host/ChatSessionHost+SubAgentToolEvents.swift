@@ -55,12 +55,6 @@ extension ChatSessionHost {
         }
     }
 
-    /// ``routeSubAgentToolEvent(_:from:)`` for an event of the host's
-    /// ``runner``.
-    func routeSubAgentToolEvent(_ event: DirectSubAgentToolEvent) async {
-        await routeSubAgentToolEvent(event, from: runner)
-    }
-
     /// Hands `event`, a delegated tool event of `runner`, to the controller
     /// of every open slot on `runner` whose session is the agent's root
     /// session (the event's, or the one `runner`'s sub-agent snapshots know

@@ -12,15 +12,14 @@ final class ACPClientFileSystem: Sendable {
     let canRead: Bool
     let canWrite: Bool
     private let writer: ACPWriter
-    private let timeout: Duration
+    private let timeout: Duration = .seconds(30)
     // Reuse the cancellation-aware keyed FIFO, with absolute paths as lease keys.
     private let fileLeases = AgentSessionTurnLease()
 
-    init(writer: ACPWriter, canRead: Bool, canWrite: Bool, timeout: Duration = .seconds(30)) {
+    init(writer: ACPWriter, canRead: Bool, canWrite: Bool) {
         self.writer = writer
         self.canRead = canRead
         self.canWrite = canWrite
-        self.timeout = timeout
     }
 
     static func negotiated(writer: ACPWriter, params: [String: Any]) -> ACPClientFileSystem? {

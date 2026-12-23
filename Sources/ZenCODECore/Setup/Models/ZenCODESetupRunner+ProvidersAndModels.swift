@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 import ZenCODERuntime
 
 extension ZenCODESetupRunner {
@@ -77,28 +76,20 @@ extension ZenCODESetupRunner {
             fallback: latestCredentials
         )
 
-        return AgentSettingsManifest(
-            version: existingManifest?.version ?? AgentSettingsManifest.currentVersion,
-            providers: providers,
-            models: models,
-            selectedModelID: selectedModelID,
-            selectedThinkingSelection: selectedThinkingSelection,
-            telegram: existingManifest?.telegram,
-            voice: existingManifest?.voice,
-            remoteAPIKeysByProviderID: apiKeysByProviderID,
-            localExecAllowedCommands: existingManifest?.localExecAllowedCommands ?? [],
-            chatGPTSubscriptionCredentials: subscriptionCredentials.chatGPT,
-            anthropicSubscriptionCredentials: subscriptionCredentials.anthropic,
-            subscriptionAccounts: subscriptionAccounts(
+        return (existingManifest ?? AgentSettingsManifest(models: [])).updating {
+            $0.providers = providers
+            $0.models = models
+            $0.selectedModelID = selectedModelID
+            $0.selectedThinkingSelection = selectedThinkingSelection
+            $0.remoteAPIKeysByProviderID = apiKeysByProviderID
+            $0.chatGPTSubscriptionCredentials = subscriptionCredentials.chatGPT
+            $0.anthropicSubscriptionCredentials = subscriptionCredentials.anthropic
+            $0.subscriptionAccounts = subscriptionAccounts(
                 from: providerInputs,
                 fallback: existingManifest?.subscriptionAccounts
                     ?? AgentSettingsManifestStore.load()?.subscriptionAccounts
-            ),
-            responseLanguage: existingManifest?.responseLanguage,
-            memoryEmbedding: existingManifest?.memoryEmbedding,
-            usageStatisticsEnabled: existingManifest?.usageStatisticsEnabled ?? false,
-            diagnosticLogLevel: existingManifest?.diagnosticLogLevel
-        )
+            )
+        }
     }
 
     static func latestSubscriptionCredentials(
@@ -303,10 +294,7 @@ extension ZenCODESetupRunner {
     /// been chosen.
     static func promptSelectionIndexes(
         title: String,
-        items: [TerminalCheckboxMenuItem<Int>],
-        select: (String, [TerminalCheckboxMenuItem<Int>], Set<Int>) -> Set<Int>? = {
-            TerminalCheckboxMenu.select(title: $0, items: $1, selected: $2)
-        }
+        items: [TerminalCheckboxMenuItem<Int>]
     ) throws -> Set<Int> {
         guard !items.isEmpty else {
             return []
@@ -314,8 +302,7 @@ extension ZenCODESetupRunner {
         return try promptMenuSelection(
             title: title,
             items: items,
-            selected: [],
-            select: select
+            selected: []
         )
     }
 

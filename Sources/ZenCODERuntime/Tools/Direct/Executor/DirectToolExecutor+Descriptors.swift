@@ -8,7 +8,6 @@
 //  filtering of tool names, including the core coordination aliases.
 //
 
-import FeatureMCPBridgeKit
 import Foundation
 import ToolCore
 

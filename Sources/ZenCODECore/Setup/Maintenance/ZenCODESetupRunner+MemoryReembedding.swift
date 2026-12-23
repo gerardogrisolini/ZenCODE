@@ -12,7 +12,6 @@
 //
 
 import Foundation
-import Synchronization
 import ZenCODERuntime
 
 extension ZenCODESetupRunner {
@@ -115,8 +114,7 @@ extension ZenCODESetupRunner {
         _ lines: [MemoryReembeddingPlanLine],
         unavailable: [MemoryReembeddingResultLine] = [],
         modelDescription: String,
-        origin: MemoryReembeddingOrigin,
-        batchSize: Int = MemoryReembedding.Options.default.batchSize
+        origin: MemoryReembeddingOrigin
     ) -> String {
         let total = lines.map(\.plan).reduce(MemoryReembeddingPlan(), +)
         var output: [String] = []
@@ -138,7 +136,7 @@ extension ZenCODESetupRunner {
         output.append("Total: \(memoryReembeddingPlanDetail(total)).")
         if total.entriesToEmbed > 0 {
             output.append(
-                "The content of each entry is sent to the embedding endpoint. Archived entries are not embedded and their vectors are deleted. Vectors are saved every \(batchSize) entries; Esc stops after the requests in flight."
+                "The content of each entry is sent to the embedding endpoint. Archived entries are not embedded and their vectors are deleted. Vectors are saved every \(MemoryReembedding.Options.default.batchSize) entries; Esc stops after the requests in flight."
             )
         } else {
             output.append("No request is sent: only the vectors of archived entries are deleted.")
@@ -321,20 +319,18 @@ extension ZenCODESetupRunner {
     /// do it asks nothing (after setup it prints nothing either).
     private static func runMemoryReembeddingFlow(
         provider: any EmbeddingProvider,
-        origin: MemoryReembeddingOrigin,
-        fileManager: FileManager = .default
+        origin: MemoryReembeddingOrigin
     ) async {
         let output = AgentOutput.standardError
         let modelDescription = memoryReembeddingModelDescription(provider)
-        let supportDirectoryURL = ZenFileService.supportDirectoryURL(fileManager: fileManager)
+        let supportDirectoryURL = ZenFileService.supportDirectoryURL(fileManager: FileManager.default)
         let workspaceURL = AgentConfiguration.launchWorkingDirectoryURL(
             arguments: ZenCODECommandLineArgumentSanitizer.sanitized(CommandLine.arguments),
             environment: ProcessInfo.processInfo.environment
         )
         let inventory = memoryGraphInventory(
             supportDirectoryURL: supportDirectoryURL,
-            currentWorkspaceURL: workspaceURL,
-            fileManager: fileManager
+            currentWorkspaceURL: workspaceURL
         )
 
         var graphs: [ReembeddingGraph] = []
@@ -479,93 +475,5 @@ extension ZenCODESetupRunner {
             results.append(line)
         }
         return results
-    }
-}
-
-/// Prints the progress of one graph on one line, rewritten in place with `\r`
-/// (like `VoiceMessageFilesDownloadPrinter`). The Esc monitor's raw mode changes only
-/// input flags, so output processing stays on: `\n` still ends the line and a
-/// shorter rewrite is padded with spaces instead of escape sequences.
-final class MemoryReembeddingProgressPrinter: Sendable {
-    private struct State {
-        var name: String?
-        var progress = MemoryReembeddingProgress()
-        var lineOpen = false
-        var lastLength = 0
-        var stopping = false
-    }
-
-    private let state = Mutex(State())
-    private let showsStopHint: Bool
-    private let write: @Sendable (String) -> Void
-
-    init(
-        showsStopHint: Bool,
-        write: @escaping @Sendable (String) -> Void = { AgentOutput.standardError.writeString($0) }
-    ) {
-        self.showsStopHint = showsStopHint
-        self.write = write
-    }
-
-    /// Starts the line of the next graph; nothing is printed until it has
-    /// something to embed.
-    func begin(name: String) {
-        state.withLock { state in
-            state.name = name
-            state.progress = MemoryReembeddingProgress()
-            state.lineOpen = false
-            state.lastLength = 0
-        }
-    }
-
-    // Writes happen under the lock, so a rewrite from the Esc monitor and one
-    // from the run can never land out of order.
-
-    func report(_ progress: MemoryReembeddingProgress) {
-        state.withLock { state in
-            state.progress = progress
-            guard progress.total > 0 else { return }
-            write(render(&state, final: false))
-        }
-    }
-
-    /// Esc was pressed: the open line says the run is stopping.
-    func markStopping() {
-        state.withLock { state in
-            state.stopping = true
-            guard state.lineOpen else { return }
-            write(render(&state, final: false))
-        }
-    }
-
-    /// Rewrites the open line without the hint and ends it.
-    func finish() {
-        state.withLock { state in
-            guard state.lineOpen else { return }
-            write(render(&state, final: true) + "\n")
-            state.lineOpen = false
-            state.name = nil
-        }
-    }
-
-    private func render(_ state: inout State, final: Bool) -> String {
-        guard let name = state.name else { return "" }
-        let hint: String?
-        if final {
-            hint = nil
-        } else if state.stopping {
-            hint = "stopping…"
-        } else {
-            hint = showsStopHint ? "Esc to stop" : nil
-        }
-        let line = ZenCODESetupRunner.memoryReembeddingProgressLine(
-            name: name,
-            progress: state.progress,
-            hint: hint
-        )
-        let padding = String(repeating: " ", count: max(state.lastLength - line.count, 0))
-        state.lastLength = line.count
-        state.lineOpen = true
-        return "\r" + line + padding
     }
 }

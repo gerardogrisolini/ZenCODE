@@ -130,23 +130,18 @@ extension ZenCODESetupRunner {
     static func promptYesNo(
         _ label: String,
         defaultValue: Bool,
-        help: String? = nil,
-        writeHelp: (String) -> Void = { AgentOutput.standardError.writeString($0) },
-        selectOne: (String, [TerminalCheckboxMenuItem<Bool>], Bool) -> Bool? = {
-            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
-        }
+        help: String? = nil
     ) throws -> Bool {
         if let help {
-            writeHelp("\(help)\n")
+            AgentOutput.standardError.writeString("\(help)\n")
         }
         let items = [
             TerminalCheckboxMenuItem(value: true, title: "Yes", detail: nil),
             TerminalCheckboxMenuItem(value: false, title: "No", detail: nil)
         ]
-        guard let value = selectOne(label, items, defaultValue) else {
-            throw ZenCODESetupError.cancelled
-        }
-        return value
+        // Esc/EOF is a cancel, never the highlighted default: the caller's
+        // default may confirm a destructive step.
+        return try promptMenuChoice(title: label, items: items, selected: defaultValue)
     }
 
     static func promptMenuChoice<Value: Hashable>(
@@ -167,12 +162,9 @@ extension ZenCODESetupRunner {
     static func promptMenuSelection<Value: Hashable>(
         title: String,
         items: [TerminalCheckboxMenuItem<Value>],
-        selected defaultValues: Set<Value>,
-        select: (String, [TerminalCheckboxMenuItem<Value>], Set<Value>) -> Set<Value>? = {
-            TerminalCheckboxMenu.select(title: $0, items: $1, selected: $2)
-        }
+        selected defaultValues: Set<Value>
     ) throws -> Set<Value> {
-        guard let values = select(title, items, defaultValues) else {
+        guard let values = TerminalCheckboxMenu.select(title: title, items: items, selected: defaultValues) else {
             throw ZenCODESetupError.cancelled
         }
         return values
@@ -192,14 +184,13 @@ extension ZenCODESetupRunner {
     @discardableResult
     static func returningToMenuOnCancel<Value>(
         _ cancellationMessage: String?,
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
         _ body: () throws -> Value
     ) throws -> Value? {
         do {
             return try body()
         } catch ZenCODESetupError.cancelled {
             if let cancellationMessage {
-                write("\(cancellationMessage)\n\n")
+                AgentOutput.standardError.writeString("\(cancellationMessage)\n\n")
             }
             return nil
         }
@@ -209,14 +200,13 @@ extension ZenCODESetupRunner {
     @discardableResult
     static func returningToMenuOnCancel<Value>(
         _ cancellationMessage: String?,
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
         _ body: () async throws -> Value
     ) async throws -> Value? {
         do {
             return try await body()
         } catch ZenCODESetupError.cancelled {
             if let cancellationMessage {
-                write("\(cancellationMessage)\n\n")
+                AgentOutput.standardError.writeString("\(cancellationMessage)\n\n")
             }
             return nil
         }

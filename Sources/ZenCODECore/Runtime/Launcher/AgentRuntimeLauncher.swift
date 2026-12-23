@@ -51,8 +51,7 @@ public enum AgentRuntimeLauncher {
             stdinIsTerminal: stdinIsTerminal,
             sessionRunner: sessionRunner,
             sessionHost: sessionHost,
-            permissionAuthorizer: permissionAuthorizer,
-            telegramTransportFactory: nil
+            permissionAuthorizer: permissionAuthorizer
         )
         try await terminal.run()
     }

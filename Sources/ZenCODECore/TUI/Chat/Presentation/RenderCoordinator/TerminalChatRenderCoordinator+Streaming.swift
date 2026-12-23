@@ -153,7 +153,7 @@ extension TerminalChatRenderCoordinator {
         // Subsequent chunks within the burst fall through to the normal
         // timer-based coalescing path.
         let wasBufferEmpty = pendingStreamingWrites.isEmpty
-        let now = streamingNow()
+        let now = ContinuousClock.now
         let canFlushLeadingEdge = streamingFlushDelay != nil
             && wasBufferEmpty
             && scheduledStreamingFlush == nil
@@ -218,6 +218,6 @@ extension TerminalChatRenderCoordinator {
         for write in writes {
             emitDirect(write.text, to: write.channel)
         }
-        lastStreamingFlushInstant = streamingNow()
+        lastStreamingFlushInstant = ContinuousClock.now
     }
 }

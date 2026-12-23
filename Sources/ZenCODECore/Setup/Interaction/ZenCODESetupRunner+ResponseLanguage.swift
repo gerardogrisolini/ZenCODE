@@ -57,24 +57,7 @@ extension ZenCODESetupRunner {
         _ manifest: AgentSettingsManifest?,
         responseLanguage: String?
     ) -> AgentSettingsManifest {
-        AgentSettingsManifest(
-            version: manifest?.version ?? AgentSettingsManifest.currentVersion,
-            providers: manifest?.providers ?? [],
-            models: manifest?.models ?? [],
-            selectedModelID: manifest?.selectedModelID,
-            selectedThinkingSelection: manifest?.selectedThinkingSelection,
-            telegram: manifest?.telegram,
-            voice: manifest?.voice,
-            remoteAPIKeysByProviderID: manifest?.remoteAPIKeysByProviderID ?? [:],
-            localExecAllowedCommands: manifest?.localExecAllowedCommands ?? [],
-            chatGPTSubscriptionCredentials: manifest?.chatGPTSubscriptionCredentials,
-            anthropicSubscriptionCredentials: manifest?.anthropicSubscriptionCredentials,
-            subscriptionAccounts: manifest?.subscriptionAccounts,
-            responseLanguage: responseLanguage,
-            memoryEmbedding: manifest?.memoryEmbedding,
-            usageStatisticsEnabled: manifest?.usageStatisticsEnabled ?? false,
-            diagnosticLogLevel: manifest?.diagnosticLogLevel
-        )
+        (manifest ?? AgentSettingsManifest(models: [])).updating { $0.responseLanguage = responseLanguage }
     }
 
     static func responseLanguageSetupDetail(

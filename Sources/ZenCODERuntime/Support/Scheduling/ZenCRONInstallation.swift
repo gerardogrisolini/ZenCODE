@@ -146,11 +146,10 @@ package enum ZenCRONInstallation {
         exitCode: Int32,
         timedOut: Bool,
         stdout: String,
-        stderr: String,
-        timeout: TimeInterval = defaultVersionTimeout
+        stderr: String
     ) throws -> String {
         if timedOut {
-            throw VersionError.timedOut(seconds: Int(timeout.rounded(.up)))
+            throw VersionError.timedOut(seconds: Int(defaultVersionTimeout.rounded(.up)))
         }
         guard exitCode == 0 else {
             throw VersionError.exitStatus(exitCode, stderr: stderr)
@@ -160,17 +159,14 @@ package enum ZenCRONInstallation {
 
     /// Runs `<executable> --zencron-version` with standard input on `/dev/null`
     /// and returns its version line (`ZenCRON <N>`).
-    package static func version(
-        ofExecutableAt url: URL,
-        timeout: TimeInterval = defaultVersionTimeout
-    ) async throws -> String {
+    package static func version(ofExecutableAt url: URL) async throws -> String {
         let result: AsyncProcessResult
         do {
             // No stdin data: the runner gives the child /dev/null.
             result = try await AsyncProcessRunner.run(
                 executableURL: url,
                 arguments: [versionArgument],
-                timeout: timeout,
+                timeout: defaultVersionTimeout,
                 maximumOutputBytesPerStream: 4 * 1_024
             )
         } catch is CancellationError {
@@ -182,8 +178,7 @@ package enum ZenCRONInstallation {
             exitCode: result.exitCode,
             timedOut: result.timedOut,
             stdout: result.stdout,
-            stderr: result.stderr,
-            timeout: timeout
+            stderr: result.stderr
         )
     }
 
@@ -203,23 +198,19 @@ package enum ZenCRONInstallation {
     /// - Throws: `ZenCrontabError.zenCRONNotInstalled` when there is no file,
     ///   `ZenCrontabError.zenCRONDoesNotStart` when there is one that does not
     ///   report a version.
-    package static func checkedInstalledExecutable(
-        supportDirectory: URL = ZenFileService.supportDirectoryURL(),
-        fileManager: FileManager = .default,
-        timeout: TimeInterval = defaultVersionTimeout
-    ) async throws -> InstalledExecutable {
-        let url = installedExecutableURL(supportDirectory: supportDirectory)
-        guard fileManager.fileExists(atPath: url.path) else {
+    package static func checkedInstalledExecutable() async throws -> InstalledExecutable {
+        let url = installedExecutableURL(supportDirectory: ZenFileService.supportDirectoryURL())
+        guard FileManager.default.fileExists(atPath: url.path) else {
             throw ZenCrontabError.zenCRONNotInstalled(path: url.path)
         }
-        guard fileManager.isExecutableFile(atPath: url.path) else {
+        guard FileManager.default.isExecutableFile(atPath: url.path) else {
             throw ZenCrontabError.zenCRONDoesNotStart(
                 path: url.path,
                 reason: VersionError.notExecutable.localizedDescription
             )
         }
         do {
-            let version = try await version(ofExecutableAt: url, timeout: timeout)
+            let version = try await version(ofExecutableAt: url)
             return InstalledExecutable(path: url.path, version: version)
         } catch let error as VersionError {
             throw ZenCrontabError.zenCRONDoesNotStart(
@@ -298,8 +289,7 @@ package enum ZenCRONInstallation {
     @discardableResult
     package static func install(
         builtExecutable: URL,
-        supportDirectory: URL = ZenFileService.supportDirectoryURL(),
-        fileManager: FileManager = .default
+        supportDirectory: URL = ZenFileService.supportDirectoryURL()
     ) throws -> URL {
         let target = installedExecutableURL(supportDirectory: supportDirectory)
         let binDirectory = target.deletingLastPathComponent()
@@ -308,13 +298,13 @@ package enum ZenCRONInstallation {
         }
 
         do {
-            if !fileManager.fileExists(atPath: binDirectory.path) {
-                try fileManager.createDirectory(
+            if !FileManager.default.fileExists(atPath: binDirectory.path) {
+                try FileManager.default.createDirectory(
                     at: binDirectory,
                     withIntermediateDirectories: true,
                     attributes: [.posixPermissions: 0o755]
                 )
-                try fileManager.setAttributes(
+                try FileManager.default.setAttributes(
                     [.posixPermissions: 0o755],
                     ofItemAtPath: binDirectory.path
                 )
@@ -330,17 +320,17 @@ package enum ZenCRONInstallation {
         var didPublish = false
         defer {
             if !didPublish {
-                try? fileManager.removeItem(at: temporary)
+                try? FileManager.default.removeItem(at: temporary)
             }
         }
 
         do {
             // A symbolic link would be copied as a link, not as the executable.
-            try fileManager.copyItem(
+            try FileManager.default.copyItem(
                 at: builtExecutable.resolvingSymlinksInPath(),
                 to: temporary
             )
-            try fileManager.setAttributes(
+            try FileManager.default.setAttributes(
                 [.posixPermissions: 0o755],
                 ofItemAtPath: temporary.path
             )

@@ -66,37 +66,29 @@ extension ZenCODESetupRunner {
     }
 
     /// Asks "Months to keep" until the answer parses; Esc throws
-    /// `ZenCODESetupError.cancelled`. `askLine` and `write` replace the terminal in tests.
-    static func promptUsageStatisticsMonthsToKeep(
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
-        askLine: (String, String, String) throws -> String = {
-            try promptString($0, defaultValue: $1, allowEmpty: false, help: $2)
-        }
-    ) throws -> Int {
+    /// `ZenCODESetupError.cancelled`.
+    static func promptUsageStatisticsMonthsToKeep() throws -> Int {
         while true {
-            let rawValue = try askLine(
+            let rawValue = try promptString(
                 "Months to keep",
-                String(defaultUsageStatisticsMonthsToKeep),
-                "0 deletes every file; the current month counts as one"
+                defaultValue: String(defaultUsageStatisticsMonthsToKeep),
+                allowEmpty: false,
+                help: "0 deletes every file; the current month counts as one"
             )
             if let months = parseUsageStatisticsMonthsToKeep(rawValue) {
                 return months
             }
-            write("Enter a whole number of months, 0 or more.\n")
+            AgentOutput.standardError.writeString("Enter a whole number of months, 0 or more.\n")
         }
     }
 
     /// The "Delete these files?" confirmation (default No); Esc throws
-    /// `ZenCODESetupError.cancelled`. `prompt` replaces the terminal in tests.
-    static func confirmUsageStatisticsDeletion(
-        prompt: (String, Bool, String?) throws -> Bool = {
-            try promptYesNo($0, defaultValue: $1, help: $2)
-        }
-    ) throws -> Bool {
-        try prompt(
+    /// `ZenCODESetupError.cancelled`.
+    static func confirmUsageStatisticsDeletion() throws -> Bool {
+        try promptYesNo(
             "Delete these files?",
-            false,
-            "No copy is kept; the statistics of these months cannot be recovered. Export a backup from Data management first if needed."
+            defaultValue: false,
+            help: "No copy is kept; the statistics of these months cannot be recovered. Export a backup from Data management first if needed."
         )
     }
 
@@ -132,39 +124,36 @@ extension ZenCODESetupRunner {
     /// `ZenCODESetupError.cancelled`; a failed deletion writes the interruption
     /// report and rethrows. The files go, not the memory of a running `zen`:
     /// it may recreate a deleted month at its next flush, holding only what it
-    /// had not flushed yet. The other parameters replace the store, clock and
-    /// terminal in tests.
-    static func runUsageStatisticsCleanup(
-        directory: URL = UsageStatisticsStore.defaultDirectoryURL(),
-        now: Date = Date(),
-        calendar: Calendar = UsageStatisticsRecorder.dayCalendar,
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
-        monthsToKeep: () throws -> Int = { try promptUsageStatisticsMonthsToKeep() },
-        confirmDeletion: () throws -> Bool = { try confirmUsageStatisticsDeletion() }
-    ) throws {
+    /// had not flushed yet.
+    static func runUsageStatisticsCleanup() throws {
+        let directory = UsageStatisticsStore.defaultDirectoryURL()
         let store = UsageStatisticsStore(directory: directory)
         let files = try store.monthFiles()
         guard !files.isEmpty else {
-            write("No usage statistics recorded.\n\n")
+            AgentOutput.standardError.writeString("No usage statistics recorded.\n\n")
             return
         }
-        write(renderUsageStatisticsFiles(files, title: "Usage statistics under \(directory.path):") + "\n\n")
+        AgentOutput.standardError.writeString(
+            renderUsageStatisticsFiles(files, title: "Usage statistics under \(directory.path):") + "\n\n"
+        )
 
-        let keepingMonths = try monthsToKeep()
+        let keepingMonths = try promptUsageStatisticsMonthsToKeep()
         let filesToDelete = usageStatisticsMonthsToDelete(
             files: files,
             keepingMonths: keepingMonths,
-            now: now,
-            calendar: calendar
+            now: Date(),
+            calendar: UsageStatisticsRecorder.dayCalendar
         )
         guard !filesToDelete.isEmpty else {
-            write("Nothing to clean.\n\n")
+            AgentOutput.standardError.writeString("Nothing to clean.\n\n")
             return
         }
         let scope = usageStatisticsKeepScope(keepingMonths: keepingMonths)
-        write(renderUsageStatisticsFiles(filesToDelete, title: "Files to delete (\(scope)):") + "\n\n")
-        guard try confirmDeletion() else {
-            write("Cleanup cancelled.\n\n")
+        AgentOutput.standardError.writeString(
+            renderUsageStatisticsFiles(filesToDelete, title: "Files to delete (\(scope)):") + "\n\n"
+        )
+        guard try confirmUsageStatisticsDeletion() else {
+            AgentOutput.standardError.writeString("Cleanup cancelled.\n\n")
             return
         }
 
@@ -173,18 +162,16 @@ extension ZenCODESetupRunner {
             do {
                 try store.removeMonths([file.month])
             } catch {
-                write(
-                    interruptedUsageStatisticsDeletionReport(
-                        deleted: Array(filesToDelete[..<index]),
-                        failed: file,
-                        notAttempted: filesToDelete.count - index - 1
-                    )
+                AgentOutput.standardError.writeString(
+                    interruptedUsageStatisticsDeletionReport( deleted: Array(filesToDelete[..<index]), failed: file, notAttempted: filesToDelete.count - index - 1 )
                 )
                 throw error
             }
         }
         let freedBytes = filesToDelete.reduce(Int64(0)) { $0 + ($1.size ?? 0) }
         let count = filesToDelete.count
-        write("Deleted \(count) \(count == 1 ? "file" : "files") (\(usageStatisticsKilobytes(freedBytes)) KB).\n\n")
+        AgentOutput.standardError.writeString(
+            "Deleted \(count) \(count == 1 ? "file" : "files") (\(usageStatisticsKilobytes(freedBytes)) KB).\n\n"
+        )
     }
 }

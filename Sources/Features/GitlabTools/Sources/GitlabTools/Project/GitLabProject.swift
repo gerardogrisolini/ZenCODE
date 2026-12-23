@@ -1,3 +1,4 @@
+import FeatureKit
 import Foundation
 import ToolCore
 
@@ -23,7 +24,7 @@ enum GitLabProjectRef: Sendable, Equatable {
         switch self {
         case let .id(id): return String(id)
         case let .path(path):
-            return path.split(separator: "/").map { GitLabText.pathSegment(String($0)) }.joined(separator: "%2F")
+            return path.split(separator: "/").map { FeatureText.pathSegment(String($0)) }.joined(separator: "%2F")
         }
     }
 
@@ -175,24 +176,5 @@ enum GitLabProjectResolver {
             )
         }
         return .path(path)
-    }
-
-    static func originURL(workingDirectory: URL, environment: [String: String]) -> String? {
-        var processEnvironment = environment
-        processEnvironment["GIT_TERMINAL_PROMPT"] = "0"
-        for arguments in [
-            ["git", "remote", "get-url", "origin"],
-            ["git", "config", "--get", "remote.origin.url"]
-        ] {
-            if let output = GitLabProcessCapture.run(
-                arguments,
-                workingDirectory: workingDirectory,
-                environment: processEnvironment,
-                timeout: 5
-            ), output.status == 0, let url = output.stdout.nilIfBlank {
-                return url
-            }
-        }
-        return nil
     }
 }

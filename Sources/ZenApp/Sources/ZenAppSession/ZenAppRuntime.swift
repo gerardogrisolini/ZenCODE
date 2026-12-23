@@ -15,7 +15,7 @@ import ToolCore
 import ZenCODECore
 
 @MainActor
-private final class WeakWorkspaceWindow {
+final class WeakWorkspaceWindow {
     weak var value: ZenWorkspaceWindow?
 
     init(_ value: ZenWorkspaceWindow) {
@@ -55,13 +55,13 @@ public final class ZenAppRuntime {
     /// What a shell shows about every session, kept current.
     public private(set) var shell: ChatShellSnapshot
     /// ``shutdown()`` ran.
-    public private(set) var isShutDown = false
+    public internal(set) var isShutDown = false
     /// The app's access mode for `local.exec` and the destructive direct
     /// tools, as of the last toggle that finished, on the host's runner and
     /// on every window's: in
     /// ``AgentLocalExecAccessMode/fullAccess`` they run without asking for
     /// consent.
-    public private(set) var localExecAccessMode: AgentLocalExecAccessMode
+    public internal(set) var localExecAccessMode: AgentLocalExecAccessMode
     /// What voice mode does now, for every window: on, paused, speaking,
     /// starting. `isSpeaking` follows the controller's reports at once, ahead
     /// of the session's own state, so Esc can stop a spoken answer as soon as
@@ -77,9 +77,9 @@ public final class ZenAppRuntime {
     /// quits; `nil` without one. Its decision shuts this runtime down first.
     public private(set) var worktreeClosure: ZenWorktreeClosure?
     /// The session's state, from its stream.
-    private var voiceSessionState = VoiceModeSessionState.off
+    var voiceSessionState = VoiceModeSessionState.off
     /// Whether the controller plays a spoken answer, as it last reported.
-    private var isVoiceSpeaking = false
+    var isVoiceSpeaking = false
 
     @ObservationIgnored let authorizer: ChatToolConsentAuthorizer
     @ObservationIgnored let openExternal: @Sendable (ChatOpenTarget) async throws -> Void
@@ -88,25 +88,25 @@ public final class ZenAppRuntime {
     /// runs its sessions on).
     @ObservationIgnored let runner: AgentCoreSessionRunner
     /// The open windows, in the order they opened.
-    private(set) var windows: [ZenWindowSession] = []
+    var windows: [ZenWindowSession] = []
     /// Workspace windows register before their first session starts opening.
-    @ObservationIgnored private var workspaceWindows: [WeakWorkspaceWindow] = []
+    @ObservationIgnored var workspaceWindows: [WeakWorkspaceWindow] = []
     /// Requests made after opening a window but before its view is installed.
-    @ObservationIgnored private var pendingWorktreeWindows: [String: Int] = [:]
-    @ObservationIgnored private var workspaceOpenings: [String: Int] = [:]
-    @ObservationIgnored private var sessionsClosing = 0
-    @ObservationIgnored private var worktreeOperationsDidEnd: [CheckedContinuation<Void, Never>] = []
-    @ObservationIgnored private var menuWorktrees: [String: AgentWorktree] = [:]
-    private var usedMenuWorktrees: Set<String> = []
-    private var menuWorktreeClosures: [ZenWorktreeClosure] = []
-    private var worktreePreparations = 0
+    @ObservationIgnored var pendingWorktreeWindows: [String: Int] = [:]
+    @ObservationIgnored var workspaceOpenings: [String: Int] = [:]
+    @ObservationIgnored var sessionsClosing = 0
+    @ObservationIgnored var worktreeOperationsDidEnd: [CheckedContinuation<Void, Never>] = []
+    @ObservationIgnored var menuWorktrees: [String: AgentWorktree] = [:]
+    var usedMenuWorktrees: Set<String> = []
+    var menuWorktreeClosures: [ZenWorktreeClosure] = []
+    var worktreePreparations = 0
     /// The shell installs the action once a workspace scene is available.
     @ObservationIgnored package var showWorktreeClosure: (@MainActor () -> Void)?
-    @ObservationIgnored private var shellObservation: Task<Void, Never>?
+    @ObservationIgnored var shellObservation: Task<Void, Never>?
     /// The latest toggle of the access mode, or alignment of a window that
     /// opened; each one waits for the one before it, so they reach the
     /// runners in order.
-    @ObservationIgnored private var accessModeToggle: Task<Void, Never>?
+    @ObservationIgnored var accessModeToggle: Task<Void, Never>?
     /// Voice mode, for every window.
     @ObservationIgnored let voice: ZenAppVoice
     /// `/cron` of every window, on the user's crontab: one for the app, as
@@ -115,8 +115,8 @@ public final class ZenAppRuntime {
     @ObservationIgnored let cronCommand = ChannelCronCommand()
     /// The windows that became active, the most recent last.
     @ObservationIgnored private var voiceActivations: [UUID] = []
-    @ObservationIgnored private var voiceStateObservation: Task<Void, Never>?
-    @ObservationIgnored private var voiceUpdateObservation: Task<Void, Never>?
+    @ObservationIgnored var voiceStateObservation: Task<Void, Never>?
+    @ObservationIgnored var voiceUpdateObservation: Task<Void, Never>?
 
     /// `true` once the provider-key migration ran in this process.
     private static var didMigrateProviderKeys = false
@@ -211,23 +211,18 @@ public final class ZenAppRuntime {
     ///     still gets a feature runtime of its own).
     ///   - userHomeDirectoryURL: The home folder the attachment picker starts
     ///     in; `nil` disables the picker.
-    ///   - backendFactory: The model backend; `nil` is the production one.
-    ///   - voiceSession: The app's live voice: `nil` runs this platform's
-    ///     controller (`VoiceModeSession()`).
     ///   - openExternal: Opens a file or URL for `/open`.
     public init(
         configuration: AgentConfiguration,
         featureRuntime: SwiftFeatureRuntime?,
         userHomeDirectoryURL: URL?,
-        backendFactory: AgentRuntimeBackendFactory? = nil,
-        voiceSession: VoiceModeSession? = nil,
         openExternal: @escaping @Sendable (ChatOpenTarget) async throws -> Void
     ) async {
         let authorizer = ChatToolConsentAuthorizer(host: ZenRefusingInteractionHost())
         let runner = ChatSessionRuntimeFactory.makeSessionRunner(
             toolAuthorizationHandler: { request in await authorizer.authorize(request) },
             featureRuntime: featureRuntime ?? SwiftFeatureRuntime(),
-            backendFactory: backendFactory ?? ChatSessionRuntimeFactory.productionBackendFactory
+            backendFactory: ChatSessionRuntimeFactory.productionBackendFactory
         )
         // In the app `/models` and `/think` change only the session of their
         // window, never the persisted selection the other windows start from.
@@ -244,7 +239,7 @@ public final class ZenAppRuntime {
         )
         let shell = await sessionHost.shellSnapshot
         let accessMode = await runner.localExecAccessMode()
-        let voiceSession = voiceSession ?? VoiceModeSession()
+        let voiceSession = VoiceModeSession()
         let voice = await ZenAppVoice(session: voiceSession)
         let voiceStates = await voiceSession.stateUpdates()
         self.launchWorkspace = configuration.workingDirectory
@@ -391,13 +386,6 @@ public final class ZenAppRuntime {
         return true
     }
 
-    /// Whether a window other than `session` is open: one whose session
-    /// opened and has not started to close. A window whose session is still
-    /// opening, or never opened, is not counted.
-    package func hasOpenWindow(otherThan session: ZenWindowSession?) -> Bool {
-        windows.contains { $0 !== session && !$0.isClosed }
-    }
-
     /// Whether a session other than `sessions` is open, counted as the
     /// overload above counts them: `sessions` are every session of a system
     /// window that closes (``ZenWorkspaceWindow/sessions``), so it tells
@@ -422,124 +410,6 @@ public final class ZenAppRuntime {
         voice.sink.post(.windowClosed(window.voiceHost, fallback: fallback?.voiceHost))
         worktreeOperationDidEnd()
         evaluateMenuWorktreeClosures()
-    }
-
-    // MARK: - Menu worktree closure
-
-    /// Hold automatic quit even during the gap between a native window close
-    /// and its last slot finishing teardown, before the dialog can open.
-    package var hasPendingMenuWorktreeClosure: Bool {
-        !usedMenuWorktrees.isEmpty || !menuWorktreeClosures.isEmpty
-    }
-
-    package var displayedWorktreeClosure: ZenWorktreeClosure? {
-        if let worktreeClosure, worktreeClosure.isRequested, worktreeClosure.isRunning || isShutDown {
-            return worktreeClosure
-        }
-        return menuWorktreeClosures.first ?? worktreeClosure.flatMap { $0.isRequested ? $0 : nil }
-    }
-
-    package var hasMenuWorktreeDialog: Bool { !isShutDown && !menuWorktreeClosures.isEmpty }
-
-    package func requestLaunchWorktreeClosure() {
-        guard let worktreeClosure, worktreeClosure.isPending else { return }
-        worktreeClosure.request()
-        showWorktreeClosure?()
-    }
-
-    /// A native close without a choice is Keep: discard the decision without
-    /// running Git, but keep tracking the worktree if it is used again.
-    package func dismissMenuWorktreeClosure(_ closure: ZenWorktreeClosure) {
-        guard !closure.isRunning, menuWorktreeClosures.first === closure else { return }
-        closure.dismissWithoutDecision()
-        menuWorktreeClosures.removeFirst()
-        // Only reopen after the native window has finished closing.
-        Task { [weak self] in
-            guard let self, self.displayedWorktreeClosure != nil else { return }
-            self.showWorktreeClosure?()
-        }
-    }
-
-    package func beginWorktreePreparation() -> Bool {
-        guard !isShutDown, worktreeClosure?.isRunning != true,
-              !menuWorktreeClosures.contains(where: \.isRunning) else { return false }
-        worktreePreparations += 1
-        return true
-    }
-
-    package func endWorktreePreparation() {
-        worktreePreparations -= 1
-        worktreeOperationDidEnd()
-    }
-
-    private func worktreeOperationDidEnd() {
-        guard worktreePreparations == 0, workspaceOpenings.isEmpty, sessionsClosing == 0 else { return }
-        let waiting = worktreeOperationsDidEnd
-        worktreeOperationsDidEnd.removeAll()
-        for continuation in waiting { continuation.resume() }
-    }
-
-    package func canOpenWorkspace(_ workspace: URL) -> Bool {
-        canOpenWorkspace(at: Self.workspacePath(workspace))
-    }
-
-    private func canOpenWorkspace(at path: String) -> Bool {
-        !menuWorktreeClosures.contains {
-            ($0.isPending || $0.isRunning) && Self.isInside(path, directory: Self.workspacePath($0.worktree.directory))
-        }
-    }
-
-    /// Called at completion of session opening or teardown. Closing sessions
-    /// stay in `windows` until their host slot and observer have stopped.
-    func evaluateMenuWorktreeClosures() {
-        guard !isShutDown, worktreeClosure?.isRunning != true else { return }
-        let wasEmpty = menuWorktreeClosures.isEmpty
-        for path in usedMenuWorktrees.sorted() {
-            guard let worktree = menuWorktrees[path], !usesMenuWorktree(at: path) else { continue }
-            usedMenuWorktrees.remove(path)
-            let closure = ZenWorktreeClosure(
-                worktree: worktree,
-                shutdown: {},
-                canModify: { [weak self] in
-                    guard let self, !self.isShutDown, self.worktreePreparations == 0,
-                          self.worktreeClosure?.isRunning != true else { return false }
-                    return !self.usesMenuWorktree(at: path)
-                }
-            )
-            closure.request()
-            menuWorktreeClosures.append(closure)
-        }
-        if wasEmpty, !menuWorktreeClosures.isEmpty { showWorktreeClosure?() }
-    }
-
-    private func usesMenuWorktree(at path: String) -> Bool {
-        windows.contains { Self.isInside(Self.workspacePath($0.workspace), directory: path) }
-            || workspaceOpenings.keys.contains { Self.isInside($0, directory: path) }
-            || pendingWorktreeWindows.keys.contains { Self.isInside($0, directory: path) }
-            || workspaceWindows.contains {
-                guard let window = $0.value, !window.isClosed, window.isAwaitingFirstSession else { return false }
-                return Self.isInside(Self.workspacePath(window.workspace), directory: path)
-            }
-    }
-
-    private static func workspacePath(_ workspace: URL) -> String {
-        workspace.resolvingSymlinksInPath().standardizedFileURL.path
-    }
-
-    private static func isInside(_ workspace: String, directory: String) -> Bool {
-        // Treat case-only differences as in use even on case-sensitive
-        // volumes: a false positive is safer than removing an open checkout.
-        let prefix = directory.hasSuffix("/") ? directory : directory + "/"
-        return workspace.caseInsensitiveCompare(directory) == .orderedSame
-            || workspace.range(of: prefix, options: [.anchored, .caseInsensitive]) != nil
-    }
-
-    package enum MenuWorktreeError: LocalizedError {
-        case closing
-
-        package var errorDescription: String? {
-            "Finish the open Worktree dialog before opening this workspace."
-        }
     }
 
     // MARK: - Voice mode
@@ -597,112 +467,6 @@ public final class ZenAppRuntime {
                     }
                 }
             }
-        }
-    }
-
-    /// Waits until the voice work asked so far was done, for tests.
-    func waitForVoice() async {
-        await voice.sink.perform(.flush)
-    }
-
-    // MARK: - Access mode
-
-    /// Switches the app's access mode to the other value, as the terminal's
-    /// Ctrl+G does, for every session of the app, also while a turn runs.
-    /// Returns at once; the toggles run in order, each after the one before
-    /// it ended. Each one switches the host's runner, the source of the mode,
-    /// then gives the new mode to the runner of every open window, and only
-    /// then publishes it: ``localExecAccessMode``, the status bar of each of
-    /// those windows, and its message
-    /// (``ChatSessionNoticeText/localExecAccessModeChangeText(_:)``) in each
-    /// transcript. A window that opens meanwhile is aligned after it
-    /// (``alignLocalExecAccessMode(of:)``). Does nothing after ``shutdown()``.
-    public func toggleLocalExecAccessMode() {
-        guard !isShutDown else { return }
-        let previous = accessModeToggle
-        let runner = runner
-        accessModeToggle = Task { [weak self] in
-            await previous?.value
-            guard let self, !self.isShutDown else { return }
-            let mode = await runner.toggleLocalExecAccessMode()
-            let windows = self.windows
-            for window in windows {
-                await window.runner.setLocalExecAccessMode(mode)
-            }
-            self.publishLocalExecAccessMode(mode, to: windows)
-        }
-    }
-
-    /// Shows `mode`, the new access mode the runners of `windows` already
-    /// have, in each of them that is still open.
-    private func publishLocalExecAccessMode(
-        _ mode: AgentLocalExecAccessMode,
-        to windows: [ZenWindowSession]
-    ) {
-        if localExecAccessMode != mode {
-            localExecAccessMode = mode
-        }
-        for window in windows {
-            window.localExecAccessModeDidChange(mode)
-        }
-    }
-
-    /// Brings `window`, just registered, to the app's access mode: its runner
-    /// first, then its status bar, without a message row. On the chain of the
-    /// toggles, after every toggle asked before, so a toggle that ended while
-    /// the window was opening, or that still runs, reaches it too, in order.
-    private func alignLocalExecAccessMode(of window: ZenWindowSession) {
-        let previous = accessModeToggle
-        accessModeToggle = Task { [weak self, weak window] in
-            await previous?.value
-            guard let self, let window, !self.isShutDown, !window.isClosed else { return }
-            let mode = self.localExecAccessMode
-            await window.runner.setLocalExecAccessMode(mode)
-            window.adoptLocalExecAccessMode(mode)
-        }
-    }
-
-    /// Waits for the toggles of the access mode, and the alignments of the
-    /// windows that opened, asked so far, for tests.
-    func waitForAccessModeToggles() async {
-        await accessModeToggle?.value
-    }
-
-    /// Ends every window at once, then shuts the host down with its runner
-    /// and the runner of every window: each window is marked closed and its
-    /// queue dropped before anything suspends, so none of them writes again;
-    /// then one `sessionHost.shutdown()` ends every slot (it fences each
-    /// controller, drops its reservation, and refuses its pending requests),
-    /// and the task-graph observers of the sessions the slots ran are
-    /// stopped; only then is each window's work cancelled, so a cancelled
-    /// turn never runs unfenced. A second call does nothing.
-    public func shutdown() async {
-        guard !isShutDown else { return }
-        isShutDown = true
-        let closing = windows
-        windows.removeAll()
-        for window in closing {
-            window.markClosed()
-        }
-        // Voice mode stops with the app, after the voice work asked before.
-        await voice.sink.perform(.shutdown)
-        voiceStateObservation?.cancel()
-        voiceStateObservation = nil
-        voiceSessionState = .off
-        isVoiceSpeaking = false
-        await voiceUpdateObservation?.value
-        voiceUpdateObservation = nil
-        await ZenWindowSteps.shutdown(sessionHost, slotIDs: closing.map(\.slotID))
-        for window in closing {
-            window.cancelWork()
-        }
-        // A `/cron run` in flight ends with the app, its job terminated.
-        await cronCommand.cancelActiveRun()
-        // The shell stream ends with the host, after its last snapshot.
-        await shellObservation?.value
-        shellObservation = nil
-        if worktreePreparations != 0 || !workspaceOpenings.isEmpty || sessionsClosing != 0 {
-            await withCheckedContinuation { worktreeOperationsDidEnd.append($0) }
         }
     }
 }

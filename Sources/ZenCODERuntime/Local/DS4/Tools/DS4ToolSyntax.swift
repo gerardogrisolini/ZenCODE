@@ -223,19 +223,10 @@ struct DS4ToolCallReplay: Sendable, Equatable, Hashable {
     let name: String
     /// A JSON object. Its top-level key order is preserved by the renderer.
     let argumentsJSON: String
-
-    init(name: String, argumentsJSON: String) {
-        self.name = name
-        self.argumentsJSON = argumentsJSON
-    }
 }
 
 /// Malformed tool-call output. `detail` follows the ds4-agent diagnostics
 /// (`expected <arg_value> in GLM tool call`, `incomplete DSML tool call`, …).
 struct DS4ToolParseError: Error, Sendable, Equatable {
     let detail: String
-
-    init(detail: String) {
-        self.detail = detail
-    }
 }

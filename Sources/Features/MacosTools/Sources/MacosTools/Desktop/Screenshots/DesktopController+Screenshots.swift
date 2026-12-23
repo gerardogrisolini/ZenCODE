@@ -307,15 +307,7 @@ extension DesktopController {
     }
 
     static func artifactDirectory(context: FeatureContext) throws -> URL {
-        let root: URL
-        if let configured = context.environment["ZENCODE_SUPPORT_DIRECTORY"]?.nilIfBlank {
-            root = URL(fileURLWithPath: NSString(string: configured).expandingTildeInPath, isDirectory: true)
-        } else if let home = context.environment["HOME"]?.nilIfBlank {
-            root = URL(fileURLWithPath: home, isDirectory: true).appendingPathComponent(".zencode", isDirectory: true)
-        } else {
-            root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".zencode", isDirectory: true)
-        }
-        let directory = root
+        let directory = FeatureSupportDirectory.url(environment: context.environment)
             .appendingPathComponent("desktop", isDirectory: true)
             .appendingPathComponent("artifacts", isDirectory: true)
         try FileManager.default.createDirectory(

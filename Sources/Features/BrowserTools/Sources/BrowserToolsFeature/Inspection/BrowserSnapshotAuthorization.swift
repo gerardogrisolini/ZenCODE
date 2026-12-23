@@ -51,12 +51,6 @@ struct BrowserSnapshotAuthorization: Sendable {
     let pageID: String
     let snapshotID: String
     let ref: String?
-
-    init(pageID: String, snapshotID: String, ref: String?) {
-        self.pageID = pageID
-        self.snapshotID = snapshotID
-        self.ref = ref
-    }
 }
 
 /// Host-side limits cap the durable authorization state independently of the
@@ -121,21 +115,16 @@ struct BrowserSnapshotStateStore: Sendable {
     private let maximumPageCount: Int
     private let maximumRefsPerSnapshot: Int
 
-    init(
-        environment: [String: String] = ProcessInfo.processInfo.environment,
-        stateURL: URL? = nil,
-        maximumPageCount: Int = BrowserSnapshotAuthorizationLimits.maximumTrackedPages,
-        maximumRefsPerSnapshot: Int = BrowserSnapshotAuthorizationLimits.maximumRefsPerSnapshot
-    ) {
-        let resolvedStateURL = stateURL ?? ChromeBrowserConfiguration(environment: environment)
+    init(environment: [String: String] = ProcessInfo.processInfo.environment) {
+        let resolvedStateURL = ChromeBrowserConfiguration(environment: environment)
             .profileDirectory
             .appendingPathComponent("snapshot-authorizations.json", isDirectory: false)
         self.stateURL = resolvedStateURL
         self.lockURL = resolvedStateURL
             .deletingLastPathComponent()
             .appendingPathComponent("snapshot-authorizations.lock", isDirectory: false)
-        self.maximumPageCount = max(1, maximumPageCount)
-        self.maximumRefsPerSnapshot = max(1, maximumRefsPerSnapshot)
+        self.maximumPageCount = max(1, BrowserSnapshotAuthorizationLimits.maximumTrackedPages)
+        self.maximumRefsPerSnapshot = max(1, BrowserSnapshotAuthorizationLimits.maximumRefsPerSnapshot)
     }
 
     /// Atomically replaces the page's previous authorization record. Inputs
@@ -201,12 +190,6 @@ struct BrowserSnapshotStateStore: Sendable {
             guard state.recordsByPageID.removeValue(forKey: pageID) != nil else { return }
             state.pageOrder.removeAll { $0 == pageID }
             try writeState(state)
-        }
-    }
-
-    func recordCount() throws -> Int {
-        try withExclusiveLock {
-            readState().recordsByPageID.count
         }
     }
 

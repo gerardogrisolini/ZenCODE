@@ -77,64 +77,16 @@ final class ChatGPTSubscriptionNIOWebSocketTask:
         var connectedDriver: ChatGPTSubscriptionNIOWebSocketDriver?
     }
 
-    private let driverFactory: @Sendable () async throws -> ChatGPTSubscriptionNIOWebSocketDriver
-    private let closeDriver: @Sendable (
-        ChatGPTSubscriptionNIOWebSocketDriver,
-        UInt16?,
-        Data?
-    ) -> Void
-    /// Test-only seam deliberately invoked after `connecting` is published and
-    /// before the task is adopted. It is never called while `stateStorage` is
-    /// locked, so it may synchronously coordinate a deterministic interleaving.
-    private let beforeTaskAdoption: @Sendable () -> Void
+    private let transport: RemoteTransportCore
+    private let request: RemoteWebSocketRequest
     private let stateStorage = Mutex(State())
 
     init(
         transport: RemoteTransportCore,
         request: RemoteWebSocketRequest
     ) {
-        self.driverFactory = {
-            let connection = try await transport.connectWebSocket(request)
-            return ChatGPTSubscriptionNIOWebSocketDriver(connection: connection)
-        }
-        self.closeDriver = { driver, closeCode, reason in
-            Task(name: "ChatGPT WebSocket cancellation") {
-                await driver.close(code: closeCode, reason: reason)
-            }
-        }
-        self.beforeTaskAdoption = {}
-    }
-
-    init(
-        connector: @escaping @Sendable () async throws -> RemoteWebSocketConnection,
-        beforeTaskAdoption: @escaping @Sendable () -> Void = {}
-    ) {
-        self.driverFactory = {
-            let connection = try await connector()
-            return ChatGPTSubscriptionNIOWebSocketDriver(connection: connection)
-        }
-        self.closeDriver = { driver, closeCode, reason in
-            Task(name: "ChatGPT WebSocket cancellation") {
-                await driver.close(code: closeCode, reason: reason)
-            }
-        }
-        self.beforeTaskAdoption = beforeTaskAdoption
-    }
-
-    /// Internal driver injection keeps task lifecycle teardown deterministic in
-    /// tests without opening a network connection.
-    init(
-        driverFactory: @escaping @Sendable () async throws -> ChatGPTSubscriptionNIOWebSocketDriver,
-        closeDriver: @escaping @Sendable (
-            ChatGPTSubscriptionNIOWebSocketDriver,
-            UInt16?,
-            Data?
-        ) -> Void,
-        beforeTaskAdoption: @escaping @Sendable () -> Void = {}
-    ) {
-        self.driverFactory = driverFactory
-        self.closeDriver = closeDriver
-        self.beforeTaskAdoption = beforeTaskAdoption
+        self.transport = transport
+        self.request = request
     }
 
     var closeCode: UInt16? {
@@ -170,13 +122,12 @@ final class ChatGPTSubscriptionNIOWebSocketTask:
             return
         }
 
-        beforeTaskAdoption()
         let connectionTask = Task(name: "ChatGPT WebSocket connection") { [weak self] in
             guard let self else {
                 return
             }
             do {
-                let driver = try await driverFactory()
+                let driver = ChatGPTSubscriptionNIOWebSocketDriver(connection: try await transport.connectWebSocket(request))
                 await driver.start()
                 install(driver)
             } catch is CancellationError {
@@ -278,7 +229,9 @@ final class ChatGPTSubscriptionNIOWebSocketTask:
             waiter.resume(throwing: CancellationError())
         }
         if let driver = result.driver {
-            closeDriver(driver, closeCode, reason)
+            Task(name: "ChatGPT WebSocket cancellation") {
+                await driver.close(code: closeCode, reason: reason)
+            }
         }
     }
 

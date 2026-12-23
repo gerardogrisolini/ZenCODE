@@ -18,23 +18,16 @@ extension ZenCODESetupRunner {
     /// ZenCODE state that depends on it. This intentionally has no dependency
     /// on an inference runtime.
     @discardableResult
-    static func resetRemoteConfiguration(
-        fileManager: FileManager = .default,
-        configurationURLs: [URL]? = nil,
-        removalCheckpoint: ((Int) throws -> Void)? = nil
-    ) throws -> RemoteConfigurationResetResult {
-        let fileURLs = uniqueRemoteConfigurationURLs(
-            configurationURLs ?? remoteConfigurationURLs(fileManager: fileManager)
-        )
+    static func resetRemoteConfiguration() throws -> RemoteConfigurationResetResult {
+        let fileURLs = uniqueRemoteConfigurationURLs(remoteConfigurationURLs())
         let supportDirectoryURL = fileURLs.first?.deletingLastPathComponent()
         let result = try SensitiveManifestCoordination.withExclusiveLock(
-            supportDirectoryURL: supportDirectoryURL,
-            fileManager: fileManager
+            supportDirectoryURL: supportDirectoryURL
         ) {
             var originalData: [String: Data] = [:]
             var missingURLs: [URL] = []
             for url in fileURLs {
-                if fileManager.fileExists(atPath: url.path) {
+                if FileManager.default.fileExists(atPath: url.path) {
                     originalData[url.path] = try Data(contentsOf: url)
                 } else {
                     missingURLs.append(url)
@@ -60,16 +53,15 @@ extension ZenCODESetupRunner {
                 try SensitiveManifestCoordination.beginTransaction(
                     rollbackChanges,
                     supportDirectoryURL: supportDirectoryURL,
-                    fileManager: fileManager
+                    fileManager: FileManager.default
                 )
             }
 
             var removedURLs: [URL] = []
             do {
                 for url in fileURLs where originalData[url.path] != nil {
-                    try fileManager.removeItem(at: url)
+                    try FileManager.default.removeItem(at: url)
                     removedURLs.append(url)
-                    try removalCheckpoint?(removedURLs.count)
                 }
                 if let supportDirectoryURL {
                     #if canImport(Darwin) || canImport(Glibc)
@@ -79,7 +71,7 @@ extension ZenCODESetupRunner {
                     #endif
                     try SensitiveManifestCoordination.clearTransaction(
                         supportDirectoryURL: supportDirectoryURL,
-                        fileManager: fileManager
+                        fileManager: FileManager.default
                     )
                 }
             } catch {
@@ -90,7 +82,7 @@ extension ZenCODESetupRunner {
                         try SensitiveManifestCoordination.ensureTransaction(
                             rollbackChanges,
                             supportDirectoryURL: supportDirectoryURL,
-                            fileManager: fileManager
+                            fileManager: FileManager.default
                         )
                     } catch {
                         rollbackFailures.append(
@@ -101,7 +93,7 @@ extension ZenCODESetupRunner {
                 for url in fileURLs.reversed() where originalData[url.path] != nil {
                     do {
                         let data = originalData[url.path]
-                        let currentData = fileManager.fileExists(atPath: url.path)
+                        let currentData = FileManager.default.fileExists(atPath: url.path)
                             ? try Data(contentsOf: url)
                             : nil
                         if currentData == data { continue }
@@ -111,7 +103,7 @@ extension ZenCODESetupRunner {
                         try SensitiveFilePermissions.writeDurably(
                             data,
                             to: url,
-                            fileManager: fileManager
+                            fileManager: FileManager.default
                         )
                     } catch {
                         rollbackFailures.append(error.localizedDescription)
@@ -126,7 +118,7 @@ extension ZenCODESetupRunner {
                 if let supportDirectoryURL {
                     try SensitiveManifestCoordination.clearTransaction(
                         supportDirectoryURL: supportDirectoryURL,
-                        fileManager: fileManager
+                        fileManager: FileManager.default
                     )
                 }
                 throw removalError
@@ -140,13 +132,15 @@ extension ZenCODESetupRunner {
         return result
     }
 
-    static func remoteConfigurationURLs(fileManager: FileManager = .default) -> [URL] {
+    static func remoteConfigurationURLs() -> [URL] {
         [
-            AgentsContextService(fileManager: fileManager).globalAgentsFileURL(),
-            SavedSessionsStore(fileManager: fileManager).sessionsFileURL(),
-            AgentProfileStore.agentsManifestURL(fileManager: fileManager),
-            AgentSettingsManifestStore.settingsURL(fileManager: fileManager),
-            AgentPermissionsManifestStore.permissionsURL(fileManager: fileManager)
+            AgentsContextService(fileManager: .default).globalAgentsFileURL(),
+            SavedSessionsStore(fileManager: .default).sessionsFileURL(),
+            AgentProfileStore.agentsManifestURL(fileManager: .default),
+            AgentProfileStore.invalidManifestCopyURL(fileManager: .default),
+            AgentSettingsManifestStore.settingsURL(fileManager: .default),
+            AgentSettingsManifestStore.invalidManifestCopyURL(fileManager: .default),
+            AgentPermissionsManifestStore.permissionsURL(fileManager: .default)
         ]
     }
 

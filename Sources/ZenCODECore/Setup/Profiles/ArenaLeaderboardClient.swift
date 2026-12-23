@@ -61,11 +61,7 @@ struct ArenaLeaderboardClient: Sendable {
     static let maximumPages = 10
     private static let timeout = Duration.seconds(30)
 
-    private let transport: RemoteTransportCore
-
-    init(transport: RemoteTransportCore = RemoteTransportCore()) {
-        self.transport = transport
-    }
+    private let transport = RemoteTransportCore()
 
     /// The `overall` rows of the whole leaderboard, in server order. Throws an
     /// ``ArenaLeaderboardError`` for a request URL that cannot be built, a
@@ -146,7 +142,7 @@ struct ArenaLeaderboardClient: Sendable {
     }
 
     private struct Page: Decodable {
-        private enum CodingKeys: String, CodingKey {
+        enum CodingKeys: String, CodingKey {
             case rows
             case total = "num_rows_total"
         }
@@ -158,8 +154,8 @@ struct ArenaLeaderboardClient: Sendable {
     /// `rows[]`: an element that is not an object, or whose `row` is not an
     /// object or has a determining column of an unexpected type, has no fields
     /// and is skipped.
-    private struct Row: Decodable {
-        private enum CodingKeys: String, CodingKey {
+    struct Row: Decodable {
+        enum CodingKeys: String, CodingKey {
             case fields = "row"
         }
 
@@ -175,8 +171,8 @@ struct ArenaLeaderboardClient: Sendable {
     /// (`category`, `model_name` and `score`) are strict: one of an unexpected
     /// type makes the row unreadable, which skips it. The secondary ones are
     /// read each on its own, and one of an unexpected type reads as missing.
-    private struct Fields: Decodable {
-        private enum CodingKeys: String, CodingKey {
+    struct Fields: Decodable {
+        enum CodingKeys: String, CodingKey {
             case modelName = "model_name"
             case organization
             case score

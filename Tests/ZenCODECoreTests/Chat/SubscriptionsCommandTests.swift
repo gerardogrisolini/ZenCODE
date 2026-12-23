@@ -71,7 +71,7 @@ struct SubscriptionsCommandTests {
         try await ChatFixture.run { fixture in
             try Self.saveSettings(selected: "gpt")
             let host = AccountMenuHost(answer: Self.workID)
-            let hooks = await RecreationHooks()
+            let hooks = RecreationHooks()
             let controller = try Self.makeController(fixture, host: host)
             await controller.follow(hooks)
 
@@ -97,7 +97,7 @@ struct SubscriptionsCommandTests {
             ]
             for (answer, context, expected) in cases {
                 let host = AccountMenuHost(answer: answer)
-                let hooks = await RecreationHooks()
+                let hooks = RecreationHooks()
                 let controller = try Self.makeController(fixture, host: host)
                 await controller.follow(hooks)
 
@@ -109,7 +109,7 @@ struct SubscriptionsCommandTests {
 
             // The project's folder cannot be created under a file.
             try Data().write(to: fixture.support.appendingPathComponent("projects"))
-            let hooks = await RecreationHooks()
+            let hooks = RecreationHooks()
             let controller = try Self.makeController(fixture, host: AccountMenuHost(answer: Self.workID))
             await controller.follow(hooks)
             let outcome = await controller.handleCommandLine("/subscriptions", context: .subscriptionAccounts)

@@ -126,8 +126,7 @@ enum ZenWindowSteps {
         in sessionHost: ChatSessionHost,
         slotID: ChatSlotID,
         hooks: ZenWindowHooks,
-        hiddenPrompts: ZenHiddenPromptMailbox,
-        didReserve: (@Sendable () async -> Void)?
+        hiddenPrompts: ZenHiddenPromptMailbox
     ) async -> ZenTurnOutcome {
         let reservation: ChatPromptReservation
         do {
@@ -140,7 +139,6 @@ enum ZenWindowSteps {
             sessionHost.releasePrompt(reservation)
             return .refused(.noSession)
         }
-        await didReserve?()
         if start.typedByOperator {
             hooks.lockResponseLanguageIfNeeded()
         }
@@ -319,11 +317,6 @@ enum ZenWindowSteps {
     /// closed.
     static func isReserved(_ promptID: UUID, in sessionHost: ChatSessionHost, slotID: ChatSlotID) -> Bool {
         sessionHost.incarnation(in: slotID)?.activePromptID == promptID
-    }
-
-    /// Telegram drives the slot.
-    static func isDrivenFromTelegram(in sessionHost: ChatSessionHost, slotID: ChatSlotID) -> Bool {
-        sessionHost.activeChannel(in: slotID) == .telegram
     }
 
     /// The close of a window: closing the slot fences the turn that runs,

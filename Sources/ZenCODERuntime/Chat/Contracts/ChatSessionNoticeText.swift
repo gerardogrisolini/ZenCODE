@@ -67,6 +67,10 @@ public enum ChatSessionNoticeText {
             return "ZenCODE: /skills install requires a GitHub URL or local path.\n"
         case .noPromptSkillsInstalled:
             return "No prompt skills installed by the app.\n"
+        case let .skillCatalogIssues(issues):
+            return skillCatalogIssuesText(issues)
+        case let .skillsNotInstalled(names):
+            return "Skills not installed: \(names.joined(separator: ", "))\n"
         case .noSkillsSelectedForUninstall:
             return "No skills selected for uninstall.\n"
         case let .skillsUninstalled(skills):
@@ -112,7 +116,7 @@ public enum ChatSessionNoticeText {
         case let .memoryVerification(text):
             return text.hasSuffix("\n") ? text : text + "\n"
         case .memoryUsage:
-            return failureText("usage: /memory [context|verify [id]]. /memory browses the project memory; /memory context shows the memory block of the last prompt; /memory verify checks the entries against the checkout and each other, or only the entry with that ID (read-only).")
+            return failureText("usage: /memory [context|verify [id|page <n>]]. /memory browses the project memory; /memory context shows the memory block of the last prompt; /memory verify checks the entries against the checkout and each other, or only the entry with that ID, and page <n> (from 1) lists more of the entries with signals (read-only).")
         case let .sessionLoaded(name, messageCount):
             return "Loaded session: \(name) (\(messageCount) messages).\n"
         case .noActiveSavedSession:
@@ -244,7 +248,7 @@ public enum ChatSessionNoticeText {
         case .noTrackedFileChanges:
             return "No tracked file changes.\n"
         case let .fileChangeSummary(summary, _):
-            return TurnFileChangeSummaryPresentation.text(summary, includesCommandHint: true)
+            return TurnFileChangeSummaryPresentation.text(summary)
         case .fileChangesReverted:
             return "File changes reverted.\n"
         case let .fileChangesNotUndone(description):
@@ -328,134 +332,6 @@ public enum ChatSessionNoticeText {
             return failureText("/attach without a path requires an interactive terminal.")
                 + attachmentUsage
         }
-    }
-
-    // MARK: - Models and thinking
-
-    private static func modelTitle(_ model: AgentSettingsModelManifest) -> String {
-        AgentModelCatalogPresentation.modelTitle(for: model)
-    }
-
-    /// ` (thinking: <level>)`, or nothing without a level.
-    static func thinkingSuffix(_ selection: AgentThinkingSelection?) -> String {
-        guard let selection else {
-            return ""
-        }
-        return " (thinking: \(selection.displayTitle))"
-    }
-
-    /// The `/models` list, the model `selectedModelID` names flagged.
-    static func modelListText(
-        _ models: [AgentSettingsModelManifest],
-        selectedModelID: String?
-    ) -> String {
-        var text = "\nAvailable models:\n"
-        var offset = 1
-        for group in AgentModelCatalogPresentation.groupedByProvider(models) {
-            text += "  \(group.title):\n"
-            for model in group.models {
-                let marker = selectedModelID.map(model.matches) == true ? " *" : ""
-                let title = AgentModelCatalogPresentation.modelTitle(for: model, in: group)
-                text += "    \(offset). \(title)\(marker)\n"
-                offset += 1
-            }
-        }
-        return text + "\n"
-    }
-
-    /// The `/think` list of `model`'s levels, `selected` flagged.
-    static func thinkingListText(
-        model: AgentSettingsModelManifest,
-        options: [AgentThinkingSelection],
-        selected: AgentThinkingSelection?
-    ) -> String {
-        var text = "\nThinking levels for \(modelTitle(model)):\n"
-        for (offset, option) in options.enumerated() {
-            let marker = option == selected ? " *" : ""
-            text += "  \(offset + 1). \(option.menuTitle)\(marker)\n"
-        }
-        return text + "\n"
-    }
-
-    // MARK: - Agents
-
-    private static let agentSelectionUsage = "Usage: /agents [list|<agent name>|<number>]\n"
-
-    private static func selectedAgentText(_ agent: AgentProfile?) -> String {
-        guard let agent else {
-            return "Selected agent: unavailable\n"
-        }
-        return "Selected agent: \(agent.displayName)\n"
-    }
-
-    private static func agentListText(
-        _ agents: [AgentProfile],
-        selected: AgentProfile?,
-        manifestPath: String
-    ) -> String {
-        guard !agents.isEmpty else {
-            return "No agents configured in \(manifestPath).\n"
-        }
-
-        var text = "\nAvailable agents:\n"
-        for (offset, agent) in agents.enumerated() {
-            let marker = selected == agent ? " *" : ""
-            text += "  \(offset + 1). \(agent.displayName) - \(agentDetail(agent))\(marker)\n"
-        }
-        return text + "\n"
-    }
-
-    /// The detail of an agent in the agent list and the agent menus.
-    static func agentDetail(_ agent: AgentProfile) -> String {
-        var parts = [agent.role.summary]
-        if let modelID = agent.modelID {
-            let prefix = agent.modelBindings.count > 1 ? "default model" : "model"
-            parts.append("\(prefix): \(modelID)")
-        }
-        if let thinkingSelection = agent.thinkingSelection {
-            parts.append("thinking: \(thinkingSelection.displayTitle)")
-        }
-        if agent.modelBindings.count > 1 {
-            parts.append("bindings: \(agent.modelBindings.count)")
-        }
-        if !agent.skills.isEmpty {
-            parts.append("skills: \(agent.skills.count)")
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    private static func projectAgentAssociationText(
-        _ agents: [AgentProfile],
-        projectName: String
-    ) -> String {
-        guard !agents.isEmpty else {
-            return "No agent profile is associated with project \(projectName); "
-                + "the sub-agents tool cannot delegate until some are associated with /agents.\n"
-        }
-        return "Project agents for \(projectName): "
-            + "\(agents.map(\.displayName).joined(separator: ", ")).\n"
-    }
-
-    // MARK: - Tools and skills
-
-    private static let toolSelectionUsage = "Usage: /tools [all|none|tool-name|package-name|tool-number|logs]\n"
-
-    private static let skillSelectionUsage =
-        "Usage: /skills [all|none|skill-name|skill-number|install <github-url|local-path>|uninstall|<github-url|local-path>]\n"
-
-    private static func activeToolsText(_ summary: ChatActiveToolsSummary) -> String {
-        guard !summary.groups.isEmpty else {
-            return "Active tools: none\n"
-        }
-        let groups = summary.groups.map { "\($0.title) (\($0.toolCount))" }
-        return "Active tools: \(groups.joined(separator: ", "))\n"
-    }
-
-    private static func selectedSkillsText(_ skills: [PromptSkill]) -> String {
-        guard !skills.isEmpty else {
-            return "Selected skills: none\n"
-        }
-        return "Selected skills: \(skills.map(\.title).joined(separator: ", "))\n"
     }
 
     // MARK: - Sessions

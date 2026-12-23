@@ -12,7 +12,6 @@ import Darwin
 import Glibc
 #endif
 import Foundation
-import ToolCore
 import ZenCODERuntime
 
 extension TerminalChat {

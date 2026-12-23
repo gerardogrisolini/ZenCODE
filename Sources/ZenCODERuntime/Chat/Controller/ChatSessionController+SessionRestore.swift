@@ -10,7 +10,6 @@
 //
 
 import Foundation
-import ToolCore
 
 extension ChatSessionController {
     // MARK: - Load
@@ -131,7 +130,10 @@ extension ChatSessionController {
             from: savedSession.selectedTools,
             items: items
         )
-        selection.skillNames = Set(savedSession.selectedSkillNames)
+        selection.skillNames = Self.canonicalSkillNames(
+            savedSession.selectedSkillNames,
+            in: availableSkills()
+        )
         // After the whole selection is installed, so no composition made meanwhile is kept.
         recompose()
         await presentSessionStateChanged()
@@ -174,6 +176,9 @@ extension ChatSessionController {
         await effectivePresenter(for: nil).presentSessionNotice(
             .sessionLoaded(name: savedSession.name, messageCount: savedSession.messageCount)
         )
+        for notice in uninstalledSkillNotices() {
+            await effectivePresenter(for: nil).presentSessionNotice(notice)
+        }
 
         // The only place that reads a DS4 KV checkpoint: loading a saved session.
         let checkpointNotice = await restoreEngineCheckpoint(forSavedSession: savedSession)

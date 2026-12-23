@@ -140,13 +140,7 @@ enum ContactsController {
         if contact.givenName.isEmpty, contact.familyName.isEmpty, !contact.organizationName.isEmpty {
             contact.contactType = .organization
         }
-        let request = CNSaveRequest()
-        request.add(contact, toContainerWithIdentifier: nil)
-        do {
-            try store.execute(request)
-        } catch {
-            throw MacOSControlError.operationFailed("Contacts refused to create the contact: \(error.localizedDescription)")
-        }
+        try save("create", in: store) { $0.add(contact, toContainerWithIdentifier: nil) }
         let saved = (try? fetch(contact.identifier, store: store)) ?? contact
         var output = MacOSRunOutput(action: .contactsCreate, summary: "Created contact '\(displayName(saved))'.")
         output.contact = info(saved)
@@ -155,18 +149,9 @@ enum ContactsController {
 
     static func update(_ input: MacOSRunInput) async throws -> MacOSRunOutput {
         let store = try await store()
-        let existing = try fetch(try input.require(input.contact_id, "contact_id"), store: store)
-        guard let contact = existing.mutableCopy() as? CNMutableContact else {
-            throw MacOSControlError.operationFailed("The contact could not be edited.")
-        }
+        let contact = try editableContact(input, store: store)
         try apply(input, to: contact)
-        let request = CNSaveRequest()
-        request.update(contact)
-        do {
-            try store.execute(request)
-        } catch {
-            throw MacOSControlError.operationFailed("Contacts refused to update the contact: \(error.localizedDescription)")
-        }
+        try save("update", in: store) { $0.update(contact) }
         let saved = (try? fetch(contact.identifier, store: store)) ?? contact
         var output = MacOSRunOutput(action: .contactsUpdate, summary: "Updated contact '\(displayName(saved))'.")
         output.contact = info(saved)
@@ -175,22 +160,32 @@ enum ContactsController {
 
     static func delete(_ input: MacOSRunInput) async throws -> MacOSRunOutput {
         let store = try await store()
-        let existing = try fetch(try input.require(input.contact_id, "contact_id"), store: store)
-        guard let contact = existing.mutableCopy() as? CNMutableContact else {
-            throw MacOSControlError.operationFailed("The contact could not be edited.")
-        }
+        let contact = try editableContact(input, store: store)
         let name = displayName(contact)
-        let request = CNSaveRequest()
-        request.delete(contact)
-        do {
-            try store.execute(request)
-        } catch {
-            throw MacOSControlError.operationFailed("Contacts refused to delete the contact: \(error.localizedDescription)")
-        }
+        try save("delete", in: store) { $0.delete(contact) }
         return MacOSRunOutput(action: .contactsDelete, summary: "Deleted contact '\(name)'.")
     }
 
     // MARK: - Helpers
+
+    private static func editableContact(_ input: MacOSRunInput, store: CNContactStore) throws -> CNMutableContact {
+        let existing = try fetch(try input.require(input.contact_id, "contact_id"), store: store)
+        guard let contact = existing.mutableCopy() as? CNMutableContact else {
+            throw MacOSControlError.operationFailed("The contact could not be edited.")
+        }
+        return contact
+    }
+
+    /// Executes the change `verb` names, for the error message.
+    private static func save(_ verb: String, in store: CNContactStore, _ change: (CNSaveRequest) -> Void) throws {
+        let request = CNSaveRequest()
+        change(request)
+        do {
+            try store.execute(request)
+        } catch {
+            throw MacOSControlError.operationFailed("Contacts refused to \(verb) the contact: \(error.localizedDescription)")
+        }
+    }
 
     private static func fetch(_ identifier: String, store: CNContactStore) throws -> CNContact {
         do {

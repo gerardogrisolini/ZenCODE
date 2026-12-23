@@ -20,13 +20,12 @@ final class DS4EngineThread: @unchecked Sendable {
     /// give the thread a main-thread-sized stack instead of the 512 KiB default.
     static let defaultStackSize = 16 << 20
 
-    // `condition` guards `jobs`, `isStopping` and `isFinished`.
+    // `condition` guards `jobs` and `isStopping`.
     private let condition = NSCondition()
     private var jobs: [Job] = []
     private var isStopping = false
-    private var isFinished = false
 
-    init(name: String, stackSize: Int = DS4EngineThread.defaultStackSize) {
+    init(name: String) {
         let started = DispatchSemaphore(value: 0)
         let thread = Thread { [self] in
             // swift-corelibs-foundation applies the name only after start() has
@@ -38,7 +37,7 @@ final class DS4EngineThread: @unchecked Sendable {
             run()
         }
         thread.name = name
-        thread.stackSize = stackSize
+        thread.stackSize = DS4EngineThread.defaultStackSize
         thread.qualityOfService = .userInitiated
         thread.start()
         started.signal()
@@ -65,13 +64,6 @@ final class DS4EngineThread: @unchecked Sendable {
         condition.unlock()
     }
 
-    /// True once `stop()` was called and every queued job has run.
-    var hasFinished: Bool {
-        condition.lock()
-        defer { condition.unlock() }
-        return isFinished
-    }
-
     private func run() {
         while true {
             condition.lock()
@@ -79,8 +71,6 @@ final class DS4EngineThread: @unchecked Sendable {
                 condition.wait()
             }
             if jobs.isEmpty {
-                isFinished = true
-                condition.broadcast()
                 condition.unlock()
                 return
             }

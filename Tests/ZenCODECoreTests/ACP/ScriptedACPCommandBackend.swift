@@ -10,13 +10,11 @@
 //
 
 import Foundation
-import Synchronization
 @testable import ZenCODECore
 @testable import ZenCODERuntime
 import Testing
-import ToolCore
 
-actor ScriptedACPCommandBackend: AgentRuntimeBackend {
+actor ScriptedACPCommandBackend: InertAgentBackend {
     private var turn = 0
     private var prompts: [String] = []
     private var plannerSnapshot: DirectSubAgentRuntime.AgentSnapshot?
@@ -83,28 +81,6 @@ actor ScriptedACPCommandBackend: AgentRuntimeBackend {
         observedToolGrants.append(allowedToolNames)
     }
 
-    func createSessionIfNeeded(
-        id: String,
-        cwd: String,
-        systemPrompt: String?,
-        history: [AgentRuntimeMessage],
-        cacheKey: String?,
-        allowedToolNames: Set<String>?,
-        thinkingSelection: AgentThinkingSelection?,
-        preserveThinking: Bool
-    ) {
-        createSession(
-            id: id,
-            cwd: cwd,
-            systemPrompt: systemPrompt,
-            history: history,
-            cacheKey: cacheKey,
-            allowedToolNames: allowedToolNames,
-            thinkingSelection: thinkingSelection,
-            preserveThinking: preserveThinking
-        )
-    }
-
     func updateSessionOptions(
         id _: String,
         systemPrompt _: String?,
@@ -115,17 +91,10 @@ actor ScriptedACPCommandBackend: AgentRuntimeBackend {
         observedToolGrants.append(allowedToolNames)
     }
 
-    func closeSession(id _: String) {}
-    func shutdown() async {}
-
     func preloadModel(
         onEvent _: @escaping @Sendable (DirectAgentEvent) async -> Void
     ) async throws -> String {
         "scripted-acp-model"
-    }
-
-    func activeToolDescriptors() async -> [DirectToolDescriptor] {
-        []
     }
 
     func sendPrompt(

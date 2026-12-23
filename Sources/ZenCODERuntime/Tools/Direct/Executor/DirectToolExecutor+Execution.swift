@@ -476,59 +476,6 @@ extension DirectToolExecutor {
         ).text
         return .handled(DirectToolExecutionOutput(output: output))
     }
-
-#if canImport(Darwin) || canImport(Glibc)
-    public func executeLocalExec(
-        sessionID: String?,
-        toolCall: DirectAgentToolCall,
-        workingDirectory: URL
-    ) async throws -> String {
-        let arguments = toolCall.argumentsObject
-        guard let command = arguments.string("command")?.nilIfBlank else {
-            throw DirectToolError.missingArgument("command")
-        }
-        let cwd = resolvePath(
-            arguments.string("workingDirectory") ?? ".",
-            cwd: workingDirectory
-        )
-        if let deniedOutput = await deniedLocalExecOutputIfNeeded(
-            sessionID: sessionID,
-            toolCall: toolCall,
-            command: command,
-            cwd: cwd
-        ) {
-            throw DirectToolExecutorError.authorizationDenied(deniedOutput)
-        }
-        // Clamp so a mistyped timeout can neither block the session for hours
-        // nor drop below one second. Background jobs manage their own lifetime.
-        let timeout = min(max(TimeInterval(arguments.int("timeoutSeconds", "timeout") ?? 120), 1), 3_600)
-        if arguments.bool("background") == true {
-            return try await execJobRuntime.startBackgroundJob(
-                command: command,
-                shellPath: Self.defaultShellPath(),
-                workingDirectory: cwd,
-                environment: DeveloperToolEnvironment.processEnvironment(),
-                timeout: arguments.int("timeoutSeconds", "timeout").map(TimeInterval.init)
-            )
-        }
-        let result = await runProcess(
-            executable: Self.defaultShellPath(),
-            arguments: ["-lc", command],
-            cwd: cwd,
-            environment: DeveloperToolEnvironment.processEnvironment(),
-            timeout: timeout
-        )
-        return renderProcessResult(result)
-    }
-
-    private static func defaultShellPath() -> String {
-        #if os(Linux)
-        return ProcessInfo.processInfo.environment["SHELL"]?.nilIfBlank ?? "/bin/sh"
-        #else
-        return ProcessInfo.processInfo.environment["SHELL"]?.nilIfBlank ?? "/bin/zsh"
-        #endif
-    }
-#endif
 }
 
 /// The result of one step of the dispatch chain: the step handled the call,

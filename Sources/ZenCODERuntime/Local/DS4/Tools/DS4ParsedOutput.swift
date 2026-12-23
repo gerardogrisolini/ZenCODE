@@ -9,7 +9,6 @@
 //
 
 import Foundation
-import ToolCore
 
 /// A streamed piece of generated output.
 enum DS4ParsedOutputDelta: Sendable, Equatable {

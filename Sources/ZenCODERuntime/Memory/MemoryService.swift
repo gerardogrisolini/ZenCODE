@@ -255,10 +255,12 @@ public final class MemoryService: @unchecked Sendable {
     /// and not opened (``MemoryVerification/Outcome/globalGraphNotVerified``).
     /// Nothing is written: no graph file, no recall maintenance, no vector.
     /// A cancelled call throws `CancellationError`.
+    /// `flaggedOffset` skips that many entries with signals in the listed
+    /// ones, for the further pages of `/memory verify`.
     package func verifyEntries(
         target: MemoryGraphTarget?,
         author: String? = nil,
-        limits: MemoryVerification.Limits = .default
+        flaggedOffset: Int = 0
     ) async throws -> MemoryVerification.Outcome {
         guard let snapshot = try await verificationSnapshot(target, author: author) else {
             return .globalGraphNotVerified
@@ -266,7 +268,8 @@ public final class MemoryService: @unchecked Sendable {
         let summary = MemoryVerification.summary(
             of: snapshot.graph,
             workspaceRoot: snapshot.workspaceRoot,
-            limits: limits,
+            limits: .default,
+            flaggedOffset: flaggedOffset,
             fileManager: fileManager
         )
         try Task.checkCancellation()
@@ -282,8 +285,7 @@ public final class MemoryService: @unchecked Sendable {
     package func verifyEntry(
         id: String,
         target: MemoryGraphTarget?,
-        author: String? = nil,
-        limits: MemoryVerification.Limits = .default
+        author: String? = nil
     ) async throws -> MemoryVerification.Outcome {
         let identifier = try MemoryIdentifier.validated(id)
         guard let snapshot = try await verificationSnapshot(target, author: author) else {
@@ -293,7 +295,7 @@ public final class MemoryService: @unchecked Sendable {
             id: identifier,
             in: snapshot.graph,
             workspaceRoot: snapshot.workspaceRoot,
-            limits: limits,
+            limits: .default,
             fileManager: fileManager
         )
         try Task.checkCancellation()
@@ -337,37 +339,47 @@ public final class MemoryService: @unchecked Sendable {
 
     // MARK: - Journal metadata
 
-    /// Preserves the original `Timestamp` (adding one from the update time
-    /// when the entry never had it) and stamps `Updated` with the time of the
-    /// update, replacing any `Updated` line the caller carried over so the
-    /// annotation always reflects the last real change.
+    /// The content an update stores: `content` with the entry's `Timestamp` and
+    /// an `Updated` line with the time of the update.
+    ///
+    /// `Timestamp` is the one in the header of `content` when it is a journal
+    /// timestamp, otherwise the stored one (or the update time when the entry
+    /// never had it). The `Updated` annotation next to it, which the caller
+    /// carried over, is replaced. Every other line of `content` is kept as it
+    /// is: one of the body named `timestamp:` or `updated:` is the caller's text
+    /// (see ``MemoryEntryMetadata``).
     static func contentWithUpdateMetadata(
         _ content: String,
         existingEntry: GraphEntry,
         updatedAt: Date,
         timeZone: TimeZone
     ) -> String {
-        var lines = MemoryContent.normalized(content)
-            .components(separatedBy: .newlines)
+        let content = MemoryContent.normalized(content)
+        var lines = content.components(separatedBy: .newlines)
         let metadata = MemoryEntryMetadata(content: content)
-        if metadata.timestamp == nil {
-            let timestamp = existingEntry.metadata.timestamp
-                ?? timestampString(updatedAt, timeZone: timeZone)
-            lines.insert("Timestamp: \(timestamp)", at: 0)
+        let stored = existingEntry.metadata.timestamp
+        let stamp = timestampString(updatedAt, timeZone: timeZone)
+
+        func isJournalTimestamp(_ value: String?) -> Bool {
+            value.flatMap(MemoryEntryMetadata.date(fromTimestamp:)) != nil
         }
-        let updated = "Updated: \(timestampString(updatedAt, timeZone: timeZone))"
-        if let existingIndex = lines.firstIndex(where: { line in
-            line.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("updated:")
-        }) {
-            lines[existingIndex] = updated
+        let timestampIndex: Int
+        // A header value that is no timestamp must not cost the entry its valid one.
+        if let index = metadata.headerTimestampIndex,
+           isJournalTimestamp(metadata.timestamp) || !isJournalTimestamp(stored) {
+            timestampIndex = index
         } else {
-            let insertionIndex = lines.firstIndex { line in
-                line.trimmingCharacters(in: .whitespaces)
-                    .lowercased()
-                    .hasPrefix("timestamp:")
-            }
-            .map { $0 + 1 } ?? 0
-            lines.insert(updated, at: insertionIndex)
+            lines.insert("Timestamp: \(stored ?? stamp)", at: 0)
+            timestampIndex = 0
+        }
+
+        let updated = "Updated: \(stamp)"
+        if let index = [timestampIndex + 1, timestampIndex - 1].first(where: { index in
+            lines.indices.contains(index) && MemoryEntryMetadata.isUpdatedAnnotation(lines[index])
+        }) {
+            lines[index] = updated
+        } else {
+            lines.insert(updated, at: timestampIndex + 1)
         }
         return lines.joined(separator: "\n")
     }

@@ -290,10 +290,10 @@ change of the final newline alone included, with the
 `\ No newline at end of file` note under the line that has none, as in the
 terminal), or says that there is no diff to
 show (a binary file, or a change without evidence of a diff), so every card
-opens. When the evidence holds the complete texts of a modified file and the
-changes leave lines out of the diff, a **Whole file** button above the diff
-shows the whole file with its changes highlighted, and **Changes only** takes it
-back to the changed lines with their context. The choice belongs to the open
+opens. A **Whole file** button above the diff shows the whole file with its
+changes highlighted, and **Changes only** takes it back to the changed lines with
+their context. A card that has only a patch reads the file from disk when the
+button is pressed: a file that changed since shows as it is now. The choice belongs to the open
 card: it is not saved, and a card that closes and opens again starts on the
 changed lines. Like any long diff, either view shows its first lines and
 **Show N more lines** reveals the rest, up to 4,000 lines of the file. A card
@@ -759,7 +759,8 @@ indicator after the first one, drawn with an SF Symbol for each state:
 - the subscription usage (`d:` daily, `w:` weekly), when the provider reports
   it, cleared when `/subscriptions` changes the account;
 - the git changes of the workspace (`N files +A -D`), refreshed after each
-  command and after a tool that changed files.
+  command and after every tool that may have changed files, a shell command
+  included, of the agent or of a sub-agent.
 
 ## Sessions
 

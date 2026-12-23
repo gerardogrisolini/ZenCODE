@@ -128,7 +128,6 @@ enum MemoryWorkState {
         forText text: String,
         lastModified: Date,
         workspaceRoot: URL,
-        fileManager: FileManager = .default,
         deadline: ContinuousClock.Instant
     ) async -> String? {
         guard describesUncommittedWork(text) else {
@@ -137,8 +136,7 @@ enum MemoryWorkState {
         let paths = Array(
             MemoryCitedPaths.existing(
                 in: text,
-                workspaceRoot: workspaceRoot,
-                fileManager: fileManager
+                workspaceRoot: workspaceRoot
             )
             .prefix(maximumPaths)
         )
@@ -158,13 +156,8 @@ enum MemoryWorkState {
     /// one when ``note(forText:lastModified:workspaceRoot:fileManager:deadline:)``
     /// has it. The entries are checked in order and the ones left when the
     /// budget ends are not annotated.
-    static func notes(
-        for entries: [MemoryEntry],
-        workspaceRoot: URL,
-        fileManager: FileManager = .default,
-        budget: Duration = toolBudget
-    ) async -> [UUID: String] {
-        let deadline = ContinuousClock.now.advanced(by: budget)
+    static func notes(for entries: [MemoryEntry], workspaceRoot: URL) async -> [UUID: String] {
+        let deadline = ContinuousClock.now.advanced(by: toolBudget)
         var notes: [UUID: String] = [:]
         for entry in entries where describesUncommittedWork(entry.content) {
             guard ContinuousClock.now < deadline, !Task.isCancelled else {
@@ -174,7 +167,6 @@ enum MemoryWorkState {
                 forText: entry.content,
                 lastModified: lastModified(of: entry),
                 workspaceRoot: workspaceRoot,
-                fileManager: fileManager,
                 deadline: deadline
             ) {
                 notes[entry.id] = note

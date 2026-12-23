@@ -104,10 +104,10 @@ enum DesktopSafetyPolicy {
 
     /// Clipboard text bounded for the model context. The cut is on a
     /// `Character` boundary, so no grapheme cluster is split.
-    static func boundedClipboardText(_ text: String, maximumCharacters: Int = maximumClipboardTextCharacters) -> (text: String, omittedCharacters: Int) {
+    static func boundedClipboardText(_ text: String) -> (text: String, omittedCharacters: Int) {
         let total = text.count
-        guard maximumCharacters >= 0, total > maximumCharacters else { return (text, 0) }
-        return (String(text.prefix(maximumCharacters)), total - maximumCharacters)
+        guard maximumClipboardTextCharacters >= 0, total > maximumClipboardTextCharacters else { return (text, 0) }
+        return (String(text.prefix(maximumClipboardTextCharacters)), total - maximumClipboardTextCharacters)
     }
 }
 
@@ -125,8 +125,7 @@ enum DesktopProbePolicy {
     /// Inherit the caller's isolation so AppKit observations never leave MainActor.
     nonisolated(nonsending) static func waitForLaunch(
         timeout: TimeInterval,
-        observe: (TimeInterval) async throws -> Bool,
-        sleep: (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+        observe: (TimeInterval) async throws -> Bool
     ) async throws -> Bool {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(timeout))
@@ -143,7 +142,7 @@ enum DesktopProbePolicy {
             if timeout == 0 { return false }
             let delay = retryDelay(attempt: attempt, remaining: remaining())
             if delay <= 0 { return false }
-            try await sleep(delay)
+            try await Task.sleep(for: .seconds(delay))
             attempt += 1
         } while true
     }

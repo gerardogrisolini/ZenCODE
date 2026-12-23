@@ -25,10 +25,9 @@ enum TerminalEscapeStopMonitor {
     /// restores the terminal instead of holding raw mode.
     static func startIfNeeded(
         isEnabled: Bool,
-        rawInput: TerminalRawInput = TerminalRawInput(),
-        managesRawMode: Bool = true,
         onStop: @escaping @Sendable () async -> Void
     ) -> Task<Void, Never>? {
+        let rawInput = TerminalRawInput()
         guard isEnabled else {
             return nil
         }
@@ -38,7 +37,6 @@ enum TerminalEscapeStopMonitor {
                 watchForEscape(
                     token: token,
                     rawInput: rawInput,
-                    managesRawMode: managesRawMode,
                     onStop: {}
                 )
             }
@@ -56,27 +54,20 @@ enum TerminalEscapeStopMonitor {
     static func watchForEscape(
         token: TerminalBlockingReadToken,
         rawInput: TerminalRawInput = TerminalRawInput(),
-        managesRawMode: Bool = true,
-        onPollStarted: @escaping @Sendable () -> Void = {},
         onStop: @Sendable () -> Void
     ) -> Bool? {
-        guard !managesRawMode || rawInput.beginRawMode() else {
+        guard rawInput.beginRawMode() else {
             return nil
         }
 
-        defer {
-            if managesRawMode {
-                rawInput.restoreRawMode()
-            }
-        }
+        defer { rawInput.restoreRawMode() }
 
         while !token.isCancelled() {
             // Stand down while a consent prompt owns the terminal: this
             // monitor discards every byte that is not ESC, so reading here
             // would swallow the operator's `r`/`a`/`c` answer.
             guard let byte = TerminalConsentInputOwnership.withBackgroundRead({
-                onPollStarted()
-                return rawInput.readByte(timeoutMilliseconds: pollTimeoutMilliseconds)
+                rawInput.readByte(timeoutMilliseconds: pollTimeoutMilliseconds)
             }) else {
                 // Consent owns the terminal and no read happened, so nothing
                 // throttled this iteration: idle on this dedicated thread

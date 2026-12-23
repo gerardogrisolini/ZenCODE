@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 /// The `/sessions` menus: a first menu of actions, then the saved sessions
 /// to load, the saved sessions to delete (a multiple choice whose ticks are
@@ -177,10 +176,7 @@ extension TelegramChannel {
         do {
             return try controller.savedSessions()
         } catch {
-            await sendSystemMessageIfLinked(
-                Self.noticeText(.operationFailed(description: error.localizedDescription)),
-                lease: lease
-            )
+            await sendOperationFailed(error, lease: lease)
             return nil
         }
     }
@@ -284,10 +280,7 @@ extension TelegramChannel {
                     )
                 }
             } catch {
-                await sendSystemMessageIfLinked(
-                    Self.noticeText(.operationFailed(description: error.localizedDescription)),
-                    lease: lease
-                )
+                await sendOperationFailed(error, lease: lease)
             }
         case .new, .save, .compact:
             break

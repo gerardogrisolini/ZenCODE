@@ -12,25 +12,8 @@ import Testing
 /// Named subscription accounts in `settings.json`. Every test works in its own
 /// UUID-named temporary directory, scoped with a task-local support directory.
 @Suite
-struct SubscriptionAccountsTests {
+struct SubscriptionAccountsTests: SubscriptionCredentialFixtures {
     private static let workID = UUID()
-
-    private static func chatGPT(_ name: String) -> CodexAgentCredentials {
-        CodexAgentCredentials(
-            accessToken: "access-\(name)",
-            refreshToken: "refresh-\(name)",
-            expiresAt: Date(timeIntervalSince1970: 2_000_000_000),
-            accountID: "account-\(name)"
-        )
-    }
-
-    private static func claude(_ name: String) -> AnthropicSubscriptionCredentials {
-        AnthropicSubscriptionCredentials(
-            accessToken: "access-\(name)",
-            refreshToken: "refresh-\(name)",
-            expiresAt: Date(timeIntervalSince1970: 2_000_000_000)
-        )
-    }
 
     private static let manifest = AgentSettingsManifest(
         models: [],

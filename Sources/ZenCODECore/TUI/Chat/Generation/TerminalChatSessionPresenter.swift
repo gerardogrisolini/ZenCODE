@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 import ZenCODERuntime
 
 /// Renders the shared chat-turn pipeline in the terminal chat.
@@ -150,8 +149,8 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
         result: DirectAgentToolResult
     ) async {
         guard let chat else { return }
-        if ToolMutationClassifier.isFileMutationTool(toolCall.name) {
-            await chat.refreshStatusBarGitStatusSummaryForFileMutation()
+        if ToolMutationClassifier.mayChangeWorkingTree(toolCall.name) {
+            chat.refreshStatusBarGitStatusSummary()
         }
         if await chat.shouldPublishDeferredTaskGraphOverview() {
             await chat.publishTaskGraphOverviewIfChanged(observedSessionID: chat.sessionID)
@@ -176,13 +175,14 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
     }
 
     /// The delegated tool row in the sub-agent section, and the status-bar
-    /// git summary after a delegated file mutation; the controller captures
-    /// the baseline, records the artifacts, and publishes the overview.
+    /// git summary after a delegated tool that may have changed files; the
+    /// controller captures the baseline, records the artifacts, and publishes
+    /// the overview.
     func presentSubAgentToolEvent(_ event: DirectSubAgentToolEvent) async {
         guard let chat else { return }
         await chat.renderCoordinator.recordSubAgentToolEvent(event)
         if TerminalChat.shouldRefreshGitStatus(for: event) {
-            await chat.refreshStatusBarGitStatusSummaryForFileMutation()
+            chat.refreshStatusBarGitStatusSummary()
         }
     }
 

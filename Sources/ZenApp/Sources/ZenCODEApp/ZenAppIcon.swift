@@ -49,7 +49,8 @@ enum ZenAppIcon {
 
     /// The ZenCODE symbol of the app's resource bundle, or `nil` when the
     /// bundle or the image is missing (the app then keeps the default icon).
-    static func loadSymbol(mainBundle: Bundle = .main) -> NSImage? {
+    static func loadSymbol() -> NSImage? {
+        let mainBundle: Bundle = .main
         let candidates = [mainBundle.resourceURL, mainBundle.bundleURL]
         guard let url = symbolURL(in: candidates, bundleName: resourceBundleName) else {
             return nil
@@ -78,9 +79,9 @@ enum ZenAppIcon {
     /// with the dark surface of the terminal UI, on a transparent canvas of
     /// `size` points. The image draws itself at the resolution it is shown
     /// at, with no shadow and no gradient.
-    static func tile(symbol: NSImage, size: CGFloat = 1024) -> NSImage {
+    static func tile(symbol: NSImage) -> NSImage {
         let color = ZenXTerm256.rgb(tileColorIndex)
-        return NSImage(size: NSSize(width: size, height: size), flipped: false) { canvas in
+        return NSImage(size: NSSize(width: 1024, height: 1024), flipped: false) { canvas in
             guard let context = NSGraphicsContext.current?.cgContext else {
                 return false
             }

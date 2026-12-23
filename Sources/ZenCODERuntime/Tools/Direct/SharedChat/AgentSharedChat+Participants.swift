@@ -10,7 +10,6 @@
 //
 
 import Foundation
-import Synchronization
 import ToolCore
 
 extension AgentSharedChat {

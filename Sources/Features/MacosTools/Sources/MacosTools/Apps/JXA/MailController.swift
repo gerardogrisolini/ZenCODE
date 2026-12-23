@@ -296,25 +296,6 @@ enum MailController {
         let messages: [Summary]
     }
 
-    private struct Detail: Decodable {
-        let id: Int
-        let account: String?
-        let mailbox: String?
-        let subject: String?
-        let sender: String?
-        let reply_to: String?
-        let date_received: String?
-        let date_sent: String?
-        let read: Bool?
-        let flagged: Bool?
-        let to: [String]
-        let cc: [String]
-        let message_id: String?
-        let content: String
-        let content_truncated: Bool
-        let attachments: [MailAttachmentInfo]
-    }
-
     private struct SendResult: Decodable {
         let sent: Bool
         let id: Int?
@@ -376,22 +357,18 @@ enum MailController {
     }
 
     static func get(_ input: MacOSRunInput) async throws -> MacOSRunOutput {
-        let detail = try await JXARunner.run(
+        var detail = try await JXARunner.run(
             getScript,
             parameters: try messageParameters(input, extra: ["max_chars": .number(Double(input.boundedMaxChars()))]),
-            as: Detail.self
+            as: MailMessageDetail.self
         )
         var output = MacOSRunOutput(
             action: .mailGet,
             summary: "Message \(detail.id): '\(detail.subject ?? "")' from \(detail.sender ?? "unknown")."
         )
-        output.message = MailMessageDetail(
-            id: detail.id, account: detail.account, mailbox: detail.mailbox, subject: detail.subject,
-            sender: detail.sender, reply_to: detail.reply_to,
-            date_received: MacOSDate.localize(detail.date_received), date_sent: MacOSDate.localize(detail.date_sent),
-            read: detail.read, flagged: detail.flagged, to: detail.to, cc: detail.cc, message_id: detail.message_id,
-            content: detail.content, content_truncated: detail.content_truncated, attachments: detail.attachments
-        )
+        detail.date_received = MacOSDate.localize(detail.date_received)
+        detail.date_sent = MacOSDate.localize(detail.date_sent)
+        output.message = detail
         return output
     }
 

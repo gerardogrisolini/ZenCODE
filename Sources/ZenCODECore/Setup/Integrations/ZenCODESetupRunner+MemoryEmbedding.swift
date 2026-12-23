@@ -31,14 +31,8 @@ extension ZenCODESetupRunner {
     /// disables embeddings (BM25 only).
     struct MemoryEmbeddingSetupSelection: Equatable, Sendable {
         var endpoint: String?
-        var model: String?
-        var providerID: String?
-
-        init(endpoint: String?, model: String? = nil, providerID: String? = nil) {
-            self.endpoint = endpoint
-            self.model = model
-            self.providerID = providerID
-        }
+        var model: String? = nil
+        var providerID: String? = nil
     }
 
     /// Disclosure shown before the embedding menu: with an endpoint configured,
@@ -146,19 +140,10 @@ extension ZenCODESetupRunner {
     /// The "Memory embeddings" menu and its follow-up prompts. Esc on the menu
     /// throws `ZenCODESetupError.cancelled` (the section ends with nothing
     /// staged); Esc on the OpenRouter model submenu or on the endpoint URL
-    /// prompt returns to the menu. `selectChoice` and `followUp` replace the
-    /// menu and the prompts after a choice in tests.
+    /// prompt returns to the menu.
     static func promptMemoryEmbeddingSettings(
         existingSettings: AgentMemoryEmbeddingSettingsManifest?,
-        openRouterProposal: MemoryEmbeddingOpenRouterProposal?,
-        selectChoice: (
-            String,
-            [TerminalCheckboxMenuItem<MemoryEmbeddingSetupChoice>],
-            MemoryEmbeddingSetupChoice
-        ) -> MemoryEmbeddingSetupChoice? = {
-            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
-        },
-        followUp: ((MemoryEmbeddingSetupChoice) async throws -> MemoryEmbeddingSetupSelection)? = nil
+        openRouterProposal: MemoryEmbeddingOpenRouterProposal?
     ) async throws -> MemoryEmbeddingSetupSelection {
         let menu = memoryEmbeddingSetupMenu(
             existingSettings: existingSettings,
@@ -167,10 +152,10 @@ extension ZenCODESetupRunner {
         AgentOutput.standardError.writeString(memoryEmbeddingDisclosureNotice)
         var selectedChoice = menu.defaultChoice
         while true {
-            guard let choice = selectChoice(
-                "Memory embeddings",
-                menu.items,
-                selectedChoice
+            guard let choice = TerminalCheckboxMenu.selectOne(
+                title: "Memory embeddings",
+                items: menu.items,
+                selected: selectedChoice
             ) else {
                 throw ZenCODESetupError.cancelled
             }
@@ -178,10 +163,7 @@ extension ZenCODESetupRunner {
             let selection = try await returningToMenuOnCancel(nil) { () async throws -> MemoryEmbeddingSetupSelection in
                 // What the chosen entry opens shows it in its top border.
                 try await inSetupFrame(for: choice, in: menu.items) { () async throws -> MemoryEmbeddingSetupSelection in
-                    if let followUp {
-                        return try await followUp(choice)
-                    }
-                    return try await memoryEmbeddingSelection(
+                    try await memoryEmbeddingSelection(
                         for: choice,
                         existingSettings: existingSettings,
                         openRouterProposal: openRouterProposal
@@ -284,24 +266,7 @@ extension ZenCODESetupRunner {
             memoryEmbedding = .disabled
         }
 
-        return AgentSettingsManifest(
-            version: manifest?.version ?? AgentSettingsManifest.currentVersion,
-            providers: manifest?.providers ?? [],
-            models: manifest?.models ?? [],
-            selectedModelID: manifest?.selectedModelID,
-            selectedThinkingSelection: manifest?.selectedThinkingSelection,
-            telegram: manifest?.telegram,
-            voice: manifest?.voice,
-            remoteAPIKeysByProviderID: manifest?.remoteAPIKeysByProviderID ?? [:],
-            localExecAllowedCommands: manifest?.localExecAllowedCommands ?? [],
-            chatGPTSubscriptionCredentials: manifest?.chatGPTSubscriptionCredentials,
-            anthropicSubscriptionCredentials: manifest?.anthropicSubscriptionCredentials,
-            subscriptionAccounts: manifest?.subscriptionAccounts,
-            responseLanguage: manifest?.responseLanguage,
-            memoryEmbedding: memoryEmbedding,
-            usageStatisticsEnabled: manifest?.usageStatisticsEnabled ?? false,
-            diagnosticLogLevel: manifest?.diagnosticLogLevel
-        )
+        return (manifest ?? AgentSettingsManifest(models: [])).updating { $0.memoryEmbedding = memoryEmbedding }
     }
 
     static func memoryEmbeddingSetupDetail(

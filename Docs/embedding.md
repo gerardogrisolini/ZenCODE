@@ -11,8 +11,9 @@ chat session controller under
 [Compatibility Contract](architecture.md#compatibility-contract)).
 
 Every symbol used here is public. The examples use the same composition path
-as `Tests/ZenCODECoreTests/Chat/ChatPublicAPITests.swift`, which compiles it
-without `@testable`.
+as `Tests/ZenCODECoreTests/Chat/ChatPublicAPITests.swift` (the view model is in
+`ChatPublicAPITestSupport.swift` next to it), which compiles it without
+`@testable`.
 
 ## Dependency
 

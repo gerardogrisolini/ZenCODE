@@ -256,12 +256,7 @@ struct XcodeFileChangeCapture: Sendable {
     /// matched the same way so a file the call creates is located too. The
     /// matched suffix always spans at least two components, the walk is
     /// bounded, and hidden directories, packages, and build caches are skipped.
-    static func search(
-        _ components: [String],
-        in roots: [URL],
-        entryLimit: Int = searchEntryLimit,
-        matchLimit: Int = searchMatchLimit
-    ) -> [SearchMatch] {
+    static func search(_ components: [String], in roots: [URL]) -> [SearchMatch] {
         guard components.count >= 2, let fileName = components.last else { return [] }
         let parent = Array(components.dropLast())
         // Suffixes in preference order: whole path, then without the prefix.
@@ -279,7 +274,7 @@ struct XcodeFileChangeCapture: Sendable {
         ) {
             guard let index = suffixes.firstIndex(where: { suffix in
                 relative.count >= suffix.count && relative.suffix(suffix.count).elementsEqual(suffix)
-            }), matches[index].count < matchLimit else { return }
+            }), matches[index].count < searchMatchLimit else { return }
             // Rebuilt from the root as given, so paths keep the roots' form
             // even when the enumerator reports resolved ones.
             var url = root.appendingPathComponent(relative.joined(separator: "/"))
@@ -296,7 +291,7 @@ struct XcodeFileChangeCapture: Sendable {
             ))
         }
 
-        var remaining = entryLimit
+        var remaining = searchEntryLimit
         for root in outermost(roots) where remaining > 0 {
             guard let enumerator = FileManager.default.enumerator(
                 at: root,

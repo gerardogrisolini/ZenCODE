@@ -1,3 +1,4 @@
+import FeatureKit
 import Foundation
 import ToolCore
 
@@ -73,26 +74,6 @@ struct AtlassianSiteConfiguration: Hashable, Sendable {
     }
 }
 
-/// Locates the ZenCODE support directory exactly like the Jira tools do:
-/// `ZENCODE_SUPPORT_DIRECTORY` when set, otherwise `~/.zencode`.
-enum ConfluenceSupportDirectory {
-    static let environmentKey = "ZENCODE_SUPPORT_DIRECTORY"
-    private static let directoryName = ".zencode"
-
-    static func url(environment: [String: String], fileManager: FileManager = .default) -> URL {
-        if let configured = environment[environmentKey]?.nilIfBlank {
-            return URL(fileURLWithPath: configured, isDirectory: true).standardizedFileURL
-        }
-        let home: URL
-        if let path = environment["HOME"]?.nilIfBlank {
-            home = URL(fileURLWithPath: path, isDirectory: true)
-        } else {
-            home = fileManager.homeDirectoryForCurrentUser
-        }
-        return home.appendingPathComponent(directoryName, isDirectory: true).standardizedFileURL
-    }
-}
-
 /// Read-only access to the Atlassian configuration and API token stored by the
 /// Jira tools. Nothing here creates, modifies, or deletes a file.
 struct AtlassianCredentialReader: Sendable {
@@ -119,7 +100,7 @@ struct AtlassianCredentialReader: Sendable {
     }
 
     init(environment: [String: String], fileManager: FileManager = .default) {
-        self.init(supportDirectoryURL: ConfluenceSupportDirectory.url(environment: environment, fileManager: fileManager))
+        self.init(supportDirectoryURL: FeatureSupportDirectory.url(environment: environment))
     }
 
     var configurationURL: URL {
@@ -132,7 +113,7 @@ struct AtlassianCredentialReader: Sendable {
             .appendingPathComponent("credentials", isDirectory: true)
     }
 
-    /// Identical to `JiraFileCredentialStore.fileName(forAccount:)`: every
+    /// Identical to the file name the Jira tools write: every
     /// character outside the alphanumerics is percent-encoded, so no separator,
     /// dot, or traversal sequence can survive.
     static func tokenFileName(forAccount account: String) -> String {
@@ -163,12 +144,12 @@ struct AtlassianCredentialReader: Sendable {
         return data.count > limit ? .tooLarge : .data(data)
     }
 
-    func loadConfiguration(fileManager: FileManager = .default) throws -> AtlassianSiteConfiguration {
+    func loadConfiguration() throws -> AtlassianSiteConfiguration {
         let url = configurationURL
-        guard fileManager.fileExists(atPath: url.path) else {
+        guard FileManager.default.fileExists(atPath: url.path) else {
             throw ConfluenceToolsError.notConfigured(path: url.path)
         }
-        guard let contents = Self.read(url, limit: Self.maximumConfigurationBytes, fileManager: fileManager) else {
+        guard let contents = Self.read(url, limit: Self.maximumConfigurationBytes, fileManager: .default) else {
             throw ConfluenceToolsError.invalidConfiguration(
                 "The Atlassian configuration at \(url.path) cannot be read."
             )
@@ -195,13 +176,13 @@ struct AtlassianCredentialReader: Sendable {
 
     /// Loads the token of `account`. Messages name only the credentials
     /// directory: the file name encodes the site host and the account email.
-    func loadToken(account: String, fileManager: FileManager = .default) throws -> String {
+    func loadToken(account: String) throws -> String {
         let url = tokenURL(account: account)
         let directory = credentialsDirectoryURL.path
-        guard fileManager.fileExists(atPath: url.path) else {
+        guard FileManager.default.fileExists(atPath: url.path) else {
             throw ConfluenceToolsError.missingCredentials(directory: directory)
         }
-        guard let contents = Self.read(url, limit: Self.maximumTokenBytes, fileManager: fileManager) else {
+        guard let contents = Self.read(url, limit: Self.maximumTokenBytes, fileManager: .default) else {
             throw ConfluenceToolsError.invalidConfiguration(
                 "The Atlassian API token file of the configured account in \(directory) cannot be read."
             )
@@ -217,9 +198,9 @@ struct AtlassianCredentialReader: Sendable {
         return token
     }
 
-    func load(fileManager: FileManager = .default) throws -> Resolved {
-        let configuration = try loadConfiguration(fileManager: fileManager)
-        let token = try loadToken(account: configuration.credentialAccount, fileManager: fileManager)
+    func load() throws -> Resolved {
+        let configuration = try loadConfiguration()
+        let token = try loadToken(account: configuration.credentialAccount)
         return Resolved(configuration: configuration, apiToken: token)
     }
 }

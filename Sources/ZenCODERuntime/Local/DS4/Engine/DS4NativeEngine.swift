@@ -166,7 +166,7 @@ final class DS4NativeEngine: DS4Engine {
         onProgress: @escaping @Sendable (String, Int, Int) -> Void
     ) async throws -> DS4SyncResult {
         guard prepared.isOwned(byEngineWithToken: instanceToken),
-              let buffer = prepared.payload as? DS4NativeTokenBuffer,
+              let buffer = prepared.payload,
               !buffer.isReleased else {
             // Prepared by another engine instance (or already released): the
             // token ids are not ours, tokenize the operations again.

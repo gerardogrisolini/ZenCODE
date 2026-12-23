@@ -39,7 +39,7 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
         /// are drawn in the bottom border, on the right (`╰─── Keys ─╯`).
         var keys: [String] = []
     }
-    private enum Presentation: Equatable, Sendable {
+    enum Presentation: Equatable, Sendable {
         case menu(Modal)
         case dialog(TerminalDialogPresentation)
     }
@@ -51,45 +51,45 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
     private static let registered = Mutex<TerminalPrimaryScreen?>(nil)
     static var active: TerminalPrimaryScreen? { registered.withLock { $0 } }
     private let id = UUID()
-    private let output: @Sendable (String) -> Void
-    private let reports: TerminalCursorReport
-    private let resizeGeneration: @Sendable () -> UInt64
+    let output: @Sendable (String) -> Void
+    let reports: TerminalCursorReport
+    let resizeGeneration: @Sendable () -> UInt64
     private var fileDescriptor: Int32?
-    private var geometry = Geometry(rows: 24, columns: 100)
-    private var footerRows = 0
+    var geometry = Geometry(rows: 24, columns: 100)
+    var footerRows = 0
     private var footer = ""
-    private var reservedRows = 0
-    private var modals: [(id: UUID, value: Presentation?)] = [] { didSet { modalsRevision &+= 1 } }
+    var reservedRows = 0
+    var modals: [(id: UUID, value: Presentation?)] = [] { didSet { modalsRevision &+= 1 } }
     /// Bumped by every mutation of `modals`: identifies the presentation a
     /// memoized modal sequence was drawn from without comparing its contents.
-    private var modalsRevision: UInt64 = 0
+    var modalsRevision: UInt64 = 0
     /// Last `modalSequence()` output with the inputs it was drawn from.
-    private var modalMemo: (key: ModalKey, sequence: String)?
+    var modalMemo: (key: ModalKey, sequence: String)?
     private var revision: UInt64 = 0
-    private var installed = false
-    private var standalone = false
-    private var cursorRow = 1
+    var installed = false
+    var standalone = false
+    var cursorRow = 1
     private var stream = TerminalStreamingText()
-    private var seenResize: UInt64
+    var seenResize: UInt64
     /// Physical generation of the latest committed footer/geometry.
-    private var committedGeneration: UInt64
-    private var queryGeneration: UInt64?
-    private var queuedOutput: [String] = []
-    private var disabled = false
+    var committedGeneration: UInt64
+    var queryGeneration: UInt64?
+    var queuedOutput: [String] = []
+    var disabled = false
     private var lastAppendOnlyInput: String?
     private var draft: (text: String, cursor: Int)?
     private var subscription: TerminalResizeCoordinator.Subscription?
     /// The full-screen modal (``beginFullScreenModal()``), drawn on the
     /// terminal's alternate screen rather than in the reserved tail; its
     /// dialog is `nil` until the first presentation.
-    private var fullScreen: (id: UUID, dialog: TerminalDialogPresentation?)?
+    var fullScreen: (id: UUID, dialog: TerminalDialogPresentation?)?
     /// `ESC[?1049h` was written for ``fullScreen`` and not undone yet: the
     /// main screen is hidden, with its cursor saved where `park()` left it.
-    private var isAlternateScreenActive = false
+    var isAlternateScreenActive = false
     /// A geometry was committed while the alternate screen was up: the main
     /// screen is anchored again when the full-screen modal ends.
-    private var alternateScreenSawNewGeometry = false
-    private var chromeTop: Int { max(2, min(geometry.rows, geometry.rows - reservedRows + 1)) }
+    var alternateScreenSawNewGeometry = false
+    var chromeTop: Int { max(2, min(geometry.rows, geometry.rows - reservedRows + 1)) }
     private var height: Int { chromeTop - 1 }
     var isAppendOnly: Bool { TerminalOutputSynchronization.withTransaction { disabled } }
     var anchor: Anchor { TerminalOutputSynchronization.withTransaction {
@@ -174,7 +174,6 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
     private func noteResize() {
         TerminalOutputSynchronization.withTransaction {
             guard !disabled else { return }
-            reports.recordDiagnostic("screen.resize seen=\(seenResize) physical=\(resizeGeneration()) query=\(queryGeneration.map(String.init) ?? "none")")
             // Behind the full-screen modal no anchor is resolved until it
             // ends, and its frame is drawn whole for each geometry: the keys
             // keep reaching it, and leaving it suspends them if the main
@@ -229,11 +228,10 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
         }
     }
 
-    private func requestAnchor() {
+    func requestAnchor() {
         guard !disabled, queryGeneration == nil else { return }
         let generation = resizeGeneration()
         queryGeneration = generation
-        reports.recordDiagnostic("screen.query generation=\(generation) rows=\(geometry.rows) columns=\(geometry.columns) reserved=\(reservedRows)")
         revision &+= 1
         // request only arms the demultiplexer. It never reads or acquires the
         // raw-input lock, and this transaction is NOT held while waiting.
@@ -244,13 +242,10 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
             return
         }
         output("\u{1B}[6n")
-        reports.recordDiagnostic("screen.query.written generation=\(generation)")
     }
 
     private func completeAnchor(_ result: Result<TerminalCursorReport.Position, TerminalCursorReport.Failure>, generation: UInt64) {
-        reports.recordDiagnostic("screen.completion.wait generation=\(generation) result=\(result)")
         TerminalOutputSynchronization.withTransaction {
-            reports.recordDiagnostic("screen.completion.locked generation=\(generation) physical=\(resizeGeneration()) query=\(queryGeneration.map(String.init) ?? "none") disabled=\(disabled) rows=\(geometry.rows) columns=\(geometry.columns) reserved=\(reservedRows)")
             guard !disabled, queryGeneration == generation else { return }
             if isAlternateScreenActive {
                 // Not expected: no query is written while the alternate screen
@@ -274,7 +269,6 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
                 queryGeneration = nil
                 reports.suspendInput()
                 let requery = committedGeneration == resizeGeneration()
-                reports.recordDiagnostic("screen.query.superseded generation=\(generation) physical=\(resizeGeneration()) committed=\(committedGeneration) requery=\(requery)")
                 if requery { requestAnchor() }
                 return
             }
@@ -305,7 +299,7 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
     }
     private var parkedGap = 1
 
-    private func relocateChrome(from oldTop: Int, afterResize: Bool = false) {
+    func relocateChrome(from oldTop: Int, afterResize: Bool = false) {
         // The main screen is hidden behind the full-screen modal, which
         // draws it again when it ends.
         guard !disabled, !isAlternateScreenActive else { return }
@@ -419,150 +413,6 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
         }
     }
 
-    @discardableResult func beginModal() -> UUID {
-        TerminalOutputSynchronization.withTransaction {
-            let id = UUID(); modals.append((id, nil)); return id
-        }
-    }
-    /// Begins the full-screen modal: one dialog that takes the whole screen,
-    /// drawn on the terminal's alternate screen (`ESC[?1049h`) instead of in
-    /// the reserved tail. The `/subagent`, `/artifacts` and `/tools logs`
-    /// panels use it.
-    ///
-    /// A modal as tall as the screen does not survive a resize in the main
-    /// screen: the terminal reflows its rows below the parked cursor, pushes
-    /// the cursor's own row into the scrollback and moves the cursor (to the
-    /// end of the content on Terminal.app, to the top elsewhere), so the
-    /// cursor report no longer marks where the chrome starts. The alternate
-    /// screen is never reflowed and keeps no scrollback: a new geometry only
-    /// draws the frame again. Meanwhile the main screen keeps the transcript
-    /// and its chrome (the hidden footer reserves no row, so nothing lies
-    /// below its parked cursor) and holds the transcript output; it is drawn
-    /// again, anchored first after a resize, when the modal ends
-    /// (``endModal(_:)``).
-    ///
-    /// The alternate screen is entered with the first presentation, and only
-    /// from an anchored main screen (no cursor report in flight, no resize
-    /// left to resolve), so the cursor it saves is the parked one. One
-    /// full-screen modal at a time: a new one takes the place of the old.
-    @discardableResult func beginFullScreenModal() -> UUID {
-        TerminalOutputSynchronization.withTransaction {
-            let id = UUID(); fullScreen = (id, nil); return id
-        }
-    }
-    func updateModal(_ id: UUID, value: Modal) {
-        updatePresentation(id, value: .menu(value))
-    }
-    func updateDialog(_ id: UUID, value: TerminalDialogPresentation) {
-        TerminalOutputSynchronization.withTransaction {
-            guard fullScreen?.id == id else {
-                updatePresentation(id, value: .dialog(value))
-                return
-            }
-            guard fullScreen?.dialog != value else { return }
-            fullScreen?.dialog = value
-            guard !disabled else { return }
-            if isAlternateScreenActive {
-                output(alternateFrame())
-            } else {
-                enterAlternateScreenIfReady()
-            }
-        }
-    }
-    private func updatePresentation(_ id: UUID, value: Presentation) {
-        TerminalOutputSynchronization.withTransaction {
-            guard !disabled, let index = modals.firstIndex(where: { $0.id == id }), modals[index].value != value else { return }
-            let oldTop = chromeTop
-            modals[index].value = value
-            reservedRows = footerRows + modalRowCount()
-            guard !isAlternateScreenActive, queryGeneration == nil, seenResize == resizeGeneration() else { return }
-            relocateChrome(from: oldTop)
-        }
-    }
-    func endModal(_ id: UUID) {
-        TerminalOutputSynchronization.withTransaction {
-            if fullScreen?.id == id {
-                endFullScreenModal()
-                return
-            }
-            guard let index = modals.firstIndex(where: { $0.id == id }) else { return }
-            let oldTop = chromeTop
-            modals.remove(at: index)
-            reservedRows = footerRows + modalRowCount()
-            guard !disabled, !isAlternateScreenActive, queryGeneration == nil,
-                  seenResize == resizeGeneration() else { return }
-            relocateChrome(from: oldTop)
-        }
-    }
-
-    /// Enters the alternate screen for the full-screen modal and draws its
-    /// frame, once the modal has a presentation and the main screen is
-    /// anchored: no cursor report in flight and no resize left to resolve,
-    /// so the cursor `ESC[?1049h` saves is the one `park()` left. Does
-    /// nothing otherwise: the anchor that completes calls it again.
-    private func enterAlternateScreenIfReady() {
-        guard let fullScreen, fullScreen.dialog != nil, !isAlternateScreenActive,
-              installed, !disabled, !standalone,
-              queryGeneration == nil, seenResize == resizeGeneration() else { return }
-        isAlternateScreenActive = true
-        alternateScreenSawNewGeometry = false
-        TerminalSignalRestoration.shared.setAlternateScreenActive(true, owner: ObjectIdentifier(self))
-        output("\u{1B}[?1049h" + alternateFrame())
-    }
-
-    /// Ends the full-screen modal and gives the main screen back: leaving the
-    /// alternate screen restores it with its parked cursor. Without a resize
-    /// meanwhile it is as it was left: its margins (which the alternate
-    /// screen shares) are set again, its chrome drawn, and the held output
-    /// written. After a resize the terminal reflowed it, so it is anchored
-    /// first, as after any resize, with the held output and the keys waiting
-    /// for that anchor; nothing lies below its parked cursor, so the cursor
-    /// report still marks where its chrome starts.
-    private func endFullScreenModal() {
-        fullScreen = nil
-        guard isAlternateScreenActive else { return }
-        isAlternateScreenActive = false
-        TerminalSignalRestoration.shared.setAlternateScreenActive(false, owner: ObjectIdentifier(self))
-        guard !disabled else { return }
-        output("\u{1B}[?1049l")
-        guard seenResize == resizeGeneration(), !alternateScreenSawNewGeometry else {
-            reports.suspendInput()
-            // Until the geometry of the last resize is committed, the next
-            // commitFooter queries instead.
-            if committedGeneration == resizeGeneration() { requestAnchor() }
-            return
-        }
-        output(margins + surfaces() + park())
-        let pending = queuedOutput
-        queuedOutput.removeAll(keepingCapacity: true)
-        for text in pending { append(text) }
-    }
-
-    /// The whole alternate screen of the full-screen modal: every row drawn,
-    /// those below its dialog cleared, with full-screen margins and without
-    /// autowrap. The cursor stays hidden.
-    private func alternateFrame() -> String {
-        guard let dialog = fullScreen?.dialog else { return "" }
-        let rows = max(1, geometry.rows)
-        let lines = dialog.visibleLines(columns: geometry.columns, capacity: rows)
-        var sequence = "\u{1B}[?25l\u{1B}[r\u{1B}[?7l"
-        for row in 1...rows {
-            sequence += cup(row) + "\u{1B}[0m\u{1B}[2K" + (row <= lines.count ? lines[row - 1] : "")
-        }
-        return sequence + "\u{1B}[0m\u{1B}[?7h" + cup(1)
-    }
-    func resizeStandalone(_ size: Geometry) {
-        TerminalOutputSynchronization.withTransaction {
-            standalone = true
-            geometry = size
-            seenResize = resizeGeneration()
-            reservedRows = modalRowCount()
-            installed = true
-            cursorRow = 1
-            output("\u{1B}[r\u{1B}[2J\u{1B}[H" + surfaces() + park())
-        }
-    }
-
     /// Fail closed for all menu/consent consumers. Leave unknown reflowed bytes
     /// intact, notify by appending, and keep this latch until stop/new session.
     func enterAppendOnly(reason: String) {
@@ -637,200 +487,13 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
         }
     }
 
-    private var margins: String { "\u{1B}[1;\(height)r" }
-    private func cup(_ row: Int, _ column: Int = 1) -> String { "\u{1B}[\(row);\(column)H" }
-    private func park() -> String {
+    var margins: String { "\u{1B}[1;\(height)r" }
+    func cup(_ row: Int, _ column: Int = 1) -> String { "\u{1B}[\(row);\(column)H" }
+    func park() -> String {
         let position = stream.position(columns: geometry.columns)
         let end = stream.finalPosition(columns: geometry.columns)
         parkedGap = max(1, chromeTop - cursorRow - max(0, end.row - position.row))
         return cup(chromeTop) + "\u{1B}[?25l"
     }
-    private func surfaces() -> String { "\u{1B}[?7l" + footer + modalSequence() + "\u{1B}[0m\u{1B}[?7h" }
-    /// Numbers shared by rendering and the scroll-limit query, so both always
-    /// agree on how many rows the header and the items get.
-    private struct MenuLayout {
-        let fixed: [String]
-        let items: [TerminalCheckboxMenu.RenderedMenuLine]
-        let focusedIndex: Int
-        let capacity: Int
-        let itemCapacity: Int
-        let header: TerminalCheckboxMenu.HeaderLayout
-    }
-    private func menuLayout(for modal: Modal) -> MenuLayout {
-        let width = max(1, geometry.columns - 4)
-        var items = modal.lines
-        var focusedIndex = modal.focusedIndex
-        if let input = modal.input {
-            let marker = input.index(input.startIndex, offsetBy: min(max(0, modal.inputCursor ?? input.count), input.count))
-            let prefix = (items.first?.text ?? "") + String(input[..<marker])
-            let wrapped = TerminalANSIText.wrapPreservingWhitespace(prefix + "▏" + String(input[marker...]), width: width)
-            focusedIndex = max(0, TerminalANSIText.wrapPreservingWhitespace(prefix + "▏", width: width).count - 1)
-            items = wrapped.enumerated().map { .init(text: $0.element, itemIndex: $0.offset) }
-        }
-        let capacity = max(1, geometry.rows - footerRows - 4)
-        let fixed = Self.menuFixedLines(
-            title: modal.title, help: modal.help, keys: modal.keys, frameTitle: modal.frameTitle
-        )
-        let itemCapacity = max(1, capacity - fixed.count)
-        // A header that does not fit scrolls inside a share of the rows; the
-        // items keep the rest.
-        let header = TerminalCheckboxMenu.headerLayout(
-            modal.header,
-            offset: modal.headerScrollOffset,
-            itemLineCount: items.count,
-            itemCapacity: itemCapacity
-        )
-        return MenuLayout(
-            fixed: fixed, items: items, focusedIndex: focusedIndex,
-            capacity: capacity, itemCapacity: itemCapacity, header: header
-        )
-    }
-    /// The lines a menu shows above its items. Without a frame title they are
-    /// the title, the help, the key help and a blank separator. With one, the
-    /// body always opens with a blank line under the top border; the key help
-    /// goes to the bottom border (see ``menuBottomBorder(keys:columns:)``);
-    /// the title is left out when it is empty or the same as the frame title,
-    /// which already shows it in the top border; and a blank separator follows
-    /// the title and the help only when there is one of them.
-    static func menuFixedLines(
-        title: String,
-        help: [String],
-        keys: [String] = [],
-        frameTitle: String?
-    ) -> [String] {
-        guard let frame = framedTitle(frameTitle) else { return [title] + help + keys + [""] }
-        let shown = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let lines = (shown.isEmpty || shown == frame ? [] : [title]) + help
-        return [""] + (lines.isEmpty ? [] : lines + [""])
-    }
-    /// `frameTitle` without surrounding blanks, or `nil` when there is none:
-    /// only a menu with a frame title draws labels in its borders.
-    private static func framedTitle(_ frameTitle: String?) -> String? {
-        let frame = frameTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return frame.isEmpty ? nil : frame
-    }
-    /// The top border of a menu frame `columns` wide. Plain (`╭───╮`) without a
-    /// title, or with fewer than 6 columns, where a label does not fit; with one,
-    /// `╭─ Title ───╮`, the title cut to fit. The whole line is in the border
-    /// colour, the title included.
-    static func menuTopBorder(title: String?, columns: Int) -> String {
-        let border = TerminalStyle.Chrome.border, reset = TerminalStyle.reset
-        let label = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !label.isEmpty, columns >= 6 else {
-            return border + "╭" + String(repeating: "─", count: max(0, columns - 2)) + "╮" + reset
-        }
-        let fitted = TerminalCheckboxMenu.fitLine(label, width: columns - 5)
-        let rule = String(repeating: "─", count: max(0, columns - TerminalANSIText.visibleWidth(fitted) - 5))
-        return border + "╭─ " + fitted + " " + rule + "╮" + reset
-    }
-    /// The bottom border of a menu frame `columns` wide. Plain (`╰───╯`)
-    /// without key help, or with fewer than 6 columns, where it does not fit;
-    /// with it, the key help on the right, `╰─── Keys ─╯`, cut to fit. The
-    /// whole line is in the border colour, the key help included.
-    static func menuBottomBorder(keys: String?, columns: Int) -> String {
-        let border = TerminalStyle.Chrome.border, reset = TerminalStyle.reset
-        let label = keys?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !label.isEmpty, columns >= 6 else {
-            return border + "╰" + String(repeating: "─", count: max(0, columns - 2)) + "╯" + reset
-        }
-        let fitted = TerminalCheckboxMenu.fitLine(label, width: columns - 5)
-        let rule = String(repeating: "─", count: max(0, columns - TerminalANSIText.visibleWidth(fitted) - 5))
-        return border + "╰" + rule + " " + fitted + " ─╯" + reset
-    }
-    /// Largest header scroll offset `modal` accepts with the current geometry
-    /// and footer; `0` when the header is not scrollable.
-    func menuHeaderScrollLimit(for modal: Modal) -> Int {
-        TerminalOutputSynchronization.withTransaction {
-            menuLayout(for: modal).header.scrollLimit
-        }
-    }
-    /// Rows and columns a dialog may fill with the current geometry and
-    /// footer: a ``TerminalDialogPresentation`` with at most `rows` lines, each
-    /// at most `columns` wide, is shown whole, without the `…` elision. Same
-    /// budget `dialogLines` applies. The full-screen modal `id`
-    /// (``beginFullScreenModal()``) has the whole screen.
-    func dialogViewport(for id: UUID? = nil) -> (rows: Int, columns: Int) {
-        TerminalOutputSynchronization.withTransaction {
-            if let id, fullScreen?.id == id { return (geometry.rows, geometry.columns) }
-            return (max(0, geometry.rows - footerRows - 2), geometry.columns)
-        }
-    }
-    private func modalLines() -> [String] {
-        guard let presentation = modals.last?.value, case let .menu(modal) = presentation else { return [] }
-        let layout = menuLayout(for: modal)
-        let header = layout.header.lines
-        let selected = TerminalCheckboxMenu.visibleItemLines(
-            layout.items,
-            focusedIndex: layout.focusedIndex,
-            capacity: max(1, layout.itemCapacity - header.count)
-        )
-        return Array(layout.fixed.prefix(max(0, layout.capacity - selected.count - header.count))) + header + selected
-    }
-    private func dialogLines(_ dialog: TerminalDialogPresentation) -> [String] {
-        dialog.visibleLines(columns: geometry.columns, capacity: max(0, geometry.rows - footerRows - 2))
-    }
-    private func modalRowCount() -> Int {
-        guard let presentation = modals.last?.value else { return 0 }
-        switch presentation {
-        case .menu:
-            return menuRowCount(lineCount: modalLines().count)
-        case let .dialog(dialog):
-            return dialogLines(dialog).count
-        }
-    }
-    /// Rows a menu frame takes for `lineCount` content lines, borders
-    /// included, within the rows the footer leaves.
-    private func menuRowCount(lineCount: Int) -> Int {
-        min(max(0, geometry.rows - footerRows - 2), lineCount + 2)
-    }
-    /// Every input of `modalSequence()`. The frame style is static and every
-    /// layout helper is pure, so equal keys always draw the same bytes. The
-    /// presentation is identified by `modalsRevision` rather than compared:
-    /// `String ==` is canonical equivalence, so "é" would match "e\u{301}"
-    /// and reuse the bytes drawn for another presentation.
-    private struct ModalKey: Equatable {
-        let modalsRevision: UInt64
-        let geometry: Geometry
-        let footerRows: Int
-        let chromeTop: Int
-    }
-    /// Every write repaints the modal area. It is redrawn only when an input
-    /// differs from the memoized key, so no mutation has to invalidate it.
-    private func modalSequence() -> String {
-        let key = ModalKey(modalsRevision: modalsRevision, geometry: geometry, footerRows: footerRows, chromeTop: chromeTop)
-        if let modalMemo, modalMemo.key == key { return modalMemo.sequence }
-        let sequence = drawnModalSequence()
-        modalMemo = (key, sequence)
-        return sequence
-    }
-    private func drawnModalSequence() -> String {
-        guard let presentation = modals.last?.value else { return "" }
-        switch presentation {
-        case .menu:
-            return menuSequence()
-        case let .dialog(dialog):
-            return dialogLines(dialog).enumerated().map {
-                cup(chromeTop + $0.offset) + "\u{1B}[2K" + $0.element
-            }.joined()
-        }
-    }
-    private func menuSequence() -> String {
-        let width = max(1, geometry.columns - 4)
-        let border = TerminalStyle.Chrome.border, reset = TerminalStyle.reset
-        let lines = modalLines()
-        let frameTitle: String?
-        let keys: String?
-        if case let .menu(modal)? = modals.last?.value {
-            frameTitle = modal.frameTitle
-            // Only a framed menu moves its key help to the bottom border.
-            keys = Self.framedTitle(modal.frameTitle) == nil ? nil : modal.keys.joined(separator: " · ")
-        } else {
-            frameTitle = nil
-            keys = nil
-        }
-        let box = [Self.menuTopBorder(title: frameTitle, columns: geometry.columns)]
-            + lines.map { border + "│" + reset + " " + TerminalCheckboxMenu.padded(TerminalCheckboxMenu.fitLine($0, width: width), width: width) + " " + border + "│" + reset }
-            + [Self.menuBottomBorder(keys: keys, columns: geometry.columns)]
-        return Array(box.suffix(menuRowCount(lineCount: lines.count))).enumerated().map { cup(chromeTop + $0.offset) + "\u{1B}[2K" + $0.element }.joined()
-    }
+    func surfaces() -> String { "\u{1B}[?7l" + footer + modalSequence() + "\u{1B}[0m\u{1B}[?7h" }
 }

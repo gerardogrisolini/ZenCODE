@@ -190,8 +190,6 @@ package enum RealtimeModelRegistry {
         screenFrameDelivery: .unsupported
     )
 
-    package static let entries: [RealtimeProviderEntry] = [gemini, openAI, xAI, custom]
-
     // MARK: - Voice catalogs
 
     /// The Gemini Live preset voices (ai.google.dev, Live API capabilities and

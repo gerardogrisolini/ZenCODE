@@ -8,7 +8,6 @@
 import Foundation
 import Testing
 import FeatureKit
-import ToolCore
 @testable import LocalToolsSupport
 
 /// `local.applyPatch` with CRLF payloads. Line content is byte-exact: a CRLF
@@ -23,14 +22,8 @@ import ToolCore
 /// `\ No newline at end of file` marker, which is skipped, instead of a
 /// content line.
 @Suite
-struct LocalApplyPatchCRLFTests {
+struct LocalApplyPatchCRLFTests: LocalApplyPatchFixtures {
     private static let noNewlineMarker = "\\ No newline at end of file"
-
-    private func workspace() throws -> URL {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        return root
-    }
 
     private func crlf(_ lines: [String]) -> String {
         lines.joined(separator: "\r\n")
@@ -44,10 +37,6 @@ struct LocalApplyPatchCRLFTests {
         Array(text.utf8)
     }
 
-    private func bytes(of file: URL) throws -> [UInt8] {
-        Array(try Data(contentsOf: file))
-    }
-
     private func entries(in root: URL) throws -> [String] {
         try FileManager.default.contentsOfDirectory(atPath: root.path).sorted()
     }
@@ -58,22 +47,6 @@ struct LocalApplyPatchCRLFTests {
             withIntermediateDirectories: true
         )
         try Data(text.utf8).write(to: file)
-    }
-
-    private func applyPatch(_ patch: String, root: URL) async throws {
-        let tool = try #require(LocalFeatureTools.fileTools().first { $0.descriptor.name == "local.applyPatch" })
-        let data = try JSONSerialization.data(withJSONObject: ["patch": patch])
-        _ = try await tool.invoke(inputData: data, context: FeatureContext(workingDirectory: root, environment: [:]))
-    }
-
-    /// The error description of a patch that must fail, or `nil` if it applied.
-    private func failureOfApplying(_ patch: String, root: URL) async throws -> String? {
-        do {
-            try await applyPatch(patch, root: root)
-            return nil
-        } catch {
-            return error.localizedDescription
-        }
     }
 
     // MARK: - Unified diff

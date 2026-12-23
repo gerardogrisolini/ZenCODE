@@ -7,7 +7,6 @@
 
 import Foundation
 import ToolCore
-import ZenPackageMetadata
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
@@ -234,7 +233,7 @@ extension SwiftFeatureRuntime {
     ) throws -> PromotionStagedPackage {
         try fileManager.createDirectory(at: stagingURL, withIntermediateDirectories: true)
         try copyPromotionDirectoryContents(from: source.url, to: stagingURL)
-        try removePromotionArtifacts(from: stagingURL, removeBuilderManifest: true)
+        try removePromotionArtifacts(from: stagingURL)
 
         let packageURL = stagingURL.appendingPathComponent("Package.swift")
         guard fileManager.fileExists(atPath: packageURL.path) else {
@@ -347,7 +346,7 @@ extension SwiftFeatureRuntime {
         source: PromotionSource,
         target: PromotionTarget
     ) throws {
-        try removePromotionArtifacts(from: staged.stagingURL, removeBuilderManifest: true)
+        try removePromotionArtifacts(from: staged.stagingURL)
         let stagedResolvedURL = staged.stagingURL.appendingPathComponent("Package.resolved")
         if !fileManager.fileExists(atPath: stagedResolvedURL.path), let sourceResolvedData = source.resolvedData {
             try sourceResolvedData.write(to: stagedResolvedURL, options: .atomic)
@@ -471,52 +470,5 @@ extension SwiftFeatureRuntime {
 
     static func blockingValidationErrors(_ validation: SwiftFeatureValidationReport) -> [String] {
         validation.errors.filter { !$0.hasPrefix("Executable is missing or not executable:") }
-    }
-
-    func promotionSourceURL(id: String, arguments: [String: Any]) throws -> URL {
-        guard let record = SwiftFeatureRegistry.featureRecord(
-            id: id, searchRoots: featureSearchRoots, fileManager: fileManager
-        ), record.source == .generated, let manifestURL = record.manifestURL else {
-            throw DirectToolError.notFound("Unknown generated Swift feature: \(id).")
-        }
-        let registeredURL = manifestURL.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
-        if let raw = arguments.string("sourcePath", "source_path", "featurePath", "feature_path")?.nilIfBlank {
-            let url = resolvedInstallPath(raw)
-            let explicitURL = (url.lastPathComponent == SwiftFeatureRegistry.manifestFilename
-                ? url.deletingLastPathComponent() : url).resolvingSymlinksInPath().standardizedFileURL
-            guard explicitURL == registeredURL else {
-                throw DirectToolError.permissionDenied(
-                    "sourcePath must identify the registered generated feature '\(id)'."
-                )
-            }
-        }
-        return registeredURL
-    }
-
-    func promotionDestinationURL(
-        id: String,
-        rootURL: URL,
-        featuresRoot: URL,
-        arguments: [String: Any]
-    ) throws -> URL {
-        let url: URL
-        if let raw = arguments.string(
-            "directory", "directoryPath", "directory_path", "targetPath", "target_path",
-            "destination", "destinationPath", "destination_path"
-        )?.nilIfBlank {
-            let expanded = NSString(string: raw).expandingTildeInPath
-            url = expanded.hasPrefix("/")
-                ? URL(fileURLWithPath: expanded)
-                : rootURL.appendingPathComponent(expanded)
-        } else {
-            url = featuresRoot.appendingPathComponent(Self.targetName(for: id), isDirectory: true)
-        }
-        let standardized = url.standardizedFileURL
-        guard standardized.deletingLastPathComponent() == featuresRoot else {
-            throw DirectToolError.permissionDenied(
-                "Feature promotion destination must be exactly one directory below \(featuresRoot.path)."
-            )
-        }
-        return standardized
     }
 }

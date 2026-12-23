@@ -6,48 +6,11 @@
 //
 
 import Foundation
-import ToolCore
 import ZenCODERuntime
-
-struct SetupSectionOption {
-    let section: SetupSection
-    let detail: String?
-}
-
-enum SetupSectionCategory {
-    case required
-    case recommended
-    case optional
-    case finish
-
-    /// Display order of the menu groups. The main setup menu prints a group
-    /// heading whenever the category changes between consecutive items, so the
-    /// options must be laid out in this order to avoid repeating a heading.
-    var displayOrder: Int {
-        switch self {
-        case .required:
-            return 0
-        case .recommended:
-            return 1
-        case .optional:
-            return 2
-        case .finish:
-            return 3
-        }
-    }
-}
 
 struct SetupSectionConfigurationResult {
     var manifest: AgentSettingsManifest?
-    var agentProfiles: [AgentProfile]?
-
-    init(
-        manifest: AgentSettingsManifest?,
-        agentProfiles: [AgentProfile]? = nil
-    ) {
-        self.manifest = manifest
-        self.agentProfiles = agentProfiles
-    }
+    var agentProfiles: [AgentProfile]? = nil
 }
 
 /// The terminal result of a setup run, reported to the caller so it can decide
@@ -484,7 +447,6 @@ enum SetupProviderPreset: String, CaseIterable, Hashable {
 
     var isAdvanced: Bool { self == .custom }
 }
-
 
 enum ZenCODESetupError: LocalizedError {
     case nonInteractiveTerminal

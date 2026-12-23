@@ -35,22 +35,6 @@ enum GitHubToolCatalog {
         AnyFeatureTool(GitHubReleaseUpdateTool()),
         AnyFeatureTool(GitHubAPITool())
     ]
-
-    /// Specs in catalog order, for tests and documentation.
-    static let specs: [GHToolSpec] = [
-        GitHubAuthStatusTool.spec, GitHubSetupTool.spec, GitHubRepoGetTool.spec,
-        GitHubPRListTool.spec, GitHubPRGetTool.spec, GitHubPRCreateTool.spec, GitHubPRUpdateTool.spec,
-        GitHubPRMergeTool.spec, GitHubPRFilesTool.spec, GitHubPRCommentTool.spec, GitHubPRReviewTool.spec,
-        GitHubPRRequestReviewersTool.spec,
-        GitHubIssueListTool.spec, GitHubIssueGetTool.spec, GitHubIssueCreateTool.spec,
-        GitHubIssueUpdateTool.spec, GitHubIssueCommentTool.spec,
-        GitHubWorkflowListTool.spec, GitHubRunListTool.spec, GitHubRunGetTool.spec, GitHubJobLogsTool.spec,
-        GitHubRunRerunTool.spec, GitHubRunCancelTool.spec, GitHubWorkflowDispatchTool.spec,
-        GitHubArtifactListTool.spec,
-        GitHubReleaseListTool.spec, GitHubReleaseGetTool.spec, GitHubReleaseCreateTool.spec,
-        GitHubReleaseUpdateTool.spec,
-        GitHubAPITool.spec
-    ]
 }
 
 @main

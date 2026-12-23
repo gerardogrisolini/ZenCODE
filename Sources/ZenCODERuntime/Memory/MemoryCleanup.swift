@@ -71,6 +71,12 @@ package struct MemoryCleanupReport: Sendable, Equatable {
     package var removedTags = 0
     package var removedClusters = 0
     package var clearedEmbeddings = 0
+    /// Rule C: the vectors the entries still carry after the hygiene; `0` with
+    /// ``clearedEmbeddings`` above zero means the plan leaves no vector.
+    package var keptEmbeddings = 0
+    /// The model of the embedding provider the plan was computed with, `nil`
+    /// without a provider: what rule C keeps a vector for.
+    package var embeddingModel: String?
 
     /// `true` when the plan changes nothing.
     package var isEmpty: Bool {
@@ -125,6 +131,7 @@ enum MemoryCleanup {
     ) -> (graph: MemoryGraph, report: MemoryCleanupReport) {
         var cleaned = graph
         var report = MemoryCleanupReport()
+        report.embeddingModel = embeddingModel
         report.totalEntries = graph.memories.count
         report.activeEntries = graph.memories.values.filter(\.active).count
         report.archivedEntries = report.totalEntries - report.activeEntries
@@ -295,6 +302,7 @@ enum MemoryCleanup {
             graph.memories[id] = updated
             report.clearedEmbeddings += 1
         }
+        report.keptEmbeddings = graph.memories.values.count { $0.embedding != nil }
     }
 
     // MARK: - Helpers

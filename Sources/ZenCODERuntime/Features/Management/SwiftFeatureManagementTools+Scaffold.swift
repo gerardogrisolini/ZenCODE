@@ -9,7 +9,6 @@
 //  scaffold tool names.
 //
 
-import FeatureKit
 import Foundation
 import ToolCore
 

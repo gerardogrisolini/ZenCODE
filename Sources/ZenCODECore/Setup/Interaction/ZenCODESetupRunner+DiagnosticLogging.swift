@@ -54,24 +54,7 @@ extension ZenCODESetupRunner {
         _ manifest: AgentSettingsManifest?,
         level: ZenLogLevel?
     ) -> AgentSettingsManifest {
-        AgentSettingsManifest(
-            version: manifest?.version ?? AgentSettingsManifest.currentVersion,
-            providers: manifest?.providers ?? [],
-            models: manifest?.models ?? [],
-            selectedModelID: manifest?.selectedModelID,
-            selectedThinkingSelection: manifest?.selectedThinkingSelection,
-            telegram: manifest?.telegram,
-            voice: manifest?.voice,
-            remoteAPIKeysByProviderID: manifest?.remoteAPIKeysByProviderID ?? [:],
-            localExecAllowedCommands: manifest?.localExecAllowedCommands ?? [],
-            chatGPTSubscriptionCredentials: manifest?.chatGPTSubscriptionCredentials,
-            anthropicSubscriptionCredentials: manifest?.anthropicSubscriptionCredentials,
-            subscriptionAccounts: manifest?.subscriptionAccounts,
-            responseLanguage: manifest?.responseLanguage,
-            memoryEmbedding: manifest?.memoryEmbedding,
-            usageStatisticsEnabled: manifest?.usageStatisticsEnabled ?? false,
-            diagnosticLogLevel: level
-        )
+        (manifest ?? AgentSettingsManifest(models: [])).updating { $0.diagnosticLogLevel = level }
     }
 
     static func diagnosticLoggingSetupDetail(_ manifest: AgentSettingsManifest?) -> String {

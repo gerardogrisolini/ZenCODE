@@ -20,14 +20,6 @@ enum DebugToolCatalog {
         AnyFeatureTool(DebugSetVariableTool()),
         AnyFeatureTool(DebugOutputTool())
     ]
-
-    /// Specs in catalog order, for tests and documentation.
-    static let specs: [DebugToolSpec] = [
-        DebugAdaptersTool.spec, DebugStartTool.spec, DebugSessionsTool.spec, DebugStopTool.spec,
-        DebugBreakpointsTool.spec, DebugContinueTool.spec, DebugStepTool.spec, DebugPauseTool.spec,
-        DebugWaitTool.spec, DebugThreadsTool.spec, DebugStackTool.spec, DebugVariablesTool.spec,
-        DebugEvaluateTool.spec, DebugSetVariableTool.spec, DebugOutputTool.spec
-    ]
 }
 
 @main

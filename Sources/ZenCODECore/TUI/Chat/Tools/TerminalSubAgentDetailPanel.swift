@@ -37,7 +37,7 @@ public enum TerminalSubAgentDetailAction: Sendable, Equatable {
     /// controllers of the other panels ignore it, and ``TerminalSubAgentDetailPanel``
     /// leaves it alone.
     case memorySearch(MemorySearchAction)
-    /// `F` in the detail of an `/artifacts` file whose whole file can be shown
+    /// `F` in the detail of an `/artifacts` file
     /// (``TerminalInteractiveLineReader/SubAgentDetailMode/artifactDetail(showsWholeFile:)``):
     /// switches between the changed lines with their context and the whole
     /// file with its changes highlighted. No other panel routes it, and the
@@ -138,17 +138,12 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
     struct BorderStatus: Sendable, Equatable {
         /// The shared-chat messages not read yet: the border shows
         /// `Chat: N new` while it is above zero.
-        var unreadSharedChatCount: Int
+        var unreadSharedChatCount: Int = 0
         /// The keys of the panel's mode, the
         /// ``TerminalPanelModeOverride/helpText`` of
         /// ``TerminalDetailPanel/Kind/panelModeOverride(for:detailReturnsToList:)``:
         /// segments separated by ` · `, the last one being how `Esc` leaves.
-        var help: String?
-
-        init(unreadSharedChatCount: Int = 0, help: String? = nil) {
-            self.unreadSharedChatCount = unreadSharedChatCount
-            self.help = help
-        }
+        var help: String? = nil
 
         /// The badge of the unread shared-chat messages, `nil` without any.
         var unreadBadge: String? {
@@ -175,8 +170,8 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
     /// The label of the top border, ``subAgentTitle`` unless the controller
     /// gives its own.
     var title: String
-    var headerRows: [String]
-    var bodyRows: [String]
+    var headerRows: [String] = []
+    var bodyRows: [String] = []
     /// First body row shown when not following. Clamped on every update and
     /// re-clamped against the current frame height when drawing.
     var scrollOffset: Int
@@ -193,15 +188,11 @@ struct TerminalSubAgentDetailPanel: Sendable, Equatable {
     init(
         mode: Mode = .showing,
         availability: Availability = .loading,
-        title: String = subAgentTitle,
-        headerRows: [String] = [],
-        bodyRows: [String] = []
+        title: String = subAgentTitle
     ) {
         self.mode = mode
         self.availability = availability
         self.title = title
-        self.headerRows = headerRows
-        self.bodyRows = bodyRows
         scrollOffset = 0
         isFollowing = true
     }

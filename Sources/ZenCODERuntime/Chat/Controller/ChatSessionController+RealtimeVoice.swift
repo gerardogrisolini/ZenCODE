@@ -346,7 +346,7 @@ extension ChatSessionController {
         context.acceptsPublications = false
         if activeFileArtifactTurn?.id == context.id { activeFileArtifactTurn = nil }
         _ = await context.history.finishTurn(
-            context.id, summary: nil, matchingLivePaths: [], workingDirectory: workingDirectory
+            context.id, matchingLivePaths: [], workingDirectory: workingDirectory
         )
     }
 

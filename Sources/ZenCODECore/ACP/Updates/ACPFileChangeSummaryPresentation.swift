@@ -24,15 +24,12 @@ import ZenCODERuntime
 enum ACPFileChangeSummaryPresentation {
     /// The `agent_message_chunk` that presents `summary`, or `nil` when the
     /// turn changed no file.
-    static func update(
-        for summary: TurnFileChangeSummary?,
-        messageID: String = ZenCODEACPBridge.newMessageID()
-    ) -> JSONValue? {
+    static func update(for summary: TurnFileChangeSummary?) -> JSONValue? {
         guard let summary, !summary.entries.isEmpty else { return nil }
         return ZenCODEACPBridge.textChunkJSONUpdate(
             kind: "agent_message_chunk",
             text: text(for: summary),
-            messageID: messageID
+            messageID: ZenCODEACPBridge.newMessageID()
         )
     }
 

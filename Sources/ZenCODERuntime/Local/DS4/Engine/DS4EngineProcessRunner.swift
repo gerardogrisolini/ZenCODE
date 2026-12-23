@@ -12,20 +12,11 @@ import Dispatch
 import Foundation
 import Synchronization
 
-/// Runs one executable and streams its combined stdout/stderr, line by line.
-package protocol DS4EngineProcessRunning: Sendable {
-    /// Returns the exit status once the process has finished and all of its
-    /// output has been delivered. A process killed by a signal reports `128 + signal`.
-    func run(
-        executable: URL,
-        arguments: [String],
-        output: @escaping @Sendable (String) -> Void
-    ) async throws -> Int32
-}
-
 /// `Process`-based runner. stdout and stderr share one pipe, which keeps the
 /// lines of the two streams in the order the child wrote them.
-struct DS4EngineProcessRunner: DS4EngineProcessRunning {
+struct DS4EngineProcessRunner {
+    /// Returns the exit status once the process has finished and all of its
+    /// output has been delivered. A process killed by a signal reports `128 + signal`.
     func run(
         executable: URL,
         arguments: [String],

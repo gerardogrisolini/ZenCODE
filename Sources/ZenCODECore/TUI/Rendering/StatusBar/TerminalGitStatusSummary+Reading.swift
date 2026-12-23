@@ -169,15 +169,6 @@ extension TerminalGitStatusSummary {
         return reading?.addedLines ?? 0
     }
 
-    /// The lines `git diff --numstat` counts as added for a new file with
-    /// `contents`; `0` when the contents are empty or binary (a NUL byte in
-    /// the first 8000 bytes).
-    static func addedLineCount(ofContents contents: Data) -> Int {
-        var counter = AddedLineCounter()
-        counter.append(contents)
-        return counter.addedLines
-    }
-
     /// The lines of a new file, counted from consecutive chunks of its
     /// contents so that a large file is never held in memory at once.
     struct AddedLineCounter {

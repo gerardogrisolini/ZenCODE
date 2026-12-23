@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 extension DirectSubAgentRuntime {
     /// The authorization level for an upcoming agent turn.

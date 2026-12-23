@@ -136,12 +136,7 @@ public enum AgentProviderKeyMigration {
             if let agentsData = result.agentsData {
                 writes.append(ZenFileService.CoordinatedManifestWrite(url: agentsURL, data: agentsData))
             }
-            try ZenFileService.commitManifests(
-                writes,
-                fileManager: fileManager,
-                checkpoint: nil,
-                transactionCleanup: nil
-            )
+            try ZenFileService.commitManifests(writes, fileManager: fileManager)
             return Report(
                 migratedFilenames: writes.map(\.url.lastPathComponent),
                 warnings: result.warnings
@@ -283,26 +278,16 @@ public enum AgentProviderKeyMigration {
             )
         }
 
-        let migratedManifest = AgentSettingsManifest(
-            version: AgentSettingsManifest.currentVersion,
-            providers: keptProviders,
-            models: models,
-            selectedModelID: manifest.selectedModelID.map {
+        let migratedManifest = manifest.updating {
+            $0.version = AgentSettingsManifest.currentVersion
+            $0.providers = keptProviders
+            $0.models = models
+            $0.selectedModelID = manifest.selectedModelID.map {
                 rewrittenModelReference($0, providerIDs: providerIDs) ?? $0
-            },
-            selectedThinkingSelection: manifest.selectedThinkingSelection,
-            telegram: manifest.telegram,
-            voice: manifest.voice,
-            remoteAPIKeysByProviderID: apiKeys,
-            localExecAllowedCommands: manifest.localExecAllowedCommands,
-            chatGPTSubscriptionCredentials: manifest.chatGPTSubscriptionCredentials,
-            anthropicSubscriptionCredentials: manifest.anthropicSubscriptionCredentials,
-            subscriptionAccounts: manifest.subscriptionAccounts,
-            responseLanguage: manifest.responseLanguage,
-            memoryEmbedding: memoryEmbedding,
-            usageStatisticsEnabled: manifest.usageStatisticsEnabled,
-            diagnosticLogLevel: manifest.diagnosticLogLevel
-        )
+            }
+            $0.remoteAPIKeysByProviderID = apiKeys
+            $0.memoryEmbedding = memoryEmbedding
+        }
 
         var migratedAgentsData: Data?
         if let agentsData {

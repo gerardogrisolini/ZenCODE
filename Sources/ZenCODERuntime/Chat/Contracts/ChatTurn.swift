@@ -168,25 +168,11 @@ package struct ChatCommandState: Sendable, Equatable {
     var activePlan: TerminalSessionPlan?
     /// The plans that follow ``activePlan`` in a Planner sequence, in order.
     /// Invariant: non-empty only while ``activePlan`` is set.
-    var queuedPlans: [TerminalSessionPlan]
+    var queuedPlans: [TerminalSessionPlan] = []
     /// Ephemeral `/plan` clarification state.
     package var planBrainstorming: PlanningCommandRuntimeState?
     /// Ephemeral `/plan` approval state: only the plan being confirmed.
     package var pendingPlanApprovalPlanID: String?
     /// Ephemeral `/goal` workflow state used to continue the same graph.
     package var activeWorkflow: WorkflowCommandRuntimeState?
-
-    init(
-        activePlan: TerminalSessionPlan? = nil,
-        queuedPlans: [TerminalSessionPlan] = [],
-        planBrainstorming: PlanningCommandRuntimeState? = nil,
-        pendingPlanApprovalPlanID: String? = nil,
-        activeWorkflow: WorkflowCommandRuntimeState? = nil
-    ) {
-        self.activePlan = activePlan
-        self.queuedPlans = queuedPlans
-        self.planBrainstorming = planBrainstorming
-        self.pendingPlanApprovalPlanID = pendingPlanApprovalPlanID
-        self.activeWorkflow = activeWorkflow
-    }
 }

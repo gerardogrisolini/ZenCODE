@@ -16,11 +16,6 @@ public struct CodeSyntaxProfile: Sendable, Equatable {
         let open: String
         let close: String
 
-        init(open: String, close: String) {
-            self.open = open
-            self.close = close
-        }
-
         /// `/* … */`.
         static let c = BlockComment(open: "/*", close: "*/")
     }

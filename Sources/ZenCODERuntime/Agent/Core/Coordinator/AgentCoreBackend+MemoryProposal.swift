@@ -9,7 +9,6 @@
 //
 
 import Foundation
-import ToolCore
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -21,9 +20,9 @@ extension AgentCoreBackend {
         parentSessionID: String,
         prompt: String,
         systemPrompt: String,
-        permit: MemoryLearningPermit,
-        timeout: Duration = .seconds(8)
+        permit: MemoryLearningPermit
     ) async throws -> String {
+        let timeout: Duration = .seconds(8)
         guard let runtime = activeBackend, let parent = sessions[parentSessionID], permit.canPropose else {
             throw CancellationError()
         }

@@ -88,7 +88,6 @@ struct DS4SetupPrompts {
     init(
         promptFolder: ((String?) throws -> String?)? = nil,
         selectFiles: (([DS4SetupModelCandidate], Set<String>) throws -> Set<String>?)? = nil,
-        selectModelMenu: (([AgentSettingsModelManifest], Bool) throws -> DS4SetupModelMenuChoice)? = nil,
         selectBackend: ((DS4SetupModelCandidate, AgentDS4RuntimeBackend) throws -> AgentDS4RuntimeBackend)? = nil,
         selectAPIModelID: ((DS4SetupModelCandidate) throws -> String)? = nil,
         selectAuxiliaryFile: DS4SetupAuxiliaryFileSelector? = nil,
@@ -96,7 +95,7 @@ struct DS4SetupPrompts {
     ) {
         folder = promptFolder ?? Self.promptFolder
         files = selectFiles ?? Self.promptModelFiles
-        modelMenu = selectModelMenu ?? Self.promptModelMenu
+        modelMenu = Self.promptModelMenu
         backend = selectBackend ?? Self.promptBackend
         apiModelID = selectAPIModelID ?? Self.promptAPIModelID
         auxiliaryFile = selectAuxiliaryFile ?? Self.promptAuxiliaryFile

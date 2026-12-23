@@ -66,9 +66,10 @@ enum SubAgentToolGrant {
             childAllowedToolNames?.formUnion(taskReportingToolNames)
         }
         // Prompt-skill tools are intrinsic and always-on: every
-        // delegated sub-agent must be able to discover and read
-        // selected prompt-skill guidance, mirroring the top-level
-        // session allowlists of the terminal chat and the ACP bridge.
+        // delegated sub-agent must be able to discover and read the
+        // guidance of the prompt skills its own profile declares,
+        // mirroring the top-level session allowlists of the terminal
+        // chat and the ACP bridge.
         childAllowedToolNames?.formUnion(PromptSkillToolProvider.toolNames)
         if let explicitChildAllowedToolNames = childAllowedToolNames {
             childAllowedToolNames = profile.resolvedAllowedToolNames(

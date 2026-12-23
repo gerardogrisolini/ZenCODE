@@ -91,9 +91,9 @@ extension ChatGPTSubscriptionResponsesClient {
     static func enrichedLimitOutput(
         status: Int,
         output: String,
-        headers: RemoteHTTPHeaders = RemoteHTTPHeaders(),
-        now: Date = Date()
+        headers: RemoteHTTPHeaders = RemoteHTTPHeaders()
     ) -> String {
+        let now = Date()
         guard status == 429 || isUsageLimitOutput(output) else {
             return output
         }

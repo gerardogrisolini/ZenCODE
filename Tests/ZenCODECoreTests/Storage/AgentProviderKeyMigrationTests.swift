@@ -17,9 +17,9 @@ import Testing
 struct AgentProviderKeyMigrationTests {
     // MARK: - Fixtures
 
-    private static let openRouterUUID = "6f1c2a40-1b2c-4d5e-8f90-a1b2c3d4e5f6"
+    static let openRouterUUID = "6f1c2a40-1b2c-4d5e-8f90-a1b2c3d4e5f6"
     private static let zaiCodingPlanUUID = "7a2b3c4d-5e6f-4a1b-9c2d-3e4f5a6b7c8d"
-    private static let staleUUID = "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+    static let staleUUID = "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
     private static let chatGPTUUID = "00000000-0000-0000-0000-000000000003"
     private static let claudeUUID = "00000000-0000-0000-0000-000000000004"
     private static let ds4UUID = "00000000-0000-0000-0000-000000000005"
@@ -30,7 +30,7 @@ struct AgentProviderKeyMigrationTests {
 
     /// A v14 `settings.json` as written by the previous release: provider ids
     /// are uppercase UUIDs (UUID encoding), model ids embed the lowercase UUID.
-    private static func legacySettingsData(ds4Root: URL) throws -> Data {
+    static func legacySettingsData(ds4Root: URL) throws -> Data {
         let ds4Runtime = try AgentDS4RuntimeManifest(
             rootDirectory: ds4Root.path,
             modelRelativePath: "deepseek-v4-flash.gguf",
@@ -149,7 +149,7 @@ struct AgentProviderKeyMigrationTests {
         return try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
     }
 
-    private static func legacyAgentsData() throws -> Data {
+    static func legacyAgentsData() throws -> Data {
         let kimi = legacyModelID(openRouterUUID, "moonshotai/kimi-k3.1-pro")
         let glm = legacyModelID(zaiCodingPlanUUID, "glm-5.2")
         let object: [String: Any] = [
@@ -189,7 +189,7 @@ struct AgentProviderKeyMigrationTests {
         try JSONSerialization.jsonObject(with: JSONEncoder().encode(value))
     }
 
-    private static func temporaryDirectory() throws -> URL {
+    static func temporaryDirectory() throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("zencode-provider-key-migration-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -476,78 +476,5 @@ struct AgentProviderKeyMigrationTests {
         )
         #expect(unreadable.agentsData == nil)
         #expect(unreadable.warnings.contains { $0.contains("agents.json") })
-    }
-
-    // MARK: - Files
-
-    @Test
-    func migrationPersistsBothFilesOnceAndIsIdempotent() throws {
-        let root = try Self.temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let settingsURL = root.appendingPathComponent(AgentSettingsManifestStore.settingsFilename)
-        let agentsURL = root.appendingPathComponent(AgentProfileStore.manifestFilename)
-        try Self.legacySettingsData(ds4Root: root).write(to: settingsURL)
-        try Self.legacyAgentsData().write(to: agentsURL)
-
-        var warnings: [String] = []
-        let report = try AgentProviderKeyMigration.migrateIfNeeded(
-            supportDirectoryURL: root,
-            warningSink: { warnings.append($0) }
-        )
-        #expect(!report.migratedFilenames.isEmpty)
-        #expect(report.migratedFilenames == ["settings.json", "agents.json"])
-        #expect(warnings.isEmpty)
-
-        let migratedSettings = try Data(contentsOf: settingsURL)
-        let migratedAgents = try Data(contentsOf: agentsURL)
-        let manifest = try AgentSettingsManifestStore.loadRequired(from: settingsURL)
-        #expect(manifest.version == 15)
-        #expect(manifest.providers.allSatisfy { AgentRemoteProvider.knownProviderIDs.contains($0.id) })
-        #expect(!(String(data: migratedAgents, encoding: .utf8) ?? "").contains(Self.openRouterUUID))
-        // The transaction journal is gone and no temporary file is left behind.
-        let filenames = try FileManager.default.contentsOfDirectory(atPath: root.path)
-        #expect(!filenames.contains(SensitiveManifestCoordination.journalFilename))
-        #expect(!filenames.contains { $0.hasSuffix(".tmp") })
-
-        #if canImport(Darwin) || canImport(Glibc)
-        for url in [settingsURL, agentsURL] {
-            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-            let mode = try #require(attributes[.posixPermissions] as? NSNumber).intValue & 0o777
-            #expect(mode == 0o600)
-        }
-        #endif
-
-        // A second run finds current files and touches nothing.
-        let second = try AgentProviderKeyMigration.migrateIfNeeded(supportDirectoryURL: root)
-        #expect(second.migratedFilenames.isEmpty)
-        #expect(try Data(contentsOf: settingsURL) == migratedSettings)
-        #expect(try Data(contentsOf: agentsURL) == migratedAgents)
-    }
-
-    @Test
-    func legacyModelReferencesAreRewrittenOnTheFirstColonOnly() {
-        let providerIDs = [Self.openRouterUUID: "openrouter"]
-        #expect(
-            AgentProviderKeyMigration.rewrittenModelReference(
-                "REMOTEAPI:\(Self.openRouterUUID.uppercased()):deepseek/deepseek-r1:free",
-                providerIDs: providerIDs
-            ) == "openrouter:deepseek/deepseek-r1:free"
-        )
-        #expect(AgentProviderKeyMigration.rewrittenModelReference("remoteapi:\(Self.staleUUID):m", providerIDs: providerIDs) == nil)
-        #expect(AgentProviderKeyMigration.rewrittenModelReference("remoteapi:\(Self.openRouterUUID):", providerIDs: providerIDs) == nil)
-        #expect(AgentProviderKeyMigration.rewrittenModelReference("chatgpt:gpt-5", providerIDs: providerIDs) == nil)
-        // An id built on a not-yet-migrated provider id follows the provider.
-        #expect(
-            AgentProviderKeyMigration.rewrittenModelReference(
-                "\(Self.openRouterUUID):deepseek/deepseek-r1:free",
-                providerIDs: providerIDs
-            ) == "openrouter:deepseek/deepseek-r1:free"
-        )
-        #expect(
-            AgentProviderKeyMigration.rewrittenModelReference(
-                "openrouter:model",
-                providerIDs: providerIDs.merging(["openrouter": "openrouter"]) { first, _ in first }
-            ) == nil
-        )
     }
 }

@@ -11,11 +11,16 @@ import ZenCODERuntime
 extension ZenCODESetupRunner {
     static func promptSetupSection(
         currentManifest manifest: AgentSettingsManifest?,
+        stagedAgentProfiles: [AgentProfile]? = nil,
         zenCRON: ZenCRONSetupStatus = .fileCheck()
     ) throws -> SetupSection {
         let modelsConfigured = manifest?.models.isEmpty == false
         while true {
-            let options = setupSectionOptions(currentManifest: manifest, zenCRON: zenCRON)
+            let options = setupSectionOptions(
+                currentManifest: manifest,
+                stagedAgentProfiles: stagedAgentProfiles,
+                zenCRON: zenCRON
+            )
             // The menu opens on the first entry so the top of the list is
             // highlighted instead of the finish action at the bottom.
             let defaultIndex = 0
@@ -23,6 +28,7 @@ extension ZenCODESetupRunner {
             let items = setupSectionMenuItems(
                 options: options,
                 currentManifest: manifest,
+                stagedAgentProfiles: stagedAgentProfiles,
                 zenCRON: zenCRON
             )
             guard let selectedIndex = TerminalCheckboxMenu.selectOne(
@@ -50,13 +56,19 @@ extension ZenCODESetupRunner {
     static func setupSectionMenuItems(
         options: [SetupSectionOption],
         currentManifest manifest: AgentSettingsManifest?,
+        stagedAgentProfiles: [AgentProfile]? = nil,
         zenCRON: ZenCRONSetupStatus = .fileCheck()
     ) -> [TerminalCheckboxMenuItem<Int>] {
         options.enumerated().map { index, option in
             TerminalCheckboxMenuItem(
                 value: index,
                 title: option.section.title,
-                detail: menuItemDetail(for: option, currentManifest: manifest, zenCRON: zenCRON),
+                detail: menuItemDetail(
+                    for: option,
+                    currentManifest: manifest,
+                    stagedAgentProfiles: stagedAgentProfiles,
+                    zenCRON: zenCRON
+                ),
                 groupTitle: setupSectionGroupTitle(option.section.category)
             )
         }
@@ -78,11 +90,13 @@ extension ZenCODESetupRunner {
     static func menuItemDetail(
         for option: SetupSectionOption,
         currentManifest manifest: AgentSettingsManifest?,
+        stagedAgentProfiles: [AgentProfile]? = nil,
         zenCRON: ZenCRONSetupStatus = .fileCheck()
     ) -> String? {
         guard let marker = setupSectionReadinessMarker(
             for: option.section,
             currentManifest: manifest,
+            stagedAgentProfiles: stagedAgentProfiles,
             zenCRON: zenCRON
         ) else {
             return option.detail
@@ -96,6 +110,7 @@ extension ZenCODESetupRunner {
     static func setupSectionReadinessMarker(
         for section: SetupSection,
         currentManifest manifest: AgentSettingsManifest?,
+        stagedAgentProfiles: [AgentProfile]? = nil,
         zenCRON: ZenCRONSetupStatus = .fileCheck()
     ) -> String? {
         switch section {
@@ -103,7 +118,7 @@ extension ZenCODESetupRunner {
             let ready = manifest?.providers.isEmpty == false && manifest?.models.isEmpty == false
             return setupStatusMarker(ready)
         case .agents:
-            return setupStatusMarker(agentsSetupDetail() != "not configured")
+            return setupStatusMarker(agentsMenuStatus(stagedAgentProfiles: stagedAgentProfiles).isReady)
         case .agentModels:
             return setupStatusMarker(agentModelsSetupDetail() != "not configured", optional: true)
         case .telegram:
@@ -127,6 +142,7 @@ extension ZenCODESetupRunner {
 
     static func setupSectionOptions(
         currentManifest manifest: AgentSettingsManifest?,
+        stagedAgentProfiles: [AgentProfile]? = nil,
         zenCRON: ZenCRONSetupStatus = .fileCheck()
     ) -> [SetupSectionOption] {
         let options: [SetupSectionOption] = [
@@ -136,7 +152,7 @@ extension ZenCODESetupRunner {
             ),
             SetupSectionOption(
                 section: .agents,
-                detail: agentsSetupDetail()
+                detail: agentsMenuStatus(stagedAgentProfiles: stagedAgentProfiles).detail
             ),
             SetupSectionOption(
                 section: .agentModels,
@@ -213,6 +229,26 @@ extension ZenCODESetupRunner {
             return "configured"
         }
         return "\(agents.count) agents"
+    }
+
+    /// The Agents row of the main menu: the agents staged in this run when
+    /// there are some, otherwise what agents.json holds. A file that exists but
+    /// cannot be loaded is `invalid` and not ready, so the menu does not mark
+    /// as configured the file that keeps zen from starting.
+    static func agentsMenuStatus(
+        stagedAgentProfiles: [AgentProfile]?
+    ) -> (isReady: Bool, detail: String) {
+        if let stagedAgentProfiles {
+            return (true, "\(stagedAgentProfiles.count) agents")
+        }
+        let url = AgentProfileStore.agentsManifestURL()
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            return (false, "not configured")
+        }
+        guard let agents = try? AgentProfileStore.loadRequired() else {
+            return (false, "invalid")
+        }
+        return (true, "\(agents.count) agents")
     }
 
     static func agentModelsSetupDetail() -> String {

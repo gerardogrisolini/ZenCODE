@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 /// What a `/review` prompt is built from.
 package struct ChatReviewPromptRequest: Sendable {

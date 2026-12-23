@@ -445,14 +445,14 @@ enum WebFetchContent {
     /// Text of the first pages (at most ``maxPDFPages``), stopping once more
     /// than `budget` bytes were extracted. Pages are joined with
     /// `--- page N ---` separators.
-    static func extractPDFText(_ data: Data, budget: Int, maxPages: Int = maxPDFPages) -> PDFExtraction {
+    static func extractPDFText(_ data: Data, budget: Int) -> PDFExtraction {
         guard let document = PDFDocument(data: data) else { return .unreadable }
         guard !document.isLocked else { return .locked }
         let pageCount = document.pageCount
         var text = ""
         var size = 0
         var extracted = 0
-        for index in 0..<min(pageCount, maxPages) {
+        for index in 0..<min(pageCount, maxPDFPages) {
             guard size <= budget else { break }
             var pageText = document.page(at: index)?.string ?? ""
             while let last = pageText.last, last.isWhitespace {

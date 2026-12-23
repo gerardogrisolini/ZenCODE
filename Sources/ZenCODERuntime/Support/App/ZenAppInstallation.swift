@@ -156,22 +156,19 @@ package enum ZenAppInstallation {
     /// The checkouts searched for the package, in order: the checkout this
     /// `zen` was built from, then the installer copy (`~/.zencode/source`).
     /// The current directory is deliberately not a candidate.
-    static func defaultSourceCheckouts(fileManager: FileManager = .default) -> [URL] {
+    static func defaultSourceCheckouts() -> [URL] {
         [
-            SwiftFeatureRuntime.sourcePackageRootURL(fileManager: fileManager),
-            SwiftFeatureRuntime.supportSourceCheckoutURL(fileManager: fileManager)
+            SwiftFeatureRuntime.sourcePackageRootURL(fileManager: FileManager.default),
+            SwiftFeatureRuntime.supportSourceCheckoutURL(fileManager: FileManager.default)
         ].compactMap { $0?.standardizedFileURL }
     }
 
     /// `<checkout>/Sources/ZenApp` of the first checkout that has
     /// `Sources/ZenApp/Package.swift`.
-    static func sourcePackageURL(
-        checkouts: [URL],
-        fileManager: FileManager = .default
-    ) throws -> URL {
+    static func sourcePackageURL(checkouts: [URL]) throws -> URL {
         for checkout in checkouts {
             let package = checkout.appendingPathComponent(packageRelativePath, isDirectory: true)
-            if fileManager.fileExists(atPath: package.appendingPathComponent("Package.swift").path) {
+            if FileManager.default.fileExists(atPath: package.appendingPathComponent("Package.swift").path) {
                 return package.standardizedFileURL
             }
         }
@@ -195,16 +192,11 @@ package enum ZenAppInstallation {
         var sourcePackagePath: String
 
         /// The stamp of `zenExecutable` building `sourcePackage` now.
-        static func current(
-            zenExecutable: URL,
-            sourcePackage: URL,
-            zenVersion: String = ZenPackageMetadata.version,
-            fileManager: FileManager = .default
-        ) throws -> BuildStamp {
+        static func current(zenExecutable: URL, sourcePackage: URL) throws -> BuildStamp {
             let resolved = zenExecutable.standardizedFileURL.resolvingSymlinksInPath()
             let attributes: [FileAttributeKey: Any]
             do {
-                attributes = try fileManager.attributesOfItem(atPath: resolved.path)
+                attributes = try FileManager.default.attributesOfItem(atPath: resolved.path)
             } catch {
                 throw InstallationError.zenExecutableUnreadable("\(resolved.path): \(error.localizedDescription)")
             }
@@ -213,7 +205,7 @@ package enum ZenAppInstallation {
                 throw InstallationError.zenExecutableUnreadable("\(resolved.path) has no modification date or size")
             }
             return BuildStamp(
-                zenVersion: zenVersion,
+                zenVersion: ZenPackageMetadata.version,
                 zenExecutablePath: resolved.path,
                 zenExecutableModificationDate: Date(
                     timeIntervalSince1970: modificationDate.timeIntervalSince1970.rounded(.down)
@@ -273,13 +265,9 @@ package enum ZenAppInstallation {
     }
 
     /// The decision for the app installed in `layout`.
-    static func decision(
-        layout: Layout,
-        currentStamp: BuildStamp,
-        fileManager: FileManager = .default
-    ) -> Decision {
+    static func decision(layout: Layout, currentStamp: BuildStamp) -> Decision {
         decision(
-            installedExecutableIsRunnable: fileManager.isExecutableFile(atPath: layout.installedExecutable.path),
+            installedExecutableIsRunnable: FileManager.default.isExecutableFile(atPath: layout.installedExecutable.path),
             installedStamp: readStamp(at: layout.stampFile),
             currentStamp: currentStamp
         )
@@ -357,10 +345,7 @@ package enum ZenAppInstallation {
     /// `releaseInstallLock`. The descriptor is close-on-exec, so neither
     /// `swift` nor the app inherits it. The wait runs on a dispatch thread,
     /// off the cooperative pool.
-    static func acquireInstallLock(
-        layout: Layout,
-        fileManager: FileManager = .default
-    ) async throws -> Int32 {
+    static func acquireInstallLock(layout: Layout) async throws -> Int32 {
         let lockFile = layout.installLockFile
         func failure(_ reason: String) -> InstallationError {
             .installFailed(
@@ -369,7 +354,7 @@ package enum ZenAppInstallation {
             )
         }
         do {
-            try fileManager.createDirectory(at: layout.appDirectory, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: layout.appDirectory, withIntermediateDirectories: true)
         } catch {
             throw failure(error.localizedDescription)
         }
@@ -402,12 +387,12 @@ package enum ZenAppInstallation {
     /// Removes the staging and previous directories that an interrupted
     /// `install` left in `<support>/app`. Only under the install lock, when
     /// no other install can be using them.
-    static func removeInstallLeftovers(layout: Layout, fileManager: FileManager = .default) {
-        guard let names = try? fileManager.contentsOfDirectory(atPath: layout.appDirectory.path) else {
+    static func removeInstallLeftovers(layout: Layout) {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: layout.appDirectory.path) else {
             return
         }
         for name in names where name.hasPrefix(stagingDirectoryPrefix) || name.hasPrefix(previousDirectoryPrefix) {
-            try? fileManager.removeItem(at: layout.appDirectory.appendingPathComponent(name))
+            try? FileManager.default.removeItem(at: layout.appDirectory.appendingPathComponent(name))
         }
     }
 
@@ -427,13 +412,12 @@ package enum ZenAppInstallation {
     static func install(
         binDirectory: URL,
         stamp: BuildStamp,
-        layout: Layout,
-        fileManager: FileManager = .default
+        layout: Layout
     ) throws -> URL {
         let builtExecutable = binDirectory
             .appendingPathComponent(productName, isDirectory: false)
             .resolvingSymlinksInPath()
-        guard fileManager.isExecutableFile(atPath: builtExecutable.path) else {
+        guard FileManager.default.isExecutableFile(atPath: builtExecutable.path) else {
             throw InstallationError.productMissing(
                 path: binDirectory.appendingPathComponent(productName, isDirectory: false).path
             )
@@ -450,22 +434,22 @@ package enum ZenAppInstallation {
         var stagingPublished = false
         defer {
             if !stagingPublished {
-                try? fileManager.removeItem(at: staging)
+                try? FileManager.default.removeItem(at: staging)
             }
         }
 
         do {
-            try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
-            try fileManager.copyItem(
+            try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(
                 at: builtExecutable,
                 to: staging.appendingPathComponent(productName, isDirectory: false)
             )
-            let bundleNames = try fileManager
+            let bundleNames = try FileManager.default
                 .contentsOfDirectory(atPath: binDirectory.path)
                 .filter { $0.hasSuffix(".bundle") }
                 .sorted()
             for name in bundleNames {
-                try fileManager.copyItem(
+                try FileManager.default.copyItem(
                     at: binDirectory.appendingPathComponent(name).resolvingSymlinksInPath(),
                     to: staging.appendingPathComponent(name)
                 )
@@ -480,7 +464,7 @@ package enum ZenAppInstallation {
 
         // `attributesOfItem` does not follow a final symbolic link, so even a
         // dangling `current` link is moved aside.
-        let hadCurrent = (try? fileManager.attributesOfItem(atPath: current.path)) != nil
+        let hadCurrent = (try? FileManager.default.attributesOfItem(atPath: current.path)) != nil
         let previous = layout.appDirectory.appendingPathComponent(
             "\(previousDirectoryPrefix)\(UUID().uuidString)",
             isDirectory: true
@@ -499,11 +483,11 @@ package enum ZenAppInstallation {
         }
         stagingPublished = true
         if hadCurrent {
-            try? fileManager.removeItem(at: previous)
+            try? FileManager.default.removeItem(at: previous)
         }
 
         let installed = layout.installedExecutable
-        guard fileManager.isExecutableFile(atPath: installed.path) else {
+        guard FileManager.default.isExecutableFile(atPath: installed.path) else {
             throw failure("the installed \(installed.path) is not executable")
         }
         return installed

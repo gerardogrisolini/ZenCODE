@@ -15,9 +15,9 @@ struct PersistedAgentConfigurationSnapshot {
     let settings: AgentSettingsManifest
     let profiles: [AgentProfile]
 
-    static func loadRequired(fileManager: FileManager = .default) throws -> Self {
-        let settingsURL = AgentSettingsManifestStore.settingsURL(fileManager: fileManager)
-        let profilesURL = AgentProfileStore.agentsManifestURL(fileManager: fileManager)
+    static func loadRequired() throws -> Self {
+        let settingsURL = AgentSettingsManifestStore.settingsURL(fileManager: FileManager.default)
+        let profilesURL = AgentProfileStore.agentsManifestURL(fileManager: FileManager.default)
         let supportDirectoryURL = settingsURL.deletingLastPathComponent()
         guard profilesURL.deletingLastPathComponent() == supportDirectoryURL else {
             throw AgentSettingsManifestStoreError.unreadableFile(
@@ -27,13 +27,13 @@ struct PersistedAgentConfigurationSnapshot {
         }
         return try SensitiveManifestCoordination.withExclusiveLock(
             supportDirectoryURL: supportDirectoryURL,
-            fileManager: fileManager
+            fileManager: FileManager.default
         ) {
             Self(
                 settings: try AgentSettingsManifestStore.loadRequiredUnlocked(from: settingsURL),
                 profiles: try AgentProfileStore.loadRequiredUnlocked(
                     from: profilesURL,
-                    fileManager: fileManager
+                    fileManager: FileManager.default
                 )
             )
         }

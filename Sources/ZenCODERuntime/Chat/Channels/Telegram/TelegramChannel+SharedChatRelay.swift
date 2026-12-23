@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 /// The live shared chat while Telegram drives the slot: the channel observes
 /// the session's room itself, forwards the operator-directed messages to the

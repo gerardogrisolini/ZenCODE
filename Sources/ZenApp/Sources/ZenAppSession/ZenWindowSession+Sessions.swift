@@ -15,12 +15,6 @@ import ZenCODECore
 extension ZenWindowSession {
     // MARK: - Sessions
 
-    /// `/sessions new`. Refused while a line runs. Selects the conversation
-    /// first, as every session operation does, so its result shows.
-    public func startNewSession() {
-        runOperationLine("/sessions new")
-    }
-
     /// `/sessions save`. Refused while a line runs.
     public func saveSession() {
         runOperationLine("/sessions save")
@@ -44,11 +38,6 @@ extension ZenWindowSession {
             await self?.performLoad(named: name)
             await self?.endSavedSessionLoad(generation)
         }
-    }
-
-    /// Deletes one saved session of the workspace.
-    public func deleteSavedSession(named name: String) {
-        deleteSavedSessions(names: [name])
     }
 
     /// Deletes the selected saved sessions in one operation. Refused while a

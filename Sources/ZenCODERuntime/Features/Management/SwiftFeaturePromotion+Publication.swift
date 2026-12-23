@@ -10,7 +10,6 @@
 
 import Foundation
 import ToolCore
-import ZenPackageMetadata
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)

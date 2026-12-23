@@ -96,28 +96,17 @@ struct ConfluenceReadTool: FeatureTool {
 }
 
 struct ConfluenceChildrenTool: FeatureTool {
-    struct Input: Decodable, Sendable {
-        let pageId: ConfluenceFlexibleString?
-        let url: String?
-        let limit: ConfluenceFlexibleInteger?
-        let cursor: String?
-    }
+    typealias Input = ConfluencePageListInput
 
     static let name = "confluence.children"
     static let description = "Lists the direct children of a Confluence Cloud page (not deeper descendants), with ID, title, and content type: page, folder, whiteboard, database, or embed. Read-only. Identify the page by numeric page ID or by page URL of the configured site. Returns 20 children by default (limit 1-100) and prints a 'Next cursor' when more are available."
-    static let inputSchema = ConfluenceSchema.object([
-        ConfluenceSchema.pageId, ConfluenceSchema.url, ConfluenceSchema.limit, ConfluenceSchema.cursor
-    ])
+    static let inputSchema = ConfluenceSchema.pageList
 
     var runtime = ConfluenceToolRuntime.live
 
     func run(_ input: Input, context: FeatureContext) async throws -> String {
-        let page = try ConfluencePageRequest(limit: input.limit, cursor: input.cursor)
-        return try await runtime.run(context: context) { service, configuration in
-            let pageId = try ConfluencePageReference.resolve(
-                pageId: input.pageId, url: input.url, siteURL: configuration.siteURL
-            )
-            return ConfluenceToolRenderer.children(
+        try await runtime.run(input, context: context) { service, configuration, pageId, page in
+            ConfluenceToolRenderer.children(
                 try await service.children(pageId: pageId, page: page), pageId: pageId, configuration: configuration
             )
         }
@@ -125,12 +114,7 @@ struct ConfluenceChildrenTool: FeatureTool {
 }
 
 struct ConfluenceAncestorsTool: FeatureTool {
-    struct Input: Decodable, Sendable {
-        let pageId: ConfluenceFlexibleString?
-        let url: String?
-        let limit: ConfluenceFlexibleInteger?
-        let cursor: String?
-    }
+    typealias Input = ConfluencePageListInput
 
     static let name = "confluence.ancestors"
     static let description = "Returns the ancestor hierarchy of a Confluence Cloud page, highest ancestor first, with ID, content type, and title when available. Read-only. Identify the page by numeric page ID or by page URL of the configured site. Returns up to 20 ancestors by default (limit 1-100); when that window is full the result prints a 'Next cursor' that continues above the first ancestor listed."
@@ -180,28 +164,17 @@ struct ConfluenceAncestorsTool: FeatureTool {
 }
 
 struct ConfluenceHistoryTool: FeatureTool {
-    struct Input: Decodable, Sendable {
-        let pageId: ConfluenceFlexibleString?
-        let url: String?
-        let limit: ConfluenceFlexibleInteger?
-        let cursor: String?
-    }
+    typealias Input = ConfluencePageListInput
 
     static let name = "confluence.history"
     static let description = "Lists the versions of a Confluence Cloud page, most recent first, with version number, author account ID, date, and change message. Read-only. Identify the page by numeric page ID or by page URL of the configured site. Returns 20 versions by default (limit 1-100) and prints a 'Next cursor' when more are available."
-    static let inputSchema = ConfluenceSchema.object([
-        ConfluenceSchema.pageId, ConfluenceSchema.url, ConfluenceSchema.limit, ConfluenceSchema.cursor
-    ])
+    static let inputSchema = ConfluenceSchema.pageList
 
     var runtime = ConfluenceToolRuntime.live
 
     func run(_ input: Input, context: FeatureContext) async throws -> String {
-        let page = try ConfluencePageRequest(limit: input.limit, cursor: input.cursor)
-        return try await runtime.run(context: context) { service, configuration in
-            let pageId = try ConfluencePageReference.resolve(
-                pageId: input.pageId, url: input.url, siteURL: configuration.siteURL
-            )
-            return ConfluenceToolRenderer.history(
+        try await runtime.run(input, context: context) { service, configuration, pageId, page in
+            ConfluenceToolRenderer.history(
                 try await service.history(pageId: pageId, page: page), pageId: pageId, configuration: configuration
             )
         }
@@ -284,28 +257,17 @@ struct ConfluenceCommentsTool: FeatureTool {
 }
 
 struct ConfluenceAttachmentsTool: FeatureTool {
-    struct Input: Decodable, Sendable {
-        let pageId: ConfluenceFlexibleString?
-        let url: String?
-        let limit: ConfluenceFlexibleInteger?
-        let cursor: String?
-    }
+    typealias Input = ConfluencePageListInput
 
     static let name = "confluence.attachments"
     static let description = "Lists the attachments of a Confluence Cloud page with ID, file name, size, media type, version, and link. Read-only: it only lists them and never downloads a file. Identify the page by numeric page ID or by page URL of the configured site. Returns 20 attachments by default (limit 1-100) and prints a 'Next cursor' when more are available."
-    static let inputSchema = ConfluenceSchema.object([
-        ConfluenceSchema.pageId, ConfluenceSchema.url, ConfluenceSchema.limit, ConfluenceSchema.cursor
-    ])
+    static let inputSchema = ConfluenceSchema.pageList
 
     var runtime = ConfluenceToolRuntime.live
 
     func run(_ input: Input, context: FeatureContext) async throws -> String {
-        let page = try ConfluencePageRequest(limit: input.limit, cursor: input.cursor)
-        return try await runtime.run(context: context) { service, configuration in
-            let pageId = try ConfluencePageReference.resolve(
-                pageId: input.pageId, url: input.url, siteURL: configuration.siteURL
-            )
-            return ConfluenceToolRenderer.attachments(
+        try await runtime.run(input, context: context) { service, configuration, pageId, page in
+            ConfluenceToolRenderer.attachments(
                 try await service.attachments(pageId: pageId, page: page), pageId: pageId, configuration: configuration
             )
         }

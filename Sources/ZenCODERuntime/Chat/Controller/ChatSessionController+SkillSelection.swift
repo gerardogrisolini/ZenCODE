@@ -37,8 +37,20 @@ extension ChatSessionController {
         )
     }
 
-    /// `/skills`: asks the host for the prompt skills and applies them.
+    /// `/skills`: asks the host for the prompt skills and applies them, then
+    /// reports the selected names that are not installed and what the catalog
+    /// could not load.
     public func chooseSkills() async -> ChatSelectionOutcome {
+        let outcome = await chooseInstalledSkills()
+        var notices = outcome.notices + uninstalledSkillNotices()
+        let issues = skillCatalogIssues()
+        if !issues.isEmpty {
+            notices.append(.skillCatalogIssues(issues))
+        }
+        return ChatSelectionOutcome(change: outcome.change, notices: notices)
+    }
+
+    private func chooseInstalledSkills() async -> ChatSelectionOutcome {
         guard host.capabilities.contains(.multipleChoice) else {
             return ChatSelectionOutcome(notices: [
                 .requiresInteractiveHost(.skillSelection(selected: selectedPromptSkills())),
@@ -81,6 +93,17 @@ extension ChatSessionController {
             change: .sessionUpdated,
             notices: [.selectedSkills(selectedPromptSkills())]
         )
+    }
+
+    /// Adopts `skills` as the selection, without presenting it or handing it
+    /// to the runtime.
+    ///
+    /// A channel that keeps the selection outside the controller (ACP) hands
+    /// it over before a `/skills` line, so a command that edits the selection,
+    /// like an install that adds to it, starts from what the turns really run
+    /// with.
+    package func adoptSkillSelection(_ skills: [PromptSkill]) {
+        selection.skillNames = Set(skills.map(\.canonicalName))
     }
 
     /// Hands the selected prompt skills to the session. Selection is
@@ -137,7 +160,7 @@ extension ChatSessionController {
             ])
         }
 
-        availableSkillsCache = nil
+        skillCatalogCache = nil
         selection.skillNames.insert(result.skill.canonicalName)
         await presentSessionStateChanged()
         await updateRuntimePromptSkills()
@@ -186,7 +209,7 @@ extension ChatSessionController {
                 .skillSelectionUsage,
             ])
         }
-        availableSkillsCache = nil
+        skillCatalogCache = nil
         selection.skillNames.subtract(names)
         await presentSessionStateChanged()
         await updateRuntimePromptSkills()

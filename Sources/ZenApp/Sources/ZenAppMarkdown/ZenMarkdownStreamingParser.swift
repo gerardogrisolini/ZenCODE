@@ -32,11 +32,6 @@ struct ZenMarkdownStreamAnchor: Sendable {
     /// No prefix: the whole text is the tail.
     static let empty = ZenMarkdownStreamAnchor(source: "", length: 0, blocks: [])
 
-    /// The stable prefix.
-    var prefix: String {
-        String(decoding: source.utf8.prefix(length), as: UTF8.self)
-    }
-
     /// Whether `text` starts with the prefix, compared byte for byte.
     func isPrefix(of text: String) -> Bool {
         guard length > 0 else {
@@ -279,11 +274,6 @@ final class ZenMarkdownStreamAnchors: Sendable {
                 anchors.removeFirst(anchors.count - capacity)
             }
         }
-    }
-
-    /// The number of anchors kept.
-    var count: Int {
-        anchors.withLock { $0.count }
     }
 
     /// Removes the anchors of the stream that produced `markdown`, once it

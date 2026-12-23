@@ -21,7 +21,8 @@ atomically as sorted-key pretty-printed JSON, and, from graph version 4,
 `memory.graph.json.vectors`, a binary file with the entries' embedding vectors
 (see the vectors file below). Both are owner-only (0600 in a
 0700 directory), sit next to the stable `memory.graph.json.lock` used for
-`flock`, and are deliberately kept out of the workspace working tree because
+`flock` (stable for the lifetime of the graph directory), and are deliberately
+kept out of the workspace working tree because
 the vectors are derived from the entries' content. A process-wide `MemoryGraphStoreRegistry`
 caches one open store per graph URL so parallel tool executions share a single
 engine instance.
@@ -235,8 +236,8 @@ requirement, whose default implementation searches query by query, so the BM25
 index builds its corpus once per retrieval and the evidence gate below reads
 the same corpus) and uses those hits
 as seeds; a breadth-first relation cascade with depth decay (`maxDepth`, off by
-default: see below) can expand them, and a per-retrieval confidence boost of the
-selected entries follows. Lexical tokens come
+default: see below) can expand them. Automatic recall boosts the entries whose
+text reaches the block, not the ones omitted by its budget. Lexical tokens come
 from `MemoryTokenizer`, applied identically to stored text and queries at
 retrieval time (nothing derived from it is persisted): words are cut on
 non-alphanumerics and on camel-case humps — `AgentCoreSessionRunner` yields
@@ -293,13 +294,16 @@ store's `search` runs the engine's `searchReadOnlyDetailed` path over a fresh
 read-only snapshot of the graph, which shares the same
 analyze → retrieve → select pipeline as recall but performs no transactional
 maintenance — it never mutates `retrievalCount`/`confidence`/links and cannot
-fail on a save error — while automatic recall (`context(for:)`) keeps its
-maintenance-bearing path unchanged. The two differ in what they return: an
+fail on a save error. A turn instead uses `recallSelection` and `commitRecall`.
+The two differ in what they return: an
 explicit search widens every retrieval stage (lexical, semantic and cascade
 caps) to the requested `limit` (1–50, default 8) and returns the ranked
 candidates — the direct hits, plus the graph neighbours only when the cascade
 is turned on, which it is not by default — up
-to that limit, whereas recall injects only the selector's thresholded subset
+to that limit. With a tag or category filter, the active ranking uses all hits
+in the author's corpus so that non-matching entries cannot crowd matching ones
+out of the page; the filter does not change the corpus for IDF. Automatic
+recall injects only the selector's thresholded subset
 (see `ScoreThresholdMemorySelector` below), which guards what enters a turn
 unasked. With `includeArchived`, archived entries are ranked with the same
 BM25 over the archived subset (the active pipeline skips inactive nodes by
@@ -404,7 +408,7 @@ edited endpoint cannot silently reuse the provider's key. For that manual
 endpoint, setup validates the URL format entirely locally: it never
 probes the endpoint, never enumerates models, and never asks for credentials.
 When an endpoint is configured, setup shows a note stating that the full text of
-every prompt (operator and sub-agent turns, for automatic recall) and of every
+each prompt used for automatic recall (operator and sub-agent turns) and of every
 memory entry written or updated is sent to that endpoint; without an endpoint,
 retrieval stays local (BM25).
 When "save and exit" stores an embedding configuration that differs from the
@@ -437,10 +441,16 @@ binds one through the seam, so memory tests stay hermetic even when the
 developer's shell exports `ZENCODE_MEMORY_EMBEDDING_ENDPOINT`.
 
 Automatic recall is on by default and adds no second LLM call. Before every
-turn — operator and delegated sub-agent alike — `MemoryTurnCoordinator`
-resolves the session's graph (the workspace graph of its working directory, or
-the global graph for the Assistant)
-and runs the store's `context(for:scope:)`
+turn — operator and delegated sub-agent alike — `MemoryTurnCoordinator` first
+skips blank prompts, standalone Italian and English greetings (such as “Ciao,
+come va?”) and a small set of exact acknowledgements (“ok”, “procedi”, “thank
+you”). These open no graph, send no embedding request and record no maintenance.
+Mixed requests such as “Ciao, come va il build?” and technical terms are not
+skipped. This check never applies to `memory.search`.
+
+For other prompts the coordinator resolves the session's graph (the workspace
+graph of its working directory, or the global graph for the Assistant) and
+runs the store's `recallSelection(for:visibility:)`
 inline: offline BM25 seeds (no graph expansion by default), the evidence gate
 (below) and selection through
 `ScoreThresholdMemorySelector`. Without an endpoint, retrieval is local BM25
@@ -465,10 +475,13 @@ recall; otherwise the 6 000 ms default applies. Unparseable values count as
 unset. At steady state the graph read is served from the reload cache, so an
 unchanged file is not decoded again. When an embedding provider is configured,
 `MemoryTurnCoordinator` prepares a maintenance-free local BM25 result alongside
-the full semantic recall. The deadline task sleeps for the local bound; if the
-store is already resolved and has an embedder at that point, it keeps waiting
-up to the semantic bound before the prepared lexical block is injected. A
-semantic result completed within that bound wins, and the losing request is
+the full semantic recall. A resolved store with an embedder uses the semantic
+bound from the start of the race, even when it is shorter than the local bound.
+The lexical fallback is used if ready at expiry. A store without an embedder
+keeps the local bound regardless of the semantic setting. If a cold store turns
+out to embed after a shorter semantic deadline has passed, no provider request
+is started; only the lexical fallback is awaited, at most until the local bound.
+A semantic result completed within its bound wins, and the losing request is
 cancelled without being awaited. A store still opening at the local bound (cold
 open) cannot extend the wait: the first turn on a cold workspace keeps the local
 bound and may be served by the lexical fallback. Without an embedder nothing
@@ -514,8 +527,17 @@ checks for cancellation under its write lock before recording maintenance,
 records none for a block nobody receives. A cancelled recall resolves to no
 block and is not an unusable attempt: it does not count toward the pause.
 
-**When recall maintenance is written.** The maintenance a recall records
-(boosts, co-relevance links) stays in memory and is written by a checkpoint
+**When recall maintenance is written.** Before recording a recall, the runtime
+rechecks the selection, adds path and Git notes without holding the file lock,
+and budgets the escaped text. The transaction revalidates the entries under
+the lock and rebuilds the block if needed, dropping notes about changed text.
+Only entries whose text fits gain confidence, access counts and co-relevance
+links. A clipped first entry counts when some content survives; omitted entries
+and pointers do not. If the remaining retrieval deadline expires before the
+transaction confirms the selection, there is no block and no new reinforcement.
+The lexical fallback for a slow embedding provider remains read-only.
+
+The maintenance a recall records stays in memory and is written by a checkpoint
 every 4 recalls (`recallMaintenanceCheckpointSize`) or by the durability
 barrier `MemoryGraphStoreRegistry.flushAll()`, which closing a session, a
 backend reset and the runner shutdown run. Each write rewrites the whole
@@ -549,7 +571,8 @@ the entry (it has a vector of the embedder's model) the entry is selectable if
 `cos ≥ C || (lexical ≥ L && cos ≥ C2)`; otherwise — no embedder, endpoint
 failure, `includeSemantic` off, an entry without a vector of the model — if
 `lexical ≥ L`. The defaults are `L = 0.55 × idfMax(n)`, `C = 0.55` and
-`C2 = 0.45`; `C2` keeps an entry that merely shares a lot of vocabulary from
+`C2 = 0.45` on Qwen3 Embedding 8B. Qwen3 Embedding 4B uses `C = C2 = 0.55`
+for multi-word prompts. `C2` keeps an entry that merely shares a lot of vocabulary from
 being selected when it sits far from the prompt in the embedding space.
 
 - *Why `L` is relative.* An absolute IDF depends on the size of the corpus: a
@@ -563,12 +586,12 @@ being selected when it sits far from the prompt in the embedding space.
   asks for any shared term.
 - *Why `C` and `C2` are tied to a model.* Raw cosines are not comparable across
   embedding models (an unrelated-entry baseline of 0.35–0.45 for one model may
-  be 0.7 for another), and both values were measured on
-  `qwen/qwen3-embedding-8b` only. `recallSemanticThresholdModels` (default
-  `["qwen/qwen3-embedding-8b"]`) lists the models they apply to, compared
-  case-insensitively with the embedder's `modelID`; for any other model `C` and
-  `C2` count as `nil`: a hit that passed the z-score semantic gate is semantic
-  support and a lexically supported entry has no cosine floor. An empty set
+  be 0.7 for another). `recallSemanticThresholdModels` lists the calibrated
+  models (`qwen/qwen3-embedding-8b` and `qwen/qwen3-embedding-4b` by default),
+  compared case-insensitively with the embedder's `modelID`. For the 4B model
+  with a single term, or for any other model, `C` and `C2` count as `nil`: a hit
+  that passed the z-score semantic gate is semantic support and a lexically
+  supported entry has no cosine floor. An empty set
   means *never*; to apply the thresholds to every model use an explicit
   `["*"]`. Setting `L`, `C` and `C2` all to `nil` (the cosine ones also count as
   `nil` for a model outside the set) turns the gate off.
@@ -598,6 +621,18 @@ was the absolute 3 that `0.55` reproduces on this graph):
 The judged prompts keep every hit and gain one relevant entry, with fewer
 entries selected per query, while the conversational prompts drop from 6.9 to
 1.05 entries on average and seven of the twenty get no block at all.
+
+**4B calibration.** On a read-only snapshot of 474 active entries with 4B
+vectors, a sweep of cosine floors used 12 technical queries and 10 conversational
+prompts, then a separate set of the same size. `C = C2 = 0.55` preserved all
+previous technical hits (11/12 and 10/12 queries with an expected entry),
+reducing the number of entries selected for conversational prompts from 62 and
+65 to zero in that comparison. These are sample counts, not a guarantee of
+precision. On 12 additional short queries, applying the same floor to every
+prompt lost matches for `flock` and `/skills`. The 4B default therefore applies
+the floors only when the trimmed prompt contains whitespace. Single identifiers
+keep the previous lexical and semantic outlier rules. The separate check for
+standalone greetings and acknowledgements runs before either retrieval path.
 
 Recall is deliberately not prefetched one turn ahead.
 `MemoryGraphStoreRegistry` caches exactly one store — and so one engine — per
@@ -797,11 +832,15 @@ the memory section of the system prompt
 instead of duplicating, decide at the end of a turn whether to create, update or
 archive, prefer fresh evidence over memory, do not record whether changes are
 committed) and by the tool descriptions, which
-carry each tool's own contract (`memory.update` keeps the id, the creation date
-and `Timestamp`; `memory.archive` is for stale entries and `memory.restore`
+carry each tool's own contract (`memory.update` keeps the id and creation date;
+`memory.archive` is for stale entries and `memory.restore`
 reverses it). `memory.read` pages the journal newest-first (`offset`, `limit`,
 `hasMore`) and both reads and searches accept a `MemoryEntryFilter` (`tags`,
-all required and case-insensitive; `category`). `memory.get` returns one entry
+all required and case-insensitive; `category`). Invalid tags or an unknown
+category are errors, not an unfiltered request. Absent and `null` values omit
+the option, as does a blank category. Tags must be non-blank strings in an
+array; on update `[]` clears the tags and omission leaves them alone.
+`memory.get` returns one entry
 by id, archived or not; `memory.restore` reactivates an archived entry and,
 with an embedding provider, gives it a vector when it has none from that model
 (see [Memory re-embedding](#memory-re-embedding)). On a workspace graph,
@@ -816,7 +855,9 @@ up to three active entries whose words cover much of the new content —
 scored with the engine's BM25 using the new content as the query, relative to
 the entry's own score, reported at 0.5 or above — so the model can consolidate
 with `memory.update` and archive the other note; exact duplicates are still
-deduplicated. The lexical check does not see the chains of one fact — release
+deduplicated. A duplicate in the local snapshot must be confirmed on disk
+under the graph lock; a note archived or deleted by another writer no longer
+prevents saving the same content again. The lexical check does not see the chains of one fact — release
 8.0.3 then 8.1.0, the phases of a plan that was then completed — whose entries
 share few words. When the new entry has a vector of `Qwen3-Embedding` (the
 model id contains `qwen3-embedding`, case-insensitive: the remote
@@ -847,9 +888,12 @@ when the cosine is known, `semanticSimilarity` (a number); the rest of the
 `rawResult` is unchanged. For every tag that only the new entry carries, the
 result also lists existing tags sharing a word with it (`tagHints`, most used first, e.g.
 `linux-validation` → `linux`, `validation`), so the tag vocabulary converges
-instead of growing one single-use tag per note. `memory.update` preserves `Timestamp` and always stamps
-`Updated` with the time of the update, replacing a stale `Updated` line the
-caller carried over. An entry's title is its `Summary`, or else its first line
+instead of growing one single-use tag per note. `memory.update` keeps the saved
+`Timestamp` unless the replacement supplies a valid one in its journal header.
+It stamps `Updated` with the time of the update, replacing only a recognized
+annotation adjacent to the header timestamp. `timestamp:` and `updated:` keys
+inside examples are content: they neither suppress the stamp added by
+`memory.write` nor get overwritten on update. An entry's title is its `Summary`, or else its first line
 that is not a `Timestamp`/`Updated` annotation. `MemoryTurnCoordinator`
 drives recall only, and
 `MemoryTurnCoordinator.discard(sessionID:)` drops only per-session recall health
@@ -993,8 +1037,11 @@ project's graph or another profile's entries.
 `/memory verify` is a manual, read-only check of the active entries that the
 selected profile owns in the workspace graph of the working directory. It runs
 only when you type it, locally, and reports hints to inspect, never a verdict.
-`/memory verify <id>` checks one of those entries and also lists the entries to
-consolidate it with and those in possible conflict with it. Both are commands of
+`/memory verify page <n>` lists the entries with missing or changed sources,
+six at a time, newest first. Page 1 corresponds to the entries in the summary.
+Every page runs the check again; results can move if the graph or checkout
+changes. `/memory verify <id>` checks one entry and lists the entries to
+consolidate it with and those in possible conflict with it. These are forms of
 the shared `/memory` command, not `memory.*` tools, so the model does not call
 them.
 
@@ -1086,7 +1133,10 @@ age from the last change, `max(createdAt, updatedAt)`, like retrieval does:
   clusters without members (recounting the others), and embedding vectors the
   store cannot use: every vector when no embedding provider is configured,
   otherwise those whose `embedding_model` differs from the provider the store
-  was opened with. A vector is not recomputed by the cleanup; it is regenerated
+  was opened with. When vectors would be removed, the preview identifies the
+  configured model (or explicitly says there is no provider), the reason and
+  the effect on keyword-only retrieval. Regeneration sends the entry text to
+  the configured provider. A vector is not recomputed by the cleanup; it is regenerated
   by the next `memory.update`, `memory.write` or `memory.restore` of that
   entry, or for every graph at once by Data management › **Rebuild memory
   embeddings** (see [Memory re-embedding](#memory-re-embedding)). It also
@@ -1135,6 +1185,15 @@ ticked, **Delete memory folders** lists the exact paths and asks once
 (`Delete these <N> memory folders?`, default No). The current project's
 directory is never deleted: it is in use, and a multiple selection that
 includes it leaves it out.
+
+Deletion takes the graph lock and renames the entire directory out of the way
+before removing it. A writer that waited on the old lock checks its device and
+inode against the path and retries if the directory was replaced. Once a store
+has seen a durable graph, a missing JSON file means deletion, not a first save:
+its next write starts empty. A flush or checkpoint of old recall counters alone
+does not recreate the graph or its directory. A never-published in-memory seed
+still works. Close older versions of `zen` first: processes without this check
+can still republish a stale graph.
 
 ## Local embeddings
 
@@ -1320,7 +1379,9 @@ project intent. An anaphoric “yes” is insufficient. Other facts require a fi
 correction and a later verification. Ordinary conversation, assistant claims,
 thoughts, task completion, recalled notes, and generic operational preferences
 are never evidence. Only an explicit allowlist of known read-only observations
-can be ignored safely; other commands (including `local.exec`, `swift.run`,
+can be ignored safely. In particular `memory.read`, `memory.search` and
+`memory.get` neither invalidate a turn's evidence nor contribute any; memory
+mutations are not exempt. Other commands (including `local.exec`, `swift.run`,
 `swift.package` and pathless `local.applyPatch`) invalidate the delta rather than
 leaving an earlier verification apparently current. Later failures, even uncited
 or differently scoped, cannot be hidden behind an old pass; every observed failing

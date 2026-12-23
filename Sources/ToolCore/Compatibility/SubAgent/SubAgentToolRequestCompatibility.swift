@@ -183,6 +183,21 @@ public nonisolated enum SubAgentToolRequestCompatibility {
         return nil
     }
 
+    private static func assignTaskFields(
+        idKeys: [String],
+        from arguments: [String: JSONValue],
+        in normalized: inout [String: JSONValue]
+    ) {
+        assignString(idKeys, from: arguments, to: "id", in: &normalized)
+        assignString(["title", "name"], from: arguments, to: "title", in: &normalized)
+        assignString(["details", "description"], from: arguments, to: "details", in: &normalized)
+        for key in ["status", "priority", "output"] {
+            assignString([key], from: arguments, to: key, in: &normalized)
+        }
+        assignStringArray(["dependsOn", "depends_on"], from: arguments, to: "dependsOn", in: &normalized)
+        assignString(["assigneeAgentID", "assignee_agent_id", "agentID", "agent_id"], from: arguments, to: "assigneeAgentID", in: &normalized)
+    }
+
     private static func normalizedArguments(
         _ arguments: [String: JSONValue],
         for toolName: String
@@ -198,14 +213,7 @@ public nonisolated enum SubAgentToolRequestCompatibility {
             assignString(["status"], from: arguments, to: "status", in: &normalized)
         case "tasks.create":
             assignStructuredJSON(["tasks", "items"], from: arguments, to: "tasks", in: &normalized)
-            assignString(["id"], from: arguments, to: "id", in: &normalized)
-            assignString(["title", "name"], from: arguments, to: "title", in: &normalized)
-            assignString(["details", "description"], from: arguments, to: "details", in: &normalized)
-            assignString(["status"], from: arguments, to: "status", in: &normalized)
-            assignString(["priority"], from: arguments, to: "priority", in: &normalized)
-            assignStringArray(["dependsOn", "depends_on"], from: arguments, to: "dependsOn", in: &normalized)
-            assignString(["assigneeAgentID", "assignee_agent_id", "agentID", "agent_id"], from: arguments, to: "assigneeAgentID", in: &normalized)
-            assignString(["output"], from: arguments, to: "output", in: &normalized)
+            assignTaskFields(idKeys: ["id"], from: arguments, in: &normalized)
         case "tasks.list":
             assignString(["status"], from: arguments, to: "status", in: &normalized)
             assignString(["assigneeAgentID", "assignee_agent_id", "agentID", "agent_id"], from: arguments, to: "assigneeAgentID", in: &normalized)
@@ -215,14 +223,7 @@ public nonisolated enum SubAgentToolRequestCompatibility {
             assignString(["id", "taskID", "task_id", "agentID", "agent_id", "name", "agent"], from: arguments, to: "id", in: &normalized)
             assignStringArray(["ids", "agentIDs", "agent_ids", "names"], from: arguments, to: "ids", in: &normalized)
         case "tasks.update":
-            assignString(["id", "taskID", "task_id"], from: arguments, to: "id", in: &normalized)
-            assignString(["title", "name"], from: arguments, to: "title", in: &normalized)
-            assignString(["details", "description"], from: arguments, to: "details", in: &normalized)
-            assignString(["status"], from: arguments, to: "status", in: &normalized)
-            assignString(["priority"], from: arguments, to: "priority", in: &normalized)
-            assignStringArray(["dependsOn", "depends_on"], from: arguments, to: "dependsOn", in: &normalized)
-            assignString(["assigneeAgentID", "assignee_agent_id", "agentID", "agent_id"], from: arguments, to: "assigneeAgentID", in: &normalized)
-            assignString(["output"], from: arguments, to: "output", in: &normalized)
+            assignTaskFields(idKeys: ["id", "taskID", "task_id"], from: arguments, in: &normalized)
         case "tasks.retry", "tasks.cancel":
             assignString(["id", "taskID", "task_id"], from: arguments, to: "id", in: &normalized)
             assignString(["graphID", "graph_id"], from: arguments, to: "graphID", in: &normalized)

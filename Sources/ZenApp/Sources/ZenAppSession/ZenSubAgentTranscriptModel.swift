@@ -190,10 +190,6 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
     /// The first read that may read aloud: the first one started after the
     /// latest change of selection.
     @ObservationIgnored private var readAloudStart: UInt64 = 0
-    /// The updates applied (a batch of snapshots each), for tests.
-    @ObservationIgnored private(set) var updateCount = 0
-    /// The transcript reads, for tests.
-    @ObservationIgnored private(set) var transcriptReadCount = 0
 
     /// - Parameters:
     ///   - agentID: The sub-agent of the tab.
@@ -201,18 +197,12 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
     ///     the first update, and the reload key the reads start from.
     ///   - source: Where the snapshots and the transcript are read.
     ///   - readAloud: Takes each new answer of the agent to read aloud.
-    ///   - updateInterval: The shortest time between two applied updates
-    ///     that do not change the agent's lifecycle.
-    ///   - resubscribeInterval: The wait before a finished stream is
-    ///     subscribed again.
     ///   - sleep: Waits for a duration; throws when the task is cancelled.
     init(
         agentID: String,
         snapshot: DirectSubAgentRuntime.AgentSnapshot?,
         source: ZenSubAgentTranscriptSource,
         readAloud: @escaping (String) -> Void = { _ in },
-        updateInterval: Duration = ZenSubAgentTranscriptModel.defaultUpdateInterval,
-        resubscribeInterval: Duration = ZenSubAgentTranscriptModel.defaultResubscribeInterval,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.agentID = agentID
@@ -222,8 +212,8 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
         reloadKey = snapshot.map(TerminalSubAgentReloadKey.init)
         self.source = source
         self.readAloud = readAloud
-        self.updateInterval = updateInterval
-        self.resubscribeInterval = resubscribeInterval
+        self.updateInterval = ZenSubAgentTranscriptModel.defaultUpdateInterval
+        self.resubscribeInterval = ZenSubAgentTranscriptModel.defaultResubscribeInterval
         self.sleep = sleep
     }
 
@@ -286,7 +276,6 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
     /// nothing.
     private func apply(_ delivery: TerminalSubAgentSnapshotMailbox.Delivery) async {
         guard !isStopped else { return }
-        updateCount += 1
         guard let agent = delivery.snapshots.first(where: { $0.id == agentID }) else { return }
         if snapshot.map(DisplayKey.init) != DisplayKey(agent) {
             snapshot = agent
@@ -310,7 +299,6 @@ public final class ZenSubAgentTranscriptModel: Identifiable {
         isReloadDue = false
         startedReadCount += 1
         let read = startedReadCount
-        transcriptReadCount += 1
         let transcript = await source.transcript()
         guard !isStopped, !Task.isCancelled else { return }
         guard let transcript else {

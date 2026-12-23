@@ -11,8 +11,6 @@
 //
 
 import Foundation
-import Synchronization
-import ToolCore
 
 /// A rendered prompt and its tokenization.
 private struct DS4TokenizedRound {

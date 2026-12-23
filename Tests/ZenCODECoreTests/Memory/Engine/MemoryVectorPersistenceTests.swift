@@ -17,7 +17,7 @@ import Testing
 @testable import ZenCODERuntime
 
 /// Vectors no binary16 value represents exactly, so a missed rounding shows.
-private struct FineGrainedEmbeddingProvider: EmbeddingProvider {
+struct FineGrainedEmbeddingProvider: EmbeddingProvider {
     let modelID: String
     var dimensions = 6
 
@@ -35,10 +35,6 @@ private struct InjectedFailure: Error {}
 
 @Suite struct MemoryVectorPersistenceTests {
     typealias DirectorySnapshot = PersistenceCharacterizationTests.DirectorySnapshot
-
-    private static func makeDirectory() throws -> URL {
-        try PersistenceCharacterizationTests.makeDirectory()
-    }
 
     private static func vectorsURL(_ file: URL) -> URL {
         JSONMemoryPersistence.vectorsURL(forGraphAt: file)
@@ -96,7 +92,7 @@ private struct InjectedFailure: Error {}
     /// The invariant: the graph the engine adopted, and the one its persistence
     /// re-primed its cache with, are exactly what decoding the published files
     /// returns — vectors at the stored precision included.
-    private static func expectCoherent(
+    static func expectCoherent(
         _ engine: MemoryEngine,
         file: URL,
         sourceLocation: SourceLocation = #_sourceLocation
@@ -115,7 +111,7 @@ private struct InjectedFailure: Error {}
     // MARK: - Layout
 
     @Test func saveWritesAVersionFourJSONWithoutVectorsAndAPrivateVectorsFile() async throws {
-        let directory = try Self.makeDirectory()
+        let directory = try makeMemoryTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("memory.graph.json")
         var archived = Self.entry("archived", "kept vector", vector: FineGrainedEmbeddingProvider.vector(for: "z"))
@@ -147,7 +143,7 @@ private struct InjectedFailure: Error {}
         #expect(reloaded.memories["plain"]?.embedding == nil)
 
         // The same graph yields the same bytes.
-        let other = try Self.makeDirectory()
+        let other = try makeMemoryTestDirectory()
         defer { try? FileManager.default.removeItem(at: other) }
         let otherFile = other.appendingPathComponent("memory.graph.json")
         try await JSONMemoryPersistence(url: otherFile).save(reloaded)
@@ -161,7 +157,7 @@ private struct InjectedFailure: Error {}
     /// between leaves the new vectors with the old JSON, and loading that pair
     /// gives no entry the vector of another text.
     @Test func vectorsArePublishedBeforeTheJSON() async throws {
-        let directory = try Self.makeDirectory()
+        let directory = try makeMemoryTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("memory.graph.json")
         let persistence = JSONMemoryPersistence(url: file)
@@ -205,7 +201,7 @@ private struct InjectedFailure: Error {}
     /// a vector is only ever found on an entry whose content and model are
     /// those it was computed for.
     @Test func mixingTheFilesOfTwoSavesNeverPairsAVectorWithAnotherText() async throws {
-        let root = try Self.makeDirectory()
+        let root = try makeMemoryTestDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
         let stateA = Self.graph([
             Self.entry("edited", "text before", vector: [1, 0]),
@@ -284,7 +280,7 @@ private struct InjectedFailure: Error {}
     /// count, an edge or the text of an entry without a vector republish the
     /// JSON alone, including in a fresh process.
     @Test func theVectorsFileIsRewrittenOnlyWhenAVectorChanges() async throws {
-        let directory = try Self.makeDirectory()
+        let directory = try makeMemoryTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("memory.graph.json")
         let vectors = Self.vectorsURL(file)
@@ -336,7 +332,7 @@ private struct InjectedFailure: Error {}
     /// else; it writes version 4 and the vectors file, and reloading returns
     /// exactly the graph the engine holds.
     @Test func firstSaveMigratesAVersionThreeGraphAtBinary16() async throws {
-        let directory = try Self.makeDirectory()
+        let directory = try makeMemoryTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("memory.graph.json")
         let raw: [Float] = [0.1, 1.0 / 3.0, -0.7, 1e-6, 0.000_123, 65_000]
@@ -373,7 +369,7 @@ private struct InjectedFailure: Error {}
     /// persistence that supports at most version 3: it refuses every load,
     /// including the reload under the lock, and leaves both files as they are.
     @Test func aVersionThreeBuildRejectsVersionFourAndLeavesBothFiles() async throws {
-        let directory = try Self.makeDirectory()
+        let directory = try makeMemoryTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("memory.graph.json")
         try await JSONMemoryPersistence(url: file).save(Self.graph([
@@ -428,7 +424,7 @@ private struct InjectedFailure: Error {}
     /// count as needing a vector, and the next save rewrites the file.
     @Test(arguments: Damage.allCases)
     func anUnusableVectorsFileLoadsTheGraphWithoutVectors(_ damage: Damage) async throws {
-        let directory = try Self.makeDirectory()
+        let directory = try makeMemoryTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("memory.graph.json")
         try await JSONMemoryPersistence(url: file).save(Self.graph([
@@ -452,7 +448,7 @@ private struct InjectedFailure: Error {}
 
     /// The JSON keeps its contract: a corrupt one is an error, as before.
     @Test func aCorruptJSONIsStillAnError() async throws {
-        let directory = try Self.makeDirectory()
+        let directory = try makeMemoryTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("memory.graph.json")
         try await JSONMemoryPersistence(url: file).save(Self.graph([Self.entry("a", "first", vector: [1])]))
@@ -461,75 +457,5 @@ private struct InjectedFailure: Error {}
         await #expect(throws: DecodingError.self) {
             _ = try await JSONMemoryPersistence(url: file).load()
         }
-    }
-
-    // MARK: - Adoption paths
-
-    /// Every store path that changes vectors leaves the engine, its reload
-    /// cache and the files in agreement, and returns entries holding exactly
-    /// the stored vector.
-    @Test func everyStorePathLeavesTheEngineEqualToTheDecodedFiles() async throws {
-        let workspace = try MemoryTestWorkspace()
-        defer { workspace.remove() }
-        let file = workspace.rootURL.appendingPathComponent("graph", isDirectory: true)
-            .appendingPathComponent("memory.graph.json")
-        let provider = FineGrainedEmbeddingProvider(modelID: "fine-a")
-        let store = try await MemoryEmbedding.withProvider(provider) {
-            try await MemoryGraphStore.open(graphURL: file)
-        }
-        func expectStored(_ entry: GraphEntry, sourceLocation: SourceLocation = #_sourceLocation) async throws {
-            let decoded = try await JSONMemoryPersistence(url: file).load().memories[entry.id]
-            #expect(entry == decoded, sourceLocation: sourceLocation)
-            #expect(entry == (await store.engine.snapshot().memories[entry.id]), sourceLocation: sourceLocation)
-        }
-
-        // write (writeDetailed)
-        let written = try await store.writeDetailed(content: "Summary: written entry", category: .fact, tags: ["w"]).entry
-        #expect(written.embedding?.count == 6)
-        try await expectStored(written)
-        try await Self.expectCoherent(store.engine, file: file)
-        let other = try await store.writeDetailed(content: "Summary: another entry", category: .fact, tags: ["o"]).entry
-
-        // update
-        let updated = try await store.update(
-            id: written.id, content: "Summary: written entry, updated", tags: nil,
-            updatedAt: Date(), timeZone: TimeZone(identifier: "UTC")!
-        )
-        #expect(updated.embedding != written.embedding)
-        try await expectStored(updated)
-        try await Self.expectCoherent(store.engine, file: file)
-
-        // archive, re-embedding run (clears the archived vector), restore
-        _ = try await store.setArchived(true, id: other.id)
-        _ = try await store.reembed(run: MemoryReembeddingRun())
-        #expect(try await JSONMemoryPersistence(url: file).load().memories[other.id]?.embedding == nil)
-        let restored = try await store.setArchived(false, id: other.id)
-        #expect(restored.embedding?.count == 6)
-        try await expectStored(restored)
-        try await Self.expectCoherent(store.engine, file: file)
-
-        // recall maintenance replayed by a flush
-        for _ in 0..<3 { _ = try await store.context(for: "written entry updated") }
-        try await store.engine.flushRecallMaintenance()
-        try await Self.expectCoherent(store.engine, file: file)
-
-        // re-embedding blocks with another model, on a second store of the file
-        let reembedder = try await MemoryEmbedding.withProvider(FineGrainedEmbeddingProvider(modelID: "fine-b", dimensions: 5)) {
-            try await MemoryGraphStore.open(graphURL: file)
-        }
-        let summary = try await reembedder.reembed(run: MemoryReembeddingRun())
-        #expect(summary.embedded == 2)
-        try await Self.expectCoherent(reembedder.engine, file: file)
-        #expect(try await JSONMemoryPersistence(url: file).load().memories.values.allSatisfy { $0.embedding?.count == 5 })
-
-        // cleanup, which also writes the backup pair
-        _ = try await reembedder.setArchived(true, id: other.id)
-        _ = try await reembedder.cleanup(
-            MemoryCleanupPolicy(archivedRetentionDays: 30),
-            now: Date().addingTimeInterval(40 * 86_400)
-        )
-        try await Self.expectCoherent(reembedder.engine, file: file)
-        let backup = try await PersistenceCharacterizationTests.loadCleanupBackup(of: file)
-        #expect(backup.memories[other.id]?.active == false)
     }
 }

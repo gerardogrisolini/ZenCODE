@@ -8,24 +8,11 @@
 import Foundation
 import ToolCore
 
-/// Abstract HTTP transport for the Telegram API client so the concrete
-/// transport can be swapped out in tests or replaced with a mock.
-package protocol TelegramHTTPTransport: Sendable {
-    func send(
-        url: URL,
-        method: String,
-        headers: [RemoteHTTPHeader],
-        body: Data?,
-        timeout: Duration?
-    ) async throws -> (status: Int, body: Data)
-}
-
 /// Production transport backed by the shared SwiftNIO engine.
-package struct NIOTelegramHTTPTransport: TelegramHTTPTransport {
-    let transport: RemoteTransportCore
+package struct NIOTelegramHTTPTransport {
+    let transport = RemoteTransportCore()
 
-    package init(transport: RemoteTransportCore = RemoteTransportCore()) {
-        self.transport = transport
+    package init() {
     }
 
     package func send(
@@ -60,14 +47,14 @@ package struct TerminalTelegramAPIClient: Sendable {
     /// Timeout for multipart uploads (bounded corpus, slow mobile links).
     static let uploadTimeout: Duration = .seconds(120)
     let token: String
-    let transport: any TelegramHTTPTransport
+    let transport: NIOTelegramHTTPTransport
     /// Lifecycle/route check executed immediately before every transport
     /// attempt. Governor sleeps and retry bookkeeping happen before this hook.
     let preflight: @Sendable () async throws -> Void
 
     package init(
         token: String,
-        transport: any TelegramHTTPTransport = NIOTelegramHTTPTransport(),
+        transport: NIOTelegramHTTPTransport = NIOTelegramHTTPTransport(),
         preflight: @escaping @Sendable () async throws -> Void = {}
     ) {
         self.token = token
@@ -149,14 +136,12 @@ package struct TerminalTelegramAPIClient: Sendable {
         _ document: PresentationDocument,
         to chatID: Int64,
         messageThreadID: Int? = nil,
-        replyMarkup: TerminalTelegramReplyMarkup? = nil,
         governor: TerminalTelegramRateGovernor? = nil
     ) async throws -> Int {
         let richMessage = try TerminalTelegramRichMessageRenderer.render(document)
         let body = TerminalTelegramSendRichMessageRequest(
             chatID: chatID,
             richMessage: richMessage,
-            replyMarkup: replyMarkup,
             messageThreadID: messageThreadID
         )
         let send: () async throws -> Int = {
@@ -235,8 +220,6 @@ package struct TerminalTelegramAPIClient: Sendable {
         to chatID: Int64,
         messageThreadID: Int? = nil,
         draftID: Int,
-        canStop: Bool = true,
-        keepOnStop: Bool = true,
         governor: TerminalTelegramRateGovernor? = nil
     ) async throws {
         precondition(draftID != 0)
@@ -244,8 +227,8 @@ package struct TerminalTelegramAPIClient: Sendable {
             chatID: chatID,
             draftID: draftID,
             text: Self.boundedMessageText(text),
-            canStop: canStop,
-            keepOnStop: keepOnStop,
+            canStop: true,
+            keepOnStop: true,
             messageThreadID: messageThreadID
         )
         try await governed(chatID: chatID, governor: governor) {
@@ -261,8 +244,6 @@ package struct TerminalTelegramAPIClient: Sendable {
         to chatID: Int64,
         messageThreadID: Int? = nil,
         draftID: Int,
-        canStop: Bool = true,
-        keepOnStop: Bool = true,
         governor: TerminalTelegramRateGovernor? = nil
     ) async throws {
         precondition(draftID != 0)
@@ -271,8 +252,8 @@ package struct TerminalTelegramAPIClient: Sendable {
             chatID: chatID,
             draftID: draftID,
             richMessage: richMessage,
-            canStop: canStop,
-            keepOnStop: keepOnStop,
+            canStop: true,
+            keepOnStop: true,
             messageThreadID: messageThreadID
         )
         try await governed(chatID: chatID, governor: governor) {
@@ -390,16 +371,13 @@ package struct TerminalTelegramAPIClient: Sendable {
     /// Publishes the command menu for the private-chat scope. Returns the
     /// boolean the Bot API replies with.
     @discardableResult
-    func setMyCommands(
-        _ commands: [TerminalTelegramBotCommand],
-        languageCode: String? = nil
-    ) async throws -> Bool {
+    func setMyCommands(_ commands: [TerminalTelegramBotCommand]) async throws -> Bool {
         let _: Bool = try await request(
             method: "setMyCommands",
             body: TerminalTelegramSetMyCommandsRequest(
                 commands: commands,
                 scope: TerminalTelegramBotCommandScope(type: "all_private_chats", chatID: nil),
-                languageCode: languageCode
+                languageCode: nil
             )
         )
         return true
@@ -409,10 +387,10 @@ package struct TerminalTelegramAPIClient: Sendable {
     /// chat action says nothing about the link or the bot token, so errors are
     /// surfaced only through the caller's diagnostics, never thrown into a
     /// turn.
-    func sendChatAction(action: String = "typing", to chatID: Int64) async throws {
+    func sendChatAction(to chatID: Int64) async throws {
         let _: Bool = try await request(
             method: "sendChatAction",
-            body: TerminalTelegramSendChatActionRequest(chatID: chatID, action: action)
+            body: TerminalTelegramSendChatActionRequest(chatID: chatID, action: "typing")
         )
     }
 
@@ -505,73 +483,5 @@ package struct TerminalTelegramAPIClient: Sendable {
             filename: URL(fileURLWithPath: filePath).lastPathComponent.nilIfBlank
                 ?? "telegram-voice.oga"
         )
-    }
-
-    private func multipartRequest(
-        method: String,
-        body: Data,
-        contentType: String
-    ) async throws -> TerminalTelegramMessage {
-        try await post(method: method, body: body, contentType: contentType, timeout: Self.uploadTimeout)
-    }
-
-    func request<Request: Encodable, Response: Decodable>(
-        method: String,
-        body: Request
-    ) async throws -> Response {
-        let encoder = JSONEncoder()
-        encoder.keyEncodingStrategy = .convertToSnakeCase
-        return try await post(
-            method: method,
-            body: try encoder.encode(body),
-            contentType: "application/json",
-            timeout: .seconds(35)
-        )
-    }
-
-    /// POSTs a pre-encoded body and decodes the standard Bot API envelope.
-    private func post<Response: Decodable>(
-        method: String,
-        body: Data,
-        contentType: String,
-        timeout: Duration
-    ) async throws -> Response {
-        guard let url = URL(string: "https://api.telegram.org/bot\(token)/\(method)") else {
-            throw TerminalTelegramControlError.invalidToken
-        }
-        try await preflight()
-        let response = try await transport.send(
-            url: url,
-            method: "POST",
-            headers: [RemoteHTTPHeader(name: "Content-Type", value: contentType)],
-            body: body,
-            timeout: timeout
-        )
-        let decoded: TerminalTelegramAPIResponse<Response>
-        do {
-            decoded = try JSONDecoder().decode(
-                TerminalTelegramAPIResponse<Response>.self,
-                from: response.body
-            )
-        } catch {
-            guard (200..<300).contains(response.status) else {
-                throw TerminalTelegramControlError.httpError(
-                    response.status,
-                    String(validating: response.body, as: UTF8.self)
-                )
-            }
-            throw TerminalTelegramControlError.unexpectedResponse
-        }
-        guard (200..<300).contains(response.status),
-              decoded.ok,
-              let result = decoded.result else {
-            throw TerminalTelegramControlError.apiFailure(
-                status: response.status,
-                errorCode: decoded.errorCode,
-                description: decoded.description,
-                retryAfter: decoded.parameters?.retryAfter
-            )
-        }
-        return result
     }
 }

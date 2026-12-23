@@ -309,6 +309,12 @@ extension RemoteGenerationClient {
     }
 
     public static func contentString(from value: Any?) -> String? {
+        contentText(from: value, separator: "\n")
+    }
+
+    /// The text of a content value: a string, or the texts of its parts joined
+    /// by `separator`; `nil` when the parts hold none.
+    static func contentText(from value: Any?, separator: String) -> String? {
         if let string = value as? String {
             return string
         }
@@ -319,7 +325,7 @@ extension RemoteGenerationClient {
                 }
                 return item["content"] as? String
             }
-            .joined(separator: "\n")
+            .joined(separator: separator)
             return text.isEmpty ? nil : text
         }
         return nil

@@ -200,7 +200,7 @@ extension TerminalChatRenderCoordinator {
         renderPendingOverviewsIfIdle()
     }
 
-    private func flushToolAdjacentSystemMessagesIfPossible() {
+    func flushToolAdjacentSystemMessagesIfPossible() {
         guard toolState.activeBlock == nil,
               externalTerminalPromptDeferredToolStarts.isEmpty,
               !isBottomOverlayTransitionActive,
@@ -221,7 +221,7 @@ extension TerminalChatRenderCoordinator {
         }
     }
 
-    private func renderToolBlock(
+    func renderToolBlock(
         _ toolCall: DirectAgentToolCall,
         lifecycle: ToolBlockLifecycle,
         maximumInPlaceRows: Int?
@@ -380,7 +380,7 @@ extension TerminalChatRenderCoordinator {
 
     /// Converts the scrolling-region height into the number of content rows
     /// that remain cursor-reachable after `writeToolBlock` appends its newline.
-    private func replaceableToolRowCapacity(
+    func replaceableToolRowCapacity(
         _ maximumInPlaceRows: Int?
     ) -> Int? {
         guard let maximumInPlaceRows else {
@@ -409,9 +409,6 @@ extension TerminalChatRenderCoordinator {
             statusDetail: lifecycle.compactStatusDetail,
             contentInsetWidth: contentInsetWidth,
             columnWidth: columnWidth,
-            // Both lifecycles stay compact. Captured source evidence is shown
-            // only on demand by /artifacts, never from mutation arguments.
-            includesSourceChanges: false,
             previewMerge: previewMerge
         )
     }
@@ -441,14 +438,12 @@ extension TerminalChatRenderCoordinator {
     private func writeCompactToolLines(
         _ lines: [String],
         newline: Bool = false,
-        terminator: String = "\n",
         titleRowCount: Int = 1
     ) {
         let text = TerminalChat.compactToolTerminalText(
             lines,
             lineInset: lineInset,
             newline: newline,
-            terminator: terminator,
             titleRowCount: titleRowCount
         )
         writeRawChatError(text)
@@ -472,208 +467,4 @@ extension TerminalChatRenderCoordinator {
             .joined(separator: "\n")
         writeRawChatError("\(text)\n")
     }
-
-    /// Removes only the rows occupied by a block this coordinator owns before
-    /// redrawing it. `CSI J` would erase from the transcript into the reserved
-    /// input panel.
-    @discardableResult
-    func clearOwnedRows(_ rowCount: Int, expectedAnchor: TerminalPrimaryScreen.Anchor? = nil) -> Bool {
-        let count = max(1, rowCount)
-        if let screen = primaryScreen(for: .standardError) {
-            flushPendingStreamingWrites()
-            emittedWriteCount &+= 1
-            let removed = screen.removeOwnedTail(rows: count + ownedTailGapRows, expectedAnchor: expectedAnchor)
-            ownedTailGapRows = 0
-            return removed
-        }
-        var sequence = "\u{1B}[\(count)A\r"
-
-        for row in 0..<count {
-            sequence += "\u{1B}[2K"
-            if row < count - 1 {
-                sequence += "\u{1B}[1B\r"
-            }
-        }
-        if count > 1 {
-            sequence += "\u{1B}[\(count - 1)A\r"
-        }
-
-        writeDirect(sequence, to: .standardError)
-        return true
-    }
-
-    func interruptActiveToolForInterleavedOutputIfNeeded() {
-        guard toolState.activeBlock != nil else {
-            return
-        }
-        finishActiveToolOutputBeforeInterleavedMessage()
-    }
-
-    func finishActiveToolOutputBeforeInterleavedMessage() {
-        if toolState.activeBlock != nil {
-            toolState.activeBlock = nil
-            toolState.activeBlockIsSubAgentTool = false
-            writeChat("\n", to: .standardError)
-        }
-        flushToolAdjacentSystemMessagesIfPossible()
-    }
-
-    /// Removes a pending tool before an external authorization card takes the
-    /// terminal cursor. Unlike an ordinary interleaved message, the card itself
-    /// replaces the pending presentation while consent is outstanding; the
-    /// eventual completion will therefore be the tool's single visible block.
-    func clearActiveToolBeforeExternalTerminalPrompt(
-        maximumInPlaceRows: Int?
-    ) {
-        flushChatOutput()
-        guard let block = toolState.activeBlock else {
-            flushToolAdjacentSystemMessagesIfPossible()
-            return
-        }
-        toolState.activeBlock = nil
-        toolState.activeBlockIsSubAgentTool = false
-        defer { flushToolAdjacentSystemMessagesIfPossible() }
-
-        let columnWidth = freshColumnWidthProvider()
-        let maximumReplaceableRows = min(
-            replaceableToolRowCapacity(block.maximumInPlaceRows) ?? Int.max,
-            replaceableToolRowCapacity(maximumInPlaceRows) ?? Int.max
-        )
-        guard standardErrorIsTerminal,
-              ownsScreenReceipt(block.screenAnchor),
-              block.writeSequence == emittedWriteCount,
-              block.columnWidth == columnWidth,
-              block.rows <= maximumReplaceableRows else {
-            // Geometry is no longer trustworthy. Forget the relative anchor;
-            // retaining the old rows is safer than erasing transcript or card
-            // content with a speculative cursor movement.
-            return
-        }
-        guard clearOwnedRows(block.rows, expectedAnchor: block.screenAnchor) else { return }
-        restoreCursorState(block.cursorStateBeforeRender, for: .standardError)
-    }
-
-    func detachActiveToolBeforeBottomOverlayTransition(
-        maximumInPlaceRows: Int?
-    ) {
-        bottomOverlayDeferredToolRenders.removeAll(keepingCapacity: true)
-        flushChatOutput()
-        guard let block = toolState.activeBlock else { return }
-        let isSubAgentTool = toolState.activeBlockIsSubAgentTool
-        toolState.activeBlock = nil
-        toolState.activeBlockIsSubAgentTool = false
-
-        let columnWidth = freshColumnWidthProvider()
-        let maximumReplaceableRows = min(
-            replaceableToolRowCapacity(block.maximumInPlaceRows) ?? Int.max,
-            replaceableToolRowCapacity(maximumInPlaceRows) ?? Int.max
-        )
-        guard standardErrorIsTerminal,
-              ownsScreenReceipt(block.screenAnchor),
-              block.writeSequence == emittedWriteCount,
-              block.columnWidth == columnWidth,
-              block.rows <= maximumReplaceableRows else {
-            // The old block cannot be removed with certainty. Forget its relative
-            // anchor so completion degrades to an append-only presentation.
-            return
-        }
-
-        guard clearOwnedRows(block.rows, expectedAnchor: block.screenAnchor) else { return }
-        restoreCursorState(block.cursorStateBeforeRender, for: .standardError)
-        bottomOverlayDeferredToolRenders.append(
-            DeferredToolRender(
-                toolCall: block.toolCall,
-                lifecycle: .started,
-                isSubAgentTool: isSubAgentTool,
-                preparesOutput: false,
-                requiredRows: block.rows
-            )
-        )
-    }
-
-    func republishToolAfterBottomOverlayTransition(
-        maximumInPlaceRows: Int?
-    ) {
-        let deferredRenders = bottomOverlayDeferredToolRenders
-        bottomOverlayDeferredToolRenders.removeAll(keepingCapacity: true)
-        let maximumReplaceableRows = replaceableToolRowCapacity(maximumInPlaceRows)
-            ?? Int.max
-        for deferred in deferredRenders {
-            if let requiredRows = deferred.requiredRows,
-               requiredRows > maximumReplaceableRows {
-                guard deferred.toolCall.name == "local.multiRead",
-                      !ToolCallPresentation.displayToolTargets(for: deferred.toolCall).isEmpty,
-                      maximumReplaceableRows > 0 else {
-                    continue
-                }
-                let insetWidth = TerminalTextMetrics.displayWidth(lineInset)
-                let columnWidth = columnWidthProvider()
-                let status = TerminalChat.compactToolStatusOnlyLine(
-                    statusIcon: "⏳", contentInsetWidth: insetWidth, columnWidth: columnWidth
-                )
-                let summaryRows = TerminalTextMetrics.renderedTerminalRowCount(
-                    for: [status], contentInsetWidth: insetWidth, columnWidth: columnWidth
-                )
-                guard summaryRows <= maximumReplaceableRows else {
-                    // The new region cannot own this detached block, or even a
-                    // multi-read status. Leave completion append-only instead.
-                    continue
-                }
-            }
-            finishThoughtOutputIfNeeded()
-            finishAssistantContentFormatting()
-            clearOwnedSubAgentOverviewBeforeInterleavedOutput(
-                maximumInPlaceRows: maximumInPlaceRows
-            )
-            if deferred.preparesOutput {
-                if previewAlreadyShowedHeader(for: deferred.toolCall) {
-                    flushChatOutput()
-                } else {
-                    prepareForToolOutput()
-                }
-            }
-            if !deferred.lifecycle.isCompletion {
-                toolState.activeBlockIsSubAgentTool = deferred.isSubAgentTool
-            }
-            renderToolBlock(
-                deferred.toolCall,
-                lifecycle: deferred.lifecycle,
-                maximumInPlaceRows: maximumInPlaceRows
-            )
-        }
-        flushToolAdjacentSystemMessagesIfPossible()
-    }
-
-    /// Transfers the terminal's single live rewrite slot from a pending
-    /// coordinator `agent.*` call to the Sub-Agents overview. Unlike a generic
-    /// interleaved message, the overview is another transient presentation of
-    /// the same delegated work, so retaining the hourglass block in transcript
-    /// would make its later completion append a duplicate section.
-    func replaceActiveSubAgentToolWithOverview(maximumInPlaceRows: Int?) {
-        guard toolState.activeBlockIsSubAgentTool,
-              let block = toolState.activeBlock else {
-            return
-        }
-        toolState.activeBlock = nil
-        toolState.activeBlockIsSubAgentTool = false
-
-        let columnWidth = freshColumnWidthProvider()
-        let maximumReplaceableRows = min(
-            replaceableToolRowCapacity(block.maximumInPlaceRows) ?? Int.max,
-            replaceableToolRowCapacity(maximumInPlaceRows) ?? Int.max
-        )
-        guard standardErrorIsTerminal,
-              ownsScreenReceipt(block.screenAnchor),
-              block.writeSequence == emittedWriteCount,
-              block.columnWidth == columnWidth,
-              block.rows <= maximumReplaceableRows else {
-            // The pending rows are no longer cursor-reachable. Preserve them
-            // append-safely rather than risking transcript erasure.
-            writeChat("\n", to: .standardError)
-            return
-        }
-        guard clearOwnedRows(block.rows, expectedAnchor: block.screenAnchor) else { return }
-        restoreCursorState(block.cursorStateBeforeRender, for: .standardError)
-    }
-
 }

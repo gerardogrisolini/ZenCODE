@@ -14,7 +14,7 @@ import ZenCODERuntime
 
 @Suite
 struct MemoryEmbeddingSetupMenuTests {
-    private typealias Runner = ZenCODESetupRunner
+    typealias Runner = ZenCODESetupRunner
 
     private static let endpoint = "https://embeddings.example.test/v1/embeddings"
 

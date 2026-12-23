@@ -1,3 +1,4 @@
+import FeatureKit
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -69,28 +70,9 @@ enum ConfluenceRequestBuilder {
     static let v2Prefix = "/wiki/api/v2/"
     static let searchPath = "/wiki/rest/api/search"
 
-    /// RFC 3986 unreserved characters. Everything else in a query name or value
-    /// is percent-encoded, including `+` (which a form decoder would read as a
-    /// space and which opaque cursors contain), `&`, and `=`.
-    private static let queryUnreserved = CharacterSet(
-        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
-    )
     private static let pathAllowed = CharacterSet(
         charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-/"
     )
-
-    static func percentEncodedQuery(_ items: [URLQueryItem]) -> String? {
-        guard !items.isEmpty else { return nil }
-        func encode(_ value: String) -> String {
-            value.addingPercentEncoding(withAllowedCharacters: queryUnreserved) ?? ""
-        }
-        return items
-            .map { item in
-                guard let value = item.value else { return encode(item.name) }
-                return "\(encode(item.name))=\(encode(value))"
-            }
-            .joined(separator: "&")
-    }
 
     static func isAllowedPath(_ path: String) -> Bool {
         guard path.unicodeScalars.allSatisfy({ pathAllowed.contains($0) }),
@@ -117,7 +99,7 @@ enum ConfluenceRequestBuilder {
             throw ConfluenceToolsError.requestRejected("Unable to build the Confluence request URL.")
         }
         components.path = path
-        components.percentEncodedQuery = percentEncodedQuery(queryItems)
+        components.percentEncodedQuery = FeatureAPIPath.percentEncodedQuery(queryItems)
         components.fragment = nil
         guard let url = components.url, ConfluenceOriginPolicy.isSameOrigin(url, as: siteURL) else {
             throw ConfluenceToolsError.requestRejected(

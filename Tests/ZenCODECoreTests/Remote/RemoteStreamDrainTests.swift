@@ -10,7 +10,6 @@
 
 import Foundation
 import NIOCore
-import NIOPosix
 import Synchronization
 import Testing
 @testable import ZenCODERuntime
@@ -104,7 +103,7 @@ struct RemoteStreamDrainTests {
             await expectEventually { server.trickledChunkCount >= 5 }
             call.cancel()
 
-            guard await eventually({ finished.isRaised() }) else {
+            guard await eventuallyHolds({ finished.isRaised() }) else {
                 Issue.record("The stream call ignored its cancellation.")
                 return
             }
@@ -234,7 +233,7 @@ struct RemoteStreamDrainTests {
             await expectEventually { reachedDone.isRaised() && server.trickledChunkCount >= 5 }
             drain.cancel()
 
-            guard await eventually({ finished.isRaised() }) else {
+            guard await eventuallyHolds({ finished.isRaised() }) else {
                 Issue.record("The drain ignored its cancellation.")
                 return
             }
@@ -261,7 +260,7 @@ struct RemoteStreamDrainTests {
     /// Idle connections that only the end of the test closes: the 20 seconds of
     /// the default pool would also run out while a stalled runner holds the test
     /// between the parking of a connection and its reuse.
-    private static var neverExpiring: RemoteHTTPConnectionPoolConfiguration {
+    static var neverExpiring: RemoteHTTPConnectionPoolConfiguration {
         var configuration = RemoteHTTPConnectionPoolConfiguration()
         configuration.idleTimeout = .seconds(3_600)
         return configuration
@@ -351,27 +350,6 @@ private func stream(
     }
 }
 
-private struct DeadlineExceeded: Error {}
-
-private func withDeadline<T: Sendable>(
-    _ operation: @escaping @Sendable () async throws -> T
-) async throws -> T {
-    try await withThrowingTaskGroup(of: T.self) { group in
-        group.addTask {
-            try await operation()
-        }
-        group.addTask {
-            try await Task.sleep(for: .seconds(30))
-            throw DeadlineExceeded()
-        }
-        defer { group.cancelAll() }
-        guard let value = try await group.next() else {
-            throw DeadlineExceeded()
-        }
-        return value
-    }
-}
-
 private func openEvents(
     _ server: LocalSSEServer,
     _ transport: RemoteTransportCore,
@@ -392,18 +370,6 @@ private func readThroughDone(
     Issue.record("The stream ended without the [DONE] marker.")
 }
 
-/// Polls `condition` until it holds, for at most 30 seconds.
-private func eventually(_ condition: () -> Bool) async -> Bool {
-    let deadline = ContinuousClock.now.advanced(by: .seconds(30))
-    while ContinuousClock.now < deadline {
-        if condition() {
-            return true
-        }
-        try? await Task.sleep(for: .milliseconds(10))
-    }
-    return condition()
-}
-
 /// Expects `condition` to hold within 30 seconds. A helper instead of a closure
 /// inside `#expect`: the closures of macro expansions collide in name with
 /// their siblings in the same function and crash the compiler.
@@ -411,7 +377,7 @@ private func expectEventually(
     sourceLocation: SourceLocation = #_sourceLocation,
     _ condition: () -> Bool
 ) async {
-    let held = await eventually(condition)
+    let held = await eventuallyHolds(condition)
     #expect(held, sourceLocation: sourceLocation)
 }
 
@@ -428,232 +394,93 @@ private final class Signal: Sendable {
     }
 }
 
-/// A cleartext HTTP/1.1 server on an ephemeral loopback port. Every route
-/// answers a chat-completions stream (`Hello`, ` world`, then `[DONE]`) and
-/// differs in how the response ends. It records the connections it accepts and
-/// the requests it receives; a request with a body is consumed whole, so that
-/// the bytes of one never leak into the next on a reused connection.
+/// Every route of this server answers a chat-completions stream (`Hello`,
+/// ` world`, then `[DONE]`) and differs in how the response ends.
 private final class LocalSSEServer: Sendable {
-    private struct State {
-        var accepted = 0
-        var requests = 0
-        var trickledChunks = 0
-        var open: [ObjectIdentifier: any Channel] = [:]
+    private final class TrickleCounter: Sendable {
+        let count = Mutex(0)
     }
 
-    private final class Recorder: Sendable {
-        let state = Mutex(State())
+    private static let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n"
+    private static let first = "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}\n\n"
+    private static let second =
+        "data: {\"choices\":[{\"delta\":{\"content\":\" world\"},\"finish_reason\":\"stop\"}]}\n\n"
+    private static let done = "data: [DONE]\n\n"
+    private static let late = "data: {\"choices\":[{\"delta\":{\"content\":\" LATE\"}}]}\n\n"
+    private static let terminator = "0\r\n\r\n"
 
-        func didAccept(_ channel: any Channel) {
-            state.withLock { state in
-                state.accepted += 1
-                state.open[ObjectIdentifier(channel)] = channel
-            }
-        }
-
-        func didClose(_ channel: any Channel) {
-            state.withLock { $0.open[ObjectIdentifier(channel)] = nil }
-        }
-
-        /// `target` is the request target; its first path component picks the
-        /// script.
-        func respond(to target: String, on channel: any Channel) {
-            state.withLock { $0.requests += 1 }
-            let route = target.split(separator: "/").first.map(String.init) ?? ""
-            switch route {
-            case "done-end":
-                // [DONE], then the chunked terminator right away.
-                writeStream(to: channel)
-                Self.send(Self.chunk(Self.done), to: channel)
-                Self.send("0\r\n\r\n", to: channel)
-            case "done-open":
-                // [DONE], then silence on an open stream.
-                writeStream(to: channel)
-                Self.send(Self.chunk(Self.done), to: channel)
-            case "done-extra":
-                // A comment and a late event after [DONE], then the terminator.
-                writeStream(to: channel)
-                Self.send(Self.chunk(Self.done), to: channel)
-                Self.send(Self.chunk(": keep-alive\n\n"), to: channel)
-                Self.send(Self.chunk(Self.late), to: channel)
-                Self.send("0\r\n\r\n", to: channel)
-            case "done-trickle":
-                // [DONE], then a few bytes every 10 ms, never ending.
-                writeStream(to: channel)
-                Self.send(Self.chunk(Self.done), to: channel)
-                trickle(on: channel)
-                channel.eventLoop.scheduleRepeatedTask(
-                    initialDelay: .milliseconds(10),
-                    delay: .milliseconds(10)
-                ) { task in
-                    guard channel.isActive else {
-                        task.cancel()
-                        return
-                    }
-                    self.trickle(on: channel)
-                }
-            case "done-burst":
-                // [DONE], then 8 KiB of comments, then the terminator.
-                writeStream(to: channel)
-                Self.send(Self.chunk(Self.done), to: channel)
-                let filler = ": " + String(repeating: "x", count: 1_020) + "\n"
-                for _ in 0..<8 {
-                    Self.send(Self.chunk(filler), to: channel)
-                }
-                Self.send("0\r\n\r\n", to: channel)
-            case "no-done":
-                // The stream ends without the marker.
-                writeStream(to: channel)
-                Self.send("0\r\n\r\n", to: channel)
-            default:
-                Self.send("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n", to: channel)
-            }
-        }
-
-        private func trickle(on channel: any Channel) {
-            Self.send(Self.chunk(": \n"), to: channel)
-            state.withLock { $0.trickledChunks += 1 }
-        }
-
-        /// The head and the two content events every route starts with.
-        private func writeStream(to channel: any Channel) {
-            Self.send(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n",
-                to: channel
-            )
-            Self.send(Self.chunk(Self.first), to: channel)
-            Self.send(Self.chunk(Self.second), to: channel)
-        }
-
-        private static let first = "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}\n\n"
-        private static let second =
-            "data: {\"choices\":[{\"delta\":{\"content\":\" world\"},\"finish_reason\":\"stop\"}]}\n\n"
-        private static let done = "data: [DONE]\n\n"
-        private static let late = "data: {\"choices\":[{\"delta\":{\"content\":\" LATE\"}}]}\n\n"
-
-        static func send(_ text: String, to channel: any Channel) {
-            channel.writeAndFlush(ByteBuffer(string: text), promise: nil)
-        }
-
-        private static func chunk(_ text: String) -> String {
-            "\(String(text.utf8.count, radix: 16))\r\n\(text)\r\n"
-        }
-    }
-
-    private final class Handler: ChannelInboundHandler {
-        typealias InboundIn = ByteBuffer
-
-        private let recorder: Recorder
-        private var pending: [UInt8] = []
-
-        init(recorder: Recorder) {
-            self.recorder = recorder
-        }
-
-        func channelActive(context: ChannelHandlerContext) {
-            recorder.didAccept(context.channel)
-            context.fireChannelActive()
-        }
-
-        func channelInactive(context: ChannelHandlerContext) {
-            recorder.didClose(context.channel)
-            context.fireChannelInactive()
-        }
-
-        func channelRead(context: ChannelHandlerContext, data: NIOAny) {
-            var buffer = Self.unwrapInboundIn(data)
-            pending.append(contentsOf: buffer.readBytes(length: buffer.readableBytes) ?? [])
-            while let target = takeRequest() {
-                recorder.respond(to: target, on: context.channel)
-            }
-        }
-
-        func errorCaught(context: ChannelHandlerContext, error: any Error) {
-            context.close(promise: nil)
-        }
-
-        /// Removes one complete request, head and `Content-Length` body, from
-        /// the bytes received and returns its target.
-        private func takeRequest() -> String? {
-            guard let headEnd = Self.endOfHead(in: pending) else {
-                return nil
-            }
-            var lines = String(decoding: pending[..<headEnd], as: UTF8.self)
-                .split(separator: "\r\n")
-            guard !lines.isEmpty else {
-                return nil
-            }
-            let requestLine = lines.removeFirst()
-            var contentLength = 0
-            for line in lines where line.lowercased().hasPrefix("content-length:") {
-                let value = line.dropFirst("content-length:".count)
-                contentLength = Int(value.trimmingCharacters(in: .whitespaces)) ?? 0
-            }
-            let total = headEnd + 4 + contentLength
-            guard pending.count >= total else {
-                return nil
-            }
-            pending.removeFirst(total)
-            let parts = requestLine.split(separator: " ")
-            return parts.count > 1 ? String(parts[1]) : ""
-        }
-
-        /// The index of the first `\r\n\r\n`.
-        private static func endOfHead(in bytes: [UInt8]) -> Int? {
-            guard bytes.count >= 4 else {
-                return nil
-            }
-            for index in 0...(bytes.count - 4)
-            where bytes[index] == 13 && bytes[index + 1] == 10
-                && bytes[index + 2] == 13 && bytes[index + 3] == 10 {
-                return index
-            }
-            return nil
-        }
-    }
-
-    private let recorder: Recorder
-    private let listener: any Channel
-    let port: Int
+    private let server: LocalHTTPServer
+    private let trickled: TrickleCounter
 
     init() async throws {
-        let recorder = Recorder()
-        let listener = try await ServerBootstrap(group: NIOSingletons.posixEventLoopGroup)
-            .childChannelInitializer { channel in
-                channel.eventLoop.makeCompletedFuture {
-                    try channel.pipeline.syncOperations.addHandler(Handler(recorder: recorder))
-                }
+        let trickled = TrickleCounter()
+        self.trickled = trickled
+        server = try await LocalHTTPServer { request, channel in
+            Self.respond(to: request.path, on: channel, trickled: trickled)
+        }
+    }
+
+    /// The first path component of `target` picks the script.
+    private static func respond(to target: String, on channel: any Channel, trickled: TrickleCounter) {
+        func send(_ chunks: String...) {
+            for chunk in chunks {
+                LocalHTTPServer.write(LocalHTTPServer.chunk(chunk), to: channel)
             }
-            .bind(host: "127.0.0.1", port: 0)
-            .get()
-        self.recorder = recorder
-        self.listener = listener
-        port = try #require(listener.localAddress?.port)
+        }
+        func end() { LocalHTTPServer.write(terminator, to: channel) }
+        let route = target.split(separator: "/").first.map(String.init) ?? ""
+        guard ["done-end", "done-open", "done-extra", "done-trickle", "done-burst", "no-done"].contains(route) else {
+            LocalHTTPServer.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n", to: channel)
+            return
+        }
+        LocalHTTPServer.write(head, to: channel)
+        send(first, second)
+        switch route {
+        case "done-end":
+            // [DONE], then the chunked terminator right away.
+            send(done)
+            end()
+        case "done-open":
+            // [DONE], then silence on an open stream.
+            send(done)
+        case "done-extra":
+            // A comment and a late event after [DONE], then the terminator.
+            send(done, ": keep-alive\n\n", late)
+            end()
+        case "done-trickle":
+            // [DONE], then a few bytes every 10 ms, never ending.
+            send(done, ": \n")
+            trickled.count.withLock { $0 += 1 }
+            channel.eventLoop.scheduleRepeatedTask(
+                initialDelay: .milliseconds(10),
+                delay: .milliseconds(10)
+            ) { task in
+                guard channel.isActive else {
+                    task.cancel()
+                    return
+                }
+                LocalHTTPServer.write(LocalHTTPServer.chunk(": \n"), to: channel)
+                trickled.count.withLock { $0 += 1 }
+            }
+        case "done-burst":
+            // [DONE], then 8 KiB of comments, then the terminator.
+            send(done)
+            for _ in 0..<8 {
+                send(": " + String(repeating: "x", count: 1_020) + "\n")
+            }
+            end()
+        default:
+            // The stream ends without the marker.
+            end()
+        }
     }
 
-    var baseURL: String {
-        "http://127.0.0.1:\(port)"
-    }
-
-    /// Connections accepted since the server started.
-    var acceptedConnectionCount: Int {
-        recorder.state.withLock { $0.accepted }
-    }
-
-    /// Connections that are still open.
-    var openConnectionCount: Int {
-        recorder.state.withLock { $0.open.count }
-    }
-
-    /// Requests received on all connections.
-    var requestCount: Int {
-        recorder.state.withLock { $0.requests }
-    }
-
+    var baseURL: String { server.baseURL }
+    var acceptedConnectionCount: Int { server.acceptedConnectionCount }
+    var openConnectionCount: Int { server.openConnections.count }
+    var requestCount: Int { server.requests.count }
     /// Chunks written to the `done-trickle` streams after `[DONE]`.
-    var trickledChunkCount: Int {
-        recorder.state.withLock { $0.trickledChunks }
-    }
+    var trickledChunkCount: Int { trickled.count.withLock { $0 } }
 
     func request(_ path: String) -> RemoteHTTPStreamingRequest {
         RemoteHTTPStreamingRequest(
@@ -664,10 +491,6 @@ private final class LocalSSEServer: Sendable {
     }
 
     func stop() async {
-        let channels = recorder.state.withLock { Array($0.open.values) }
-        for channel in channels {
-            channel.close(promise: nil)
-        }
-        _ = try? await listener.close().get()
+        await server.stop()
     }
 }

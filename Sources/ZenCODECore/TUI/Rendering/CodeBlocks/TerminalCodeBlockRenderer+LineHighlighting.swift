@@ -21,19 +21,12 @@ extension TerminalCodeBlockRenderer {
         _ line: String,
         grammar: SyntaxGrammar,
         palette: TerminalMarkdownPalette,
-        dataSyntaxColors: DataSyntaxColors?,
         state: inout SyntaxState
     ) -> String {
-        let overrides: DataSyntaxColors?
-        if case .data = grammar {
-            overrides = dataSyntaxColors
-        } else {
-            overrides = nil
-        }
         var rendered = ""
         for token in SyntaxTokenizer(grammar: grammar).tokens(in: line, state: &state) {
             let text = line[token.range]
-            if let color = color(of: token.kind, palette: palette, dataSyntaxColors: overrides) {
+            if let color = color(of: token.kind, palette: palette) {
                 rendered += "\(color)\(text)\(reset)"
             } else {
                 rendered += text
@@ -44,20 +37,16 @@ extension TerminalCodeBlockRenderer {
 
     /// The palette color of a token class; `nil` for plain text, which keeps
     /// the code foreground.
-    static func color(
-        of kind: SyntaxTokenKind,
-        palette: TerminalMarkdownPalette,
-        dataSyntaxColors: DataSyntaxColors? = nil
-    ) -> String? {
+    static func color(of kind: SyntaxTokenKind, palette: TerminalMarkdownPalette) -> String? {
         switch kind {
         case .keyword: palette.syntaxKeyword
         case .type: palette.syntaxType
-        case .string: dataSyntaxColors?.string ?? palette.syntaxString
-        case .comment: dataSyntaxColors?.comment ?? palette.syntaxComment
-        case .number: dataSyntaxColors?.number ?? palette.syntaxNumber
+        case .string: palette.syntaxString
+        case .comment: palette.syntaxComment
+        case .number: palette.syntaxNumber
         case .attribute: palette.syntaxAttribute
         case .function: palette.syntaxFunction
-        case .property: dataSyntaxColors?.property ?? palette.syntaxProperty
+        case .property: palette.syntaxProperty
         case .plain: nil
         }
     }

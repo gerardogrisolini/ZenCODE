@@ -11,62 +11,15 @@ import Testing
 @testable import ZenCODERuntime
 
 @Suite struct PersistenceReloadCacheTests {
-    private static func graphJSON(id: String = "mem_1", content: String = "Swift runs on Linux") -> String {
-        """
-        {
-          "graph_version": 2,
-          "memories": {
-            "\(id)": {
-              "id": "\(id)",
-              "category": "fact",
-              "content": "\(content)",
-              "tags": ["swift", "linux"],
-              "search_text": "swift runs on linux swift linux",
-              "created_at": "2026-08-07T12:00:00Z",
-              "updated_at": "2026-08-07T12:00:00Z",
-              "access_count": 0,
-              "trust": "high",
-              "strength": 1,
-              "active": true,
-              "embedding": [1.0, 0.0],
-              "embedding_model": "example-embedding-v1",
-              "confidence": 1.0
-            }
-          },
-          "tags": {
-            "tag:swift": {
-              "id": "tag:swift",
-              "name": "swift",
-              "count": 1,
-              "created_at": "2026-08-07T12:00:00Z"
-            }
-          },
-          "clusters": {},
-          "edges": {
-            "\(id)": [{"target":"tag:swift","kind":"has_tag"}]
-          },
-          "reverse_edges": {"tag:swift":["\(id)"]},
-          "metadata": {"retrieval_count":0,"link_discovery_count":0}
-        }
-        """
-    }
-
-    private static func makeDirectory() throws -> URL {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
-    }
-
     private static func entry(_ id: String, _ content: String) -> EngineMemoryEntry {
         EngineMemoryEntry(id: id, category: .fact, content: content)
     }
 
     @Test func repeatedLoadsDecodeOnce() async throws {
-        let directory = try Self.makeDirectory()
+        let directory = try makeMemoryTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("graph.json")
-        try Data(Self.graphJSON().utf8).write(to: file)
+        try Data(memoryGraphFixtureJSON().utf8).write(to: file)
 
         let persistence = JSONMemoryPersistence(url: file)
         let first = try await persistence.load()
@@ -78,17 +31,17 @@ import Testing
     }
 
     @Test func atomicReplacementIsObserved() async throws {
-        let directory = try Self.makeDirectory()
+        let directory = try makeMemoryTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("graph.json")
-        try Data(Self.graphJSON().utf8).write(to: file)
+        try Data(memoryGraphFixtureJSON().utf8).write(to: file)
 
         let persistence = JSONMemoryPersistence(url: file)
         let initial = try await persistence.load()
         #expect(initial.memories["mem_1"] != nil)
         #expect(await persistence.diskDecodeCount == 1)
 
-        try Data(Self.graphJSON(id: "mem_2", content: "Different content").utf8)
+        try Data(memoryGraphFixtureJSON(id: "mem_2", content: "Different content").utf8)
             .write(to: file, options: .atomic)
         let reloaded = try await persistence.reloadReadOnly()
         #expect(await persistence.diskDecodeCount == 2)
@@ -100,10 +53,10 @@ import Testing
     }
 
     @Test func deletingTheFileDropsTheCache() async throws {
-        let directory = try Self.makeDirectory()
+        let directory = try makeMemoryTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("graph.json")
-        try Data(Self.graphJSON().utf8).write(to: file)
+        try Data(memoryGraphFixtureJSON().utf8).write(to: file)
 
         let persistence = JSONMemoryPersistence(url: file)
         _ = try await persistence.load()
@@ -112,17 +65,17 @@ import Testing
         let empty = try await persistence.reloadReadOnly()
         #expect(empty.memories.isEmpty)
 
-        try Data(Self.graphJSON().utf8).write(to: file)
+        try Data(memoryGraphFixtureJSON().utf8).write(to: file)
         let restored = try await persistence.load()
         #expect(await persistence.diskDecodeCount == 2)
         #expect(restored.memories["mem_1"] != nil)
     }
 
     @Test func saveReprimesTheCache() async throws {
-        let directory = try Self.makeDirectory()
+        let directory = try makeMemoryTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("graph.json")
-        try Data(Self.graphJSON().utf8).write(to: file)
+        try Data(memoryGraphFixtureJSON().utf8).write(to: file)
 
         let persistence = JSONMemoryPersistence(url: file)
         var graph = try await persistence.load()
@@ -142,10 +95,10 @@ import Testing
     }
 
     @Test func transactionObservesExternalChangeUnderLock() async throws {
-        let directory = try Self.makeDirectory()
+        let directory = try makeMemoryTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("graph.json")
-        try Data(Self.graphJSON().utf8).write(to: file)
+        try Data(memoryGraphFixtureJSON().utf8).write(to: file)
 
         let a = JSONMemoryPersistence(url: file)
         let b = JSONMemoryPersistence(url: file)
@@ -165,10 +118,10 @@ import Testing
     }
 
     @Test func transactionDoesNotDecodeWhenUnchanged() async throws {
-        let directory = try Self.makeDirectory()
+        let directory = try makeMemoryTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("graph.json")
-        try Data(Self.graphJSON().utf8).write(to: file)
+        try Data(memoryGraphFixtureJSON().utf8).write(to: file)
 
         let persistence = JSONMemoryPersistence(url: file)
         _ = try await persistence.load()

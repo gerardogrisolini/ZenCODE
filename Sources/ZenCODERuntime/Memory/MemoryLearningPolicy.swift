@@ -82,6 +82,11 @@ struct MemoryLearningEvidence: Codable, Sendable, Equatable {
 /// Only correlated, recognized tool outcomes enter this ledger. No transcript,
 /// recalled memory, assistant text, task status, or sub-agent summary is evidence.
 actor MemoryLearningLedger {
+    /// Reading the memory changes nothing in the workspace, and what it returns
+    /// is recalled memory: the ledger ignores these calls altogether, so they
+    /// neither invalidate the delta nor join it. Exact names only: the other
+    /// `memory.*` tools write, and fail closed like any unknown tool.
+    private static let ignoredMemoryReads: Set<String> = ["memory.read", "memory.get", "memory.search"]
     private var started: Set<String> = []
     private var evidence: [MemoryLearningEvidence] = []
     private var sequence = 0
@@ -101,9 +106,11 @@ actor MemoryLearningLedger {
     func record(_ event: DirectAgentEvent) {
         switch event {
         case .toolCallStarted(let call):
+            guard !Self.ignoredMemoryReads.contains(call.name) else { return }
             guard started.count < 128 else { overflow = true; return }
             started.insert(call.id)
         case .toolCallCompleted(let call, let result):
+            guard !Self.ignoredMemoryReads.contains(call.name) else { return }
             sequence += 1
             // Only these internally supported observations are known read-only.
             // Everything else (including swift.run/package and arbitrary aliases)

@@ -10,28 +10,23 @@ import ToolCore
 import ZenCODERuntime
 
 extension TerminalChat {
-    func refreshStatusBarGitStatusSummaryForFileMutation() async {
-        didRefreshGitStatusDuringCurrentPrompt = true
-        await refreshStatusBarGitStatusSummary()
-    }
-
     nonisolated static func shouldRefreshGitStatus(
         for event: DirectSubAgentToolEvent
     ) -> Bool {
         guard case .completed = event.lifecycle else {
             return false
         }
-        return ToolMutationClassifier.isFileMutationTool(event.toolCall.name)
+        return ToolMutationClassifier.mayChangeWorkingTree(event.toolCall.name)
     }
 
     /// Refreshes the statusbar git summary when a delegated sub-agent reaches a
     /// terminal state, so files modified by the sub-agent become visible without
-    /// waiting for a coordinator-side file-mutation tool call. Each completion
+    /// waiting for a coordinator-side tool call. Each completion
     /// is keyed by agent ID, status, and output revision and triggers exactly
     /// one refresh; unchanged snapshots add no work to the render path.
     func refreshStatusBarGitStatusSummaryForCompletedSubAgents(
         _ snapshots: [DirectSubAgentRuntime.AgentSnapshot]
-    ) async {
+    ) {
         var didObserveNewCompletion = false
         for snapshot in snapshots where !snapshot.pending {
             let isTerminal: Bool
@@ -57,26 +52,26 @@ extension TerminalChat {
         guard didObserveNewCompletion else {
             return
         }
-        await refreshStatusBarGitStatusSummaryForFileMutation()
+        refreshStatusBarGitStatusSummary()
     }
 
-    func refreshStatusBarGitStatusSummaryAfterPromptIfNeeded() async {
-        guard !didRefreshGitStatusDuringCurrentPrompt else {
+    /// Reads the git summary of the status bar again, off the chat's actor,
+    /// without waiting for it. One read runs at a time: a refresh asked while
+    /// one runs reads once more after it, however many were asked, so a run
+    /// of quick tool calls still updates the summary while it goes on, and
+    /// the last read always starts after the last request.
+    func refreshStatusBarGitStatusSummary() {
+        isGitStatusRefreshPending = true
+        guard gitStatusRefreshTask == nil else {
             return
         }
-        await refreshStatusBarGitStatusSummary()
-    }
-
-    func refreshStatusBarGitStatusSummary() async {
-        let workingDirectory = configuration.workingDirectory
-        let statusBar = statusBar
-        let refreshGeneration = await statusBar.beginGitStatusRefresh()
-        Task(name: "ZenCODE.TUI.git-status-refresh") {
-            let summary = await TerminalGitStatusSummary.read(in: workingDirectory)
-            _ = await statusBar.update(
-                gitStatusSummary: summary,
-                refreshGeneration: refreshGeneration
-            )
+        gitStatusRefreshTask = Task(name: "ZenCODE.TUI.git-status-refresh") {
+            while isGitStatusRefreshPending {
+                isGitStatusRefreshPending = false
+                let summary = await TerminalGitStatusSummary.read(in: configuration.workingDirectory)
+                await statusBar.update(gitStatusSummary: summary)
+            }
+            gitStatusRefreshTask = nil
         }
     }
 }

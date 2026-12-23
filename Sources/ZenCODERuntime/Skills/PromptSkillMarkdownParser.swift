@@ -141,99 +141,324 @@ public enum PromptSkillMarkdownParser {
         )
     }
 
+    /// Reads the top-level scalar values of a front matter.
+    ///
+    /// This is the small subset of YAML that skill metadata needs, not a YAML
+    /// parser, and it never fails:
+    /// - keys are read only at the smallest indentation of the content, so a
+    ///   key nested under another one, such as `metadata`, is ignored;
+    /// - `|` and `>` block scalars, where `-` drops the trailing line breaks;
+    /// - single- and double-quoted scalars, on one or more lines, with their
+    ///   escapes; without a closing quote, or with text other than a comment
+    ///   after it, the value is read as a plain scalar, quotes included;
+    /// - plain scalars, folded with their indented continuation lines, where a
+    ///   line that opens with `#` is a comment;
+    /// - a value may start on the line after its key; nested mappings and lists
+    ///   have none.
+    ///
+    /// Unlike YAML, ` #` opens a comment inside a plain scalar only for the
+    /// identifier keys (`name`, `symbol`, `symbolName`, `sf_symbol`). For every
+    /// other key `#` is text, also right after the colon.
+    ///
+    /// The last occurrence of a key wins and empty values are not recorded.
     private static func parseFrontMatter(_ rawFrontMatter: String) -> [String: String] {
-        guard !rawFrontMatter.isEmpty else {
-            return [:]
-        }
+        let lines = rawFrontMatter.components(separatedBy: "\n")
+        let baseIndent = lines
+            .filter { !isBlankOrComment($0) }
+            .map(indentation(of:))
+            .min() ?? 0
 
         var metadata: [String: String] = [:]
-        let lines = rawFrontMatter.components(separatedBy: "\n")
         var index = 0
         while index < lines.count {
-            let rawLine = lines[index]
-            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !line.isEmpty, !line.hasPrefix("#") else {
-                index += 1
-                continue
-            }
-
-            guard let separatorIndex = line.firstIndex(of: ":") else {
-                index += 1
+            let line = lines[index]
+            index += 1
+            guard !isBlankOrComment(line),
+                  indentation(of: line) == baseIndent,
+                  let separatorIndex = line.firstIndex(of: ":") else {
                 continue
             }
 
             let key = line[..<separatorIndex]
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            let value = line[line.index(after: separatorIndex)...]
-                .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !key.isEmpty else {
-                index += 1
                 continue
             }
 
-            // YAML block scalar, limited deliberately to front-matter scalar
-            // values. Continuation lines must be more indented than the key.
-            // `|` retains line breaks; `>` folds ordinary continuation lines.
-            let blockStyle = value.first
-            if blockStyle == "|" || blockStyle == ">" {
-                let keyIndent = rawLine.prefix { $0 == " " || $0 == "\t" }.count
-                var blockLines: [String] = []
-                index += 1
-                while index < lines.count {
-                    let continuation = lines[index]
-                    let continuationIndent = continuation.prefix {
-                        $0 == " " || $0 == "\t"
-                    }.count
-                    if !continuation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                       continuationIndent <= keyIndent {
-                        break
-                    }
-                    if continuation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        blockLines.append("")
-                    } else {
-                        let dropCount = min(continuation.count, keyIndent + 1)
-                        blockLines.append(String(continuation.dropFirst(dropCount)))
-                    }
-                    index += 1
-                }
-                let normalizedLines = blockLines.map {
-                    $0.trimmingCharacters(in: .whitespacesAndNewlines)
-                }
-                let scalar: String
-                if blockStyle == "|" {
-                    scalar = normalizedLines.joined(separator: "\n")
-                } else {
-                    scalar = normalizedLines.reduce(into: "") { result, next in
-                        if next.isEmpty {
-                            result += "\n"
-                        } else if result.isEmpty || result.hasSuffix("\n") {
-                            result += next
-                        } else {
-                            result += " " + next
-                        }
-                    }
-                }
-                let chomp = value.dropFirst().first
-                let finalValue = chomp == "-"
-                    ? scalar.trimmingCharacters(in: .newlines)
-                    : scalar
-                if !finalValue.isEmpty {
-                    metadata[String(key)] = finalValue
-                }
-                continue
-            }
+            // Trailing whitespace stays: a quoted scalar may escape it.
+            let rest = String(line[line.index(after: separatorIndex)...].drop(while: \.isWhitespace))
+            let block = entryBlock(in: lines, from: index, baseIndent: baseIndent)
+            index += block.count
 
-            let unquotedValue = unquote(value)
-            guard !unquotedValue.isEmpty else {
-                index += 1
-                continue
+            // Names and symbols are identifiers, which never contain " #", so
+            // there it can only open a comment. In free text such as a
+            // description, `#` is text (issue #12, #hashtag).
+            let stripsComments = ["name", "symbol", "symbolName", "sf_symbol"].contains(key)
+            let value = scalarValue(rest: rest, block: block, stripsComments: stripsComments)
+            if let value, !value.isEmpty {
+                metadata[key] = value
             }
-
-            metadata[String(key)] = unquotedValue
-            index += 1
         }
 
         return metadata
+    }
+
+    /// The lines that follow a key and belong to it: the blank and nested ones,
+    /// without the trailing blank ones.
+    private static func entryBlock(
+        in lines: [String],
+        from start: Int,
+        baseIndent: Int
+    ) -> [String] {
+        let block = lines[start...].prefix {
+            isBlank($0) || indentation(of: $0) > baseIndent
+        }
+        let trailingBlankCount = block.reversed().prefix(while: isBlank).count
+        return Array(block.dropLast(trailingBlankCount))
+    }
+
+    /// The value of an entry, chosen by how the text after its colon starts.
+    private static func scalarValue(
+        rest: String,
+        block: [String],
+        stripsComments: Bool
+    ) -> String? {
+        switch rest.first {
+        case "|", ">":
+            return blockScalar(header: rest, lines: block)
+        case "\"", "'":
+            return unquote([rest] + block)
+                ?? plainScalar(rest, continuation: block, stripsComments: stripsComments)
+        case nil,
+             "#" where stripsComments:
+            return valueOnFollowingLines(block, stripsComments: stripsComments)
+        default:
+            return plainScalar(rest, continuation: block, stripsComments: stripsComments)
+        }
+    }
+
+    /// The value of a key with nothing, or only a comment, after its colon, or
+    /// `nil` when a nested list or mapping follows it.
+    private static func valueOnFollowingLines(
+        _ block: [String],
+        stripsComments: Bool
+    ) -> String? {
+        let content = Array(block.drop(while: isBlankOrComment))
+        guard let firstLine = content.first else {
+            return nil
+        }
+
+        let lines = content.filter { !isComment($0) }
+        switch firstLine.drop(while: \.isWhitespace).first {
+        case "\"", "'":
+            return unquote(content) ?? foldedLines(lines, stripsComments: stripsComments)
+        default:
+            return isListItem(firstLine) || isMappingLike(firstLine)
+                ? nil
+                : foldedLines(lines, stripsComments: stripsComments)
+        }
+    }
+
+    /// A plain scalar that starts after the colon. Its continuation ends at the
+    /// first line that looks like a nested list or mapping.
+    private static func plainScalar(
+        _ firstLine: String,
+        continuation: [String],
+        stripsComments: Bool
+    ) -> String {
+        let lines = continuation
+            .prefix { !isListItem($0) && !isMappingLike($0) }
+            .filter { !isComment($0) }
+        return foldedLines([firstLine] + lines, stripsComments: stripsComments)
+    }
+
+    /// Folds the lines of a plain scalar: consecutive lines are joined by a
+    /// space, lines separated by blank ones by a single line break. The caller
+    /// has already left out the comment lines.
+    private static func foldedLines(_ lines: [String], stripsComments: Bool) -> String {
+        var value = ""
+        var followsBlankLine = false
+        for line in lines {
+            if isBlank(line) {
+                followsBlankLine = true
+                continue
+            }
+
+            let text = stripsComments
+                ? uncommented(line)
+                : line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else {
+                continue
+            }
+            if !value.isEmpty {
+                value += followsBlankLine ? "\n" : " "
+            }
+            value += text
+            followsBlankLine = false
+        }
+        return value
+    }
+
+    /// A block scalar: `|` keeps the line breaks and `>` folds them.
+    private static func blockScalar(header: String, lines: [String]) -> String {
+        let texts = lines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let value: String
+        if header.first == "|" {
+            value = texts.joined(separator: "\n")
+        } else {
+            value = texts.reduce(into: "") { result, next in
+                if next.isEmpty {
+                    result += "\n"
+                } else if result.isEmpty || result.hasSuffix("\n") {
+                    result += next
+                } else {
+                    result += " " + next
+                }
+            }
+        }
+        return header.dropFirst().first == "-"
+            ? value.trimmingCharacters(in: .newlines)
+            : value
+    }
+
+    /// Decodes the quoted scalar that opens `lines`. Returns `nil` when they do
+    /// not hold one: the closing quote is missing, or text other than a comment
+    /// follows it.
+    private static func unquote(_ lines: [String]) -> String? {
+        guard let quote = lines.first?.drop(while: \.isWhitespace).first else {
+            return nil
+        }
+
+        var value = ""
+        var followsBlankLine = false
+        var joinsNextLine = false
+        for (lineIndex, line) in lines.enumerated() {
+            var text = line.drop(while: isIndentation)
+            if lineIndex == 0 {
+                text = text.dropFirst()
+            } else if isBlank(line) {
+                followsBlankLine = true
+                continue
+            } else {
+                if followsBlankLine {
+                    value += "\n"
+                } else if !joinsNextLine {
+                    value += " "
+                }
+                followsBlankLine = false
+                joinsNextLine = false
+            }
+
+            // Kept only when something else follows on the same line.
+            var whitespace = ""
+            while let character = text.popFirst() {
+                if isIndentation(character) {
+                    whitespace.append(character)
+                    continue
+                }
+                value += whitespace
+                whitespace = ""
+
+                if character == quote {
+                    guard quote == "'", text.first == "'" else {
+                        return isEndOfLine(text) ? value : nil
+                    }
+                    value.append(text.removeFirst())
+                } else if character == "\\", quote == "\"" {
+                    if text.isEmpty {
+                        joinsNextLine = true
+                    } else {
+                        value.append(decodedEscape(&text))
+                    }
+                } else {
+                    value.append(character)
+                }
+            }
+        }
+
+        return nil
+    }
+
+    /// Consumes the escape that follows a backslash in a double-quoted scalar.
+    /// An unknown one stands for its own character.
+    private static func decodedEscape(_ text: inout Substring) -> Character {
+        let code = text.removeFirst()
+        switch code {
+        case "n": return "\n"
+        case "t": return "\t"
+        case "r": return "\r"
+        case "0": return "\0"
+        case "x": return hexEscape(&text, length: 2) ?? code
+        case "u": return hexEscape(&text, length: 4) ?? code
+        case "U": return hexEscape(&text, length: 8) ?? code
+        default: return code
+        }
+    }
+
+    private static func hexEscape(_ text: inout Substring, length: Int) -> Character? {
+        let digits = text.prefix(length)
+        guard digits.count == length,
+              digits.allSatisfy(\.isHexDigit),
+              let codePoint = UInt32(digits, radix: 16),
+              let scalar = Unicode.Scalar(codePoint) else {
+            return nil
+        }
+        text.removeFirst(length)
+        return Character(scalar)
+    }
+
+    /// Whether only a comment, if anything, follows a closing quote.
+    private static func isEndOfLine(_ tail: Substring) -> Bool {
+        let text = tail.drop(while: \.isWhitespace)
+        return text.isEmpty || text.hasPrefix("#") && tail.first?.isWhitespace == true
+    }
+
+    /// A line without its comment and surrounding whitespace. A `#` opens a
+    /// comment at the start of the line or after whitespace, so `C#` stays.
+    private static func uncommented(_ line: String) -> String {
+        var text = ""
+        var followsWhitespace = true
+        for character in line {
+            if character == "#", followsWhitespace {
+                break
+            }
+            followsWhitespace = character.isWhitespace
+            text.append(character)
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func isListItem(_ line: String) -> Bool {
+        let text = uncommented(line)
+        return text == "-" || text.hasPrefix("- ")
+    }
+
+    private static func isMappingLike(_ line: String) -> Bool {
+        let text = uncommented(line)
+        guard !text.hasPrefix("\""), !text.hasPrefix("'") else {
+            return false
+        }
+        return text.contains(": ") || text.hasSuffix(":")
+    }
+
+    private static func isBlank(_ line: String) -> Bool {
+        line.allSatisfy(\.isWhitespace)
+    }
+
+    private static func isComment(_ line: String) -> Bool {
+        line.drop(while: \.isWhitespace).hasPrefix("#")
+    }
+
+    private static func isBlankOrComment(_ line: String) -> Bool {
+        isBlank(line) || isComment(line)
+    }
+
+    private static func isIndentation(_ character: Character) -> Bool {
+        character == " " || character == "\t"
+    }
+
+    private static func indentation(of line: String) -> Int {
+        line.prefix(while: isIndentation).count
     }
 
     private static func firstPreferredHeading(in body: String) -> String? {
@@ -368,19 +593,6 @@ public enum PromptSkillMarkdownParser {
                 return component.prefix(1).uppercased() + String(component.dropFirst())
             }
             .joined(separator: " ")
-    }
-
-    private static func unquote(_ value: String) -> String {
-        guard value.count >= 2 else {
-            return value
-        }
-
-        if (value.hasPrefix("\"") && value.hasSuffix("\""))
-            || (value.hasPrefix("'") && value.hasSuffix("'")) {
-            return String(value.dropFirst().dropLast())
-        }
-
-        return value
     }
 
     private static func hash(_ value: String) -> String {

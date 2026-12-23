@@ -10,6 +10,127 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Added
+
+- `/memory verify page <n>` lists six entries at a time with missing or changed
+  sources, including entries beyond the first 50. Pages start at 1.
+- **Feature authors:** `FeatureKit` has the building blocks its bundled REST
+  features share: a one-shot local sign-in page (`FeatureSetupFlow`,
+  `FeatureSetupServer`), owner-only files (`FeaturePrivateFile`), the project key
+  (`FeatureProjectKey`), loose tool arguments (`FeatureArguments`), declarative
+  tool specs (`FeatureToolSpec`), and the strict percent-encoding of a query
+  string (`FeatureAPIPath.percentEncodedQuery`).
+- `/skills` lists the skills it could not load and why: a `SKILL.md` that cannot
+  be read, a second folder with the same skill name, a broken symbolic link, or a
+  linked folder that is not a skill. They used to disappear without a message.
+- **Skills:** a symbolic link to a skill folder in `~/.zencode/skills` is a skill:
+  it is listed, selected, and read like an installed one, and `/skills uninstall`
+  removes only the link, never the folder it points to. `~/.zencode/skills` can
+  itself be a link to a folder. Both used to be ignored. A linked folder that
+  holds no `SKILL.md` is not searched for skills.
+- A warning names the skills that an agent profile or a saved session selects but
+  that are not installed: in the startup summary of the terminal, after an agent
+  switch or a session load, in `/skills`, on standard error of a text-mode
+  headless run, and in the result of `agent.create` for a delegated agent. They
+  used to be ignored without a message.
+
+### Changed
+
+- **Memory:** automatic recall skips standalone greetings and acknowledgements
+  in Italian and English. Qwen3 Embedding 4B now filters weak matches on
+  multi-word prompts, without changing searches or single identifiers. Only
+  entries whose text fits in the prompt gain confidence and links.
+- **Clean memory:** the preview explains which embedding vectors would be
+  removed and why, including when no provider is configured.
+- **Telegram:** a permission request is answered with a tap: the `/allow`,
+  `/always`, and `/deny` it suggests are now links. Requests no longer have an
+  ID: they arrive one at a time, as in the terminal and in the app, and the next
+  one is asked once the current one is answered.
+- The code base is smaller, with no change to commands, tools, saved files, or
+  wire formats: the bundled GitHub, GitLab, Jira, and Figma features share one
+  sign-in server, `/feature` and `/cron` run the same code in the terminal and in
+  the app, and unused code is gone.
+- **Sub-agents:** a delegated agent runs with the prompt skills its own profile
+  declares in `agents.json`, at every delegation depth, the delegated
+  coordinator of the Assistant included. It no longer inherits the skills
+  selected in the session that delegates, and the two are never merged: a
+  profile without skills gives its agents none, and `/skills` or `--skills`
+  affect only the session they are used in. **Integrators:**
+  `DirectSubAgentRuntime.installPromptSkillToolProvider(_:)` and
+  `promptSkillToolProvider` are deprecated and have no effect.
+- **Skills:** a folder with a `SKILL.md` is one skill: a `SKILL.md` deeper inside
+  it, such as an example or a template, is no longer listed as another skill.
+  Among folders with the same skill name the one `/skills install` writes to is
+  used, then the shallower one, then the first in path order, instead of the one
+  the filesystem happened to list first.
+
+### Fixed
+
+- **Whole file in the artifacts detail:** `F` in the `/artifacts` panel was never
+  offered, since a turn keeps only the patch of a modified file. The file is now
+  read from disk when `F` is pressed, and `F` is there for every file. The
+  **Whole file** button of the macOS app does the same.
+- **Memory across sessions:** an open session no longer brings back entries
+  from a deleted memory folder when it writes or flushes counters, or treats a
+  note archived or deleted elsewhere as an active duplicate.
+- `memory.search` applies tag and category filters before limiting results.
+  Invalid tags and categories are rejected instead of silently clearing tags
+  or ignoring filters. Updating a note preserves `updated:` and `timestamp:`
+  lines in its body, including configuration examples.
+- Read-only memory lookups no longer invalidate the evidence for automatic
+  learning. An explicit semantic recall timeout shorter than the local timeout
+  is now respected.
+- The git changes in the status bar (`N files +A -D`) follow the turn in the
+  terminal and in the macOS app: they are read again after every tool that may
+  have changed files, a shell command (`local.exec`) included, of the agent or
+  of a sub-agent, and no longer only after the file-editing tools. In the
+  terminal they are also always read when the turn ends, which was skipped when
+  a file-editing tool had already refreshed them, and after `/undo`, and tool
+  calls close to each other no longer hold the update back until they stop.
+- **Skills:** reinstalling a skill no longer loses the installed version when
+  the new copy cannot be completed, for example because its folder contains a
+  symbolic link: the files are copied next to the installed folder and take its
+  place only when the copy is complete, and a failed first install leaves no
+  partial folder behind. Installing from the installed folder itself, reached
+  through a symbolic link or written in another letter case, no longer empties
+  it, and a path that is a symbolic link to a skill folder can be installed
+  from.
+- **Invalid configuration files:** a launch stopped because `agents.json` or
+  `settings.json` cannot be read now prints the reason and the file after the
+  not-configured message, instead of the message alone. `zen --setup` shows the
+  reason too, no longer proposes rewriting the file by default, says what
+  rewriting replaces (every agent in `agents.json`; providers, models, keys, and
+  sign-ins in `settings.json`), and keeps the previous file as
+  `agents.json.invalid` or `settings.json.invalid`, which Reset configuration
+  removes. The copy of `settings.json` may hold keys and tokens and is readable
+  only by its owner. The setup menu marks Agents as `invalid` instead of
+  `configured` while the file cannot be loaded.
+- **ACP:** `/skills install` adds the installed skill to the skills the session
+  runs with. It used to replace them, so the skills of the agent profile, or the
+  ones chosen earlier with `/skills`, were dropped without notice.
+- **Skills:** the front matter of `SKILL.md` is read more faithfully. Only
+  top-level keys count, so a `name`, `description`, or `title` nested under
+  another key such as `metadata` no longer replaces the skill's own.
+  A value that continues on indented lines, plain or quoted, is read whole
+  instead of being cut at the first line, quoted values decode their escapes, and
+  a trailing `# comment` is no longer part of a skill's name. A skill whose name
+  came from one of these misreadings changes name: a profile or a saved selection
+  that used the old name has to be updated.
+- **Skills:** a skill name is compared in one way everywhere. A profile in
+  `agents.json` now finds a skill written with other separators or capitals than
+  its catalog name (`pdf_tools` or `PDF Tools` for `pdf-tools`), as `/skills` and
+  `--skills` already did, and a saved session finds its skills again when their
+  catalog name changed only in that way. `skills.read` follows the same rule, so
+  it no longer accepts a name with the separators left out (`pdftools`).
+- **ACP:** the skills chosen with `/skills` are saved with the conversation as
+  soon as the command applies them, not only at the end of the next turn, and
+  `/skills none` survives `session/load` and `session/resume`: a reopened
+  conversation no longer gets back the skills of its agent profile. The saved
+  session records that the skills were chosen in a new optional key,
+  `skillSelectionIsExplicit`, written only then: existing files are read as
+  before, and no version changes. The ACP section of `Docs/zen.md` no longer
+  says that `--skills` applies to `zen --acp`: it never did.
+
 ## [11.0.0] - 2026-12-22
 
 ### Added

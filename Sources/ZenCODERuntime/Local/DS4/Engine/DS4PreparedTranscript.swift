@@ -21,13 +21,6 @@
 import Foundation
 import Synchronization
 
-/// Engine-private resource behind a prepared transcript (the native token
-/// buffer with its vision spans).
-protocol DS4PreparedPayload: AnyObject, Sendable {
-    /// Frees the resource. Idempotent.
-    func release()
-}
-
 /// Process-wide unique tokens identifying engine instances, so a prepared
 /// transcript is never synced into an engine that did not produce it (a
 /// replaced engine can reuse the address of the previous one).
@@ -53,14 +46,14 @@ final class DS4PreparedTranscript: Sendable {
     /// `DS4EngineInstanceToken` of the producing engine; 0 when the transcript
     /// carries no engine state.
     let ownerToken: UInt64
-    let payload: (any DS4PreparedPayload)?
+    let payload: DS4NativeTokenBuffer?
 
     init(
         operations: [DS4TranscriptOperation],
         tokenCount: Int,
         operationTokenCounts: [Int]? = nil,
         ownerToken: UInt64 = 0,
-        payload: (any DS4PreparedPayload)? = nil
+        payload: DS4NativeTokenBuffer? = nil
     ) {
         self.operations = operations
         self.tokenCount = tokenCount
@@ -100,7 +93,7 @@ final class DS4PreparedTranscript: Sendable {
 /// freed through `free` on the engine thread (`submit`); when that thread no
 /// longer accepts jobs the buffer is freed in place (a token buffer is
 /// engine-independent storage).
-final class DS4NativeTokenBuffer: DS4PreparedPayload, @unchecked Sendable {
+final class DS4NativeTokenBuffer: @unchecked Sendable {
     typealias Job = @Sendable () -> Void
 
     struct Handle: @unchecked Sendable {
@@ -133,6 +126,7 @@ final class DS4NativeTokenBuffer: DS4PreparedPayload, @unchecked Sendable {
         return handle == nil
     }
 
+    /// Frees the resource. Idempotent.
     func release() {
         let taken = state.withLock { handle -> Handle? in
             defer { handle = nil }

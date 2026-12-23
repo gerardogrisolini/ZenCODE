@@ -16,11 +16,6 @@ import ZenCODERuntime
 /// one) are merged, and the merged chunk keeps that id. A chunk of another
 /// message first writes the text still pending for the previous one.
 public final class ACPPromptUpdateBuffer: Sendable {
-    /// Minimal deterministic time seam. Production keeps wall-clock `Date()`;
-    /// tests inject a controllable clock so window-based flush decisions can
-    /// be exercised without real sleeps.
-    typealias Clock = @Sendable () -> Date
-
     private struct State {
         var pendingContent = ""
         /// The message the pending text belongs to.
@@ -36,16 +31,14 @@ public final class ACPPromptUpdateBuffer: Sendable {
     }
 
     private let state: Mutex<State>
-    private let now: Clock
 
-    init(now: @escaping Clock = { Date() }) {
-        self.now = now
-        state = Mutex(State(now: now()))
+    init() {
+        state = Mutex(State(now: Date()))
     }
 
     public func consume(_ update: JSONValue) -> [JSONValue] {
         state.withLock { state in
-            let instant = now()
+            let instant = Date()
             guard let object = update.objectValue else {
                 return Self.flushAll(now: instant, state: &state) + [update]
             }
@@ -87,7 +80,7 @@ public final class ACPPromptUpdateBuffer: Sendable {
 
     public func flushAll() -> [JSONValue] {
         state.withLock { state in
-            Self.flushAll(now: now(), state: &state)
+            Self.flushAll(now: Date(), state: &state)
         }
     }
 

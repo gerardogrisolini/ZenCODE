@@ -17,7 +17,7 @@ import ToolCore
 
 /// Embeds a text as a vector at a known cosine from the first axis, chosen by a
 /// marker word of the text: no network, no model, the same vector every time.
-private struct ChainEmbeddingProvider: EmbeddingProvider {
+struct ChainEmbeddingProvider: EmbeddingProvider {
     let modelID: String
 
     /// Cosine to `[1, 0, 0, 0]` of the text that contains the marker.
@@ -52,7 +52,7 @@ struct MemoryWriteSimilarityTests {
         return values
     }
 
-    private static func entry(
+    static func entry(
         _ id: String,
         _ content: String,
         cosine: Float? = nil,
@@ -79,7 +79,7 @@ struct MemoryWriteSimilarityTests {
         entry("subject", "lighthouse keeper logbook harbour", cosine: 1, model: model)
     }
 
-    private static func graph(_ entries: GraphEntry...) -> MemoryGraph {
+    static func graph(_ entries: GraphEntry...) -> MemoryGraph {
         var graph = MemoryGraph()
         for entry in entries {
             graph.addMemory(entry)
@@ -359,7 +359,7 @@ struct MemoryWriteSimilarityTests {
 
     // MARK: - memory.write end to end
 
-    private static func write(
+    static func write(
         _ content: String,
         author: String? = nil,
         target: MemoryGraphTarget,
@@ -372,13 +372,13 @@ struct MemoryWriteSimilarityTests {
         )
     }
 
-    private static func similarList(_ output: ToolExecutionOutput) throws -> [[String: JSONValue]] {
+    static func similarList(_ output: ToolExecutionOutput) throws -> [[String: JSONValue]] {
         let result = try #require(output.rawResult?.objectValue)
         let list = try #require(result["similar"]?.arrayValue)
         return try list.map { try #require($0.objectValue) }
     }
 
-    private static func entryField(_ output: ToolExecutionOutput, _ key: String) throws -> String {
+    static func entryField(_ output: ToolExecutionOutput, _ key: String) throws -> String {
         let entry = try #require(output.rawResult?.objectValue?["entry"]?.objectValue)
         return try #require(entry[key]?.stringValue)
     }
@@ -467,94 +467,6 @@ struct MemoryWriteSimilarityTests {
                 let lexicalLine = try #require(lines.first { $0.hasPrefix("- \(firstTitle) (ID: \(firstID), overlap ") })
                 #expect(lexicalLine.hasSuffix("%, semantic 100%)"))
                 #expect(lines.contains("- \(secondTitle) (ID: \(secondID), semantic 91%)"))
-            }
-        }
-    }
-
-    @Test
-    func withoutAnEmbedderTheToolReportsTheLexicalListAsBefore() async throws {
-        let workspace = try MemoryTestWorkspace()
-        defer { workspace.remove() }
-        let target = MemoryGraphTarget.workspace(workspace.workspaceURL)
-
-        try await workspace.withIsolatedSupport {
-            try await MemoryEmbedding.withProvider(nil) {
-                let service = MemoryService()
-                let first = try await Self.write(
-                    "Summary: lighthouse keeper logbook zzbase", target: target, service: service
-                )
-                _ = try await Self.write(
-                    "Summary: mountain cabin firewood zzclose", target: target, service: service
-                )
-                let third = try await Self.write(
-                    "Summary: lighthouse keeper logbook zzbase revised", target: target, service: service
-                )
-
-                let firstTitle = try Self.entryField(first, "title")
-                let firstID = try Self.entryField(first, "id")
-
-                let similar = try Self.similarList(third)
-                #expect(similar.count == 1)
-                let item = try #require(similar.first)
-                #expect(Set(item.keys) == ["id", "title", "similarity", "basis"])
-                #expect(item["id"]?.stringValue == firstID)
-                #expect(item["basis"]?.stringValue == "lexical")
-                #expect(!third.text.contains("semantic"))
-                #expect(third.text.contains("- \(firstTitle) (ID: \(firstID), overlap "))
-                #expect(third.text.contains("%)"))
-            }
-        }
-    }
-
-    @Test
-    func anUncalibratedModelIsNotComparedByTheTool() async throws {
-        let workspace = try MemoryTestWorkspace()
-        defer { workspace.remove() }
-        let target = MemoryGraphTarget.workspace(workspace.workspaceURL)
-
-        try await workspace.withIsolatedSupport {
-            try await MemoryEmbedding.withProvider(ChainEmbeddingProvider(modelID: "text-embedding-3-small")) {
-                let service = MemoryService()
-                _ = try await Self.write(
-                    "Summary: lighthouse keeper logbook zzbase", target: target, service: service
-                )
-                let second = try await Self.write(
-                    "Summary: mountain cabin firewood zzclose", target: target, service: service
-                )
-
-                #expect(try Self.similarList(second).isEmpty)
-                #expect(!second.text.contains("Similar active entries"))
-            }
-        }
-    }
-
-    @Test
-    func theToolComparesOnlyWithTheEntriesOfTheWritingProfile() async throws {
-        let workspace = try MemoryTestWorkspace()
-        defer { workspace.remove() }
-        let target = MemoryGraphTarget.workspace(workspace.workspaceURL)
-
-        try await workspace.withIsolatedSupport {
-            try await MemoryEmbedding.withProvider(ChainEmbeddingProvider(modelID: Self.calibratedModel)) {
-                let service = MemoryService()
-                let reviewers = try await Self.write(
-                    "Summary: lighthouse keeper logbook zzbase", author: "Reviewer", target: target, service: service
-                )
-
-                // Another profile writes a close entry: it does not see the first.
-                let developers = try await Self.write(
-                    "Summary: mountain cabin firewood zzclose", author: "Developer", target: target, service: service
-                )
-                #expect(try Self.similarList(developers).isEmpty)
-
-                // The author of the first does.
-                let again = try await Self.write(
-                    "Summary: desert caravan oasis zzclose", author: "Reviewer", target: target, service: service
-                )
-                let reviewerID = try Self.entryField(reviewers, "id")
-                let similar = try Self.similarList(again)
-                #expect(similar.map { $0["id"]?.stringValue } == [reviewerID])
-                #expect(similar.first?["basis"]?.stringValue == "semantic")
             }
         }
     }

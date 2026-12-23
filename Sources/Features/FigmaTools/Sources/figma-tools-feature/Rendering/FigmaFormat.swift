@@ -52,14 +52,13 @@ struct FigmaBox: Equatable, Sendable {
 /// Line accumulator that stops at a character budget and remembers how many
 /// nodes it had to leave out.
 struct FigmaTextBudget {
-    let limit: Int
+    let limit: Int = FigmaLimits.outputCharacters
     private(set) var lines: [String] = []
     private(set) var characterCount = 0
     private(set) var isExhausted = false
     var omittedNodeCount = 0
 
-    init(limit: Int = FigmaLimits.outputCharacters) {
-        self.limit = limit
+    init() {
     }
 
     @discardableResult

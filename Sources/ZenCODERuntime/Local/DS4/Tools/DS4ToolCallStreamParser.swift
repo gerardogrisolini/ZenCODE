@@ -53,23 +53,23 @@ struct DS4ToolCallStreamParser: Sendable {
     }
 
     let syntax: DS4ToolSyntax
-    private(set) var state: State = .search
+    var state: State = .search
     private(set) var errorDetail = ""
     private(set) var calls: [Call] = []
     /// A possible closing tag of the current value is being streamed
     /// (`param_close_prefix`), used to force greedy sampling.
     var parameterClosePrefix = false
-    private(set) var raw: [UInt8] = []
+    var raw: [UInt8] = []
 
     private var searchTail: [UInt8] = []
-    private var parsePosition = 0
-    private var currentName: String?
+    var parsePosition = 0
+    var currentName: String?
     private var currentArguments: [Argument] = []
     private var parameterName: String?
     private var parameterIsString = false
     var parameterValueStart = 0
     var lastValueLessThan: Int?
-    private var afterCall = false
+    var afterCall = false
 
     /// Live-preview fragments not drained yet, in stream order.
     var previews: [DirectAgentToolCallPreview] = []
@@ -96,15 +96,15 @@ struct DS4ToolCallStreamParser: Sendable {
     private static let dsmlOpenPrefix = Array("<｜DSML｜".utf8)
     private static let dsmlClosePrefix = Array("</｜DSML｜".utf8)
     static let dsmlBar = Array(DS4ToolSyntax.dsmlBar.utf8)
-    private static let toolCallOpen = Array("<tool_call>".utf8)
-    private static let toolCallClose = Array("</tool_call>".utf8)
-    private static let argKeyOpen = Array("<arg_key>".utf8)
-    private static let argKeyClose = Array("</arg_key>".utf8)
-    private static let argValueOpen = Array("<arg_value>".utf8)
+    static let toolCallOpen = Array("<tool_call>".utf8)
+    static let toolCallClose = Array("</tool_call>".utf8)
+    static let argKeyOpen = Array("<arg_key>".utf8)
+    static let argKeyClose = Array("</arg_key>".utf8)
+    static let argValueOpen = Array("<arg_value>".utf8)
     static let argValueClose = Array("</arg_value>".utf8)
-    private static let functionOpen = Array("<function=".utf8)
-    private static let functionClose = Array("</function>".utf8)
-    private static let qwenParameterOpen = Array("<parameter=".utf8)
+    static let functionOpen = Array("<function=".utf8)
+    static let functionClose = Array("</function>".utf8)
+    static let qwenParameterOpen = Array("<parameter=".utf8)
     static let qwenParameterClose = Array("</parameter>".utf8)
 
     init(syntax: DS4ToolSyntax) {
@@ -219,13 +219,13 @@ struct DS4ToolCallStreamParser: Sendable {
 
     // MARK: - Shared
 
-    private mutating func fail(_ detail: String) {
+    mutating func fail(_ detail: String) {
         state = .error
         errorDetail = detail
     }
 
     /// `agent_tool_calls_push`: a call without a name is dropped.
-    private mutating func pushCurrent() {
+    mutating func pushCurrent() {
         guard let name = currentName else {
             return
         }
@@ -234,19 +234,19 @@ struct DS4ToolCallStreamParser: Sendable {
         currentArguments.removeAll()
     }
 
-    private mutating func resetCurrent() {
+    mutating func resetCurrent() {
         currentName = nil
         currentArguments.removeAll()
     }
 
     /// Names the current call.
-    private mutating func beginCall(name: String) {
+    mutating func beginCall(name: String) {
         currentName = name
         previews.append(.toolStarted(name: name))
         previewedTool = true
     }
 
-    private mutating func beginValue(name: String, isString: Bool, start: Int) {
+    mutating func beginValue(name: String, isString: Bool, start: Int) {
         parameterName = name
         parameterIsString = isString
         parameterValueStart = start
@@ -262,7 +262,7 @@ struct DS4ToolCallStreamParser: Sendable {
 
     /// `valueRange`: the raw value, without its closing tag (for Qwen, also
     /// without the newline the parser removes on each side).
-    private mutating func endValue(valueRange: Range<Int>, closeEnd: Int) {
+    mutating func endValue(valueRange: Range<Int>, closeEnd: Int) {
         if valueRange.upperBound > previewReleased {
             previewBytes.append(contentsOf: raw[max(previewReleased, valueRange.lowerBound)..<valueRange.upperBound])
         }
@@ -417,209 +417,5 @@ struct DS4ToolCallStreamParser: Sendable {
             return nil
         }
         return DS4ToolTextEscaping.unescapeAttribute(DS4Bytes.string(tag[valueStart..<end]))
-    }
-
-    // MARK: - GLM (agent_glm_tool_parse)
-
-    private mutating func parseGLM() {
-        guard DS4Bytes.hasPrefix(raw, at: 0, Self.toolCallOpen) else {
-            return
-        }
-        while state == .structural || state == .parameterValue {
-            if state == .parameterValue {
-                let closeStart = raw.count - Self.argValueClose.count
-                guard closeStart >= parameterValueStart, DS4Bytes.hasSuffix(raw, Self.argValueClose) else {
-                    return
-                }
-                endValue(valueRange: parameterValueStart..<closeStart, closeEnd: raw.count)
-                continue
-            }
-
-            parsePosition = DS4Bytes.skipWhitespace(raw, from: parsePosition)
-            guard parsePosition < raw.count else {
-                return
-            }
-            var cursor = parsePosition
-            if afterCall {
-                if DS4Bytes.hasPrefix(raw, at: cursor, Self.toolCallOpen) {
-                    parsePosition += Self.toolCallOpen.count
-                    afterCall = false
-                    continue
-                }
-                if DS4Bytes.isPartialPrefix(raw, at: cursor, Self.toolCallOpen) {
-                    return
-                }
-                afterCall = false
-                state = .done
-                return
-            }
-
-            if currentName == nil {
-                let nameStart = DS4Bytes.skipWhitespace(raw, from: cursor)
-                guard let lessThan = DS4Bytes.firstIndex(of: DS4Bytes.lessThan, in: raw, from: nameStart) else {
-                    return
-                }
-                let atArgument = DS4Bytes.hasPrefix(raw, at: lessThan, Self.argKeyOpen)
-                let atClose = DS4Bytes.hasPrefix(raw, at: lessThan, Self.toolCallClose)
-                if !atArgument, !atClose {
-                    if DS4Bytes.isPartialPrefix(raw, at: lessThan, Self.argKeyOpen)
-                        || DS4Bytes.isPartialPrefix(raw, at: lessThan, Self.toolCallClose) {
-                        return
-                    }
-                    fail("expected <arg_key> or </tool_call> in GLM tool call")
-                    return
-                }
-                let name = DS4Bytes.trimmedRange(raw, nameStart..<lessThan)
-                guard !name.isEmpty else {
-                    fail("GLM tool call without function name")
-                    return
-                }
-                resetCurrent()
-                beginCall(name: DS4Bytes.string(raw[name]))
-                parsePosition = lessThan
-                cursor = lessThan
-            }
-
-            if DS4Bytes.hasPrefix(raw, at: cursor, Self.toolCallClose) {
-                parsePosition += Self.toolCallClose.count
-                pushCurrent()
-                afterCall = true
-                continue
-            }
-            if DS4Bytes.isPartialPrefix(raw, at: cursor, Self.toolCallClose) {
-                return
-            }
-            guard DS4Bytes.hasPrefix(raw, at: cursor, Self.argKeyOpen) else {
-                if DS4Bytes.isPartialPrefix(raw, at: cursor, Self.argKeyOpen) {
-                    return
-                }
-                fail("expected <arg_key> in GLM tool call")
-                return
-            }
-            cursor += Self.argKeyOpen.count
-            guard let keyEnd = DS4Bytes.firstIndex(of: Self.argKeyClose, in: raw, from: cursor) else {
-                return
-            }
-            let keyRange = DS4Bytes.trimmedRange(raw, cursor..<keyEnd)
-            guard !keyRange.isEmpty else {
-                fail("empty <arg_key> in GLM tool call")
-                return
-            }
-            let key = DS4ToolTextEscaping.unescape(DS4Bytes.string(raw[keyRange]), closingTag: "</arg_key>")
-            cursor = DS4Bytes.skipWhitespace(raw, from: keyEnd + Self.argKeyClose.count)
-            guard DS4Bytes.hasPrefix(raw, at: cursor, Self.argValueOpen) else {
-                if DS4Bytes.isPartialPrefix(raw, at: cursor, Self.argValueOpen) {
-                    return
-                }
-                fail("expected <arg_value> in GLM tool call")
-                return
-            }
-            beginValue(name: key, isString: false, start: cursor + Self.argValueOpen.count)
-        }
-    }
-
-    // MARK: - Qwen (agent_qwen_tool_parse)
-
-    private mutating func parseQwen() {
-        guard DS4Bytes.hasPrefix(raw, at: 0, Self.toolCallOpen) else {
-            return
-        }
-        while state == .structural || state == .parameterValue {
-            if state == .parameterValue {
-                // The value may contain literal tool/reasoning tags; only its
-                // own delimiter ends it. An unfinished value is rejected at EOF.
-                let closeStart = raw.count - Self.qwenParameterClose.count
-                guard closeStart >= parameterValueStart, DS4Bytes.hasSuffix(raw, Self.qwenParameterClose) else {
-                    return
-                }
-                var valueStart = parameterValueStart
-                var valueEnd = closeStart
-                if valueStart < valueEnd, raw[valueStart] == DS4Bytes.newline {
-                    valueStart += 1
-                }
-                if valueEnd > valueStart, raw[valueEnd - 1] == DS4Bytes.newline {
-                    valueEnd -= 1
-                }
-                endValue(valueRange: valueStart..<valueEnd, closeEnd: raw.count)
-                continue
-            }
-
-            parsePosition = DS4Bytes.skipWhitespace(raw, from: parsePosition)
-            guard parsePosition < raw.count else {
-                return
-            }
-            let cursor = parsePosition
-            if afterCall {
-                if DS4Bytes.hasPrefix(raw, at: cursor, Self.toolCallOpen) {
-                    parsePosition += Self.toolCallOpen.count
-                    afterCall = false
-                    continue
-                }
-                if DS4Bytes.isPartialPrefix(raw, at: cursor, Self.toolCallOpen) {
-                    return
-                }
-                afterCall = false
-                state = .done
-                return
-            }
-
-            if currentName == nil {
-                guard DS4Bytes.hasPrefix(raw, at: cursor, Self.functionOpen) else {
-                    if DS4Bytes.isPartialPrefix(raw, at: cursor, Self.functionOpen) {
-                        return
-                    }
-                    fail("expected <function=...> in Qwen tool call")
-                    return
-                }
-                let nameStart = cursor + Self.functionOpen.count
-                guard let greaterThan = DS4Bytes.firstIndex(of: DS4Bytes.greaterThan, in: raw, from: nameStart) else {
-                    return
-                }
-                let name = DS4Bytes.trimmedRange(raw, nameStart..<greaterThan)
-                guard !name.isEmpty else {
-                    fail("Qwen tool call without function name")
-                    return
-                }
-                resetCurrent()
-                beginCall(name: DS4Bytes.string(raw[name]))
-                parsePosition = greaterThan + 1
-                continue
-            }
-
-            if DS4Bytes.hasPrefix(raw, at: cursor, Self.functionClose) {
-                let after = DS4Bytes.skipWhitespace(raw, from: cursor + Self.functionClose.count)
-                if after >= raw.count || DS4Bytes.isPartialPrefix(raw, at: after, Self.toolCallClose) {
-                    return
-                }
-                guard DS4Bytes.hasPrefix(raw, at: after, Self.toolCallClose) else {
-                    fail("expected </tool_call> after </function>")
-                    return
-                }
-                parsePosition = after + Self.toolCallClose.count
-                pushCurrent()
-                afterCall = true
-                continue
-            }
-            if DS4Bytes.isPartialPrefix(raw, at: cursor, Self.functionClose) {
-                return
-            }
-            guard DS4Bytes.hasPrefix(raw, at: cursor, Self.qwenParameterOpen) else {
-                if DS4Bytes.isPartialPrefix(raw, at: cursor, Self.qwenParameterOpen) {
-                    return
-                }
-                fail("expected <parameter=...> or </function> in Qwen tool call")
-                return
-            }
-            let keyStart = cursor + Self.qwenParameterOpen.count
-            guard let greaterThan = DS4Bytes.firstIndex(of: DS4Bytes.greaterThan, in: raw, from: keyStart) else {
-                return
-            }
-            let key = DS4Bytes.trimmedRange(raw, keyStart..<greaterThan)
-            guard !key.isEmpty else {
-                fail("empty <parameter=> name in Qwen tool call")
-                return
-            }
-            beginValue(name: DS4Bytes.string(raw[key]), isString: false, start: greaterThan + 1)
-        }
     }
 }

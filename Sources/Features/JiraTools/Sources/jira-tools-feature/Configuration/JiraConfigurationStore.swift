@@ -1,3 +1,4 @@
+import FeatureKit
 import Foundation
 
 struct JiraStoredConfiguration: Codable, Hashable, Sendable {
@@ -98,8 +99,8 @@ struct JiraStoredConfiguration: Codable, Hashable, Sendable {
 enum JiraConfigurationStore {
     private static let filename = "jira.json"
 
-    static func load(fileManager: FileManager = .default) throws -> JiraStoredConfiguration {
-        let url = configurationURL(fileManager: fileManager)
+    static func load() throws -> JiraStoredConfiguration {
+        let url = configurationURL()
         guard let data = try? Data(contentsOf: url) else { throw JiraToolsError.notConfigured }
         do {
             return try JSONDecoder().decode(JiraStoredConfiguration.self, from: data)
@@ -114,52 +115,18 @@ enum JiraConfigurationStore {
         }
     }
 
-    static func save(_ configuration: JiraStoredConfiguration, fileManager: FileManager = .default) throws {
-        let url = configurationURL(fileManager: fileManager)
-        try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    static func save(_ configuration: JiraStoredConfiguration) throws {
+        let url = configurationURL()
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(configuration)
         try data.write(to: url, options: [.atomic])
     }
 
-    private static func configurationURL(fileManager: FileManager = .default) -> URL {
-        JiraFeatureStorageDirectory
-            .supportDirectoryURL(fileManager: fileManager)
+    private static func configurationURL() -> URL {
+        FeatureSupportDirectory.url()
             .appendingPathComponent(filename)
             .standardizedFileURL
-    }
-}
-
-enum JiraFeatureStorageDirectory {
-    private static let supportDirectoryEnvironmentKey = "ZENCODE_SUPPORT_DIRECTORY"
-    private static let supportDirectoryName = ".zencode"
-
-    static func supportDirectoryURL(fileManager: FileManager = .default) -> URL {
-        if let configuredPath = normalizedPath(ProcessInfo.processInfo.environment[supportDirectoryEnvironmentKey]) {
-            return URL(fileURLWithPath: configuredPath, isDirectory: true)
-                .standardizedFileURL
-        }
-        return homeDirectoryURL(fileManager: fileManager)
-            .appendingPathComponent(supportDirectoryName, isDirectory: true)
-            .standardizedFileURL
-    }
-
-    private static func homeDirectoryURL(fileManager: FileManager) -> URL {
-        #if os(Windows)
-        if let profile = normalizedPath(ProcessInfo.processInfo.environment["USERPROFILE"]) {
-            return URL(fileURLWithPath: profile, isDirectory: true)
-        }
-        #else
-        if let home = normalizedPath(ProcessInfo.processInfo.environment["HOME"]) {
-            return URL(fileURLWithPath: home, isDirectory: true)
-        }
-        #endif
-        return fileManager.homeDirectoryForCurrentUser
-    }
-
-    private static func normalizedPath(_ value: String?) -> String? {
-        let trimmedValue = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmedValue.isEmpty ? nil : trimmedValue
     }
 }

@@ -87,9 +87,8 @@ struct MemoryEngineConfiguration: Sendable, Equatable {
     public var recallMinimumLexicalEvidenceRatio: Float?
     /// Minimum raw cosine to the first query embedding a seed needs to be
     /// *selected* through the semantic path. `nil` accepts the hits that passed
-    /// the semantic gate (z-score). The default `0.55` was measured on
-    /// `qwen/qwen3-embedding-8b` only: it applies when the embedder's model is
-    /// in ``recallSemanticThresholdModels`` and counts as `nil` otherwise.
+    /// the semantic gate (z-score). The calibrated defaults depend on the model
+    /// and prompt (see ``recallCosineThresholds(for:prompt:)``).
     /// Ignored when no semantic search ran for the prompt (no embedder,
     /// `includeSemantic` off, endpoint failure).
     public var recallMinimumSemanticSimilarity: Float?
@@ -100,10 +99,9 @@ struct MemoryEngineConfiguration: Sendable, Equatable {
     /// sits far from the query in the embedding space. An entry whose cosine
     /// reaches ``recallMinimumSemanticSimilarity`` (or, with none, that passed
     /// the semantic gate) is selected regardless of this value. `nil` puts no
-    /// floor on the cosine of a lexically supported entry. Like the other
-    /// cosine threshold the default `0.45` was measured on
-    /// `qwen/qwen3-embedding-8b` only and counts as `nil` for a model outside
-    /// ``recallSemanticThresholdModels``. It only applies to an entry that has
+    /// floor on the cosine of a lexically supported entry. The 8B default is
+    /// `0.45`; the 4B calibration is resolved separately. It only applies to
+    /// an entry that has
     /// a vector of the embedder's model while the semantic search ran for the
     /// prompt: otherwise the lexical evidence alone decides.
     public var recallLexicalSupportMinimumSimilarity: Float?
@@ -115,7 +113,7 @@ struct MemoryEngineConfiguration: Sendable, Equatable {
     /// another), so both thresholds count as `nil` and a hit that passed the
     /// semantic z-score gate is what counts as semantic support. An empty set
     /// means *never*; to apply the thresholds to every model use an explicit
-    /// `["*"]`. Default `["qwen/qwen3-embedding-8b"]`.
+    /// `["*"]`. Defaults to the two calibrated Qwen3 models.
     public var recallSemanticThresholdModels: Set<String>
     public var rrfRankConstant: Float
     public var boostSelectedBy: Float
@@ -144,7 +142,9 @@ struct MemoryEngineConfiguration: Sendable, Equatable {
     public static let defaultRecallMinimumLexicalEvidenceRatio: Float = 0.55
     public static let defaultRecallMinimumSemanticSimilarity: Float = 0.55
     public static let defaultRecallLexicalSupportMinimumSimilarity: Float = 0.45
-    public static let defaultRecallSemanticThresholdModels: Set<String> = ["qwen/qwen3-embedding-8b"]
+    private static let qwen4B = "qwen/qwen3-embedding-4b"
+    private static let qwen4BMinimumCosine: Float = 0.55
+    public static let defaultRecallSemanticThresholdModels: Set<String> = [qwen4B, "qwen/qwen3-embedding-8b"]
     /// The entry of ``recallSemanticThresholdModels`` that matches every model.
     public static let anyEmbeddingModel = "*"
 
@@ -159,6 +159,21 @@ struct MemoryEngineConfiguration: Sendable, Equatable {
             let normalized = entry.trimmingCharacters(in: .whitespacesAndNewlines)
             return normalized == Self.anyEmbeddingModel || normalized.lowercased() == wanted
         }
+    }
+
+    /// The 4B measurement (Docs/memory.md) supports a single floor for both
+    /// routes, but not for bare identifiers or commands. In that case retain
+    /// the z-score / lexical gate. Explicit experiments keep their own cutoffs.
+    func recallCosineThresholds(for modelID: String?, prompt: String) -> (semantic: Float?, lexicalSupport: Float?) {
+        guard appliesSemanticThresholds(toModelID: modelID) else { return (nil, nil) }
+        if modelID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == Self.qwen4B,
+           recallMinimumSemanticSimilarity == Self.defaultRecallMinimumSemanticSimilarity,
+           recallLexicalSupportMinimumSimilarity == Self.defaultRecallLexicalSupportMinimumSimilarity {
+            let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.contains(where: \.isWhitespace) else { return (nil, nil) }
+            return (Self.qwen4BMinimumCosine, Self.qwen4BMinimumCosine)
+        }
+        return (recallMinimumSemanticSimilarity, recallLexicalSupportMinimumSimilarity)
     }
 
     public init(
@@ -224,7 +239,7 @@ struct MemoryEngineConfiguration: Sendable, Equatable {
 /// in `zen --setup › Diagnostic logging`), so this always delivers one redacted
 /// ERROR line to an installed presentation sink or the preserved stderr
 /// descriptor (never stdout), plus an opt-in system-log copy; the channels are
-/// distinct by design. `stderrWriter` is a test seam for the fallback emission.
+/// distinct by design.
 package enum MemorySemanticFallbackDiagnostics {
     package typealias VisibleErrorSink = @Sendable (String) -> Void
 
@@ -243,39 +258,29 @@ package enum MemorySemanticFallbackDiagnostics {
         ZenLogger.formattedMessage(level: level, category: .memory, message: message) + "\n"
     }
 
-    static func emitVisibleError(
-        message: String,
-        stderrWriter: ((Data) throws -> Void)? = nil
-    ) {
-        emitVisible(level: .error, message: message, stderrWriter: stderrWriter)
+    static func emitVisibleError(message: String) {
+        emitVisible(level: .error, message: message)
     }
 
-    /// Same channels as ``emitVisibleError(message:stderrWriter:)`` at warning
+    /// Same channels as ``emitVisibleError(message:)`` at warning
     /// level: for degradations that keep working — recall paused, a semantic
     /// bound missed — which the operator should still see once.
-    static func emitVisibleWarning(
-        message: String,
-        stderrWriter: ((Data) throws -> Void)? = nil
-    ) {
-        emitVisible(level: .warning, message: message, stderrWriter: stderrWriter)
+    static func emitVisibleWarning(message: String) {
+        emitVisible(level: .warning, message: message)
     }
 
     private static func emitVisible(
         level: ZenLogLevel,
-        message: String,
-        stderrWriter: ((Data) throws -> Void)?
+        message: String
     ) {
         let line = visibleLine(message: message, level: level)
-        let data = Data(line.utf8)
-        if let stderrWriter {
-            try? stderrWriter(data)
-        } else if let sink = visibleErrorSinks.withLock({ $0.last?.sink }) {
+        if let sink = visibleErrorSinks.withLock({ $0.last?.sink }) {
             sink(line)
         } else if !AppStorageDirectory.isRunningUnderTestHarness {
             // The raw descriptor is the production fallback; under the test
             // harness a line nobody captures would only clutter the runner's
-            // output (the writer seam above stays available to tests).
-            try? AgentOutput.standardError.write(contentsOf: data)
+            // output.
+            try? AgentOutput.standardError.write(contentsOf: Data(line.utf8))
         }
         // Opt-in system-log copy, separate from the always-written visible line.
         if level == .warning {

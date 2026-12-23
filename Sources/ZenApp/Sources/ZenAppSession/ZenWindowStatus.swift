@@ -13,7 +13,7 @@ import ZenCODECore
 /// What the status bar of a window shows, as the terminal's status bar.
 public struct ZenWindowStatus: Equatable, Sendable {
     /// A turn is generating (`ChatTurnState.isGenerating`).
-    public var isGenerating: Bool
+    public var isGenerating: Bool = false
     /// When the turn that generates, or generated last, started.
     public var turnStartedAt: Date?
     /// The model of the next turn, named as the terminal names it: the
@@ -39,28 +39,7 @@ public struct ZenWindowStatus: Equatable, Sendable {
     /// window (``ZenAppRuntime/localExecAccessMode``).
     public var localExecAccessMode: AgentLocalExecAccessMode
 
-    public init(
-        isGenerating: Bool = false,
-        turnStartedAt: Date? = nil,
-        modelID: String? = nil,
-        thinking: AgentThinkingSelection? = nil,
-        agentName: String? = nil,
-        metrics: DirectAgentGenerationMetrics? = nil,
-        contextWindow: DirectAgentContextWindowStatus? = nil,
-        subscriptionUsage: DirectAgentSubscriptionUsageStatus? = nil,
-        gitStatus: TerminalGitStatusSummary? = nil,
-        workspace: URL,
-        localExecAccessMode: AgentLocalExecAccessMode = .standard
-    ) {
-        self.isGenerating = isGenerating
-        self.turnStartedAt = turnStartedAt
-        self.modelID = modelID
-        self.thinking = thinking
-        self.agentName = agentName
-        self.metrics = metrics
-        self.contextWindow = contextWindow
-        self.subscriptionUsage = subscriptionUsage
-        self.gitStatus = gitStatus
+    public init(workspace: URL, localExecAccessMode: AgentLocalExecAccessMode = .standard) {
         self.workspace = workspace
         self.localExecAccessMode = localExecAccessMode
     }
@@ -90,11 +69,10 @@ public struct ZenStartupSummary: Equatable, Sendable {
 
 /// A prompt waiting in a window's queue until the running line ends.
 public struct ZenQueuedLine: Identifiable, Equatable, Sendable {
-    public let id: UUID
+    public let id: UUID = UUID()
     public let text: String
 
-    public init(id: UUID = UUID(), text: String) {
-        self.id = id
+    public init(text: String) {
         self.text = text
     }
 }

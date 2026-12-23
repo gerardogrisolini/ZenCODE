@@ -164,7 +164,6 @@ extension TerminalStatusBar {
             - inputPanelSuggestionRowCountLocked(state: &state)
             - 1
         return Self.sharedChatReaderReservedRows(
-            isOpen: true,
             availableRows: available,
             dockRowCount: dock.rows(width: statusBoxContentWidthLocked(state: &state)).count
         )
@@ -173,14 +172,9 @@ extension TerminalStatusBar {
     /// The rows an open reader claims when `availableRows` are left in the
     /// bottom-panel budget and its selected message needs `dockRowCount` rows:
     /// header, body and footer together, or its header alone when those do not
-    /// fit, or nothing when the budget is gone. A closed reader has no visible
-    /// state at all, whatever the messages it retains: it claims no row.
-    static func sharedChatReaderReservedRows(
-        isOpen: Bool,
-        availableRows: Int,
-        dockRowCount: Int
-    ) -> Int {
-        guard isOpen, availableRows > 0 else { return 0 }
+    /// fit, or nothing when the budget is gone.
+    static func sharedChatReaderReservedRows(availableRows: Int, dockRowCount: Int) -> Int {
+        guard availableRows > 0 else { return 0 }
         let fullDockRows = min(8, max(1, dockRowCount) + 2, availableRows)
         return fullDockRows >= 3 ? fullDockRows : 1
     }
@@ -259,236 +253,6 @@ extension TerminalStatusBar {
         }
         sequence += "\u{1B}8"
         return sequence
-    }
-
-    func inputPanelRenderSequenceLocked(state: inout State) -> String {
-        guard let inputPanelState = state.inputPanelState else {
-            return ""
-        }
-
-        let reservedRows = reservedBottomRowsLocked(state: &state)
-        let topRow = max(1, state.row - reservedRows + 1) + sharedChatReaderReservedRowsLocked(state: &state)
-        let boxWidth = statusBoxWidthLocked(state: &state)
-        let orange = TerminalStyle.Chrome.promptBorder
-        let dim = TerminalStyle.Chrome.suggestion
-        let reset = TerminalStyle.reset
-        let horizontalRule = String(repeating: "─", count: max(0, boxWidth - 2))
-        let contentWidth = statusBoxContentWidthLocked(state: &state)
-        let inputRows = inputPanelDisplayRowsLocked(
-            state: &state,
-            text: inputPanelState.text,
-            cursorIndex: inputPanelState.cursorIndex
-        )
-        let suggestionRows = inputPanelSuggestionRowsLocked(
-            state: &state,
-            lines: inputPanelState.suggestionLines,
-            selectedIndex: inputPanelState.suggestionSelectedIndex
-        )
-        let modeLine = Self.padded(
-            Self.inputPanelModeLineText(
-                modeText: inputPanelState.modeText,
-                helpText: inputPanelState.helpText,
-                compactHelpText: inputPanelState.compactHelpText,
-                sharedChatBadge: sharedChatReaderModeRowBadgeLocked(state: &state),
-                prioritizesModeText: inputPanelState.prioritizesModeText,
-                width: contentWidth
-            ),
-            width: contentWidth
-        )
-
-        let inputSequence = inputRows.enumerated().map { offset, inputRow in
-            [
-                "\u{1B}[\(topRow + offset + 1);1H",
-                "\u{1B}[2K",
-                orange,
-                "│",
-                reset,
-                " ",
-                inputRow,
-                " ",
-                orange,
-                "│",
-                reset
-            ].joined()
-        }.joined()
-        let suggestionSequence = suggestionRows.enumerated().map { offset, suggestionRow in
-            [
-                "\u{1B}[\(topRow + inputRows.count + offset + 1);1H",
-                "\u{1B}[2K",
-                orange,
-                "│",
-                reset,
-                " ",
-                dim,
-                suggestionRow,
-                reset,
-                " ",
-                orange,
-                "│",
-                reset
-            ].joined()
-        }.joined()
-        let modeRow = topRow + inputRows.count + suggestionRows.count + 1
-        let parts = [
-            "\u{1B}7",
-            "\u{1B}[\(topRow);1H",
-            "\u{1B}[2K",
-            Self.inputPanelTopBorder(width: boxWidth, badges: state.composerBadges),
-            inputSequence,
-            suggestionSequence,
-            "\u{1B}[\(modeRow);1H",
-            "\u{1B}[2K",
-            orange,
-            "│",
-            reset,
-            " ",
-            dim,
-            modeLine,
-            reset,
-            " ",
-            orange,
-            "│",
-            reset,
-            "\u{1B}[\(modeRow + 1);1H",
-            "\u{1B}[2K",
-            orange,
-            "├",
-            horizontalRule,
-            "┤",
-            reset,
-            "\u{1B}8"
-        ]
-        return parts.joined()
-    }
-
-    static func inputPanelModeLineText(
-        modeText: String,
-        helpText: String,
-        compactHelpText: String?,
-        sharedChatBadge: String? = nil,
-        prioritizesModeText: Bool = false,
-        width: Int
-    ) -> String {
-        // Normally chat leads because this badge is the last indicator when an
-        // open reader cannot fit. During the picker the selected accent takes
-        // priority: with zero suggestion rows the mode text is its only visible
-        // location.
-        let modeAndBadge: String
-        if let sharedChatBadge {
-            modeAndBadge = prioritizesModeText
-                ? "\(modeText) · \(sharedChatBadge)"
-                : "\(sharedChatBadge) · \(modeText)"
-        } else {
-            modeAndBadge = modeText
-        }
-        let fullText = "\(modeAndBadge) · \(helpText)"
-        guard visibleCharacterCount(fullText) > width,
-              let compactHelpText else {
-            return fit(fullText, width: width)
-        }
-        return fit("\(modeAndBadge) · \(compactHelpText)", width: width)
-    }
-
-    /// The most a composer badge counts: a larger number reads `99+`, as in
-    /// the macOS toolbar.
-    static let composerBadgeLimit = 99
-
-    /// The top border of the input panel, exactly `width` columns wide, with
-    /// the unread counters of the shared chat and of the artifacts as badges
-    /// at its right end.
-    ///
-    /// Without a count the border is the plain frame, as it always was. With
-    /// counts it reads `╭──────── Chat 2 ─ Artifacts 4 ─╮`: each chip is
-    /// ` Chat 2 ` with the label and the count the macOS toolbar shows, in
-    /// bold foreground on the neutral terminal background, in the colour of
-    /// what it counts — the shared-chat palette's title for Chat and a muted
-    /// orange for Artifacts. A count above ``composerBadgeLimit`` reads `99+`,
-    /// zero hides its chip, and a border that would not fit loses the Artifacts
-    /// chip first and then the Chat one. The frame keeps both corners, the rule
-    /// before the first chip and the one before the right corner, and never
-    /// abbreviates a label.
-    static func inputPanelTopBorder(
-        width: Int,
-        badges: ComposerBadges,
-        appearance: TerminalMarkdownPalette.Appearance = TerminalMarkdownPalette.detected.appearance
-    ) -> String {
-        let boxWidth = max(2, width)
-        var chips = [
-            ComposerBadge(
-                label: "Chat",
-                unreadCount: badges.chatUnread,
-                color: TerminalStyle.SharedChat.palette(for: appearance).title
-            ),
-            ComposerBadge(
-                label: "Artifacts",
-                unreadCount: badges.artifactsUnread,
-                color: TerminalStyle.Chrome.composerArtifactsBadge(for: appearance)
-            )
-        ].filter { $0.unreadCount > 0 }
-        while !chips.isEmpty, !inputPanelTopBorderFits(width: boxWidth, badges: chips) {
-            chips.removeLast()
-        }
-        return composedTopBorder(width: boxWidth, badges: chips)
-    }
-
-    /// The chip of a badge: ` Chat 2 `, or ` Chat 99+ ` past
-    /// ``composerBadgeLimit``; `nil` at zero, when the badge is hidden. The
-    /// spaces are part of the chip.
-    static func composerBadgeText(_ badge: ComposerBadge) -> String? {
-        guard badge.unreadCount > 0 else { return nil }
-        let count = badge.unreadCount > composerBadgeLimit
-            ? "\(composerBadgeLimit)+"
-            : "\(badge.unreadCount)"
-        return " \(badge.label) \(count) "
-    }
-
-    /// Whether a top border of `width` columns holds `badges` with a rule
-    /// before the first chip, one between two chips, and one before the right
-    /// corner.
-    static func inputPanelTopBorderFits(width: Int, badges: [ComposerBadge]) -> Bool {
-        guard !badges.isEmpty else { return width >= 2 }
-        return width >= composedTopBorderWidth(badges: badges)
-    }
-
-    /// The narrowest top border that holds `badges`.
-    static func composedTopBorderWidth(badges: [ComposerBadge]) -> Int {
-        let chipsWidth = badges.compactMap(composerBadgeText).reduce(0) { width, chip in
-            width + TerminalTextMetrics.displayWidth(chip)
-        }
-        // The two corners, the rule before the first chip, and one rule after
-        // each chip (between two chips, and before the right corner).
-        return 2 + 1 + chipsWidth + badges.count
-    }
-
-    /// `╭──── <chip> ─ <chip> ─╮`: the frame in the composer's colour with
-    /// `badges` at its right end.
-    static func composedTopBorder(width: Int, badges: [ComposerBadge]) -> String {
-        let frame = TerminalStyle.Chrome.promptBorder
-        let reset = TerminalStyle.reset
-        let chips = badges.compactMap { badge in
-            composerBadgeText(badge).map { (text: $0, color: badge.color) }
-        }
-        guard !chips.isEmpty else {
-            return frame + "╭" + String(repeating: "─", count: max(0, width - 2)) + "╮" + reset
-        }
-        let chipsWidth = chips.reduce(0) { width, chip in
-            width + TerminalTextMetrics.displayWidth(chip.text)
-        }
-        let leadingRule = width - 2 - chipsWidth - chips.count
-        var border = frame + "╭" + String(repeating: "─", count: max(0, leadingRule))
-        for (index, chip) in chips.enumerated() {
-            if index > 0 {
-                border += frame + "─"
-            }
-            border += reset
-                + chip.color
-                + TerminalStyle.Attribute.bold
-                + chip.text
-                + reset
-                + frame
-        }
-        border += "─" + "╮" + reset
-        return border
     }
 
     func statusRenderSequenceLocked(state: inout State) -> String {
@@ -613,5 +377,4 @@ extension TerminalStatusBar {
         }
         return styledStatusText([StatusLineRun(glyph, style: indicator.style)])
     }
-
 }

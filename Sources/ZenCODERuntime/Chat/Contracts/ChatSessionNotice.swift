@@ -5,21 +5,6 @@
 //  Created by Gerardo Grisolini on 30/05/26.
 //
 
-/// The channel a text presenter writes a notice on. It carries the tone the
-/// terminal gives the message (`writeSystemMessage`, `writeFailureMessage`, or
-/// `writeMarkdownMessage`); a channel without that distinction treats the
-/// first two alike, and one that does not render Markdown writes the text of
-/// a ``markdown`` notice as it is.
-public enum ChatSessionNoticeChannel: Sendable, Equatable {
-    /// An outcome, status, list, or usage line.
-    case system
-    /// A refusal or an error.
-    case failure
-    /// Markdown (a table, a plan, a task description) that the terminal
-    /// renders with its Markdown formatter.
-    case markdown
-}
-
 /// The outcome of a session operation, selection command, or shared slash
 /// command, with the payload a channel needs to present it.
 ///
@@ -119,6 +104,12 @@ public enum ChatSessionNotice: Sendable, Equatable {
     /// No skill is installed to select or uninstall (`chooseSkills()`,
     /// `uninstallSkillsInteractively`).
     case noPromptSkillsInstalled
+    /// What the skill catalog could not load, one line per file, folder, or
+    /// link left out (`chooseSkills()`).
+    case skillCatalogIssues([PromptSkillCatalogIssue])
+    /// The selection names skills that are not installed, so the session runs
+    /// without them (`selectAgent(_:)`, `loadSavedSession`, `chooseSkills()`).
+    case skillsNotInstalled([String])
     /// The uninstall menu was confirmed with nothing ticked
     /// (`uninstallSkillsInteractively`).
     case noSkillsSelectedForUninstall
@@ -507,97 +498,4 @@ public enum ChatSessionNotice: Sendable, Equatable {
     /// (`selectAttachmentURLsInteractively`). Raised by the host that owns the
     /// picker.
     case noAttachableFiles(directoryPath: String)
-}
-
-/// An operation that needs an interactive host, with the list the terminal
-/// prints when it has no interactive terminal.
-///
-/// The text of each case is the whole non-interactive output of its command,
-/// usage line included, except for ``skillUninstall``, whose refusal is a
-/// failure message that the `/skills` usage line (``ChatSessionNotice/skillSelectionUsage``)
-/// follows as a separate notice.
-public enum ChatInteractiveOperation: Sendable, Equatable {
-    /// `/models`: the model list, then `Model selection requires an interactive
-    /// terminal.` (`ChatSessionController.runModelsCommand(line:)`).
-    case modelSelection(models: [AgentSettingsModelManifest], selectedModelID: String?)
-    /// `/think`: the thinking levels of `model`, then `Thinking selection
-    /// requires an interactive terminal.` (`ChatSessionController.runThinkCommand(line:)`).
-    case thinkingSelection(
-        model: AgentSettingsModelManifest,
-        options: [AgentThinkingSelection],
-        selected: AgentThinkingSelection?
-    )
-    /// `/agents`: the selected agent, the agent list, then the usage line
-    /// (`ChatSessionController.runAgentsCommand(line:)`).
-    case agentSelection(agents: [AgentProfile], selected: AgentProfile?, manifestPath: String)
-    /// `/tools`: the active tools, then the usage line (`handleToolsCommand`).
-    case toolSelection(ChatActiveToolsSummary)
-    /// `/skills`: the selected skills, then the usage line
-    /// (`chooseSkills()`).
-    case skillSelection(selected: [PromptSkill])
-    /// `/skills uninstall`: `ZenCODE: /skills uninstall requires an interactive
-    /// terminal.` on the failure channel (`uninstallSkillsInteractively`).
-    case skillUninstall
-    /// `/sessions`: the saved sessions, then the usage block
-    /// (`ChatSessionController.savedSessionListCommand()`).
-    case savedSessionSelection([ChatSavedSessionSummary], activeName: String?)
-    /// `/sessions delete`: the saved sessions, then the usage block
-    /// (`ChatSessionController.savedSessionDeleteCommand()`).
-    case savedSessionDeletion([ChatSavedSessionSummary], activeName: String?)
-    /// `/open` without an argument: the files and URLs of the conversation,
-    /// then `Selecting an item to open requires an interactive terminal.`
-    /// (`runOpenCommand(line:)`).
-    case openSelection(candidates: [ChatOpenCandidate])
-    /// `/attach` without a path: `ZenCODE: /attach without a path requires an
-    /// interactive terminal.`, then the usage block, all on the system channel
-    /// (`runAttachCommand(line:)`).
-    case attachmentSelection
-
-    public var channel: ChatSessionNoticeChannel {
-        switch self {
-        case .skillUninstall:
-            return .failure
-        case .modelSelection,
-             .thinkingSelection,
-             .agentSelection,
-             .toolSelection,
-             .skillSelection,
-             .savedSessionSelection,
-             .savedSessionDeletion,
-             .openSelection,
-             .attachmentSelection:
-            return .system
-        }
-    }
-}
-
-/// The DS4 KV checkpoint outcomes of saving and loading a session.
-public enum ChatEngineCheckpointNotice: Sendable, Equatable {
-    /// The checkpoint was written next to the saved session.
-    case saved
-    /// Nothing was written: the session holds images.
-    case skippedImages
-    /// Nothing was written: the engine holds no live state for the session.
-    case skippedNoLiveState
-    /// Writing the checkpoint failed; the saved session stays valid. Failure
-    /// channel.
-    case saveFailed(description: String)
-    /// A progress status the backend reported while restoring.
-    case status(String)
-    /// The checkpoint was loaded.
-    case restored
-    /// The checkpoint does not match the open model; the prompt is evaluated
-    /// again.
-    case incompatible
-    /// Loading the checkpoint failed; the session still loads. Failure channel.
-    case restoreFailed(reason: String)
-
-    public var channel: ChatSessionNoticeChannel {
-        switch self {
-        case .saveFailed, .restoreFailed:
-            return .failure
-        case .saved, .skippedImages, .skippedNoLiveState, .status, .restored, .incompatible:
-            return .system
-        }
-    }
 }

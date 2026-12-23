@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 import ZenCODERuntime
 
 /// Drives the `/subagent` detail panel (``TerminalSubAgentDetailPanel``): it
@@ -60,7 +59,7 @@ import ZenCODERuntime
 /// ``Environment/onClosed``, ``Environment/modeDidChange`` or
 /// ``Environment/readAloud`` again, not even from a read still in flight.
 @ChatSessionActor
-final class TerminalSubAgentDetailController {
+final class TerminalSubAgentDetailController: TerminalPanelController {
     /// Why the panel closed.
     enum CloseReason: Sendable, Equatable {
         /// The operator dismissed the panel (Esc in the agent list or in the
@@ -81,9 +80,9 @@ final class TerminalSubAgentDetailController {
 
     // MARK: State
 
-    private let environment: Environment
+    let environment: Environment
     /// The panel as the last frame drew it.
-    private(set) var panel = TerminalSubAgentDetailPanel()
+    var panel = TerminalSubAgentDetailPanel()
     /// Whether the panel opened on the agent list (``open(choosing:)``), so
     /// that `Esc` in an agent's detail goes back to it. `false` for a panel
     /// that opened directly on an agent (``open(agentID:snapshot:)``), which
@@ -96,10 +95,6 @@ final class TerminalSubAgentDetailController {
     private(set) var snapshot: DirectSubAgentRuntime.AgentSnapshot?
     /// ``stop()`` ran: the controller calls nothing from now on.
     private(set) var isStopped = false
-    /// The transcript reads, for tests.
-    private(set) var transcriptReadCount = 0
-    /// The transcript renderings (the cache missed), for tests.
-    private(set) var transcriptRenderCount = 0
 
     /// The snapshots the agent list opened with.
     private var choiceSnapshots: [DirectSubAgentRuntime.AgentSnapshot] = []
@@ -126,17 +121,12 @@ final class TerminalSubAgentDetailController {
     private var followTask: Task<Void, Never>?
     /// The viewport checks: the poll, the resize subscription, and the
     /// viewport of the last frame presented.
-    private let viewportWatch: TerminalPanelViewportWatch
+    let viewportWatch: TerminalPanelViewportWatch
+    var detailFollowsItsEnd: Bool { true }
 
     init(environment: Environment) {
         self.environment = environment
-        viewportWatch = TerminalPanelViewportWatch(
-            viewport: environment.viewport,
-            isCancelled: environment.isCancelled,
-            sleep: environment.sleep,
-            pollInterval: environment.viewportPollInterval,
-            subscribeResize: environment.subscribeResize
-        )
+        viewportWatch = environment.makeViewportWatch()
     }
 
     // MARK: - Opening and closing
@@ -177,45 +167,24 @@ final class TerminalSubAgentDetailController {
     /// closes the detail just opened. Every other key is ignored, and so is
     /// every key after ``stop()``.
     func handle(_ action: TerminalSubAgentDetailAction) async {
-        guard !isStopped else { return }
-        switch panel.mode {
-        case let .choosing(entries, focusedIndex):
-            switch action {
-            case .scrollUp, .focusPrevious:
-                let previousMode = panel.mode
-                panel.apply(.focusPrevious, frameRows: environment.viewport().rows)
-                guard panel.mode != previousMode else { return }
-                render()
-            case .scrollDown, .focusNext:
-                let previousMode = panel.mode
-                panel.apply(.focusNext, frameRows: environment.viewport().rows)
-                guard panel.mode != previousMode else { return }
-                render()
-            case .confirm:
-                guard !entries.isEmpty else { return }
-                let agentID = entries[min(max(0, focusedIndex), entries.count - 1)].id
-                show(agentID: agentID, snapshot: choiceSnapshots.first { $0.id == agentID })
-                await environment.modeDidChange(false)
-            case .close, .closeList:
+        guard await !handleShared(action) else { return }
+        switch (panel.mode, action) {
+        case let (.choosing(entries, focusedIndex), .confirm):
+            guard !entries.isEmpty else { return }
+            let agentID = entries[min(max(0, focusedIndex), entries.count - 1)].id
+            show(agentID: agentID, snapshot: choiceSnapshots.first { $0.id == agentID })
+            await environment.modeDidChange(false)
+        case (.choosing, .close), (.choosing, .closeList):
+            await close(reason: .dismissed)
+        case (.showing, .close):
+            guard returnsToList, !choiceSnapshots.isEmpty else {
                 await close(reason: .dismissed)
-            case .pageUp, .pageDown, .top, .bottom, .memoryEntry, .memorySearch, .toggleWholeFile:
                 return
             }
-        case .showing:
-            switch action {
-            case .scrollUp, .scrollDown, .pageUp, .pageDown, .top, .bottom:
-                panel.apply(action, frameRows: environment.viewport().rows)
-                render()
-            case .close:
-                guard returnsToList, !choiceSnapshots.isEmpty else {
-                    await close(reason: .dismissed)
-                    return
-                }
-                showList(focusing: agentID)
-                await environment.modeDidChange(true)
-            case .focusPrevious, .focusNext, .confirm, .closeList, .memoryEntry, .memorySearch, .toggleWholeFile:
-                return
-            }
+            showList(focusing: agentID)
+            await environment.modeDidChange(true)
+        default:
+            return
         }
     }
 
@@ -227,15 +196,6 @@ final class TerminalSubAgentDetailController {
         isStopped = true
         endFollowing()
         viewportWatch.stop()
-    }
-
-    /// Stops the controller, then reports `reason` through
-    /// ``Environment/onClosed``. Only the first call after the controller
-    /// opened reports; a call after ``stop()`` does nothing.
-    func close(reason: CloseReason) async {
-        guard !isStopped else { return }
-        stop()
-        await environment.onClosed(reason)
     }
 
     // MARK: - Following
@@ -362,7 +322,6 @@ final class TerminalSubAgentDetailController {
         guard isFollowing(following), let agentID else { return }
         startedReadCount &+= 1
         let read = startedReadCount
-        transcriptReadCount += 1
         let transcript = await environment.transcript(agentID)
         guard isFollowing(following), !Task.isCancelled else { return }
         var answers: [String] = []
@@ -386,31 +345,11 @@ final class TerminalSubAgentDetailController {
         }
     }
 
-    // MARK: - Viewport
-
-    /// Starts the viewport checks: a poll every
-    /// ``Environment/viewportPollInterval`` and one at every resize signal.
-    private func watchViewport() {
-        guard !isStopped else { return }
-        viewportWatch.start(
-            isActive: { [weak self] in self.map { !$0.isStopped } ?? false },
-            layoutUnavailable: { [weak self] in await self?.close(reason: .layoutUnavailable) },
-            redraw: { [weak self] in self?.render() }
-        )
-    }
-
     // MARK: - Rendering
-
-    /// Draws the panel again for the current viewport, without reading
-    /// anything: what changed is outside the panel's own data, the
-    /// shared-chat badge of the bottom border. Does nothing after ``stop()``.
-    func redraw() {
-        render()
-    }
 
     /// Draws the panel for the current viewport and presents it, with
     /// ``border`` in its bottom border.
-    private func render() {
+    func render() {
         guard !isStopped else { return }
         let viewport = viewportWatch.frameViewport()
         var headerRows: [String] = []
@@ -421,8 +360,7 @@ final class TerminalSubAgentDetailController {
             headerRows = header(width: width)
             bodyRows = body(width: width)
         }
-        panel.replace(headerRows: headerRows, bodyRows: bodyRows, frameRows: viewport.rows)
-        environment.present(panel.frameLines(rows: viewport.rows, columns: viewport.columns, border: border))
+        present(headerRows: headerRows, bodyRows: bodyRows, viewport: viewport)
     }
 
     /// What the bottom border says now: the unread shared-chat messages and
@@ -487,7 +425,6 @@ final class TerminalSubAgentDetailController {
         if let transcriptRows, transcriptRows.revision == kindsRevision, transcriptRows.width == width {
             return transcriptRows.rows
         }
-        transcriptRenderCount += 1
         let rows = TerminalChat.renderSubAgentTranscriptRows(
             kinds,
             toolDurations: toolDurations,

@@ -271,9 +271,9 @@ extension WebToolsSupport {
 
     /// Caps `text` at ``maxSnippetCharacters`` characters, ending with an
     /// ellipsis when it was cut.
-    static func cappedSnippet(_ text: String, maxCharacters: Int = maxSnippetCharacters) -> String {
-        guard text.count > maxCharacters else { return text }
-        let cut = String(text.prefix(max(maxCharacters - 1, 0)))
+    static func cappedSnippet(_ text: String) -> String {
+        guard text.count > maxSnippetCharacters else { return text }
+        let cut = String(text.prefix(max(maxSnippetCharacters - 1, 0)))
         return cut.trimmingCharacters(in: .whitespacesAndNewlines) + "\u{2026}"
     }
 

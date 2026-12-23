@@ -139,10 +139,6 @@ struct PresentationTable: Sendable, Equatable {
 struct PresentationText: Sendable, Equatable {
     var runs: [PresentationTextRun]
 
-    init(runs: [PresentationTextRun]) {
-        self.runs = runs
-    }
-
     var plainText: String { runs.map(\.plainText).joined() }
 }
 

@@ -29,7 +29,7 @@ import ZenPackageMetadata
 /// The process side is thin (``runProcess(configuration:backendFactory:)``):
 /// SIGHUP ignored, standard input from `/dev/null`, the safe output of
 /// ``ZenCODETelegramProcess``, and the stop signals of
-/// ``ZenCODETelegramSignalMonitor``. The rest is ``run(configuration:log:stopSignals:makeSessionRunner:telegramTransportFactory:didStart:)``,
+/// ``ZenCODETelegramSignalMonitor``. The rest is ``run(configuration:log:stopSignals:makeSessionRunner:)``,
 /// which a test drives with a stream of its own, a log sink, and a scripted
 /// transport.
 ///
@@ -78,7 +78,6 @@ enum ZenCODETelegramRunner {
     }
 
     private enum RunEvent: Sendable {
-        case started
         case startupFailed(any Error)
         case stopRequested(ZenCODETelegramStopSignal)
     }
@@ -89,11 +88,11 @@ enum ZenCODETelegramRunner {
     /// Telegram must be set up (paired) before anything else starts. The
     /// startup (``ZenCODETelegramSession/start()``) runs while the stop is
     /// awaited: a stop that arrives first cancels it. Once Telegram drives
-    /// the slot, the startup reports it (`didStart`) and then, in the same
-    /// task, offers in the chat the task graphs earlier sessions left
-    /// incomplete (``ZenCODETelegramSession/offerResumableTaskGraphs()``), so
-    /// neither `didStart` nor the stop waits for the operator's answer: a
-    /// stop cancels the startup task, which withdraws the menu. A stop logs
+    /// the slot, the same task offers in the chat the task graphs earlier
+    /// sessions left incomplete
+    /// (``ZenCODETelegramSession/offerResumableTaskGraphs()``), so the stop
+    /// never waits for the operator's answer: it cancels the startup task,
+    /// which withdraws the menu. A stop logs
     /// `Stopping (<signal>).`, ends the session
     /// (``ZenCODETelegramSession/stop()``), and logs `Stopped.`; a failed
     /// startup logs its error and ends the session.
@@ -101,17 +100,12 @@ enum ZenCODETelegramRunner {
     /// - Parameters:
     ///   - makeSessionRunner: Builds the runner with the default consent of
     ///     its gated tool calls, the slot's authorizer.
-    ///   - telegramTransportFactory: The Bot API transport; `nil` is the
-    ///     production one.
-    ///   - didStart: Called once the slot is driven by Telegram (a test seam).
     @ChatSessionActor
     static func run(
         configuration: AgentConfiguration,
         log: ZenCODETelegramLog,
         stopSignals: AsyncStream<ZenCODETelegramStopSignal>,
-        makeSessionRunner: @Sendable (@escaping AgentToolAuthorizationHandler) -> AgentCoreSessionRunner,
-        telegramTransportFactory: (@Sendable () -> any TelegramHTTPTransport)? = nil,
-        didStart: (@ChatSessionActor (ZenCODETelegramSession) async -> Void)? = nil
+        makeSessionRunner: @Sendable (@escaping AgentToolAuthorizationHandler) -> AgentCoreSessionRunner
     ) async -> Int32 {
         guard AgentSettingsManifestStore.load()?.telegram?.isEnabled == true else {
             log.log(fatalErrorText(for: ZenCODETelegramRunnerError.telegramNotSetUp))
@@ -122,8 +116,7 @@ enum ZenCODETelegramRunner {
             session = try ZenCODETelegramSession(
                 configuration: configuration,
                 log: log,
-                makeSessionRunner: makeSessionRunner,
-                telegramTransportFactory: telegramTransportFactory
+                makeSessionRunner: makeSessionRunner
             )
         } catch {
             log.log(fatalErrorText(for: error))
@@ -134,7 +127,6 @@ enum ZenCODETelegramRunner {
         let startup = Task(name: "ZenCODE.Telegram.startup") { @ChatSessionActor in
             do {
                 try await session.start()
-                continuation.yield(.started)
             } catch {
                 continuation.yield(.startupFailed(error))
                 return
@@ -154,8 +146,6 @@ enum ZenCODETelegramRunner {
 
         for await event in events {
             switch event {
-            case .started:
-                await didStart?(session)
             case let .startupFailed(error):
                 log.log(fatalErrorText(for: error))
                 await session.stop()
@@ -241,8 +231,7 @@ final class ZenCODETelegramSession {
     init(
         configuration: AgentConfiguration,
         log: ZenCODETelegramLog,
-        makeSessionRunner: @Sendable (@escaping AgentToolAuthorizationHandler) -> AgentCoreSessionRunner,
-        telegramTransportFactory: (@Sendable () -> any TelegramHTTPTransport)?
+        makeSessionRunner: @Sendable (@escaping AgentToolAuthorizationHandler) -> AgentCoreSessionRunner
     ) throws {
         self.configuration = configuration
         self.log = log
@@ -260,9 +249,6 @@ final class ZenCODETelegramSession {
             ),
             sleepAssertionReason: ZenCODETelegramRunner.sleepAssertionReason
         )
-        if let telegramTransportFactory {
-            host.telegramTransportFactory = telegramTransportFactory
-        }
         let channelHooks = ZenCODETelegramChannelHooks()
         let descriptor = ChatSlotDescriptor(
             identity: .telegram,

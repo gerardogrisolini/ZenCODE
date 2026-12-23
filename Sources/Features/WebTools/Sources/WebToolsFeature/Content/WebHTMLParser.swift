@@ -20,8 +20,8 @@ enum WebHTMLParser {
     /// deeper than this however malicious the input is.
     static let maximumTreeDepth = 512
 
-    static func parse(_ html: String, maxInputBytes: Int = defaultMaxInputBytes) -> WebHTMLNode {
-        let limit = max(0, maxInputBytes)
+    static func parse(_ html: String) -> WebHTMLNode {
+        let limit = max(0, defaultMaxInputBytes)
         let utf8 = html.utf8
         let bytes: [UInt8] = utf8.count > limit ? Array(utf8.prefix(limit)) : Array(utf8)
         return bytes.withUnsafeBufferPointer { buffer in

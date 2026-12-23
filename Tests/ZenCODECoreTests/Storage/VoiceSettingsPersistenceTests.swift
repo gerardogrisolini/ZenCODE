@@ -111,11 +111,11 @@ struct VoiceSettingsPersistenceTests {
         #expect((manifest.voice?.isConfigured ?? false) == enabled)
     }
 
-    private static func decode(_ fixture: String) throws -> AgentSettingsManifest {
+    static func decode(_ fixture: String) throws -> AgentSettingsManifest {
         try JSONDecoder().decode(AgentSettingsManifest.self, from: Data(fixture.utf8))
     }
 
-    private static func encodedObject(_ manifest: AgentSettingsManifest) throws -> [String: Any] {
+    static func encodedObject(_ manifest: AgentSettingsManifest) throws -> [String: Any] {
         try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(manifest)) as? [String: Any])
     }
 }

@@ -125,17 +125,6 @@ package struct RealtimeToolCall: Sendable, Equatable {
         }
     }
 
-    /// Builds a call from an already parsed arguments dictionary, as Gemini
-    /// sends it. A dictionary that cannot be represented as JSON yields empty,
-    /// invalid arguments.
-    package init(id: String, wireName: String, argumentsObject: [String: Any]) {
-        if case let .object(object)? = RealtimeWireJSON.jsonValue(argumentsObject) {
-            self.init(id: id, wireName: wireName, arguments: object)
-        } else {
-            self.init(id: id, wireName: wireName, arguments: [:], argumentsAreValid: false)
-        }
-    }
-
     /// The arguments as a JSON-compatible dictionary, materialized on demand.
     package var argumentsObject: [String: Any] {
         arguments.mapValues(\.jsonObject)
@@ -372,18 +361,6 @@ package enum RealtimeWireJSON {
     /// Numbers and booleans keep their JSON type.
     package static func decodeValue(_ text: String) -> JSONValue? {
         guard let data = text.data(using: .utf8) else {
-            return nil
-        }
-        return try? JSONDecoder().decode(JSONValue.self, from: data)
-    }
-
-    /// The `JSONValue` of a Foundation JSON object (as `JSONSerialization`
-    /// produces it), or `nil` when it is not valid JSON. It goes through JSON
-    /// text, so that `NSNumber` values keep their JSON type: converting a
-    /// parsed `1` directly would yield a boolean.
-    package static func jsonValue(_ object: Any) -> JSONValue? {
-        guard JSONSerialization.isValidJSONObject(object),
-              let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else {
             return nil
         }
         return try? JSONDecoder().decode(JSONValue.self, from: data)

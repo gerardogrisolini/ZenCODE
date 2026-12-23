@@ -280,7 +280,7 @@ extension TelegramChannel {
                     throw CancellationError()
                 }
                 try await service.sendRichMessageDraftWithFallback(
-                    text, to: chatID, draftID: draftID, canStop: true, fence: wireFence
+                    text, to: chatID, draftID: draftID, fence: wireFence
                 )
             },
             progressCards: cards,

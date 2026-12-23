@@ -78,6 +78,11 @@ extension TerminalChat {
             prompt,
             context: currentCommandContext()
         )
+        if Self.commandToken(from: prompt) == "/undo" {
+            // Also after a refusal or an undo that stopped partway, which
+            // keeps the files it restored.
+            refreshStatusBarGitStatusSummary()
+        }
         guard case .channelCommand = outcome.action else {
             return await terminalAction(presenting: outcome)
         }
@@ -152,7 +157,6 @@ extension TerminalChat {
             // overview gate at every generation entry, matching the interactive
             // loop without replaying the preceding turn's withheld summaries.
             await renderCoordinator.beginTranscriptTurn()
-            didRefreshGitStatusDuringCurrentPrompt = false
             await statusBar.beginRequest()
             await statusBar.setProcessing(true)
             let tasks = Mutex(TerminalPromptExecutionTasks())
@@ -185,28 +189,16 @@ extension TerminalChat {
                         }
                     }
 
-                    do {
-                        let success = try await promptTask.value
-                        if let stopMonitor = tasks.withLock({ tasks -> Task<Void, Never>? in
-                            let stopMonitor = tasks.stopMonitor
-                            tasks.stopMonitor = nil
-                            return stopMonitor
-                        }) {
-                            stopMonitor.cancel()
-                            await stopMonitor.value
-                        }
-                        return success
-                    } catch {
-                        if let stopMonitor = tasks.withLock({ tasks -> Task<Void, Never>? in
-                            let stopMonitor = tasks.stopMonitor
-                            tasks.stopMonitor = nil
-                            return stopMonitor
-                        }) {
-                            stopMonitor.cancel()
-                            await stopMonitor.value
-                        }
-                        throw error
+                    let result = await promptTask.result
+                    if let stopMonitor = tasks.withLock({ tasks -> Task<Void, Never>? in
+                        let stopMonitor = tasks.stopMonitor
+                        tasks.stopMonitor = nil
+                        return stopMonitor
+                    }) {
+                        stopMonitor.cancel()
+                        await stopMonitor.value
                     }
+                    return try result.get()
                 },
                 onCancel: {
                     tasks.withLock { tasks in
@@ -215,15 +207,14 @@ extension TerminalChat {
                 }
             )
             await finishPromptResult(.success(success))
-            await refreshStatusBarGitStatusSummaryAfterPromptIfNeeded()
         } catch {
             let failure = TerminalChatGenerationFailure(
                 error: error,
                 origin: attempt.origin
             )
             await finishPromptResult(.failure(failure))
-            await refreshStatusBarGitStatusSummaryAfterPromptIfNeeded()
         }
+        refreshStatusBarGitStatusSummary()
         await statusBar.setProcessing(false)
     }
 }

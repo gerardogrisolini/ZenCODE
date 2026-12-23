@@ -110,12 +110,6 @@ public struct ChatSlotDescriptor: Sendable {
     /// the external tools, when the slot closes. See
     /// ``ChatSessionHost/runner(in:)``. `false` by default.
     public var usesDedicatedRunner: Bool
-    /// Presents the ending of a turn another channel of the slot ran, when
-    /// the channel drives the slot as the turn ends, for a channel whose
-    /// presenter does not conform to the slot's channel presenter (see
-    /// ``ChatSessionHost/presentTurnEnding(_:in:)``). Internal: the terminal
-    /// sets it; a presenter that conforms needs none.
-    var presentTurnEnding: (@ChatSessionActor (ChatTurnEnding) async -> Void)?
 
     /// The ``sessionIDPrefix`` of a slot that names none: `chat`
     /// (`chat-<uuid>`).
@@ -196,8 +190,6 @@ final class ChatSlot {
     /// The runner every session of the slot runs on: the slot's own when it
     /// uses a dedicated runner, the host's otherwise.
     let runner: AgentCoreSessionRunner
-    /// See ``ChatSlotDescriptor/presentTurnEnding``.
-    let presentTurnEndingHandler: (@ChatSessionActor (ChatTurnEnding) async -> Void)?
     /// The session the slot runs now; `nil` between sessions. Every change
     /// (another incarnation, a reservation, a reducer attached or detached)
     /// is a change of the facts the shell shows.
@@ -277,7 +269,6 @@ final class ChatSlot {
         publishesState = descriptor.publishesState
         sessionIDPrefix = descriptor.sessionIDPrefix
         keepsSelectionOnNewSession = descriptor.keepsSelectionOnNewSession
-        presentTurnEndingHandler = descriptor.presentTurnEnding
         let primaryHost: any ChatInteractionHost
         switch descriptor.interaction {
         case let .host(host):

@@ -15,17 +15,9 @@ import ZenCODERuntime
 /// checks that setup saved nothing: the accounts only reach `settings.json`
 /// with the final transaction.
 @Suite
-struct SubscriptionAccountSetupTests {
+struct SubscriptionAccountSetupTests: SubscriptionCredentialFixtures {
     private static let existingID = UUID()
     private static let primaryID = AgentSubscriptionAccountsManifest.primaryAccountID
-
-    private static func claude(_ name: String) -> AnthropicSubscriptionCredentials {
-        AnthropicSubscriptionCredentials(
-            accessToken: "access-\(name)",
-            refreshToken: "refresh-\(name)",
-            expiresAt: Date(timeIntervalSince1970: 2_000_000_000)
-        )
-    }
 
     private static let accounts = AgentSubscriptionAccounts(
         primaryName: "Personal",

@@ -1,18 +1,19 @@
+import FeatureKit
 import Foundation
 import ToolCore
 
-private let runID = GHParam("runId", .integer, "Workflow run id (from github.runList).")
-private let workflowParam = GHParam("workflow", .string, "Workflow id or file name, for example \"ci.yml\".")
+private let runID = FeatureToolParameter("runId", .integer, "Workflow run id (from github.runList).")
+private let workflowParam = FeatureToolParameter("workflow", .string, "Workflow id or file name, for example \"ci.yml\".")
 
 struct GitHubWorkflowListTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.workflowList",
         "Lists the GitHub Actions workflows of a repository (id, name, file, state).",
         params: [.limit, .page],
         title: "GitHub workflows", action: "List", kind: .search, target: ["repo"]
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         let repository = try runtime.repo(args)
         let response = try await runtime.client.send(
             GitHubRequest("GET", "\(repository.apiPath)/actions/workflows", query: args.pageQuery)
@@ -28,29 +29,29 @@ struct GitHubWorkflowListTool: GitHubTool {
 }
 
 struct GitHubRunListTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.runList",
         "Lists GitHub Actions workflow runs, newest first, one line each (run id, status/conclusion, workflow, branch, event, commit, title).",
         params: [
-            GHParam("branch", .string, "Only runs of this branch."),
-            GHParam("status", .string, "Status or conclusion: queued, in_progress, completed, success, failure, cancelled, skipped, timed_out, action_required, neutral, waiting, requested, pending."),
-            GHParam("event", .string, "Triggering event, for example push, pull_request, workflow_dispatch."),
+            FeatureToolParameter("branch", .string, "Only runs of this branch."),
+            FeatureToolParameter("status", .string, "Status or conclusion: queued, in_progress, completed, success, failure, cancelled, skipped, timed_out, action_required, neutral, waiting, requested, pending."),
+            FeatureToolParameter("event", .string, "Triggering event, for example push, pull_request, workflow_dispatch."),
             workflowParam,
-            GHParam("actor", .string, "Login that triggered the run."),
-            GHParam("headSha", .string, "Only runs of this commit SHA."),
+            FeatureToolParameter("actor", .string, "Login that triggered the run."),
+            FeatureToolParameter("headSha", .string, "Only runs of this commit SHA."),
             .limit, .page
         ],
         title: "GitHub workflow runs", action: "List", kind: .search, target: ["repo"]
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         let repository = try runtime.repo(args)
         var query = args.pageQuery
         for (key, name) in [("branch", "branch"), ("status", "status"), ("event", "event"), ("actor", "actor"), ("headSha", "head_sha")] {
             if let value = args.string(key) { query.append((name, value)) }
         }
         let path = args.string("workflow").map {
-            "\(repository.apiPath)/actions/workflows/\(GitHubText.pathSegment($0))/runs"
+            "\(repository.apiPath)/actions/workflows/\(FeatureText.pathSegment($0))/runs"
         } ?? "\(repository.apiPath)/actions/runs"
         let response = try await runtime.client.send(GitHubRequest("GET", path, query: query))
         let runs = response.json?.list("workflow_runs") ?? []
@@ -63,15 +64,15 @@ struct GitHubRunListTool: GitHubTool {
 }
 
 struct GitHubRunGetTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.runGet",
         "Shows one workflow run with its jobs and the failed steps of each job. Use the job ids with github.jobLogs.",
-        params: [runID, GHParam("attempt", .integer, "Run attempt; defaults to the latest.")],
+        params: [runID, FeatureToolParameter("attempt", .integer, "Run attempt; defaults to the latest.")],
         required: ["runId"],
         title: "GitHub workflow run", action: "Read", target: ["runId"]
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         let repository = try runtime.repo(args)
         let id = try args.requirePositiveInt("runId")
         let base = "\(repository.apiPath)/actions/runs/\(id)"
@@ -101,22 +102,22 @@ struct GitHubRunGetTool: GitHubTool {
 }
 
 struct GitHubJobLogsTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.jobLogs",
         "Downloads the log of one GitHub Actions job (job id from github.runGet or github.prGet) and returns a bounded digest: the error lines, optional lines matching grep, and the last lines. Requires a token with access to the repository.",
         params: [
-            GHParam("jobId", .integer, "Job id."),
-            GHParam("tail", .integer, "How many final lines to include, 0-2000 (default 150)."),
-            GHParam("errors", .boolean, "Include the lines marked ##[error], or otherwise lines that look like errors (default true)."),
-            GHParam("grep", .string, "Also include lines containing this text (case-insensitive)."),
-            GHParam("maxBytes", .integer, "Byte limit for the digest, 1000-200000 (default 20000).")
+            FeatureToolParameter("jobId", .integer, "Job id."),
+            FeatureToolParameter("tail", .integer, "How many final lines to include, 0-2000 (default 150)."),
+            FeatureToolParameter("errors", .boolean, "Include the lines marked ##[error], or otherwise lines that look like errors (default true)."),
+            FeatureToolParameter("grep", .string, "Also include lines containing this text (case-insensitive)."),
+            FeatureToolParameter("maxBytes", .integer, "Byte limit for the digest, 1000-200000 (default 20000).")
         ],
         required: ["jobId"],
         outputCeiling: 240_000,
         title: "GitHub job log", action: "Read", target: ["jobId"]
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         let repository = try runtime.repo(args)
         let id = try args.requirePositiveInt("jobId")
         guard runtime.client.isAuthenticated else {
@@ -127,10 +128,10 @@ struct GitHubJobLogsTool: GitHubTool {
         let response = try await runtime.client.send(
             GitHubRequest("GET", "\(repository.apiPath)/actions/jobs/\(id)/logs")
         )
-        let maxBytes = GitHubText.clamp(args.int("maxBytes"), default: 20_000, in: 1_000...200_000)
+        let maxBytes = FeatureText.clamp(args.int("maxBytes"), default: 20_000, in: 1_000...200_000)
         return "Job \(id) in \(repository.slug). " + GitHubLogDigest.render(
             log: response.text,
-            tail: GitHubText.clamp(args.int("tail"), default: 150, in: 0...2_000),
+            tail: FeatureText.clamp(args.int("tail"), default: 150, in: 0...2_000),
             includeErrors: args.bool("errors") ?? true,
             grep: args.string("grep"),
             maxBytes: maxBytes
@@ -139,33 +140,33 @@ struct GitHubJobLogsTool: GitHubTool {
 }
 
 struct GitHubRunRerunTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.runRerun",
         "Re-runs a workflow run: all jobs, or only the failed ones with failedOnly=true.",
         params: [
             runID,
-            GHParam("failedOnly", .boolean, "Re-run only the failed jobs (default false)."),
-            GHParam("debug", .boolean, "Enable debug logging for the re-run.")
+            FeatureToolParameter("failedOnly", .boolean, "Re-run only the failed jobs (default false)."),
+            FeatureToolParameter("debug", .boolean, "Enable debug logging for the re-run.")
         ],
         required: ["runId"],
         mutating: true,
         title: "GitHub workflow run", action: "Re-run", target: ["runId"]
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         let repository = try runtime.repo(args)
         let id = try args.requirePositiveInt("runId")
         let failedOnly = args.bool("failedOnly") ?? false
         _ = try await runtime.client.send(GitHubRequest(
             "POST", "\(repository.apiPath)/actions/runs/\(id)/\(failedOnly ? "rerun-failed-jobs" : "rerun")",
-            body: ghObject([("enable_debug_logging", args.bool("debug").json)])
+            body: JSONValue.compactObject([("enable_debug_logging", args.bool("debug").json)])
         ))
         return "Re-run requested for run \(id) in \(repository.slug) (\(failedOnly ? "failed jobs only" : "all jobs"))."
     }
 }
 
 struct GitHubRunCancelTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.runCancel",
         "Cancels a workflow run that is queued or in progress.",
         params: [runID],
@@ -174,7 +175,7 @@ struct GitHubRunCancelTool: GitHubTool {
         title: "GitHub workflow run", action: "Cancel", target: ["runId"]
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         let repository = try runtime.repo(args)
         let id = try args.requirePositiveInt("runId")
         _ = try await runtime.client.send(GitHubRequest("POST", "\(repository.apiPath)/actions/runs/\(id)/cancel"))
@@ -183,27 +184,27 @@ struct GitHubRunCancelTool: GitHubTool {
 }
 
 struct GitHubWorkflowDispatchTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.workflowDispatch",
         "Triggers a workflow that has a workflow_dispatch trigger, on a branch or tag, with optional inputs.",
         params: [
             workflowParam,
-            GHParam("ref", .string, "Branch or tag to run on. Defaults to the repository default branch."),
-            GHParam("inputs", .object, "Workflow inputs as an object of string values.")
+            FeatureToolParameter("ref", .string, "Branch or tag to run on. Defaults to the repository default branch."),
+            FeatureToolParameter("inputs", .object, "Workflow inputs as an object of string values.")
         ],
         required: ["workflow"],
         mutating: true,
         title: "GitHub workflow", action: "Dispatch", target: ["workflow"]
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         let repository = try runtime.repo(args)
         let workflow = try args.requireString("workflow")
         var ref = args.string("ref")
         if ref == nil {
             ref = try await runtime.client.json(GitHubRequest("GET", repository.apiPath)).str("default_branch")
         }
-        guard let ref else { throw GitHubToolsError.missingArgument("ref") }
+        guard let ref else { throw FeatureArgumentError.missing("ref") }
         var inputs: [String: JSONValue]?
         if let raw = args.value("inputs") {
             guard let object = raw.objectValue else {
@@ -212,26 +213,26 @@ struct GitHubWorkflowDispatchTool: GitHubTool {
             inputs = object.compactMapValues { $0.flexibleStringValue.map(JSONValue.string) }
         }
         _ = try await runtime.client.send(GitHubRequest(
-            "POST", "\(repository.apiPath)/actions/workflows/\(GitHubText.pathSegment(workflow))/dispatches",
-            body: ghObject([("ref", .string(ref)), ("inputs", inputs.map(JSONValue.object))])
+            "POST", "\(repository.apiPath)/actions/workflows/\(FeatureText.pathSegment(workflow))/dispatches",
+            body: JSONValue.compactObject([("ref", .string(ref)), ("inputs", inputs.map(JSONValue.object))])
         ))
         return "Dispatched workflow \(workflow) on \(ref) in \(repository.slug). Find the new run with github.runList event=workflow_dispatch."
     }
 }
 
 struct GitHubArtifactListTool: GitHubTool {
-    static let spec = GHToolSpec(
+    static let spec = FeatureToolSpec(
         "github.artifactList",
         "Lists GitHub Actions artifacts of a workflow run, or of the whole repository when runId is omitted.",
         params: [
-            GHParam("runId", .integer, "Workflow run id; omit for all artifacts of the repository."),
-            GHParam("name", .string, "Only artifacts with exactly this name."),
+            FeatureToolParameter("runId", .integer, "Workflow run id; omit for all artifacts of the repository."),
+            FeatureToolParameter("name", .string, "Only artifacts with exactly this name."),
             .limit, .page
         ],
         title: "GitHub artifacts", action: "List", kind: .search, target: ["runId"]
     )
 
-    func perform(_ args: GHArgs, _ runtime: GHRuntime) async throws -> String {
+    func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
         let repository = try runtime.repo(args)
         var query = args.pageQuery
         if let name = args.string("name") { query.append(("name", name)) }

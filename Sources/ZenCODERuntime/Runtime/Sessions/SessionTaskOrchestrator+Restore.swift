@@ -48,12 +48,7 @@ extension SessionTaskOrchestrator {
             currentGraphID: graph.id,
             graphs: graphs
         )
-        try commit(
-            sessionID: sessionID,
-            state: state,
-            eventKind: .restored,
-            graphID: graph.id
-        )
+        try commit(sessionID: sessionID, state: state, eventKind: .restored, graphID: graph.id)
         return graph
     }
 
@@ -117,12 +112,7 @@ extension SessionTaskOrchestrator {
             graphs: graphs
         )
         if shouldPersist {
-            try commit(
-                sessionID: sessionID,
-                state: state,
-                eventKind: .restored,
-                graphID: checkpoint.currentGraphID
-            )
+            try commit(sessionID: sessionID, state: state, eventKind: .restored, graphID: checkpoint.currentGraphID)
         } else {
             sessionStates[sessionID] = state
             emit(

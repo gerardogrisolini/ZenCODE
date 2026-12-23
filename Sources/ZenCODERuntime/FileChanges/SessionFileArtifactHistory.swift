@@ -118,12 +118,11 @@ public actor SessionFileArtifactHistory {
     /// shown live in the same final state. A reverted live turn leaves a number gap.
     func finishTurn(
         _ id: UUID,
-        summary: TurnFileChangeSummary?,
         matchingLivePaths: Set<String>,
         workingDirectory: URL
     ) -> Turn? {
         finishNumberedTurn(
-            id, summary: summary, matchingLivePaths: matchingLivePaths, workingDirectory: workingDirectory
+            id, summary: nil, matchingLivePaths: matchingLivePaths, workingDirectory: workingDirectory
         ).unseen
     }
 

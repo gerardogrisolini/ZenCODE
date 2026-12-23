@@ -23,6 +23,9 @@ public enum AgentProfileStore {
     public static let genericAgentName = "Assistant"
     public static let testerAgentName = "Tester"
     public static let manifestFilename = "agents.json"
+    /// The copy `zen --setup` keeps of an agents manifest it could not read,
+    /// before rewriting it.
+    package static let invalidManifestCopyFilename = manifestFilename + ".invalid"
     public static let codingToolNames: [String] = [
         "shell",
         "files",
@@ -198,6 +201,40 @@ public enum AgentProfileStore {
         }
     }
 
+    /// Where ``keepInvalidManifestCopy(fileManager:)`` puts its copy: next to
+    /// the agents manifest.
+    package static func invalidManifestCopyURL(fileManager: FileManager = .default) -> URL {
+        agentsManifestURL(fileManager: fileManager)
+            .deletingLastPathComponent()
+            .appendingPathComponent(invalidManifestCopyFilename)
+            .standardizedFileURL
+    }
+
+    /// Copies the current bytes of the agents manifest, whatever they contain,
+    /// to ``invalidManifestCopyURL(fileManager:)``, replacing an earlier copy.
+    /// Nothing is decoded. Returns the URL of the copy, or `nil` when there is
+    /// no agents manifest.
+    package static func keepInvalidManifestCopy(
+        fileManager: FileManager = .default
+    ) throws -> URL? {
+        let url = agentsManifestURL(fileManager: fileManager)
+        let copyURL = invalidManifestCopyURL(fileManager: fileManager)
+        return try SensitiveManifestCoordination.withExclusiveLock(
+            supportDirectoryURL: url.deletingLastPathComponent(),
+            fileManager: fileManager
+        ) {
+            guard fileManager.fileExists(atPath: url.path) else {
+                return nil
+            }
+            try SensitiveFilePermissions.write(
+                Data(contentsOf: url),
+                to: copyURL,
+                fileManager: fileManager
+            )
+            return copyURL
+        }
+    }
+
     static func encodedData(
         for agents: [AgentProfile],
         fileManager: FileManager = .default
@@ -355,15 +392,6 @@ public enum AgentProfileStore {
     }
 
     private static func toolReferenceKey(_ value: String) -> String {
-        let foldedValue = value.folding(
-            options: [.caseInsensitive, .diacriticInsensitive],
-            locale: identityLocale
-        )
-        let characters = foldedValue.unicodeScalars.map { scalar -> Character in
-            CharacterSet.alphanumerics.contains(scalar) ? Character(String(scalar)) : "-"
-        }
-        return String(characters)
-            .replacingOccurrences(of: #"-+"#, with: "-", options: .regularExpression)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        TerminalSelection.lookupKey(value, locale: identityLocale)
     }
 }

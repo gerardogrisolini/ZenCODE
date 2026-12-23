@@ -128,9 +128,7 @@ public final class ChatGPTSubscriptionSignInSession: Sendable {
         self.promptAuthorizationInput = promptAuthorizationInput
     }
 
-    package func waitForCredentials(
-        persist: Bool
-    ) async throws -> CodexAgentCredentials {
+    package func waitForCredentials() async throws -> CodexAgentCredentials {
         defer {
             Task(name: "ChatGPT authorization background task") {
                 await callbackServer.stop()
@@ -151,9 +149,6 @@ public final class ChatGPTSubscriptionSignInSession: Sendable {
             code: code,
             verifier: verifier
         )
-        if persist {
-            try ChatGPTSubscriptionAuthService.saveCredentials(credentials)
-        }
         return credentials
     }
 

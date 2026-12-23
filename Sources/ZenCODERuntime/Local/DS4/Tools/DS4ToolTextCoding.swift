@@ -115,8 +115,8 @@ enum DS4Bytes {
         return nil
     }
 
-    static func skipWhitespace(_ bytes: [UInt8], from start: Int, to end: Int? = nil) -> Int {
-        let limit = end ?? bytes.count
+    static func skipWhitespace(_ bytes: [UInt8], from start: Int) -> Int {
+        let limit = bytes.count
         var index = start
         while index < limit, isWhitespace(bytes[index]) {
             index += 1

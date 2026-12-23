@@ -306,10 +306,7 @@ extension SwiftFeatureRuntime {
             : features.map {
                 Self.status(
                     from: $0,
-                    enabled: true,
                     available: fileManager.isExecutableFile(atPath: $0.executableURL.path),
-                    manifestPath: nil,
-                    issue: nil,
                     tools: includeTools ? $0.tools.map(\.name) : []
                 )
             }

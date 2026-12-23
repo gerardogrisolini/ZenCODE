@@ -43,11 +43,11 @@ public actor AgentCoreBackend {
     private var borrowedSubAgentToolExecutor: AgentBorrowedToolExecutor?
     private var sharedChatMessageAvailableHandler: (@Sendable (String) -> Void)?
     private var subAgentToolEventHandler: DirectSubAgentToolEventHandler?
-    private var toolProvidersBySessionID: [String: [AgentToolProvider]] = [:]
+    var toolProvidersBySessionID: [String: [AgentToolProvider]] = [:]
     /// The coordinator's response-language section per root session, read by
     /// delegated agents when they are created. It is kept beside the seeds
     /// (which snapshots and compaction rebuild) and never sent per turn.
-    private var responseLanguageSectionsBySessionID: [String: String] = [:]
+    var responseLanguageSectionsBySessionID: [String: String] = [:]
     private let backendFactory: AgentRuntimeBackendFactory?
     /// Owner of the in-process DS4 engine. A non-DS4 root backend that replaces
     /// a DS4 one closes it when no DS4 session is live. Injectable for tests.
@@ -193,16 +193,7 @@ public actor AgentCoreBackend {
 
         if let backend = activeBackend {
             if dynamicContextChanged {
-                await backend.createSession(
-                    id: id,
-                    cwd: seed.cwd,
-                    systemPrompt: seed.systemPrompt,
-                    history: runtimeHistory(for: seed),
-                    cacheKey: seed.cacheKey,
-                    allowedToolNames: seed.allowedToolNames,
-                    thinkingSelection: seed.thinkingSelection,
-                    preserveThinking: seed.preserveThinking
-                )
+                await createSession(id, from: seed, on: backend)
             } else {
                 await backend.updateSessionOptions(
                     id: id,
@@ -355,14 +346,7 @@ public actor AgentCoreBackend {
                 configuration.withSwiftFeatureRuntime(swiftFeatureRuntime),
                 mcpRuntime
             )
-            do {
-                try await installResolvedBackend(backend, generation: generation)
-                await closeDS4EngineIfNonDS4Backend(backend)
-                return backend
-            } catch {
-                await backend.shutdown()
-                throw error
-            }
+            return try await installOrShutDown(backend, generation: generation)
         }
 
         // Compatibility fallback for embedders and older call sites. The `zen`
@@ -381,6 +365,14 @@ public actor AgentCoreBackend {
             try verifyBackendGeneration(generation)
         }
 
+        return try await installOrShutDown(backend, generation: generation)
+    }
+
+    /// Installs `backend` and returns it; one that cannot be installed is shut down.
+    private func installOrShutDown(
+        _ backend: any AgentRuntimeBackend,
+        generation: UInt64
+    ) async throws -> any AgentRuntimeBackend {
         do {
             try await installResolvedBackend(backend, generation: generation)
             await closeDS4EngineIfNonDS4Backend(backend)
@@ -425,19 +417,24 @@ public actor AgentCoreBackend {
         await applyToolProviders(to: backend)
         try verifyBackendGeneration(generation)
         for (sessionID, seed) in sessions {
-            await backend.createSession(
-                id: sessionID,
-                cwd: seed.cwd,
-                systemPrompt: seed.systemPrompt,
-                history: runtimeHistory(for: seed),
-                cacheKey: seed.cacheKey,
-                allowedToolNames: seed.allowedToolNames,
-                thinkingSelection: seed.thinkingSelection,
-                preserveThinking: seed.preserveThinking
-            )
+            await createSession(sessionID, from: seed, on: backend)
             try verifyBackendGeneration(generation)
         }
         activeBackend = backend
+    }
+
+    /// Creates the session `id` on `backend` from its seed.
+    private func createSession(_ id: String, from seed: SessionSeed, on backend: any AgentRuntimeBackend) async {
+        await backend.createSession(
+            id: id,
+            cwd: seed.cwd,
+            systemPrompt: seed.systemPrompt,
+            history: runtimeHistory(for: seed),
+            cacheKey: seed.cacheKey,
+            allowedToolNames: seed.allowedToolNames,
+            thinkingSelection: seed.thinkingSelection,
+            preserveThinking: seed.preserveThinking
+        )
     }
 
     func verifyBackendGeneration(_ generation: UInt64) throws {
@@ -482,98 +479,6 @@ public actor AgentCoreBackend {
                 subAgentToolEventHandler
             )
         }
-    }
-
-    /// The live source of the response-language section installed once on
-    /// every backend incarnation: delegated agents read the root session's
-    /// current section when they are created, so no per-turn update and no
-    /// language-change check is needed.
-    private func subAgentResponseLanguageSectionProvider() -> DirectSubAgentResponseLanguageSectionProvider {
-        { [weak self] rootSessionID in
-            await self?.responseLanguageSection(forSessionID: rootSessionID)
-        }
-    }
-
-    func responseLanguageSection(forSessionID sessionID: String) -> String? {
-        responseLanguageSectionsBySessionID[sessionID]
-    }
-
-    private func applyToolProviders(
-        to backend: (any AgentRuntimeBackend)?
-    ) async {
-        guard let backend else {
-            return
-        }
-        for (sessionID, providers) in toolProvidersBySessionID {
-            await backend.updateToolProviders(providers, sessionID: sessionID)
-        }
-    }
-
-    func normalizedAllowedToolNames(
-        _ allowedToolNames: Set<String>?
-    ) -> Set<String>? {
-        guard configuration.appMode else {
-            return allowedToolNames
-        }
-        return allowedToolNames ?? []
-    }
-
-    private func seedSnapshot(
-        id sessionID: String,
-        seed: SessionSeed
-    ) -> AgentRuntimeSessionSnapshot {
-        AgentRuntimeSessionSnapshot(
-            sessionID: sessionID,
-            modelID: configuration.modelID,
-            workingDirectoryPath: seed.cwd,
-            systemPrompt: seed.systemPrompt,
-            dynamicContext: seed.dynamicContext,
-            cacheKey: seed.cacheKey,
-            history: seed.history,
-            allowedToolNames: seed.allowedToolNames,
-            thinkingSelection: seed.thinkingSelection,
-            preserveThinking: seed.preserveThinking
-        )
-    }
-
-    private func compactSnapshot(
-        _ snapshot: AgentRuntimeSessionSnapshot,
-        maxTokens: Int?,
-        force: Bool
-    ) -> AgentRuntimeSessionCompactionResult? {
-        let result = AgentConversationCompactionSupport.compactedMessagesIfNeeded(
-            snapshot.compactionInputMessages,
-            budget: AgentConversationCompactionBudget(
-                contextWindowTokens: maxTokens,
-                maxOutputTokens: configuration.maxOutputTokens
-            ),
-            force: force
-        )
-        guard result.wasCompacted else {
-            return nil
-        }
-
-        return AgentRuntimeSessionCompactionResult(
-            snapshot: snapshot.applyingCompaction(result),
-            compactionResult: result
-        )
-    }
-
-    private func updateSessionSeed(from snapshot: AgentRuntimeSessionSnapshot) {
-        sessions[snapshot.sessionID] = SessionSeed(
-            cwd: snapshot.workingDirectoryPath,
-            systemPrompt: snapshot.systemPrompt,
-            dynamicContext: snapshot.dynamicContext,
-            history: snapshot.history,
-            cacheKey: snapshot.cacheKey,
-            allowedToolNames: normalizedAllowedToolNames(snapshot.allowedToolNames),
-            thinkingSelection: snapshot.thinkingSelection,
-            preserveThinking: snapshot.preserveThinking
-        )
-    }
-
-    func runtimeHistory(for seed: SessionSeed) -> [AgentRuntimeMessage] {
-        AgentRuntimeDynamicContext.inserting(seed.dynamicContext, into: seed.history)
     }
 }
 

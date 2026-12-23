@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 /// Selective, bounded ingress for Telegram documents and photos.
 ///
@@ -200,16 +199,7 @@ public actor TerminalTelegramInboundAttachmentStore {
 
     private var stored: [Int64: [String: StoredAttachment]] = [:]
     private var activeDownloads = 0
-    private let fileManager: FileManager
-    private let now: @Sendable () -> Date
-
-    init(
-        fileManager: FileManager = .default,
-        now: @escaping @Sendable () -> Date = Date.init
-    ) {
-        self.fileManager = fileManager
-        self.now = now
-    }
+    private let fileManager: FileManager = .default
 
     /// Downloads an admitted attachment into a 0600 temporary under the
     /// system temporary directory. Failures clean the partial file, release
@@ -258,7 +248,7 @@ public actor TerminalTelegramInboundAttachmentStore {
             url: destination,
             filename: filename,
             mimeType: attachment.mimeType ?? "application/octet-stream",
-            receivedAt: now()
+            receivedAt: Date()
         )
         // Re-read actor state after the suspension above. A snapshot captured
         // before download would overwrite records committed by a concurrent
@@ -299,10 +289,5 @@ public actor TerminalTelegramInboundAttachmentStore {
             }
         }
         return removed
-    }
-
-    /// Names of the received-but-unconsumed temporaries for a chat, sorted.
-    func storedFilenames(chatID: Int64) -> [String] {
-        Array((stored[chatID]?.keys ?? [:].keys)).sorted()
     }
 }

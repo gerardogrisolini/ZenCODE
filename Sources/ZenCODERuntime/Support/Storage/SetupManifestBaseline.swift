@@ -14,22 +14,20 @@ package struct SetupManifestBaseline: Sendable {
     package let settingsData: Data?
     package let agentsData: Data?
 
-    package static func capture(
-        fileManager: FileManager = .default
-    ) throws -> SetupManifestBaseline {
+    package static func capture() throws -> SetupManifestBaseline {
         try SensitiveManifestCoordination.withExclusiveLock(
-            fileManager: fileManager
+            fileManager: FileManager.default
         ) {
             func dataIfPresent(at url: URL) throws -> Data? {
-                guard fileManager.fileExists(atPath: url.path) else { return nil }
+                guard FileManager.default.fileExists(atPath: url.path) else { return nil }
                 return try Data(contentsOf: url)
             }
             return try SetupManifestBaseline(
                 settingsData: dataIfPresent(
-                    at: AgentSettingsManifestStore.settingsURL(fileManager: fileManager)
+                    at: AgentSettingsManifestStore.settingsURL(fileManager: FileManager.default)
                 ),
                 agentsData: dataIfPresent(
-                    at: AgentProfileStore.agentsManifestURL(fileManager: fileManager)
+                    at: AgentProfileStore.agentsManifestURL(fileManager: FileManager.default)
                 )
             )
         }

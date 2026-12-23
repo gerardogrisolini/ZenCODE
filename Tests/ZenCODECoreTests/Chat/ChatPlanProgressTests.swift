@@ -129,7 +129,7 @@ struct ChatPlanProgressTests {
     }
 
     @discardableResult
-    private static func runTurn(
+    static func runTurn(
         _ controller: ChatSessionController,
         purpose: ChatTurnPurpose = .normal,
         asks: Bool = true
@@ -185,7 +185,7 @@ extension ChatSessionController {
 }
 
 /// Answers every prompt, records the turn instruction it was bound with, and fails when told to.
-actor RecordingBackend: AgentRuntimeBackend {
+actor RecordingBackend: InertAgentBackend {
     struct Failure: Error {}
 
     private var requests: [(session: String, instruction: String?)] = []
@@ -193,25 +193,6 @@ actor RecordingBackend: AgentRuntimeBackend {
 
     func instructions(in sessionID: String) -> [String?] { requests.filter { $0.session == sessionID }.map(\.instruction) }
     func failNextPrompt() { failuresLeft += 1 }
-
-    func createSession(
-        id _: String, cwd _: String, systemPrompt _: String?, history _: [AgentRuntimeMessage],
-        cacheKey _: String?, allowedToolNames _: Set<String>?,
-        thinkingSelection _: AgentThinkingSelection?, preserveThinking _: Bool
-    ) {}
-    func createSessionIfNeeded(
-        id _: String, cwd _: String, systemPrompt _: String?, history _: [AgentRuntimeMessage],
-        cacheKey _: String?, allowedToolNames _: Set<String>?,
-        thinkingSelection _: AgentThinkingSelection?, preserveThinking _: Bool
-    ) {}
-    func updateSessionOptions(
-        id _: String, systemPrompt _: String?, allowedToolNames _: Set<String>?,
-        thinkingSelection _: AgentThinkingSelection?, preserveThinking _: Bool
-    ) {}
-    func closeSession(id _: String) {}
-    func shutdown() async {}
-    func preloadModel(onEvent _: @escaping @Sendable (DirectAgentEvent) async -> Void) async throws -> String { "test-model" }
-    func activeToolDescriptors() async -> [DirectToolDescriptor] { [] }
 
     func sendPrompt(
         sessionID: String,

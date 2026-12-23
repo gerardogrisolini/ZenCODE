@@ -122,13 +122,9 @@ extension TerminalChat {
     func openToolLogsPanel(in session: TerminalModalSession) async {
         let controller = TerminalToolLogPanelController(environment: .init(
             viewport: { session.dialogViewport() },
-            present: { lines in
-                session.updateDialog(TerminalDialogPresentation(prompt: lines.joined(separator: "\n")))
-            },
+            present: { session.updateDialog(TerminalDialogPresentation(prompt: $0.joined(separator: "\n"))) },
             isCancelled: { session.isCancelled },
-            onClosed: { [weak self] reason in
-                await self?.closeDetailPanel(reason: reason)
-            },
+            onClosed: { [weak self] in await self?.closeDetailPanel(reason: $0) },
             modeDidChange: { [weak self] isChoosing in
                 await self?.detailPanelModeDidChange(isChoosing: isChoosing, session: session)
             },

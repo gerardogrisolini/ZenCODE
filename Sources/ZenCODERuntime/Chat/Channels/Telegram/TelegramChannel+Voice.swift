@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 /// Voice notes sent from Telegram: downloaded, transcribed, and run as a
 /// prompt of the session.

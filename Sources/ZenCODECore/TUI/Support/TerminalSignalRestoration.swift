@@ -83,11 +83,6 @@ final class TerminalSignalRestoration: Sendable {
         return sequence + showCursor
     }
 
-    /// Installs the process signal handlers; returns the uninstall action.
-    typealias HandlerInstaller = @Sendable (
-        _ onSignal: @escaping @Sendable (Int32) -> Void
-    ) -> @Sendable () -> Void
-
     private struct RawRegistration {
         var owner: ObjectIdentifier
         var inputFileDescriptor: Int32
@@ -109,16 +104,6 @@ final class TerminalSignalRestoration: Sendable {
     static let shared = TerminalSignalRestoration()
 
     private let state = Mutex(State())
-    private let installHandlers: HandlerInstaller
-    private let terminate: @Sendable (Int32) -> Void
-
-    init(
-        installHandlers: @escaping HandlerInstaller = TerminalSignalRestoration.installDispatchHandlers,
-        terminate: @escaping @Sendable (Int32) -> Void = TerminalSignalRestoration.terminateWithDefaultDisposition
-    ) {
-        self.installHandlers = installHandlers
-        self.terminate = terminate
-    }
 
     // MARK: - Registration
 
@@ -138,7 +123,7 @@ final class TerminalSignalRestoration: Sendable {
             )
             state.didRestore = false
             if state.uninstallHandlers == nil {
-                state.uninstallHandlers = installHandlers { [self] signal in
+                state.uninstallHandlers = Self.installDispatchHandlers { [self] signal in
                     handleTerminatingSignal(signal)
                 }
             }
@@ -197,26 +182,11 @@ final class TerminalSignalRestoration: Sendable {
         return body()
     }
 
-    var hasInstalledHandlers: Bool { state.withLock { $0.uninstallHandlers != nil } }
-
-    var currentModes: Modes? {
-        state.withLock { state in
-            guard let raw = state.raw else { return nil }
-            return Modes(
-                enhancedKeyboardProtocol: raw.enhancedKeyboardProtocol,
-                bracketedPaste: raw.bracketedPaste,
-                primaryScreen: state.primaryScreenOwner != nil,
-                alternateScreen: state.alternateScreenOwner != nil,
-                synchronizedOutput: state.synchronizedFrameDepth > 0
-            )
-        }
-    }
-
     // MARK: - Signal handling
 
     func handleTerminatingSignal(_ signal: Int32) {
         restoreTerminalForTermination()
-        terminate(signal)
+        Self.terminateWithDefaultDisposition(signal)
     }
 
     /// Writes the reset sequence straight to the terminal fd and restores the

@@ -7,7 +7,6 @@
 
 import Foundation
 import Crypto
-import ToolCore
 
 /// Explicit outbound consent for one artifact upload.
 ///
@@ -68,12 +67,6 @@ public actor TerminalTelegramArtifactConsentBroker {
     }
 
     private var offers: [Offer] = []
-    private let now: @Sendable () -> Date
-
-    /// Overridable clock for tests.
-    init(now: @escaping @Sendable () -> Date = Date.init) {
-        self.now = now
-    }
 
     // MARK: - Offers
 
@@ -104,7 +97,7 @@ public actor TerminalTelegramArtifactConsentBroker {
             artifact: artifact,
             fingerprint: fingerprint,
             cleanupAfterUse: cleanupAfterUse,
-            issuedAt: now()
+            issuedAt: Date()
         )
         offers.append(offer)
         return offer.id
@@ -160,7 +153,7 @@ public actor TerminalTelegramArtifactConsentBroker {
     }
 
     private func expireStaleOffers() throws {
-        let current = now()
+        let current = Date()
         let expired = offers.filter { $0.expiresAt < current }
         offers.removeAll { $0.expiresAt < current }
         expired.forEach(removeOwnedArtifact)

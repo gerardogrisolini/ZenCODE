@@ -77,18 +77,7 @@ package struct SystemCrontabClient: CrontabClient {
     /// Retained stderr prefix, enough for any `crontab` diagnostic.
     private static let stderrLimit = 4 * 1024
 
-    /// Set only by tests so a stand-in executable replaces the real binary.
-    private let crontabPathOverride: String?
-
-    /// Uses the system `crontab`, located again at every call.
-    package init() {
-        crontabPathOverride = nil
-    }
-
-    /// Uses the executable at `crontabPath` instead of the system `crontab`.
-    init(crontabPath: String) {
-        crontabPathOverride = crontabPath
-    }
+    package init() {}
 
     package func readCrontab() throws -> String {
         let output = try run(["-l"], standardInput: nil)
@@ -178,16 +167,9 @@ private extension SystemCrontabClient {
     }
 
     func resolveExecutable() throws -> URL {
-        let fileManager = FileManager.default
-        let path: String?
-        if let crontabPathOverride {
-            path = fileManager.isExecutableFile(atPath: crontabPathOverride)
-                ? crontabPathOverride
-                : nil
-        } else {
-            path = ZenCronToolchain.locate(fileManager: fileManager).crontabPath
+        guard let path = ZenCronToolchain.locate(fileManager: .default).crontabPath else {
+            throw ZenCrontabError.crontabUnavailable
         }
-        guard let path else { throw ZenCrontabError.crontabUnavailable }
         return URL(fileURLWithPath: path)
     }
 

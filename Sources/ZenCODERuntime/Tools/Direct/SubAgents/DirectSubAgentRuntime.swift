@@ -74,10 +74,13 @@ public actor DirectSubAgentRuntime {
     public let profileCatalogProvider: DirectSubAgentProfileCatalogProvider
     let coordinatesLiveManifestReads: Bool
     public var taskOrchestrator: SessionTaskOrchestrator?
-    /// The parent session's prompt-skill tool provider, propagated to each
-    /// delegated sub-agent so that `skills.list` and `skills.read` remain
-    /// intrinsic and always-on at every delegation depth.
-    public var promptSkillToolProvider: AgentToolProvider?
+    /// Always `nil`: a delegated agent runs with the prompt skills of its own
+    /// profile, so no provider of the delegating session is kept. Only source
+    /// compatibility remains.
+    @available(*, deprecated, message: "Delegated agents run with the prompt skills of their own profile; nothing is propagated from the delegating session.")
+    public var promptSkillToolProvider: AgentToolProvider? {
+        nil
+    }
     /// Shared only with the backend descendants of this runtime; unlike tasks it
     /// is never checkpointed or restored.
     public let sharedChat: AgentSharedChat
@@ -128,7 +131,7 @@ public actor DirectSubAgentRuntime {
     }
     /// Lifecycle-transition failures that happen during global shutdown, when
     /// no individual agent record remains available to carry the error.
-    public private(set) var lastLifecycleErrors: [String] = []
+    public internal(set) var lastLifecycleErrors: [String] = []
     /// The agent registry. Read-only: every write goes through
     /// `mutateAgents`, `mutateAgent` or `mutateAgentInPlace`, which publish
     /// one snapshot broadcast per write.
@@ -210,8 +213,6 @@ public actor DirectSubAgentRuntime {
     private var wakeGeneration: UInt64 = 0
     /// The suspended waits, resumed by the next wake signal.
     private var wakeWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
-    /// How many suspended waits a timeout resumed instead of a wake signal.
-    private var wakeTimerExpiryCountStorage = 0
 
     /// The current wake generation, to pass to
     /// ``waitForWake(after:upTo:)`` once the wait has checked its condition.
@@ -249,7 +250,7 @@ public actor DirectSubAgentRuntime {
             } catch {
                 return
             }
-            await self?.resumeWakeWaiter(token, byTimer: true)
+            await self?.resumeWakeWaiter(token)
         }
         defer { timer.cancel() }
         await withTaskCancellationHandler {
@@ -266,21 +267,8 @@ public actor DirectSubAgentRuntime {
         try Task.checkCancellation()
     }
 
-    private func resumeWakeWaiter(_ token: UUID, byTimer: Bool = false) {
-        guard let continuation = wakeWaiters.removeValue(forKey: token) else { return }
-        if byTimer { wakeTimerExpiryCountStorage &+= 1 }
-        continuation.resume()
-    }
-
-    /// Number of suspended waits, for tests.
-    var suspendedWakeWaiterCount: Int {
-        wakeWaiters.count
-    }
-
-    /// How many suspended waits a timeout resumed instead of a wake signal, for
-    /// tests: a wait woken by the event it waits for never reaches this count.
-    var wakeTimerExpiryCount: Int {
-        wakeTimerExpiryCountStorage
+    private func resumeWakeWaiter(_ token: UUID) {
+        wakeWaiters.removeValue(forKey: token)?.resume()
     }
 
     var latestOverviewBatchID: UUID?
@@ -378,13 +366,11 @@ public actor DirectSubAgentRuntime {
         responseLanguageSectionProvider = provider
     }
 
-    /// Stores the parent session's prompt-skill provider so that newly
-    /// created sub-agents inherit the same skill selection. Called from
-    /// `DirectToolExecutor.updateToolProviders` whenever the parent session
-    /// registers or refreshes its tool providers.
-    public func installPromptSkillToolProvider(_ provider: AgentToolProvider?) {
-        promptSkillToolProvider = provider
-    }
+    /// Has no effect: newly created sub-agents run with the prompt skills of
+    /// their own profile, not with those of the delegating session. Only source
+    /// compatibility remains.
+    @available(*, deprecated, message: "Delegated agents run with the prompt skills of their own profile; nothing is propagated from the delegating session.")
+    public func installPromptSkillToolProvider(_ provider: AgentToolProvider?) {}
 
     func takeTasklessDelegationReservation(
         from agent: inout AgentRecord
@@ -406,140 +392,6 @@ public actor DirectSubAgentRuntime {
             sessionID: reservation.rootSessionID,
             reservationID: reservation.reservationID
         )
-    }
-
-    public func shutdown() async {
-        standbyReaperTask?.cancel()
-        standbyReaperTask = nil
-        for (_, observer) in graphObserverTasks {
-            observer.cancel()
-        }
-        graphObserverTasks.removeAll()
-
-        let records = Array(agents.values)
-        // Every agent stops here, in the same actor turn as the registry
-        // empties, so no other exit can take over the end of a delegated
-        // coordinator afterwards. An end that another exit already took over
-        // stays with that exit, and is awaited below.
-        var endedCoordinatorIDs: Set<String> = []
-        for var record in records {
-            if takeOverCoordinationEnd(of: &record) {
-                endedCoordinatorIDs.insert(record.id)
-            }
-        }
-        mutateAgents { $0.removeAll() }
-
-        if let taskOrchestrator {
-            for record in records {
-                if let taskID = record.taskID,
-                   let attemptID = record.taskAttemptID {
-                    do {
-                        _ = try await taskOrchestrator.interruptAttempt(
-                            sessionID: record.rootSessionID,
-                            taskID: taskID,
-                            attemptID: attemptID,
-                            reason: "delegated backend shutdown interrupted execution"
-                        )
-                    } catch {
-                        lastLifecycleErrors.append(
-                            "Unable to interrupt task \(taskID) during shutdown: \(error.localizedDescription)"
-                        )
-                    }
-                }
-                await taskOrchestrator.unregisterExecutionScope(executionSessionID: record.sessionID)
-            }
-        }
-        for record in records {
-            record.runTask?.cancel()
-        }
-        // The sub-agents end first and the delegated coordinators last, as on
-        // every other exit: a coordinator's backend shuts down after those of
-        // its sub-agents, and its session is unregistered only after its own
-        // backend. The registry is already empty, so the end of a coordinator
-        // finds no sub-agent left to close.
-        for record in records where !record.isDelegatedCoordinator {
-            await endBackendAndSession(of: record, endsCoordination: false)
-        }
-        for record in records where record.isDelegatedCoordinator {
-            await endBackendAndSession(
-                of: record,
-                endsCoordination: endedCoordinatorIDs.contains(record.id)
-            )
-        }
-        for record in records {
-            await releaseTasklessDelegationReservation(
-                record.tasklessDelegationReservationID.map {
-                    (rootSessionID: record.rootSessionID, reservationID: $0)
-                }
-            )
-        }
-        for record in records
-        where record.isDelegatedCoordinator && !endedCoordinatorIDs.contains(record.id) {
-            _ = await awaitDelegatedCoordinationEnd(of: record.id)
-        }
-    }
-
-    public static func isSubAgentToolName(_ rawName: String) -> Bool {
-        guard let canonicalName = canonicalSubAgentToolName(for: rawName) else {
-            return false
-        }
-        return canonicalName.hasPrefix("agent.")
-    }
-
-    public static func canonicalSubAgentToolName(for rawName: String) -> String? {
-        guard let canonicalName = SubAgentToolRequestCompatibility.canonicalToolName(for: rawName),
-              canonicalName.hasPrefix("agent.") else {
-            return nil
-        }
-        return canonicalName
-    }
-
-    public func execute(
-        rootSessionID: String? = nil,
-        toolCall: DirectAgentToolCall,
-        workingDirectory: URL,
-        allowedToolNames: Set<String>?
-    ) async throws -> String {
-        let request = Self.normalizedToolRequest(for: toolCall)
-
-        let resolvedRootSessionID = AgentSharedChat.resolvedRoomID(
-            sharedChatRootSessionID: sharedChatRootSessionID,
-            sessionID: rootSessionID
-        )
-        switch request.name {
-        case "agent.create":
-            // The delegating session is the session executing this
-            // `agent.create`. A child's `agent.*` calls go to the borrowed
-            // executor instead, which forwards `agent.create` only for the
-            // active delegated coordinator, with that coordinator's session
-            // as the delegating one.
-            return try await createAgents(
-                arguments: request.arguments,
-                workingDirectory: workingDirectory,
-                parentAllowedToolNames: allowedToolNames,
-                rootSessionID: resolvedRootSessionID,
-                delegatingSessionID: rootSessionID?.nilIfBlank
-            )
-        case "agent.list":
-            return listAgents(arguments: request.arguments)
-        case "agent.get":
-            return getAgents(arguments: request.arguments)
-        case "agent.message":
-            return try await messageSharedChat(
-                arguments: request.arguments,
-                rootSessionID: resolvedRootSessionID,
-                parentAllowedToolNames: allowedToolNames
-            )
-        case "agent.wait":
-            return await waitForAgents(
-                arguments: request.arguments,
-                roomID: resolvedRootSessionID
-            )
-        case "agent.close":
-            return try await closeAgent(arguments: request.arguments)
-        default:
-            throw DirectSubAgentRuntimeError.unknownTool(toolCall.name)
-        }
     }
 }
 

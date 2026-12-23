@@ -1,13 +1,18 @@
+import FeatureKit
+
 enum JiraCredentialStore {
+    private static var store: FeatureTokenFileStore { FeatureTokenFileStore(feature: "jira", service: "Jira") }
+
     static func load(account: String) throws -> String {
-        try JiraFileCredentialStore().load(account: account)
+        guard let token = try store.load(account: account) else { throw JiraToolsError.missingCredentials }
+        return token
     }
 
     static func save(_ apiToken: String, account: String) throws {
-        try JiraFileCredentialStore().save(apiToken, account: account)
+        try store.save(apiToken, account: account)
     }
 
     static func remove(account: String) throws {
-        try JiraFileCredentialStore().remove(account: account)
+        try store.remove(account: account)
     }
 }

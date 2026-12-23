@@ -10,7 +10,6 @@
 //
 
 import Foundation
-import Markdown
 
 extension TerminalMarkdownStreamFormatter {
     /// One policy shared by classification and streamed renumbering. CommonMark

@@ -2,12 +2,12 @@
 //  ChatMemoryVerificationText.swift
 //  ZenCODE
 //
-//  The operator's text of `/memory verify [id]`.
+//  The operator's text of `/memory verify [id|page <n>]`.
 //
 
 import Foundation
 
-/// What `/memory verify [id]` shows: the outcome of the read-only check
+/// What `/memory verify [id|page <n>]` shows: the outcome of the read-only check
 /// (``MemoryVerification``) as a short, terminal-safe, bounded report.
 ///
 /// The check's types stay in the runtime; a channel receives only the text, in
@@ -26,7 +26,8 @@ import Foundation
 ///   read. Every piece of text written by agents or tools is made
 ///   terminal-safe and put on one line.
 /// - Its size is bounded by the lists it prints (``Bound``) and not by the
-///   graph: the rest is counted.
+///   graph: the rest is counted, and the further entries with signals are
+///   listed one page at a time.
 enum ChatMemoryVerificationText {
     /// The bounds of the report.
     enum Bound {
@@ -38,7 +39,8 @@ enum ChatMemoryVerificationText {
         static let path = 100
         /// Characters of a failure description (a malformed ID is echoed there).
         static let failure = 200
-        /// Entries with signals the summary lists.
+        /// Entries with signals the summary lists, and each further page of
+        /// them.
         static let summaryEntries = 6
         /// Paths of a kind (missing, modified) the summary lists per entry.
         static let summaryPaths = 2
@@ -52,20 +54,26 @@ enum ChatMemoryVerificationText {
 
     // MARK: - Notice
 
-    /// The notice `/memory verify [id]` answers with.
+    /// The notice `/memory verify [id|page <n>]` answers with.
     ///
     /// - Parameters:
     ///   - author: The agent whose entries were checked.
     ///   - requestedID: The ID as it was typed, for the answer of an entry that
     ///     is not there (unknown, archived, or another agent's, which the
     ///     check does not tell apart).
+    ///   - page: The page of the entries with signals that was asked for, from
+    ///     1; the summary of `outcome` then skips ``pageOffset(_:)`` of them.
     static func notice(
         for outcome: MemoryVerification.Outcome,
         author: String,
-        requestedID: String?
+        requestedID: String?,
+        page: Int? = nil
     ) -> ChatSessionNotice {
         switch outcome {
         case let .summary(summary):
+            if let page {
+                return pageNotice(summary, page: page, author: author)
+            }
             return .memoryVerification(summaryText(summary, author: author))
         case let .entry(entry):
             return .memoryVerification(entryText(entry, author: author))
@@ -118,22 +126,13 @@ enum ChatMemoryVerificationText {
         } else {
             lines.append("Entries with signals (\(summary.signalEntryCount), newest first):")
             let listed = summary.flaggedEntries.prefix(Bound.summaryEntries)
-            for (offset, entry) in listed.enumerated() {
-                lines.append("\(offset + 1). [\(kindLabel(entry.kind))] \(title(of: entry.reference))")
-                lines.append("   ID: \(entry.reference.id.uuidString)")
-                if !entry.sources.missing.isEmpty {
-                    lines.append("   Missing: \(pathList(entry.sources.missing, limit: Bound.summaryPaths))")
-                }
-                if !entry.sources.changed.isEmpty {
-                    lines.append(
-                        "   Modified after the entry: "
-                            + pathList(entry.sources.changed.map(\.path), limit: Bound.summaryPaths)
-                    )
-                }
-            }
+            appendFlagged(listed, after: 0, to: &lines)
             let hidden = summary.signalEntryCount - listed.count
             if hidden > 0 {
-                lines.append("   ... and \(hidden) more with signals: check them one at a time with /memory verify <id>.")
+                lines.append(
+                    "   ... and \(hidden) more with signals: /memory verify page 2 lists the next ones "
+                        + "(\(pageCount(summary.signalEntryCount)) pages of \(Bound.summaryEntries))."
+                )
             }
         }
 
@@ -169,6 +168,85 @@ enum ChatMemoryVerificationText {
         lines.append("")
         lines.append("/memory verify <id> shows the sources, dates and reasons of one entry.")
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    // MARK: - Pages of the entries with signals
+
+    /// How many entries with signals come before page `page` (from 1). It
+    /// saturates instead of overflowing, so any page number is safe.
+    static func pageOffset(_ page: Int) -> Int {
+        let (offset, overflow) = (max(page, 1) - 1).multipliedReportingOverflow(by: Bound.summaryEntries)
+        return overflow ? Int.max : offset
+    }
+
+    /// The pages `entries` entries with signals take; one, empty, without any.
+    private static func pageCount(_ entries: Int) -> Int {
+        max(entries / Bound.summaryEntries + (entries % Bound.summaryEntries == 0 ? 0 : 1), 1)
+    }
+
+    /// `/memory verify page <n>`: the page of `summary`, checked with
+    /// ``pageOffset(_:)`` entries skipped. A page past the last one is a
+    /// failure that says how many there are.
+    private static func pageNotice(
+        _ summary: MemoryVerification.Summary,
+        page: Int,
+        author: String
+    ) -> ChatSessionNotice {
+        let author = inline(author, limit: Bound.title)
+        let total = summary.signalEntryCount
+        let pages = pageCount(total)
+        guard page <= pages else {
+            let available = total == 0
+                ? "there are no entries with signals"
+                : "\(count(total, "entry", "entries")) with signals \(total == 1 ? "makes" : "make") \(count(pages, "page", "pages"))"
+            return .operationFailed(description: "No page \(page) for agent \(author): \(available).")
+        }
+        var lines = [
+            "Memory verification for agent \(author), entries with signals: page \(page) of \(pages). "
+                + "Read-only: nothing was changed or deleted, and the report is not sent to the model.",
+            "",
+        ]
+        let listed = summary.flaggedEntries.prefix(Bound.summaryEntries)
+        if listed.isEmpty {
+            lines.append("Entries with signals: none.")
+        } else {
+            let offset = pageOffset(page)
+            lines.append("Entries with signals \(offset + 1)-\(offset + listed.count) of \(total), newest first:")
+            appendFlagged(listed, after: offset, to: &lines)
+        }
+        if summary.notCheckedEntryCount > 0 {
+            lines.append(
+                "\(count(summary.notCheckedEntryCount, "entry was", "entries were")) not checked (the lookup time ran out), "
+                    + "so the list may be incomplete."
+            )
+        }
+        lines.append("")
+        if page < pages {
+            lines.append("Next: /memory verify page \(page + 1). Each page is checked again, so entries can move between pages.")
+        }
+        lines.append("/memory verify <id> shows the sources, dates and reasons of one entry.")
+        return .memoryVerification(lines.joined(separator: "\n") + "\n")
+    }
+
+    /// The flagged `entries`, numbered after the `offset` that precede them.
+    private static func appendFlagged(
+        _ entries: ArraySlice<MemoryVerification.Entry>,
+        after offset: Int,
+        to lines: inout [String]
+    ) {
+        for (position, entry) in entries.enumerated() {
+            lines.append("\(offset + position + 1). [\(kindLabel(entry.kind))] \(title(of: entry.reference))")
+            lines.append("   ID: \(entry.reference.id.uuidString)")
+            if !entry.sources.missing.isEmpty {
+                lines.append("   Missing: \(pathList(entry.sources.missing, limit: Bound.summaryPaths))")
+            }
+            if !entry.sources.changed.isEmpty {
+                lines.append(
+                    "   Modified after the entry: "
+                        + pathList(entry.sources.changed.map(\.path), limit: Bound.summaryPaths)
+                )
+            }
+        }
     }
 
     // MARK: - Detail

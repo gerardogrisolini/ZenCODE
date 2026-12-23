@@ -88,19 +88,17 @@ enum ToolSnippetRenderer {
     private static func sourceChangeRows(
         old: String?,
         new: String?,
-        contentWidth: Int?,
-        indentation: String = ""
+        contentWidth: Int?
     ) -> [TerminalChat.DetailedToolRow] {
         if let old, let new {
             return numberedDiffSnippetRows(
                 old: old,
                 new: new,
-                contentWidth: contentWidth,
-                indentation: indentation
+                contentWidth: contentWidth
             )
         }
-        if let old { return numberedCodeSnippetRows(old, indentation: indentation) }
-        if let new { return numberedCodeSnippetRows(new, indentation: indentation) }
+        if let old { return numberedCodeSnippetRows(old) }
+        if let new { return numberedCodeSnippetRows(new) }
         return []
     }
 
@@ -121,15 +119,12 @@ enum ToolSnippetRenderer {
     /// Prefixes each created/inserted source line with a stable, right-aligned
     /// local number. Layout inset belongs to the containing tool/agent section;
     /// source indentation stays unchanged in the content after the gutter.
-    static func numberedCodeSnippetRows(
-        _ text: String,
-        indentation: String = ""
-    ) -> [TerminalChat.DetailedToolRow] {
+    static func numberedCodeSnippetRows(_ text: String) -> [TerminalChat.DetailedToolRow] {
         let snippet = detailedToolSnippet(text)
         let numberWidth = String(max(1, snippet.lines.count)).count
         var rendered = snippet.lines.enumerated().map { index, line in
             TerminalChat.DetailedToolRow.code(TerminalChat.DetailedToolCodeLine(
-                indentation: indentation,
+                indentation: "",
                 lineNumber: paddedLineNumber(index + 1, width: numberWidth),
                 content: terminalSafeSnippetLine(line)
             ))
@@ -137,7 +132,7 @@ enum ToolSnippetRenderer {
         appendSnippetMarkers(
             to: &rendered,
             snippet: snippet,
-            indentation: indentation,
+            indentation: "",
             numberWidth: numberWidth
         )
         return rendered
@@ -153,8 +148,7 @@ enum ToolSnippetRenderer {
     static func numberedDiffSnippetRows(
         old: String,
         new: String,
-        contentWidth: Int?,
-        indentation: String = ""
+        contentWidth: Int?
     ) -> [TerminalChat.DetailedToolRow] {
         let oldSnippet = detailedToolSnippet(old)
         let newSnippet = detailedToolSnippet(new)
@@ -162,14 +156,14 @@ enum ToolSnippetRenderer {
         let dividerWidth = TerminalTextMetrics.displayWidth(TerminalChat.DetailedToolDiffCells.divider)
         let columnWidth = max(
             0,
-            (availableWidth - TerminalTextMetrics.displayWidth(indentation) - dividerWidth) / 2
+            (availableWidth - TerminalTextMetrics.displayWidth("") - dividerWidth) / 2
         )
 
         guard columnWidth >= detailedToolSideBySideDiffMinimumCellWidth else {
             return numberedUnifiedDiffSnippetRows(
                 old: oldSnippet,
                 new: newSnippet,
-                indentation: indentation
+                indentation: ""
             )
         }
 
@@ -177,7 +171,7 @@ enum ToolSnippetRenderer {
         let newNumberWidth = String(max(1, newSnippet.lines.count)).count
         var rows: [TerminalChat.DetailedToolRow] = [
             .diff(TerminalChat.DetailedToolDiffCells(
-                indentation: indentation,
+                indentation: "",
                 oldCell: paddedToDisplayWidth("old", width: columnWidth),
                 newCell: paddedToDisplayWidth("new", width: columnWidth)
             ))
@@ -187,7 +181,7 @@ enum ToolSnippetRenderer {
             // cannot compare equal to — or be confused with — a source line whose
             // literal text is the marker. It is reported once, unnumbered.
             rows.append(.diff(TerminalChat.DetailedToolDiffCells(
-                indentation: indentation,
+                indentation: "",
                 oldCell: detailedToolEmptyPayloadCell(
                     isEmpty: oldSnippet.isEmptyPayload,
                     numberWidth: oldNumberWidth,
@@ -214,7 +208,7 @@ enum ToolSnippetRenderer {
                 width: columnWidth
             )
             rows.append(.diff(TerminalChat.DetailedToolDiffCells(
-                indentation: indentation,
+                indentation: "",
                 oldCell: oldCell,
                 newCell: newCell
             )))
@@ -428,39 +422,7 @@ enum ToolSnippetRenderer {
     /// for presentation; LCS keeps comparing the original source lines,
     /// preserving a tab-vs-space edit.
     static func terminalSafeSnippetLine(_ line: String) -> String {
-        let tabWidth = 4
-        var rendered = ""
-        var currentWidth = 0
-        for character in line {
-            if character == "\t" {
-                let spaces = tabWidth - (currentWidth % tabWidth)
-                rendered += String(repeating: " ", count: spaces)
-                currentWidth += spaces
-                continue
-            }
-            let safeCharacter = controlPicture(for: character) ?? character
-            rendered.append(safeCharacter)
-            currentWidth += TerminalANSIText.visibleWidth(of: safeCharacter)
-        }
-        return rendered
-    }
-
-    /// Maps a control character to its single-column Unicode "Control Pictures"
-    /// glyph so the payload stays visible and measurable instead of steering
-    /// the terminal.
-    private static func controlPicture(for character: Character) -> Character? {
-        guard let scalar = character.unicodeScalars.first,
-              character.unicodeScalars.count == 1,
-              CharacterSet.controlCharacters.contains(scalar) else {
-            return nil
-        }
-        if scalar.value < 0x20, let picture = Unicode.Scalar(0x2400 + scalar.value) {
-            return Character(picture)
-        }
-        if scalar.value == 0x7F, let picture = Unicode.Scalar(0x2421) {
-            return Character(picture)
-        }
-        return " "
+        TerminalCodeBlockRenderer.terminalSafeSourceLine(line, marksUnprintable: false)
     }
 
     private static func paddedLineNumber(_ number: Int, width: Int) -> String {

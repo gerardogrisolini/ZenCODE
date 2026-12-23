@@ -7,7 +7,6 @@
 
 import Foundation
 import Crypto
-import ToolCore
 
 /// Encoded multipart/form-data payload for one Bot API upload.
 ///

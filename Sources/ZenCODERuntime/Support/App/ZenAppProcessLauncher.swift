@@ -70,10 +70,7 @@ enum ZenAppProcessLauncher {
     static func launch(
         executable: URL,
         arguments: [String],
-        logFile: URL,
-        environment: [String: String] = ProcessInfo.processInfo.environment,
-        startupObservation: Duration = defaultStartupObservation,
-        pollInterval: Duration = defaultPollInterval
+        logFile: URL
     ) async throws -> pid_t {
         do {
             try FileManager.default.createDirectory(
@@ -99,11 +96,11 @@ enum ZenAppProcessLauncher {
             executable: executable,
             arguments: arguments,
             logFile: logFile,
-            environment: environment
+            environment: ProcessInfo.processInfo.environment
         )
 
         let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: startupObservation)
+        let deadline = clock.now.advanced(by: defaultStartupObservation)
         while true {
             var status: Int32 = 0
             let waited = waitpid(pid, &status, WNOHANG)
@@ -120,7 +117,7 @@ enum ZenAppProcessLauncher {
             }
             guard clock.now < deadline else { break }
             do {
-                try await Task.sleep(for: pollInterval)
+                try await Task.sleep(for: defaultPollInterval)
             } catch {
                 // Cancelled: the app is running; stop watching it.
                 break

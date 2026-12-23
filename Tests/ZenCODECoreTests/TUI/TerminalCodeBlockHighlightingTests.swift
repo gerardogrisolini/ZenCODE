@@ -14,38 +14,8 @@ import ZenCODERuntime
 /// keyword, s string, c comment, n number): the constructs that span the lines
 /// of a block, rendered whole or streamed.
 @Suite
-struct TerminalCodeBlockHighlightingTests {
+struct TerminalCodeBlockHighlightingTests: TerminalHighlightingFixtures {
     private typealias Renderer = TerminalCodeBlockRenderer
-
-    private static let palette = TerminalMarkdownPalette.dark
-
-    private static func annotated(_ ansi: String) -> String {
-        let marks: [(String, String)] = [
-            (palette.syntaxKeyword, "k"), (palette.syntaxString, "s"),
-            (palette.syntaxComment, "c"), (palette.syntaxNumber, "n")
-        ]
-        var text = ansi
-        for (code, mark) in marks {
-            text = text.replacingOccurrences(of: code, with: "\u{1}\(mark):")
-        }
-        return text.replacingOccurrences(of: Renderer.reset, with: "]")
-            .replacingOccurrences(of: "\u{1}", with: "[")
-    }
-
-    /// The source rows of a rendered block, without the header and the row style.
-    private static func block(_ code: String, _ language: String?) -> [String] {
-        let style = "\(palette.codeForeground)\(palette.codeBackground)"
-        return Renderer.renderBlock(code, language: language, palette: palette)
-            .split(separator: "\n", omittingEmptySubsequences: false)
-            .dropFirst()
-            .map { row in
-                var row = row.replacingOccurrences(of: style, with: "")
-                if row.hasSuffix(Renderer.reset) {
-                    row.removeLast(Renderer.reset.count)
-                }
-                return annotated(row)
-            }
-    }
 
     @Test
     func constructsSpanTheLinesOfABlock() {
@@ -61,7 +31,6 @@ struct TerminalCodeBlockHighlightingTests {
         var formatter = TerminalMarkdownStreamFormatter(
             isEnabled: true,
             renderWidth: 0,
-            supportsHyperlinks: false,
             palette: Self.palette
         )
         var streamed = ""

@@ -86,16 +86,8 @@ extension ZenCODESetupRunner {
 
     /// The single-select submenu presented when the operator chooses
     /// "Data management". Returns `nil` when the operator goes back with Esc.
-    static func promptDataManagementAction(
-        selectOne: (
-            String,
-            [TerminalCheckboxMenuItem<DataManagementAction>],
-            DataManagementAction
-        ) -> DataManagementAction? = {
-            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
-        }
-    ) -> DataManagementAction? {
-        selectOne("Data management", dataManagementMenuItems(), .export)
+    static func promptDataManagementAction() -> DataManagementAction? {
+        TerminalCheckboxMenu.selectOne(title: "Data management", items: dataManagementMenuItems(), selected: .export)
     }
 
     /// Runs the data management submenu until the operator leaves it.
@@ -223,16 +215,11 @@ extension ZenCODESetupRunner {
     /// then the prompt names the source directory explicitly and warns that
     /// the archive contains credentials in plain text. What the cleanup
     /// deleted stays deleted if the export is then cancelled or fails.
-    static func runDataExport(
-        fileManager: FileManager = .default
-    ) throws {
+    static func runDataExport() throws {
         let supportDirectoryURL = ZenFileService.supportDirectoryURL(
-            fileManager: fileManager
+            fileManager: FileManager.default
         )
-        try runDataExportCleanupStep(
-            supportDirectoryURL: supportDirectoryURL,
-            fileManager: fileManager
-        )
+        try runDataExportCleanupStep(supportDirectoryURL: supportDirectoryURL)
         AgentOutput.standardError.writeString(
             """
             Export writes every file under:
@@ -254,14 +241,13 @@ extension ZenCODESetupRunner {
             fileURLWithPath: (archivePath as NSString).expandingTildeInPath
         )
 
-        guard try confirmOverwriteIfExisting(archiveURL, fileManager: fileManager) else {
+        guard try confirmOverwriteIfExisting(archiveURL) else {
             AgentOutput.standardError.writeString("Export cancelled.\n\n")
             return
         }
         let result = try SupportDirectoryArchive.exportReplacingExisting(
             from: supportDirectoryURL,
-            to: archiveURL,
-            fileManager: fileManager
+            to: archiveURL
         )
         printDataExportResult(result)
     }
@@ -273,30 +259,13 @@ extension ZenCODESetupRunner {
     /// cleanup was skipped and returns; nothing to clean, no group selected,
     /// skipped browser groups and a cleanup that could not delete some paths
     /// return as well, after the step's own messages, so the export goes on.
-    ///
-    /// `write`, `selectGroups` and `confirmDeletion` replace the terminal in
-    /// tests.
-    static func runDataExportCleanupStep(
-        supportDirectoryURL: URL,
-        fileManager: FileManager = .default,
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
-        selectGroups: ([TerminalCheckboxMenuItem<SupportCleanupGroup>]) -> Set<SupportCleanupGroup>? = {
-            selectSupportCleanupGroups($0)
-        },
-        confirmDeletion: () throws -> Bool = { try confirmSupportCleanupDeletion() }
-    ) throws {
-        let outcome = try runSupportDirectoryCleanupStep(
-            supportDirectoryURL: supportDirectoryURL,
-            fileManager: fileManager,
-            write: write,
-            selectGroups: selectGroups,
-            confirmDeletion: confirmDeletion
-        )
+    static func runDataExportCleanupStep(supportDirectoryURL: URL) throws {
+        let outcome = try runSupportDirectoryCleanupStep(supportDirectoryURL: supportDirectoryURL)
         switch outcome {
         case .menuCancelled, .confirmationCancelled:
             throw ZenCODESetupError.cancelled
         case .declined:
-            write("Cleanup skipped: nothing was deleted.\n\n")
+            AgentOutput.standardError.writeString("Cleanup skipped: nothing was deleted.\n\n")
         case .nothingToClean, .noGroupSelected, .applied:
             break
         }
@@ -305,11 +274,8 @@ extension ZenCODESetupRunner {
     /// `~/Downloads` when available, otherwise the parent of the support
     /// directory, so the default never suggests writing inside the directory
     /// being archived.
-    private static func defaultExportArchiveURL(
-        supportDirectoryURL: URL,
-        fileManager: FileManager = .default
-    ) -> URL {
-        let downloadsURL = fileManager.urls(
+    private static func defaultExportArchiveURL(supportDirectoryURL: URL) -> URL {
+        let downloadsURL = FileManager.default.urls(
             for: .downloadsDirectory,
             in: .userDomainMask
         ).first
@@ -321,11 +287,8 @@ extension ZenCODESetupRunner {
         )
     }
 
-    private static func confirmOverwriteIfExisting(
-        _ archiveURL: URL,
-        fileManager: FileManager
-    ) throws -> Bool {
-        guard fileManager.fileExists(atPath: archiveURL.path) else {
+    private static func confirmOverwriteIfExisting(_ archiveURL: URL) throws -> Bool {
+        guard FileManager.default.fileExists(atPath: archiveURL.path) else {
             return true
         }
         return try promptYesNo(
@@ -381,11 +344,9 @@ extension ZenCODESetupRunner {
     ///
     /// - Returns: `true` when the import succeeded and the imported data
     ///   replaced the current configuration.
-    static func runDataImport(
-        fileManager: FileManager = .default
-    ) throws -> Bool {
+    static func runDataImport() throws -> Bool {
         let supportDirectoryURL = ZenFileService.supportDirectoryURL(
-            fileManager: fileManager
+            fileManager: FileManager.default
         )
         AgentOutput.standardError.writeString(
             """
@@ -407,10 +368,7 @@ extension ZenCODESetupRunner {
 
         // Validate before asking to commit: a malformed archive must never
         // reach the destructive confirmation.
-        let manifest = try SupportDirectoryArchive.validate(
-            archiveURL: archiveURL,
-            fileManager: fileManager
-        )
+        let manifest = try SupportDirectoryArchive.validate(archiveURL: archiveURL)
         let totalBytes = manifest.entries.reduce(0) { $0 + $1.size }
         guard try promptYesNo(
             "Replace the current data with this backup?",
@@ -428,8 +386,7 @@ extension ZenCODESetupRunner {
 
         let result = try SupportDirectoryArchive.import(
             from: archiveURL,
-            into: supportDirectoryURL,
-            fileManager: fileManager
+            into: supportDirectoryURL
         )
         printDataImportResult(result)
         return true

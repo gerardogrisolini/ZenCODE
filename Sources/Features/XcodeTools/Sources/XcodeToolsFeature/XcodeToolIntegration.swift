@@ -101,13 +101,11 @@ nonisolated enum XcodeToolIntegration {
             return .fileWrite(
                 title: tool.title ?? "Xcode file",
                 action: "Write",
-                targetKeyPaths: pathKeys,
-                contentKeyPaths: ["content", "text"]
+                targetKeyPaths: pathKeys
             )
         case "XcodeUpdate":
             return .fileEdit(
                 title: tool.title ?? "Xcode file",
-                action: "Edit",
                 targetKeyPaths: pathKeys,
                 oldKeyPaths: ["oldString", "old_string", "old"],
                 newKeyPaths: ["newString", "new_string", "new"]

@@ -45,10 +45,9 @@ extension TerminalChat {
     /// history (history headings) defaults to the whole file.
     nonisolated static func renderFileArtifacts(
         _ turns: [SessionFileArtifactHistory.Turn],
-        includeHistoryHeadings: Bool,
-        diffPresentation: FileArtifactDiffPresentation? = nil
+        includeHistoryHeadings: Bool
     ) -> String {
-        let presentation = diffPresentation ?? (includeHistoryHeadings ? .fullFile : .changedLines())
+        let presentation: FileArtifactDiffPresentation = includeHistoryHeadings ? .fullFile : .changedLines()
         // The source is intentionally emitted as Markdown and rendered by the
         // same formatter as assistant output, which owns terminal width and
         // ANSI capability.
@@ -175,7 +174,7 @@ extension TerminalChat {
     public nonisolated static func renderFileChangeSummary(
         _ summary: TurnFileChangeSummary
     ) -> String {
-        TurnFileChangeSummaryPresentation.text(summary, includesCommandHint: true)
+        TurnFileChangeSummaryPresentation.text(summary)
     }
 
     public func writeFileChangeDiffs(_ summary: TurnFileChangeSummary) async {

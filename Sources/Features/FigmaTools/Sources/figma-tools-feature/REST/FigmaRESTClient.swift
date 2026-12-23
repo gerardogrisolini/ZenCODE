@@ -24,9 +24,9 @@ struct FigmaRESTClient: Sendable {
     private let accessToken: String
     private let session: URLSession
 
-    init(accessToken: String, session: URLSession? = nil) {
+    init(accessToken: String) {
         self.accessToken = accessToken
-        self.session = session ?? Self.makeSession()
+        self.session = Self.makeSession()
     }
 
     static func makeSession() -> URLSession {

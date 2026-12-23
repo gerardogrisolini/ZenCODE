@@ -92,6 +92,49 @@ extension LocalExecCommandParser {
         return nil
     }
 
+    /// Appends the content of the parentheses opened just before `start`, unless
+    /// it is blank, respecting quotes and nesting, and returns the index after
+    /// the closing one.
+    private static func appendParenthesizedContent(
+        _ chars: [Character],
+        from start: Int,
+        to contents: inout [LocatedText]
+    ) -> Int {
+        var depth = 1
+        var j = start
+        var content = LocatedTextBuilder()
+        var s = SubstitutionScanner()
+        while j < chars.count, depth > 0 {
+            let sc = chars[j]
+            if s.escaping { s.escaping = false; content.append(sc, origin: j); j += 1; continue }
+            if s.inSingle {
+                if sc == "'" { s.inSingle = false }
+                content.append(sc, origin: j); j += 1; continue
+            }
+            if s.inDouble {
+                if sc == "\\" { s.escaping = true }
+                else if sc == "\"" { s.inDouble = false }
+                content.append(sc, origin: j); j += 1; continue
+            }
+            switch sc {
+            case "\\": s.escaping = true; content.append(sc, origin: j)
+            case "'": s.inSingle = true; content.append(sc, origin: j)
+            case "\"": s.inDouble = true; content.append(sc, origin: j)
+            case "(": depth += 1; content.append(sc, origin: j)
+            case ")":
+                depth -= 1
+                if depth > 0 { content.append(sc, origin: j) }
+            default:
+                content.append(sc, origin: j)
+            }
+            j += 1
+        }
+        if !content.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            contents.append(content.located)
+        }
+        return j
+    }
+
     /// Extracts the content strings of all `$(...)`, backtick, and process
     /// substitution `<(...)`/`>(...)` in a segment, respecting quotes and
     /// nesting. Inside double quotes, `$(...)` and backticks are still expanded
@@ -140,79 +183,13 @@ extension LocalExecCommandParser {
                     continue
                 }
 
-                // Extract $(...) content with nesting.
-                var depth = 1
-                var j = i + 2
-                var content = LocatedTextBuilder()
-                var s = SubstitutionScanner()
-                while j < chars.count, depth > 0 {
-                    let sc = chars[j]
-                    if s.escaping { s.escaping = false; content.append(sc, origin: j); j += 1; continue }
-                    if s.inSingle {
-                        if sc == "'" { s.inSingle = false }
-                        content.append(sc, origin: j); j += 1; continue
-                    }
-                    if s.inDouble {
-                        if sc == "\\" { s.escaping = true }
-                        else if sc == "\"" { s.inDouble = false }
-                        content.append(sc, origin: j); j += 1; continue
-                    }
-                    switch sc {
-                    case "\\": s.escaping = true; content.append(sc, origin: j)
-                    case "'": s.inSingle = true; content.append(sc, origin: j)
-                    case "\"": s.inDouble = true; content.append(sc, origin: j)
-                    case "(": depth += 1; content.append(sc, origin: j)
-                    case ")":
-                        depth -= 1
-                        if depth > 0 { content.append(sc, origin: j) }
-                    default:
-                        content.append(sc, origin: j)
-                    }
-                    j += 1
-                }
-                if !content.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    contents.append(content.located)
-                }
-                i = j
+                i = appendParenthesizedContent(chars, from: i + 2, to: &contents)
                 continue
             }
 
             // Detect process substitution <(...) or >(...).
             if (c == "<" || c == ">"), i + 1 < chars.count, chars[i + 1] == "(" {
-                // Extract process substitution content with nesting.
-                var depth = 1
-                var j = i + 2
-                var content = LocatedTextBuilder()
-                var s = SubstitutionScanner()
-                while j < chars.count, depth > 0 {
-                    let sc = chars[j]
-                    if s.escaping { s.escaping = false; content.append(sc, origin: j); j += 1; continue }
-                    if s.inSingle {
-                        if sc == "'" { s.inSingle = false }
-                        content.append(sc, origin: j); j += 1; continue
-                    }
-                    if s.inDouble {
-                        if sc == "\\" { s.escaping = true }
-                        else if sc == "\"" { s.inDouble = false }
-                        content.append(sc, origin: j); j += 1; continue
-                    }
-                    switch sc {
-                    case "\\": s.escaping = true; content.append(sc, origin: j)
-                    case "'": s.inSingle = true; content.append(sc, origin: j)
-                    case "\"": s.inDouble = true; content.append(sc, origin: j)
-                    case "(": depth += 1; content.append(sc, origin: j)
-                    case ")":
-                        depth -= 1
-                        if depth > 0 { content.append(sc, origin: j) }
-                    default:
-                        content.append(sc, origin: j)
-                    }
-                    j += 1
-                }
-                if !content.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    contents.append(content.located)
-                }
-                i = j
+                i = appendParenthesizedContent(chars, from: i + 2, to: &contents)
                 continue
             }
 

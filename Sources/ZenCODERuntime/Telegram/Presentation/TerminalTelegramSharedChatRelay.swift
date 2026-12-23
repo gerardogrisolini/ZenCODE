@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import ToolCore
 
 /// Forwards every shared-chat message of the active room into the linked
 /// Telegram chat and remembers which Telegram message each card became.
@@ -109,7 +108,7 @@ actor TerminalTelegramSharedChatRelay {
 
     /// A receipt observed while the relay was unbound, kept until the same
     /// binding is re-activated.
-    private struct PendingReceipt {
+    struct PendingReceipt {
         let ledgerEpoch: Int
         let receipt: Int
         let target: TerminalTelegramSharedChatReplyTarget
@@ -135,12 +134,6 @@ actor TerminalTelegramSharedChatRelay {
         let continuation: CheckedContinuation<Bool, Never>
     }
 
-    /// A test observer waiting for at least `threshold` parked producers.
-    struct CapacityWaitObserver {
-        let threshold: Int
-        let continuation: CheckedContinuation<Void, Never>
-    }
-
     let send: CardSender
     let validateLease: LeaseValidator
     /// Non-nil only while Telegram is active and bound to a room.
@@ -148,7 +141,7 @@ actor TerminalTelegramSharedChatRelay {
     /// Context the ledger and receipt map belong to. Kept across `/telegram off`
     /// → `/telegram on` for the same room and chat so re-enabling cannot resend
     /// cards the chat already received.
-    private var ledgerContext: Context?
+    var ledgerContext: Context?
     /// Room and chat of the binding last made live, cleared only by an explicit
     /// unbind (``deactivate()``, ``shutdown()``). Unlike ``activeContext`` it
     /// survives the transient fence of a rebind, so "this activation starts
@@ -173,17 +166,13 @@ actor TerminalTelegramSharedChatRelay {
     var drainTask: Task<Void, Never>?
     var forwardedIDs: Set<UUID> = []
     var forwardedOrder: [UUID] = []
-    private var replyTargets: [Int: TerminalTelegramSharedChatReplyTarget] = [:]
-    private var replyTargetOrder: [Int] = []
+    var replyTargets: [Int: TerminalTelegramSharedChatReplyTarget] = [:]
+    var replyTargetOrder: [Int] = []
     /// Receipts of cards that were still in flight when the binding was
     /// suspended by `/telegram off`. Bounded exactly like ``replyTargets`` and
     /// cleared by every ledger reset, so a genuinely retired context can never
     /// be reopened from here.
-    private var pendingReceipts: [PendingReceipt] = []
-    /// Number of callers currently parked inside ``waitForQuiescence()``.
-    /// Observed by ``waitUntilFenceIsWaiting()`` so a test can prove the fence
-    /// was entered instead of inferring it from scheduling.
-    private var fenceEntryObservers: [CheckedContinuation<Void, Never>] = []
+    var pendingReceipts: [PendingReceipt] = []
     /// Producers suspended because the outbound queue is full, in arrival order.
     var capacityWaiters: [CapacityWaiter] = []
     var nextCapacityWaiterID = 0
@@ -194,18 +183,10 @@ actor TerminalTelegramSharedChatRelay {
     /// → enqueue section is serialised, which is what makes the queue order
     /// global rather than per producer.
     var reservedSlots = 0
-    /// High-water mark of ``reservedSlots``, so a test can assert the
-    /// serialisation invariant directly instead of inferring it from the
-    /// resulting order.
-    var peakUncommittedReservations = 0
     /// Set by ``shutdown()`` and never cleared: after teardown nothing may be
     /// admitted, and no producer may stay parked waiting for a worker that is
     /// gone.
     var isShutDown = false
-    /// Observers of ``waitUntilProducersAreBlocked(count:)``, each waiting for a
-    /// number of parked producers, so a test can prove the backpressure wait was
-    /// entered instead of inferring it from scheduling.
-    var capacityWaitObservers: [CapacityWaitObserver] = []
 
     init(validateLease: @escaping LeaseValidator, send: @escaping CardSender) {
         self.validateLease = validateLease
@@ -374,29 +355,7 @@ actor TerminalTelegramSharedChatRelay {
         while inFlightDeliveries > 0 {
             await withCheckedContinuation { continuation in
                 quiescenceWaiters.append(continuation)
-                signalFenceEntry()
             }
-        }
-    }
-
-    /// Returns once a caller is parked waiting for quiescence.
-    ///
-    /// This is the deterministic handshake the fence tests use: it proves the
-    /// rebind or teardown actually entered the wait, so "it has not returned
-    /// yet" is an observed state rather than a scheduling assumption.
-    func waitUntilFenceIsWaiting() async {
-        guard quiescenceWaiters.isEmpty else { return }
-        await withCheckedContinuation { continuation in
-            fenceEntryObservers.append(continuation)
-        }
-    }
-
-    private func signalFenceEntry() {
-        guard !fenceEntryObservers.isEmpty else { return }
-        let observers = fenceEntryObservers
-        fenceEntryObservers.removeAll()
-        for observer in observers {
-            observer.resume()
         }
     }
 
@@ -450,138 +409,5 @@ actor TerminalTelegramSharedChatRelay {
             return nil
         }
         return target
-    }
-
-    /// Waits until the outbound queue is drained and no send is in flight.
-    ///
-    /// The worker retires itself from inside the actor when the queue empties, so
-    /// this terminates once no card is pending. Used by teardown-sensitive tests
-    /// to observe delivery without polling.
-    func waitForPendingCards() async {
-        while let task = drainTask {
-            await task.value
-        }
-        await waitForQuiescence()
-    }
-
-    // MARK: - Ledger
-
-    /// Installs the receipt of a delivered card, or parks it when the binding is
-    /// only suspended.
-    ///
-    /// Ledger continuity, not the generation, is the authority. The ledger of a
-    /// card is still live exactly when the relay's ledger belongs to the same
-    /// room and chat *and* was never reset since the card was rendered, which is
-    /// true across `/telegram off` → `/telegram on` on that pair and false after
-    /// a real room change — including an A→B→A round trip, whose reset makes the
-    /// epoch differ even though the pair matches again.
-    ///
-    /// When the ledger is live but nothing is bound, the send started before
-    /// `/telegram off` and answered during it: the card exists in that chat, so
-    /// its receipt is kept (bounded) and installed if and only if the same pair
-    /// is activated again.
-    ///
-    /// A card whose sender has no live destination — today the operator's own
-    /// traffic, which is relayed as evidence and must never address the Telegram
-    /// user back to themselves — gets **no** target at all: not installed, not
-    /// parked. Recording one would make the card look answerable to every caller
-    /// that only asks "is this a reply to a card?", such as the voice-note guard,
-    /// and would divert an ordinary voice prompt into a refusal.
-    func recordReceipt(_ receipt: Int, for card: PendingCard) {
-        guard card.target.replyDestination != nil else { return }
-        let cardContext = Context(
-            roomID: card.target.roomID, chatID: card.chatID, lease: card.lease
-        )
-        guard ledgerContext == cardContext, card.ledgerEpoch == ledgerEpoch else {
-            return
-        }
-        if activeContext == cardContext {
-            recordReplyTarget(card.target, receipt: receipt)
-        } else if activeContext == nil {
-            parkPendingReceipt(card.target, receipt: receipt)
-        }
-    }
-
-    private func parkPendingReceipt(
-        _ target: TerminalTelegramSharedChatReplyTarget,
-        receipt: Int
-    ) {
-        pendingReceipts.append(
-            PendingReceipt(ledgerEpoch: ledgerEpoch, receipt: receipt, target: target)
-        )
-        while pendingReceipts.count > Self.maximumReplyTargets {
-            pendingReceipts.removeFirst()
-        }
-    }
-
-    /// Moves parked receipts of the live ledger into the reply map. The epoch is
-    /// re-checked defensively: a reset clears this list, so a surviving entry of
-    /// another epoch would be a bug, never a routable target.
-    private func promotePendingReceipts() {
-        guard !pendingReceipts.isEmpty else { return }
-        let promotable = pendingReceipts
-        pendingReceipts.removeAll()
-        for entry in promotable where entry.ledgerEpoch == ledgerEpoch {
-            guard entry.target.roomID == activeContext?.roomID,
-                  entry.target.chatID == activeContext?.chatID else {
-                continue
-            }
-            recordReplyTarget(entry.target, receipt: entry.receipt)
-        }
-    }
-
-    private func recordReplyTarget(
-        _ target: TerminalTelegramSharedChatReplyTarget,
-        receipt: Int
-    ) {
-        if replyTargets.updateValue(target, forKey: receipt) == nil {
-            replyTargetOrder.append(receipt)
-        }
-        while replyTargetOrder.count > Self.maximumReplyTargets {
-            let oldest = replyTargetOrder.removeFirst()
-            replyTargets.removeValue(forKey: oldest)
-        }
-    }
-
-    /// Writes "already handled" marks for the messages present in the room, in
-    /// transcript order, at the tail of the ledger, without queuing a card.
-    ///
-    /// The marks fit the bound: they come from the room's transcript, so there
-    /// are at most `AgentSharedChat.maximumRetainedMessagesPerRoom` of them,
-    /// which ``maximumLedgerEntries`` covers (of a longer list only the newest
-    /// `maximumLedgerEntries` are kept). An identity already in the ledger moves
-    /// to the tail with the others, so afterwards every message the room still
-    /// retains sits behind every entry the room no longer holds. The trim that
-    /// follows therefore evicts only identities the transcript has dropped
-    /// already, which neither the observer's replay nor a poll can offer again,
-    /// and never the mark of a message still present. Queued cards keep their
-    /// place in the queue: a card already admitted is still delivered, once.
-    private func recordPresent(_ messageIDs: [UUID]) {
-        var marked = Set<UUID>()
-        var ordered: [UUID] = []
-        for id in messageIDs.suffix(Self.maximumLedgerEntries) where marked.insert(id).inserted {
-            ordered.append(id)
-        }
-        guard !ordered.isEmpty else { return }
-        forwardedOrder.removeAll { marked.contains($0) }
-        forwardedOrder.append(contentsOf: ordered)
-        forwardedIDs.formUnion(ordered)
-        trimLedgerIfNeeded()
-    }
-
-    func trimLedgerIfNeeded() {
-        while forwardedOrder.count > Self.maximumLedgerEntries {
-            let oldest = forwardedOrder.removeFirst()
-            forwardedIDs.remove(oldest)
-        }
-    }
-
-    private func resetLedger() {
-        ledgerEpoch &+= 1
-        forwardedIDs.removeAll()
-        forwardedOrder.removeAll()
-        replyTargets.removeAll()
-        replyTargetOrder.removeAll()
-        pendingReceipts.removeAll()
     }
 }

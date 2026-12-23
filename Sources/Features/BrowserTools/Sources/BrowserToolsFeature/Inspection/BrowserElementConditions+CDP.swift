@@ -176,18 +176,7 @@ extension CDPSession {
         guard let target else { return .absent }
 
         do {
-            let response = try await snapshotBoundRead(
-                authorization,
-                method: "DOM.resolveNode",
-                params: ["backendNodeId": target.backendDOMNodeID]
-            )
-            guard let result = response["result"] as? [String: Any],
-                  let object = result["object"] as? [String: Any],
-                  let objectID = object["objectId"] as? String,
-                  !objectID.isEmpty
-            else {
-                throw BrowserInteractionError.targetNoLongerAvailable(target.ref)
-            }
+            let objectID = try await resolvedObjectID(of: target, authorization: authorization)
 
             do {
                 let json = try await callFixedElementConditionFunction(objectID: objectID, authorization: authorization)
@@ -222,15 +211,7 @@ extension CDPSession {
                 "awaitPromise": true,
             ]
         )
-        let result = response["result"] as? [String: Any] ?? [:]
-        if let exceptionDetails = result["exceptionDetails"] {
-            let description = (exceptionDetails as? [String: Any])?["text"] as? String
-                ?? String(describing: exceptionDetails)
-            throw CDPError.javaScriptError(description)
-        }
-        guard let remoteObject = result["result"] as? [String: Any],
-              let value = remoteObject["value"] as? String
-        else {
+        guard let value = try Self.remoteObject(from: response)["value"] as? String else {
             throw CDPError.invalidResponse("Browser element condition probe did not return a string")
         }
         return value

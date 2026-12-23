@@ -40,14 +40,6 @@ package enum TerminalOutputSynchronization {
     package static func writeOverlay(_ data: Data, to fileHandle: FileHandle) {
         withTransaction { fileHandle.write(data) }
     }
-
-    package static func write(_ string: String, output: FileHandle?, sink: (@Sendable (String) -> Void)?) {
-        guard !string.isEmpty else { return }
-        withTransaction {
-            if let sink { sink(string) }
-            else { output?.write(Data(string.utf8)) }
-        }
-    }
 }
 
 extension FileHandle {

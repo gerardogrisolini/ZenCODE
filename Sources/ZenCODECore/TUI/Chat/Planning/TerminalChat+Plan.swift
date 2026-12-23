@@ -6,17 +6,13 @@
 //
 
 import Foundation
-import ToolCore
 import ZenCODERuntime
 
 extension TerminalChat {
-    func abandonPlanBrainstorming(
-        closeAllPlanAuthors: Bool = false,
-        expectedCollectionID: UUID? = nil
-    ) async {
+    func abandonPlanBrainstorming() async {
         await chatSession.abandonPlanBrainstorming(
-            closeAllPlanAuthors: closeAllPlanAuthors,
-            expectedCollectionID: expectedCollectionID
+            closeAllPlanAuthors: false,
+            expectedCollectionID: nil
         )
     }
 

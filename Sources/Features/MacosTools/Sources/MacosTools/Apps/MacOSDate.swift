@@ -125,7 +125,8 @@ enum MacOSDate {
         return value.range(of: dateOnlyPattern, options: .regularExpression) != nil
     }
 
-    static func format(_ date: Date?, timeZone: TimeZone = .current) -> String? {
+    static func format(_ date: Date?) -> String? {
+        let timeZone: TimeZone = .current
         guard let date else { return nil }
         return iso.withLock { formatters in
             let formatter = formatters.localOutput
@@ -134,9 +135,9 @@ enum MacOSDate {
         }
     }
 
-    static func formatDay(_ date: Date?, timeZone: TimeZone = .current) -> String? {
+    static func formatDay(_ date: Date?) -> String? {
         guard let date else { return nil }
-        return formatter("yyyy-MM-dd", timeZone: timeZone).string(from: date)
+        return formatter("yyyy-MM-dd", timeZone: .current).string(from: date)
     }
 
     /// Midnight that opens the day after the one containing `date`: the
@@ -149,7 +150,8 @@ enum MacOSDate {
 
     /// Last second of the day containing `date`: the inclusive end used by
     /// all-day events and recurrence ends given as a plain day.
-    static func endOfDay(_ date: Date, timeZone: TimeZone = .current) -> Date {
+    static func endOfDay(_ date: Date) -> Date {
+        let timeZone: TimeZone = .current
         var calendar = Calendar.current
         calendar.timeZone = timeZone
         return calendar.date(byAdding: .second, value: -1, to: startOfNextDay(date, timeZone: timeZone)) ?? date

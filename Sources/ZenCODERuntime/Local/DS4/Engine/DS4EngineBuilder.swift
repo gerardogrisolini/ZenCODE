@@ -37,16 +37,6 @@ package struct DS4EngineBuildRequest: Sendable, Equatable {
     }
 }
 
-/// Seam used by the DS4 setup to build the engine; tests substitute a fake.
-package protocol DS4EngineBuilding: Sendable {
-    /// Builds the engine library and returns its URL. `output` receives the
-    /// build log line by line. Throws `DS4EngineBuildError` on failure.
-    func build(
-        _ request: DS4EngineBuildRequest,
-        output: @escaping @Sendable (String) -> Void
-    ) async throws -> URL
-}
-
 package enum DS4EngineBuildError: LocalizedError, Equatable, Sendable {
     case unsupportedPlatform(backend: AgentDS4RuntimeBackend)
     case invalidArchitecture(String)
@@ -82,18 +72,15 @@ package enum DS4EngineBuildError: LocalizedError, Equatable, Sendable {
     }
 }
 
-package struct DS4EngineBuilder: DS4EngineBuilding {
-    private let processRunner: any DS4EngineProcessRunning
-    private let verifier: any DS4EngineLibraryVerifying
+package struct DS4EngineBuilder {
+    private let processRunner = DS4EngineProcessRunner()
+    private let verifier = DS4EngineDynamicLibraryVerifier()
 
-    package init(
-        processRunner: any DS4EngineProcessRunning = DS4EngineProcessRunner(),
-        verifier: any DS4EngineLibraryVerifying = DS4EngineDynamicLibraryVerifier()
-    ) {
-        self.processRunner = processRunner
-        self.verifier = verifier
+    package init() {
     }
 
+    /// Builds the engine library and returns its URL. `output` receives the
+    /// build log line by line. Throws `DS4EngineBuildError` on failure.
     package func build(
         _ request: DS4EngineBuildRequest,
         output: @escaping @Sendable (String) -> Void

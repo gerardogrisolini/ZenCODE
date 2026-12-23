@@ -14,14 +14,48 @@ import ZenCODERuntime
 ///
 /// No mode opens the setup by itself: `zen --setup` (`ZenCODESetupCommand`)
 /// is the only way in. Every mode except ACP stops at the gate with
-/// ``notConfiguredMessage``; ACP still answers `initialize`, so the client can
-/// offer its terminal setup method, which launches `zen --setup`.
+/// ``notConfiguredMessage``, followed on standard error by the reason when a
+/// required file exists but cannot be used (``notConfiguredText(status:)``);
+/// ACP still answers `initialize`, so the client can offer its terminal setup
+/// method, which launches `zen --setup`.
 public enum ZenCODESetupRequirement {
-    /// What a launch stopped by the gate prints on standard error, without the
-    /// `ZenCODE: ` prefix, and what its JSON Lines error record carries
-    /// (``NotConfiguredError``). The backticks are part of the text.
+    /// The first line a launch stopped by the gate prints on standard error,
+    /// without the `ZenCODE: ` prefix, and what its JSON Lines error record
+    /// carries (``NotConfiguredError``). The backticks are part of the text.
     package static let notConfiguredMessage =
         "ZenCODE is not configured. Run `zen --setup` to configure it, then start zen again."
+
+    /// Why the configuration cannot be used: the message of a status where a
+    /// required file exists but is not usable. `nil` when nothing is broken (the
+    /// configuration is ready or a file is just missing) and for an empty
+    /// message.
+    package static func blockingReason(status: SetupStatus) -> String? {
+        switch status {
+        case let .invalidSettings(settingsFileURL: _, message: message),
+             let .invalidAgents(agentsFileURL: _, message: message),
+             let .unavailable(message: message):
+            return message.isEmpty ? nil : message
+        case .ready, .missingSettings, .missingAgents:
+            return nil
+        }
+    }
+
+    /// What a launch stopped by the gate prints on standard error, without the
+    /// final newline: ``notConfiguredMessage``, followed on the next line by
+    /// ``blockingReason(status:)`` when there is one. The reason names files and
+    /// error descriptions, so the JSON Lines record never carries it.
+    package static func notConfiguredText(status: SetupStatus) -> String {
+        guard let reason = blockingReason(status: status) else {
+            return notConfiguredMessage
+        }
+        return "\(notConfiguredMessage)\n\(reason)"
+    }
+
+    /// ``notConfiguredText(status:)`` for the persisted configuration of this
+    /// process.
+    package static func notConfiguredText() -> String {
+        notConfiguredText(status: ZenInspector.status())
+    }
 
     /// The error of a launch stopped by the gate. Its description is
     /// ``notConfiguredMessage``, and the JSON Lines protocol frames it with

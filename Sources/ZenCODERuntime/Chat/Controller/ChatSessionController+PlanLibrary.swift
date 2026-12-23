@@ -21,9 +21,9 @@ extension ChatSessionController {
     /// restores the sequence from its first unfinished plan.
     func saveReusablePlan(
         fence: ChatCommandFence?,
-        source: ChatPlanningCommandPolicy.PlanSave,
-        savedAt: Date = Date()
+        source: ChatPlanningCommandPolicy.PlanSave
     ) async -> [ChatSessionNotice] {
+        let savedAt = Date()
         let candidates: [TerminalSessionPlan]
         let savingAgent: AgentProfile?
         switch source {

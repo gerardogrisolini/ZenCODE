@@ -6,8 +6,6 @@
 //
 
 import Foundation
-import Synchronization
-import ToolCore
 
 public actor AgentCoreSessionRunner {
     /// Thrown internally when a backend creation is fenced out by a concurrent
@@ -122,18 +120,6 @@ public actor AgentCoreSessionRunner {
     /// Process-wide DS4 engine owner, closed by `shutdown()` once no DS4
     /// session is live. The public initializer always uses the shared registry.
     let ds4EngineRegistry: DS4EngineRegistry
-
-    struct LifecycleResourceCounts: Equatable {
-        let promptSkillProviders: Int
-        let authorizationSessions: Int
-    }
-
-    func lifecycleResourceCounts() -> LifecycleResourceCounts {
-        LifecycleResourceCounts(
-            promptSkillProviders: promptSkillProvidersBySessionID.count,
-            authorizationSessions: authorizationRouter.retainedSessionCount
-        )
-    }
 
     public init(
         defaultToolAuthorizationHandler: AgentToolAuthorizationHandler? = nil,

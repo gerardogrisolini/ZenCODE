@@ -27,30 +27,16 @@ extension ZenCODEAgentProfileSetupRunner {
     /// Yes returns the recommended instructions, No keeps the current ones, Esc
     /// throws `ZenCODESetupError.cancelled`. Nothing is replaced without the
     /// confirmation.
-    ///
-    /// `selectChoice`, `confirmReplacement` and `write` replace the terminal in
-    /// tests.
     static func promptInstructions(
         defaultValue: String?,
-        recommendedInstructions: String? = nil,
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
-        selectChoice: (
-            String,
-            [TerminalCheckboxMenuItem<AgentInstructionsEditChoice>],
-            AgentInstructionsEditChoice
-        ) -> AgentInstructionsEditChoice? = {
-            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
-        },
-        confirmReplacement: (String, [TerminalCheckboxMenuItem<Bool>], Bool) -> Bool? = {
-            TerminalCheckboxMenu.selectOne(title: $0, items: $1, selected: $2)
-        }
+        recommendedInstructions: String? = nil
     ) throws -> String? {
         if let currentInstructions = defaultValue?.nilIfBlank {
             let recommended = differingRecommendedInstructions(
                 current: currentInstructions,
                 recommended: recommendedInstructions
             )
-            write(
+            AgentOutput.standardError.writeString(
                 """
 
                 Current agent instructions:
@@ -61,14 +47,11 @@ extension ZenCODEAgentProfileSetupRunner {
                 """
             )
 
-            let choices = instructionEditChoiceItems(
-                hasExistingInstructions: true,
-                offersRecommendedInstructions: recommended != nil
-            )
-            guard let choice = selectChoice(
-                "Agent instructions",
-                choices,
-                AgentInstructionsEditChoice.keep
+            let choices = instructionEditChoiceItems(offersRecommendedInstructions: recommended != nil)
+            guard let choice = TerminalCheckboxMenu.selectOne(
+                title: "Agent instructions",
+                items: choices,
+                selected: AgentInstructionsEditChoice.keep
             ) else {
                 throw ZenCODESetupError.cancelled
             }
@@ -84,7 +67,7 @@ extension ZenCODEAgentProfileSetupRunner {
                     guard let recommended else {
                         return defaultValue
                     }
-                    write(
+                    AgentOutput.standardError.writeString(
                         """
 
                         Recommended agent instructions:
@@ -96,8 +79,7 @@ extension ZenCODEAgentProfileSetupRunner {
                     )
                     let replace = try promptYesNo(
                         "Replace the current instructions with the recommended ones?",
-                        defaultValue: false,
-                        selectOne: confirmReplacement
+                        defaultValue: false
                     )
                     return replace ? recommended : defaultValue
                 }
@@ -108,19 +90,15 @@ extension ZenCODEAgentProfileSetupRunner {
     }
 
     static func instructionEditChoiceItems(
-        hasExistingInstructions: Bool,
         offersRecommendedInstructions: Bool = false
     ) -> [TerminalCheckboxMenuItem<AgentInstructionsEditChoice>] {
         let editorName = instructionEditorDisplayName()
         let editorCommand = instructionEditorCommand()
         let editItem = TerminalCheckboxMenuItem(
             value: AgentInstructionsEditChoice.editInEditor,
-            title: hasExistingInstructions ? "Edit in \(editorName)" : "Enter in \(editorName)",
+            title: "Edit in \(editorName)",
             detail: "opens a temporary text file with \(editorCommand.displayText)"
         )
-        guard hasExistingInstructions else {
-            return [editItem]
-        }
         var items = [
             TerminalCheckboxMenuItem(
                 value: AgentInstructionsEditChoice.keep,
@@ -174,13 +152,9 @@ extension ZenCODEAgentProfileSetupRunner {
     /// `vi` fallback failed and took the whole agent step down with it). A
     /// value may carry arguments (`code --wait`), which stay with the command.
     /// A name that no directory of `PATH` provides is returned as requested, so
-    /// the caller can name it in its error. `isExecutableFile` replaces the
-    /// filesystem in tests.
+    /// the caller can name it in its error.
     static func resolvedInstructionEditorCommand(
-        environment: [String: String],
-        isExecutableFile: (String) -> Bool = {
-            FileManager.default.isExecutableFile(atPath: $0)
-        }
+        environment: [String: String]
     ) -> AgentInstructionEditorCommand {
         let searchPathValue = environment["PATH"]
         let requestedEditor = environment["VISUAL"]?.nilIfBlank
@@ -194,8 +168,7 @@ extension ZenCODEAgentProfileSetupRunner {
             return AgentInstructionEditorCommand(
                 executable: existingExecutable(
                     named: name,
-                    searchPathValue: searchPathValue,
-                    isExecutableFile: isExecutableFile
+                    searchPathValue: searchPathValue
                 ) ?? name,
                 arguments: Array(parts.dropFirst())
             )
@@ -204,8 +177,7 @@ extension ZenCODEAgentProfileSetupRunner {
         for candidate in defaultInstructionEditors {
             if let resolved = existingExecutable(
                 named: candidate,
-                searchPathValue: searchPathValue,
-                isExecutableFile: isExecutableFile
+                searchPathValue: searchPathValue
             ) {
                 return AgentInstructionEditorCommand(executable: resolved, arguments: [])
             }
@@ -223,19 +195,18 @@ extension ZenCODEAgentProfileSetupRunner {
     /// `searchPathValue`. `nil` when nothing matches.
     static func existingExecutable(
         named name: String,
-        searchPathValue: String?,
-        isExecutableFile: (String) -> Bool
+        searchPathValue: String?
     ) -> String? {
         let expanded = (name as NSString).expandingTildeInPath
         guard !expanded.contains("/") else {
-            return isExecutableFile(expanded) ? expanded : nil
+            return FileManager.default.isExecutableFile(atPath: expanded) ? expanded : nil
         }
 
         for directory in instructionEditorSearchDirectories(searchPathValue) {
             let candidate = directory.hasSuffix("/")
                 ? "\(directory)\(expanded)"
                 : "\(directory)/\(expanded)"
-            if isExecutableFile(candidate) {
+            if FileManager.default.isExecutableFile(atPath: candidate) {
                 return candidate
             }
         }
@@ -294,49 +265,33 @@ extension ZenCODEAgentProfileSetupRunner {
     /// `SIGCONT` resumes an editor the kernel already stopped before the
     /// handover. `nil` means there was nothing to hand over.
     static func takeTerminalOwnership(
-        forEditorProcessGroup editorProcessGroup: Int32,
-        terminalFileDescriptor: Int32 = STDIN_FILENO,
-        isTerminal: (Int32) -> Bool = {
-            TerminalRawInput.isTerminalDevice(fileDescriptor: $0)
-        },
-        foregroundProcessGroup: (Int32) -> Int32 = { tcgetpgrp($0) },
-        setForegroundProcessGroup: (Int32, Int32) -> Bool = {
-            setTerminalForegroundProcessGroup($0, $1)
-        },
-        resumeProcessGroup: (Int32) -> Void = { _ = kill(-$0, SIGCONT) }
+        forEditorProcessGroup editorProcessGroup: Int32
     ) -> InstructionEditorTerminalOwnership? {
-        guard isTerminal(terminalFileDescriptor) else {
+        guard TerminalRawInput.isTerminalDevice(fileDescriptor: STDIN_FILENO) else {
             return nil
         }
         // An editor that kept setup's process group already owns the terminal.
-        guard foregroundProcessGroup(terminalFileDescriptor) != editorProcessGroup else {
+        guard tcgetpgrp(STDIN_FILENO) != editorProcessGroup else {
             return nil
         }
-        guard setForegroundProcessGroup(editorProcessGroup, terminalFileDescriptor) else {
+        guard setTerminalForegroundProcessGroup(editorProcessGroup, STDIN_FILENO) else {
             return nil
         }
-        resumeProcessGroup(editorProcessGroup)
+        _ = kill(-editorProcessGroup, SIGCONT)
         return InstructionEditorTerminalOwnership(
-            terminalFileDescriptor: terminalFileDescriptor,
+            terminalFileDescriptor: STDIN_FILENO,
             editorProcessGroup: editorProcessGroup
         )
     }
 
     /// Gives the terminal back to setup once the editor has exited.
     static func releaseTerminalOwnership(
-        _ ownership: InstructionEditorTerminalOwnership?,
-        currentProcessGroup: () -> Int32 = { getpgrp() },
-        setForegroundProcessGroup: (Int32, Int32) -> Bool = {
-            setTerminalForegroundProcessGroup($0, $1)
-        }
+        _ ownership: InstructionEditorTerminalOwnership?
     ) {
         guard let ownership else {
             return
         }
-        _ = setForegroundProcessGroup(
-            currentProcessGroup(),
-            ownership.terminalFileDescriptor
-        )
+        _ = setTerminalForegroundProcessGroup(getpgrp(), ownership.terminalFileDescriptor)
     }
 
     /// `tcsetpgrp` with `SIGTTOU` blocked: while the editor owns the terminal,
@@ -351,11 +306,8 @@ extension ZenCODEAgentProfileSetupRunner {
         } ?? false
     }
 
-    static func editInstructionsInEditor(
-        defaultValue: String?,
-        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
-        editorCommand: AgentInstructionEditorCommand = instructionEditorCommand()
-    ) throws -> String? {
+    static func editInstructionsInEditor(defaultValue: String?) throws -> String? {
+        let editorCommand = instructionEditorCommand()
         let fileManager = FileManager.default
         guard fileManager.isExecutableFile(atPath: editorCommand.executable) else {
             throw ZenCODEAgentProfileSetupError.instructionEditorNotFound(
@@ -369,9 +321,7 @@ extension ZenCODEAgentProfileSetupRunner {
             try? fileManager.removeItem(at: fileURL)
         }
 
-        write(
-            "Opening \(editorCommand.displayText). Save and close the editor to continue.\n"
-        )
+        AgentOutput.standardError.writeString("Opening \(editorCommand.displayText). Save and close the editor to continue.\n")
 
         let exitSignal = DispatchSemaphore(value: 0)
         let process = Process()

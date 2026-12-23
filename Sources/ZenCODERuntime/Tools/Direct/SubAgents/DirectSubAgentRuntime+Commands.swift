@@ -10,7 +10,7 @@ import ToolCore
 
 extension DirectSubAgentRuntime {
     /// One `agent.create` item after validation and profile resolution.
-    private struct PreparedAgent {
+    struct PreparedAgent {
         let offset: Int
         let payload: RequestedAgentPayload
         let id: String
@@ -24,12 +24,14 @@ extension DirectSubAgentRuntime {
         /// For the delegated coordinator item (`coordinator: true`), what its
         /// prompt lists for its delegation by name; `nil` for any other item.
         let coordinatorDelegation: CoordinatorDelegation?
+
+        var sessionID: String { "\(id)_session" }
     }
 
     /// The profiles visible to a delegated coordinator's working directory
     /// and the catalog snapshot of the batch that created it, from which its
     /// prompt lists the profiles and bindings it delegates to by name.
-    private struct CoordinatorDelegation {
+    struct CoordinatorDelegation {
         let projectProfiles: [AgentProfile]
         let snapshot: AgentDelegationCatalogSnapshot
     }
@@ -110,45 +112,10 @@ extension DirectSubAgentRuntime {
         actingCoordinator: AgentRecord?
     ) async throws -> String {
         // MARK: Validate
-        // Defensive: the runtime a sub-agent owns creates no agent. Its
-        // `agent.*` calls go to its coordinator's runtime through the borrowed
-        // executor, which forwards `agent.create` only for the delegated
-        // coordinator; reaching this runtime means that executor is missing.
-        if let sharedChatSenderID, actingCoordinator == nil {
-            throw SessionTaskOrchestratorError.permissionDenied(
-                "agent.create is unavailable in the own runtime of sub-agent '\(sharedChatSenderID)': "
-                    + "only its coordinator's runtime creates sub-agents."
-            )
-        }
-        // The supervision check runs before any other operation: while a
-        // delegated coordinator owns the root session, only it delegates.
-        if actingCoordinator == nil,
-           let coordinator = activeDelegatedCoordinator(rootSessionID: rootSessionID) {
-            throw SessionTaskOrchestratorError.permissionDenied(
-                "Delegated coordinator '\(coordinator.name)' (\(coordinator.id)) coordinates this session, "
-                    + "so agent.create is unavailable here. Steer it with agent.message, or close it "
-                    + "with agent.close to take coordination back."
-            )
-        }
-        let payloads = try Self.requestedAgentPayloads(from: arguments)
-        guard !payloads.isEmpty else {
-            throw DirectSubAgentRuntimeError.missingArgument("agents")
-        }
-        // Past the guard above, a request without an acting delegated
-        // coordinator comes from the root coordinator.
-        try Self.validateDelegatedCoordinatorRequest(
-            payloads,
-            requestedByRootCoordinator: actingCoordinator == nil
-        )
-        // The Assistant creates only its delegated coordinator, by role; every
-        // other coordinator, the delegated one included, delegates by name.
-        try Self.validateDelegationForm(
-            payloads,
-            createsDelegatedCoordinatorOnly: actingCoordinator == nil
-                && AgentProfileStore.isAssistant(
-                    profileID: parentProfileID,
-                    role: parentProfileRole
-                )
+        let payloads = try validatedCreationPayloads(
+            from: arguments,
+            rootSessionID: rootSessionID,
+            actingCoordinator: actingCoordinator
         )
         // The session that claims tasks and reserves taskless delegations: the
         // delegated coordinator's own, which the orchestrator resolves to the
@@ -190,777 +157,57 @@ extension DirectSubAgentRuntime {
         }
 
         // MARK: Materialize
-        // The delegated coordinator is the only item of its batch (see
-        // `validateDelegatedCoordinatorRequest`). Its reservation also
-        // registers its session as the delegated coordinator of the root.
-        let coordinatorItem = prepared.first { $0.payload.isCoordinator }
-        let reservationIDs: [UUID]
-        if let coordinatorItem {
-            reservationIDs = [
-                try await reserveDelegatedCoordinator(
-                    executionSessionID: "\(coordinatorItem.id)_session",
-                    rootSessionID: rootSessionID
-                )
-            ]
-        } else {
-            // Checked again after the awaits above: once the delegated
-            // coordinator's registration ends, its session resolves to itself,
-            // and a reservation made through it would outlive the batch.
-            try requireStillActive(actingCoordinator)
-            reservationIDs = try await reserveTasklessDelegationReservations(
-                count: prepared.filter { $0.payload.taskID == nil }.count,
-                parentAllowedToolNames: parentAllowedToolNames,
-                sessionID: orchestratorSessionID
-            )
-        }
-        // One read per batch: every agent of the batch answers in the
-        // coordinator's language; without a source the generic rule applies.
-        let responseLanguageSection = await responseLanguageSectionProvider?(rootSessionID)
+        let reservationIDs = try await reserveDelegations(
+            for: prepared,
+            rootSessionID: rootSessionID,
+            orchestratorSessionID: orchestratorSessionID,
+            parentAllowedToolNames: parentAllowedToolNames,
+            actingCoordinator: actingCoordinator
+        )
         let tasklessAgentIDs = prepared
             .filter { $0.payload.taskID == nil }
             .map(\.id)
-        let reservationIDsByAgentID = Dictionary(
-            uniqueKeysWithValues: zip(tasklessAgentIDs, reservationIDs)
+        let batch = AgentCreationBatch(
+            items: prepared,
+            rootSessionID: rootSessionID,
+            orchestratorSessionID: orchestratorSessionID,
+            delegatingSessionID: delegatingSessionID,
+            parentAllowedToolNames: parentAllowedToolNames,
+            delegatorProfileID: delegatorProfileID,
+            delegatorProfileName: delegatorProfileName,
+            actingCoordinator: actingCoordinator,
+            overviewBatchID: overviewBatchID,
+            reservationIDs: reservationIDs,
+            reservationIDsByAgentID: Dictionary(
+                uniqueKeysWithValues: zip(tasklessAgentIDs, reservationIDs)
+            ),
+            // One read per batch: every agent of the batch answers in the
+            // coordinator's language; without a source the generic rule applies.
+            responseLanguageSection: await responseLanguageSectionProvider?(rootSessionID)
         )
 
-        var createdIDs: [String] = []
-        var createdBackends: [(String, any AgentRuntimeBackend)] = []
-        var claimReceipts: [TaskClaimReceipt] = []
-        // Role-resolution notes report the chosen profile and binding.
-        var advisories: [String] = prepared.compactMap(\.note)
+        var progress = AgentCreationProgress(advisories: prepared.compactMap(\.note))
         do {
-            let claims = prepared.compactMap { item -> TaskClaim? in
-                guard let taskID = item.payload.taskID else { return nil }
-                return TaskClaim(taskID: taskID, agentID: item.id, executor: .subAgent)
-            }
-            if claims.isEmpty {
-                claimReceipts = []
-            } else {
-                guard let taskOrchestrator else {
-                    throw SessionTaskOrchestratorError.permissionDenied(
-                        "Task assignment is unavailable because no session task orchestrator is installed."
-                    )
-                }
-                // Checked again after the awaits above, as for the
-                // reservations: a claim through an ended registration would
-                // not reach the root's task graph.
-                try requireStillActive(actingCoordinator)
-                claimReceipts = try await taskOrchestrator.claimTasks(
-                    sessionID: orchestratorSessionID,
-                    claims: claims
-                )
-            }
-            // Supersede the standby residents whose task was just claimed by a
-            // new attempt: a new attempt always wins over an old standby. Only
-            // an agent that is actually waiting (`.standby`) is closed right
-            // here; a resident whose follow-up is queued or in flight is flagged
-            // and released at turn end by `recordStandbyTurnCompletion` /
-            // `concludeTaskBoundTurn`, and an `.idle` resident (its follow-up
-            // was already denied) stops accepting messages and is reaped. This
-            // keeps the post-retry fence observable as a permission error
-            // instead of racing the agent to `.closed`.
-            for receipt in claimReceipts {
-                let supersededResidents = agents.values.filter {
-                    isStandbyResident($0)
-                        && $0.taskID == receipt.taskID
-                        && $0.rootSessionID == rootSessionID
-                }
-                for record in supersededResidents {
-                    mutateAgent(record.id) { agent in
-                        agent.supersededByAttemptID = receipt.attemptID
-                        agent.pendingRelease = true
-                        agent.updatedAt = .now
-                    }
-                    guard record.status == .standby else { continue }
-                    await closeStandbyAgent(id: record.id)
-                }
-            }
-            let receiptsByAgentID = Dictionary(
-                uniqueKeysWithValues: claimReceipts.compactMap { receipt in
-                    receipt.agentID.map { ($0, receipt) }
-                }
-            )
+            try await claimTasks(of: batch, progress: &progress)
             _ = try await sharedChat.registerCoordinator(roomID: rootSessionID)
             for item in prepared {
-                let payload = item.payload
-                let id = item.id
-                let sessionID = "\(id)_session"
-                // The child that inherits the coordinator's restricted grant
-                // (see `SubAgentToolGrant.resolve`) inherits, by feature ID,
-                // the features exposed to the delegating session too.
-                let inheritsFeatureExposures = parentAllowedToolNames != nil
-                    && SubAgentToolGrant.inheritsParentToolGrant(
-                        profile: item.profile,
-                        parentProfileID: delegatorProfileID,
-                        parentProfileName: delegatorProfileName
-                    )
-                let backendContext = Self.backendContext(
-                    for: payload,
-                    profile: item.profile
-                )
-                .injecting(
-                    sharedChat: sharedChat,
-                    sharedChatSenderID: id,
-                    sharedChatRoomID: rootSessionID,
-                    delegatingSessionID: delegatingSessionID,
-                    inheritsFeatureExposures: inheritsFeatureExposures,
-                    isDelegatedCoordinator: payload.isCoordinator
-                )
-                let backend = try backendFactory(backendContext)
-                let runtime = self
-                await backend.updateBorrowedSubAgentToolExecutor { toolCall in
-                    try await runtime.executeBorrowedSubAgentTool(
-                        senderID: id,
-                        rootSessionID: rootSessionID,
-                        toolCall: toolCall
-                    )
-                }
-                await synchronizeSubAgentToolEventHandler(with: backend)
-                if payload.taskID == nil {
-                    // Hands the language source to the child's own sub-agent
-                    // runtime. That runtime refuses `agent.create` (the
-                    // defensive guard at the top of `createAgents`): the
-                    // borrowed executor installed above receives all the
-                    // child's `agent.*` calls. It serves `agent.list`,
-                    // `agent.get`, and `agent.message` to every child, and
-                    // forwards `agent.create`, `agent.wait`, and `agent.close`
-                    // only for the active delegated coordinator, whose
-                    // sub-agents this runtime creates and records.
-                    await backend.updateSubAgentResponseLanguageSectionProvider(
-                        responseLanguageSectionProvider
-                    )
-                }
-                createdBackends.append((id, backend))
-                if let taskOrchestrator {
-                    await backend.installTaskOrchestrator(taskOrchestrator)
-                    // The delegated coordinator's reservation already
-                    // registered its session, as the coordinator of the root.
-                    if payload.taskID == nil, !payload.isCoordinator {
-                        // A child without a task has no execution scope, so
-                        // its session would resolve as its own root and could
-                        // open a private task graph. Mark it delegated for the
-                        // whole life of its backend. The backend is already in
-                        // `createdBackends`, so the batch rollback undoes this.
-                        try await taskOrchestrator.registerDelegatedSession(
-                            executionSessionID: sessionID,
-                            rootSessionID: rootSessionID
-                        )
-                    }
-                }
-
-                let receipt = receiptsByAgentID[id]
-                if let receipt, let taskOrchestrator {
-                    if let capability = payload.capability,
-                       let taskView = try? await taskOrchestrator.task(
-                           sessionID: rootSessionID,
-                           taskID: receipt.taskID,
-                           graphID: receipt.graphID
-                       ),
-                       taskView.task.complexity > capability {
-                        advisories.append(Self.capabilityGapAdvisory(
-                            taskID: receipt.taskID,
-                            taskComplexity: taskView.task.complexity,
-                            capability: capability,
-                            payload: payload,
-                            profile: item.profile
-                        ))
-                    }
-                    try await taskOrchestrator.registerExecutionScope(
-                        executionSessionID: sessionID,
-                        scope: TaskExecutionScope(
-                            rootSessionID: rootSessionID,
-                            graphID: receipt.graphID,
-                            taskID: receipt.taskID,
-                            attemptID: receipt.attemptID
-                        )
-                    )
-                }
-
-                let childAllowedToolNames = item.allowedToolNames
-                await backend.createSession(
-                    id: sessionID,
-                    cwd: item.workingDirectory.path,
-                    systemPrompt: Self.systemPrompt(
-                        name: payload.name,
-                        taskID: payload.taskID,
-                        taskAttemptID: receipt?.attemptID,
-                        allowedToolNames: childAllowedToolNames,
-                        selectedProfile: item.profile,
-                        workingDirectory: payload.workingDirectory == nil
-                            ? nil
-                            : item.workingDirectory,
-                        responseLanguageSection: responseLanguageSection,
-                        coordinatorSections: item.coordinatorDelegation.map {
-                            Self.coordinatorPromptSections(
-                                allowedToolNames: childAllowedToolNames,
-                                projectProfiles: $0.projectProfiles,
-                                snapshot: $0.snapshot
-                            )
-                        }
-                    ),
-                    history: [],
-                    cacheKey: nil,
-                    allowedToolNames: childAllowedToolNames,
-                    thinkingSelection: backendContext.thinkingSelection,
-                    preserveThinking: false
-                )
-                // Propagate the parent session's prompt-skill provider so the
-                // sub-agent can actually execute `skills.list` and `skills.read`
-                // through its own backend executor.
-                if let promptSkillToolProvider {
-                    await backend.updateToolProviders(
-                        [promptSkillToolProvider],
-                        sessionID: sessionID
-                    )
-                }
-
-                let record = Self.makeAgentRecord(
-                    for: item,
-                    sessionID: sessionID,
-                    rootSessionID: rootSessionID,
-                    receipt: receipt,
-                    tasklessDelegationReservationID: reservationIDsByAgentID[id],
-                    overviewBatchID: overviewBatchID,
-                    backend: backend,
-                    backendContext: backendContext,
-                    parentAgentID: actingCoordinator?.id
-                )
-                // The delegated coordinator may have closed or failed during
-                // the awaits above: its sub-agent is not recorded, and the
-                // rollback below undoes the whole batch.
-                try requireStillActive(actingCoordinator)
-                mutateAgents { $0[id] = record }
-                // From this point every following operation can throw. Record
-                // the id first so the batch rollback also removes this record,
-                // its backend/session scope and its reservation if shared-chat
-                // registration rejects it at the participant limit.
-                createdIDs.append(id)
-                try await registerSharedChatAgent(record)
-
-                if let prompt = payload.prompt {
-                    try queuePrompt(prompt, for: id)
-                }
+                try await createAgent(item, in: batch, progress: &progress)
             }
         } catch {
             // Restored before any await of the rollback, so no step can skip
             // it.
             latestOverviewBatchID = previousOverviewBatchID
-            for id in createdIDs {
-                // Not looked up in the registry, which may no longer hold the
-                // record: every created agent joined the root room or tried
-                // to, and unregistering one that never joined does nothing.
-                await sharedChat.unregisterParticipant(id: id, roomID: rootSessionID)
-                mutateAgents { $0.removeValue(forKey: id) }
-            }
-            for (id, backend) in createdBackends {
-                let sessionID = "\(id)_session"
-                if let taskOrchestrator {
-                    await taskOrchestrator.unregisterExecutionScope(
-                        executionSessionID: sessionID
-                    )
-                }
-                await backend.updateBorrowedSubAgentToolExecutor(nil)
-                await backend.shutdown()
-                if let taskOrchestrator {
-                    // A child without a task is registered as delegated for
-                    // the life of its backend: unregister only once it has
-                    // shut down.
-                    await taskOrchestrator.unregisterDelegatedSession(
-                        executionSessionID: sessionID
-                    )
-                }
-            }
-            if let taskOrchestrator {
-                if let coordinatorItem {
-                    // The reservation registered the coordinator session even
-                    // if the batch failed before its backend existed. When the
-                    // backend existed, the loop above already unregistered it
-                    // after its shutdown and this call is a no-op. Unregistering
-                    // also removes the reservation, so the release below finds
-                    // nothing left to remove.
-                    await taskOrchestrator.unregisterDelegatedSession(
-                        executionSessionID: "\(coordinatorItem.id)_session"
-                    )
-                }
-                // Released through the session that reserved them. A
-                // forwarded batch reserved through the delegated coordinator's
-                // session: the reservation went to the root while its
-                // registration lasted, to that session itself once it ended,
-                // and the registration may have ended since. The root is tried
-                // as well, so nothing is left under either key; releasing a
-                // reservation that is not there does nothing.
-                let releasingSessionIDs = orchestratorSessionID == rootSessionID
-                    ? [rootSessionID]
-                    : [orchestratorSessionID, rootSessionID]
-                for reservationID in reservationIDs {
-                    for sessionID in releasingSessionIDs {
-                        try? await taskOrchestrator.releaseTasklessDelegationReservation(
-                            sessionID: sessionID,
-                            reservationID: reservationID
-                        )
-                    }
-                }
-                for receipt in claimReceipts {
-                    // A refused interruption neither replaces the error of
-                    // the batch nor skips the following receipts.
-                    _ = try? await taskOrchestrator.interruptAttempt(
-                        sessionID: rootSessionID,
-                        taskID: receipt.taskID,
-                        attemptID: receipt.attemptID,
-                        reason: "sub-agent batch creation failed: \(error.localizedDescription)"
-                    )
-                }
-            }
+            await rollBackAgentCreation(batch, progress: progress, error: error)
             throw error
         }
 
         latestOverviewBatchID = overviewBatchID
-        let snapshots = snapshots(for: createdIDs)
+        let snapshots = snapshots(for: progress.createdIDs)
         var response = "Created \(snapshots.count) delegated sub-agent\(snapshots.count == 1 ? "" : "s").\n"
             + Self.renderSnapshots(snapshots)
-        if !advisories.isEmpty {
-            response += "\n" + advisories.joined(separator: "\n")
+        if !progress.advisories.isEmpty {
+            response += "\n" + progress.advisories.joined(separator: "\n")
         }
         return response
-    }
-
-    /// Resolves the directory, profile, model binding, and tool grant of every
-    /// item against one catalog snapshot. Synchronous: `createAgents` runs it
-    /// under the manifest lock when the runtime coordinates live manifest
-    /// reads. The grant is resolved here so that a delegated coordinator whose
-    /// profile cannot create sub-agents is refused before any reservation,
-    /// task claim, or backend exists.
-    ///
-    /// An item named by `profile` uses the delegator's own agents: the profile
-    /// must be visible to `workingDirectory`, the delegator's project, wherever
-    /// the item works. The delegated coordinator, the one item named by
-    /// `profileRole`, uses the agents of the project it works in: its role
-    /// resolves among the profiles visible to its own directory, which its
-    /// prompt then lists for its delegation by name.
-    ///
-    /// The grant derives from `delegatorProfileID` and `delegatorProfileName`,
-    /// the profile of the session that delegates. Every item stays inside
-    /// `workingDirectory`, whoever delegates.
-    private func prepareAgents(
-        _ payloads: [RequestedAgentPayload],
-        workingDirectory: URL,
-        parentAllowedToolNames: Set<String>?,
-        delegatorProfileID: String?,
-        delegatorProfileName: String?
-    ) throws -> [PreparedAgent] {
-        // Capture one authoritative snapshot so every agent in this batch
-        // uses the same provider identities through backend creation.
-        let catalogSnapshot = self.coordinatesLiveManifestReads
-            ? AgentDelegationCatalog.liveSnapshotUnlocked(
-                fileManager: .default
-            )
-            : self.modelCatalogProvider()
-        // The delegated coordinator's role chooses among the configured
-        // profiles, and its prompt lists the ones visible to its project; read
-        // them once per batch and only when needed.
-        let roleCatalog = payloads.contains { $0.profileRole != nil || $0.isCoordinator }
-            ? self.profileCatalogProvider()
-            : []
-        // Only profiles visible to a project may be delegated to: its saved
-        // selection, or the system profiles when there is none. The selection
-        // is read once per distinct directory.
-        var projectSelections: [String: Set<String>?] = [:]
-        func projectSelection(of directory: URL) -> Set<String>? {
-            if let cached = projectSelections[directory.path] {
-                return cached
-            }
-            let selection = ProjectAgentSelectionStore.load(workspaceRootURL: directory)
-            projectSelections[directory.path] = selection
-            return selection
-        }
-        return try payloads.enumerated().map { offset, payload in
-            let itemDirectory = try payload.workingDirectory.map {
-                try Self.resolvedAgentWorkingDirectory(
-                    $0,
-                    coordinatorDirectory: workingDirectory
-                )
-            } ?? workingDirectory
-            let id = "agent_\(UUID().uuidString.lowercased())"
-
-            let resolved: (payload: RequestedAgentPayload, profile: AgentProfile, note: String?)
-            if let profileRole = payload.profileRole {
-                guard payload.profileReference == nil else {
-                    throw DirectSubAgentRuntimeError.invalidArgument(
-                        "agent.create profile and profileRole are mutually exclusive"
-                    )
-                }
-                guard payload.requestedModelID == nil else {
-                    throw DirectSubAgentRuntimeError.invalidArgument(
-                        "agent.create model cannot be combined with profileRole"
-                    )
-                }
-                let resolution = try Self.resolvingProfileRole(
-                    for: payload,
-                    role: profileRole,
-                    profiles: roleCatalog,
-                    projectSelection: projectSelection(of: itemDirectory),
-                    projectPath: ProjectAgentSelectionStore.workspacePath(
-                        workspaceRootURL: itemDirectory
-                    ),
-                    snapshot: catalogSnapshot
-                )
-                resolved = (resolution.payload, resolution.profile, resolution.note)
-            } else {
-                guard let profileReference = payload.profileReference?.nilIfBlank else {
-                    throw DirectSubAgentRuntimeError.missingArgument("profile")
-                }
-                guard let profile = self.profileResolver(payload) else {
-                    throw DirectSubAgentRuntimeError.agentProfileNotFound(profileReference)
-                }
-                // The Assistant is the main session's agent, never a
-                // sub-agent: no roster lists it.
-                guard !profile.isAssistant else {
-                    throw DirectSubAgentRuntimeError.invalidArgument(
-                        "agent.create cannot delegate to the Assistant profile '\(profile.displayName)': "
-                            + "delegate to a profile listed in the roster"
-                    )
-                }
-                guard ProjectAgentSelectionStore.isAssociated(
-                    profile,
-                    selection: projectSelection(of: workingDirectory)
-                ) else {
-                    throw DirectSubAgentRuntimeError.agentProfileNotAssociatedWithProject(
-                        profileReference,
-                        ProjectAgentSelectionStore.workspacePath(
-                            workspaceRootURL: workingDirectory
-                        )
-                    )
-                }
-                resolved = (
-                    try Self.resolvingModelBinding(
-                        for: payload,
-                        profile: profile,
-                        snapshot: catalogSnapshot
-                    ),
-                    profile,
-                    nil
-                )
-            }
-
-            let allowedToolNames = SubAgentToolGrant.resolve(
-                parentAllowedToolNames: parentAllowedToolNames,
-                parentProfileID: delegatorProfileID,
-                parentProfileName: delegatorProfileName,
-                profile: resolved.profile,
-                isTaskBound: resolved.payload.taskID != nil
-            )
-            var coordinatorDelegation: CoordinatorDelegation?
-            if resolved.payload.isCoordinator {
-                guard DirectToolExecutor.isAllowed(
-                    "agent.create",
-                    allowedToolNames: allowedToolNames
-                ) else {
-                    throw DirectSubAgentRuntimeError.invalidArgument(
-                        "agent.create coordinator requires a profile that grants agent.create "
-                            + "(the sub-agents tools); profile '\(resolved.profile.displayName)' does not"
-                    )
-                }
-                // The coordinator delegates by name in its own working
-                // directory, so its prompt lists the profiles visible to that
-                // project, with the bindings of this batch's snapshot.
-                coordinatorDelegation = CoordinatorDelegation(
-                    projectProfiles: ProjectAgentSelectionStore.filter(
-                        roleCatalog,
-                        selection: projectSelection(of: itemDirectory)
-                    ),
-                    snapshot: catalogSnapshot
-                )
-            }
-            return PreparedAgent(
-                offset: offset,
-                payload: resolved.payload,
-                id: id,
-                profile: resolved.profile,
-                workingDirectory: itemDirectory,
-                note: resolved.note,
-                allowedToolNames: allowedToolNames,
-                coordinatorDelegation: coordinatorDelegation
-            )
-        }
-    }
-
-    /// Resolves an `agent.create` `workingDirectory`: `~` is expanded and a
-    /// relative path is taken from the coordinator's directory. Both paths are
-    /// standardized with symlinks resolved only to verify that the result is an
-    /// existing directory equal to or inside the coordinator's directory. The
-    /// returned URL is expressed under the coordinator's own (unresolved) path,
-    /// whose folder name `ProjectStorageKey` keys the project selection and
-    /// memory on, so a child sees the same project selection and memory as a
-    /// `zen` launched in that directory; a directory equal to the root returns
-    /// it unchanged.
-    static func resolvedAgentWorkingDirectory(
-        _ value: String,
-        coordinatorDirectory: URL,
-        fileManager: FileManager = .default
-    ) throws -> URL {
-        let expandedPath = NSString(string: value).expandingTildeInPath
-        let candidate = expandedPath.hasPrefix("/")
-            ? URL(fileURLWithPath: expandedPath, isDirectory: true)
-            : coordinatorDirectory.appendingPathComponent(expandedPath, isDirectory: true)
-        let resolved = candidate.standardizedFileURL.resolvingSymlinksInPath()
-        let root = coordinatorDirectory.standardizedFileURL.resolvingSymlinksInPath()
-        let rootPrefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
-        var isDirectory: ObjCBool = false
-        guard fileManager.fileExists(atPath: resolved.path, isDirectory: &isDirectory),
-              isDirectory.boolValue,
-              resolved.path == root.path || resolved.path.hasPrefix(rootPrefix) else {
-            throw DirectSubAgentRuntimeError.invalidArgument(
-                "agent.create workingDirectory must be an existing directory inside "
-                    + "\(coordinatorDirectory.standardizedFileURL.path): \(value)"
-            )
-        }
-        guard resolved.path != root.path else { return coordinatorDirectory }
-        let relativePath = String(resolved.path.dropFirst(rootPrefix.count))
-        return coordinatorDirectory.standardizedFileURL
-            .appendingPathComponent(relativePath, isDirectory: true)
-            .standardizedFileURL
-    }
-
-    /// The warning reported when an item's task is more complex than the
-    /// capability of the model binding its agent uses. Only an item named by
-    /// `profile` carries a task: the delegated coordinator, the one item named
-    /// by `profileRole`, never does.
-    private static func capabilityGapAdvisory(
-        taskID: String,
-        taskComplexity: Int,
-        capability: Int,
-        payload: RequestedAgentPayload,
-        profile: AgentProfile
-    ) -> String {
-        "Warning: task \"\(taskID)\" has complexity "
-            + "\(taskComplexity) but agent \"\(payload.name)\" "
-            + "uses profile \"\(profile.name)\" with "
-            + "model \"\(payload.modelID ?? "unknown")\" at capability "
-            + "\(capability)/10, a capability gap of "
-            + "\(taskComplexity - capability). Use this profile only when no "
-            + "role-compatible profile with the required tool access has "
-            + "sufficient capability; otherwise select the lowest-capability "
-            + "compatible profile that meets the task complexity."
-    }
-
-    /// The registry record of an agent that has just been created: idle, or
-    /// queued when its item carries a prompt. `parentAgentID` is the delegated
-    /// coordinator that created it, `nil` for the root session. The record
-    /// keeps the delegation identity of `backendContext`, which its executor
-    /// received.
-    private static func makeAgentRecord(
-        for item: PreparedAgent,
-        sessionID: String,
-        rootSessionID: String,
-        receipt: TaskClaimReceipt?,
-        tasklessDelegationReservationID: UUID?,
-        overviewBatchID: UUID,
-        backend: any AgentRuntimeBackend,
-        backendContext: BackendContext,
-        parentAgentID: String?
-    ) -> AgentRecord {
-        let payload = item.payload
-        let now = Date()
-        return AgentRecord(
-            id: item.id,
-            sessionID: sessionID,
-            rootSessionID: rootSessionID,
-            taskID: payload.taskID,
-            taskAttemptID: receipt?.attemptID,
-            taskAttemptOrdinal: receipt?.ordinal,
-            taskGraphID: receipt?.graphID,
-            tasklessDelegationReservationID: tasklessDelegationReservationID,
-            name: payload.name.nilIfBlank ?? "sub-agent-\(item.offset + 1)",
-            profileID: item.profile.id,
-            profileName: item.profile.name,
-            profileRole: item.profile.role,
-            parentAgentID: parentAgentID,
-            isDelegatedCoordinator: payload.isCoordinator,
-            delegatingSessionID: backendContext.delegatingSessionID,
-            inheritsFeatureExposures: backendContext.inheritsFeatureExposures,
-            workingDirectory: item.workingDirectory,
-            allowedToolNames: item.allowedToolNames,
-            overviewBatchID: overviewBatchID,
-            backend: backend,
-            createdAt: now,
-            updatedAt: now,
-            status: payload.prompt == nil ? .idle : .queued,
-            pendingPrompts: [],
-            latestOutput: nil,
-            latestError: nil,
-            configuredModelID: backendContext.modelID,
-            thinkingSelection: backendContext.thinkingSelection,
-            modelID: backendContext.modelID,
-            runTask: nil
-        )
-    }
-
-    /// Validates the delegated coordinator request (`coordinator: true`) of a
-    /// batch, in this order: only the root coordinator may make it
-    /// (`requestedByRootCoordinator`), the item is the only one of its batch,
-    /// and it carries no `taskID`. A batch without the request passes
-    /// unchanged. Every refusal is an `invalidArgument`.
-    static func validateDelegatedCoordinatorRequest(
-        _ payloads: [RequestedAgentPayload],
-        requestedByRootCoordinator: Bool
-    ) throws {
-        guard payloads.contains(where: \.isCoordinator) else { return }
-        guard requestedByRootCoordinator else {
-            throw DirectSubAgentRuntimeError.invalidArgument(
-                "agent.create coordinator is available only to the root coordinator"
-            )
-        }
-        guard payloads.count == 1 else {
-            throw DirectSubAgentRuntimeError.invalidArgument(
-                "agent.create coordinator: true must be the only item of the batch"
-            )
-        }
-        guard payloads[0].taskID == nil else {
-            throw DirectSubAgentRuntimeError.invalidArgument(
-                "agent.create coordinator cannot be combined with taskID"
-            )
-        }
-    }
-
-    /// Validates the form of every item against the session that delegates,
-    /// after ``validateDelegatedCoordinatorRequest(_:requestedByRootCoordinator:)``.
-    ///
-    /// - With `createsDelegatedCoordinatorOnly`, a root session whose profile
-    ///   is the Assistant, each item must be the delegated coordinator, by
-    ///   role: `coordinator: true` and a `profileRole` of any role, `generic`
-    ///   included (it resolves among the custom `generic` profiles, never the
-    ///   Assistant), without `profile` or `model`. Being the only item, without
-    ///   `taskID`, was checked before.
-    /// - Otherwise, any other root session, custom `generic` profiles
-    ///   included, and the delegated coordinator, whatever its role: every
-    ///   item delegates by name, and `profileRole` and `coordinator` are
-    ///   refused.
-    ///
-    /// Every refusal is an `invalidArgument` that states the expected form.
-    static func validateDelegationForm(
-        _ payloads: [RequestedAgentPayload],
-        createsDelegatedCoordinatorOnly: Bool
-    ) throws {
-        for payload in payloads {
-            if createsDelegatedCoordinatorOnly {
-                guard payload.isCoordinator,
-                      payload.profileRole != nil,
-                      payload.profileReference == nil,
-                      payload.requestedModelID == nil else {
-                    throw DirectSubAgentRuntimeError.invalidArgument(
-                        "agent.create in this session only creates a delegated coordinator: send one "
-                            + "agents item with coordinator true, profileRole (a role whose profile can "
-                            + "create sub-agents, such as developer) and the "
-                            + "whole request as prompt, plus workingDirectory for the destination folder "
-                            + "of the request; "
-                            + "profile, model, and taskID are not available"
-                    )
-                }
-            } else {
-                guard payload.profileRole == nil, !payload.isCoordinator else {
-                    throw DirectSubAgentRuntimeError.invalidArgument(
-                        "agent.create delegates by name in this session: send profile with the exact "
-                            + "roster name, plus model when that profile lists bindings; profileRole and "
-                            + "coordinator are not available"
-                    )
-                }
-            }
-        }
-    }
-
-    /// The denial for an `agent.create` forwarded by the delegated
-    /// coordinator `id` once it is no longer the active delegated coordinator
-    /// of its root session (closed or failed).
-    static func inactiveDelegatedCoordinatorDenial(id: String) -> SessionTaskOrchestratorError {
-        .permissionDenied(
-            "Delegated coordinator '\(id)' is no longer active, so its agent.create was not completed."
-        )
-    }
-
-    /// Throws ``inactiveDelegatedCoordinatorDenial(id:)`` when `coordinator`
-    /// is no longer the active delegated coordinator of its root session (see
-    /// ``activeDelegatedCoordinator(rootSessionID:)``); `nil`, the root
-    /// coordinator creating, always passes.
-    private func requireStillActive(_ coordinator: AgentRecord?) throws {
-        guard let coordinator,
-              activeDelegatedCoordinator(rootSessionID: coordinator.rootSessionID)?.id != coordinator.id else {
-            return
-        }
-        throw Self.inactiveDelegatedCoordinatorDenial(id: coordinator.id)
-    }
-
-    /// Reserves the delegated coordinator of `rootSessionID` for the session
-    /// `executionSessionID` (see
-    /// ``SessionTaskOrchestrator/reserveDelegatedCoordinator(rootSessionID:executionSessionID:)``),
-    /// which also registers that session as delegated, and returns the
-    /// reservation ID. Without a task orchestrator there is no task graph to
-    /// delegate, so the request is refused.
-    func reserveDelegatedCoordinator(
-        executionSessionID: String,
-        rootSessionID: String
-    ) async throws -> UUID {
-        guard let taskOrchestrator else {
-            throw SessionTaskOrchestratorError.permissionDenied(
-                "agent.create coordinator is unavailable because no session task orchestrator is installed: "
-                    + "there is no task graph to delegate."
-            )
-        }
-        return try await taskOrchestrator.reserveDelegatedCoordinator(
-            rootSessionID: rootSessionID,
-            executionSessionID: executionSessionID
-        )
-    }
-
-    /// The delegated coordinator of `rootSessionID` that is still alive: the
-    /// agent created with `coordinator: true` for that root whose status is
-    /// neither `closed` nor `failed`, or `nil` when there is none.
-    ///
-    /// `first` is deterministic although the registry is unordered: a root
-    /// has at most one such agent. Each is created only after the
-    /// orchestrator reserves it, at most one per root
-    /// (``SessionTaskOrchestrator/reserveDelegatedCoordinator(rootSessionID:executionSessionID:)``),
-    /// and the runtime gives the reservation back
-    /// (``endDelegatedCoordination(of:)``) only once it is closed or failed,
-    /// that is once it no longer matches here.
-    func activeDelegatedCoordinator(rootSessionID: String) -> AgentRecord? {
-        agents.values.first {
-            $0.isDelegatedCoordinator
-                && $0.rootSessionID == rootSessionID
-                && $0.status != .closed
-                && $0.status != .failed
-        }
-    }
-
-    /// Reserves `tasklessCount` taskless delegations for the root session that
-    /// `sessionID` resolves to: the root session itself, or the session of
-    /// its delegated coordinator.
-    func reserveTasklessDelegationReservations(
-        count tasklessCount: Int,
-        parentAllowedToolNames: Set<String>?,
-        sessionID: String
-    ) async throws -> [UUID] {
-        guard tasklessCount > 0,
-              let taskOrchestrator else {
-            return []
-        }
-
-        do {
-            return try await taskOrchestrator.reserveTasklessDelegations(
-                sessionID: sessionID,
-                count: tasklessCount,
-                requiresExclusiveAccess: SystemPromptBuilder.taskWorkflowToolsAreAvailable(
-                    parentAllowedToolNames
-                )
-            )
-        } catch let error as SessionTaskOrchestratorError {
-            switch error {
-            case let .tasklessDelegationRequiresTaskID(graphID):
-                throw DirectSubAgentRuntimeError.taskIDRequiredForActiveTaskGraph(graphID)
-            case .tasklessDelegationConflict:
-                throw DirectSubAgentRuntimeError.taskGraphRequiredForCoordinatedDelegation
-            default:
-                throw error
-            }
-        }
     }
 }

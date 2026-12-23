@@ -236,7 +236,10 @@ extension ChatSessionController {
         await managementRuntime?.shutdownBackendKeepingExternalTools()
         try? await managementRuntime?.clearTaskGraphs(sessionID: sessionID)
         try await recreateSession(reason: .agentSwitched)
-        return ChatSelectionOutcome(change: .sessionRecreated, notices: [.agentSwitched(agent)])
+        return ChatSelectionOutcome(
+            change: .sessionRecreated,
+            notices: [.agentSwitched(agent)] + uninstalledSkillNotices()
+        )
     }
 
     nonisolated static func parseAgentSelection(

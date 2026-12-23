@@ -98,18 +98,14 @@ package enum ZenCronEnvironment {
     /// Other variable assignments in the crontab (`SHELL=`, `HOME=`, a foreign
     /// `MAILTO=`, …) are not replicated: only the block's `PATH` is, because it
     /// is what finds `zen`.
-    package static func minimal(
-        current: [String: String] = ProcessInfo.processInfo.environment,
-        home: URL = UserHomeDirectory.current(),
-        path: String = "/usr/bin:/bin"
-    ) -> [String: String] {
+    package static func minimal(path: String = "/usr/bin:/bin") -> [String: String] {
         var environment = [
-            "HOME": home.path,
+            "HOME": UserHomeDirectory.current().path,
             "SHELL": "/bin/sh",
             "PATH": path
         ]
         for key in ["LOGNAME", "USER"] {
-            if let value = current[key] {
+            if let value = ProcessInfo.processInfo.environment[key] {
                 environment[key] = value
             }
         }
@@ -179,16 +175,11 @@ package struct SystemCronJobRunner: CronJobRunning {
     static let defaultDrainGrace: DispatchTimeInterval = .seconds(2)
 
     /// Time a child gets to honour SIGTERM before it is killed.
-    let killGrace: DispatchTimeInterval
+    let killGrace: DispatchTimeInterval = Self.defaultKillGrace
     /// Time granted to the pipes to reach EOF after a cancellation.
-    let drainGrace: DispatchTimeInterval
+    let drainGrace: DispatchTimeInterval = Self.defaultDrainGrace
 
-    package init(
-        killGrace: DispatchTimeInterval = Self.defaultKillGrace,
-        drainGrace: DispatchTimeInterval = Self.defaultDrainGrace
-    ) {
-        self.killGrace = killGrace
-        self.drainGrace = drainGrace
+    package init() {
     }
 
     package func run(

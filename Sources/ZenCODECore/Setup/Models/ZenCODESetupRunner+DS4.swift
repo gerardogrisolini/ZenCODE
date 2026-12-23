@@ -55,26 +55,14 @@ typealias DS4SetupAuxiliaryFileSelector = (
 /// to keep real processes, the real support folder and the terminal out of it.
 struct DS4SetupEngineOptions {
     /// Builds the library. The default runs the real build script.
-    var builder: any DS4EngineBuilding
+    var builder = DS4EngineBuilder()
     /// Where the library and the extracted sources live (`nil`: the app support folder).
-    var supportDirectory: URL?
+    var supportDirectory: URL? = nil
     /// Answers "Build the DS4 engine now?" for the pending builds (`nil`: asks in the terminal).
-    var confirmBuild: (([DS4EngineBuildRequest]) throws -> Bool)?
+    var confirmBuild: (([DS4EngineBuildRequest]) throws -> Bool)? = nil
     /// Receives every line the setup prints about the engine, including the
     /// build log (`nil`: standard error).
-    var output: (@Sendable (String) -> Void)?
-
-    init(
-        builder: any DS4EngineBuilding = DS4EngineBuilder(),
-        supportDirectory: URL? = nil,
-        confirmBuild: (([DS4EngineBuildRequest]) throws -> Bool)? = nil,
-        output: (@Sendable (String) -> Void)? = nil
-    ) {
-        self.builder = builder
-        self.supportDirectory = supportDirectory
-        self.confirmBuild = confirmBuild
-        self.output = output
-    }
+    var output: (@Sendable (String) -> Void)? = nil
 }
 
 /// What the DS4 setup section does when DS4 is already configured.
@@ -116,21 +104,19 @@ extension ZenCODESetupRunner {
     /// ``stageDS4Provider(existingProvider:existingModels:existingAPIKey:reservedModelIDs:scanner:catalog:prompts:engine:)``).
     /// Rebuilding the engine recompiles the libraries of
     /// the configured models and returns the input manifest unchanged; Esc at
-    /// that question (or any error of `selectAction`) does the same without
+    /// that question does the same without
     /// building. Without a DS4 configuration the question is not asked.
     static func configureDS4Runtime(
-        existingManifest: AgentSettingsManifest?,
-        scanner: DS4InstallationScanner = DS4InstallationScanner(),
-        catalog: DS4ModelCatalog = .default,
-        prompts: DS4SetupPrompts = DS4SetupPrompts(),
-        selectAction: (() throws -> DS4SetupAction)? = nil,
-        engine: DS4SetupEngineOptions = DS4SetupEngineOptions()
+        existingManifest: AgentSettingsManifest?
     ) async throws -> AgentSettingsManifest? {
+        let scanner = DS4InstallationScanner()
+        let prompts = DS4SetupPrompts()
+        let engine = DS4SetupEngineOptions()
         if let existingManifest, let configured = existingDS4Runtime(in: existingManifest) {
             let actionItems = ds4SetupActionItems()
             let action: DS4SetupAction
             do {
-                action = try selectDS4SetupAction(items: actionItems, select: selectAction)
+                action = try promptMenuChoice(title: "DS4 local runtime", items: actionItems, selected: .reconfigure)
             } catch {
                 return existingManifest
             }
@@ -151,7 +137,7 @@ extension ZenCODESetupRunner {
                 return try await stageDS4Runtime(
                     existingManifest: existingManifest,
                     scanner: scanner,
-                    catalog: catalog,
+                    catalog: DS4ModelCatalog.default,
                     prompts: prompts,
                     engine: engine
                 )
@@ -160,13 +146,13 @@ extension ZenCODESetupRunner {
         return try await stageDS4Runtime(
             existingManifest: existingManifest,
             scanner: scanner,
-            catalog: catalog,
+            catalog: DS4ModelCatalog.default,
             prompts: prompts,
             engine: engine
         )
     }
 
-    /// The DS4 provider questions of ``configureDS4Runtime(existingManifest:scanner:catalog:prompts:selectAction:engine:)``
+    /// The DS4 provider questions of ``configureDS4Runtime(existingManifest:scanner:catalog:prompts:engine:)``
     /// that follow the choice of the action, or come first when DS4 is not
     /// configured yet.
     private static func stageDS4Runtime(
@@ -221,43 +207,23 @@ extension ZenCODESetupRunner {
         ]
     }
 
-    /// Asks whether to reconfigure DS4 or to rebuild its engine. Esc throws
-    /// `ZenCODESetupError.cancelled`.
-    private static func selectDS4SetupAction(
-        items: [TerminalCheckboxMenuItem<DS4SetupAction>],
-        select: (() throws -> DS4SetupAction)?
-    ) throws -> DS4SetupAction {
-        if let select {
-            return try select()
-        }
-        return try promptMenuChoice(
-            title: "DS4 local runtime",
-            items: items,
-            selected: .reconfigure
-        )
-    }
-
     /// Dispatch used by "Providers & models" when the provider being
     /// reconfigured is the DS4 provider: it never goes through
     /// `readRemoteAPIProvider`, so `/models` is never requested. A cancelled or
     /// unchanged flow keeps the existing input.
     static func reconfigureDS4ProviderInput(
         _ providerInput: SetupProviderInput,
-        reservedModelIDs: Set<String> = [],
-        scanner: DS4InstallationScanner = DS4InstallationScanner(),
-        catalog: DS4ModelCatalog = .default,
-        prompts: DS4SetupPrompts = DS4SetupPrompts(),
-        engine: DS4SetupEngineOptions = DS4SetupEngineOptions()
+        reservedModelIDs: Set<String> = []
     ) async -> SetupProviderInput {
         await stageDS4ProviderOrNil(
             existingProvider: providerManifest(from: providerInput),
             existingModels: providerInput.models,
             existingAPIKey: providerInput.apiKey,
             reservedModelIDs: reservedModelIDs,
-            scanner: scanner,
-            catalog: catalog,
-            prompts: prompts,
-            engine: engine
+            scanner: DS4InstallationScanner(),
+            catalog: DS4ModelCatalog.default,
+            prompts: DS4SetupPrompts(),
+            engine: DS4SetupEngineOptions()
         ) ?? providerInput
     }
 
@@ -410,26 +376,12 @@ extension ZenCODESetupRunner {
         }
         let selectedModelID = selectionStillPresent ?? input.models[0].id
 
-        return AgentSettingsManifest(
-            version: existingManifest?.version ?? AgentSettingsManifest.currentVersion,
-            providers: providersWithoutDS4 + [provider],
-            models: models,
-            selectedModelID: selectedModelID,
-            selectedThinkingSelection: selectionStillPresent == nil
-                ? nil
-                : existingManifest?.selectedThinkingSelection,
-            telegram: existingManifest?.telegram,
-            voice: existingManifest?.voice,
-            remoteAPIKeysByProviderID: existingManifest?.remoteAPIKeysByProviderID ?? [:],
-            localExecAllowedCommands: existingManifest?.localExecAllowedCommands ?? [],
-            chatGPTSubscriptionCredentials: existingManifest?.chatGPTSubscriptionCredentials,
-            anthropicSubscriptionCredentials: existingManifest?.anthropicSubscriptionCredentials,
-            subscriptionAccounts: existingManifest?.subscriptionAccounts,
-            responseLanguage: existingManifest?.responseLanguage,
-            memoryEmbedding: existingManifest?.memoryEmbedding,
-            usageStatisticsEnabled: existingManifest?.usageStatisticsEnabled ?? false,
-            diagnosticLogLevel: existingManifest?.diagnosticLogLevel
-        )
+        return (existingManifest ?? AgentSettingsManifest(models: [])).updating {
+            $0.providers = providersWithoutDS4 + [provider]
+            $0.models = models
+            $0.selectedModelID = selectedModelID
+            if selectionStillPresent == nil { $0.selectedThinkingSelection = nil }
+        }
     }
 
     /// Launch settings of one DS4 model that setup asks, for the setup menus:
@@ -465,14 +417,11 @@ extension ZenCODESetupRunner {
     /// Menu summary: each DS4 model with its own launch settings (see
     /// ``ds4RuntimeSummary(_:)``) and the state of the engine library for its
     /// backend, then the shared DS4 folder.
-    static func ds4RuntimeSetupDetail(
-        _ manifest: AgentSettingsManifest?,
-        supportDirectory: URL? = nil
-    ) -> String {
+    static func ds4RuntimeSetupDetail(_ manifest: AgentSettingsManifest?) -> String {
         guard let runtime = existingDS4Runtime(in: manifest) else {
             return "not configured"
         }
-        let supportDirectory = supportDirectory ?? AppStorageDirectory.appSupportDirectoryURL()
+        let supportDirectory = AppStorageDirectory.appSupportDirectoryURL()
         var engineStates: [DS4EngineTarget: String] = [:]
         var parts: [String] = []
         for model in manifest?.models ?? [] {
