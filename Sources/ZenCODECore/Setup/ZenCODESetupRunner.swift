@@ -82,6 +82,12 @@ public enum ZenCODESetupRunner {
                 "settings.json does not contain a remote provider model. Setup must configure one.\n\n"
             )
         }
+        // Information only: the Agents section asks before rewriting the file.
+        // Whoever opens setup from an ACP client never saw the startup message.
+        if case let .invalidAgents(agentsFileURL: _, message: message) =
+            ZenInspector.status(ensureBaseFiles: false) {
+            AgentOutput.standardError.writeString("agents.json cannot be used: \(message)\n\n")
+        }
 
         var session = SetupSession(originalManifest: manifest)
         var shouldOpenSetupMenu = true
@@ -118,6 +124,7 @@ public enum ZenCODESetupRunner {
             let zenCRON = await ZenCRONSetupStatus.load()
             let section = try promptSetupSection(
                 currentManifest: session.manifest,
+                stagedAgentProfiles: session.agentProfiles,
                 zenCRON: zenCRON
             )
             if section == .finish {

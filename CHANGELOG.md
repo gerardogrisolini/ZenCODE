@@ -73,6 +73,13 @@ Release tags follow the strict `vX.Y.Z` contract described in
   through a symbolic link or written in another letter case, no longer empties
   it, and a path that is a symbolic link to a skill folder can be installed
   from.
+- **Invalid configuration files:** a launch stopped because `agents.json` or
+  `settings.json` cannot be read now prints the reason and the file after the
+  not-configured message, instead of the message alone. `zen --setup` shows the
+  reason for `agents.json` too, no longer proposes rewriting it by default, says
+  that rewriting replaces every agent in it, and keeps the previous file as
+  `agents.json.invalid`, which Reset configuration removes. Its menu marks
+  Agents as `invalid` instead of `configured` while the file cannot be loaded.
 
 ## [11.0.0] - 2026-12-22
 

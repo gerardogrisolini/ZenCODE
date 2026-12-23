@@ -202,6 +202,11 @@ on standard error (with `--jsonl`, as the framed JSONL `error` record of
 category `configuration` on standard output; see the [protocol guide](jsonl.md))
 and exit with status 1. Run `zen --setup`, then start `zen` again.
 
+When a required file exists but cannot be used (an invalid `settings.json` or
+`agents.json`), the next line gives the reason and names the file, for example
+the profile whose skill has no `name`. The `--jsonl` error record keeps its
+fixed wording.
+
 To reconfigure ZenCODE later, leave the chat (`/exit`) and run `zen --setup`.
 The TUI has no `/setup` command: it is an unknown command, and the in-place
 reconfiguration that restored the conversation no longer exists.
@@ -290,6 +295,7 @@ Creates files under `~/.zencode/`:
 - `settings.json` — provider/model configuration, the names of the subscription accounts and the tokens of the further ones (`subscriptionAccounts`, see [Subscription Accounts](#subscription-accounts)), selected model, optional Telegram, voice (the switch of Telegram voice-message transcription), memory-embedding settings (endpoint, optional model), and the optional `usageStatisticsEnabled` and `diagnosticLogLevel` keys (see [Usage Statistics](#usage-statistics) and [Diagnostics](#diagnostics)).
 - `permissions.json` — persistent runtime approvals.
 - `agents.json` — agent profiles, authorized model bindings, tools, and instructions.
+- `agents.json.invalid` — the copy setup keeps of an `agents.json` it could not read, when you choose to rewrite it. Only the latest one is kept, and **Reset configuration** removes it.
 - `AGENTS.md` — global operating guidance shared across workspaces. This is
   separate from an optional project `AGENTS.md` in the working directory.
 - `memory/` — project memory graphs: one `memory.graph.json` per project with its binary vectors file `memory.graph.json.vectors`, under the project key (see below).
@@ -2993,7 +2999,7 @@ tries again. It does not restart it after an intentional stop (status `0`).
 
 ## Troubleshooting
 
-- **``ZenCODE is not configured. Run `zen --setup` to configure it, then start zen again.``**: required configuration (`settings.json` or `agents.json`) is missing or invalid, or no model is configured. Run `zen --setup`, complete it, and start `zen` again; no mode except ACP opens setup by itself. Use `zen --setup` later to reconfigure.
+- **``ZenCODE is not configured. Run `zen --setup` to configure it, then start zen again.``**: required configuration (`settings.json` or `agents.json`) is missing or invalid, or no model is configured. Run `zen --setup`, complete it, and start `zen` again; no mode except ACP opens setup by itself. Use `zen --setup` later to reconfigure. When a file is invalid, the line that follows names it and the problem: fix the file by hand to keep its content, or let setup rewrite it from Agents.
 - **An ACP client reports "Authentication required: ZenCODE is not configured"**: start the client's **Set up ZenCODE** method, or run `zen --setup` in a terminal, complete setup, and restart the agent in the client. See [ACP Mode](#acp-mode).
 - **Model not found**: run `/models` or check `settings.json`.
 - **A profile is never chosen for delegation**: check its role compatibility, its tool grant, and that it has a model binding with a capability — see [bindings.md](bindings.md).

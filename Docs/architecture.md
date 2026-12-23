@@ -58,8 +58,11 @@ now requires a `role` (`developer`, `builder`, `generic`, `planner`,
 `reviewer`, `reporter`, or `tester`), and `AgentProfile`
 decodes it strictly: a missing, non-string, or unknown value makes the whole
 manifest invalid (`AgentProfileStoreError.invalidFile`, with a message naming
-the profile and the valid roles), so setup is required and `zen --setup` offers to
-rewrite the file. The role is never deduced from the ID or the name and there
+the profile and the valid roles), so setup is required: the launch prints the
+reason and the file after the not-configured message, and `zen --setup` shows the
+same reason and offers to rewrite the file, keeping the previous one as
+`agents.json.invalid`; the default answer leaves the file as it is.
+The role is never deduced from the ID or the name and there
 is no automatic migration. The recommended
 (system) profiles now have their role as ID instead of the former fixed UUIDs; a
 profile is a system profile exactly when its ID equals its role
@@ -2053,8 +2056,9 @@ selected. In `agents.json` a profile declares its skills as
 regard to case, never by `title` or `summary` (optional metadata). An entry
 without a usable `name`, such as the former `{"id": "<hash>"}`, makes the
 manifest invalid (`AgentProfileSkillDecodingError`, through
-`AgentProfileStoreError.invalidFile`); there is no migration, and `zen --setup`
-offers to rewrite the file, after which the skills are selected again.
+`AgentProfileStoreError.invalidFile`); there is no migration: the launch and
+`zen --setup` name the profile, and setup offers to rewrite the file, keeping a
+copy as `agents.json.invalid`, after which the skills are selected again.
 
 Remote generation has one cross-platform transport stack. HTTP/1.1, incremental
 SSE, and ChatGPT Responses WebSockets under `Remote/Generation`, the ChatGPT
