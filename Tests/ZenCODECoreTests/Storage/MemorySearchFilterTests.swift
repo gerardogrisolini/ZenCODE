@@ -19,7 +19,10 @@ struct MemorySearchFilterTests {
     private static let query = "release notes"
 
     /// Twelve entries made of the words of the query: more than the engine
-    /// keeps per ranking by default (10), all ranked above ``weakContent``.
+    /// keeps per ranking by default (10), all ranked above ``weakContent``. Each
+    /// is one word longer than the one before, so relevance alone orders them:
+    /// between equally relevant entries the age discount decides, and the order
+    /// can change from one search to the next.
     private static func writeStrongEntries(
         service: MemoryService,
         target: MemoryGraphTarget,
@@ -28,7 +31,7 @@ struct MemorySearchFilterTests {
     ) async throws {
         for index in 0..<12 {
             _ = try await service.writeEntry(
-                content: "Release notes, release notes \(index).",
+                content: "Release notes, release notes \(index)." + String(repeating: " Padding", count: index),
                 target: target,
                 author: author,
                 tags: tags

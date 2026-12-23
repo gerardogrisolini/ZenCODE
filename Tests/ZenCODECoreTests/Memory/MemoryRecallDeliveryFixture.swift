@@ -64,14 +64,24 @@ struct RecallDeliveryFixture {
     }
 
     /// Writes the graph: `notes`, with the ids of their positions, and 60
-    /// unrelated entries that keep the words of the topic rare.
+    /// unrelated entries that keep the words of the topic rare. All the entries
+    /// have one date: with a date each, the age discount orders equally relevant
+    /// notes by when a recall runs, and two recalls can select different ones.
     func seed(_ notes: [String]) async throws {
         var graph = MemoryGraph()
+        let date = Date()
         for (number, note) in notes.enumerated() {
-            graph.addMemory(EngineMemoryEntry(id: id(number), category: .fact, content: note))
+            graph.addMemory(EngineMemoryEntry(id: id(number), category: .fact, content: note, createdAt: date))
         }
         for number in 0..<60 {
-            graph.addMemory(EngineMemoryEntry(id: "other-\(number)", category: .fact, content: "Summary: unrelated\(number)"))
+            graph.addMemory(
+                EngineMemoryEntry(
+                    id: "other-\(number)",
+                    category: .fact,
+                    content: "Summary: unrelated\(number)",
+                    createdAt: date
+                )
+            )
         }
         try FileManager.default.createDirectory(
             at: graphURL.deletingLastPathComponent(),
