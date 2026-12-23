@@ -10,6 +10,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+## [11.1.0] - 2026-12-23
+
 ### Added
 
 - `/memory verify page <n>` lists six entries at a time with missing or changed
@@ -9473,7 +9475,8 @@ First stable release.
 - Removed local inference in favor of remote providers.
 - Removed the dedicated Xcode agent profile.
 
-[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v11.0.0...HEAD
+[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v11.1.0...HEAD
+[11.1.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v11.0.0...v11.1.0
 [11.0.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v10.2.0...v11.0.0
 [10.2.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v10.1.1...v10.2.0
 [10.1.1]: https://github.com/gerardogrisolini/ZenCODE/compare/v10.1.0...v10.1.1
