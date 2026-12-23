@@ -12,6 +12,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Added
 
+- `/memory verify page <n>` lists six entries at a time with missing or changed
+  sources, including entries beyond the first 50. Pages start at 1.
 - **Feature authors:** `FeatureKit` has the building blocks its bundled REST
   features share: a one-shot local sign-in page (`FeatureSetupFlow`,
   `FeatureSetupServer`), owner-only files (`FeaturePrivateFile`), the project key
@@ -21,6 +23,12 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- **Memory:** automatic recall skips standalone greetings and acknowledgements
+  in Italian and English. Qwen3 Embedding 4B now filters weak matches on
+  multi-word prompts, without changing searches or single identifiers. Only
+  entries whose text fits in the prompt gain confidence and links.
+- **Clean memory:** the preview explains which embedding vectors would be
+  removed and why, including when no provider is configured.
 - **Telegram:** a permission request is answered with a tap: the `/allow`,
   `/always`, and `/deny` it suggests are now links. Requests no longer have an
   ID: they arrive one at a time, as in the terminal and in the app, and the next
@@ -32,6 +40,16 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- **Memory across sessions:** an open session no longer brings back entries
+  from a deleted memory folder when it writes or flushes counters, or treats a
+  note archived or deleted elsewhere as an active duplicate.
+- `memory.search` applies tag and category filters before limiting results.
+  Invalid tags and categories are rejected instead of silently clearing tags
+  or ignoring filters. Updating a note preserves `updated:` and `timestamp:`
+  lines in its body, including configuration examples.
+- Read-only memory lookups no longer invalidate the evidence for automatic
+  learning. An explicit semantic recall timeout shorter than the local timeout
+  is now respected.
 - The git changes in the status bar (`N files +A -D`) follow the turn in the
   terminal and in the macOS app: they are read again after every tool that may
   have changed files, a shell command (`local.exec`) included, of the agent or

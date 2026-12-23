@@ -78,6 +78,79 @@ struct MemoryStoreFreshnessTests {
         }
     }
 
+    /// The local snapshot of B still shows the entry as active: only the
+    /// durable graph can tell that A archived or deleted it.
+    @Test(arguments: [true, false])
+    func writeStoresAgainAFactAnotherStoreArchivedOrDeleted(archives: Bool) async throws {
+        try await MemoryEmbedding.withProvider(nil) {
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("memory-write-freshness-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let file = directory.appendingPathComponent("memory.graph.json")
+            let content = "Summary: a fact another process retired"
+
+            let storeA = try await MemoryGraphStore.open(graphURL: file)
+            let original = try await storeA.writeDetailed(content: content, category: .fact, tags: []).entry
+            let storeB = try await MemoryGraphStore.open(graphURL: file)
+            if archives {
+                _ = try await storeA.setArchived(true, id: original.id)
+            } else {
+                try await storeA.delete(id: original.id)
+            }
+
+            let rewritten = try await storeB.writeDetailed(content: content, category: .fact, tags: [])
+
+            #expect(rewritten.created)
+            #expect(rewritten.entry.id != original.id)
+            let durable = try await JSONMemoryPersistence(url: file).load().memories
+            #expect(durable[rewritten.entry.id]?.active == true)
+            #expect(durable[original.id]?.active == (archives ? false : nil))
+        }
+    }
+
+    @Test
+    func writeReusesAnActiveDuplicateAsTheDurableGraphHoldsIt() async throws {
+        try await MemoryEmbedding.withProvider(nil) {
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("memory-write-duplicate-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let file = directory.appendingPathComponent("memory.graph.json")
+            let content = "Summary: a fact both processes keep"
+
+            let storeA = try await MemoryGraphStore.open(graphURL: file)
+            let original = try await storeA.writeDetailed(content: content, category: .fact, tags: []).entry
+            let storeB = try await MemoryGraphStore.open(graphURL: file)
+            // Archived and restored by A: active again, with a later change.
+            _ = try await storeA.setArchived(true, id: original.id)
+            let restored = try await storeA.setArchived(false, id: original.id)
+
+            let duplicate = try await storeB.writeDetailed(content: content, category: .fact, tags: [])
+
+            #expect(!duplicate.created)
+            #expect(duplicate.entry.id == original.id)
+            #expect(abs(duplicate.entry.updatedAt.timeIntervalSince(restored.updatedAt)) < 0.01)
+            #expect(try await JSONMemoryPersistence(url: file).load().memories.count == 1)
+        }
+    }
+
+    /// An unreadable graph must fail the write: the local copy cannot tell
+    /// whether the duplicate it holds is still active.
+    @Test
+    func writeDoesNotReportALocalDuplicateWhenTheDurableGraphCannotBeRead() async throws {
+        let content = "Summary: a fact only the local copy shows"
+        var seeded = MemoryGraph()
+        seeded.addMemory(EngineMemoryEntry(id: "local", category: .fact, content: content))
+        let store = MemoryGraphStore(
+            graphURL: URL(fileURLWithPath: "/unused"),
+            engine: MemoryEngine(graph: seeded, persistence: FailingReloadPersistence()),
+            embedder: nil
+        )
+
+        await #expect(throws: FailingReloadPersistence.Unavailable.self) {
+            _ = try await store.writeDetailed(content: content, category: .fact, tags: [])
+        }
+    }
+
     @Test
     func ordinaryReloadFailureFallsBackToLocalGraph() async throws {
         var seeded = MemoryGraph()

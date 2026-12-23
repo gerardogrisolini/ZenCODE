@@ -112,7 +112,7 @@ public enum ChatSessionNoticeText {
         case let .memoryVerification(text):
             return text.hasSuffix("\n") ? text : text + "\n"
         case .memoryUsage:
-            return failureText("usage: /memory [context|verify [id]]. /memory browses the project memory; /memory context shows the memory block of the last prompt; /memory verify checks the entries against the checkout and each other, or only the entry with that ID (read-only).")
+            return failureText("usage: /memory [context|verify [id|page <n>]]. /memory browses the project memory; /memory context shows the memory block of the last prompt; /memory verify checks the entries against the checkout and each other, or only the entry with that ID, and page <n> (from 1) lists more of the entries with signals (read-only).")
         case let .sessionLoaded(name, messageCount):
             return "Loaded session: \(name) (\(messageCount) messages).\n"
         case .noActiveSavedSession:

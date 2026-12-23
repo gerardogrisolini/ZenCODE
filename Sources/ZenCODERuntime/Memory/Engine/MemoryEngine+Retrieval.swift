@@ -192,13 +192,12 @@ extension MemoryEngine {
         // not build it a second time; a custom index is searched as it is and
         // the evidence builds its own corpus later. Either way the
         // tokenizations come from the engine's cache.
-        // The cosine thresholds were measured on one model: for any other the
-        // raw cosine scale differs and they count as `nil`. The gate is on when
-        // at least one threshold is effectively set.
-        let semanticThresholdsApply = configuration.appliesSemanticThresholds(toModelID: embedder?.modelID)
+        // Calibrated per embedding model, not per chat provider. The gate is
+        // on when at least one threshold is effectively set.
+        let thresholds = configuration.recallCosineThresholds(for: embedder?.modelID, prompt: prompt)
         let minimumLexicalRatio = configuration.recallMinimumLexicalEvidenceRatio
-        let minimumSemantic = semanticThresholdsApply ? configuration.recallMinimumSemanticSimilarity : nil
-        let minimumLexicalSupport = semanticThresholdsApply ? configuration.recallLexicalSupportMinimumSimilarity : nil
+        let minimumSemantic = thresholds.semantic
+        let minimumLexicalSupport = thresholds.lexicalSupport
         let evidenceGateActive = minimumLexicalRatio != nil || minimumSemantic != nil || minimumLexicalSupport != nil
         let needsEvidence = collectEvidence || evidenceGateActive
 

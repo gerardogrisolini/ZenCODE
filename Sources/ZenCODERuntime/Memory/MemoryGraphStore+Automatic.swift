@@ -14,7 +14,8 @@ extension MemoryGraphStore {
     // MARK: - Automatic turn pipeline
 
     /// Runs the engine's full analyze → retrieve → select → format pipeline and
-    /// returns the ready-to-inject memory block (empty when nothing was selected).
+    /// returns the memory block (empty when nothing was selected), taking every
+    /// selected entry as delivered.
     ///
     /// Retrieval is never prefetched into a shared slot:
     /// `MemoryGraphStoreRegistry` shares one engine per workspace across every
@@ -26,10 +27,48 @@ extension MemoryGraphStore {
         try await engine.context(for: prompt, scope: GraphScope.all, visibility: visibility)
     }
 
+    /// The selection of an automatic recall and its raw text: the same entries
+    /// `context(for:visibility:)` would return, with no maintenance recorded.
+    /// The turn annotates and budgets the text, then hands the selection to
+    /// ``commitRecall(_:delivering:)``.
+    func recallSelection(
+        for prompt: String,
+        visibility: MemoryAuthorScope? = nil
+    ) async throws -> RecallSelection {
+        let recall = try await engine.recallSelection(prompt, scope: GraphScope.all, visibility: visibility)
+        return RecallSelection(recall: recall, text: engine.contextFormatter.format(recall.selected))
+    }
+
+    struct RecallSelection: Sendable {
+        let recall: MemoryRecallResult
+        /// The selected entries as the engine formats them, one bullet each, in
+        /// ranking order.
+        let text: String
+    }
+
+    /// Records the maintenance of `selection` for the entries `deliver` puts in
+    /// front of the model, and returns what it built. `deliver` receives the text
+    /// of the selection as it is now, equal to `selection.text` unless an entry
+    /// changed or went away since; it runs under the graph's file lock, so it
+    /// must be pure and do no I/O. When the store fails the call throws and
+    /// nothing is recorded for this recall.
+    func commitRecall(
+        _ selection: RecallSelection,
+        delivering deliver: @escaping @Sendable (_ text: String) -> MemoryRecallDelivery
+    ) async throws -> MemoryRecallDelivery {
+        let formatter = engine.contextFormatter
+        return try await engine.commitRecall(
+            selection.recall,
+            scope: GraphScope.all,
+            recordsWhenStoreFails: false,
+            delivering: { deliver(formatter.format($0)) }
+        ).delivery
+    }
+
     /// Same memory block using only local ranking: the deadline fallback for
-    /// automatic recall. Requires an embedding provider (without one `context(for:)`
-    /// is already local BM25). Read-only, so running it beside the full semantic
-    /// recall cannot double-apply retrieval maintenance.
+    /// automatic recall. Requires an embedding provider (without one
+    /// `recallSelection(for:)` is already local BM25). Read-only, so running it
+    /// beside the full semantic recall cannot double-apply retrieval maintenance.
     func lexicalFallbackContext(
         for prompt: String,
         visibility: MemoryAuthorScope? = nil

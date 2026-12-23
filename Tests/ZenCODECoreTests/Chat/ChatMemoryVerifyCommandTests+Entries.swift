@@ -192,7 +192,7 @@ extension ChatMemoryVerifyCommandTests {
         #expect(text.hasPrefix("Memory verification for agent Dev\u{241B}[0m Ops: 900 active entries."))
         #expect(text.contains("Entries: 900 (5 decisions, 7 observations, 888 other;"))
         #expect(text.contains("50 not checked (the lookup time ran out)."))
-        #expect(text.contains("   ... and 494 more with signals: check them one at a time with /memory verify <id>."))
+        #expect(text.contains("   ... and 494 more with signals: /memory verify page 2 lists the next ones (84 pages of 6)."))
         #expect(text.contains("Missing: ") && text.contains("(+38 more)"))
         #expect(text.contains("Possible conflicts (27):"))
         #expect(text.contains("  ... and 23 more."))

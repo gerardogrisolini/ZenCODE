@@ -205,6 +205,7 @@ extension TerminalChat {
         /memory                      Browse the project memory of the current agent in a panel (↑↓ choose, Enter opens an entry, Esc or q closes the list; ↑↓ PgUp PgDn Home End scroll an entry, A archives, R restores, D deletes it after a Y confirmation, only the keys the agent's memory tools allow, Esc goes back); without the interactive terminal layout it prints the read-only index
         /memory context              Show the memory block of the last prompt
         /memory verify [id]          Check the memory entries against the checkout and each other, or one entry by its ID (read-only)
+        /memory verify page <n>      List more of the entries with signals, six per page (read-only)
         """,
         scope: .channel,
         availableDuringGeneration: true

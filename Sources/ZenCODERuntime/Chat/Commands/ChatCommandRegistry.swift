@@ -311,6 +311,7 @@ public struct ChatCommandRegistry: Sendable {
             /memory                      Browse the project memory of the current agent (read-only)
             /memory context              Show the memory block of the last prompt
             /memory verify [id]          Check the memory entries against the checkout and each other, or one entry by its ID (read-only)
+            /memory verify page <n>      List more of the entries with signals, six per page (read-only)
             """
         ),
         ChatCommandDescriptor(

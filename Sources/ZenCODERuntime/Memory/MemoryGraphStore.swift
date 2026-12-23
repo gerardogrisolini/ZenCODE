@@ -122,11 +122,16 @@ package actor MemoryGraphStore {
         // on (`maxDepth`, off by default) — up to the requested limit. The
         // recall selector's relative threshold is a guard for what gets injected
         // unasked into a turn; a caller that asked for N results judges them.
+        //
+        // A filter must act before that cut, or better ranked entries it
+        // excludes would use up the limit: the ranking then keeps every hit and
+        // the limit applies to the matching ones. The corpus is not narrowed, so
+        // the filter never changes how relevant an entry is to the query.
         let recalled = try await engine.searchReadOnlyDetailed(
             query,
             scope: .all,
             graph: fresh,
-            limit: cappedLimit
+            limit: filter == .none ? cappedLimit : max(cappedLimit, fresh.memories.count)
         ).candidates
         var active = recalled.map(\.memory).filter { $0.active && filter.matches($0) }
 
@@ -249,13 +254,20 @@ package actor MemoryGraphStore {
             ? .autoTimestamped(normalizedContent)
             : .literal(normalizedContent)
 
-        // Fast path only: an already-visible duplicate costs no embedding or
-        // transaction; the check inside the transaction is authoritative.
-        if let existing = Self.activeDuplicate(
+        // An already-visible duplicate costs no embedding. The local snapshot
+        // only suggests it: another store may have archived, changed or removed
+        // the entry since, so the durable graph confirms it in a transaction,
+        // which fails when that graph cannot be read (a read-only snapshot would
+        // fall back to the local one). The insertion below checks again.
+        let isLocalDuplicate = Self.activeDuplicate(
             matching: duplicationKey,
             in: await engine.snapshot(),
             visibility: visibility
-        ) {
+        ) != nil
+        if isLocalDuplicate,
+           let existing = try await engine.transaction({ graph in
+               Self.activeDuplicate(matching: duplicationKey, in: graph, visibility: visibility)
+           }) {
             return WriteResult(entry: existing, created: false, similar: [], tagHints: [])
         }
 

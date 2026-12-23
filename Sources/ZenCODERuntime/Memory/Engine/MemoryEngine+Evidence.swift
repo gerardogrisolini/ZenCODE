@@ -52,9 +52,8 @@ extension MemoryEngine {
     ///   off, or a candidate without a vector of the model) only `lexicalOK`
     ///   decides and both cosine thresholds are ignored.
     ///
-    /// The caller passes the cosine thresholds already resolved against the
-    /// embedder's model (``MemoryEngineConfiguration/appliesSemanticThresholds(toModelID:)``):
-    /// `nil` for a model they were not measured on.
+    /// The caller resolves the cosine thresholds with
+    /// ``MemoryEngineConfiguration/recallCosineThresholds(for:prompt:)``.
     ///
     /// With `minimumLexicalSupportSimilarity` `nil` this is the plain
     /// "lexically or semantically supported" rule.

@@ -181,6 +181,11 @@ actor MemoryEngine {
     /// a lookup that must never mutate or fail on save use
     /// ``searchReadOnlyDetailed(_:scope:graph:limit:)``.
     ///
+    /// The caller is taken to use every selected entry, so all of them are
+    /// reinforced. A caller that shows only part of the selection goes through
+    /// ``recallSelection(_:scope:visibility:)`` and
+    /// ``commitRecall(_:scope:recordsWhenStoreFails:delivering:)`` instead.
+    ///
     /// `visibility` restricts the recall to the entries one profile owns (see
     /// ``MemoryAuthorScope``); `nil` recalls from the whole graph. Maintenance
     /// only touches the candidates, which all come from the restricted graph.
@@ -194,35 +199,109 @@ actor MemoryEngine {
             scope: scope,
             visibility: visibility
         )
-        // Maintenance is visible in memory at once and recorded as a replayable
-        // intent, so it neither clobbers a concurrent write nor becomes
-        // un-retryable when persistence is down. `retrieveAndSelect` awaited the
-        // selector, so a concurrent `forget`/archive may have landed: the lock
-        // re-checks existence, active and scope and records only the survivors.
+        return try await commitRecall(
+            MemoryRecallResult(plan: plan, candidates: candidates, selected: selected),
+            scope: scope,
+            recordsWhenStoreFails: true,
+            delivering: { MemoryRecallDelivery(block: nil, deliveredEntryCount: $0.count) }
+        ).recall
+    }
+
+    /// The first half of a recall whose text is still to be prepared: the same
+    /// retrieval and selection, revalidated against the newest durable graph,
+    /// with nothing recorded. It takes no file lock (see
+    /// ``freshSnapshotForReadOnly()``), so the caller may then do slow work on
+    /// the entries before it commits.
+    func recallSelection(
+        _ prompt: String,
+        scope: EngineMemoryScope = .all,
+        visibility: MemoryAuthorScope? = nil
+    ) async throws -> MemoryRecallResult {
+        let (plan, candidates, selected) = try await retrieveAndSelect(
+            prompt,
+            scope: scope,
+            visibility: visibility
+        )
+        let valid = Self.revalidate(
+            candidates: candidates,
+            selected: selected,
+            against: try await freshSnapshotForReadOnly(),
+            scope: scope
+        )
+        return MemoryRecallResult(plan: plan, candidates: valid.candidates, selected: valid.selected)
+    }
+
+    /// The second half: revalidates `recall`, lets `deliver` build what the
+    /// model receives from the surviving selection, and records the maintenance
+    /// of the entries whose text is in it, all in one transaction. What is
+    /// delivered and what is reinforced therefore always come from the same
+    /// state of the graph.
+    ///
+    /// `deliver` runs while the store's file lock is held: it must be pure and
+    /// do no I/O. It may run again on the local graph when the store fails.
+    ///
+    /// Maintenance is visible in memory at once and recorded as a replayable
+    /// intent, so it neither clobbers a concurrent write nor becomes
+    /// un-retryable when persistence is down. A concurrent `forget`/archive may
+    /// have landed since the selection: the lock re-checks existence, active and
+    /// scope and records only the survivors.
+    ///
+    /// When the store fails the call throws and the intents recorded earlier
+    /// stay pending. `recordsWhenStoreFails` also keeps this recall's own intent
+    /// for the next durability boundary; a caller that delivers nothing after an
+    /// error passes `false`, so entries nobody read are not reinforced.
+    func commitRecall(
+        _ recall: MemoryRecallResult,
+        scope: EngineMemoryScope = .all,
+        recordsWhenStoreFails: Bool,
+        delivering deliver: @Sendable ([MemoryCandidate]) -> MemoryRecallDelivery
+    ) async throws -> (recall: MemoryRecallResult, delivery: MemoryRecallDelivery) {
         let settings = configuration
-        let revalidated = try await withWriteLock {
+        let candidates = recall.candidates
+        let selected = recall.selected
+        let committed = try await withWriteLock { () -> DeliveredRecall in
             // Re-check cancellation after acquiring the lock so a timed-out recall
             // cannot record maintenance for a result never delivered.
             try Task.checkCancellation()
 
-            if let transactionalPersistence = persistence as? any MemoryTransactionalPersistence {
-                // Everything below builds a *proposal* on private values; engine
-                // state is untouched before the durable decision (see
-                // `adoptMaintenance(after:...)` for the two failure paths).
-                let localValid = Self.revalidate(
+            /// The recall as the local graph has it, with its proposal.
+            func localProposal() -> (recall: DeliveredRecall, draft: MemoryGraph, proposal: MaintenanceProposal) {
+                let valid = Self.revalidate(
                     candidates: candidates,
                     selected: selected,
                     against: graph,
                     scope: scope
                 )
-                let (draft, proposal) = recallProposal(localValid, scope: scope, settings: settings)
-                let shouldCheckpoint = proposal.pending.count >= settings.recallMaintenanceCheckpointSize
+                let delivery = deliver(valid.selected)
+                let intent = PendingRecallMaintenance(
+                    valid,
+                    deliveredEntryCount: delivery.deliveredEntryCount,
+                    scope: scope,
+                    configuration: settings
+                )
+                var draft = graph
+                Self.apply([intent], to: &draft)
+                return (
+                    DeliveredRecall(valid: valid, delivery: delivery, intent: intent),
+                    draft,
+                    proposedMaintenance(adding: intent)
+                )
+            }
+
+            let recorded = pendingRecallMaintenance
+            let shouldCheckpoint = recorded.count + 1 >= settings.recallMaintenanceCheckpointSize
+
+            if let transactionalPersistence = persistence as? any MemoryTransactionalPersistence {
+                // Everything below works on private values; engine state is
+                // untouched before the durable decision (see
+                // `adoptMaintenance(after:...)` for the two failure paths).
+                //
                 // Last cancellable point before a durable transaction.
                 try Task.checkCancellation()
-                let committed: (result: RevalidatedRecall, graph: MemoryGraph, didChange: Bool)
+                let committed: (result: DeliveredRecall, graph: MemoryGraph, didChange: Bool)
                 do {
                     committed = try await transactionalPersistence.transaction(
-                        initialGraph: proposal.initialGraph
+                        initialGraph: maintenanceSeedGraph
                     ) { durable in
                         // Inside the persistence lock, before any durable mutation:
                         // aborting here discards the transaction without writing.
@@ -232,20 +311,41 @@ actor MemoryEngine {
                         // Revalidate against the overlay: the durable graph plus all
                         // local intents.
                         var overlay = durable
-                        Self.apply(proposal.pending, to: &overlay)
-                        let durableValid = Self.revalidate(
+                        Self.apply(recorded, to: &overlay)
+                        let valid = Self.revalidate(
                             candidates: candidates,
                             selected: selected,
                             against: overlay,
                             scope: scope
                         )
+                        let delivery = deliver(valid.selected)
+                        let intent = PendingRecallMaintenance(
+                            valid,
+                            deliveredEntryCount: delivery.deliveredEntryCount,
+                            scope: scope,
+                            configuration: settings
+                        )
+                        Self.apply([intent], to: &overlay)
                         if shouldCheckpoint {
                             durable = overlay
                         }
-                        return durableValid
+                        return DeliveredRecall(
+                            // The entries as this recall leaves them.
+                            valid: Self.revalidate(
+                                candidates: valid.candidates,
+                                selected: valid.selected,
+                                against: overlay,
+                                scope: scope
+                            ),
+                            delivery: delivery,
+                            intent: intent
+                        )
                     }
                 } catch {
-                    adoptMaintenance(after: error, draftGraph: draft, proposal: proposal)
+                    if recordsWhenStoreFails {
+                        let local = localProposal()
+                        adoptMaintenance(after: error, draftGraph: local.draft, proposal: local.proposal)
+                    }
                     throw error
                 }
                 // A below-threshold transaction does not save but can suspend on the
@@ -254,11 +354,14 @@ actor MemoryEngine {
                     try Task.checkCancellation()
                 }
                 // Commit point: nothing failable may run from here on.
-                if committed.didChange {
+                if committed.didChange || shouldCheckpoint {
+                    // A deleted graph intentionally suppresses a counter-only
+                    // publish. That checkpoint still consumes the pending batch.
                     adoptDurable(committed.graph)
                 } else {
                     // Newest durable graph without a checkpoint: overlay every
                     // pending intent for local reads and record the proposal.
+                    let proposal = proposedMaintenance(adding: committed.result.intent)
                     graph = committed.graph
                     Self.apply(proposal.pending, to: &graph)
                     pendingRecallMaintenance = proposal.pending
@@ -267,40 +370,39 @@ actor MemoryEngine {
                 return committed.result
             }
 
-            let valid = Self.revalidate(
-                candidates: candidates,
-                selected: selected,
-                against: graph,
-                scope: scope
-            )
-            let (draft, proposal) = recallProposal(valid, scope: scope, settings: settings)
-            if proposal.pending.count >= settings.recallMaintenanceCheckpointSize {
+            let local = localProposal()
+            if shouldCheckpoint {
                 // Last cancellable point before the durable write.
                 try Task.checkCancellation()
                 do {
                     try await commitRecallMaintenance(
-                        draftGraph: draft,
-                        pending: proposal.pending,
-                        baseGraph: proposal.baseGraph
+                        draftGraph: local.draft,
+                        pending: local.proposal.pending,
+                        baseGraph: local.proposal.baseGraph
                     )
                 } catch {
-                    adoptMaintenance(after: error, draftGraph: draft, proposal: proposal)
+                    if recordsWhenStoreFails {
+                        adoptMaintenance(after: error, draftGraph: local.draft, proposal: local.proposal)
+                    }
                     throw error
                 }
             } else {
                 // Below the threshold no persistence boundary exists: this is the
                 // last cancellation point before the maintenance becomes visible.
                 try Task.checkCancellation()
-                graph = draft
-                pendingRecallMaintenance = proposal.pending
-                pendingRecallBaseGraph = proposal.baseGraph
+                graph = local.draft
+                pendingRecallMaintenance = local.proposal.pending
+                pendingRecallBaseGraph = local.proposal.baseGraph
             }
-            return valid
+            return local.recall
         }
-        return MemoryRecallResult(
-            plan: plan,
-            candidates: revalidated.candidates,
-            selected: revalidated.selected
+        return (
+            MemoryRecallResult(
+                plan: recall.plan,
+                candidates: committed.valid.candidates,
+                selected: committed.valid.selected
+            ),
+            committed.delivery
         )
     }
 

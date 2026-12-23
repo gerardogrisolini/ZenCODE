@@ -326,10 +326,37 @@ extension ZenCODESetupRunner {
             )
             lines += entryLines(report.removedSuperseded)
             if report.clearedEmbeddings > 0 {
-                lines.append("A cleared vector is regenerated when its entry is next written, updated or restored, or by Data management › Rebuild memory embeddings.")
+                lines += embeddingRemovalLines(report)
             }
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// Which provider Graph hygiene removes vectors for, why, and what follows.
+    /// The same text serves the preview and the result of a cleanup.
+    private static func embeddingRemovalLines(_ report: MemoryCleanupReport) -> [String] {
+        let cleared = report.clearedEmbeddings
+        let kept = report.keptEmbeddings
+        let provider: String
+        let reason: String
+        if let model = report.embeddingModel {
+            // An unnamed model is identified by its endpoint, not a model name.
+            provider = model.hasPrefix("openai-compatible-endpoint-")
+                ? "unnamed model (endpoint identity: \(model))"
+                : "model \(model)"
+            reason = kept == 0
+                ? "No vectors match this model. Graph hygiene removes all \(cleared)."
+                : "Graph hygiene removes \(plural(cleared, "incompatible vector")) and keeps \(plural(kept, "matching vector"))."
+        } else {
+            provider = "none configured"
+            reason = "Without a provider, Graph hygiene removes all \(cleared) embedding vectors."
+        }
+        return [
+            "Embedding provider: \(provider)",
+            reason,
+            "The notes remain searchable by keyword (BM25). Deselect Graph hygiene to keep the vectors.",
+            "Data management › Rebuild memory embeddings sends note text to the configured provider."
+        ]
     }
 
     private static func entryLines(_ entries: [MemoryCleanupReport.EntrySummary]) -> [String] {

@@ -7,6 +7,17 @@
 
 import Foundation
 
+/// What one recall hands to the model: the text, and how many of the selected
+/// entries have their own text in it.
+///
+/// A count is enough to name them: a budget keeps the selection's ranking order
+/// and drops from its end, so the delivered entries are the first ones. An entry
+/// cut short counts, one the text only points to (its id and title) does not.
+struct MemoryRecallDelivery: Sendable, Equatable {
+    let block: String?
+    let deliveredEntryCount: Int
+}
+
 extension MemoryEngine {
     /// Re-validated candidate lists, so the caller builds its result from the
     /// same filtered set maintenance operated on.
@@ -87,20 +98,43 @@ extension MemoryEngine {
         let selectedIDs: [String]
         let scope: EngineMemoryScope
         let configuration: MemoryEngineConfiguration
+
+        /// The intent of a recall that delivered the text of the first
+        /// `deliveredEntryCount` selected entries: only those count as selected.
+        /// The selected entries left out are not candidates either: the selector
+        /// did not reject them, so they must not decay as if it had.
+        init(
+            _ recall: RevalidatedRecall,
+            deliveredEntryCount: Int,
+            scope: EngineMemoryScope,
+            configuration: MemoryEngineConfiguration
+        ) {
+            let selected = recall.selected.map(\.memory.id)
+            let delivered = selected.prefix(max(deliveredEntryCount, 0))
+            let omitted = Set(selected.dropFirst(delivered.count))
+            candidateIDs = recall.candidates.map(\.memory.id).filter { !omitted.contains($0) }
+            selectedIDs = Array(delivered)
+            self.scope = scope
+            self.configuration = configuration
+        }
+    }
+
+    /// One recall as its transaction left it.
+    struct DeliveredRecall: Sendable {
+        let valid: RevalidatedRecall
+        let delivery: MemoryRecallDelivery
+        let intent: PendingRecallMaintenance
     }
 
     /// The maintenance a recall *would* record, computed without mutating the
-    /// engine, so the batch, its cold-start seed and the fallback graph are all
-    /// decided before the first cancellable await and adopted in one step only
-    /// after the durable transaction returned.
+    /// engine and adopted in one step only after the durable transaction
+    /// returned.
     struct MaintenanceProposal: Sendable {
         /// Already recorded intents plus the new one.
         let pending: [PendingRecallMaintenance]
         /// Graph as it was before the *first* pending intent, or `nil` when no
         /// batch is open yet.
         let baseGraph: MemoryGraph?
-        /// Seed for a transactional store whose file does not exist yet.
-        let initialGraph: MemoryGraph
     }
 
     func proposedMaintenance(
@@ -108,35 +142,16 @@ extension MemoryEngine {
     ) -> MaintenanceProposal {
         // `graph` is untouched by this recall, so it is the pre-maintenance seed
         // a cold transactional checkpoint needs to replay the batch exactly once.
-        let baseGraph = pendingRecallMaintenance.isEmpty ? graph : pendingRecallBaseGraph
-        return MaintenanceProposal(
+        MaintenanceProposal(
             pending: pendingRecallMaintenance + [intent],
-            baseGraph: baseGraph,
-            initialGraph: baseGraph ?? graph
+            baseGraph: pendingRecallMaintenance.isEmpty ? graph : pendingRecallBaseGraph
         )
     }
 
-    func recallProposal(
-        _ valid: RevalidatedRecall,
-        scope: EngineMemoryScope,
-        settings: MemoryEngineConfiguration
-    ) -> (draft: MemoryGraph, proposal: MaintenanceProposal) {
-        var draft = graph
-        Self.maintainAfterRetrieval(
-            &draft,
-            all: valid.candidates,
-            selected: valid.selected,
-            configuration: settings
-        )
-        let proposal = proposedMaintenance(
-            adding: PendingRecallMaintenance(
-                candidateIDs: valid.candidates.map(\.memory.id),
-                selectedIDs: valid.selected.map(\.memory.id),
-                scope: scope,
-                configuration: settings
-            )
-        )
-        return (draft, proposal)
+    /// Seed for a transactional store whose file does not exist yet: the graph
+    /// before the first pending intent, since the transaction replays them all.
+    var maintenanceSeedGraph: MemoryGraph {
+        pendingRecallMaintenance.isEmpty ? graph : (pendingRecallBaseGraph ?? graph)
     }
 
     /// Decides what a failed maintenance checkpoint leaves behind; the two modes

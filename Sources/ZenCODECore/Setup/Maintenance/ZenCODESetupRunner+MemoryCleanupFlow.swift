@@ -206,11 +206,18 @@ extension ZenCODESetupRunner {
             return
         }
         for target in targets {
-            await MemoryGraphStoreRegistry.shared.remove(graphURL: target.graphURL)
-            try FileManager.default.removeItem(at: target.directoryURL)
+            try await deleteMemoryFolder(target)
             AgentOutput.standardError.writeString("Deleted \(target.directoryURL.path)\n")
         }
         AgentOutput.standardError.writeString("\n")
+    }
+
+    /// Deletes one graph's directory under the graph's lock: it waits for a
+    /// transaction another `zen` is running, and a store left open there starts
+    /// empty instead of writing the deleted entries back.
+    static func deleteMemoryFolder(_ item: MemoryGraphInventoryItem) async throws {
+        await MemoryGraphStoreRegistry.shared.remove(graphURL: item.graphURL)
+        try await JSONMemoryPersistence(url: item.graphURL).deleteDirectory()
     }
 
     /// Asks for a whole number of days, repeating until it is valid.

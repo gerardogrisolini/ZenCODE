@@ -197,7 +197,7 @@ struct ChatMemoryCommandTests: ChatMemoryCommandFixtures {
                 #expect(outcome.action == .none)
             }
             let usage = ChatSessionNoticeText.text(for: .memoryUsage)
-            #expect(usage.hasPrefix("ZenCODE: usage: /memory [context|verify [id]]. "))
+            #expect(usage.hasPrefix("ZenCODE: usage: /memory [context|verify [id|page <n>]]. "))
             #expect(usage.hasSuffix("\n"))
             #expect(ChatSessionNotice.memoryUsage.channel == .failure)
 

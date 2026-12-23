@@ -208,7 +208,8 @@ package enum MemoryVerification {
         package let noCheckableSourceEntryCount: Int
         package let notCheckedEntryCount: Int
         /// Entries with signals, newest first, at most
-        /// ``Limits/maximumListedEntries``.
+        /// ``Limits/maximumListedEntries``, after the `flaggedOffset` the
+        /// check was asked to skip.
         package let flaggedEntries: [Entry]
         /// Newer entry first.
         package let consolidation: [Pair]
@@ -226,10 +227,13 @@ extension MemoryVerification {
     /// `/memory verify` on `graph`, a snapshot restricted to the caller's
     /// entries (``MemoryGraph/restricted(to:)``) of the graph of
     /// `workspaceRoot`. Linear in the entries, their lines and their edges.
+    /// The first `flaggedOffset` entries with signals are counted but not
+    /// listed, for the further pages of the list.
     static func summary(
         of graph: MemoryGraph,
         workspaceRoot: URL,
         limits: Limits = .default,
+        flaggedOffset: Int = 0,
         fileManager: FileManager = .default
     ) -> Summary {
         let subjects = subjects(of: graph)
@@ -246,7 +250,7 @@ extension MemoryVerification {
             guard sources.status == .signals else { continue }
             missingCount += sources.missing.isEmpty ? 0 : 1
             changedCount += sources.changed.isEmpty ? 0 : 1
-            if flagged.count < limits.maximumListedEntries {
+            if statusCounts[.signals, default: 0] > flaggedOffset, flagged.count < limits.maximumListedEntries {
                 flagged.append(subject.entry(sources: sources))
             }
         }

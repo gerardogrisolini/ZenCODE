@@ -118,7 +118,7 @@ extension MemoryTool {
     private static let updateDescriptor = ToolDescriptor(
             name: "memory.update",
             title: "Memory Update",
-            description: "Updates an existing durable journal entry in place instead of duplicating changed facts. Its id, creation date, and archive state remain stable; Timestamp is preserved and Updated is stamped with the time of the update.",
+            description: "Updates an existing durable journal entry in place instead of duplicating changed facts. Its id, creation date, and archive state remain stable; Timestamp is preserved unless the new content starts with another valid one, and Updated is stamped with the time of the update. Omit tags to keep them; an empty array removes them.",
             inputSchema: """
             {
               "type": "object",

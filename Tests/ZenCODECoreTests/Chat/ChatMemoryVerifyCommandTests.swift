@@ -29,13 +29,15 @@ struct ChatMemoryVerifyCommandTests: ChatMemoryCommandFixtures {
         #expect(shared.help.contains("(read-only)"))
         // The bare command and its context line keep their help and their order.
         let lines = shared.help.split(separator: "\n").map(String.init)
-        #expect(lines.count == 3)
+        #expect(lines.count == 4)
         #expect(lines[0].hasPrefix("/memory                      Browse the project memory"))
         #expect(lines[1].hasPrefix("/memory context              "))
         #expect(lines[2].hasPrefix("/memory verify [id]          "))
+        #expect(lines[3].hasPrefix("/memory verify page <n>      "))
 
         let terminal = TerminalChat.memoryCommandDescriptor
         #expect(terminal.help.contains("/memory verify [id]"))
+        #expect(terminal.help.contains("/memory verify page <n>"))
         #expect(terminal.scope == .channel)
         #expect(terminal.availableDuringGeneration)
         #expect(terminal.generationActions == nil)
@@ -124,7 +126,7 @@ struct ChatMemoryVerifyCommandTests: ChatMemoryCommandFixtures {
                 #expect(outcome.notices == [.memoryUsage], "\(line.debugDescription)")
                 #expect(outcome.action == .none)
             }
-            #expect(ChatSessionNoticeText.text(for: .memoryUsage).contains("/memory [context|verify [id]]"))
+            #expect(ChatSessionNoticeText.text(for: .memoryUsage).contains("/memory [context|verify [id|page <n>]]"))
             // The fallback a channel calls directly takes the same lines, and only for /memory.
             #expect(try Self.report(await controller.runMemoryCommand(line: "/memory verify")).hasPrefix("Memory verification"))
             for line in ["/memoryverify", "/sessions verify", "verify", ""] {
