@@ -125,11 +125,12 @@ context to the model before its prompt.
 ACP has no skill menu, so `/skills` is the only way to see and choose the
 session's prompt skills from the editor. A bare `/skills` answers the installed
 catalog as text: one numbered row per skill, the selected ones marked
-`[selected]`, then the usage line. The selection is the session's: the following
-messages run with it instead of the ones the agent profile declares, it is saved
-with the conversation and comes back when you reopen it, and a leading `@Agent`
-mention drops it, because the profile the conversation is routed to brings its
-own skills.
+`[selected]`, then the usage line. `/skills install <url|path>` installs a skill
+and adds it to the skills the session runs with. The selection is the session's:
+the following messages run with it instead of the ones the agent profile
+declares, it is saved with the conversation and comes back when you reopen it,
+and a leading `@Agent` mention drops it, because the profile the conversation is
+routed to brings its own skills.
 
 ## Troubleshooting
 

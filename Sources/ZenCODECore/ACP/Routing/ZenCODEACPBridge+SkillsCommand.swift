@@ -21,9 +21,11 @@ import ZenCODERuntime
 /// `/skills` therefore answers the installed catalog here, as the terminal's
 /// menu lists it: one row per installed skill, numbered as the shared parser
 /// numbers them, the selected ones ticked, then the usage line. Every line
-/// with arguments runs the shared command, so `all`, `none`, a skill name, a
-/// number, and `install <url|path>` mean what they mean in the terminal, and
-/// `uninstall` answers the refusal of the menu an ACP host cannot show.
+/// with arguments runs the shared command on the selection the session runs
+/// with, handed to the controller first, so `all`, `none`, a skill name, a
+/// number, and `install <url|path>` mean what they mean in the terminal —
+/// `install` adds to that selection — and `uninstall` answers the refusal of
+/// the menu an ACP host cannot show.
 ///
 /// The selection a line applies is kept for the incarnation
 /// (``ZenCODEACPBridge/SessionState/skillOverride``), so the turn that follows
@@ -61,8 +63,13 @@ extension ZenCODEACPBridge {
             ))
         }
 
+        let effectiveSkills = effectiveAgentSkills(
+            sessionID: sessionID,
+            selectedAgent: session.selectedAgent
+        )
         let outcome = try await Self.performFenced(fence, on: controller) {
-            await controller.runSkillsCommand(line: line)
+            await controller.adoptSkillSelection(effectiveSkills)
+            return await controller.runSkillsCommand(line: line)
         }
         if Self.appliesSkillSelection(outcome.notices) {
             let selectedSkills = await controller.selectedPromptSkills()

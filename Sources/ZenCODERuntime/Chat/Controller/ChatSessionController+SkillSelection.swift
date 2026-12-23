@@ -83,6 +83,17 @@ extension ChatSessionController {
         )
     }
 
+    /// Adopts `skills` as the selection, without presenting it or handing it
+    /// to the runtime.
+    ///
+    /// A channel that keeps the selection outside the controller (ACP) hands
+    /// it over before a `/skills` line, so a command that edits the selection,
+    /// like an install that adds to it, starts from what the turns really run
+    /// with.
+    package func adoptSkillSelection(_ skills: [PromptSkill]) {
+        selection.skillNames = Set(skills.map(\.canonicalName))
+    }
+
     /// Hands the selected prompt skills to the session. Selection is
     /// session-scoped, mutable state: updating it must not touch the system
     /// prompt, allowlist, cache key, or history, so the remote continuation

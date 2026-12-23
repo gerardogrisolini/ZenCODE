@@ -80,6 +80,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
   that rewriting replaces every agent in it, and keeps the previous file as
   `agents.json.invalid`, which Reset configuration removes. Its menu marks
   Agents as `invalid` instead of `configured` while the file cannot be loaded.
+- **ACP:** `/skills install` adds the installed skill to the skills the session
+  runs with. It used to replace them, so the skills of the agent profile, or the
+  ones chosen earlier with `/skills`, were dropped without notice.
 
 ## [11.0.0] - 2026-12-22
 

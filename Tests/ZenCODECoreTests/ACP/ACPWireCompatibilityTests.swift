@@ -37,6 +37,20 @@ private func makeACPWireBridge(
     )
 }
 
+private extension ZenCODEACPBridge {
+    /// ``installSession(configuration:selectedAgent:)`` without its result,
+    /// which is not `Sendable` and so cannot leave the bridge.
+    func installACPWireSession(
+        configuration: AgentCoreSessionConfiguration,
+        selectedAgent: AgentProfile
+    ) async throws {
+        _ = try await installSession(
+            configuration: configuration,
+            selectedAgent: selectedAgent
+        )
+    }
+}
+
 /// The exact `initialize` line the ACP Registry validator sends (Python
 /// `json.dumps`, hence the spaces): terminal authentication is declared under
 /// `_meta` and there is no `clientCapabilities.auth` key.
@@ -414,6 +428,91 @@ extension ACPCompatibilityTests {
             for line in ["/undo", "/undo turn 1", "/undo file a.txt", "/undo task t1"] {
                 #expect(try await prompt(line) == [refusal], "\(line.debugDescription)")
             }
+            #expect(await backend.prompts().isEmpty)
+        }
+    }
+
+    /// `/skills install` in an ACP session adds the installed skill to the
+    /// skills the session runs with, whether the agent profile declares them or
+    /// an earlier `/skills` chose them, and no line reaches the model.
+    @Test
+    func skillsInstallAddsToTheSkillsTheSessionRunsWith() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("acp-wire-skills-\(UUID().uuidString)", isDirectory: true)
+        let workspace = root.appendingPathComponent("workspace", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        try await AppStorageDirectory.withSupportDirectoryURL(root.appendingPathComponent("support")) {
+            func writeSkill(_ name: String, in parent: URL) throws -> URL {
+                let directory = parent.appendingPathComponent(name, isDirectory: true)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try """
+                ---
+                name: \(name)
+                description: Test skill \(name).
+                ---
+
+                Guidance of \(name).
+                """.write(
+                    to: directory.appendingPathComponent("SKILL.md"),
+                    atomically: true,
+                    encoding: .utf8
+                )
+                return directory
+            }
+
+            let catalog = PromptSkillCatalog.appCatalogSearchRoots()[0]
+            _ = try writeSkill("alpha", in: catalog)
+            _ = try writeSkill("beta", in: catalog)
+            let sources = root.appendingPathComponent("sources", isDirectory: true)
+            let gamma = try writeSkill("gamma", in: sources)
+            let delta = try writeSkill("delta", in: sources)
+            let profile = AgentProfile(
+                id: "developer",
+                name: "Developer",
+                role: .developer,
+                skills: [AgentProfileSkill(name: "alpha"), AgentProfileSkill(name: "beta")]
+            )
+
+            let transport = ACPWireRecordingTransport()
+            let backend = SingleReplyACPBackend()
+            let bridge = try makeACPWireBridge(transport: transport, backendFactory: { _, _ in backend })
+            let sessionID = "acp-wire-skills-\(UUID().uuidString)"
+            let sessionConfiguration = AgentCoreSessionConfiguration(
+                sessionID: sessionID,
+                modelID: "test-model",
+                workingDirectory: workspace,
+                systemPrompt: "ACP skills baseline",
+                cacheKey: nil,
+                history: [],
+                allowedToolNames: nil
+            )
+            try await bridge.sessionRunner.createSession(configuration: sessionConfiguration)
+            try await bridge.installACPWireSession(
+                configuration: sessionConfiguration,
+                selectedAgent: profile
+            )
+
+            func prompt(_ line: String) async throws {
+                _ = try await transport.prompt(line, sessionID: sessionID, on: bridge)
+            }
+            func effectiveSkillNames() async -> [String] {
+                await bridge.effectiveAgentSkills(sessionID: sessionID, selectedAgent: profile)
+                    .map(\.canonicalName)
+            }
+
+            try await prompt("/skills install \(gamma.path)")
+            let addedToProfile = await effectiveSkillNames()
+            #expect(addedToProfile == ["alpha", "beta", "gamma"])
+
+            try await prompt("/skills beta")
+            let chosen = await effectiveSkillNames()
+            #expect(chosen == ["beta"])
+            try await prompt("/skills install \(delta.path)")
+            let addedToChoice = await effectiveSkillNames()
+            #expect(addedToChoice == ["beta", "delta"])
+
             #expect(await backend.prompts().isEmpty)
         }
     }
