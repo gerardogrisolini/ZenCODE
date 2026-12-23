@@ -53,8 +53,10 @@ struct ACPSavedSessionLink: Sendable {
 ///
 /// A session is saved at the end of every turn of the editor, where the live
 /// session adopts the runner's snapshot (`refreshSessionStateIfAvailable`,
-/// also after `/plan load`), and after every turn the slot's Telegram channel
-/// runs (``saveSessionHistoryAfterTurn(of:)``). A save is best effort: a
+/// also after `/plan load`), after every turn the slot's Telegram channel
+/// runs (``saveSessionHistoryAfterTurn(of:)``), and as soon as a `/skills` line
+/// applies a selection, so that the choice does not wait for a turn (see
+/// `routeACPSkillsCommand`). A save is best effort: a
 /// failure is logged and never changes a reply, the outcome of a turn, or the
 /// session, and the client is told nothing. It runs on the bridge, in order,
 /// not in a detached task: what it needs from the runner is read first, then
@@ -77,7 +79,7 @@ extension ZenCODEACPBridge {
     }
 
     /// Saves the live incarnation `epoch` of `sessionID` with `snapshot`, the
-    /// runner's snapshot of its session after a turn. The dynamic context
+    /// runner's snapshot of its session. The dynamic context
     /// leading the history is not saved, and an empty conversation saves
     /// nothing, so a session without turns leaves no file.
     func saveSession(
@@ -232,7 +234,10 @@ extension ZenCODEACPBridge {
             queuedPlans: nil,
             taskGraph: taskGraph,
             checkpointTree: checkpointTree,
-            autosaveChannel: TerminalSavedSession.acpAutosaveChannel
+            autosaveChannel: TerminalSavedSession.acpAutosaveChannel,
+            // Written only for a `/skills` choice, so a restore reads an empty
+            // selection above as one.
+            skillSelectionIsExplicit: live.skillOverride != nil ? true : nil
         )
         do {
             _ = try TerminalSessionStore.save(savedSession)

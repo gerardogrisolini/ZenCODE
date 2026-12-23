@@ -37,8 +37,10 @@ migration says otherwise:
   and the `--list-tools` / `--invoke` JSON envelopes;
 - settings, profiles, per-project agent selections, per-project subscription
   accounts (`projects/<project key>/subscriptions.json`), permissions, session snapshots
-  (whose optional `autosaveChannel`, `"acp"` for a session ACP saved by
-  itself, is omitted when absent and changes no version),
+  (whose optional keys are omitted when absent and change no version:
+  `autosaveChannel`, `"acp"` for a session ACP saved by itself, and
+  `skillSelectionIsExplicit`, `true` when `/skills` chose the skills of an ACP
+  session),
   feature manifests, per-workspace memory graphs and the Assistant's global
   memory graph, and cache key formats;
 - the ZenCODE crontab block markers (`# >>> ZenCODE cron >>>` /
@@ -1111,17 +1113,22 @@ notification is unchanged, and so are the headless output and the JSONL wire
   context, its system prompt (without the text the client appended, see the
   `systemPrompt` bullet below), dynamic context, and cache key, the task graph
   as the terminal's save reads it, the session's configured model (not the id
-  a backend reports), agent, and thinking level, and its agent's profile tools
-  and skills, the values the terminal records for that agent, with no
-  transcript, plans, or context window. The checkpoint tree is linear from the
-  history, or the tree of the file the session was restored from extended with
-  `mergingHistory`. The task graph is read first; the file is then written
-  synchronously on the bridge only while the same incarnation is live, so no
-  save in progress writes after `session/close` or `session/delete`. The save
-  is best effort: a failure is logged and never changes a reply, a turn, or
-  the session. An empty history writes nothing, `sessions.json` (the index of
-  the explicit saves) is not touched, and the host is told the project's saved
-  sessions changed. The first save names the session after its first prompt
+  a backend reports), agent, and thinking level, and its agent's profile tools,
+  the values the terminal records for that agent, with no transcript, plans, or
+  context window. The skills are the ones the session runs with. When `/skills`
+  chose them, the file also holds `skillSelectionIsExplicit: true`, so a restore
+  reads an empty selection as the operator's `/skills none` and not as a file
+  saved without one (`restoredSkillOverride`), and the session is saved again as
+  soon as the command applies the choice, not only at the end of the next turn.
+  The checkpoint tree is linear from the history, or the tree of the file the
+  session was restored from extended with `mergingHistory`. The task graph is
+  read first; the file is then written synchronously on the bridge only while
+  the same incarnation is live, so no save in progress writes after
+  `session/close` or `session/delete`. The save is best effort: a failure is
+  logged and never changes a reply, a turn, or the session. An empty history
+  writes nothing, `sessions.json` (the index of the explicit saves) is not
+  touched, and the host is told the project's saved sessions changed. The first
+  save names the session after its first prompt
   (`ChatSessionController.derivedSessionName(fromFirstPromptIn:)`), else its
   id, with ` (2)`, ` (3)`, … while a saved session of another session, or an
   unreadable file, has the name; the incarnation remembers the name, the

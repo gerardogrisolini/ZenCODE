@@ -516,6 +516,175 @@ extension ACPCompatibilityTests {
             #expect(await backend.prompts().isEmpty)
         }
     }
+
+    /// `/skills none` is restored as a choice after `zen --acp` restarted. A
+    /// session without any `/skills`, and a file whose empty selection does
+    /// not say it was chosen, come back with the skills of the profile.
+    @Test
+    func skillsNoneSurvivesARestartOnlyWhenTheFileSaysItWasChosen() async throws {
+        try await withSkillSelectionWorkspace { workspace, profile in
+            let transport = ACPWireRecordingTransport()
+            let first = try makeSkillSelectionBridge(
+                profile,
+                transport: transport,
+                backend: SingleReplyACPBackend()
+            )
+            // Opens a session, runs `line` in it, and saves it as a turn does.
+            func savedSessionID(after line: String?) async throws -> String {
+                let session = try await openAdditionalDirectoriesSession(first, workspace: workspace)
+                if let line {
+                    _ = try await transport.prompt(line, sessionID: session.sessionID, on: first)
+                }
+                let epoch = await first.sessionEpochForTesting(sessionID: session.sessionID)
+                await first.saveSession(
+                    sessionID: session.sessionID,
+                    epoch: epoch,
+                    snapshot: endOfTurnSnapshot(of: session)
+                )
+                return session.sessionID
+            }
+            let none = try await savedSessionID(after: "/skills none")
+            let untouched = try await savedSessionID(after: nil)
+            await first.shutdown()
+
+            #expect(try await restoredSkillNames(of: none, in: workspace, profile: profile) == [])
+            #expect(try await restoredSkillNames(of: untouched, in: workspace, profile: profile) == ["alpha"])
+
+            // The same file without the key, as files were written before it.
+            let file = try #require(TerminalSessionStore.autosavedSessionFiles(
+                sessionID: none,
+                autosaveChannel: TerminalSavedSession.acpAutosaveChannel
+            ).first)
+            var propertyList = try #require(
+                try PropertyListSerialization.propertyList(
+                    from: Data(contentsOf: file.url),
+                    format: nil
+                ) as? [String: Any]
+            )
+            #expect(propertyList.removeValue(forKey: "skillSelectionIsExplicit") != nil)
+            try PropertyListSerialization.data(
+                fromPropertyList: propertyList,
+                format: .binary,
+                options: 0
+            ).write(to: file.url)
+
+            #expect(try await restoredSkillNames(of: none, in: workspace, profile: profile) == ["alpha"])
+        }
+    }
+
+    /// `/skills` saves the conversation as soon as it applies a selection, so
+    /// the choice survives a process that ends before another turn.
+    @Test
+    func skillsSelectionIsSavedWithoutWaitingForATurn() async throws {
+        try await withSkillSelectionWorkspace { workspace, profile in
+            let transport = ACPWireRecordingTransport()
+            let backend = SingleReplyACPBackend()
+            let first = try makeSkillSelectionBridge(profile, transport: transport, backend: backend)
+            let sessionID = "acp-wire-skills-save-\(UUID().uuidString)"
+            // A conversation the client brings: something to save, and no turn.
+            try await first.resumeSession(
+                id: nil,
+                params: acpSessionRequest(
+                    workspace: workspace,
+                    sessionID: sessionID,
+                    withHistory: true,
+                    extra: [:]
+                )
+            )
+            #expect(await first.savedACPSession(id: sessionID, workingDirectory: workspace) == nil)
+
+            _ = try await transport.prompt("/skills beta", sessionID: sessionID, on: first)
+
+            let saved = try #require(await first.savedACPSession(id: sessionID, workingDirectory: workspace))
+            #expect(saved.selectedSkillNames == ["beta"])
+            #expect(saved.skillSelectionIsExplicit == true)
+            #expect(saved.history.map(\.content) == ["Hello", "Hi"])
+            #expect(await backend.prompts().isEmpty)
+            await first.shutdown()
+
+            #expect(try await restoredSkillNames(of: sessionID, in: workspace, profile: profile) == ["beta"])
+        }
+    }
+
+    /// Runs `body` with a workspace and a support directory of its own, never
+    /// the real `~/.zencode`, whose catalog holds `alpha` and `beta`, and with
+    /// an agent profile that declares `alpha`.
+    private func withSkillSelectionWorkspace(
+        _ body: (URL, AgentProfile) async throws -> Void
+    ) async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("acp-wire-skill-selection-\(UUID().uuidString)", isDirectory: true)
+        let workspace = root.appendingPathComponent("workspace", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        try await AppStorageDirectory.withSupportDirectoryURL(root.appendingPathComponent("support")) {
+            for name in ["alpha", "beta"] {
+                let directory = PromptSkillCatalog.appCatalogSearchRoots()[0]
+                    .appendingPathComponent(name, isDirectory: true)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try "---\nname: \(name)\ndescription: Test skill \(name).\n---\n\nGuidance of \(name).\n"
+                    .write(
+                        to: directory.appendingPathComponent("SKILL.md"),
+                        atomically: true,
+                        encoding: .utf8
+                    )
+            }
+            try await body(workspace, AgentProfile(
+                id: "developer",
+                name: "Developer",
+                role: .developer,
+                skills: [AgentProfileSkill(name: "alpha")]
+            ))
+        }
+    }
+
+    private func makeSkillSelectionBridge(
+        _ profile: AgentProfile,
+        transport: ACPWireRecordingTransport,
+        backend: SingleReplyACPBackend
+    ) throws -> ZenCODEACPBridge {
+        try makeBridge(
+            models: [
+                AgentSettingsModelManifest(
+                    id: "test-model",
+                    kind: .remoteAPI,
+                    modelID: "local/test-model"
+                )
+            ],
+            availableAgents: [profile],
+            backendFactory: { _, _ in backend },
+            writer: ACPWriter(sink: transport.sink)
+        )
+    }
+
+    /// The skills the session `sessionID` runs with once a second bridge, as
+    /// `zen --acp` after a restart, restored it from its saved file.
+    private func restoredSkillNames(
+        of sessionID: String,
+        in workspace: URL,
+        profile: AgentProfile
+    ) async throws -> [String] {
+        let restarted = try makeSkillSelectionBridge(
+            profile,
+            transport: ACPWireRecordingTransport(),
+            backend: SingleReplyACPBackend()
+        )
+        try await restarted.resumeSession(
+            id: nil,
+            params: acpSessionRequest(
+                workspace: workspace,
+                sessionID: sessionID,
+                withHistory: false,
+                extra: [:]
+            )
+        )
+        #expect(await restarted.selectedAgentIDForTesting(sessionID: sessionID) == profile.id)
+        let names = await restarted.effectiveAgentSkills(sessionID: sessionID, selectedAgent: profile)
+            .map(\.canonicalName)
+        await restarted.shutdown()
+        return names
+    }
 }
 
 /// Minimal backend whose model answers every prompt with one content event,

@@ -223,6 +223,7 @@ extension ZenCODEACPBridge {
             // skills it ran with.
             if let restoredSkillOverride = restoredSkillOverride(
                 savedSkillNames: savedSession?.selectedSkillNames ?? [],
+                isExplicit: savedSession?.skillSelectionIsExplicit == true,
                 selectedAgent: selectedAgent
             ) {
                 _ = updateLiveSession(id: sessionID, epoch: incarnation.epoch) { live in

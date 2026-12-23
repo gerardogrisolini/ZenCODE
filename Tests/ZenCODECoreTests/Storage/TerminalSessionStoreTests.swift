@@ -171,6 +171,29 @@ struct TerminalSessionStoreTests {
     }
 
     @Test
+    func explicitSkillSelectionIsPersistedOnlyWhenItIsTrue() throws {
+        let workingDirectory = temporaryDirectory().appendingPathComponent("Project")
+
+        for isExplicit in [true, false, nil] {
+            let session = sampleSession(
+                name: "explicit skills",
+                workingDirectory: workingDirectory,
+                skillSelectionIsExplicit: isExplicit
+            )
+            let encoded = try PropertyListEncoder().encode(session)
+            let propertyList = try #require(
+                try PropertyListSerialization.propertyList(
+                    from: encoded,
+                    format: nil
+                ) as? [String: Any]
+            )
+
+            #expect(propertyList["skillSelectionIsExplicit"] as? Bool == (isExplicit == true ? true : nil))
+            #expect(try PropertyListDecoder().decode(TerminalSavedSession.self, from: encoded) == session)
+        }
+    }
+
+    @Test
     func snapshotSavedWithSkillIDsLoadsWithAnEmptySkillSelection() throws {
         let supportDirectory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: supportDirectory) }

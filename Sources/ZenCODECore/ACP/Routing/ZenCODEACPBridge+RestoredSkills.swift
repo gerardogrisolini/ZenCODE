@@ -11,15 +11,17 @@ import ZenCODERuntime
 extension ZenCODEACPBridge {
     /// The `/skills` selection a restored session keeps: the skills it was
     /// saved with, when they differ from the ones its agent declares. An empty
-    /// selection keeps the agent's, because a saved session written before ACP
-    /// recorded the field decodes as empty, so emptiness is no evidence that
-    /// the operator deselected everything.
+    /// selection counts only when the file says it was a choice (`isExplicit`,
+    /// ``TerminalSavedSession/skillSelectionIsExplicit``), because a saved
+    /// session written before ACP recorded the field decodes as empty, so
+    /// emptiness alone is no evidence that the operator deselected everything.
     func restoredSkillOverride(
         savedSkillNames: [String],
+        isExplicit: Bool,
         selectedAgent: AgentProfile?
     ) -> [PromptSkill]? {
         guard !savedSkillNames.isEmpty else {
-            return nil
+            return isExplicit && !selectedAgentSkills(for: selectedAgent).isEmpty ? [] : nil
         }
         let availableSkills = PromptSkillCatalog.discoverSkills(
             searchRoots: PromptSkillCatalog.appCatalogSearchRoots()

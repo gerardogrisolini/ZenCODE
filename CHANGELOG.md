@@ -110,6 +110,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `--skills` already did, and a saved session finds its skills again when their
   catalog name changed only in that way. `skills.read` follows the same rule, so
   it no longer accepts a name with the separators left out (`pdftools`).
+- **ACP:** the skills chosen with `/skills` are saved with the conversation as
+  soon as the command applies them, not only at the end of the next turn, and
+  `/skills none` survives `session/load` and `session/resume`: a reopened
+  conversation no longer gets back the skills of its agent profile. The saved
+  session records that the skills were chosen in a new optional key,
+  `skillSelectionIsExplicit`, written only then: existing files are read as
+  before, and no version changes. The ACP section of `Docs/zen.md` no longer
+  says that `--skills` applies to `zen --acp`: it never did.
 
 ## [11.0.0] - 2026-12-22
 

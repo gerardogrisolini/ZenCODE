@@ -2540,8 +2540,10 @@ zen --acp --working-directory /path/to/project
 ```
 
 stdout contains only ACP JSON-RPC messages. Clients provide prompts, sessions,
-and tool exposure. `--agent`, `--model`, `--working-directory`, `--skills`, and
-token environment variables still apply. After a `session/new` reply, the client
+and tool exposure. `--agent`, `--model`, `--working-directory`, and token
+environment variables still apply. `--skills` (and `ZENCODE_AGENT_SKILLS`) is
+accepted but not applied: an ACP session runs with the skills of its agent
+profile until `/skills` chooses others. After a `session/new` reply, the client
 may be asked through `elicitation/create` (when it advertises form support) whether to resume the task
 graphs that earlier sessions left incomplete (see [Recovering Incomplete Tasks at
 Startup](#recovering-incomplete-tasks-at-startup)).
@@ -2688,13 +2690,16 @@ conversation with `session/load` or `session/resume` and sends only its
 agent.
 
 - **Saving.** At the end of every turn the session is saved, with its model,
-  agent, thinking level, and the tools and skills of its agent, under
+  agent, thinking level, the tools of its agent, and the skills it runs with
+  (its agent's, or the ones `/skills` chose), under
   `~/.zencode/sessions/<project key>/` (see [Project Key](#project-key)) like
   any saved session, marked as saved by ACP. The turns the linked Telegram
   chat runs on the session are saved too. A session without turns saves
   nothing, a save that fails is only logged and never changes a reply or a
   turn, nothing expires, and the saved-session index `sessions.json`, which
-  records the sessions you save, is not changed.
+  records the sessions you save, is not changed. A `/skills` choice is saved as
+  soon as the command applies it, without waiting for the next turn, and
+  `/skills none` is restored as a choice.
 - **Name.** The first save names the session after its first prompt, as
   `/sessions save` does, or after its id when the prompt has no text. When
   another session already has a saved session with that name, ` (2)`, ` (3)`,

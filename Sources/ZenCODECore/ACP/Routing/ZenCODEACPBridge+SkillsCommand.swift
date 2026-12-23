@@ -32,9 +32,11 @@ import ZenCODERuntime
 /// The selection a line applies is kept for the incarnation
 /// (``ZenCODEACPBridge/SessionState/skillOverride``), so the turn that follows
 /// runs it instead of the ones the profile declares
-/// (``ZenCODEACPBridge/effectiveAgentSkills(sessionID:selectedAgent:)``), and
-/// the command list is published again, because a client that shows the skills
-/// of the session has to see a change.
+/// (``ZenCODEACPBridge/effectiveAgentSkills(sessionID:selectedAgent:)``). The
+/// session is saved at once, best effort, so the choice survives a process that
+/// ends before another turn (a conversation without turns still saves nothing),
+/// and the command list is published again, because a client that shows the
+/// skills of the session has to see a change.
 extension ZenCODEACPBridge {
     static let skillsCommandToken = "/skills"
 
@@ -89,6 +91,10 @@ extension ZenCODEACPBridge {
             // instead of the profile's skills.
             updateLiveSession(id: sessionID, epoch: epoch) { live in
                 live.skillOverride = selectedSkills
+            }
+            // Saved now: the process may end before the next turn does.
+            if let snapshot = await sessionRunner.snapshotSession(id: sessionID) {
+                await saveSession(sessionID: sessionID, epoch: epoch, snapshot: snapshot)
             }
             await publishAvailableCommands(sessionID: sessionID, epoch: epoch)
         }

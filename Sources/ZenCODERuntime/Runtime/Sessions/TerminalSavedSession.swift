@@ -95,6 +95,13 @@ public struct TerminalSavedSession: Codable, Equatable, Sendable {
     /// when it is `nil`, so existing files and the sessions saved with a
     /// command encode identically (no new key, no version bump).
     public let autosaveChannel: String?
+    /// `true` when the operator chose the skills of the session instead of
+    /// running with the ones its agent declares, and then
+    /// ``selectedSkillNames`` is that choice, even when it is empty; ACP writes
+    /// it. Sessions saved without it decode to `nil`, and the writer omits the
+    /// key when it is `nil`, so existing files and the sessions saved with the
+    /// agent's skills encode identically (no new key, no version bump).
+    public let skillSelectionIsExplicit: Bool?
 
     public init(
         version: Int = Self.currentVersion,
@@ -119,7 +126,8 @@ public struct TerminalSavedSession: Codable, Equatable, Sendable {
         queuedPlans: [TerminalSessionPlan]? = nil,
         taskGraph: TaskGraphSnapshot? = nil,
         checkpointTree: SessionCheckpointTree,
-        autosaveChannel: String? = nil
+        autosaveChannel: String? = nil,
+        skillSelectionIsExplicit: Bool? = nil
     ) {
         self.version = version
         self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -146,6 +154,7 @@ public struct TerminalSavedSession: Codable, Equatable, Sendable {
         self.taskGraph = taskGraph
         self.checkpointTree = checkpointTree
         self.autosaveChannel = autosaveChannel?.nilIfBlank
+        self.skillSelectionIsExplicit = skillSelectionIsExplicit == true ? true : nil
     }
 
     /// Decodes exactly what the synthesized conformance would, except that
@@ -182,6 +191,8 @@ public struct TerminalSavedSession: Codable, Equatable, Sendable {
         self.taskGraph = try container.decodeIfPresent(TaskGraphSnapshot.self, forKey: .taskGraph)
         self.checkpointTree = try container.decode(SessionCheckpointTree.self, forKey: .checkpointTree)
         self.autosaveChannel = try container.decodeIfPresent(String.self, forKey: .autosaveChannel)
+        let skillSelectionIsExplicit = try container.decodeIfPresent(Bool.self, forKey: .skillSelectionIsExplicit)
+        self.skillSelectionIsExplicit = skillSelectionIsExplicit == true ? true : nil
     }
 
     public var displayHistory: [AgentRuntimeMessage] {
