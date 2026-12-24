@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Fixing a Real Swift Bug in Xcode 27 with an ACP Agent</title>
+<meta name="description" content="One prompt, two bugs in swift-markdown, six sub-agent runs, 34 minutes. Here is what worked, what the reviewer caught, and what was still imperfect at the end.">
+<meta name="author" content="Gerardo Grisolini">
+<link rel="canonical" href="https://gerardogrisolini.github.io/ZenCODE/">
+<link rel="icon" href="data:,">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Fixing a Real Swift Bug in Xcode 27 with an ACP Agent">
+<meta property="og:description" content="One prompt, two bugs in swift-markdown, six sub-agent runs, 34 minutes. Here is what worked, what the reviewer caught, and what was still imperfect at the end.">
+<meta property="og:url" content="https://gerardogrisolini.github.io/ZenCODE/">
+<meta property="og:image" content="https://gerardogrisolini.github.io/ZenCODE/images/formatter-diff.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1400">
+<meta property="og:image:height" content="900">
+<meta property="og:image:alt" content="Xcode showing the final diff of MarkupFormatter.swift beside the ZenCODE conversation.">
+<meta property="article:published_time" content="2026-12-24">
+<style>
+:root {
+  color-scheme: light dark;
+  --text: #1d1d1f;
+  --muted: #5f6368;
+  --background: #ffffff;
+  --surface: #f5f5f7;
+  --border: #d9d9de;
+  --link: #0a5fc2;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #ececf0;
+    --muted: #a5a7ae;
+    --background: #161618;
+    --surface: #222225;
+    --border: #3a3a3f;
+    --link: #7db7ff;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font: 1.0625rem/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  overflow-wrap: break-word;
+}
+main { max-width: 44rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+h1 { margin: 0 0 1rem; font-size: clamp(1.8rem, 6vw, 2.5rem); line-height: 1.2; }
+h2 { margin: 2.75rem 0 0.75rem; font-size: 1.45rem; line-height: 1.3; }
+p, ul, blockquote, figure, pre, .table { margin: 0 0 1.25rem; }
+.subtitle { color: var(--muted); font-size: 1.15rem; }
+a { color: var(--link); text-underline-offset: 0.15em; }
+a:focus-visible, pre:focus-visible, .table:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+ul { padding-left: 1.4rem; }
+li { margin-bottom: 0.5rem; }
+code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+code { padding: 0.1em 0.3em; border-radius: 0.3em; background: var(--surface); font-size: 0.9em; }
+pre {
+  padding: 1rem;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--surface);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+pre code { padding: 0; background: none; font-size: inherit; }
+blockquote { padding: 0.25rem 0 0.25rem 1.1rem; border-left: 4px solid var(--border); color: var(--muted); }
+blockquote p { margin: 0; }
+.table { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--border); text-align: left; }
+figure { margin-top: 1.75rem; margin-bottom: 1.75rem; }
+img { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: 0.6rem; }
+figcaption { margin-top: 0.6rem; color: var(--muted); font-size: 0.9rem; text-align: center; }
+footer { margin-top: 3rem; padding-top: 1.25rem; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.95rem; }
+footer p { margin: 0; }
+</style>
+</head>
+<body>
+<main>
+<article>
+<header>
+<h1>Fixing a Real Swift Bug in Xcode 27 with an ACP Agent</h1>
+<p class="subtitle"><em>One prompt, two bugs in swift-markdown, six sub-agent runs, 34 minutes. Here is what worked, what the reviewer caught, and what was still imperfect at the end.</em></p>
+<p><strong>Disclosure: I am the author of <a href="https://github.com/gerardogrisolini/ZenCODE">ZenCODE</a>, the open-source agent used here. ZenCODE also helped run the demo and draft this article.</strong></p>
+</header>
+
+<p>Xcode 27 can run external coding agents through the Agent Client Protocol (ACP). Xcode launches <code>zen --acp</code>, and the two processes exchange JSON-RPC messages over standard input and output.</p>
+
+<p>To show what that looks like in practice, I wanted a real bug in a project I don't maintain. I chose <a href="https://github.com/swiftlang/swift-markdown">swift-markdown</a>, pinned to commit <code>ea1d88be</code>.</p>
+
+<h2 id="the-bugs">The bugs</h2>
+
+<p><code>Document.format()</code> turns a parsed document back into Markdown. Parsing the result again should give you the same document. In two cases it didn't.</p>
+
+<p><strong>Nested code fences.</strong> This block needs four backticks because it contains a three-backtick fence:</p>
+
+<pre tabindex="0"><code class="language-markdown">````markdown
+```swift
+func foo() {}
+```
+````</code></pre>
+
+<p>The formatter always printed three, so the inner fence closed the outer one and the document came back as two blocks.</p>
+
+<p><strong>Escaped pipes in tables.</strong> In a two-column table, <code>| x \| y | z |</code> was printed as <code>|x | y|z|</code>. Parsed again, the first cell splits in two and <code>z</code> disappears.</p>
+
+<h2 id="the-prompt">The prompt</h2>
+
+<p>I opened the package in Xcode, started a ZenCODE conversation, and described the symptoms without naming a file or a solution. The prompt ended like this:</p>
+
+<blockquote>
+<p>Reproduce both with failing tests first, then fix the formatter without changing output that already round-trips. Delegate the tests and the fix to separate sub-agents, have a reviewer check the result, and run the full test suite before you finish.</p>
+</blockquote>
+
+<figure>
+<img src="images/prompt.png" width="1400" height="900" alt="An Xcode window for the swift-markdown package with a new ZenCODE conversation. The prompt describes the two round-trip bugs and asks for failing tests, a fix, a review, and a full test run.">
+<figcaption>The prompt in Xcode</figcaption>
+</figure>
+
+<h2 id="what-happened">What happened</h2>
+
+<div class="table" tabindex="0" role="region" aria-label="Steps, models, and times">
+<table>
+<thead>
+<tr><th scope="col">Step</th><th scope="col">Model</th><th scope="col">Time</th></tr>
+</thead>
+<tbody>
+<tr><td>Write failing tests</td><td>Sonnet 5.6</td><td>3:04</td></tr>
+<tr><td>Fix the formatter</td><td>Sonnet 5.6</td><td>2:27</td></tr>
+<tr><td>First review</td><td>Fable 5.2</td><td>10:14</td></tr>
+<tr><td>Add tests for the findings</td><td>Sonnet 5.6</td><td>2:26</td></tr>
+<tr><td>Second fix</td><td>Sonnet 5.6</td><td>1:23</td></tr>
+<tr><td>Second review</td><td>Fable 5.2</td><td>10:12</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>A coordinator running Claude Opus 5.6 planned the work, briefed each sub-agent, and ran the final test suite. Xcode reported 34 minutes and 2 seconds in total. Tool calls appeared in the conversation as they ran, and the diffs opened beside it.</p>
+
+<figure>
+<img src="images/tests-diff.png" width="1400" height="900" loading="lazy" alt="Xcode with two panes: the ZenCODE conversation listing the test sub-agent's file reads and shell commands, and a diff of MarkupFormatterTests.swift with 186 added lines of round-trip tests.">
+<figcaption>The new tests as a diff, next to the sub-agent's activity</figcaption>
+</figure>
+
+<h2 id="the-review-earned-its-time">The review earned its time</h2>
+
+<p>The two reviews took about 20 of the 34 minutes. The first one found two problems that the new tests had missed:</p>
+
+<ul>
+<li><strong>Tabs.</strong> A fence indented with a tab inside a list or block quote could still split the block.</li>
+<li><strong>A Greek character.</strong> Swift compares <code>Character</code> values by canonical equivalence, so U+1FEF equals a backtick. The formatter was making some fences longer for no reason.</li>
+</ul>
+
+<p>Both went back for new tests and a second fix. The final version scans bytes instead of characters and works out tab stops from the column where the block starts.</p>
+
+<p>The table fix is much smaller:</p>
+
+<pre tabindex="0"><code class="language-swift">// Table rows are split on unescaped pipes before inlines are parsed,
+// so every pipe in a cell needs a backslash, even inside inline code.
+return cellFormatter.result.replacingOccurrences(of: "|", with: "\\|", options: .literal)</code></pre>
+
+<figure>
+<img src="images/formatter-diff.png" width="1400" height="900" loading="lazy" alt="Xcode with the second reviewer's activity in the ZenCODE conversation, next to the diff of MarkupFormatter.swift that computes the fence length and escapes pipes in table cells.">
+<figcaption>The final formatter diff</figcaption>
+</figure>
+
+<h2 id="checking-the-result-outside-the-session">Checking the result outside the session</h2>
+
+<p>An agent saying "all tests pass" is a claim, so the result was checked again, separately from the session that produced it:</p>
+
+<ul>
+<li>All 334 tests pass with both <code>swift test</code> and <code>xcodebuild</code>: the original 312 plus 22 new ones.</li>
+<li>Without the fix, 17 of the new tests fail. The other five protect behavior that was already correct.</li>
+<li>Across 741,005 test inputs, no output that already round-tripped had changed.</li>
+</ul>
+
+<p>It also found limits:</p>
+
+<ul>
+<li>651 inputs that were already broken now come back worse. In 499 of them, a table is no longer recognized as a table.</li>
+<li>No test covers the interaction with custom line prefixes such as <code>///</code>.</li>
+<li>A simpler fence rule would probably be enough, at the cost of an extra backtick in a few cases.</li>
+</ul>
+
+<p>So both reported bugs are fixed, but I would not submit this patch upstream as it stands.</p>
+
+<h2 id="what-the-acp-integration-does">What the ACP integration does</h2>
+
+<p><strong>Edits go through Xcode.</strong> When the client offers file access, ZenCODE uses it for its main read, write, and in-place edit tools. If a client call fails, it does not silently fall back to disk. Searches still read from disk, so they can miss unsaved changes.</p>
+
+<p><strong>Writes are checked, not atomic.</strong> ZenCODE rereads the file just before writing and stops if it has changed. That narrows the window for conflicts but does not close it.</p>
+
+<p><strong>ACP and MCP do different jobs.</strong> ACP carries the conversation, the progress updates, and the edits. Xcode operations, such as refreshing the issues in a file, come from tools that ZenCODE reaches through Xcode's MCP server.</p>
+
+<p><strong>Permissions belong to the main session.</strong> Requests from sub-agents appear in the conversation you started. In the development version I used, choosing "Always" is saved and applies to every agent; in 11.1.0, only approvals for shell commands are saved. This run showed no ZenCODE prompts because I had already approved the commands it needed. Xcode asked once, to allow the MCP connection.</p>
+
+<h2 id="two-surprises">Two surprises</h2>
+
+<p><strong>The changes were already staged.</strong> No agent ran <code>git add</code>, yet both files were in the Git index. The evidence points to Xcode, which appears to stage the files it writes for an agent. Check <code>git diff --cached</code> as well as <code>git diff</code>.</p>
+
+<p><strong>The conversation changed language.</strong> It began in English and switched to Italian, because ZenCODE defaults to the operating system language and my Mac is set to Italian. If you want one language throughout, say so in the prompt.</p>
+
+<h2 id="try-it">Try it</h2>
+
+<p>Install ZenCODE from the <a href="https://github.com/gerardogrisolini/ZenCODE#install">README</a>, then follow the <a href="https://github.com/gerardogrisolini/ZenCODE/blob/main/Docs/xcode.md">Xcode setup guide</a>. You also need a model provider: ZenCODE runs natively on your Mac, but the model runs wherever you configure it.</p>
+
+<p>For your first run, pick a bug you can reproduce, ask for failing tests first, and give the review its own agent. In this run, that is where the most useful corrections came from.</p>
+
+<footer>
+<p><em>Published <time datetime="2026-12-24">December 24, 2026</time>. Tested on Xcode 27.3 and macOS 27.3 with a development build of ZenCODE, three commits after version 11.1.0.</em></p>
+</footer>
+</article>
+</main>
+</body>
+</html>
