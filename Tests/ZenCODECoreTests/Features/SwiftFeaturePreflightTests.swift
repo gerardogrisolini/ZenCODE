@@ -370,6 +370,10 @@ struct SwiftFeaturePreflightTests {
     @Test(arguments: [false, true])
     func aFeatureThatDoesNotAnswerStopsTheCall(persistent: Bool) async throws {
         try await Self.withFixture(persistent: persistent, timeout: 1) { fixture in
+            // The timeout also limits the discovery the consent gate starts, which
+            // a loaded machine may not finish in time: only the preflight must
+            // time out, so the tools are discovered before, without a limit.
+            #expect(await !fixture.runtime.descriptors().isEmpty)
             await #expect {
                 try await fixture.preflight("fixture.silent")
             } throws: { error in
