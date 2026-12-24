@@ -196,7 +196,13 @@ struct MemoryRecallDeadlineTests {
             let reported = warnings.entries().filter { $0.contains(session) }
             #expect(reported.count == 1)
             #expect(reported.first?.contains("exceeded its 1000 ms bound") == true)
-            try await eventually("the provider request to be cancelled") { log.contains("embed-cancelled") }
+            // On a loaded machine the bound can pass before the recall asks the
+            // provider, which it then does not ask at all. A request that did
+            // start must be cancelled: the gate never opens.
+            try await eventually("no provider request to be left running") {
+                let entries = log.entries()
+                return entries.count { $0 == "embed" } == entries.count { $0 == "embed-cancelled" }
+            }
             #expect(try await fixture.flushedGraph().accessCounts.isEmpty)
         }
     }
