@@ -11,6 +11,10 @@ public enum FeatureRunner {
             await runPersistentService(tools: tools, environment: environment)
             return
         }
+        if let preflight = FeatureProcessProtocol.preflightCommand(arguments: featureArguments) {
+            await runPreflight(preflight, tools: tools, environment: environment)
+            return
+        }
         let command = FeatureProcessProtocol.parse(arguments: featureArguments)
         do {
             switch command {
@@ -37,6 +41,45 @@ public enum FeatureRunner {
         }
     }
 
+    private static func runPreflight(
+        _ command: FeatureProcessProtocol.PreflightCommand,
+        tools: [AnyFeatureTool],
+        environment: [String: String]
+    ) async {
+        do {
+            try FeatureProcessProtocol.emitJSON(
+                try await preflightResponse(
+                    tools: tools,
+                    toolName: command.toolName,
+                    workingDirectory: command.workingDirectory,
+                    inputData: FileHandle.standardInput.readDataToEndOfFile(),
+                    environment: environment
+                )
+            )
+        } catch {
+            try? FeatureProcessProtocol.emitJSON(FeatureErrorResponse(error: error.localizedDescription))
+            FeatureProcessProtocol.terminate(code: 1)
+        }
+    }
+
+    private static func preflightResponse(
+        tools: [AnyFeatureTool],
+        toolName: String,
+        workingDirectory: URL?,
+        inputData: Data,
+        environment: [String: String]
+    ) async throws -> FeaturePreflightResponse {
+        guard let tool = tools.first(where: { $0.descriptor.name == toolName }) else {
+            throw FeatureRunnerError.unknownTool(toolName)
+        }
+        let context = FeatureContext(
+            workingDirectory: workingDirectory
+                ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath),
+            environment: environment
+        )
+        return FeaturePreflightResponse(preflight: try await tool.preflight(inputData: inputData, context: context))
+    }
+
     private static func invokeResponse(
         tools: [AnyFeatureTool],
         toolName: String,
@@ -61,7 +104,8 @@ public enum FeatureRunner {
         let invocationResult = try await tool.invokeResult(inputData: inputData, context: context)
         return try FeatureProcessProtocol.renderSuccess(
             outputData: invocationResult.outputData,
-            attachments: invocationResult.attachments
+            attachments: invocationResult.attachments,
+            verification: invocationResult.verification
         )
     }
 
@@ -98,6 +142,24 @@ public enum FeatureRunner {
                 hostAcceptsEvents: request.hostAcceptsEvents == true,
                 eventStreamID: request.eventStreamID
             )
+        case .preflight:
+            // The envelope carries a failure too, so the host reads the feature's
+            // own error whichever transport it used.
+            do {
+                return try FeatureProcessProtocol.renderJSON(
+                    try await preflightResponse(
+                        tools: tools,
+                        toolName: request.toolName ?? "",
+                        workingDirectory: request.workingDirectoryPath.map(URL.init(fileURLWithPath:)),
+                        inputData: request.inputData ?? Data(),
+                        environment: environment
+                    )
+                )
+            } catch {
+                return try FeatureProcessProtocol.renderJSON(
+                    FeatureErrorResponse(error: error.localizedDescription)
+                )
+            }
         case .shutdown:
             return Data()
         }

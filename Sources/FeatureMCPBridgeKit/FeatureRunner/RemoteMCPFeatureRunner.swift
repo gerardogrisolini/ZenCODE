@@ -40,6 +40,11 @@ public protocol MCPFeatureConfiguration {
     /// Returns presentation metadata owned by this feature for a discovered MCP tool.
     func presentation(for tool: ToolDescriptor) -> ToolPresentationDefinition
 
+    /// Returns what a discovered MCP tool declares to its host. An MCP server
+    /// says nothing about it, so the feature that owns the server declares it.
+    /// The default keeps the contract of the discovered descriptor.
+    func hostContract(for tool: ToolDescriptor) -> ToolHostContract?
+
     /// Lists tools available through this feature's MCP server.
     /// Default implementation uses `RemoteMCPToolExecutor`.
     func listTools(environment: [String: String]) async throws -> [FeatureToolDescriptor]
@@ -135,13 +140,20 @@ extension MCPFeatureConfiguration {
         let prefix = descriptionPrefix
         return ToolDescriptor.canonicalized(tools).map { tool in
             FeatureToolDescriptor(
-                toolDescriptor: tool,
+                name: tool.name,
                 description: tool.description.hasPrefix(prefix)
                     ? tool.description
                     : "\(prefix)\(tool.description)",
-                presentation: presentation(for: tool)
+                inputSchema: tool.inputSchema,
+                outputSchema: tool.outputSchema,
+                presentation: presentation(for: tool),
+                hostContract: hostContract(for: tool)
             )
         }
+    }
+
+    public func hostContract(for tool: ToolDescriptor) -> ToolHostContract? {
+        tool.hostContract
     }
 
     public func invoke(toolName: String, inputData: Data, environment: [String: String]) async throws -> String {
@@ -278,6 +290,16 @@ public enum RemoteMCPFeatureRunner {
                             InvocationResponse(ok: false, output: nil, error: mapped.localizedDescription)
                         )
                     }
+                case .preflight:
+                    // This runner has no preflight: a host would not run a
+                    // call of a tool that declared `requiresPreflight`.
+                    return try FeatureProcessProtocol.renderJSON(
+                        InvocationResponse(
+                            ok: false,
+                            output: nil,
+                            error: "\(configuration.featureName) tools do not support a preflight."
+                        )
+                    )
                 case .shutdown:
                     return Data()
                 }

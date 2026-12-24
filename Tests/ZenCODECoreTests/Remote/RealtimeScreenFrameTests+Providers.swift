@@ -63,7 +63,7 @@ extension RealtimeScreenFrameTests {
     /// the feature started. Exercise the same send path as text and voice.
     private func sendStartReply(_ client: isolated RealtimeGenerationClient, sessionID: String) async throws {
         let live = try #require(client.liveConnections[sessionID])
-        let call = RealtimeToolCall(id: UUID().uuidString, wireName: "macos.screen", argumentsJSON: #"{"action":"start"}"#)
+        let call = RealtimeToolCall(id: UUID().uuidString, wireName: SampleScreen.toolName, argumentsJSON: #"{"action":"start"}"#)
         let result = DirectAgentToolResult(output: #"{"ok":true,"streaming":true}"#, summary: "Started")
         try await client.sendExecutedToolResult(call, local: call.directToolCall, result: result, sessionID: sessionID, live: live)
     }
@@ -285,7 +285,7 @@ extension RealtimeScreenFrameTests {
         }
         await harness.client.stopScreenFrames()
         socket.post(#"{"type":"response.created"}"#)
-        socket.post(#"{"type":"response.function_call_arguments.done","call_id":"stop","name":"macos.screen","arguments":"{\"action\":\"stop\"}"}"#)
+        socket.post(#"{"type":"response.function_call_arguments.done","call_id":"stop","name":"sample.screen","arguments":"{\"action\":\"stop\"}"}"#)
         // Simulate the feature's end notification without capturing a real display.
         harness.share.end(owner: harness.owner)
         socket.post(#"{"type":"response.done","response":{"status":"completed"}}"#)

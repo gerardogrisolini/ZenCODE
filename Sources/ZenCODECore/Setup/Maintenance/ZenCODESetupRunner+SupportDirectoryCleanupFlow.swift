@@ -118,7 +118,7 @@ extension ZenCODESetupRunner {
         try promptYesNo(
             "Delete these files?",
             defaultValue: false,
-            help: "No copy is kept. Everything listed is regenerated: Chrome downloads its on-device model again and rebuilds its caches, and the features, the app and ZenCRON rebuild from scratch on their next update."
+            help: "No copy is kept. Everything listed is regenerated: downloads and caches come back when they are needed again, and the features, the app and ZenCRON rebuild from scratch on their next update."
         )
     }
 

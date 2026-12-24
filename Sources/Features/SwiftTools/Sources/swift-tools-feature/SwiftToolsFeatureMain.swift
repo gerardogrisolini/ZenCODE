@@ -29,7 +29,7 @@ struct SwiftBuildTool: FeatureTool {
             + CommonSchemaProperties.timeout
     )
 
-    func run(_ input: Input, context: FeatureContext) async throws -> String {
+    func run(_ input: Input, context: FeatureContext) async throws -> SwiftVerificationReport {
         var args = ["build"]
         if let configuration = input.configuration?.nilIfBlank {
             args.append(contentsOf: ["-c", try SwiftToolsSupport.optionValue(configuration, named: "configuration")])
@@ -44,7 +44,7 @@ struct SwiftBuildTool: FeatureTool {
             args, path: input.path, workingDirectory: input.workingDirectory,
             timeout: input.timeoutSeconds ?? input.timeout, defaultTimeout: 900, context: context
         )
-        return SwiftToolsSupport.renderBuildResult(result, command: SwiftToolsSupport.renderCommand(["swift"] + args))
+        return SwiftToolsSupport.buildReport(result, command: SwiftToolsSupport.renderCommand(["swift"] + args))
     }
 }
 
@@ -74,7 +74,7 @@ struct SwiftTestTool: FeatureTool {
             + CommonSchemaProperties.timeout
     )
 
-    func run(_ input: Input, context: FeatureContext) async throws -> String {
+    func run(_ input: Input, context: FeatureContext) async throws -> SwiftVerificationReport {
         var args = ["test"]
         if let configuration = input.configuration?.nilIfBlank {
             args.append(contentsOf: ["-c", try SwiftToolsSupport.optionValue(configuration, named: "configuration")])
@@ -87,7 +87,7 @@ struct SwiftTestTool: FeatureTool {
             args, path: input.path, workingDirectory: input.workingDirectory,
             timeout: input.timeoutSeconds ?? input.timeout, defaultTimeout: 1200, context: context
         )
-        return SwiftToolsSupport.renderTestResult(
+        return SwiftToolsSupport.testReport(
             result,
             command: SwiftToolsSupport.renderCommand(["swift"] + args)
         )
@@ -217,6 +217,20 @@ struct SwiftToolsFeatureMain {
             AnyFeatureTool(SwiftReferencesTool())
         ])
     }
+}
+
+// MARK: - Host contract
+
+extension SwiftBuildTool {
+    static var hostContract: ToolHostContract? { ToolHostContract(effect: .verification) }
+}
+
+extension SwiftTestTool {
+    static var hostContract: ToolHostContract? { ToolHostContract(effect: .verification) }
+}
+
+extension SwiftOutlineTool {
+    static var hostContract: ToolHostContract? { ToolHostContract(effect: .observation) }
 }
 
 // MARK: - Semantic presentation

@@ -25,7 +25,7 @@ enum TerminalTelegramPermissionMessageResult: Sendable, Equatable {
 /// refusal to tell the local operator whether the remote user declined, never
 /// answered, or never received the request at all.
 enum TerminalTelegramPermissionOutcome: Sendable, Equatable {
-    /// The tool is not gated, or a previous decision already covers it.
+    /// A previous decision already covers the request.
     case notRequired
     case allowedOnce
     case allowedAlways
@@ -68,15 +68,13 @@ actor TerminalTelegramPermissionBroker {
     /// again through a different surface.
     private var alwaysAllowedKeysByLease: [TerminalTelegramRouteLease: Set<String>] = [:]
 
-    /// Returns `true` when this request needs no remote dialogue: either the
-    /// tool is not gated, or a previous decision already covers it.
+    /// Returns `true` when this request needs no remote dialogue because a
+    /// previous decision already covers it. A request exists only because
+    /// something needs the user's consent, so its tool name never exempts it.
     func isAlreadyAuthorized(
         _ request: AgentToolAuthorizationRequest,
         lease: TerminalTelegramRouteLease
     ) -> Bool {
-        guard LocalExecPermissionPolicy.gatedToolNames.contains(request.toolName) else {
-            return true
-        }
         let cacheKeys = Self.permissionCacheKeys(for: request)
         let allowed = alwaysAllowedKeysByLease[lease] ?? []
         if cacheKeys.allSatisfy(allowed.contains) {
@@ -91,10 +89,10 @@ actor TerminalTelegramPermissionBroker {
         return true
     }
 
-    /// Requests remote authorization for a gated tool call.
+    /// Requests remote authorization for a gated tool call, or for the access to
+    /// the workspace folder.
     ///
-    /// The gated set is the terminal authorizer's set — shell commands plus the
-    /// destructive direct tools — so a remote turn cannot silently perform an
+    /// Every request is asked, so a remote turn cannot silently perform an
     /// operation that a local turn would have to confirm.
     func authorize(
         _ request: AgentToolAuthorizationRequest,

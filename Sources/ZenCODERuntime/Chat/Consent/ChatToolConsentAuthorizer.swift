@@ -12,11 +12,15 @@ import ToolCore
 /// Channel-neutral consent policy for gated tool calls.
 ///
 /// The authorizer owns everything about consent that does not depend on the
-/// transport: which tools are gated, the consent cache key, in-memory
-/// "always" decisions scoped to the owning session, persisted `local.exec`
-/// approvals, dialog serialization, and teardown invalidation. The operator
-/// interaction itself is delegated to a ``ChatInteractionHost`` (terminal
-/// card, ACP `session/request_permission`, a headless host that offers none).
+/// transport: the consent cache key, in-memory "always" decisions scoped to the
+/// owning session, persisted `local.exec` approvals, dialog serialization, and
+/// teardown invalidation. The operator interaction itself is delegated to a
+/// ``ChatInteractionHost`` (terminal card, ACP `session/request_permission`, a
+/// headless host that offers none).
+///
+/// It does not decide which tools are gated: a request exists only because the
+/// gate of the tool executor found that the call needs consent, so every request
+/// is asked, whatever tool it names, unless an earlier decision covers it.
 ///
 /// Every outcome other than an explicit approval is a refusal: callers must
 /// never treat `unavailable` or `cancelled` as consent.
@@ -52,11 +56,6 @@ public actor ChatToolConsentAuthorizer {
         let executables: [(identity: String, key: String)]
     }
 
-    /// Tool names this authorizer gates: shell commands plus the destructive
-    /// direct tools. Everything else is pre-approved by tool selection.
-    public static let gatedToolNames: Set<String> =
-        DirectToolExecutor.destructiveGatedToolNames.union(["local.exec"])
-
     private let host: any ChatInteractionHost
     /// The host that asks the operator for the requests of one session, when
     /// a ``ChatSessionHost`` routes them (see ``setConsentHostResolver(_:)``).
@@ -87,7 +86,7 @@ public actor ChatToolConsentAuthorizer {
     /// (Telegram while it drives the slot, the channel's own host otherwise).
     /// A request the resolver does not place, and every request without a
     /// resolver, is asked on the host the authorizer was created with. The
-    /// policy (gated tools, cache, persisted approvals, dialog serialization)
+    /// policy (cache, persisted approvals, dialog serialization)
     /// does not depend on which host asks. `nil` removes the resolver.
     public nonisolated func setConsentHostResolver(_ resolver: ConsentHostResolver?) {
         hostResolver.withLock { $0 = resolver }
@@ -107,10 +106,6 @@ public actor ChatToolConsentAuthorizer {
     public func authorizationOutcome(
         for request: AgentToolAuthorizationRequest
     ) async -> AuthorizationOutcome {
-        guard Self.gatedToolNames.contains(request.toolName) else {
-            return .allowedOnce
-        }
-
         let cacheKeys = Self.cacheKeys(for: request)
         let ownerSessionID = cacheKeys.ownerSessionID
         let sessionGeneration = sessionGenerations[ownerSessionID, default: 0]
@@ -211,15 +206,12 @@ public actor ChatToolConsentAuthorizer {
 
     /// Authorizes a request without ever involving the host.
     ///
-    /// Headless callers must retain cached and persisted approvals plus
-    /// pre-approved tools, but a new gated request has no operator available to
-    /// answer: it is refused with an actionable diagnostic.
+    /// Headless callers must retain cached and persisted approvals, but a new
+    /// request has no operator available to answer: it is refused with an
+    /// actionable diagnostic.
     public func nonInteractiveOutcome(
         for request: AgentToolAuthorizationRequest
     ) -> AuthorizationOutcome {
-        guard Self.gatedToolNames.contains(request.toolName) else {
-            return .allowedOnce
-        }
         if let cached = cachedOutcome(for: Self.cacheKeys(for: request)) {
             return cached
         }
@@ -229,17 +221,14 @@ public actor ChatToolConsentAuthorizer {
         return .unavailable
     }
 
-    /// Returns `true` when this request needs no dialog and is approved: either
-    /// the tool is not gated, or a previous approval already covers it.
+    /// Returns `true` when this request needs no dialog because a previous
+    /// approval already covers it.
     ///
     /// A channel that presents the session elsewhere (Telegram) uses this to
     /// avoid announcing a consent step that will never be presented. A remembered
     /// rejection is deliberately not "already authorized".
     public func isAlreadyAuthorized(_ request: AgentToolAuthorizationRequest) -> Bool {
-        guard Self.gatedToolNames.contains(request.toolName) else {
-            return true
-        }
-        return cachedOutcome(for: Self.cacheKeys(for: request))?.isApproved == true
+        cachedOutcome(for: Self.cacheKeys(for: request))?.isApproved == true
     }
 
     // MARK: - Cache lifecycle

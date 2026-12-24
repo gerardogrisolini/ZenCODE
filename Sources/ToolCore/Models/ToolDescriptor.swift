@@ -11,9 +11,12 @@ public nonisolated struct ToolDescriptor: Codable, Identifiable, Hashable, Senda
     public let inputSchema: String
     public let outputSchema: String?
     public let presentation: ToolPresentationDefinition?
+    /// What the tool declares to its host; `nil` when it declares nothing. A
+    /// contract that is not an object decodes as one that requires a preflight.
+    public let hostContract: ToolHostContract?
 
     public enum CodingKeys: String, CodingKey {
-        case name, title, description, inputSchema, outputSchema, presentation
+        case name, title, description, inputSchema, outputSchema, presentation, hostContract
     }
 
     public init(
@@ -22,7 +25,8 @@ public nonisolated struct ToolDescriptor: Codable, Identifiable, Hashable, Senda
         description: String,
         inputSchema: String,
         outputSchema: String? = nil,
-        presentation: ToolPresentationDefinition? = nil
+        presentation: ToolPresentationDefinition? = nil,
+        hostContract: ToolHostContract? = nil
     ) {
         self.name = name
         self.title = title
@@ -30,6 +34,7 @@ public nonisolated struct ToolDescriptor: Codable, Identifiable, Hashable, Senda
         self.inputSchema = inputSchema
         self.outputSchema = outputSchema
         self.presentation = presentation
+        self.hostContract = hostContract
     }
 
     public init(from decoder: Decoder) throws {
@@ -41,6 +46,7 @@ public nonisolated struct ToolDescriptor: Codable, Identifiable, Hashable, Senda
         self.outputSchema = try container.decodeIfPresent(String.self, forKey: .outputSchema)
 
         self.presentation = try? container.decodeIfPresent(ToolPresentationDefinition.self, forKey: .presentation)
+        self.hostContract = container.hostContract(forKey: .hostContract)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -51,6 +57,7 @@ public nonisolated struct ToolDescriptor: Codable, Identifiable, Hashable, Senda
         try container.encode(inputSchema, forKey: .inputSchema)
         try container.encodeIfPresent(outputSchema, forKey: .outputSchema)
         try container.encodeIfPresent(presentation, forKey: .presentation)
+        try container.encodeIfPresent(hostContract, forKey: .hostContract)
     }
 
     public func prefixed(with prefix: String) -> ToolDescriptor {
@@ -60,7 +67,8 @@ public nonisolated struct ToolDescriptor: Codable, Identifiable, Hashable, Senda
             description: description,
             inputSchema: inputSchema,
             outputSchema: outputSchema,
-            presentation: presentation
+            presentation: presentation,
+            hostContract: hostContract
         )
     }
 

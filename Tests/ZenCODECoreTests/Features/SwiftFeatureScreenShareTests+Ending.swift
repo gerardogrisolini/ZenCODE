@@ -22,7 +22,7 @@ extension SwiftFeatureScreenShareTests {
 
         share.receiveForCapture(endedEvent(reason: reason))
 
-        #expect(share.activeOwner() == nil)
+        #expect(share.activeCapture()?.owner == nil)
         #expect(share.latestFrame(for: owner) == nil)
         // A late frame of the closed share is dropped, not carried over.
         share.receiveForCapture(screenEvent(sequence: 2))
@@ -45,7 +45,7 @@ extension SwiftFeatureScreenShareTests {
 
         share.receive(.processEnded)
 
-        #expect(share.activeOwner() == nil)
+        #expect(share.activeCapture()?.owner == nil)
         #expect(share.latestFrame(for: owner) == nil)
         #expect(share.begin(owner: next) != nil)
     }
@@ -58,7 +58,7 @@ extension SwiftFeatureScreenShareTests {
         share.receive(.processEnded)
         share.receiveForCapture(endedEvent(reason: "stopped"))
 
-        #expect(share.activeOwner() == nil)
+        #expect(share.activeCapture()?.owner == nil)
         #expect(share.begin(owner: owner) != nil)
     }
 
@@ -127,7 +127,7 @@ extension SwiftFeatureScreenShareTests {
                 group.addTask {
                     share.receiveForCapture(screenEvent(sequence: sequence, jpeg: Data([UInt8(truncatingIfNeeded: sequence)])))
                     _ = share.latestFrame(for: owner)
-                    _ = share.activeOwner()
+                    _ = share.activeCapture()?.owner
                     _ = share.imagesUnsupported(owner)
                 }
             }
@@ -147,11 +147,11 @@ extension SwiftFeatureScreenShareTests {
         #expect(runtime.screenShare !== other.screenShare)
 
         #expect(runtime.screenShare.begin(owner: owner) != nil)
-        #expect(other.screenShare.activeOwner() == nil)
+        #expect(other.screenShare.activeCapture()?.owner == nil)
 
         await runtime.shutdown()
 
-        #expect(runtime.screenShare.activeOwner() == nil)
+        #expect(runtime.screenShare.activeCapture()?.owner == nil)
     }
 
     @Test
@@ -163,28 +163,40 @@ extension SwiftFeatureScreenShareTests {
 
         await runtime.reloadFeatureBundles()
 
-        #expect(runtime.screenShare.activeOwner() == nil)
+        #expect(runtime.screenShare.activeCapture()?.owner == nil)
         #expect(runtime.screenShare.latestFrame(for: owner) == nil)
     }
 
+    /// Every process reports to the share, which takes the events of the feature
+    /// that serves the open share and of no other.
     @Test
-    func runtimeHandsOverTheEventsOfMacosToolsOnly() async {
-        let runtime = SwiftFeatureRuntime(features: [], featureSearchRoots: [])
-        let executable = FileManager.default.temporaryDirectory
-            .appendingPathComponent("screen-share-\(UUID().uuidString)", isDirectory: true)
-            .appendingPathComponent("feature")
-        func bundle(id: String) -> SwiftFeatureBundle {
-            SwiftFeatureBundle(
-                id: id,
-                executableURL: executable,
-                tools: [],
-                supportsPersistentSession: true
+    func onlyTheFeatureThatServesTheShareAffectsIt() throws {
+        let share = SwiftFeatureScreenShare()
+        let owner = makeOwner()
+        let capture = try #require(share.begin(owner: owner))
+        func receive(_ event: FeaturePersistentProcessEvent, from featureID: String) {
+            guard case let .event(value) = event else { return share.receive(event, from: featureID) }
+            var attributes = value.attributes
+            attributes["captureID"] = capture.id.uuidString
+            share.receive(
+                .event(FeaturePersistentEvent(event: value.event, attributes: attributes, data: value.data)),
+                from: featureID
             )
         }
 
-        #expect(SwiftFeatureScreenShare.sourceFeatureID == "macos-tools")
-        #expect(await runtime.consumesPersistentEvents(of: bundle(id: "macos-tools")))
-        #expect(await !runtime.consumesPersistentEvents(of: bundle(id: "xcode-tools")))
-        #expect(await !runtime.consumesPersistentEvents(of: bundle(id: "macos-tools-copy")))
+        receive(screenEvent(sequence: 1), from: SampleScreen.featureID)
+        for other in ["other-screen", "sample-screen-copy", ""] {
+            // Even with the ID of the open capture.
+            receive(screenEvent(sequence: 2), from: other)
+            receive(endedEvent(reason: "stopped"), from: other)
+            receive(.processEnded, from: other)
+            #expect(share.activeCapture() == capture, "\(other)")
+            #expect(share.latestFrame(for: owner)?.sequence == 1, "\(other)")
+        }
+
+        receive(screenEvent(sequence: 2), from: SampleScreen.featureID)
+        #expect(share.latestFrame(for: owner)?.sequence == 2)
+        receive(.processEnded, from: SampleScreen.featureID)
+        #expect(share.activeCapture()?.owner == nil)
     }
 }

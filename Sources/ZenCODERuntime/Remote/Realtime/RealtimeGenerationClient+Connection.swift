@@ -141,7 +141,7 @@ extension RealtimeGenerationClient {
                     instructions: instructions,
                     tools: catalog.bindings.map { RealtimeToolDeclaration(binding: $0) },
                     thinkingLevel: dialect.thinkingLevel(for: current.thinkingSelection),
-                    videoCaptureID: videoCaptureID(sessionID: lease.id)
+                    videoCaptureID: videoCapture(sessionID: lease.id)?.id
                 ),
                 catalog: catalog
             )
@@ -200,7 +200,8 @@ extension RealtimeGenerationClient {
             guard let session = currentSession(for: lease) else { throw RealtimeGenerationClientError.missingSession }
             // Closing the previous socket or retrying setup can outlive a capture.
             var fingerprint = setup.fingerprint
-            fingerprint.videoCaptureID = videoCaptureID(sessionID: lease.id)
+            let videoCapture = videoCapture(sessionID: lease.id)
+            fingerprint.videoCaptureID = videoCapture?.id
             var handle: String?
             if dialect.supportsResumption, resumptionHandles[lease.id]?.fingerprint == fingerprint {
                 handle = resumptionHandles[lease.id]?.handle
@@ -208,7 +209,7 @@ extension RealtimeGenerationClient {
                 resumptionHandles[lease.id] = nil
             }
             let summary = handle == nil ? Self.historySummary(session.history) : nil
-            let guidance = fingerprint.videoCaptureID == nil ? nil : RemoteGenerationClient.screenGuidance
+            let guidance = videoCapture.map { RemoteGenerationClient.screenGuidance(from: $0.source) }
             let configuration = RealtimeSessionConfiguration(
                 modelID: modelID,
                 instructions: [fingerprint.instructions, guidance, summary].compactMap { $0 }.joined(separator: "\n\n"),
@@ -231,7 +232,7 @@ extension RealtimeGenerationClient {
                 try await live.connection.open(configuration: configuration)
                 try Task.checkCancellation()
                 guard currentSession(for: lease) != nil else { throw RealtimeGenerationClientError.missingSession }
-                guard fingerprint.videoCaptureID == videoCaptureID(sessionID: lease.id) else {
+                guard fingerprint.videoCaptureID == self.videoCapture(sessionID: lease.id)?.id else {
                     // The handshake raced stop, expiry or a new capture. No
                     // microphone input or prompt may enter the stale context.
                     await closeConnection(live, sessionID: lease.id)

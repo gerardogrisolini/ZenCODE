@@ -182,7 +182,7 @@ extension SwiftFeatureRuntime {
         from record: SwiftFeatureRecord,
         tools: [String]
     ) -> SwiftFeatureStatus {
-        SwiftFeatureStatus(
+        var status = SwiftFeatureStatus(
             id: record.id,
             displayName: record.displayName,
             description: record.description,
@@ -201,6 +201,8 @@ extension SwiftFeatureRuntime {
             generated: record.generated,
             issue: record.issue
         )
+        status.hostDeclaration = record.host
+        return status
     }
 
     static func status(
@@ -208,7 +210,7 @@ extension SwiftFeatureRuntime {
         available: Bool,
         tools: [String]
     ) -> SwiftFeatureStatus {
-        SwiftFeatureStatus(
+        var status = SwiftFeatureStatus(
             id: feature.id,
             displayName: nil,
             description: nil,
@@ -227,6 +229,8 @@ extension SwiftFeatureRuntime {
             generated: nil,
             issue: nil
         )
+        status.hostDeclaration = feature.host
+        return status
     }
 
     static func sourcePackageRootURL(fileManager: FileManager) -> URL? {

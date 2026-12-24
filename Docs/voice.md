@@ -253,8 +253,8 @@ would help, the model may offer to watch it and explain why. It is instructed
 to start `macos.screen` only if you ask it to watch your screen or explicitly
 accept the offer. The tool still goes through the session's usual tool
 admission. The share sends the main display, video only and with no audio,
-notifications included, for up to 5 minutes. It needs the `macOS` feature and
-the Screen Recording permission of the app that runs ZenCODE (the terminal, or
+notifications included, for up to 5 minutes. It needs the `macos-tools` feature
+and the Screen Recording permission of the app that runs ZenCODE (the terminal, or
 the macOS app), and an older `zen` refuses the start until ZenCODE is updated.
 
 While a share is active, ZenCODE asks the model to use visible details to

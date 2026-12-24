@@ -32,21 +32,23 @@ extension RealtimeGenerationClient {
 
     /// Only a confirmed video stream owned by this session needs instructions
     /// on the connection itself. OpenAI keeps them in the removable image item.
-    func videoCaptureID(sessionID: String) -> UUID? {
+    func videoCapture(sessionID: String) -> SwiftFeatureScreenShare.Capture? {
         guard match.entry.screenFrameDelivery == .videoStream else { return nil }
-        return screenShare.streamingCapture(for: screenFrameOwner(sessionID: sessionID))?.id
+        return screenShare.streamingCapture(for: screenFrameOwner(sessionID: sessionID))?.capture
     }
 
     /// On an already open Gemini socket the result of `start` is the only
     /// opportunity to supply guidance without interrupting the turn or asking
     /// for a new one. Only the outgoing copy changes, not the recorded result.
+    /// The share itself says whether `local` is the call that opened it: the
+    /// executor recorded the tool there, from what the feature declares.
     func sendExecutedToolResult(
         _ call: RealtimeToolCall, local: DirectAgentToolCall, result: DirectAgentToolResult,
         sessionID: String, live: LiveConnection
     ) async throws {
-        guard DirectToolExecutor.screenShareAction(of: local) == .start,
-              result.status == .completed, DirectToolExecutor.screenShareIsStreaming(in: result.output) == true,
-              let capture = screenShare.streamingCapture(for: screenFrameOwner(sessionID: sessionID)) else {
+        guard let capture = screenShare.streamingCapture(for: screenFrameOwner(sessionID: sessionID))?.capture,
+              capture.source.toolName == local.name, DirectToolExecutor.screenShareAction(of: local) == .start,
+              result.status == .completed, DirectToolExecutor.screenShareIsStreaming(in: result.output) == true else {
             try await sendToolResult(call, output: result.modelOutput, to: live.connection)
             return
         }
@@ -54,12 +56,13 @@ extension RealtimeGenerationClient {
         // Don't wait for the next timer tick if the first frame is ready.
         await updateScreenFrame(sessionID: sessionID, live: live)
         var output = result.modelOutput
-        if videoCaptureID(sessionID: sessionID) == capture.id, live.fingerprint.videoCaptureID != capture.id {
+        if videoCapture(sessionID: sessionID) == capture, live.fingerprint.videoCaptureID != capture.id {
+            let guidance = RemoteGenerationClient.screenGuidance(from: capture.source)
             if var reply = try? RealtimeWireJSON.decodeObject(output) {
-                reply["screen_guidance"] = RemoteGenerationClient.screenGuidance
+                reply["screen_guidance"] = guidance
                 output = try RealtimeWireJSON.encode(reply)
             } else {
-                output = RemoteGenerationClient.screenGuidance + "\n\n" + output
+                output = guidance + "\n\n" + output
             }
             live.fingerprint.videoCaptureID = capture.id
             resumptionHandles[sessionID] = nil
@@ -99,7 +102,7 @@ extension RealtimeGenerationClient {
             // A Gemini setup or tool result cannot be retracted. On stop or
             // expiry, retire that context between turns, never mid-answer.
             // `ensureConnection` also checks the capture before each prompt.
-            if live.pump != nil, let id = live.fingerprint.videoCaptureID, videoCaptureID(sessionID: sessionID) != id,
+            if live.pump != nil, let id = live.fingerprint.videoCaptureID, videoCapture(sessionID: sessionID)?.id != id,
                !live.responseActive, textTurns[sessionID] == nil, voiceLinks[sessionID]?.hasActiveTurn != true,
                let lease = sessionLease(for: sessionID) {
                 retireConnection(live, lease: lease, reopen: false)
@@ -125,21 +128,26 @@ extension RealtimeGenerationClient {
         guard deliversScreenFrames, liveConnections[sessionID] === live, !live.retiring,
               !live.isSendingScreenFrame else { return }
         let owner = screenFrameOwner(sessionID: sessionID)
-        guard let (captureID, frame) = screenShare.currentFrame(for: owner) else {
+        guard let (capture, frame) = screenShare.currentFrame(for: owner) else {
             try? await screenShareEnded(on: live, beforeResponse: false)
             return
         }
-        guard takesScreenFrame(frame, captureID: captureID, live: live, owner: owner),
+        guard takesScreenFrame(frame, captureID: capture.id, live: live, owner: owner),
               isUsingConnectionForScreenFrames(live, sessionID: sessionID),
               screenFrameSpacing(on: live) == nil else { return }
 
         let itemID = RealtimeScreenFrameItemID.make()
-        let messages = dialect.screenFrameMessages(jpeg: frame.jpeg, itemID: itemID, replacing: live.screenFrameItemID)
+        let messages = dialect.screenFrameMessages(
+            jpeg: frame.jpeg,
+            guidance: RemoteGenerationClient.screenGuidance(from: capture.source),
+            itemID: itemID,
+            replacing: live.screenFrameItemID
+        )
         live.isSendingScreenFrame = true
         let queued = await live.connection.sendScreenFrame(messages)
         live.isSendingScreenFrame = false
         guard queued else { return }
-        live.lastScreenCaptureID = captureID
+        live.lastScreenCaptureID = capture.id
         live.lastScreenFrameSequence = frame.sequence
         live.lastScreenFrameCapturedAt = frame.capturedAt
         live.lastScreenFrameSentAt = .now
@@ -157,8 +165,8 @@ extension RealtimeGenerationClient {
     func updateScreenFrameBeforePrompt(sessionID: String, live: LiveConnection) async throws {
         guard deliversScreenFrames, liveConnections[sessionID] === live else { return }
         let owner = screenFrameOwner(sessionID: sessionID)
-        if let (captureID, frame) = screenShare.currentFrame(for: owner),
-           takesScreenFrame(frame, captureID: captureID, live: live, owner: owner),
+        if let (capture, frame) = screenShare.currentFrame(for: owner),
+           takesScreenFrame(frame, captureID: capture.id, live: live, owner: owner),
            let wait = screenFrameSpacing(on: live) {
             try await Task.sleep(for: wait)
         }

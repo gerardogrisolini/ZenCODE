@@ -186,19 +186,17 @@ public enum TerminalToolSelectionCatalog {
             return []
         }
 
-        return Set(
-            items.compactMap { item in
-                let lookupKeys = Set(
-                    ([item.key, item.title] + Array(item.aliases))
-                        .map { TerminalSelection.lookupKey($0) }
-                )
-                if lookupKeys.contains(token)
-                    || item.key.lowercased().hasPrefix(trimmedToken.lowercased()) {
-                    return item.key
-                }
-                return nil
-            }
-        )
+        let namedKeys = items.filter { item in
+            ([item.key, item.title] + Array(item.aliases))
+                .contains { TerminalSelection.lookupKey($0) == token }
+        }.map(\.key)
+        // A key prefix counts only when the token is the exact key, title or
+        // alias of no group.
+        guard namedKeys.isEmpty else {
+            return Set(namedKeys)
+        }
+        let prefix = trimmedToken.lowercased()
+        return Set(items.map(\.key).filter { $0.lowercased().hasPrefix(prefix) })
     }
 
     private static func coreItems(
@@ -305,7 +303,8 @@ public enum TerminalToolSelectionCatalog {
                     groupTitle: "Feature Packages",
                     allowedToolNames: allowedNames,
                     aliases: featureAliases(status),
-                    requiresWorkspaceAccess: requiresWorkspaceAccess(featureStatus: status),
+                    // A feature runs its own code on the workspace.
+                    requiresWorkspaceAccess: true,
                     externalDiscoveryPrefixes: externalDiscoveryPrefixes(from: [status])
                 )
             }
@@ -384,7 +383,7 @@ public enum TerminalToolSelectionCatalog {
         _ status: SwiftFeatureStatus,
         with preconfiguredStatus: SwiftFeatureStatus
     ) -> SwiftFeatureStatus {
-        SwiftFeatureStatus(
+        var merged = SwiftFeatureStatus(
             id: status.id,
             displayName: status.displayName ?? preconfiguredStatus.displayName,
             description: status.description ?? preconfiguredStatus.description,
@@ -405,6 +404,8 @@ public enum TerminalToolSelectionCatalog {
             generated: status.generated ?? preconfiguredStatus.generated,
             issue: status.issue ?? preconfiguredStatus.issue
         )
+        merged.hostDeclaration = status.hostDeclaration ?? preconfiguredStatus.hostDeclaration
+        return merged
     }
 
     private static func sortedUnique(_ values: [String]) -> [String] {
@@ -425,18 +426,6 @@ public enum TerminalToolSelectionCatalog {
         from statuses: [SwiftFeatureStatus]
     ) -> Set<String> {
         Set(statuses.flatMap(\.toolNamePrefixes))
-    }
-
-    private static func requiresWorkspaceAccess(
-        featureStatus status: SwiftFeatureStatus
-    ) -> Bool {
-        if status.source == .generated {
-            return true
-        }
-        let localPrefixes = ["local.", "search.", "git.", "text.", "memory.", "todo."]
-        return (status.tools + status.toolNamePrefixes).contains { name in
-            localPrefixes.contains { name.hasPrefix($0) }
-        }
     }
 
     private static func featureTitle(_ status: SwiftFeatureStatus) -> String {
@@ -460,22 +449,10 @@ public enum TerminalToolSelectionCatalog {
         aliases.formUnion(status.tools)
         aliases.formUnion(status.toolNamePrefixes)
         aliases.formUnion(status.toolNameAliases)
-        switch status.id {
-        case "web-tools":
-            aliases.insert("web")
-        case "browser-tools":
-            aliases.insert("browser")
-        case "git-tools":
-            aliases.insert("git")
-        case "swift-tools":
-            aliases.formUnion(["swift", "build", "test"])
-        case "figma-tools":
-            aliases.insert("figma")
-        case "macos-tools":
-            aliases.formUnion(["desktop", "screenshot", "mouse", "keyboard", "clipboard"])
-        default:
-            break
-        }
+        // The `host` block of the status, or else, for one not made from a
+        // record or a bundle, that of the catalog.
+        let host = status.hostDeclaration ?? SwiftBundledFeatureCatalog.host(forFeatureID: status.id)
+        aliases.formUnion(host?.selectionReferences ?? [])
         return aliases
     }
 }

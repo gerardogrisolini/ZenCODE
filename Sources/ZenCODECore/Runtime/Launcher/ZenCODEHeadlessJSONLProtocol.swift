@@ -253,7 +253,7 @@ public enum ZenCODEHeadlessJSONLProtocol {
     }
 
     /// The exact bytes `writeFramedRecord(_:to:)` writes, for a caller that
-    /// captures the output instead of printing it (Mail.app delivery of a
+    /// captures the output instead of printing it (mail delivery of a
     /// scheduled run). Nil when the record cannot be encoded, in which case
     /// nothing is written either.
     static func framedRecordData(_ record: JSONValue) -> Data? {

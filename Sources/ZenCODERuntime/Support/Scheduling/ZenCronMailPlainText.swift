@@ -9,11 +9,10 @@ import Foundation
 import Markdown
 
 /// Turns the Markdown answer of a scheduled run into the plain text that goes
-/// in the body of the message Mail.app sends.
+/// in the body of the message a mail service sends.
 ///
-/// Mail.app accepts only plain text as a message body (the scripting
-/// dictionary's `html content` property does nothing), so Markdown syntax
-/// would arrive as literal `**`, `#` and `|` characters. The conversion keeps
+/// The body of a mail service is plain text only, so Markdown syntax would
+/// arrive as literal `**`, `#` and `|` characters. The conversion keeps
 /// the structure (paragraphs, lists, quotes) and spells out what plain text
 /// cannot show (links, tables) in a form that reads well unformatted:
 ///
@@ -29,14 +28,14 @@ import Markdown
 ///   text. Images read `alt (url)`.
 /// - Code blocks are indented by four spaces, block quotes get a `│ ` prefix
 ///   and thematic breaks are a line of `─`.
-/// - A table has no portable plain-text layout (Mail's default format does not
-///   guarantee spaces for alignment), so each body row becomes a block of
+/// - A table has no portable plain-text layout (a mail client may not keep the
+///   spaces of an alignment), so each body row becomes a block of
 ///   `Header: value` lines, and a table without body rows is its headers on
 ///   one line.
 /// - `<br>` is a line break; any other raw HTML stays literal.
 /// - The text is the author's: straight quotes, `--` and `...` are not turned
 ///   into their typographic forms (a flag such as `--jsonl` must stay one).
-/// - No line ends with a space or a tab: Mail sends plain text as
+/// - No line ends with a space or a tab: a sender may mark plain text as
 ///   `format=flowed`, where the recipient's client joins a line that ends with
 ///   a space to the next one.
 enum ZenCronMailPlainText {

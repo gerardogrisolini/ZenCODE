@@ -102,7 +102,7 @@ extension AnthropicSubscriptionGenerationClient {
                 // The latest frame of the share, read again for every request
                 // and added after the cache breakpoint of this request only;
                 // `nil` without an active share leaves the request unchanged.
-                // After a desktop action it may first wait briefly for a newer
+                // After a frame-changing call it may first wait briefly for a newer
                 // frame; the request reads the session after it.
                 let screenAttachment = try await RemoteGenerationClient.settledScreenAttachment(
                     toolExecutor: toolExecutor,

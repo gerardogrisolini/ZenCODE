@@ -5,6 +5,7 @@
 //  Created by Gerardo Grisolini on 26/05/26.
 //
 
+import FeatureKit
 import FeatureMCPBridgeKit
 import Foundation
 import ToolCore
@@ -66,7 +67,8 @@ extension DirectToolExecutor {
                 output: execution.output,
                 toolName: toolCall.name,
                 status: .completed,
-                attachments: execution.attachments
+                attachments: execution.attachments,
+                verification: execution.verification
             )
         } catch {
             executionError = error
@@ -147,14 +149,16 @@ extension DirectToolExecutor {
         output: String,
         toolName: String,
         status: DirectAgentToolResult.Status,
-        attachments: [AgentRuntimeAttachment]
+        attachments: [AgentRuntimeAttachment],
+        verification: FeatureInvocationVerification? = nil
     ) -> DirectAgentToolResult {
         DirectAgentToolResult(
             output: truncated(output),
             summary: summary(from: output),
             modelOutput: modelOutput(from: output, toolName: toolName),
             status: status,
-            attachments: attachments
+            attachments: attachments,
+            verification: verification
         )
     }
 

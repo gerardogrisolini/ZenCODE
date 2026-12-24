@@ -1,5 +1,5 @@
 //
-//  ScreenFrameDesktopActionTestSupport.swift
+//  ScreenFrameAfterCallTestSupport.swift
 //  ZenCODE
 //
 //  Created by Gerardo Grisolini on 19/12/26.
@@ -25,12 +25,8 @@ func makeSharedScreen(sequence: UInt64? = 1) throws -> (SwiftFeatureScreenShare,
     return (share, owner)
 }
 
-func mayChangeScreen(_ arguments: [String: Any]) -> Bool {
-    DirectToolExecutor.desktopActionMayChangeScreen(arguments: arguments)
-}
-
-/// A `macos.run` call with `arguments`, as the model wrote it.
-func runCall(_ arguments: [String: Any], toolName: String = "macos.run") throws -> DirectAgentToolCall {
+/// A call of the tool that acts on the screen, with `arguments`.
+func runCall(_ arguments: [String: Any], toolName: String = SampleScreen.controlToolName) throws -> DirectAgentToolCall {
     DirectAgentToolCall(
         id: "call-\(UUID().uuidString)",
         name: toolName,
@@ -45,6 +41,11 @@ func runCall(_ arguments: [String: Any], toolName: String = "macos.run") throws 
 func featureResult() -> SwiftFeatureInvocationResult {
     SwiftFeatureInvocationResult(output: #"{"ok": true}"#, attachments: [])
 }
+
+/// The preflight of a call that may change the screen, and that of one that
+/// only depends on it.
+let mayChangeFrames = FeatureLiveFrameUse(requiresActiveCapture: false, mayChangeFrames: true)
+let requiresFrames = FeatureLiveFrameUse(requiresActiveCapture: true, mayChangeFrames: false)
 
 struct ActionFailure: Error {}
 
@@ -69,14 +70,15 @@ struct ExecutorFixture {
     }
 
     /// Runs `call` for `sessionID` through the executor's tracking, with a
-    /// feature that answers or fails.
+    /// feature whose preflight says `use` and that answers or fails.
     @discardableResult
     func run(
         _ call: DirectAgentToolCall,
+        use: FeatureLiveFrameUse? = mayChangeFrames,
         sessionID: String?,
         failing: Bool = false
     ) async throws -> SwiftFeatureInvocationResult? {
-        try await executor.trackingScreenShare(sessionID: sessionID, toolCall: call) { _ in
+        try await executor.trackingScreenShare(sessionID: sessionID, toolCall: call, use: use) { _ in
             if failing {
                 throw ActionFailure()
             }

@@ -122,11 +122,10 @@ extension AgentCoreSessionRunner {
     }
 
     func authorizeTool(_ request: AgentToolAuthorizationRequest) async -> Bool {
-        // Full access skips prompts for shell commands and for the destructive
-        // direct tools alike; otherwise gating deletes while allowing `rm -rf`
-        // through local.exec would only push callers toward the shell.
-        if authorizationRouter.localExecAccessMode == .fullAccess,
-           LocalExecPermissionPolicy.gatedToolNames.contains(request.toolName) {
+        // Full access skips the prompt of every request, whatever tool it names:
+        // gating deletes while allowing `rm -rf` through local.exec would only
+        // push callers toward the shell.
+        if authorizationRouter.localExecAccessMode == .fullAccess {
             return true
         }
 

@@ -163,8 +163,9 @@ extension DirectSubAgentRuntime {
         }
     }
 
-    /// `call` with the title and the presentation of its descriptor: the same
-    /// ID, name, and arguments. `call` unchanged when it has no descriptor.
+    /// `call` with the title, the presentation, and the host contract of its
+    /// descriptor: the same ID, name, and arguments. `call` unchanged when it
+    /// has no descriptor.
     private static func presentedToolCall(
         _ call: DirectAgentToolCall,
         descriptorsByName: [String: DirectToolDescriptor]
@@ -174,7 +175,8 @@ extension DirectSubAgentRuntime {
         }
         return call.presented(
             descriptorTitle: descriptor.title,
-            presentation: descriptor.presentation
+            presentation: descriptor.presentation,
+            hostContract: descriptor.hostContract
         )
     }
 }

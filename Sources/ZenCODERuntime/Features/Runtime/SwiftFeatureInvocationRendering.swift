@@ -14,6 +14,7 @@ struct SwiftFeatureInvocationResult: Sendable {
     let output: String
     let attachments: [AgentRuntimeAttachment]
     var fileChanges: [FeatureInvocationFileChange] = []
+    var verification: FeatureInvocationVerification? = nil
 }
 
 extension SwiftFeatureRuntime {
@@ -67,7 +68,8 @@ extension SwiftFeatureRuntime {
                 from: response.attachments,
                 feature: feature
             ),
-            fileChanges: validatedFileChanges(response.fileChanges)
+            fileChanges: validatedFileChanges(response.fileChanges),
+            verification: response.verification
         )
     }
 
@@ -84,7 +86,7 @@ extension SwiftFeatureRuntime {
         )
     }
 
-    private static func processFailureMessage(
+    static func processFailureMessage(
         _ result: AsyncProcessResult,
         feature: SwiftFeatureBundle
     ) -> String {
@@ -169,9 +171,10 @@ private struct SwiftFeatureInvocationResponse: Decodable {
     let error: String?
     let attachments: [FeatureInvocationAttachment]
     let fileChanges: [FeatureInvocationFileChange]
+    let verification: FeatureInvocationVerification?
 
     private enum CodingKeys: String, CodingKey {
-        case ok, output, error, attachments, fileChanges
+        case ok, output, error, attachments, fileChanges, verification
     }
 
     init(from decoder: Decoder) throws {
@@ -183,10 +186,14 @@ private struct SwiftFeatureInvocationResponse: Decodable {
             [FeatureInvocationAttachment].self,
             forKey: .attachments
         ) ?? []
-        // Advisory evidence: an undecodable list must not fail the tool call.
+        // Advisory evidence: what cannot be decoded must not fail the tool call.
         self.fileChanges = ((try? container.decodeIfPresent(
             [FeatureInvocationFileChange].self,
             forKey: .fileChanges
         )) ?? nil) ?? []
+        self.verification = try? container.decodeIfPresent(
+            FeatureInvocationVerification.self,
+            forKey: .verification
+        )
     }
 }

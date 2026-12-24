@@ -180,7 +180,8 @@ public enum SwiftFeatureRegistry {
             build: manifest.build,
             generated: manifest.generated,
             adoptedFrom: manifest.generated?.adoptedFrom,
-            issue: executableAvailable ? nil : "Executable not found or not executable."
+            issue: executableAvailable ? nil : "Executable not found or not executable.",
+            manifestHost: manifest.host
         )
     }
 

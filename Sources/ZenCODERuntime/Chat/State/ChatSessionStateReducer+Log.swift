@@ -48,11 +48,15 @@ extension ChatSessionStateReducer {
     /// here covers both live completions and restored log entries, before
     /// either the log or its projections can keep the payload alive. A
     /// failed call keeps its output, the description of the error; every
-    /// other call keeps only its display metadata.
+    /// other call keeps only its display metadata. The verification evidence
+    /// of a result never enters the log.
     func append(_ presentedKind: ChatTurnEntry.Kind, turnID: Int?) {
         let kind: ChatTurnEntry.Kind
-        if defaultOrigin == .app, case let .toolCallCompleted(call, result) = presentedKind {
-            kind = .toolCallCompleted(call, result: result.metadataOnly(for: call))
+        if case let .toolCallCompleted(call, result) = presentedKind {
+            kind = .toolCallCompleted(
+                call,
+                result: defaultOrigin == .app ? result.metadataOnly(for: call) : result.withoutVerification()
+            )
         } else {
             kind = presentedKind
         }

@@ -39,6 +39,8 @@ public actor SwiftFeatureRuntime {
     let fileManager: FileManager
     var features: [SwiftFeatureBundle]
     var runtimeDiscoveredToolsByFeatureID: [String: [ToolDescriptor]] = [:]
+    /// ``consentRequiredToolNames`` and the revision it was computed for.
+    var knownConsentRequiredToolNames: (catalogRevision: UInt64, names: Set<String>)?
     /// Child processes are owned by this actor, so a runtime injected into a
     /// sub-agent retains the same feature connection for the entire root
     /// session. Only bundles that explicitly opt in create an entry here.
@@ -66,9 +68,10 @@ public actor SwiftFeatureRuntime {
     var announcedExposedFeatureIDsBySessionID: [String: Set<String>] = [:]
     /// Counts the reloads of the feature bundles (``catalogRevision``).
     private nonisolated let catalogRevisionCounter = Mutex<UInt64>(0)
-    /// The screen share the `macos-tools` feature sends its frames to. Only the
-    /// persistent process of that feature reports its events here
-    /// (``persistentProcess(for:)``), and ``shutdown()`` closes the share. Read
+    /// The screen share the features send their frames to. Every persistent
+    /// process reports its events here (``persistentProcess(for:)``), where only
+    /// those of the feature that serves the open share count, and
+    /// ``shutdown()`` closes the share. Read
     /// by the tool executors and the backends that share this runtime, so it is
     /// not isolated to the actor.
     package nonisolated let screenShare = SwiftFeatureScreenShare()
@@ -136,14 +139,6 @@ public actor SwiftFeatureRuntime {
         }
     }
 
-    /// Whether ``persistentProcess(for:)`` hands the events of `feature` to the
-    /// host, which is also what a request tells the feature
-    /// (`hostAcceptsEvents`): only `macos-tools` sends events, to
-    /// ``screenShare``.
-    func consumesPersistentEvents(of feature: SwiftFeatureBundle) -> Bool {
-        feature.id == SwiftFeatureScreenShare.sourceFeatureID
-    }
-
     func persistentProcess(for feature: SwiftFeatureBundle) throws -> FeaturePersistentProcess {
         guard acceptsPersistentProcessRequests else {
             throw FeaturePersistentProcessError(
@@ -154,18 +149,25 @@ public actor SwiftFeatureRuntime {
         if let existing = persistentProcessesByFeatureID[feature.id] {
             return existing
         }
-        // The handler runs synchronously on the process actor: it only hands
-        // the event to the share, which returns at once.
-        let screenShare = screenShare
-        var eventHandler: (@Sendable (FeaturePersistentProcessEvent) -> Void)?
-        if consumesPersistentEvents(of: feature) {
-            eventHandler = { screenShare.receive($0) }
+        // A caller may still hold a bundle that a reload replaced: a process of
+        // the old executable would then serve the calls of the new one.
+        guard features.contains(feature) else {
+            throw FeaturePersistentProcessError(
+                kind: .unavailable,
+                message: "Swift feature '\(feature.id)' changed before it could start."
+            )
         }
+        // The first request is often the discovery of the tools, before the host
+        // knows whether one of them sends events: the handler is always there,
+        // and the share drops what does not come from the feature that serves it.
+        // It runs synchronously on the process actor and returns at once.
+        let screenShare = screenShare
+        let featureID = feature.id
         let process = FeaturePersistentProcess(
             executableURL: feature.executableURL,
             workingDirectory: feature.executableURL.deletingLastPathComponent(),
             environment: DeveloperToolEnvironment.processEnvironment(),
-            eventHandler: eventHandler
+            eventHandler: { screenShare.receive($0, from: featureID) }
         )
         persistentProcessesByFeatureID[feature.id] = process
         return process

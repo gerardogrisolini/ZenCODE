@@ -8,6 +8,10 @@ public struct FeaturePersistentRequest: Codable, Sendable {
     public enum Operation: String, Codable, Sendable {
         case listTools
         case invoke
+        /// Asks for the preflight of the invocation the other fields describe.
+        /// Sent only for a tool whose `hostContract` has `requiresPreflight`: a
+        /// feature that predates this operation declares no such tool.
+        case preflight
         case shutdown
     }
 

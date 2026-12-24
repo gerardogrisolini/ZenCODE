@@ -10,9 +10,9 @@ import ZenPackageMetadata
 /// `feature.validate`, `feature.build`, `feature.reload`, and the `/feature`
 /// commands keep working without any special case.
 public struct SwiftFeatureOptionalFeature: Codable, Sendable, Hashable {
-    /// Catalog identity (`git-tools`, `web-tools`, …).
+    /// Catalog identity, equal to the id of the installed package.
     public let id: String
-    /// Human readable name used by the setup wizard (`Git`, `Web`, …).
+    /// Human readable name used by the setup wizard.
     public let displayName: String
     /// Short capability description shown next to the checkbox.
     public let description: String

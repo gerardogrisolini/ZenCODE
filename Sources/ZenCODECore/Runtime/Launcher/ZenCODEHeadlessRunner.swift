@@ -101,7 +101,7 @@ public enum ZenCODEHeadlessRunner {
     /// `configuration.jsonl` is the sole source of truth for output mode.
     ///
     /// The sinks receive what would otherwise be printed on standard output
-    /// (nil prints it), so a caller can capture the run's output, as Mail.app
+    /// (nil prints it), so a caller can capture the run's output, as the mail
     /// delivery of a scheduled run does.
     @ChatSessionActor
     public static func run(

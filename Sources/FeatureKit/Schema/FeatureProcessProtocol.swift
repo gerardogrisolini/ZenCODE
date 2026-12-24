@@ -7,7 +7,8 @@ import Glibc
 
 /// The canonical command line protocol implemented by feature executables.
 ///
-/// Feature hosts invoke executables with either `--list-tools` or `--invoke`.
+/// Feature hosts invoke executables with `--list-tools`, `--invoke`, or, for a
+/// tool that requires it, `--preflight`.
 /// Keeping the argument parsing and JSON envelopes here ensures FeatureKit
 /// runners and generated FeatureKit-based scaffolds produce the same wire
 /// format.
@@ -33,9 +34,7 @@ public enum FeatureProcessProtocol {
             }
             return .invoke(
                 toolName: arguments[1],
-                workingDirectory: optionValue("--working-directory", in: arguments).map {
-                    URL(fileURLWithPath: NSString(string: $0).expandingTildeInPath)
-                }
+                workingDirectory: workingDirectory(in: arguments)
             )
         default:
             return .usage
@@ -48,6 +47,23 @@ public enum FeatureProcessProtocol {
     /// one-shot commands.
     public static func isPersistentService(arguments: [String]) -> Bool {
         arguments == ["--serve"]
+    }
+
+    /// A one-shot `--preflight <tool-name> [--working-directory <path>]`
+    /// command. Its input arrives on stdin, as for `--invoke`.
+    public struct PreflightCommand: Equatable, Sendable {
+        public let toolName: String
+        public let workingDirectory: URL?
+    }
+
+    /// The preflight command in `arguments` (after the executable name), if they
+    /// are one. Kept outside `Command` for the same reason as
+    /// `isPersistentService(arguments:)`.
+    public static func preflightCommand(arguments: [String]) -> PreflightCommand? {
+        guard arguments.first == "--preflight", arguments.count >= 2 else {
+            return nil
+        }
+        return PreflightCommand(toolName: arguments[1], workingDirectory: workingDirectory(in: arguments))
     }
 
     /// Encodes values using the stable formatting required by the feature
@@ -64,23 +80,28 @@ public enum FeatureProcessProtocol {
         FileHandle.standardOutput.write(Data("\n".utf8))
     }
 
-    public static func renderSuccess(outputData: Data, attachments: [FeatureInvocationAttachment]) throws -> Data {
-        guard !attachments.isEmpty else {
-            return Data(#"{"ok":true,"output":"#.utf8)
-                + outputData
-                + Data("}\n".utf8)
+    /// The envelope of a successful invocation. `attachments` and `verification`
+    /// appear only when there are any.
+    public static func renderSuccess(
+        outputData: Data,
+        attachments: [FeatureInvocationAttachment],
+        verification: FeatureInvocationVerification? = nil
+    ) throws -> Data {
+        var envelope = Data(#"{"ok":true,"output":"#.utf8) + outputData
+        if !attachments.isEmpty {
+            envelope += Data(",\"attachments\":".utf8) + (try renderJSON(attachments))
         }
-        return Data(#"{"ok":true,"output":"#.utf8)
-            + outputData
-            + Data(",\"attachments\":".utf8)
-            + (try renderJSON(attachments))
-            + Data("}\n".utf8)
+        if let verification {
+            envelope += Data(",\"verification\":".utf8) + (try renderJSON(verification))
+        }
+        return envelope + Data("}\n".utf8)
     }
 
     public static let usageText = """
     Usage:
       feature-binary --list-tools
       feature-binary --invoke <tool-name> [--working-directory <path>]
+      feature-binary --preflight <tool-name> [--working-directory <path>]
     """
 
     public static func terminate(code: Int32) -> Never {
@@ -89,6 +110,12 @@ public enum FeatureProcessProtocol {
         #else
         fatalError("Feature process terminated with code \(code).")
         #endif
+    }
+
+    private static func workingDirectory(in arguments: [String]) -> URL? {
+        optionValue("--working-directory", in: arguments).map {
+            URL(fileURLWithPath: NSString(string: $0).expandingTildeInPath)
+        }
     }
 
     private static func optionValue(_ option: String, in arguments: [String]) -> String? {

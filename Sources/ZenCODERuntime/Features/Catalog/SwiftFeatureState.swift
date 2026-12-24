@@ -16,7 +16,7 @@ public struct SwiftFeatureState: Codable, Sendable {
     /// anything the user has not installed is already absent from the feature
     /// root, so there is nothing left to opt out of by default. Both persisted
     /// lists keep their meaning, so existing `feature-state.json` files (which
-    /// may still pin `jira-tools` in either list) migrate unchanged.
+    /// may still pin a feature in either list) migrate unchanged.
     public static let defaultDisabledBundledFeatureIDs: Set<String> = []
 
     public var version: Int

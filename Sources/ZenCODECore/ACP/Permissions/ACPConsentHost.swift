@@ -233,7 +233,7 @@ struct ACPConsentHost: ChatInteractionHost {
     /// `rawInput` is `command`, `workingDirectory`, and a `description` of the
     /// operation. The request does not carry the arguments of the original
     /// tool call, so for a tool other than the shell `command` is the operation
-    /// the runtime described for consent (for instance `git push origin main`),
+    /// the runtime described for consent (for instance `delete -r /tmp/x`),
     /// and `description` names that operation instead of a shell command.
     private static func rawInput(for request: AgentToolAuthorizationRequest) -> [String: Any] {
         [
@@ -246,7 +246,7 @@ struct ACPConsentHost: ChatInteractionHost {
     /// What `rawInput.description` says the call does, the way the other
     /// channels describe it: a shell command (`Run shell command in <dir>`), or
     /// the request's own readable title for every other request
-    /// (`Push to remote in <dir>`).
+    /// (`Delete /tmp/x in <dir>`).
     private static func rawInputDescription(
         for request: AgentToolAuthorizationRequest
     ) -> String {

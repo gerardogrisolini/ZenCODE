@@ -70,6 +70,9 @@ struct DebugToolsFeatureMain {
                     return try FeatureProcessProtocol.renderSuccess(
                         outputData: result.outputData, attachments: result.attachments
                     )
+                case .preflight:
+                    // No debug tool declares `requiresPreflight`.
+                    throw DebugToolsError.unsupported("debug tools do not support a preflight")
                 case .shutdown:
                     return Data()
                 }

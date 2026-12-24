@@ -28,7 +28,7 @@
 //  the known form (the client knows it now). The announcement claims no file of
 //  the project: an irreversible request (`destructive`) is announced with no
 //  location either, because the request names the workspace and not the file a
-//  `git.push` never changes.
+//  `sample.push` never changes.
 //
 
 import Foundation
@@ -80,10 +80,10 @@ extension ACPCompatibilityTests {
         AgentToolAuthorizationRequest(
             sessionID: "child-session",
             toolCallID: "call_push",
-            toolName: "git.push",
+            toolName: "sample.push",
             title: "Push to remote",
             kind: "destructive",
-            command: "git push origin main",
+            command: "push origin main",
             workingDirectory: "/tmp/project",
             delegatedIdentity: .init(agentID: "agent-1", rootSessionID: "session")
         ).namingDelegatedAgent("Worker")
@@ -220,11 +220,11 @@ extension ACPCompatibilityTests {
 
         #expect(params.objectValue?["sessionId"] == .string("session"))
         #expect(toolCall["toolCallId"] == .string("acp:tool:agent-1:call_push"))
-        #expect(toolCall["title"] == .string("[agent Worker] git.push: Push to remote"))
+        #expect(toolCall["title"] == .string("[agent Worker] sample.push: Push to remote"))
         #expect(toolCall["kind"] == nil)
         #expect(toolCall["status"] == .string("pending"))
         #expect(toolCall["locations"] == .array([.object(["path": .string("/tmp/project")])]))
-        #expect(toolCall["rawInput"]?.objectValue?["command"] == .string("git push origin main"))
+        #expect(toolCall["rawInput"]?.objectValue?["command"] == .string("push origin main"))
         // A request that runs no shell command says what it does: the title of
         // the operation, not `Run shell command`.
         #expect(toolCall["rawInput"]?.objectValue?["description"] == .string("Push to remote in /tmp/project"))
@@ -232,7 +232,7 @@ extension ACPCompatibilityTests {
         #expect(toolCall["_meta"] == nil)
     }
 
-    /// A `git.push` removes no file, so the `tool_call` that announces the
+    /// A `sample.push` removes no file, so the `tool_call` that announces the
     /// delegated call claims none: it is the open `other` kind, which shows the
     /// title, and names no location.
     @Test
@@ -245,7 +245,7 @@ extension ACPCompatibilityTests {
         let toolCall = try permissionToolCall(for: request, clientKnowsCall: false)
 
         #expect(announcement["sessionUpdate"] == .string("tool_call"))
-        #expect(announcement["name"] == .string("git.push"))
+        #expect(announcement["name"] == .string("sample.push"))
         #expect(announcement["status"] == .string("pending"))
         #expect(announcement["content"] == .array([]))
         #expect(announcement["kind"] == .string("other"))

@@ -341,7 +341,7 @@ public actor AgentCoreBackend {
             // The factory keeps its two-parameter signature, so the session's
             // feature runtime travels in the configuration: a backend rebuilt
             // for a model or agent change reuses it instead of restarting the
-            // feature processes (and asking Xcode for consent again).
+            // feature processes (and asking again for the consent they need).
             let backend = try backendFactory(
                 configuration.withSwiftFeatureRuntime(swiftFeatureRuntime),
                 mcpRuntime

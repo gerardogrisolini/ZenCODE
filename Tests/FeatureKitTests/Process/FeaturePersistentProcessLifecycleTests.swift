@@ -239,6 +239,60 @@ struct FeaturePersistentProcessLifecycleTests {
         }
     }
 
+    /// Runs `body` with a session whose child is busy with a request that it never
+    /// answers, sent with `timeout`.
+    private static func withBusyProcess(
+        timeout: TimeInterval?,
+        _ body: (FeaturePersistentProcess) async throws -> Void
+    ) async throws {
+        let fixture = try makeEventFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let log = EventLog()
+        let process = loggedProcess(fixture, log)
+        _ = try await process.response(to: invokeRequest(), timeout: 30)
+        #expect(try await waitUntil { log.events.count == 3 })
+
+        let unanswered = Task { try await process.response(to: invokeRequest("silent"), timeout: timeout) }
+        #expect(try await waitUntil { log.events.count == 4 })
+        try await body(process)
+
+        await process.shutdown()
+        await #expect(throws: FeaturePersistentProcessError.self) { try await unanswered.value }
+    }
+
+    /// A request without a timeout may never end, so one with a timeout does not
+    /// wait longer than that behind it, and leaves its child alone.
+    @Test
+    func aRequestWithATimeoutDoesNotWaitForeverBehindOneWithout() async throws {
+        try await Self.withBusyProcess(timeout: nil) { process in
+            let child = await process.processIdentifier
+            for _ in 0 ..< 2 {
+                await #expect {
+                    try await process.response(to: Self.invokeRequest(), timeout: 0.2)
+                } throws: { error in
+                    guard let error = error as? FeaturePersistentProcessError else { return false }
+                    return error.kind == .timedOut && error.message.contains("busy with another request")
+                }
+            }
+            #expect(child != nil)
+            #expect(await process.processIdentifier == child)
+        }
+    }
+
+    /// Behind a request that ends by itself the wait has no limit: calls of one
+    /// feature made together run one after the other, however long that takes.
+    @Test
+    func aRequestWaitsForTheOneBeforeItLongerThanItsOwnTimeout() async throws {
+        try await Self.withBusyProcess(timeout: 2) { process in
+            do {
+                _ = try await process.response(to: Self.invokeRequest(), timeout: 0.5)
+            } catch let error as FeaturePersistentProcessError {
+                // Sent at last, it can still take too long on a busy machine.
+                #expect(!error.message.contains("busy with another request"))
+            }
+        }
+    }
+
     @Test
     func startupFailureIsReportedAsATransportError() async throws {
         let missing = FileManager.default.temporaryDirectory

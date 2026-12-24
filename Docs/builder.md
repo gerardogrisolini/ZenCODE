@@ -101,6 +101,37 @@ Every scaffold starts disabled and unbuilt: the Builder implements the draft,
 validates it, builds it, and enables it only when both succeed. If it cannot
 finish, it leaves the feature disabled and reports the blocker.
 
+## What A Feature Asks Of Its Host
+
+ZenCODE knows no feature tool by name: what a tool needs is what its feature
+declares. Everything here is optional, and without it the host assumes the
+conservative case (the call may change the workspace, names no files of its own,
+and cannot be verified). The contract is described in
+[architecture.md](architecture.md#core-and-optional-features).
+
+- `static var hostContract: ToolHostContract?` on a `FeatureTool` says what its
+  calls do: `effect` (`.observation` or `.verification`), `fileAccess` (which
+  calls edit project files and which arguments name files), `requiresPreflight`,
+  and `liveFrames`. An MCP bridge declares it for each discovered tool in
+  `MCPFeatureConfiguration.hostContract(for:)`; it cannot answer a preflight, so
+  it must not set `requiresPreflight`.
+- `func preflight(_ input: Input, context: FeatureContext)` is called before
+  every call of a tool that sets `requiresPreflight`, and must have no effects.
+  Return a `FeatureToolPreflight` with an authorization
+  (`.operation(title:command:destructive:)`, or `.shellCommand(command:)` for the
+  `local.exec` policy) to have the user approve the call, or an empty one to let
+  it run. Throwing stops the call.
+- The output of a `verification` tool conforms to
+  `FeatureInvocationVerificationProviding` to say what it verified and whether it
+  passed. Without it, memory learning cannot use the run.
+- A `host` block in `feature.json` declares what concerns the whole feature:
+  `/tools` aliases, earlier IDs, tools of the feature that always need consent,
+  and live-frame tools. `feature.promote` merges it into
+  `feature-distribution.json` key by key and never drops a published consent
+  name. Services, profiles, usage descriptions, support directories, and
+  `toolFileAccess` count only in that catalog record: `feature.promote` leaves
+  those of a `feature.json` out and says so in its report.
+
 ## Typical Workflow
 
 1. Run `/feature <goal>` and describe the reusable capability.

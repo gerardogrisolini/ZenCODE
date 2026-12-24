@@ -5,6 +5,7 @@
 //  Created by Gerardo Grisolini on 26/05/26.
 //
 
+import FeatureKit
 import Foundation
 import ToolCore
 
@@ -39,6 +40,10 @@ public struct DirectAgentToolCall: Sendable, Equatable {
     /// to store only id, name, and arguments.
     public let descriptorTitle: String?
     public let presentation: ToolPresentationDefinition?
+    /// The host contract of the tool's descriptor, for observers of the call. The
+    /// authorization of a call never relies on it: it reads the contract from the
+    /// runtime that serves the tool.
+    public let hostContract: ToolHostContract?
 
     public init(
         id: String,
@@ -46,7 +51,8 @@ public struct DirectAgentToolCall: Sendable, Equatable {
         argumentsObject: [String: Any],
         argumentsJSON: String,
         descriptorTitle: String? = nil,
-        presentation: ToolPresentationDefinition? = nil
+        presentation: ToolPresentationDefinition? = nil,
+        hostContract: ToolHostContract? = nil
     ) {
         self.id = id
         self.name = name
@@ -57,6 +63,7 @@ public struct DirectAgentToolCall: Sendable, Equatable {
         self.argumentsJSON = Self.canonicalArgumentsJSON(for: self.arguments)
         self.descriptorTitle = descriptorTitle
         self.presentation = presentation
+        self.hostContract = hostContract
     }
 
     private init(
@@ -65,7 +72,8 @@ public struct DirectAgentToolCall: Sendable, Equatable {
         arguments: [String: JSONValue],
         argumentsJSON: String,
         descriptorTitle: String?,
-        presentation: ToolPresentationDefinition?
+        presentation: ToolPresentationDefinition?,
+        hostContract: ToolHostContract?
     ) {
         self.id = id
         self.name = name
@@ -73,15 +81,17 @@ public struct DirectAgentToolCall: Sendable, Equatable {
         self.argumentsJSON = argumentsJSON
         self.descriptorTitle = descriptorTitle
         self.presentation = presentation
+        self.hostContract = hostContract
     }
 
-    /// The same call, with `descriptorTitle` and `presentation` as its
-    /// runtime-only descriptor metadata (`nil` clears it). The ID, the name,
+    /// The same call, with `descriptorTitle`, `presentation`, and `hostContract`
+    /// as its runtime-only descriptor metadata (`nil` clears it). The ID, the name,
     /// and the arguments are carried over as they are stored, without
     /// converting or canonicalizing them again.
     func presented(
         descriptorTitle: String?,
-        presentation: ToolPresentationDefinition?
+        presentation: ToolPresentationDefinition?,
+        hostContract: ToolHostContract?
     ) -> DirectAgentToolCall {
         DirectAgentToolCall(
             id: id,
@@ -89,7 +99,8 @@ public struct DirectAgentToolCall: Sendable, Equatable {
             arguments: arguments,
             argumentsJSON: argumentsJSON,
             descriptorTitle: descriptorTitle,
-            presentation: presentation
+            presentation: presentation,
+            hostContract: hostContract
         )
     }
 
@@ -127,6 +138,11 @@ public struct DirectAgentToolResult: Sendable, Equatable {
     /// tools (`MemoryConsolidationContext.isIsolated`), or a result rebuilt
     /// from a transcript, a history, or a restored session.
     public let elapsed: Duration?
+    /// The verification evidence the tool declared, for the observers of
+    /// ``DirectAgentEvent/toolCallCompleted(_:_:)``. It lives in memory only,
+    /// while the event is delivered: no transcript, history, snapshot, or wire
+    /// carries it.
+    public let verification: FeatureInvocationVerification?
 
     public init(
         output: String,
@@ -135,7 +151,8 @@ public struct DirectAgentToolResult: Sendable, Equatable {
         status: Status = .completed,
         attachments: [AgentRuntimeAttachment] = [],
         fileChanges: [OperationFileChange] = [],
-        elapsed: Duration? = nil
+        elapsed: Duration? = nil,
+        verification: FeatureInvocationVerification? = nil
     ) {
         self.output = output
         self.summary = summary
@@ -144,6 +161,7 @@ public struct DirectAgentToolResult: Sendable, Equatable {
         self.attachments = attachments
         self.fileChanges = fileChanges
         self.elapsed = elapsed
+        self.verification = verification
     }
 
     /// The display metadata of this result, without the tool payload: its
@@ -151,9 +169,9 @@ public struct DirectAgentToolResult: Sendable, Equatable {
     /// `output`, which is the description of the error (a non-completed
     /// status, a `Tool error:` output, or a `local.exec` that ended with a
     /// non-zero exit code, as ``ToolRenderingPolicy`` decides for `call`);
-    /// every other call gets an empty one. Attachments and file changes are
-    /// always discarded. Use it for long-lived UI projections, not for
-    /// transcripts or model input.
+    /// every other call gets an empty one. Attachments, file changes, and
+    /// verification evidence are always discarded. Use it for long-lived UI
+    /// projections, not for transcripts or model input.
     public func metadataOnly(for call: DirectAgentToolCall) -> DirectAgentToolResult {
         DirectAgentToolResult(
             output: ToolRenderingPolicy.toolResultIsFailure(for: call, result: self) ? output : "",
@@ -165,7 +183,13 @@ public struct DirectAgentToolResult: Sendable, Equatable {
 
     /// The same result with `elapsed` as its measured time (`nil` clears it).
     public func withElapsed(_ elapsed: Duration?) -> DirectAgentToolResult {
-        copy(modelOutput: modelOutput, fileChanges: fileChanges, elapsed: elapsed)
+        copy(modelOutput: modelOutput, fileChanges: fileChanges, elapsed: elapsed, verification: verification)
+    }
+
+    /// The same result without its verification evidence, for a projection that
+    /// outlives the event that delivered it.
+    func withoutVerification() -> DirectAgentToolResult {
+        copy(modelOutput: modelOutput, fileChanges: fileChanges, elapsed: elapsed, verification: nil)
     }
 
     /// The same result with `modelOutput` and `fileChanges` replaced; a `nil`
@@ -178,7 +202,8 @@ public struct DirectAgentToolResult: Sendable, Equatable {
         copy(
             modelOutput: modelOutput ?? self.modelOutput,
             fileChanges: fileChanges ?? self.fileChanges,
-            elapsed: elapsed
+            elapsed: elapsed,
+            verification: verification
         )
     }
 
@@ -187,7 +212,8 @@ public struct DirectAgentToolResult: Sendable, Equatable {
     private func copy(
         modelOutput: String,
         fileChanges: [OperationFileChange],
-        elapsed: Duration?
+        elapsed: Duration?,
+        verification: FeatureInvocationVerification?
     ) -> DirectAgentToolResult {
         DirectAgentToolResult(
             output: output,
@@ -196,7 +222,8 @@ public struct DirectAgentToolResult: Sendable, Equatable {
             status: status,
             attachments: attachments,
             fileChanges: fileChanges,
-            elapsed: elapsed
+            elapsed: elapsed,
+            verification: verification
         )
     }
 

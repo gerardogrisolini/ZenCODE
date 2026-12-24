@@ -230,16 +230,16 @@ and can be delegated to.
 
 `Assistant` is the user's all-round assistant, the same on every platform. It
 answers directly when the answer does not depend on recent or changing facts,
-and otherwise researches on the web with the `web.*` tools, citing the sources it
-used and saying what it could not verify. On macOS, with the `macOS` feature
-installed (`zen --install-features macOS`) and enabled (`/tools`), it also
-manages the day through the `macos.*` tools (calendar, reminders, contacts, mail,
-messages, notes, photos, permissions), writing drafts in the user's voice. It
-uses desktop control (`macos.run`) only when no app tool covers the request or
-the user asks it to operate an app's interface. If seeing the screen would help,
-it may explain why and offer screen sharing (`macos.screen`) once. It is
-instructed to start only on a direct request to watch the screen or after the
-user explicitly accepts the offer. Where those tools are not in its
+and otherwise researches on the web with the `web.*` tools, citing the sources
+it used and saying what it could not verify. On macOS, with the `macos-tools`
+feature installed (`zen --install-features macos-tools`) and enabled (`/tools`),
+it also manages the day through the `macos.*` tools (calendar, reminders,
+contacts, mail, messages, notes, photos, permissions), writing drafts in the
+user's voice. It uses desktop control (`macos.run`) only when no app tool covers
+the request or the user asks it to operate an app's interface. If seeing the
+screen would help, it may explain why and offer screen sharing (`macos.screen`)
+once. It is instructed to start only on a direct request to watch the screen or
+after the user explicitly accepts the offer. Where those tools are not in its
 tool list (another platform, or the feature is not installed or not selected),
 it says so and does not imitate them with other tools.
 
@@ -254,7 +254,7 @@ coordinates are global desktop points. Check the result with `wait_for` or a
 newer frame; reserve a targeted screenshot or zoom for details the frame lacks.
 Sharing alone does not authorize an action.
 
-- **Tools.** The `macOS` feature (on macOS only), `web-tools`, `memory`, and
+- **Tools.** The `macos-tools` feature (on macOS only), `web-tools`, `memory`, and
   `sub-agents`: `AgentProfileStore.genericToolNames`. It has no `files`,
   `shell`, `search`, or `text` access and no Git, so it never changes a project
   itself. The profile is not `readOnly`: a read-only grant would reduce `memory`
@@ -352,7 +352,8 @@ recommended profiles.
 
 **Feature packages** (discovered and enabled separately): `web-tools`,
 `git-tools`, `swift-tools`, `xcode-tools`, `figma-tools`, `jira-tools`,
-`desktop-tools`, `browser-tools`, `macOS`.
+`confluence-tools`, `github-tools`, `gitlab-tools`, `debug-tools`,
+`browser-tools`, `macos-tools`.
 
 Enabling a package makes it available; `/tools` exposes it in the current
 session. The one exception is a generated feature that a Builder sub-agent built

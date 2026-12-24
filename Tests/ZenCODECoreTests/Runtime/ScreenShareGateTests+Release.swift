@@ -22,16 +22,16 @@ extension ScreenShareGateTests {
             // Another session of the same executor, and another executor: the
             // share is not theirs to close.
             await fixture.executor.removeToolProviders(sessionID: "session-2")
-            #expect(fixture.share.activeOwner() == owned)
+            #expect(fixture.share.activeCapture()?.owner == owned)
             let sibling = fixture.sibling()
             await sibling.removeToolProviders(sessionID: "session-1")
-            #expect(fixture.share.activeOwner() == owned)
+            #expect(fixture.share.activeCapture()?.owner == owned)
 
             // Nothing of what was not the owner's asked the feature to stop.
             #expect(fixture.runtime.screenCaptureStopRequestCount == 0)
 
             await fixture.executor.removeToolProviders(sessionID: "session-1")
-            #expect(fixture.share.activeOwner() == nil)
+            #expect(fixture.share.activeCapture()?.owner == nil)
             let stopRequested = try await waitForStopRequests(of: fixture.runtime)
             #expect(stopRequested)
             // The model of the executor is still there for the next share.
@@ -49,7 +49,7 @@ extension ScreenShareGateTests {
 
             await fixture.executor.shutdown()
 
-            #expect(fixture.share.activeOwner() == nil)
+            #expect(fixture.share.activeCapture()?.owner == nil)
             #expect(fixture.share.delivery(executorID: executorID) == .unsupported)
             #expect(!fixture.share.imagesUnsupported(fixture.owner("session-1")))
         }
@@ -69,7 +69,7 @@ extension ScreenShareGateTests {
 
             let stopRequested = try await waitForStopRequests(of: fixture.runtime)
             #expect(stopRequested)
-            #expect(fixture.share.activeOwner() == nil)
+            #expect(fixture.share.activeCapture()?.owner == nil)
         }
     }
 
@@ -87,7 +87,7 @@ extension ScreenShareGateTests {
             await fixture.executor.shutdown()
 
             #expect(fixture.runtime.screenCaptureStopRequestCount == 0)
-            #expect(fixture.share.activeOwner() == siblingOwner)
+            #expect(fixture.share.activeCapture()?.owner == siblingOwner)
         }
     }
 
@@ -101,7 +101,7 @@ extension ScreenShareGateTests {
 
             await fixture.executor.shutdown()
 
-            #expect(fixture.share.activeOwner() == siblingOwner)
+            #expect(fixture.share.activeCapture()?.owner == siblingOwner)
             #expect(fixture.share.delivery(executorID: sibling.screenShareOwnerID) == .imageItems)
         }
     }
@@ -120,7 +120,8 @@ extension ScreenShareGateTests {
                 sessionID: "session-1",
                 executorID: replacement.screenShareOwnerID,
                 delivery: fixture.share.delivery(executorID: replacement.screenShareOwnerID),
-                activeOwner: fixture.share.activeOwner()
+                source: SampleScreen.source,
+                active: fixture.share.activeCapture()
             )
             #expect(beforeShutdown == .anotherShareActive)
 
@@ -130,7 +131,8 @@ extension ScreenShareGateTests {
                 sessionID: "session-1",
                 executorID: replacement.screenShareOwnerID,
                 delivery: fixture.share.delivery(executorID: replacement.screenShareOwnerID),
-                activeOwner: fixture.share.activeOwner()
+                source: SampleScreen.source,
+                active: fixture.share.activeCapture()
             )
             #expect(afterShutdown == nil)
         }
@@ -154,13 +156,15 @@ extension ScreenShareGateTests {
 
             // The same, called and awaited, and the shutdown of an executor that
             // has nothing left to release.
-            await fixture.runtime.stopScreenCaptureIfRunning(UUID())
+            await fixture.runtime.stopScreenCaptureIfRunning(
+                SwiftFeatureScreenShare.Capture(owner: fixture.owner("session-1"), source: SampleScreen.source)
+            )
             await fixture.executor.shutdown()
 
             // The runtime is an actor: it answers after the stop it was asked has
             // gone through its checks, and none of them registered a process.
             #expect(await fixture.runtime.persistentProcessesByFeatureID.isEmpty)
-            #expect(fixture.share.activeOwner() == nil)
+            #expect(fixture.share.activeCapture()?.owner == nil)
         }
     }
 }

@@ -13,23 +13,25 @@ import Glibc
 import Foundation
 import Synchronization
 import ToolCore
+import ZenPackageMetadata
 
-/// Delivers the output of a scheduled headless run through Mail.app instead
-/// of cron's own mail.
+/// Delivers the output of a scheduled headless run by mail, through the mail
+/// service of a feature, instead of leaving it to cron's own mail.
 ///
 /// Cron mails whatever a job writes through the local `sendmail`. On a network
-/// that blocks outbound port 25 that message never leaves the Mac. So when
-/// `zen` runs under cron with a deliverable `MAILTO`, it captures what it would
-/// have printed and sends it as one message from Mail's default account,
-/// printing nothing. If Mail.app cannot send it, the captured bytes are printed
-/// exactly as before (plus one line explaining why), so cron falls back to its
-/// own mail and nothing is lost.
+/// that blocks outbound port 25 that message never leaves the machine. So when
+/// `zen` runs under cron with a deliverable `MAILTO`, and the catalog has a
+/// feature for this platform that sends mail, it captures what it would have
+/// printed and sends it as one message through that service, printing nothing.
+/// If the service cannot send it, the captured bytes are printed exactly as
+/// before (plus one line explaining why), so cron falls back to its own mail
+/// and nothing is lost.
 ///
 /// Delivery depends only on the environment cron gives the job. `/cron run`
 /// starts the job with `ZenCronEnvironment.minimal`, which has no `MAILTO`,
 /// so its output stays in the chat.
 ///
-/// Mail.app takes only plain text as a message body. So for a text-mode run
+/// The service takes only plain text as a message body. So for a text-mode run
 /// (not `--jsonl`) the body is the plain text of the Markdown answer
 /// (`ZenCronMailPlainText`) and the Markdown answer itself, as it is, goes
 /// along as a `.md` attachment. A `--jsonl` run is sent as is, without
@@ -39,17 +41,18 @@ package enum ZenCronMailDelivery {
     /// The crontab variable that cron passes to every job and that names
     /// where its output is mailed.
     nonisolated static let mailToEnvironmentKey = "MAILTO"
-    /// The macOS feature tool that drives Mail.app.
-    nonisolated static let mailToolName = "macos.mail"
+    /// The kind of the feature service that sends a message (see
+    /// ``SwiftFeatureHostDeclaration/Service``).
+    nonisolated static let mailServiceKind = "mail.send"
     /// Maximum length of an inline prompt used as subject label, ellipsis
     /// included.
     nonisolated static let labelCharacterLimit = 60
     /// The directory, inside the temporary directory, that holds the Markdown
     /// attachments, one subdirectory per delivery.
     nonisolated static let attachmentsDirectoryName = "zencode-cron-mail"
-    /// How long the subdirectory of a delivery is kept: Mail may read an
-    /// attachment after the delivery returned, so a delivery only removes the
-    /// directories of earlier ones that are older than this.
+    /// How long the subdirectory of a delivery is kept: the mail service may
+    /// read an attachment after the delivery returned, so a delivery only
+    /// removes the directories of earlier ones that are older than this.
     nonisolated static let attachmentRetention: TimeInterval = 60 * 60
     /// The attachment name base used when the job gives none that survives
     /// `sanitizedFileNameBase`.
@@ -63,7 +66,19 @@ package enum ZenCronMailDelivery {
 
     // MARK: - Activation
 
-    /// The address Mail.app should deliver to, or nil when delivery stays with
+    /// Whether the catalog has a feature that sends mail on this platform,
+    /// which `supporting` decides. Without one, delivery stays with cron.
+    package nonisolated static func mailServiceIsAvailable(
+        supporting: (ZenBundledFeatureMetadata?) -> Bool = {
+            SwiftFeatureRuntime.isOptionalFeatureSupportedOnCurrentPlatform(metadata: $0)
+        }
+    ) -> Bool {
+        SwiftBundledFeatureCatalog
+            .catalogServiceProviders(ofKind: mailServiceKind)
+            .contains { supporting(ZenBundledFeatureCatalog.feature(id: $0.featureID)) }
+    }
+
+    /// The address to deliver to by mail, or nil when delivery stays with
     /// cron.
     ///
     /// The address must satisfy the rule `/cron mailto` applies
@@ -71,13 +86,15 @@ package enum ZenCronMailDelivery {
     /// name is a mailbox only cron's `sendmail` can reach. A terminal on
     /// standard output means a person is running `zen` (maybe with `MAILTO`
     /// exported in the shell), not cron, so their output is never mailed
-    /// away. Mail.app exists only on macOS: elsewhere this is always nil.
+    /// away. Where no feature can send mail (`mailServiceAvailable`) this is
+    /// always nil.
     package nonisolated static func recipient(
         environment: [String: String],
-        standardOutputIsTerminal: Bool
+        standardOutputIsTerminal: Bool,
+        mailServiceAvailable: Bool = mailServiceIsAvailable()
     ) -> String? {
-        #if os(macOS)
-        guard !standardOutputIsTerminal,
+        guard mailServiceAvailable,
+              !standardOutputIsTerminal,
               let value = environment[mailToEnvironmentKey],
               let address = try? ZenCrontabDocument.validatedCronMailTo(
                   value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -86,9 +103,6 @@ package enum ZenCronMailDelivery {
             return nil
         }
         return address
-        #else
-        return nil
-        #endif
     }
 
     // MARK: - Message
@@ -181,24 +195,21 @@ package enum ZenCronMailDelivery {
         return trimmed.isEmpty ? fallbackAttachmentBaseName : trimmed
     }
 
-    /// The arguments of `macos.mail` `send`. `confirm` is the explicit
-    /// approval the tool requires for outbound mail: the user gave it once,
-    /// by scheduling the job with a `MAILTO`. `from` is omitted so that Mail
-    /// sends from its default account. `attachments`, the paths of the files
-    /// to attach, is present only when there is at least one.
+    /// The arguments of a ``mailServiceKind`` call: the fixed ones of
+    /// `service` and then the message, which wins. No sender is given, so the
+    /// default account is used. `attachments`, the paths of the files to
+    /// attach, is present only when there is at least one.
     nonisolated static func sendArguments(
+        service: SwiftFeatureHostDeclaration.Service,
         recipient: String,
         subject: String,
         body: String,
         attachments: [URL] = []
     ) -> [String: JSONValue] {
-        var arguments: [String: JSONValue] = [
-            "action": .string("send"),
-            "confirm": .bool(true),
-            "to": .array([.string(recipient)]),
-            "subject": .string(subject),
-            "body": .string(body)
-        ]
+        var arguments = service.arguments
+        arguments["to"] = .array([.string(recipient)])
+        arguments["subject"] = .string(subject)
+        arguments["body"] = .string(body)
         if !attachments.isEmpty {
             arguments["attachments"] = .array(attachments.map { .string($0.path) })
         }
@@ -206,12 +217,14 @@ package enum ZenCronMailDelivery {
     }
 
     nonisolated static func sendToolCall(
+        service: SwiftFeatureHostDeclaration.Service,
         recipient: String,
         subject: String,
         body: String,
         attachments: [URL] = []
     ) -> DirectAgentToolCall {
         let arguments = sendArguments(
+            service: service,
             recipient: recipient,
             subject: subject,
             body: body,
@@ -219,7 +232,7 @@ package enum ZenCronMailDelivery {
         )
         return DirectAgentToolCall(
             id: "zen-cron-mail-\(UUID().uuidString)",
-            name: mailToolName,
+            name: service.tool,
             argumentsObject: arguments.mapValues(\.jsonObject),
             argumentsJSON: JSONValue.object(arguments).compactString(sortedKeys: true)
         )
@@ -227,8 +240,8 @@ package enum ZenCronMailDelivery {
 
     // MARK: - Delivery
 
-    /// Sends `output` to `recipient`, or, when Mail.app cannot, writes it as
-    /// the run would have printed it.
+    /// Sends `output` to `recipient`, or, when no mail service can, writes it
+    /// as the run would have printed it.
     ///
     /// A text-mode `output` is sent as plain text converted from its Markdown
     /// (consecutive standard output chunks are one document; standard error is
@@ -236,9 +249,9 @@ package enum ZenCronMailDelivery {
     /// Markdown answer, as it is, attached as the `.md` file `attachmentName`
     /// in a new subdirectory of `attachmentsDirectory` (owner-only
     /// permissions). The file is left in
-    /// place after the send, because Mail may read it later; each delivery
-    /// removes the subdirectories older than `attachmentRetention` first. A
-    /// JSONL `output` is sent unchanged and without attachment.
+    /// place after the send, because the service may read it later; each
+    /// delivery removes the subdirectories older than `attachmentRetention`
+    /// first. A JSONL `output` is sent unchanged and without attachment.
     ///
     /// If the attachment cannot be written, or the message with it is not
     /// sent, the message is sent again without it, with a final line telling
@@ -248,10 +261,10 @@ package enum ZenCronMailDelivery {
     /// message, which would only sit in the local mail queue. When the last
     /// attempt fails, every captured chunk, as captured and not converted, goes
     /// to the stream it was meant for, followed by one
-    /// `ZenCODE: Mail.app delivery to <address> failed: <reason>` line on
+    /// `ZenCODE: mail delivery to <address> failed: <reason>` line on
     /// standard error, so the message cron sends explains why it came that way.
     ///
-    /// - Returns: Whether Mail.app sent the message.
+    /// - Returns: Whether the message was sent.
     @discardableResult
     package static func deliver(
         _ output: [ZenCronCapturedOutput.Chunk],
@@ -429,15 +442,15 @@ package enum ZenCronMailDelivery {
     /// One line, whatever the error: a multi-line reason (a feature process
     /// failure quotes the process output) is flattened.
     nonisolated static func deliveryFailureLine(recipient: String, error: Error) -> String {
-        "ZenCODE: Mail.app delivery to \(recipient) failed: \(singleLine(error.localizedDescription))\n"
+        "ZenCODE: mail delivery to \(recipient) failed: \(singleLine(error.localizedDescription))\n"
     }
 }
 
 // MARK: - Capture
 
-/// What a Mail-delivered run would have printed, in order, with the stream
+/// What a run delivered by mail would have printed, in order, with the stream
 /// each part was meant for. The stream is kept so that a fallback prints
-/// exactly what the run would have printed without Mail.app (a text-mode
+/// exactly what the run would have printed without the delivery (a text-mode
 /// failure goes to standard error), even though cron mails both streams
 /// together.
 package final class ZenCronCapturedOutput: Sendable {

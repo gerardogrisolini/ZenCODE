@@ -94,7 +94,7 @@ extension RemoteGenerationClient {
                 // The latest frame of the share, read again for every request
                 // and added only to the provider payload built from this copy;
                 // `nil` without an active share leaves the request unchanged.
-                // After a desktop action it may first wait briefly for a newer
+                // After a frame-changing call it may first wait briefly for a newer
                 // frame, so the session is read after it.
                 // The DS4 path renders its own prompt and takes none.
                 let screenAttachment: RemoteScreenAttachment?

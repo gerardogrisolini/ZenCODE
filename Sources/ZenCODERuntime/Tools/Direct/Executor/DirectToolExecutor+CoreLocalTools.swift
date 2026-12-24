@@ -53,7 +53,8 @@ extension DirectToolExecutor {
             inputSchema: descriptor.inputSchema,
             title: descriptor.title,
             outputSchema: descriptor.outputSchema,
-            presentation: descriptor.presentation
+            presentation: descriptor.presentation,
+            hostContract: descriptor.hostContract
         )
     }
 

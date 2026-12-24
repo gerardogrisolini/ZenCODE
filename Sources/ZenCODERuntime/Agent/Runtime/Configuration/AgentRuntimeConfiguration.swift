@@ -230,9 +230,9 @@ public struct AgentRuntimeConfiguration: Sendable {
     public private(set) var isDelegatedCoordinator: Bool
     /// The session's feature runtime, which a backend factory must reuse when
     /// it builds a backend. Reusing it keeps the feature processes (and the
-    /// connections they hold, such as the authorized Xcode connection of
-    /// `xcode-tools`) alive when the backend is rebuilt, for example after a
-    /// model or agent change. `nil` lets the backend create its own runtime.
+    /// connections they hold, such as one the user had to authorize) alive
+    /// when the backend is rebuilt, for example after a model or agent change.
+    /// `nil` lets the backend create its own runtime.
     public private(set) var swiftFeatureRuntime: SwiftFeatureRuntime?
     /// The in-memory history the executor of a backend built from this
     /// configuration records its tool calls in (``ToolCallHistory``), or `nil`

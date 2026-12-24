@@ -42,9 +42,25 @@ public actor FeaturePersistentProcess {
     /// Cleared when `.processEnded` is delivered, which also stops further events
     /// of that child, so `.processEnded` is the last thing it reports.
     var pendingEndNotice: UUID?
-    private var isPerformingRequest = false
-    private var requestWaiters: [CheckedContinuation<Void, Never>] = []
+    private var activeRequest: ActiveRequest?
+    private var requestWaiters: [RequestWaiter] = []
     private var isClosing = false
+
+    /// The request in flight, which the others wait for.
+    private struct ActiveRequest {
+        let id = UUID()
+        /// `false` for a request that may never end, such as a tool list that
+        /// waits for the user to answer a dialog of the system.
+        let hasTimeout: Bool
+    }
+
+    private struct RequestWaiter {
+        let id = UUID()
+        /// `nil` when the request has no limit.
+        let timeout: TimeInterval?
+        /// Resumed with `false` when the wait took too long.
+        let continuation: CheckedContinuation<Bool, Never>
+    }
 
     struct PendingResponse {
         let id: UUID
@@ -107,6 +123,11 @@ public actor FeaturePersistentProcess {
 
     /// Sends one request and returns the exact response bytes from the
     /// equivalent one-shot feature command.
+    ///
+    /// `timeout` starts when the request is sent, after the ones before it. Only
+    /// behind a request without a timeout, which may never end, does it bound the
+    /// wait too: the request then fails with `.timedOut` and the child, busy with
+    /// the other one, is left alone.
     public func response(to request: FeaturePersistentRequest, timeout: TimeInterval? = nil) async throws -> Data {
         try await response(to: request, timeout: timeout, startingProcess: true)
     }
@@ -126,7 +147,7 @@ public actor FeaturePersistentProcess {
             throw transportError(kind: .closed, message: "Feature persistent session is closing.")
         }
 
-        await acquireRequestSlot()
+        try await acquireRequestSlot(timeout: timeout.flatMap { $0 > 0 ? $0 : nil })
         defer { releaseRequestSlot() }
         guard !isClosing else {
             throw transportError(kind: .closed, message: "Feature persistent session is closing.")
@@ -157,7 +178,7 @@ public actor FeaturePersistentProcess {
         }
         isClosing = true
 
-        guard process != nil, !isPerformingRequest else {
+        guard process != nil, activeRequest == nil else {
             await closeCurrentProcess(
                 failure: transportError(kind: .closed, message: "Feature persistent session closed.")
             )
@@ -169,23 +190,53 @@ public actor FeaturePersistentProcess {
         await closeCurrentProcess(failure: transportError(kind: .closed, message: "Feature persistent session closed."))
     }
 
-    private func acquireRequestSlot() async {
-        guard isPerformingRequest else {
-            isPerformingRequest = true
+    private func acquireRequestSlot(timeout: TimeInterval?) async throws {
+        guard activeRequest != nil else {
+            activeRequest = ActiveRequest(hasTimeout: timeout != nil)
             return
         }
-        await withCheckedContinuation { continuation in
-            requestWaiters.append(continuation)
+        let acquired = await withCheckedContinuation { continuation in
+            let waiter = RequestWaiter(timeout: timeout, continuation: continuation)
+            requestWaiters.append(waiter)
+            limitWait(of: waiter)
+        }
+        guard acquired else {
+            throw FeaturePersistentProcessError(
+                kind: .timedOut,
+                message: "Feature persistent session is busy with another request."
+            )
         }
     }
 
     private func releaseRequestSlot() {
-        if let continuation = requestWaiters.first {
-            requestWaiters.removeFirst()
-            continuation.resume()
-        } else {
-            isPerformingRequest = false
+        guard !requestWaiters.isEmpty else {
+            activeRequest = nil
+            return
         }
+        let next = requestWaiters.removeFirst()
+        activeRequest = ActiveRequest(hasTimeout: next.timeout != nil)
+        requestWaiters.forEach(limitWait(of:))
+        next.continuation.resume(returning: true)
+    }
+
+    /// Gives up on `waiter` when its timeout passes behind the same request, if
+    /// that request has no timeout of its own to end it.
+    private func limitWait(of waiter: RequestWaiter) {
+        guard let timeout = waiter.timeout, let activeRequest, !activeRequest.hasTimeout else {
+            return
+        }
+        Task(name: "Persistent feature request wait") { [weak self, waiterID = waiter.id, activeID = activeRequest.id] in
+            try? await Task.sleep(for: .seconds(timeout))
+            await self?.giveUpWaiting(waiterID, behind: activeID)
+        }
+    }
+
+    private func giveUpWaiting(_ waiterID: UUID, behind activeID: UUID) {
+        guard activeRequest?.id == activeID,
+              let index = requestWaiters.firstIndex(where: { $0.id == waiterID }) else {
+            return
+        }
+        requestWaiters.remove(at: index).continuation.resume(returning: false)
     }
 
     private func exchange(

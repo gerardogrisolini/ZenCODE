@@ -199,6 +199,7 @@ package struct OpenAIRealtimeDialect: RealtimeDialect {
     /// response is asked for. xAI takes no images: nothing is sent.
     package func screenFrameMessages(
         jpeg: Data,
+        guidance: String,
         itemID: String,
         replacing previousItemID: String?
     ) -> [[String: Any]] {
@@ -214,7 +215,7 @@ package struct OpenAIRealtimeDialect: RealtimeDialect {
             "type": "message",
             "role": "user",
             // Deleting this item removes the guidance together with the image.
-            "content": [image, ["type": "input_text", "text": RemoteGenerationClient.screenGuidance]]
+            "content": [image, ["type": "input_text", "text": guidance]]
         ]
         var messages: [[String: Any]] = [
             [

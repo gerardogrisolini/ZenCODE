@@ -105,7 +105,7 @@ extension ChatGPTSubscriptionGenerationClient {
         // A request that carries it replays the whole conversation
         // and adds it to the input it sends only; `nil` without an
         // active share leaves the request, and its continuation,
-        // unchanged. After a desktop action it may first wait briefly
+        // unchanged. After a frame-changing call it may first wait briefly
         // for a newer frame, so the session is read after it.
         let screenAttachment = try await RemoteGenerationClient.settledScreenAttachment(
             toolExecutor: toolExecutor,

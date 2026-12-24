@@ -26,55 +26,43 @@ public enum AgentProfileStore {
     /// The copy `zen --setup` keeps of an agents manifest it could not read,
     /// before rewriting it.
     package static let invalidManifestCopyFilename = manifestFilename + ".invalid"
-    public static let codingToolNames: [String] = [
-        "shell",
-        "files",
-        "search",
-        "text",
-        TerminalToolSelectionCatalog.featurePackageKey(id: "git-tools"),
-        //TerminalToolSelectionCatalog.featurePackageKey(id: "swift-tools"),
-        "memory"
-    ]
-    public static let developerToolNames: [String] = codingToolNames + [
-        TerminalToolSelectionCatalog.featurePackageKey(id: "web-tools"),
-        "sub-agents"
-    ]
-    public static let builderToolNames: [String] = codingToolNames + [
-        TerminalToolSelectionCatalog.featurePackageKey(id: "web-tools")
-    ]
-    public static let reviewerToolNames: [String] = codingToolNames.filter { $0 != "shell" }
-    public static let testerToolNames: [String] = codingToolNames.filter { $0 != "memory" }
-    public static let reporterToolNames: [String] = [
-        "files",
-        "search",
-        "text",
-        TerminalToolSelectionCatalog.featurePackageKey(id: "git-tools")
-    ]
-    public static let plannerToolNames: [String] = [
-        "files",
-        "search",
-        "text",
-        TerminalToolSelectionCatalog.featurePackageKey(id: "git-tools"),
-        "memory",
-        TerminalToolSelectionCatalog.featurePackageKey(id: "web-tools")
-    ]
-    /// The macOS feature tools exist only on macOS; elsewhere the Assistant answers
-    /// and delegates without them.
-    public static let genericToolNames: [String] = {
-        var tools: [String] = []
-        #if os(macOS)
-        tools.append(TerminalToolSelectionCatalog.featurePackageKey(id: "macOS"))
-        #endif
-        tools += [
-            TerminalToolSelectionCatalog.featurePackageKey(id: "web-tools"),
-            "memory",
-            "sub-agents"
-        ]
-        return tools
+    // Each default tool list is the core groups of the role followed by the
+    // features the catalog assigns to it that run on this platform.
+    private static let coreCodingToolNames = ["shell", "files", "search", "text", "memory"]
+    /// The tools every role that works on the code has.
+    public static let codingToolNames: [String] = {
+        let roles: [AgentProfileRole] = [.developer, .builder, .reviewer, .tester]
+        return coreCodingToolNames + featureToolNames(for: .developer).filter { name in
+            roles.allSatisfy { featureToolNames(for: $0).contains(name) }
+        }
     }()
+    public static let developerToolNames: [String] = coreCodingToolNames
+        + ["sub-agents"]
+        + featureToolNames(for: .developer)
+    public static let builderToolNames: [String] = coreCodingToolNames
+        + featureToolNames(for: .builder)
+    public static let reviewerToolNames: [String] = coreCodingToolNames.filter { $0 != "shell" }
+        + featureToolNames(for: .reviewer)
+    public static let testerToolNames: [String] = coreCodingToolNames.filter { $0 != "memory" }
+        + featureToolNames(for: .tester)
+    public static let reporterToolNames: [String] = ["files", "search", "text"]
+        + featureToolNames(for: .reporter)
+    public static let plannerToolNames: [String] = ["files", "search", "text", "memory"]
+        + featureToolNames(for: .planner)
+    public static let genericToolNames: [String] = ["memory", "sub-agents"]
+        + featureToolNames(for: .generic)
     public static let featureManagementToolNames = Set(DirectToolCatalog.featureDescriptors.map(\.name))
 
     private static let identityLocale = Locale(identifier: "en_US_POSIX")
+
+    /// The `/tools` keys of the features that belong to the default tools of
+    /// the recommended profile of `role` on this platform.
+    private static func featureToolNames(for role: AgentProfileRole) -> [String] {
+        var seen = Set<String>()
+        return SwiftBundledFeatureCatalog.profileContributions(for: role)
+            .map { TerminalToolSelectionCatalog.featurePackageKey(id: $0.featureID) }
+            .filter { seen.insert($0).inserted }
+    }
 
     /// Stable key for persisted profile identity. User locale must never change
     /// which profile (and therefore which tool grant) a reference selects.
@@ -372,11 +360,18 @@ public enum AgentProfileStore {
         let trimmedValue = value.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedValue = toolReferenceKey(trimmedValue)
         for feature in SwiftBundledFeatureCatalog.definitions() {
-            let shortID = feature.id.hasSuffix("-tools")
-                ? String(feature.id.dropLast("-tools".count))
-                : feature.id
-            if normalizedValue == toolReferenceKey(feature.id)
-                || normalizedValue == toolReferenceKey(shortID) {
+            // Current and earlier IDs name the feature, with or without the
+            // `-tools` suffix.
+            let ids = [feature.id]
+                + (SwiftBundledFeatureCatalog.host(forFeatureID: feature.id)?.legacyIDs ?? [])
+            let namesFeature = ids.contains { id in
+                let shortID = id.hasSuffix("-tools")
+                    ? String(id.dropLast("-tools".count))
+                    : id
+                return normalizedValue == toolReferenceKey(id)
+                    || normalizedValue == toolReferenceKey(shortID)
+            }
+            if namesFeature {
                 return feature.toolNamePrefixes.first
             }
             if feature.toolNamePrefixes.contains(where: { trimmedValue.hasPrefix($0) }) {

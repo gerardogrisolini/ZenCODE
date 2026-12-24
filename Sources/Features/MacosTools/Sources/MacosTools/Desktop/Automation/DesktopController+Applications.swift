@@ -193,7 +193,7 @@ extension DesktopController {
         )
     }
 
-    static func appSelectorArguments(_ input: DesktopRunInput) -> [String] {
+    nonisolated static func appSelectorArguments(_ input: DesktopRunInput) -> [String] {
         if let bundleID = input.bundle_id?.nilIfBlank { return ["-b", bundleID] }
         if let appName = input.app_name?.nilIfBlank { return ["-a", appName] }
         return []

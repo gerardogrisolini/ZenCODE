@@ -2,6 +2,53 @@
   "description": "Run Git operations: status, diff, commit, branch, log, and more.",
   "discoversToolsAtRuntime": true,
   "distributionSchemaVersion": 1,
+  "host": {
+    "consentRequiredTools": [
+      "git.push",
+      "git.restore"
+    ],
+    "profiles": [
+      {
+        "role": "developer"
+      },
+      {
+        "role": "builder"
+      },
+      {
+        "role": "reviewer"
+      },
+      {
+        "role": "tester"
+      },
+      {
+        "role": "reporter"
+      },
+      {
+        "role": "planner"
+      }
+    ],
+    "selectionAliases": [
+      "git"
+    ],
+    "toolFileAccess": {
+      "git.restore": {
+        "editsFilesWhen": [
+          "worktree",
+          "discardChanges"
+        ],
+        "locations": [
+          {
+            "baseKey": "workingDirectory",
+            "keys": [
+              "paths",
+              "path"
+            ],
+            "style": "pathspec"
+          }
+        ]
+      }
+    }
+  },
   "id": "git-tools",
   "isInstalledOnLinux": true,
   "platforms": [

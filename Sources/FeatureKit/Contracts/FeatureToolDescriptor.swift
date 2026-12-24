@@ -10,9 +10,12 @@ public struct FeatureToolDescriptor: Codable, Hashable, Sendable {
     /// responses. Current feature sources cannot omit presentation because
     /// `FeatureTool.presentation` is a protocol requirement.
     public let presentation: ToolPresentationDefinition?
+    /// What the tool declares to its host; `nil` when it declares nothing. A
+    /// contract that is not an object decodes as one that requires a preflight.
+    public let hostContract: ToolHostContract?
 
     private enum CodingKeys: String, CodingKey {
-        case name, description, inputSchema, outputSchema, presentation
+        case name, description, inputSchema, outputSchema, presentation, hostContract
     }
 
     public init(
@@ -20,13 +23,15 @@ public struct FeatureToolDescriptor: Codable, Hashable, Sendable {
         description: String,
         inputSchema: String,
         outputSchema: String? = nil,
-        presentation: ToolPresentationDefinition
+        presentation: ToolPresentationDefinition,
+        hostContract: ToolHostContract? = nil
     ) {
         self.name = name
         self.description = description
         self.inputSchema = inputSchema
         self.outputSchema = outputSchema
         self.presentation = presentation
+        self.hostContract = hostContract
     }
 
     public init(from decoder: Decoder) throws {
@@ -45,6 +50,7 @@ public struct FeatureToolDescriptor: Codable, Hashable, Sendable {
             )
         }
         self.presentation = presentation
+        self.hostContract = container.hostContract(forKey: .hostContract)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -54,6 +60,7 @@ public struct FeatureToolDescriptor: Codable, Hashable, Sendable {
         try container.encode(inputSchema, forKey: .inputSchema)
         try container.encodeIfPresent(outputSchema, forKey: .outputSchema)
         try container.encodeIfPresent(presentation, forKey: .presentation)
+        try container.encodeIfPresent(hostContract, forKey: .hostContract)
     }
 }
 
@@ -66,7 +73,8 @@ public extension FeatureToolDescriptor {
             description: description ?? toolDescriptor.description,
             inputSchema: toolDescriptor.inputSchema,
             outputSchema: toolDescriptor.outputSchema,
-            presentation: presentation
+            presentation: presentation,
+            hostContract: toolDescriptor.hostContract
         )
     }
 
@@ -78,7 +86,8 @@ public extension FeatureToolDescriptor {
             description: description,
             inputSchema: inputSchema,
             outputSchema: outputSchema,
-            presentation: presentation
+            presentation: presentation,
+            hostContract: hostContract
         )
     }
 

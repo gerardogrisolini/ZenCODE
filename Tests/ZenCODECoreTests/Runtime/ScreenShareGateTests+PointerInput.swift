@@ -11,20 +11,17 @@ import Testing
 @testable import ZenCODERuntime
 
 extension ScreenShareGateTests {
-    @Test(arguments: [false, true])
-    func normalizedPointerInputRequiresAnImageFromTheSameSession(batch: Bool) async throws {
+    /// Coordinates that refer to the shared frame, for one.
+    @Test
+    func aCallThatRequiresTheFramesNeedsAnImageFromTheSameSession() async throws {
         try await withIsolatedSupportDirectory {
             let fixture = makeFixture()
             let owner = fixture.owner("session-1")
             let share = fixture.share
-            let click: [String: Any] = ["action": "click", "coordinate_space": "screen_normalized", "x": 0.5, "y": 0.5]
-            let arguments: [String: Any] = batch ? ["action": "batch", "steps": [click]] : click
-            let call = DirectAgentToolCall(
-                id: UUID().uuidString, name: "macos.run", argumentsObject: arguments,
-                argumentsJSON: String(decoding: try JSONSerialization.data(withJSONObject: arguments), as: UTF8.self)
-            )
+            let call = screenCall("click", toolName: SampleScreen.controlToolName)
+            let use = FeatureLiveFrameUse(requiresActiveCapture: true, mayChangeFrames: true)
             func invoke(_ session: String?, expecting id: UUID? = nil) async throws {
-                let result = try await fixture.executor.trackingScreenShare(sessionID: session, toolCall: call) { actual in
+                let result = try await fixture.executor.trackingScreenShare(sessionID: session, toolCall: call, use: use) { actual in
                     #expect(id != nil && actual == id)
                     return featureResult(streaming: false)
                 }
@@ -62,7 +59,7 @@ extension ScreenShareGateTests {
 
             let result = try await fixture.executor.trackingScreenShare(
                 sessionID: "session-1",
-                toolCall: screenCall("start", toolName: "macos.run")
+                toolCall: screenCall("start", toolName: SampleScreen.controlToolName)
             ) { _ in
                 probe.record(activeOwner: nil)
                 return featureResult(streaming: false)
@@ -70,7 +67,7 @@ extension ScreenShareGateTests {
 
             #expect(result != nil)
             #expect(probe.invocations == 1)
-            #expect(fixture.share.activeOwner() == owner)
+            #expect(fixture.share.activeCapture()?.owner == owner)
         }
     }
 }

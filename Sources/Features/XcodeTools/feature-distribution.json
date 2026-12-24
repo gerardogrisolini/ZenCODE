@@ -2,6 +2,38 @@
   "description": "Build, test, preview, and inspect Xcode projects.",
   "discoversToolsAtRuntime": true,
   "distributionSchemaVersion": 1,
+  "host": {
+    "toolFileAccess": {
+      "xcode.XcodeMV": {
+        "editsFilesWhen": [],
+        "locations": [
+          {
+            "keys": [
+              "sourcePath",
+              "source_path",
+              "from"
+            ]
+          },
+          {
+            "keys": [
+              "destinationPath",
+              "destination_path",
+              "to"
+            ]
+          }
+        ]
+      },
+      "xcode.XcodeRM": {
+        "editsFilesWhen": []
+      },
+      "xcode.XcodeUpdate": {
+        "editsFilesWhen": []
+      },
+      "xcode.XcodeWrite": {
+        "editsFilesWhen": []
+      }
+    }
+  },
   "id": "xcode-tools",
   "invocationTimeoutSeconds": 3660,
   "isInstalledOnLinux": false,
@@ -11,6 +43,16 @@
   "productName": "xcode-tools-feature",
   "sourceRelativePath": "Sources/Features/XcodeTools",
   "supportsPersistentSession": true,
+  "toolNameAliases": [
+    "BuildProject",
+    "DocumentationSearch",
+    "ExecuteSnippet",
+    "GetBuildLog",
+    "GetTestList",
+    "RenderPreview",
+    "RunAllTests",
+    "RunSomeTests"
+  ],
   "toolNamePrefixes": [
     "xcode.",
     "Xcode"

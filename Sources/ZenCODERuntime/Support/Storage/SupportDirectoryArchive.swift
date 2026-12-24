@@ -45,24 +45,11 @@ package enum SupportDirectoryArchive {
     static let featuresDirectoryName = "features"
     /// SwiftPM build directory inside every installed feature package.
     static let featureBuildDirectoryName = ".build"
-    /// Matches ZenCODESetupRunner.supportCleanupBrowserDirectoryName (the dedicated Chrome profile).
-    static let browserDirectoryName = "browser"
     /// Folder left by ZenCODE 10.1.0-10.2.0 for local memory embeddings (the
     /// server checkout and build, GGUF models, API key and server state). No
     /// release reads, writes or deletes it any more, but it may still sit in
     /// the support directory, so the export keeps leaving it out.
     static let retiredEmbeddingsDirectoryName = "embeddings"
-    /// Chrome's per-run state at the root of the browser profile: version and
-    /// DevTools port markers plus the singleton lock, socket and cookie links.
-    /// Chrome recreates them at every launch, and some are symbolic links
-    /// (often dangling) that cannot be archived.
-    static let browserRuntimeEntryNames: Set<String> = [
-        "RunningChromeVersion",
-        "DevToolsActivePort",
-        "SingletonLock",
-        "SingletonSocket",
-        "SingletonCookie"
-    ]
 
     enum SupportDirectoryArchiveError: LocalizedError, Equatable {
         case archiveNotReadable(String)

@@ -11,7 +11,7 @@ import ZenCODERuntime
 /// Channel adapter of the terminal over the channel-neutral
 /// ``ChatToolConsentAuthorizer``.
 ///
-/// The consent policy (gated tools, cache, persistence, dialog queue) lives in
+/// The consent policy (cache, persistence, dialog queue) lives in
 /// the shared authorizer. This adapter connects it to the terminal: it wires a
 /// terminal consent host that renders the consent card and reads the
 /// operator's key through the injected key reader, and it keeps the terminal
@@ -24,10 +24,6 @@ public actor LocalExecPermissionAuthorizer {
         case allowAlways
         case deny
     }
-
-    /// Tool names this authorizer gates: shell commands plus the destructive
-    /// direct tools. Everything else is pre-approved by tool selection.
-    public static let gatedToolNames: Set<String> = ChatToolConsentAuthorizer.gatedToolNames
 
     /// The shared consent policy this terminal facade delegates to.
     nonisolated let consentAuthorizer: ChatToolConsentAuthorizer
@@ -55,10 +51,9 @@ public actor LocalExecPermissionAuthorizer {
     /// Authorizes a request without ever attempting to acquire terminal input.
     ///
     /// This is intentionally separate from `authorize(_:)`: headless callers
-    /// must retain persisted approvals and pre-approved tools, but a new gated
-    /// request has no operator available to answer a consent dialog. Such a
-    /// request is therefore denied with an actionable diagnostic rather than
-    /// falling through to `/dev/tty`.
+    /// must retain persisted approvals, but a new request has no operator
+    /// available to answer a consent dialog. Such a request is therefore denied
+    /// with an actionable diagnostic rather than falling through to `/dev/tty`.
     public func authorizeNonInteractively(
         _ request: AgentToolAuthorizationRequest
     ) async -> Bool {

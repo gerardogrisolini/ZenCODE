@@ -46,6 +46,17 @@ When bundled features, manifest wiring, or installer catalogs change, run
 `BundledFeatureCatalogParityTests` and check the affected feature's
 `--list-tools` output.
 
+The bundled feature catalog is generated from each
+`Sources/Features/*/feature-distribution.json`. After editing one, regenerate
+`feature-catalog.json` and `ZenBundledFeatureCatalog.swift` from the repository
+root; never edit those two files by hand:
+
+```bash
+swiftc Sources/ZenPackageMetadata/ZenFeatureCatalogRenderer.swift \
+    Scripts/GenerateFeatureCatalog.swift -o /tmp/generate-feature-catalog
+/tmp/generate-feature-catalog              # --check only verifies
+```
+
 ZenCRON (`Sources/ZenCRON`) is a standalone package outside the root graph, so
 `swift test` at the root does not run its tests. The CI job `zencron-package`
 tests and builds it on Linux, and the job `macos` does the same on macOS.
@@ -67,8 +78,9 @@ path and the product name. If a package gains a test target, the script runs its
 tests too.
 
 `Scripts/test-all.sh` runs `swift test` for the root package, ZenCRON and
-features with test targets (ConfluenceTools and, on macOS, MacosTools). It
-skips packages that declare no test target or are unavailable on the platform.
+features with test targets (ConfluenceTools, GitTools, SwiftTools and, on macOS,
+MacosTools and XcodeTools). It skips packages that declare no test target or are
+unavailable on the platform.
 Test cases run in parallel inside each package, and up to `--jobs`
 packages (default 2) run at a time. `--only` selects packages,
 `--scratch-root` gives each package its own build directory, and `--serial`
@@ -99,6 +111,13 @@ dependency-direction contract, and it is authoritative. In short:
   patch implementations.
 - `Sources/zen` is the executable composition root.
 - `SessionTaskOrchestrator` is the sole mutable task-graph owner.
+- The core names no optional feature and depends on no feature package: a
+  feature declares what it needs in its tools' `hostContract` or in the `host`
+  block of its `feature-distribution.json` (see
+  [Core and Optional Features](Docs/architecture.md#core-and-optional-features)).
+  `CoreFeatureSeparationTests` reads the IDs, products, source folders, and tool
+  names and namespaces from the catalog and fails on a core source that uses
+  them; it does not find a feature described in prose.
 
 Preserve public modules, executable names, wire formats, persisted formats, and
 feature identities unless the change is an explicit, documented migration.

@@ -296,6 +296,12 @@ struct DesktopRunTool: FeatureTool {
         )
     )
 
+    static var hostContract: ToolHostContract? { ToolHostContract(requiresPreflight: true) }
+
+    func preflight(_ input: DesktopRunInput, context: FeatureContext) async throws -> FeatureToolPreflight {
+        try DesktopConsentPolicy.preflight(input, context: context)
+    }
+
     func run(_ input: DesktopRunInput, context: FeatureContext) async throws -> DesktopRunOutput {
         guard context.hostGatedToolName == Self.name else {
             throw DesktopControlError.permissionRequired("macos.run requires an updated ZenCODE runtime with desktop approval support. Restart with the updated runtime, then select macos-tools in /tools.")

@@ -276,7 +276,7 @@ struct RealtimeScreenFrameTests {
             #expect(runtime.screenCaptureStopRequestCount == 0)
             await client.shutdown()
             #expect(runtime.screenShare.delivery(executorID: executorID) == .unsupported)
-            #expect(runtime.screenShare.activeOwner() == nil)
+            #expect(runtime.screenShare.activeCapture()?.owner == nil)
             // The share was still open when the executor shut down, so the host
             // asked the feature to stop capturing the screen.
             let stopRequested = try await waitForStopRequest(of: runtime)
@@ -289,7 +289,7 @@ struct RealtimeScreenFrameTests {
     @Test
     func geminiFrameIsOneRealtimeVideoInput() throws {
         let dialect = GeminiLiveDialect()
-        let messages = dialect.screenFrameMessages(jpeg: firstJPEG, itemID: "zscr_a", replacing: "zscr_b")
+        let messages = dialect.screenFrameMessages(jpeg: firstJPEG, guidance: SampleScreen.guidance, itemID: "zscr_a", replacing: "zscr_b")
         #expect(messages.count == 1)
         let message = try #require(messages.first)
         #expect(Set(message.keys) == ["realtimeInput"])
@@ -301,14 +301,14 @@ struct RealtimeScreenFrameTests {
         #expect(geminiVideo(decoded(try RealtimeWireJSON.encode(message))) == firstJPEG)
 
         #expect(dialect.screenFrameRemoval(itemID: "zscr_a") == nil)
-        #expect(dialect.screenFrameMessages(jpeg: Data(), itemID: "zscr_a", replacing: nil).isEmpty)
+        #expect(dialect.screenFrameMessages(jpeg: Data(), guidance: SampleScreen.guidance, itemID: "zscr_a", replacing: nil).isEmpty)
     }
 
     @Test
     func openAIFrameIsAnImageItemThatRemovesThePreviousOne() throws {
         let dialect = OpenAIRealtimeDialect(style: .openAI)
 
-        let first = dialect.screenFrameMessages(jpeg: firstJPEG, itemID: "zscr_first", replacing: nil)
+        let first = dialect.screenFrameMessages(jpeg: firstJPEG, guidance: SampleScreen.guidance, itemID: "zscr_first", replacing: nil)
         #expect(first.count == 1)
         let create = try #require(first.first)
         #expect(create["type"] as? String == "conversation.item.create")
@@ -321,10 +321,10 @@ struct RealtimeScreenFrameTests {
         #expect(content.count == 2)
         #expect(content.first?["type"] as? String == "input_image")
         #expect(content.last?["type"] as? String == "input_text")
-        #expect(content.last?["text"] as? String == RemoteGenerationClient.screenGuidance)
+        #expect(content.last?["text"] as? String == SampleScreen.guidance)
         #expect(content.first?["image_url"] as? String == "data:image/jpeg;base64," + firstJPEG.base64EncodedString())
 
-        let second = dialect.screenFrameMessages(jpeg: secondJPEG, itemID: "zscr_second", replacing: "zscr_first")
+        let second = dialect.screenFrameMessages(jpeg: secondJPEG, guidance: SampleScreen.guidance, itemID: "zscr_second", replacing: "zscr_first")
         let encoded = try second.map { decoded(try RealtimeWireJSON.encode($0)) }
         #expect(encoded.count == 2)
         #expect(openAIImage(encoded[0])?.id == "zscr_second")
@@ -342,7 +342,7 @@ struct RealtimeScreenFrameTests {
     @Test
     func xAITakesNoFrames() {
         let dialect = OpenAIRealtimeDialect(style: .xAI)
-        #expect(dialect.screenFrameMessages(jpeg: firstJPEG, itemID: "zscr_a", replacing: "zscr_b").isEmpty)
+        #expect(dialect.screenFrameMessages(jpeg: firstJPEG, guidance: SampleScreen.guidance, itemID: "zscr_a", replacing: "zscr_b").isEmpty)
         #expect(dialect.screenFrameRemoval(itemID: "zscr_a") == nil)
     }
 
@@ -383,7 +383,7 @@ struct RealtimeScreenFrameTests {
         let dialect = GeminiLiveDialect()
         // Audio and frames may use half of the capacity: 4 messages.
         let connection = RealtimeConnection(dialect: dialect, socketFactory: server.factory, outgoingCapacity: 8)
-        let frame = dialect.screenFrameMessages(jpeg: firstJPEG, itemID: "zscr_a", replacing: nil)
+        let frame = dialect.screenFrameMessages(jpeg: firstJPEG, guidance: SampleScreen.guidance, itemID: "zscr_a", replacing: nil)
         #expect(await connection.sendScreenFrame(frame) == false)
 
         try await connection.open(configuration: RealtimeSessionConfiguration(modelID: "gemini-live", instructions: ""))
@@ -395,12 +395,12 @@ struct RealtimeScreenFrameTests {
         // Three messages wait: a pair of messages does not fit, one does.
         #expect(await connection.sendScreenFrame([["a": 1], ["b": 2]]) == false)
         #expect(await connection.sendScreenFrame(dialect.screenFrameMessages(
-            jpeg: firstJPEG, itemID: "zscr_a", replacing: nil
+            jpeg: firstJPEG, guidance: SampleScreen.guidance, itemID: "zscr_a", replacing: nil
         )))
         // Now the queue is full for frames: they are dropped, without an error
         // and without closing the connection.
         #expect(await connection.sendScreenFrame(dialect.screenFrameMessages(
-            jpeg: secondJPEG, itemID: "zscr_b", replacing: nil
+            jpeg: secondJPEG, guidance: SampleScreen.guidance, itemID: "zscr_b", replacing: nil
         )) == false)
         #expect(await connection.isReady)
         #expect(!(await connection.isClosed))
@@ -408,7 +408,7 @@ struct RealtimeScreenFrameTests {
         socket.releaseWrites()
         try await waitUntil("a frame fits again") {
             await connection.sendScreenFrame(dialect.screenFrameMessages(
-                jpeg: thirdJPEG, itemID: "zscr_c", replacing: nil
+                jpeg: thirdJPEG, guidance: SampleScreen.guidance, itemID: "zscr_c", replacing: nil
             ))
         }
         try await waitUntil("the frames are written") {

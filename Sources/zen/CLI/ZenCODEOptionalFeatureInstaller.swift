@@ -54,7 +54,7 @@ enum ZenCODEOptionalFeatureInstaller {
             guard standardInputIsTerminal() else {
                 writeMessage(
                     "No optional feature ids were supplied because standard input is not a terminal. " +
-                    "Run 'zen --install-features git-tools --zen-package-path <ZenCODE checkout>' to install a feature.\n"
+                    "Run 'zen --install-features <feature-id> --zen-package-path <ZenCODE checkout>' to install a feature.\n"
                 )
                 return 0
             }

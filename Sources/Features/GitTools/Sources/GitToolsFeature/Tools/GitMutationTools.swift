@@ -31,7 +31,7 @@ struct GitAddTool: FeatureTool {
     }
 }
 
-struct GitRestoreTool: FeatureTool {
+struct GitRestoreTool: GitArgumentTool {
     struct Input: Decodable, Sendable, GitWorkingDirectoryInput {
         let path: String?
         let workingDirectory: String?
@@ -48,7 +48,16 @@ struct GitRestoreTool: FeatureTool {
             + [.array("paths"), .boolean("staged"), .boolean("worktree"), .boolean("discardChanges")]
     )
 
-    func run(_ input: Input, context: FeatureContext) async throws -> String {
+    /// Unstaging loses nothing; only discarding worktree changes needs consent.
+    func preflight(_ input: Input, context: FeatureContext) async throws -> FeatureToolPreflight {
+        let arguments = try Self.arguments(for: input)
+        guard input.worktree == true else { return FeatureToolPreflight() }
+        return try GitToolsSupport.consent(
+            title: "Discard worktree changes", arguments: arguments, input: input, context: context
+        )
+    }
+
+    static func arguments(for input: Input) throws -> [String] {
         let staged = input.staged == true
         let worktree = input.worktree == true
         guard staged || worktree else { throw GitToolsFeatureError.missingArgument("staged or worktree") }
@@ -64,7 +73,7 @@ struct GitRestoreTool: FeatureTool {
         }
         args.append("--")
         args.append(contentsOf: input.paths ?? input.path.map { [$0] } ?? ["."])
-        return try await GitToolsSupport.runGit(args, input: input, context: context)
+        return args
     }
 }
 
@@ -122,6 +131,15 @@ struct GitPushTool: GitArgumentTool {
                .boolean("forceWithLease"), .boolean("force_with_lease"),
                .boolean("tags"), .boolean("dryRun"), .boolean("dry_run")]
     )
+
+    /// A dry run changes nothing on the remote.
+    func preflight(_ input: Input, context: FeatureContext) async throws -> FeatureToolPreflight {
+        let arguments = try Self.arguments(for: input)
+        guard !arguments.contains("--dry-run") else { return FeatureToolPreflight() }
+        return try GitToolsSupport.consent(
+            title: "Push to remote", arguments: arguments, input: input, context: context
+        )
+    }
 
     static func arguments(for input: Input) throws -> [String] {
         let setUpstream = input.setUpstream == true || input.set_upstream == true

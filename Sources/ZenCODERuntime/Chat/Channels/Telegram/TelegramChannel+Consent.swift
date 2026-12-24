@@ -119,8 +119,23 @@ extension TelegramChannel {
     // MARK: - Workspace access
 
     public func requestWorkspaceAccess(_ request: ChatWorkspaceAccessRequest) async -> Bool {
+        switch await requestToolConsent(Self.workspaceAccessAuthorization(request, sessionID: sessionID)) {
+        case .allowOnce, .allowAlways:
+            return true
+        case .denyOnce, .denyAlways, nil:
+            return false
+        }
+    }
+
+    /// The permission request that asks for the workspace folder: the folder and
+    /// the tool groups that need it. An *Always* covers that folder while the
+    /// link lasts.
+    nonisolated static func workspaceAccessAuthorization(
+        _ request: ChatWorkspaceAccessRequest,
+        sessionID: String
+    ) -> AgentToolAuthorizationRequest {
         let tools = request.toolTitles.joined(separator: ", ")
-        let consent = await requestToolConsent(AgentToolAuthorizationRequest(
+        return AgentToolAuthorizationRequest(
             turnID: nil,
             sessionID: sessionID,
             toolCallID: "workspace-access-\(UUID().uuidString)",
@@ -130,13 +145,7 @@ extension TelegramChannel {
             kind: "workspace",
             command: request.workspaceURL.path,
             workingDirectory: request.workspaceURL.path
-        ))
-        switch consent {
-        case .allowOnce, .allowAlways:
-            return true
-        case .denyOnce, .denyAlways, nil:
-            return false
-        }
+        )
     }
 
     // MARK: - Text and attachments

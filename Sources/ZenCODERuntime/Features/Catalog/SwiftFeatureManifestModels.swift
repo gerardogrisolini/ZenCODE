@@ -26,6 +26,15 @@ public struct SwiftFeatureBundle: Hashable, Sendable {
     public let invocationTimeoutSeconds: TimeInterval?
     public let source: SwiftFeatureBundleSource
     public let isCore: Bool
+    /// The `host` block of the installed manifest, as written there. ``host``
+    /// is the declaration in force.
+    public let manifestHost: SwiftFeatureHostDeclaration?
+
+    /// What the feature asks of its host: the block of its manifest or else
+    /// that of the catalog.
+    public var host: SwiftFeatureHostDeclaration? {
+        SwiftBundledFeatureCatalog.host(forFeatureID: id, manifestHost: manifestHost)
+    }
 
     public init(
         id: String,
@@ -37,7 +46,8 @@ public struct SwiftFeatureBundle: Hashable, Sendable {
         supportsPersistentSession: Bool = false,
         invocationTimeoutSeconds: TimeInterval? = nil,
         source: SwiftFeatureBundleSource = .generated,
-        isCore: Bool = false
+        isCore: Bool = false,
+        manifestHost: SwiftFeatureHostDeclaration? = nil
     ) {
         self.id = id.nilIfBlank ?? executableURL.lastPathComponent
         self.executableURL = executableURL.standardizedFileURL
@@ -49,6 +59,7 @@ public struct SwiftFeatureBundle: Hashable, Sendable {
         self.invocationTimeoutSeconds = invocationTimeoutSeconds
         self.source = source
         self.isCore = isCore
+        self.manifestHost = manifestHost
     }
 
     init(record: SwiftFeatureRecord, source: SwiftFeatureBundleSource, isCore: Bool) {
@@ -62,7 +73,8 @@ public struct SwiftFeatureBundle: Hashable, Sendable {
             supportsPersistentSession: record.supportsPersistentSession,
             invocationTimeoutSeconds: record.invocationTimeoutSeconds,
             source: source,
-            isCore: isCore
+            isCore: isCore,
+            manifestHost: record.manifestHost
         )
     }
 
@@ -125,6 +137,9 @@ public struct SwiftFeatureManifest: Codable, Sendable {
     public let invocationTimeoutSeconds: TimeInterval?
     public let build: SwiftFeatureBuildManifest?
     public let generated: SwiftFeatureGeneratedManifest?
+    /// What the feature asks of its host. A feature installed from the catalog
+    /// has none and uses the catalog's.
+    public let host: SwiftFeatureHostDeclaration?
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion
@@ -150,6 +165,7 @@ public struct SwiftFeatureManifest: Codable, Sendable {
         case invocation_timeout_seconds
         case build
         case generated
+        case host
     }
 
     public init(from decoder: Decoder) throws {
@@ -208,6 +224,7 @@ public struct SwiftFeatureManifest: Codable, Sendable {
         self.invocationTimeoutSeconds = invocationTimeoutSeconds.flatMap { $0 > 0 ? $0 : nil }
         self.build = try container.decodeIfPresent(SwiftFeatureBuildManifest.self, forKey: .build)
         self.generated = try container.decodeIfPresent(SwiftFeatureGeneratedManifest.self, forKey: .generated)
+        self.host = try container.decodeIfPresent(SwiftFeatureHostDeclaration.self, forKey: .host)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -234,6 +251,7 @@ public struct SwiftFeatureManifest: Codable, Sendable {
         try container.encodeIfPresent(invocationTimeoutSeconds, forKey: .invocationTimeoutSeconds)
         try container.encodeIfPresent(build, forKey: .build)
         try container.encodeIfPresent(generated, forKey: .generated)
+        try container.encodeIfPresent(host, forKey: .host)
     }
 
     private static func firstString(
@@ -397,6 +415,9 @@ public struct SwiftFeatureToolManifest: Codable, Sendable {
     /// `nil` represents a legacy v1 manifest. Schema v2 manifests require an
     /// explicit, semantically valid definition for every declared tool.
     public let presentation: ToolPresentationDefinition?
+    /// What the tool declares to its host; `nil` when it declares nothing. A
+    /// contract that is not an object decodes as one that requires a preflight.
+    public let hostContract: ToolHostContract?
 
     private enum CodingKeys: String, CodingKey {
         case name
@@ -407,6 +428,7 @@ public struct SwiftFeatureToolManifest: Codable, Sendable {
         case outputSchema
         case output_schema
         case presentation
+        case hostContract
     }
 
     public init(from decoder: Decoder) throws {
@@ -436,6 +458,7 @@ public struct SwiftFeatureToolManifest: Codable, Sendable {
             )
         }
         self.presentation = presentation
+        self.hostContract = container.hostContract(forKey: .hostContract)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -446,6 +469,7 @@ public struct SwiftFeatureToolManifest: Codable, Sendable {
         try container.encode(inputSchema, forKey: .inputSchema)
         try container.encodeIfPresent(outputSchema, forKey: .outputSchema)
         try container.encodeIfPresent(presentation, forKey: .presentation)
+        try container.encodeIfPresent(hostContract, forKey: .hostContract)
     }
 
     public var toolDescriptor: ToolDescriptor {
@@ -455,7 +479,8 @@ public struct SwiftFeatureToolManifest: Codable, Sendable {
             description: description,
             inputSchema: inputSchema,
             outputSchema: outputSchema,
-            presentation: presentation
+            presentation: presentation,
+            hostContract: hostContract
         )
     }
 

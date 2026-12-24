@@ -30,9 +30,18 @@ public struct SwiftFeatureRecord: Sendable {
     public let generated: SwiftFeatureGeneratedManifest?
     public let adoptedFrom: String?
     public let issue: String?
+    /// The `host` block of the installed manifest, as written there. ``host``
+    /// is the declaration in force.
+    public var manifestHost: SwiftFeatureHostDeclaration? = nil
 
     public var enabled: Bool {
         manifestEnabled && executableAvailable
+    }
+
+    /// What the feature asks of its host: the block of its manifest or else
+    /// that of the catalog.
+    public var host: SwiftFeatureHostDeclaration? {
+        SwiftBundledFeatureCatalog.host(forFeatureID: id, manifestHost: manifestHost)
     }
 }
 
@@ -57,6 +66,16 @@ public struct SwiftFeatureStatus: Codable, Sendable {
     public let build: SwiftFeatureBuildManifest?
     public let generated: SwiftFeatureGeneratedManifest?
     public let issue: String?
+    /// The `host` block in force for the feature, set when the status is made
+    /// from its record or bundle, so that reading it takes no disk access. It
+    /// is not encoded: the JSON of a status is what `feature.list` reports.
+    package var hostDeclaration: SwiftFeatureHostDeclaration? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case id, displayName, description, source, isCore, adoptedFrom, editable, adoptable, enabled, available
+        case executablePath, manifestPath, tools, toolNamePrefixes, toolNameAliases, discoversToolsAtRuntime
+        case toolCount, build, generated, issue
+    }
 
     public init(
         id: String,

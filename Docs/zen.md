@@ -510,7 +510,9 @@ directory between machines in one step:
   - *ZenCRON build directory*: `zencron/package/.build`; the installed
     `bin/ZenCRON` is kept.
 
-  The two browser groups are skipped, with a message, while Chrome is using
+  The two browser groups are what `browser-tools` declares for its directory,
+  and are offered whether or not it is installed. They are skipped, with a
+  message, while Chrome is using
   the profile (`browser/SingletonLock` names a live process), checked both when
   measuring and again right before deleting. The app build directory is
   skipped, with a message, while a `zen --ui` is installing the app (it holds
@@ -822,10 +824,12 @@ that temporary checkout is removed. An installer launched from a local checkout
 uses that checkout directly. Set `ZENCODE_SUPPORT_DIRECTORY` to relocate both
 `features/` and the persisted `source/` copy.
 
-`xcode-tools` and `desktop-tools` are macOS-only and are never offered on Linux.
-`desktop-tools` (`desktop.run`) drives the real desktop — pointer, keyboard,
-clipboard, windows, app lifecycle, Accessibility elements, and PNG screenshots
-— so macOS asks for Screen Recording and Accessibility consent on first use.
+`xcode-tools` and `macos-tools` are macOS-only and are never offered on Linux.
+Besides the personal app tools under `macos.*` and screen sharing
+(`macos.screen`), `macos-tools` has `macos.run`, which drives the real desktop
+— pointer, keyboard, clipboard, windows, app lifecycle, Accessibility elements,
+and PNG screenshots — so macOS asks for Screen Recording and Accessibility
+consent on first use.
 Call `action=permissions` before anything else, and enable it only for a
 profile that is meant to control the machine.
 macOS attributes those permissions to the app that launched zen (for example
@@ -945,7 +949,7 @@ diacritics; `pid`, `bundle_id`, and `app_name` still select apps as before.
 
 `batch` runs up to 20 steps in order in one call, for example the four
 `press_element` steps of `7 × 8 =` on Calculator and a final `list_elements`.
-Each step is an object with the same fields as a `desktop.run` call and goes
+Each step is an object with the same fields as a `macos.run` call and goes
 through the same checks as a call of its own, including the protection of the
 host app below. A step inherits `pid`, `bundle_id`, and `app_name` from the
 batch when it has none of the three, and `window_id` and `title` when it has
@@ -955,8 +959,8 @@ first one runs, and a refused step fails the whole call naming its index. Each
 step's own arguments are validated when it runs, so a runtime argument error
 can leave earlier steps applied. Steps are limited to a closed list
 of actions that never need operator approval and cannot hide a dangerous key
-sequence, because ZenCODE decides on
-consent by looking only at the top-level action: `batch`, `screenshot`, `zoom`,
+sequence, because consent is
+decided from the top-level action: `batch`, `screenshot`, `zoom`,
 `request_permissions`, `open`, `launch_app`, `terminate_app`, `activate_app`
 with `launch_if_needed=true`, `press_key` (Return or a shortcut such as
 Command-Q could submit a command or terminate an app), and `type_text` whose
@@ -1624,7 +1628,7 @@ Terminal.app sends `Shift+Enter` as `Esc` followed by `Enter`, which zen always 
 
 In a local macOS session, when a plain `Enter` or `Backspace` arrives, or the character a layout types for `Option+<`/`Option+>` (`¯`/`˘` on U.S., `≤`/`≥` on Italian, German and French), zen reads the `Shift` and `Option` state from macOS, so `Shift+Enter`, `Option+Delete` and `Option+<`/`Option+>` work without configuration also in terminals that cannot encode them, such as Terminal.app, including inside tmux. Over SSH and on Linux they need a terminal that reports the modifier.
 
-Full access bypasses the `local.exec` and destructive-tool approval checks, including `desktop.run` consent. It does not expose disabled tools or bypass OS permissions. The status bar shows a red dot while active.
+Full access bypasses every approval prompt: `local.exec`, the destructive tools, and the requests of feature tools such as `macos.run`. A feature's preflight still runs and can refuse a call. Full access does not expose disabled tools or bypass OS permissions. The status bar shows a red dot while active.
 
 `local.exec` authorization filters shell noise so that only significant commands trigger approval. Comments, decorative `echo`/`printf` (without output redirections), harmless built-ins (`true`, `false`, `cd`, `pwd`, …), environment assignments, wrappers (`env`, `command`, …), and control-flow keywords are stripped or skipped. Nested commands inside shell `-c` payloads, `$(...)`/backtick command substitutions, process substitutions `<(...)`/`>(...)`, and unquoted heredoc bodies are recursively inventoried, while `$((...))` arithmetic expansion and quoted heredoc bodies are treated as literal. Extended `[[ ... ]]` expressions, arithmetic `(( ... ))` commands, and `case` pattern alternatives remain opaque during pipeline segmentation, so regex, bitwise, and pattern `|` characters are not mistaken for shell pipes. Wrapper options that consume an operand (`env -u NAME`, `env -C DIR`, `time -o FILE`) are handled so the real executable surfaces, and introspection-only forms (`command -v`) are not authorized as executions. When parsing hits its recursion or candidate limits it fails closed by emitting a conservative fallback candidate. Each `local.exec` tool call presents one authorization request containing the full command; all parsed executable identities still participate in cache and persistence checks.
 
@@ -1632,8 +1636,8 @@ The terminal consent prompt makes the scope of **Always** explicit: for
 `local.exec`, it remembers each parsed executable identity independently, in
 the session cache and across sessions via the permissions manifest. Arguments,
 order, and combinations can change, but every executable in the new request
-must be approved. For destructive direct tools, **Always** grants only the
-current session and is not persisted. Use **Run once** when the broader
+must be approved. For every other request, **Always** grants only that exact
+operation in the current session and is not persisted. Use **Run once** when the broader
 executable-level approval is not intended.
 
 `local.delete` asks for consent only when the target escapes the session's
@@ -1646,13 +1650,19 @@ itself. Deleting a file, a directory, or a symlink inside the working directory
 or an additional root runs without a prompt. A relative path is always taken
 from the working directory.
 
-`desktop.run` uses the same destructive-tool consent, but only for actions
-that can run code or end processes: `open` of anything other than a plain
-http/https URL (local files, `file:` URLs, other schemes, or an app given by
-path), `launch_app` and `activate_app` from an app path, every
-`terminate_app`, and `type_text` whose text contains a line break (Return would
-submit it to a focused shell, so it is treated as a `local.exec` command). The
-prompt shows the equivalent command, for example
+A feature tool asks for the consent its feature requires. A tool that declares a
+preflight is asked before every call, and the answer names the operation to
+approve, hands a shell command to the `local.exec` rules above, or needs
+nothing; a preflight that fails stops the call. `git.push` asks unless it is a
+dry run, and `git.restore` only when it discards worktree changes; both show the
+`git` command that runs. `macos.run` asks only for actions that can run code or
+end processes: `open` of anything other than a plain http/https URL (local
+files, `file:` URLs, other schemes, or an app given by path), `launch_app` and
+`activate_app` from an app path, every `terminate_app`, and `type_text` whose
+text contains a line break (Return would submit it to a focused shell, so it is
+treated as a `local.exec` command) or another control character than tab (a
+terminal may take it as a key that submits or edits the line, so it always
+asks). The prompt shows the equivalent command, for example
 `open /path/run.command`, `open -a /tmp/Tool.app https://example.com`, or
 `terminate_app --force --pid 4242 # loginwindow` (a pid is shown with its
 process name). Screenshots, the element actions (`list_elements`,
@@ -1662,6 +1672,15 @@ shapes that ask for consent, since the prompt looks only at the top-level
 action; they must be separate calls. The refusal to send input to the app that
 hosts zen is not a consent request: the tool applies it, so Full access does not
 lift it.
+
+A feature installed by an earlier version of ZenCODE cannot answer a preflight.
+Until you update it with `zen --setup`, every call of `git.push`, `git.restore`,
+`macos.run`, or the `desktop.run` of a former desktop package asks for consent,
+showing the tool name and its arguments, and a `start` of `macos.screen` asks you
+to update the feature. ZenCODE also asks that way for a tool of a feature whose
+tool list it cannot read, or that does not list its tools within its call timeout
+(60 seconds by default); the request then suggests to try again or to check the
+feature. The arguments are always shown whole.
 
 Delegated sub-agents ask for the same approvals as the coordinator. Their requests are routed on a runtime-minted delegation identity (the agent instance plus the operator session that owns its delegation tree) instead of the turn that spawned them, because delegated work keeps running after that turn returns. The prompt names the requesting agent, and a request whose root session is unknown to the runner is refused without asking. Full access bypasses these requests exactly as it does the coordinator's.
 
@@ -2092,8 +2111,9 @@ standard output not connected to a terminal and `MAILTO` holds an address with
 `@` (which is how cron starts a job of the ZenCODE block after
 `/cron mailto <address>`), `zen` does not leave the mail to cron. It captures
 what it would have printed and sends it as one message from the default account
-of Mail.app, through the `macos.mail` tool of the `macOS` feature, which must be
-installed (`zen --install-features macOS`) and enabled (`/tools`). Then it
+of Mail.app, through the mail service that the feature catalog declares: the `macos.mail`
+tool of `macos-tools`, which must be installed
+(`zen --install-features macos-tools`) and enabled (`/tools`). Then it
 prints nothing, so cron sends no second message. The exit status stays that of
 the run. Without `MAILTO`, with a bare user name, or after `/cron mailto none`,
 nothing changes and cron handles the output as described above.
@@ -2130,13 +2150,15 @@ it, `zen` sends the message again without the attachment, ending with the line
 `ZenCODE: the Markdown file could not be attached: <reason>`. Only if that send
 fails too does the fallback below apply.
 
-If Mail.app cannot send the message at all, for example because the `macOS`
-feature is not installed or enabled, `zen` prints exactly what it would have
+If Mail.app cannot send the message at all, for example because `macos-tools`
+is not installed or enabled, `zen` prints exactly what it would have
 printed without Mail.app, with the Markdown of the answer as written, plus one
 line on standard error:
-`ZenCODE: Mail.app delivery to <address> failed: <reason>`. Cron then mails that
-output through its own `sendmail`, which on many networks does not leave the
-Mac.
+`ZenCODE: mail delivery to <address> failed: <reason>`. When `macos-tools` is
+not installed or enabled, the reason is ``no installed and enabled feature can
+send mail (install or enable the macOS feature with `zen --setup`)``. Cron then
+mails that output through its own `sendmail`, which on many networks does not
+leave the Mac.
 
 `-json` jobs are not converted and have no attachment: the body holds the
 JSONL records as they are. Error messages on standard error are mailed as they

@@ -60,9 +60,9 @@ extension AgentCoreSessionRunner {
 }
 
 package extension DirectAgentToolCall {
-    /// The same call with the title and the presentation of the descriptor
-    /// with its name in `descriptorsByName`; the call itself when it already
-    /// has a presentation or no descriptor is known. The ID, the name, and
+    /// The same call with the title, the presentation, and the host contract of
+    /// the descriptor with its name in `descriptorsByName`; the call itself when
+    /// it already has a presentation or no descriptor is known. The ID, the name, and
     /// the arguments are unchanged.
     func presented(
         withKnown descriptorsByName: [String: DirectToolDescriptor]
@@ -73,7 +73,8 @@ package extension DirectAgentToolCall {
         }
         return presented(
             descriptorTitle: descriptor.title,
-            presentation: descriptor.presentation
+            presentation: descriptor.presentation,
+            hostContract: descriptor.hostContract
         )
     }
 }

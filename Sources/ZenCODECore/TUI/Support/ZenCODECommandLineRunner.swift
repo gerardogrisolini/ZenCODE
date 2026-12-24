@@ -237,14 +237,14 @@ public enum ZenCODECommandLineRunner {
     }
 
     /// Runs a headless turn started by cron with a deliverable `MAILTO` (see
-    /// `ZenCronMailDelivery`) and sends its output through Mail.app.
+    /// `ZenCronMailDelivery`) and sends its output by mail.
     ///
     /// The run is the ordinary one: only what it would print is captured
     /// instead, failures included, with the same bytes the ordinary path
-    /// prints. That is what the fallback prints when Mail.app cannot send. The
-    /// message itself is built from the capture by `ZenCronMailDelivery`: a
-    /// text-mode run becomes a plain-text body with the Markdown answer
-    /// attached as a `.md` file.
+    /// prints. That is what the fallback prints when the message cannot be
+    /// sent. The message itself is built from the capture by
+    /// `ZenCronMailDelivery`: a text-mode run becomes a plain-text body with
+    /// the Markdown answer attached as a `.md` file.
     ///
     /// - Returns: Whether the run succeeded; the delivery outcome never
     ///   changes the exit status.

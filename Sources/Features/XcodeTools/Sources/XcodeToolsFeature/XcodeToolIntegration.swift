@@ -93,6 +93,29 @@ nonisolated enum XcodeToolIntegration {
         }
     }
 
+    /// The host contract of the tools that change files of the project: every
+    /// call of a write, an update, a removal, or a move edits them. A move
+    /// names one file per role, in any of the spellings the request
+    /// normalization accepts. Creating a directory changes no file.
+    static func hostContract(for toolName: String) -> ToolHostContract? {
+        switch rawToolName(fromPublicName: toolName) {
+        case "XcodeWrite", "XcodeUpdate", "XcodeRM":
+            return ToolHostContract(fileAccess: ToolFileAccess(editsFilesWhen: []))
+        case "XcodeMV":
+            return ToolHostContract(
+                fileAccess: ToolFileAccess(
+                    editsFilesWhen: [],
+                    locations: [
+                        ToolPathArgument(keys: ["sourcePath", "source_path", "from"]),
+                        ToolPathArgument(keys: ["destinationPath", "destination_path", "to"])
+                    ]
+                )
+            )
+        default:
+            return nil
+        }
+    }
+
     static func presentation(for tool: ToolDescriptor) -> ToolPresentationDefinition {
         let rawName = rawToolName(fromPublicName: tool.name)
         let pathKeys = ["filePath", "file_path", "path"]

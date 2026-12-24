@@ -1284,8 +1284,8 @@ same switch through the runner of its host (`sessionHost.runner`):
 - The mode is runner-wide: it applies to every session of every slot on that
   runner, also to a turn that runs, from its next tool call. It is transient
   and never persisted: a new runner starts in `.standard`.
-- While it is `.fullAccess`, the runner admits `local.exec` and the
-  destructive direct tools (`ChatToolConsentAuthorizer.gatedToolNames`)
+- While it is `.fullAccess`, the runner admits every gated tool call
+  (`local.exec`, the destructive tools, and the calls a feature wants approved)
   without calling the tool authorization handler, so the host's consent is not
   asked for them. It does not enable disabled tools.
 - `ChatSessionNoticeText.localExecAccessModeChangeText(_:)` is the message the
@@ -1316,9 +1316,9 @@ switch.
 - **No feature runtime.** Pass `featureRuntime: nil` to
   `ChatSessionEnvironment`: the tool catalog lists no optional feature.
 - **No tool consent.** Declare a host without `.toolConsent`. The host is then
-  never asked, and `ChatToolConsentAuthorizer` refuses the gated tools
-  (`ChatToolConsentAuthorizer.gatedToolNames`: `local.exec` and the
-  destructive direct tools) with a diagnostic.
+  never asked, and `ChatToolConsentAuthorizer` refuses every request with a
+  diagnostic, unless an earlier approval covers it: a request exists only
+  because a tool call needs consent, whatever its name.
 - **Channel commands.** `/voice`, the optional features (`/feature`),
   ZenCRON, and `/cron` are channel commands, outside the Chat API; an app
   runs `/voice` lines through its own `VoiceModeSession` (see

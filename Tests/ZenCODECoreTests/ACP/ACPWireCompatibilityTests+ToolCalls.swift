@@ -258,8 +258,8 @@ extension ACPCompatibilityTests {
         let featureToolCall = presentedToolCall(
             id: "call_feature",
             name: "feature.enable",
-            argumentsObject: ["id": "git-tools"],
-            argumentsJSON: #"{"id":"git-tools"}"#
+            argumentsObject: ["id": "sample-tools"],
+            argumentsJSON: #"{"id":"sample-tools"}"#
         )
 
         #expect(ZenCODEACPBridge.toolCallCreateUpdate(for: inspectToolCall)["kind"] as? String == "other")
@@ -346,7 +346,7 @@ extension ACPCompatibilityTests {
             ),
             DirectAgentToolCall(
                 id: "call_mcp",
-                name: "xcode-tools.BuildProject",
+                name: "sample-server.Build",
                 argumentsObject: ["tabIdentifier": "windowtab1"],
                 argumentsJSON: #"{"tabIdentifier":"windowtab1"}"#
             ),

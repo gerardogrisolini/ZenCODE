@@ -40,8 +40,8 @@ enum DesktopAction: String, CaseIterable, Sendable {
     case waitFor = "wait_for"
     case batch
 
-    /// The action name as `execute` and the runtime's consent gate read it:
-    /// trimmed and lowercased.
+    /// The action name as `execute` and `DesktopConsentPolicy` read it: trimmed
+    /// and lowercased.
     static func normalizedName(_ raw: String) -> String {
         raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }

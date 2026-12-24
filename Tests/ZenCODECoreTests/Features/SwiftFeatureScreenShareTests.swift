@@ -103,14 +103,14 @@ struct SwiftFeatureScreenShareTests {
         let otherSession = makeOwner(executorID: owner.executorID)
         let otherExecutor = makeOwner(sessionID: owner.sessionID)
 
-        #expect(share.activeOwner() == nil)
+        #expect(share.activeCapture()?.owner == nil)
         #expect(share.begin(owner: owner) != nil)
-        #expect(share.activeOwner() == owner)
+        #expect(share.activeCapture()?.owner == owner)
 
         // A pair differs by either half.
         #expect(share.begin(owner: otherSession) == nil)
         #expect(share.begin(owner: otherExecutor) == nil)
-        #expect(share.activeOwner() == owner)
+        #expect(share.activeCapture()?.owner == owner)
     }
 
     @Test
@@ -124,7 +124,7 @@ struct SwiftFeatureScreenShareTests {
         // A second start does not restart the capture in the feature, so the
         // share holds what it had.
         #expect(share.begin(owner: owner) != nil)
-        #expect(share.activeOwner() == owner)
+        #expect(share.activeCapture()?.owner == owner)
         #expect(share.latestFrame(for: owner)?.sequence == 40)
         // The sequence goes on from where it was: an older frame is still dropped.
         share.receiveForCapture(screenEvent(sequence: 1))
@@ -155,11 +155,11 @@ struct SwiftFeatureScreenShareTests {
         share.receiveForCapture(screenEvent(sequence: 40))
         share.markImagesUnsupported(owner)
         share.receiveForCapture(endedEvent(reason: "expired"))
-        #expect(share.activeOwner() == nil)
+        #expect(share.activeCapture()?.owner == nil)
 
         #expect(share.begin(owner: owner) != nil)
 
-        #expect(share.activeOwner() == owner)
+        #expect(share.activeCapture()?.owner == owner)
         #expect(share.latestFrame(for: owner) == nil)
         #expect(!share.imagesUnsupported(owner))
         // The feature numbers a new capture from its start.
@@ -178,16 +178,16 @@ struct SwiftFeatureScreenShareTests {
         // `end` says whether it closed the share, so a caller that has to stop the
         // capture does not check beforehand.
         #expect(share.end(owner: stranger) == nil)
-        #expect(share.activeOwner() == owner)
+        #expect(share.activeCapture()?.owner == owner)
         #expect(share.latestFrame(for: owner)?.sequence == 1)
 
         #expect(share.end(owner: owner) != nil)
-        #expect(share.activeOwner() == nil)
+        #expect(share.activeCapture()?.owner == nil)
         #expect(share.latestFrame(for: owner) == nil)
         #expect(share.begin(owner: stranger) != nil)
         // A share that is already closed is not closed again.
         #expect(share.end(owner: owner) == nil)
-        #expect(share.activeOwner() == stranger)
+        #expect(share.activeCapture()?.owner == stranger)
     }
 
     @Test
@@ -199,7 +199,7 @@ struct SwiftFeatureScreenShareTests {
 
         share.endAll()
 
-        #expect(share.activeOwner() == nil)
+        #expect(share.activeCapture()?.owner == nil)
         #expect(share.latestFrame(for: owner) == nil)
         // Frames after the end belong to nobody.
         share.receiveForCapture(screenEvent(sequence: 2))
@@ -214,11 +214,11 @@ struct SwiftFeatureScreenShareTests {
 
         #expect(share.begin(owner: owner) != nil)
         #expect(share.forget(executorID: bystander.executorID) == nil)
-        #expect(share.activeOwner() == owner)
+        #expect(share.activeCapture()?.owner == owner)
 
         // It says it closed the share it owned.
         #expect(share.forget(executorID: owner.executorID) != nil)
-        #expect(share.activeOwner() == nil)
+        #expect(share.activeCapture()?.owner == nil)
         #expect(share.begin(owner: bystander) != nil)
     }
 
@@ -250,12 +250,12 @@ struct SwiftFeatureScreenShareTests {
 
         // Only the feature ends the capture on its deadline, with `screen.ended`:
         // until then the share stays open, and another owner stays out.
-        #expect(share.activeOwner() == owner)
+        #expect(share.activeCapture()?.owner == owner)
         #expect(share.latestFrame(for: owner)?.sequence == 1)
         #expect(share.begin(owner: other) == nil)
 
         share.receiveForCapture(endedEvent(reason: "expired"))
-        #expect(share.activeOwner() == nil)
+        #expect(share.activeCapture()?.owner == nil)
         #expect(share.latestFrame(for: owner) == nil)
         #expect(share.begin(owner: other) != nil)
     }
@@ -267,7 +267,7 @@ struct SwiftFeatureScreenShareTests {
         let next = sameOwner ? first : makeOwner()
         let original = try #require(share.begin(owner: first))
         #expect(share.begin(owner: first) == original)
-        #expect(share.end(owner: first) == original.id)
+        #expect(share.end(owner: first) == original)
         let current = try #require(share.begin(owner: next))
         #expect(current.id != original.id)
 
@@ -384,7 +384,7 @@ struct SwiftFeatureScreenShareTests {
 
         share.receiveForCapture(screenEvent(sequence: 2, jpeg: Data(count: limit + 1)))
         #expect(share.latestFrame(for: owner)?.sequence == 1)
-        #expect(share.activeOwner() == owner)
+        #expect(share.activeCapture()?.owner == owner)
     }
 
     @Test
@@ -397,7 +397,7 @@ struct SwiftFeatureScreenShareTests {
         share.receiveForCapture(screenEvent(sequence: 2, contentType: "IMAGE/JPEG"))
         share.receiveForCapture(screenEvent(sequence: 3, contentType: nil))
         #expect(share.latestFrame(for: owner) == nil)
-        #expect(share.activeOwner() == owner)
+        #expect(share.activeCapture()?.owner == owner)
 
         share.receiveForCapture(screenEvent(sequence: 4, contentType: "image/jpeg"))
         #expect(share.latestFrame(for: owner)?.sequence == 4)
@@ -428,7 +428,7 @@ struct SwiftFeatureScreenShareTests {
         }
 
         #expect(share.latestFrame(for: owner) == nil)
-        #expect(share.activeOwner() == owner)
+        #expect(share.activeCapture()?.owner == owner)
     }
 
     @Test
@@ -457,7 +457,7 @@ struct SwiftFeatureScreenShareTests {
         share.receiveForCapture(.event(FeaturePersistentEvent(event: "screen.unknown", data: sampleJPEG)))
         share.receiveForCapture(.event(FeaturePersistentEvent(event: "other.frame", attributes: ["sequence": "2"])))
 
-        #expect(share.activeOwner() == owner)
+        #expect(share.activeCapture()?.owner == owner)
         #expect(share.latestFrame(for: owner)?.sequence == 1)
     }
 }

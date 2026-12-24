@@ -1370,24 +1370,28 @@ once cancelled, is not held for longer than the authorizer takes to observe the
 cancellation.
 
 The initial, intentionally narrow evidence adapters recognize correlated
-`local.edit`, `local.multiEdit`, `local.write`, bounded `local.read`,
-and `swift.test` / `swift.build` results. A substantive explicit-decision cue in
-the current user prompt plus an observed project file can trigger a decision
-proposal without an error or test. There is no mandatory user prefix: English
-and Italian cue fragments only limit calls; the model must judge actual explicit
-project intent. An anaphoric “yes” is insufficient. Other facts require a file
-correction and a later verification. Ordinary conversation, assistant claims,
-thoughts, task completion, recalled notes, and generic operational preferences
-are never evidence. Only an explicit allowlist of known read-only observations
-can be ignored safely. In particular `memory.read`, `memory.search` and
-`memory.get` neither invalidate a turn's evidence nor contribute any; memory
-mutations are not exempt. Other commands (including `local.exec`, `swift.run`,
-`swift.package` and pathless `local.applyPatch`) invalidate the delta rather than
-leaving an earlier verification apparently current. Later failures, even uncited
-or differently scoped, cannot be hidden behind an old pass; every observed failing
-invocation needs a later matching pass. Uninterpretable/out-of-root verification
-fails closed. Only same-turn chains are supported initially. Root and evidence
-paths resolve symlinks before containment checks; both alias and target paths are
+`local.edit`, `local.multiEdit`, `local.write`, bounded `local.read`, and the
+results of a tool whose `hostContract` declares a `verification` effect and
+states its outcome in the `verification` field of the result (`swift.test` and
+`swift.build`). A substantive explicit-decision cue in the current user prompt
+plus an observed project file can trigger a decision proposal without an error
+or test. There is no mandatory user prefix: English and Italian cue fragments
+only limit calls; the model must judge actual explicit project intent. An
+anaphoric “yes” is insufficient. Other facts require a file correction and a
+later verification. Ordinary conversation, assistant claims, thoughts, task
+completion, recalled notes, and generic operational preferences are never
+evidence. Only the core's read-only tools and the calls whose tool declares an
+`observation` effect can be ignored safely; a feature installed before these
+declarations invalidates the delta until it is updated. In particular
+`memory.read`, `memory.search` and `memory.get` neither invalidate a turn's
+evidence nor contribute any; memory mutations are not exempt. Other commands
+(including `local.exec`, `swift.run`, `swift.package` and pathless
+`local.applyPatch`) invalidate the delta rather than leaving an earlier
+verification apparently current. Later failures, even uncited or differently
+scoped, cannot be hidden behind an old pass; every observed failing invocation
+needs a later matching pass. Uninterpretable/out-of-root verification fails
+closed. Only same-turn chains are supported initially. Root and evidence paths
+resolve symlinks before containment checks; both alias and target paths are
 screened for sensitivity. This is not protection against concurrent filesystem
 symlink replacement between tool execution and evidence observation.
 
@@ -1395,14 +1399,15 @@ A lesson must cite an observed failure, a supported cause from file/correction
 evidence, an identified correction, a later relevant successful verification,
 and prevention mentioning the actual project path. Runtime checks citation
 existence, kind, ordering, bounds, and identical failing/passing invocation and
-workspace scope. Test metadata is parsed only from the structured header and
-requires explicit non-timeout/non-truncation flags; raw tails are discarded.
-Build summaries lack completeness metadata, so **only invocation/status** is
-retained: build diagnostics cannot establish a cause. Causal explanation, actual
-project-decision intent, and verification relevance to the correction remain model
-judgments, **not automatically proven correctness**. No candidate is a normal
-outcome; there is no quota to fill. Unsupported tools/projects may yield no
-learning even after useful work.
+workspace scope. The tool states what it verified, whether it passed, and a
+summary; its output is never parsed. `swift.test` states nothing after a timeout
+or a truncated output, and its summary is the structured header without the raw
+tails. A build report lacks completeness metadata, so **only invocation/status**
+is retained: build diagnostics cannot establish a cause. Causal explanation,
+actual project-decision intent, and verification relevance to the correction
+remain model judgments, **not automatically proven correctness**. No candidate
+is a normal outcome; there is no quota to fill. Unsupported tools/projects may
+yield no learning even after useful work.
 
 Eligible events use one additional request (with cost and latency) through the
 already active `AgentCoreBackend` / `AgentRuntimeBackend`, reusing its provider,

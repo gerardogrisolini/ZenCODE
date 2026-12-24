@@ -188,6 +188,11 @@ the aliases `from`/`to` and `source_path`/`destination_path` — because Xcode
 builds the artifact of a changed file and its diff badge from an `edit` with
 those locations. A `git.restore` that discards changes to named worktree
 files (`worktree` and `discardChanges`) is `edit` too, since it rewrites them.
+A feature tool says so in its contract. A call that carries none — a feature
+installed by an earlier version of ZenCODE, or a history replayed before the
+feature's tools are listed — takes the file access the feature catalog declares
+for its tool (`toolFileAccess`), so these rows stay `edit` with their
+locations.
 Every other call is `other`: a reading, searching, or running tool, a web
 fetch, a task, a to-do, a memory entry, a sub-agent, a feature package, the
 Git index, a browser page, and a directory creation (`local.mkdir`,

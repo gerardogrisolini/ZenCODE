@@ -26,13 +26,13 @@ extension ScreenShareGateTests {
                 toolCall: screenCall("start")
             ) { _ in
                 // The feature sends its first frame before it answers `start`.
-                probe.record(activeOwner: share.activeOwner())
+                probe.record(activeOwner: share.activeCapture()?.owner)
                 share.receiveForCapture(gateFrameEvent(sequence: 1))
                 // The early frame is buffered, not yet usable for visual assistance.
                 #expect(share.streamingCapture(for: owner) == nil)
                 #expect(share.currentFrame(for: owner) == nil)
                 probe.record(
-                    activeOwner: share.activeOwner(),
+                    activeOwner: share.activeCapture()?.owner,
                     latestSequence: share.latestFrame(for: owner)?.sequence
                 )
                 return featureResult(streaming: true)
@@ -42,7 +42,7 @@ extension ScreenShareGateTests {
             #expect(probe.ownerAtInvocation == owner)
             #expect(probe.latestSequenceBeforeReturn == 1)
             // A start that streams keeps the share, and the first frame.
-            #expect(share.activeOwner() == owner)
+            #expect(share.activeCapture()?.owner == owner)
             #expect(share.latestFrame(for: owner)?.sequence == 1)
             #expect(share.currentFrame(for: owner)?.frame.sequence == 1)
         }
@@ -73,7 +73,7 @@ extension ScreenShareGateTests {
 
                 #expect(share.latestFrame(for: owner) == nil)
                 #expect(result?.output == output)
-                #expect(fixture.share.activeOwner() == nil, "\(output.debugDescription) is not streaming")
+                #expect(fixture.share.activeCapture()?.owner == nil, "\(output.debugDescription) is not streaming")
             }
         }
     }
@@ -90,13 +90,13 @@ extension ScreenShareGateTests {
                     sessionID: "session-1",
                     toolCall: screenCall("start")
                 ) { _ in
-                    probe.record(activeOwner: share.activeOwner())
+                    probe.record(activeOwner: share.activeCapture()?.owner)
                     throw StopFailure()
                 }
             }
 
             #expect(probe.ownerAtInvocation == fixture.owner("session-1"))
-            #expect(share.activeOwner() == nil)
+            #expect(share.activeCapture()?.owner == nil)
         }
     }
 
@@ -113,7 +113,7 @@ extension ScreenShareGateTests {
             }
 
             #expect(result == nil)
-            #expect(fixture.share.activeOwner() == nil)
+            #expect(fixture.share.activeCapture()?.owner == nil)
         }
     }
 
@@ -151,7 +151,7 @@ extension ScreenShareGateTests {
                     error?.localizedDescription == DirectToolExecutor.screenShareInterruptedMessage,
                     "\(name) is reported as an interrupted start"
                 )
-                #expect(share.activeOwner() == nil, "\(name) leaves nothing shared")
+                #expect(share.activeCapture()?.owner == nil, "\(name) leaves nothing shared")
                 let stopRequested = try await waitForStopRequests(of: fixture.runtime)
                 #expect(stopRequested, "\(name) stops the capture the feature started")
             }
@@ -171,7 +171,7 @@ extension ScreenShareGateTests {
             }
 
             #expect(result != nil)
-            #expect(fixture.share.activeOwner() == fixture.owner("session-1"))
+            #expect(fixture.share.activeCapture()?.owner == fixture.owner("session-1"))
             #expect(fixture.runtime.screenCaptureStopRequestCount == 0)
         }
     }
@@ -202,7 +202,7 @@ extension ScreenShareGateTests {
             }
 
             #expect(second != nil)
-            #expect(share.activeOwner() == owner)
+            #expect(share.activeCapture()?.owner == owner)
             #expect(share.latestFrame(for: owner)?.sequence == 7)
             // A frame older than the one kept is still dropped.
             share.receiveForCapture(gateFrameEvent(sequence: 3))
@@ -240,7 +240,7 @@ extension ScreenShareGateTests {
             }
 
             #expect(probe.invocations == 0)
-            #expect(fixture.share.activeOwner() == other)
+            #expect(fixture.share.activeCapture()?.owner == other)
         }
     }
 
@@ -257,7 +257,7 @@ extension ScreenShareGateTests {
             ) { _ in
                 featureResult(streaming: false)
             }
-            #expect(fixture.share.activeOwner() == nil)
+            #expect(fixture.share.activeCapture()?.owner == nil)
 
             // Even when the feature does not answer, the frames stop reaching
             // the model.
@@ -270,7 +270,7 @@ extension ScreenShareGateTests {
                     throw StopFailure()
                 }
             }
-            #expect(fixture.share.activeOwner() == nil)
+            #expect(fixture.share.activeCapture()?.owner == nil)
         }
     }
 
@@ -298,7 +298,7 @@ extension ScreenShareGateTests {
             }
 
             #expect(probe.invocations == 0)
-            #expect(fixture.share.activeOwner() == other)
+            #expect(fixture.share.activeCapture()?.owner == other)
             #expect(fixture.runtime.screenCaptureStopRequestCount == 0)
         }
     }
@@ -333,7 +333,7 @@ extension ScreenShareGateTests {
             #expect(probe.invocations == 0)
             // The share of the other owner is untouched, and nothing asked the
             // feature to stop it.
-            #expect(fixture.share.activeOwner() == other)
+            #expect(fixture.share.activeCapture()?.owner == other)
             #expect(fixture.runtime.screenCaptureStopRequestCount == 0)
         }
     }
@@ -353,7 +353,7 @@ extension ScreenShareGateTests {
             #expect(result.status != .failed)
             #expect(result.output.contains("The screen is shared by another session"))
             #expect(await fixture.runtime.persistentProcessesByFeatureID.isEmpty)
-            #expect(fixture.share.activeOwner() == other)
+            #expect(fixture.share.activeCapture()?.owner == other)
 
             // The owner of the share, by contrast, does reach the feature.
             let owner = fixture.owner("session-1")
@@ -381,7 +381,7 @@ extension ScreenShareGateTests {
 
             #expect(probe.invocations == 1)
             #expect(result?.output == featureResult(streaming: false).output)
-            #expect(fixture.share.activeOwner() == nil)
+            #expect(fixture.share.activeCapture()?.owner == nil)
         }
     }
 
@@ -402,7 +402,7 @@ extension ScreenShareGateTests {
             }
 
             #expect(probe.invocations == 1)
-            #expect(fixture.share.activeOwner() == nil)
+            #expect(fixture.share.activeCapture()?.owner == nil)
         }
     }
 
@@ -421,7 +421,7 @@ extension ScreenShareGateTests {
             #expect(refused.status == .failed)
             #expect(refused.output.contains("only that session can stop it"))
             #expect(await fixture.runtime.persistentProcessesByFeatureID.isEmpty)
-            #expect(fixture.share.activeOwner() == other)
+            #expect(fixture.share.activeCapture()?.owner == other)
             #expect(fixture.runtime.screenCaptureStopRequestCount == 0)
 
             // The owner of the share, by contrast, does reach the feature.
@@ -431,7 +431,7 @@ extension ScreenShareGateTests {
             let reached = await fixture.execute(screenCall("stop"))
             #expect(!reached.output.contains("only that session can stop it"))
             #expect(await fixture.runtime.persistentProcessesByFeatureID.count == 1)
-            #expect(fixture.share.activeOwner() == nil)
+            #expect(fixture.share.activeCapture()?.owner == nil)
         }
     }
 
@@ -449,7 +449,7 @@ extension ScreenShareGateTests {
                 ) { _ in
                     SwiftFeatureInvocationResult(output: output, attachments: [])
                 }
-                #expect(fixture.share.activeOwner() == owner, "\(output.debugDescription) keeps the share")
+                #expect(fixture.share.activeCapture()?.owner == owner, "\(output.debugDescription) keeps the share")
             }
 
             _ = try await fixture.executor.trackingScreenShare(
@@ -458,7 +458,7 @@ extension ScreenShareGateTests {
             ) { _ in
                 featureResult(streaming: false)
             }
-            #expect(fixture.share.activeOwner() == nil)
+            #expect(fixture.share.activeCapture()?.owner == nil)
         }
     }
 }

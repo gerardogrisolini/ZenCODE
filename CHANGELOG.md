@@ -10,6 +10,85 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Added
+
+- **Feature authors:** a tool declares in `hostContract` what its host needs to
+  know: whether to ask a preflight before each call, whether the call only reads
+  or verifies the workspace, which files it edits, and whether it shares live
+  frames with the model. An MCP bridge declares it in
+  `MCPFeatureConfiguration.hostContract(for:)`. Adopted features keep it.
+- **Feature authors:** `FeatureTool.preflight` says which authorization a call
+  needs (`FeatureToolPreflight`, the `--preflight` command and the `preflight`
+  operation), and an output conforming to
+  `FeatureInvocationVerificationProviding` states what a build or a test verified
+  (`FeatureInvocationVerification`).
+- **Feature authors:** a `host` block in `feature-distribution.json` or
+  `feature.json` declares what concerns the whole feature: `/tools` aliases and
+  earlier IDs, tools that always need consent (a `feature.json` adds only tools
+  its own feature serves), and live-frame tools (`liveFrameTools`). Catalog
+  features also declare, in `feature-distribution.json` only, their services
+  (such as mail delivery), recommended profiles, the usage descriptions of the
+  app, their directories in the support directory (ASCII names), and the files
+  their tools touch (`toolFileAccess`), which presents in ACP the calls that
+  carry no contract. `feature.promote` merges the source's block into the
+  published one key by key, never drops a published `consentRequiredTools`
+  name, and leaves out, with a warning, the keys that count only in the catalog.
+
+### Changed
+
+- **Update your installed features with `zen --setup`.** ZenCODE now knows no
+  optional feature by name: each one declares its consent, the files it changes,
+  its verification results, and its screen sharing. Until a feature is updated:
+  every `git.push`, `git.restore`, and `macos.run` call asks for permission,
+  showing the tool and its arguments; a `start` of `macos.screen` asks you to
+  update the feature; and memory learns nothing from turns that use
+  `swift-tools` or `git-tools`. Scheduled-prompt mail keeps working.
+- When a scheduled prompt's mail cannot be sent, the line on standard error
+  reads `ZenCODE: mail delivery to <address> failed: <reason>` instead of
+  `ZenCODE: Mail.app delivery to <address> failed: <reason>`. Without a feature
+  that can send it, the reason is now ``no installed and enabled feature can
+  send mail (install or enable the macOS feature with `zen --setup`)``.
+- A tool of a feature whose tool list cannot be read, or does not arrive within
+  the feature's call timeout, asks for permission.
+- A feature package listed without an installed copy, in a host without a
+  feature runtime, also asks for access to the workspace folder, as installed
+  ones already did.
+- In `/tools` and in agent profiles, an exact key, name, or alias wins over the
+  prefix of another key.
+- The recommended profiles name `feature:macos-tools`; `feature:macOS` in a saved
+  profile still selects it.
+- The feature catalog is read from the files generated from each
+  `feature-distribution.json`, and `feature.promote` updates only those files.
+- The texts of **Clean support directory** name no particular feature, and
+  `zen --help` no longer mentions Figma MCP tools.
+- **Breaking:** **Integrators:** `DirectToolExecutor.destructiveGatedToolNames`,
+  `ChatToolConsentAuthorizer.gatedToolNames`, and
+  `LocalExecPermissionAuthorizer.gatedToolNames` are removed, and the authorizer
+  asks every request it receives, whatever tool it names, unless an earlier
+  decision covers it. `FeaturePersistentRequest.Operation` has the new case
+  `preflight`.
+- **Integrators:** a `FeaturePersistentProcess` request with a timeout waits at
+  most that long behind a request without one, then fails with `.timedOut`.
+
+### Fixed
+
+- The permission request of `git.push` showed `refspec` although the `branch`
+  argument was pushed when both were given, and did not show `--tags`,
+  `--set-upstream`, or a different repository directory.
+- `macos.run` typed control characters that can submit a line in a terminal
+  without asking for permission.
+- From Telegram, access to the workspace folder was granted without asking.
+- A long permission request sent to Telegram outside a turn lost the end of its
+  command and the reply commands without saying so; it is now sent whole, in
+  several messages.
+- Without an interactive terminal, the message of a blocked operation other than
+  `local.exec` advised to pre-approve it with **Always**, which lasts only for
+  the session that chose it.
+- `feature.promote` with `overwrite=true` can promote again a feature that the
+  checkout's catalog already holds.
+- **Clean support directory** splits paths byte by byte, so a symbolic link
+  before a name that starts with a combining mark is found and left in place.
+
 ## [11.1.0] - 2026-12-23
 
 ### Added

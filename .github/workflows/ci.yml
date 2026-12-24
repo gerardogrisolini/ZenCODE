@@ -49,6 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           swiftc \
+            Sources/ZenPackageMetadata/ZenFeatureCatalogRenderer.swift \
             Scripts/GenerateFeatureCatalog.swift \
             -o "$RUNNER_TEMP/generate-feature-catalog"
           "$RUNNER_TEMP/generate-feature-catalog" --check

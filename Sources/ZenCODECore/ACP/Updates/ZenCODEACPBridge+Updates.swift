@@ -338,7 +338,7 @@ extension ZenCODEACPBridge {
     /// The ACP `title` of a tool call: readable, set once on the `tool_call`
     /// and never changed by the completion, and always naming the tool that
     /// runs: `<tool.name> <target>` (`local.exec git diff --check HEAD`,
-    /// `local.read Sources/App.swift`, `xcode.XcodeRead App/main.swift`),
+    /// `local.read Sources/App.swift`, `sample.read App/main.swift`),
     /// or the name alone when no safe argument target exists. It is the
     /// title every other channel shows (``ToolCallPresentation/toolTitle(for:)``):
     /// the target keeps the safe fallbacks of the compact presentation, and

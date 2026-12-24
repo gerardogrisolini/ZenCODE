@@ -40,7 +40,8 @@ public enum XcodeToolsFeatureRunner {
             description: XcodeToolIntegration.publicDescription(tool.description),
             inputSchema: tool.inputSchema,
             outputSchema: tool.outputSchema,
-            presentation: presentation
+            presentation: presentation,
+            hostContract: XcodeToolIntegration.hostContract(for: tool.name)
         )
         return FeatureToolDescriptor(
             toolDescriptor: descriptor,
@@ -217,6 +218,10 @@ struct XcodeFeatureConfiguration: MCPFeatureConfiguration, PersistentMCPFeatureC
 
     func presentation(for tool: ToolDescriptor) -> ToolPresentationDefinition {
         XcodeToolIntegration.presentation(for: tool)
+    }
+
+    func hostContract(for tool: ToolDescriptor) -> ToolHostContract? {
+        XcodeToolIntegration.hostContract(for: tool.name)
     }
 }
 

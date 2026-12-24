@@ -16,12 +16,15 @@ extension SupportDirectoryArchive {
     /// Records every regular file (hidden and nested) in sorted order. A symbolic
     /// link outside the silent exclusions is recorded as skipped instead of
     /// failing the walk; it is never followed, so a link to a directory is not
-    /// traversed.
+    /// traversed. `supportDirectories` are the directories the features
+    /// declare, whose run-time entries are among the silent exclusions.
     static func collectExportEntries(
         sourceURL: URL,
         archiveURL: URL,
         additionalExcludedArchiveURL: URL?,
-        fileManager: FileManager
+        fileManager: FileManager,
+        supportDirectories: [SwiftFeatureHostDeclaration.SupportDirectory] =
+            SwiftBundledFeatureCatalog.supportDirectories
     ) throws -> ExportCollection {
         var excludedPaths = Set(
             temporaryArtifactPaths(in: sourceURL).map(\.path)
@@ -47,13 +50,13 @@ extension SupportDirectoryArchive {
             return components.count == 2 && components[0] == featuresDirectoryName
         }
 
-        /// Whether `directoryURL` is `<sourceURL>/browser`, the root of the
-        /// dedicated Chrome profile. Compares path components relative to the
-        /// source, so trailing slashes never matter.
-        func isBrowserProfileDirectory(_ directoryURL: URL) -> Bool {
-            let components = relativePath(of: directoryURL.path).split(separator: "/")
-            return components.count == 1 && components[0] == browserDirectoryName
-        }
+        /// The run-time entries of each declared directory, by its path
+        /// components relative to the source.
+        let runtimeEntryNames: [[String]: Set<String>] = DeclaredSupportDirectory
+            .validated(supportDirectories)
+            .reduce(into: [:]) { result, directory in
+                result[directory.components, default: []].formUnion(directory.archiveExcludedEntries)
+            }
 
         var entries: [ManifestEntry] = []
         var skippedSymbolicLinks: [SkippedSymbolicLink] = []
@@ -62,6 +65,11 @@ extension SupportDirectoryArchive {
             let children = try fileManager.contentsOfDirectory(
                 atPath: directoryURL.path
             )
+            // Compares path components relative to the source, so trailing
+            // slashes never matter.
+            let runtimeEntries = runtimeEntryNames[
+                relativePath(of: directoryURL.path).split(separator: "/").map(String.init)
+            ] ?? []
             for child in children.sorted() {
                 let childURL = directoryURL.appendingPathComponent(child)
                 // Skip anything in the reserved `.zencode-import-` namespace (import
@@ -88,12 +96,11 @@ extension SupportDirectoryArchive {
                     || !isFeaturePackageDirectory(directoryURL) else {
                     continue
                 }
-                // Chrome's per-run state at the browser profile root
-                // (`browser/RunningChromeVersion`, `Singleton*`, ...) is
-                // recreated at every launch and may be a dangling symlink;
-                // it never enters a backup, whatever its file type.
-                guard !browserRuntimeEntryNames.contains(child)
-                    || !isBrowserProfileDirectory(directoryURL) else {
+                // The per-run state a feature declares at the root of its
+                // directory is recreated at every launch and may be a
+                // dangling symlink; it never enters a backup, whatever its
+                // file type.
+                guard !runtimeEntries.contains(child) else {
                     continue
                 }
                 let values = try childURL.resourceValues(

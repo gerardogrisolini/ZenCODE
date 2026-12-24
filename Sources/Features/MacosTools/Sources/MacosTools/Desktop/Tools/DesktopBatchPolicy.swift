@@ -7,13 +7,11 @@ import ToolCore
 /// budget, the summary, and the reduction of the steps to the response size
 /// budget. `DesktopController.runBatch` only runs the steps.
 ///
-/// ZenCODE asks for the operator's consent by looking only at the top-level
-/// `action` of a macos.run call and at its arguments
-/// (`DirectToolExecutor+DesktopGating.swift` in the runtime): a batch is seen
-/// there as `batch`, never as its steps. So a step must never run an action or
-/// a shape that the gate stops, or that could ever need consent: the
-/// allowlist is closed, and the shapes it refuses stay refused even where the
-/// gate would let them through.
+/// The operator's consent is asked once per macos.run call, for its top-level
+/// `action` (`DesktopConsentPolicy`), never for the steps of a batch. So a step
+/// must never run an action or a shape that needs consent, or that could ever
+/// need it: the allowlist is closed, and the shapes it refuses stay refused even
+/// where `DesktopConsentPolicy` would let them through.
 enum DesktopBatchPolicy {
     static let maximumSteps = 20
     static let stepCountRange = 1...maximumSteps
@@ -32,8 +30,7 @@ enum DesktopBatchPolicy {
     /// it is added here on purpose. Every one of them runs without operator
     /// consent in every shape a step accepts (`refusal(of:)` removes the
     /// shapes that would not). wait_for and read_text only read the desktop, so
-    /// they are allowed: the runtime gate (`DirectToolExecutor+DesktopGating`)
-    /// stops neither.
+    /// they are allowed: `DesktopConsentPolicy` asks for neither.
     static let allowedActions: Set<DesktopAction> = [
         .permissions, .systemInfo, .listApps, .listWindows, .listElements, .readText,
         .pressElement, .focusElement, .setValue,
@@ -62,11 +59,11 @@ enum DesktopBatchPolicy {
         }
     }
 
-    /// Characters a type_text step must not contain: line breaks press Return,
-    /// which can submit a command and is gated like local.exec at the top level,
-    /// and the other control characters are sent as text that a terminal may
-    /// take as a key that submits or edits the line (Control-O runs it in
-    /// bash). Tabs stay allowed.
+    /// Characters a type_text step must not contain, and that need consent at the
+    /// top level: line breaks press Return, which can submit a command, and the
+    /// other control characters are sent as text that a terminal may take as a
+    /// key that submits or edits the line (Control-O runs it in bash). Tabs stay
+    /// allowed.
     static func isRefusedInTypedText(_ scalar: Unicode.Scalar) -> Bool {
         if scalar == "\t" { return false }
         if scalar.properties.generalCategory == .control { return true }

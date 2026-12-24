@@ -7,6 +7,7 @@
 
 import Foundation
 import ToolCore
+import ZenPackageMetadata
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
@@ -47,6 +48,7 @@ extension SwiftFeatureRuntime {
         return await promotionReport(
             source: source,
             target: target,
+            staged: staged,
             catalogUpdates: catalogUpdates,
             preflight: preflight
         )
@@ -80,7 +82,9 @@ extension SwiftFeatureRuntime {
         let stagingURL: URL
         let packageURL: URL
         let stagedManifestURL: URL
-        let metadata: PromotionCatalogMetadata
+        let record: ZenFeatureCatalogRecord
+        /// The catalog-only `host` keys of the source, which are not published.
+        let ignoredHostKeys: [String]
     }
 
     /// Staged validation and the optional build and `--list-tools` results.
@@ -251,7 +255,7 @@ extension SwiftFeatureRuntime {
         let normalizedPackage = try Self.normalizedPromotionPackageManifest(rewritten, packageURL: packageURL)
         try normalizedPackage.write(to: packageURL, atomically: true, encoding: .utf8)
 
-        let productName = PromotionCatalogMetadata.productName(
+        let productName = Self.promotionProductName(
             manifest: source.manifest,
             packageContents: normalizedPackage,
             fallback: source.id
@@ -267,24 +271,18 @@ extension SwiftFeatureRuntime {
                 "Feature promotion requires an explicit Linux decision (linux=true or linux=false)."
             )
         }
-        let metadata = try PromotionCatalogMetadata(
-            id: source.id,
-            manifest: source.manifest,
-            packageContents: normalizedPackage,
-            sourceRelativePath: sourceRelativePath,
-            isInstalledOnLinux: linux,
-            productName: productName
-        )
         let distributionURL = stagingURL.appendingPathComponent(
             SwiftFeatureRegistry.distributionManifestFilename
         )
+        let (host, ignoredHostKeys) = try promotionHostBlock(source: source, target: target)
         let distributionData = try Self.promotionDistributionManifestData(
             sourceManifest: source.manifest,
             productName: productName,
             sourceRelativePath: sourceRelativePath,
             isInstalledOnLinux: linux,
-            normalizedDescription: metadata.description,
-            normalizedToolNamePrefixes: metadata.toolNamePrefixes
+            normalizedDescription: Self.promotionDescription(manifest: source.manifest),
+            normalizedToolNamePrefixes: Self.promotionToolNamePrefixes(manifest: source.manifest, id: source.id),
+            host: host
         )
         try distributionData.write(to: distributionURL, options: [.atomic])
 
@@ -294,8 +292,72 @@ extension SwiftFeatureRuntime {
             stagingURL: stagingURL,
             packageURL: packageURL,
             stagedManifestURL: stagedManifestURL,
-            metadata: metadata
+            record: try ZenFeatureCatalogRecord(json: distributionData),
+            ignoredHostKeys: ignoredHostKeys
         )
+    }
+
+    /// The `host` block of the promoted feature: the keys of its `feature.json`
+    /// over those already published in the checkout, so that a key the source
+    /// does not declare keeps its published value. `consentRequiredTools` is
+    /// the union of both: a promotion can add a tool that needs consent, never
+    /// take out a published one.
+    ///
+    /// The catalog-only keys of the source declare nothing before the promotion
+    /// and do not start to with it: they keep their published value too, and
+    /// `ignoredKeys` names them.
+    private func promotionHostBlock(
+        source: PromotionSource,
+        target: PromotionTarget
+    ) throws -> (block: Any?, ignoredKeys: [String]) {
+        let manifest = try promotionManifestObject(at: source.manifestURL)
+        var declared = manifest?["host"].flatMap { $0 is NSNull ? nil : $0 }
+        var ignoredKeys: [String] = []
+        if let block = declared as? [String: Any] {
+            let catalogOnlyKeys = SwiftFeatureHostDeclaration.catalogOnlyKeys
+            ignoredKeys = block.filter { catalogOnlyKeys.contains($0.key) && !($0.value is NSNull) }.keys.sorted()
+            let publishable = block.filter { !catalogOnlyKeys.contains($0.key) }
+            declared = publishable.isEmpty ? nil : publishable
+        }
+        let published = try publishedPromotionHostBlock(id: source.id, target: target)
+        return (Self.mergedPromotionHostBlock(published: published, declared: declared), ignoredKeys)
+    }
+
+    /// The `host` block the checkout already has for the feature `id`: that of
+    /// the package at the destination, or that of its catalog record when the
+    /// destination has no package, or the one of another feature.
+    private func publishedPromotionHostBlock(id: String, target: PromotionTarget) throws -> Any? {
+        let distribution = try promotionManifestObject(
+            at: target.destinationURL.appendingPathComponent(SwiftFeatureRegistry.distributionManifestFilename)
+        )
+        if let distribution, distribution["id"] as? String == id {
+            return distribution["host"].flatMap { $0 is NSNull ? nil : $0 }
+        }
+        return try promotionCatalogRecords(at: Self.promotionDeclarativeCatalogURL(rootURL: target.rootURL))
+            .first { $0.id == id }?
+            .host
+    }
+
+    private func promotionManifestObject(at url: URL) throws -> [String: Any]? {
+        guard fileManager.fileExists(atPath: url.path) else {
+            return nil
+        }
+        return try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
+    }
+
+    private static func mergedPromotionHostBlock(published: Any?, declared: Any?) -> Any? {
+        guard let published = published as? [String: Any], let block = declared as? [String: Any] else {
+            // With one block there is nothing to merge; a block that is not an
+            // object is left for the catalog record to refuse.
+            return declared ?? published
+        }
+        var merged = published.merging(block.filter { !($0.value is NSNull) }) { _, new in new }
+        let consentKey = "consentRequiredTools"
+        if let kept = published[consentKey] as? [String] {
+            let added = block[consentKey] as? [String] ?? []
+            merged[consentKey] = kept + added.filter { !kept.contains($0) }
+        }
+        return merged
     }
 
     private func preflightStagedPackage(
@@ -375,7 +437,7 @@ extension SwiftFeatureRuntime {
         transactionURL: URL
     ) async throws -> [PromotionCatalogUpdate] {
         let catalogUpdates = try preparePromotionCatalogUpdates(
-            metadata: staged.metadata,
+            record: staged.record,
             rootURL: target.rootURL,
             overwrite: target.overwrite
         )
@@ -434,6 +496,7 @@ extension SwiftFeatureRuntime {
     private func promotionReport(
         source: PromotionSource,
         target: PromotionTarget,
+        staged: PromotionStagedPackage,
         catalogUpdates: [PromotionCatalogUpdate],
         preflight: PromotionPreflight
     ) async -> SwiftFeaturePromotionReport {
@@ -444,6 +507,13 @@ extension SwiftFeatureRuntime {
         var warnings: [String] = []
         if source.manifest.generated?.promotionReady != true {
             warnings.append("This package predates promotion-ready scaffolds; its origin was preserved in feature-distribution.json.")
+        }
+        if !staged.ignoredHostKeys.isEmpty {
+            warnings.append(
+                "These host keys of feature.json count only in the catalog and were not published: "
+                    + staged.ignoredHostKeys.joined(separator: ", ")
+                    + ". To declare them, edit feature-distribution.json and regenerate the catalog."
+            )
         }
         if target.branch == "main" {
             warnings.append("Promotion was prepared on main; review the changes and create a feature branch before committing.")

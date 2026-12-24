@@ -10,7 +10,7 @@ import Foundation
 import FeatureKit
 
 extension SwiftToolsSupport {
-    private static func headerLines(_ result: FeatureProcessResult, command: String, success: String = "success") -> [String] {
+    static func headerLines(_ result: FeatureProcessResult, command: String, success: String = "success") -> [String] {
         let status = result.timedOut
             ? "timed_out"
             : "\(result.exitCode == 0 ? success : "failed") (exit \(result.exitCode))"

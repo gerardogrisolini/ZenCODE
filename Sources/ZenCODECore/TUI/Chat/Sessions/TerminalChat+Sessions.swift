@@ -182,7 +182,8 @@ extension TerminalChat {
             argumentsObject: [:],
             argumentsJSON: "{}",
             descriptorTitle: descriptor?.title,
-            presentation: descriptor?.presentation
+            presentation: descriptor?.presentation,
+            hostContract: descriptor?.hostContract
         )
         await writeToolCallCompleted(
             toolCall,
@@ -222,7 +223,8 @@ extension TerminalChat {
             argumentsObject: toolArgumentsObject(from: toolCall.argumentsJSON),
             argumentsJSON: toolCall.argumentsJSON,
             descriptorTitle: descriptor?.title,
-            presentation: descriptor?.presentation
+            presentation: descriptor?.presentation,
+            hostContract: descriptor?.hostContract
         )
     }
 

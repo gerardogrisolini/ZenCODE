@@ -43,7 +43,7 @@ extension ScreenFrameInjectionTests {
             #expect(try canonicalJSON(try #require(framedBody["messages"]))
                 == canonicalJSON(RemoteGenerationClient.chatCompletionsMessages(
                     plainMessages,
-                    appendingScreenAttachment: .frame(frame)
+                    appendingScreenAttachment: .frame(frame, SampleScreen.source)
                 )))
             var withoutFrame = framedBody
             withoutFrame["messages"] = plainMessages
@@ -219,11 +219,11 @@ extension ScreenFrameInjectionTests {
             let expected: Any = kind == .responses
                 ? RemoteGenerationClient.responsesInput(
                     try #require(baseline[key] as? [Any]),
-                    appendingScreenAttachment: .frame(frame)
+                    appendingScreenAttachment: .frame(frame, SampleScreen.source)
                 )
                 : RemoteGenerationClient.anthropicMessages(
                     try #require(baseline[key] as? [[String: Any]]),
-                    appendingScreenAttachment: .frame(frame)
+                    appendingScreenAttachment: .frame(frame, SampleScreen.source)
                 )
             #expect(try canonicalJSON(try #require(framed[key])) == canonicalJSON(expected))
             var withoutFrame = framed
@@ -233,7 +233,7 @@ extension ScreenFrameInjectionTests {
     }
 
     @Test(arguments: [false, true])
-    func aRequestAfterADesktopActionSaysWhetherItsFrameIsNewer(anthropicSubscription: Bool) async throws {
+    func aRequestAfterAFrameChangingCallSaysWhetherItsFrameIsNewer(anthropicSubscription: Bool) async throws {
         try await withRemoteClients(
             kind: anthropicSubscription ? .anthropicMessages : .chatCompletions,
             responder: RecordingHTTPServer.textResponder
@@ -247,7 +247,7 @@ extension ScreenFrameInjectionTests {
             share.receiveForCapture(SampleScreen.event(sequence: 1))
             // An action that ended a minute ago with no frame since: the
             // request does not wait, and says that its frame is older.
-            #expect(share.markDesktopAction(for: owner, at: ContinuousClock.now.advanced(by: .seconds(-60))))
+            #expect(share.markFrameChangingCall(for: owner, at: ContinuousClock.now.advanced(by: .seconds(-60))))
             _ = try await fixture.turn(client, sessionID: sessionID, prompt: "Chiusa?")
             share.receiveForCapture(SampleScreen.event(sequence: 2))
             _ = try await fixture.turn(client, sessionID: sessionID, prompt: "E ora?")
@@ -257,10 +257,16 @@ extension ScreenFrameInjectionTests {
             let older = text(requests[0].body)
             let newer = text(requests[1].body)
             #expect(older.contains("frame 1 captured"))
-            #expect(older.contains(RemoteGenerationClient.screenFrameOlderThanActionNote))
+            #expect(older.contains(RemoteGenerationClient.screenFrameOlderThanActionNote(
+                toolName: "sample.control", hint: "Look again with sample.control."
+            )))
             #expect(newer.contains("frame 2 captured"))
-            #expect(newer.contains(RemoteGenerationClient.screenFrameNewerThanActionNote))
-            #expect(!newer.contains(RemoteGenerationClient.screenFrameOlderThanActionNote))
+            #expect(newer.contains(RemoteGenerationClient.screenFrameNewerThanActionNote(
+                toolName: "sample.control"
+            )))
+            #expect(!newer.contains(RemoteGenerationClient.screenFrameOlderThanActionNote(
+                toolName: "sample.control", hint: "Look again with sample.control."
+            )))
 
             // Only the requests carry it, never the history.
             let history: [String]
@@ -273,7 +279,7 @@ extension ScreenFrameInjectionTests {
                 history = []
             }
             #expect(!history.isEmpty)
-            #expect(!history.contains { $0.contains("macos.run action ended") })
+            #expect(!history.contains { $0.contains("sample.control action ended") })
         }
     }
 
@@ -302,12 +308,12 @@ extension ScreenFrameInjectionTests {
             #expect(blocks[0]["text"] as? String == "Cosa vedi?")
             #expect(blocks[0]["cache_control"] != nil)
             #expect(blocks[1]["cache_control"] == nil)
-            #expect((blocks[1]["text"] as? String)?.contains(RemoteGenerationClient.screenGuidance) == true)
+            #expect((blocks[1]["text"] as? String)?.contains(SampleScreen.guidance) == true)
             #expect(blocks[2]["type"] as? String == "image")
             #expect(blocks[2]["cache_control"] == nil)
             #expect(try canonicalJSON(messages) == canonicalJSON(RemoteGenerationClient.anthropicMessages(
                 try #require(baseline["messages"] as? [[String: Any]]),
-                appendingScreenAttachment: .frame(frame)
+                appendingScreenAttachment: .frame(frame, SampleScreen.source)
             )))
             var withoutFrame = framed
             withoutFrame["messages"] = baseline["messages"]
@@ -382,11 +388,11 @@ extension ScreenFrameInjectionTests {
                 let owner = try await fixture.openShare(on: backend, sessionID: sessionID)
                 let runtime = fixture.runtime(of: backend)
                 #expect(runtime.screenCaptureStopRequestCount == 0)
-                #expect(runtime.screenShare.activeOwner() == owner)
+                #expect(runtime.screenShare.activeCapture()?.owner == owner)
 
                 await backend.shutdown()
 
-                #expect(runtime.screenShare.activeOwner() == nil)
+                #expect(runtime.screenShare.activeCapture()?.owner == nil)
                 let stopRequested = try await waitForStopRequest(of: runtime)
                 #expect(stopRequested)
             }

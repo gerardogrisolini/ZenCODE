@@ -116,11 +116,8 @@ extension ZenAppInstallation {
     ///
     /// - live voice, which records the microphone, and the transcription of
     ///   Telegram voice messages;
-    /// - the `macos.*` tools, which belong to the `macOS` feature that the
-    ///   Assistant profile uses on macOS: Calendars and Reminders through
-    ///   EventKit (the full-access keys and the earlier ones, which `tccd`
-    ///   still checks), Contacts, and the Apple Events that drive Mail,
-    ///   Messages, Notes, and Photos.
+    /// - the permissions that the features declare for their own tools (see
+    ///   ``addUsageDescriptions(_:to:)``).
     static func applicationBundleInfo(version: String, hasIcon: Bool) -> [String: Any] {
         var info: [String: Any] = [
             "CFBundleDevelopmentRegion": "en",
@@ -134,21 +131,26 @@ extension ZenAppInstallation {
             "CFBundleVersion": version,
             "LSApplicationCategoryType": "public.app-category.developer-tools",
             "LSMinimumSystemVersion": applicationMinimumSystemVersion,
-            "NSAppleEventsUsageDescription": "ZenCODE controls Mail, Messages, Notes, and Photos for the macos.* tools.",
-            "NSCalendarsFullAccessUsageDescription": "ZenCODE reads and changes your events for the macos.calendar tool.",
-            "NSCalendarsUsageDescription": "ZenCODE reads and changes your events for the macos.calendar tool.",
-            "NSContactsUsageDescription": "ZenCODE reads and changes your contacts for the macos.contacts tool.",
             "NSHighResolutionCapable": true,
             "NSMicrophoneUsageDescription": "ZenCODE listens to the microphone in live voice.",
             "NSPrincipalClass": "NSApplication",
-            "NSRemindersFullAccessUsageDescription": "ZenCODE reads and changes your reminders for the macos.reminders tool.",
-            "NSRemindersUsageDescription": "ZenCODE reads and changes your reminders for the macos.reminders tool.",
             "NSSpeechRecognitionUsageDescription": "ZenCODE turns Telegram voice messages into text."
         ]
+        addUsageDescriptions(SwiftBundledFeatureCatalog.applicationUsageDescriptions, to: &info)
         if hasIcon {
             info["CFBundleIconFile"] = applicationIconName
         }
         return info
+    }
+
+    /// Adds to `info` the usage descriptions the features declare. Only
+    /// `NS…UsageDescription` keys are taken, so a declaration cannot change
+    /// anything else of the bundle, and a key already there is kept.
+    static func addUsageDescriptions(_ declared: [String: String], to info: inout [String: Any]) {
+        for (key, description) in declared
+        where key.hasPrefix("NS") && key.hasSuffix("UsageDescription") && info[key] == nil {
+            info[key] = description
+        }
     }
 
     /// The `CFBundleIdentifier` of the bundle at `bundle`; `nil` when it has

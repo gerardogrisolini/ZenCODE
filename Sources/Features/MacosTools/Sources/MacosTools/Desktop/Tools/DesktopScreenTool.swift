@@ -55,6 +55,16 @@ struct DesktopScreenTool: FeatureTool {
         summary: ToolPresentationSummaryDefinition(value: .resultSummary(), strategy: .firstLine, label: "summary")
     )
 
+    /// The host never names the tools: these texts, which it shows to the model
+    /// next to its own, do.
+    static var hostContract: ToolHostContract? {
+        ToolHostContract(liveFrames: ToolLiveFrameSource(
+            guidance: "For requested desktop control, prefer Accessibility elements. Otherwise, when macos.run supports coordinate_space=screen_normalized, use fractions of the whole frame (0 to 1 from top left) for pointer actions, never JPEG pixels as desktop points. Check the result with wait_for or a newer frame instead of repeated screenshots.",
+            staleFrameHint: "Verify the real state with macos.run (wait_for, list_windows, list_elements) before repeating or forcing it.",
+            unsupportedModelHint: "use macos.run with action=screenshot to see the screen instead."
+        ))
+    }
+
     func run(_ input: ScreenStreamInput, context: FeatureContext) async throws -> ScreenStreamOutput {
         switch input.action {
         case .start:

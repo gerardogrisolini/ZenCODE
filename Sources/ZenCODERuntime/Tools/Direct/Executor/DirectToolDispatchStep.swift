@@ -16,8 +16,8 @@ enum DirectToolDispatchStep: CaseIterable, Sendable {
     case localExec
     /// `exec.job`, on processes already authorized through `local.exec`.
     case execJob
-    /// Operator consent for a destructive name, before any step can run it.
-    case destructiveGate
+    /// The user's consent, when the call needs it, before any step can run it.
+    case consentGate
     /// The in-process Files, Search, and Text tools.
     case coreLocalTool
     /// Tools of the session's (or the global) provider registry.
@@ -61,9 +61,10 @@ enum DirectToolDispatchStep: CaseIterable, Sendable {
                 return directlyAllowed && toolName == "local.exec"
             case .execJob:
                 return directlyAllowed && DirectExecJobRuntime.isExecJobToolName(toolName)
-            case .destructiveGate:
-                return (directlyAllowed || featureAllowed)
-                    && DirectToolExecutor.destructiveGatedToolNames.contains(toolName)
+            case .consentGate:
+                // Whether the call needs consent depends on the feature that
+                // serves it, so the step itself decides.
+                return directlyAllowed || featureAllowed
             case .coreLocalTool, .providerRegistry, .mcp:
                 return directlyAllowed
             case .featureManagement:

@@ -51,6 +51,20 @@ public struct FeatureErrorResponse: Codable, Sendable {
     }
 }
 
+/// Canonical response to a preflight request. A failed preflight is answered
+/// with a ``FeatureErrorResponse``, which decodes here as `ok == false`.
+public struct FeaturePreflightResponse: Codable, Sendable {
+    public let ok: Bool
+    public let preflight: FeatureToolPreflight?
+    public let error: String?
+
+    public init(preflight: FeatureToolPreflight) {
+        self.ok = true
+        self.preflight = preflight
+        self.error = nil
+    }
+}
+
 /// Canonical successful invocation response for output that can be encoded
 /// directly rather than passed through as already-encoded JSON.
 public struct FeatureInvocationResponse<Output: Encodable & Sendable>: Encodable, Sendable {

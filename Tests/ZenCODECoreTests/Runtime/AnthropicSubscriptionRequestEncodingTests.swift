@@ -227,7 +227,7 @@ struct AnthropicSubscriptionRequestEncodingTests {
     func screenFrameFollowsTheCacheBreakpoint(_ golden: GoldenCase) throws {
         let parts = golden.parts
         let encoded = parts.encoded
-        let attachment = RemoteScreenAttachment.frame(Self.screenFrame)
+        let attachment = RemoteScreenAttachment.frame(Self.screenFrame, SampleScreen.source)
         let sent = try parts.sent(encoded, screenAttachment: attachment)
         let framedMessages = RemoteGenerationClient.anthropicMessages(
             parts.messages,
@@ -256,7 +256,7 @@ struct AnthropicSubscriptionRequestEncodingTests {
         #expect(frameBlocks.allSatisfy { $0["cache_control"] == nil })
         #expect(frameBlocks[0]["type"] as? String == "text")
         #expect(frameBlocks[0]["text"] as? String
-            == RemoteGenerationClient.screenFrameLabel(for: Self.screenFrame))
+            == RemoteGenerationClient.screenFrameLabel(for: Self.screenFrame, from: SampleScreen.source))
         #expect(frameBlocks[1]["type"] as? String == "image")
         let source = try #require(frameBlocks[1]["source"] as? [String: Any])
         #expect(source["media_type"] as? String == "image/jpeg")

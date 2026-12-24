@@ -8,12 +8,21 @@ public struct ZenBundledFeatureMetadata: Sendable, Equatable, Hashable {
     public let productName: String
     public let sourceRelativePath: String
     public let isInstalledOnLinux: Bool
+    /// The whole catalog record as compact JSON with sorted keys.
+    public let declarationJSON: String
 
-    public init(id: String, productName: String, sourceRelativePath: String, isInstalledOnLinux: Bool) {
+    public init(
+        id: String,
+        productName: String,
+        sourceRelativePath: String,
+        isInstalledOnLinux: Bool,
+        declarationJSON: String
+    ) {
         self.id = id
         self.productName = productName
         self.sourceRelativePath = sourceRelativePath
         self.isInstalledOnLinux = isInstalledOnLinux
+        self.declarationJSON = declarationJSON
     }
 }
 
@@ -26,72 +35,84 @@ public enum ZenBundledFeatureCatalog {
             productName: "browser-tools-feature",
             sourceRelativePath: "Sources/Features/BrowserTools",
             isInstalledOnLinux: true,
+            declarationJSON: "{\"description\":\"Search Google and visit pages using a real Chrome browser.\",\"discoversToolsAtRuntime\":true,\"host\":{\"selectionAliases\":[\"browser\"],\"supportDirectories\":[{\"archiveExcludedEntries\":[\"RunningChromeVersion\",\"DevToolsActivePort\",\"SingletonLock\",\"SingletonSocket\",\"SingletonCookie\"],\"cleanupGroups\":[{\"detail\":\"Chrome downloads it again when needed (Gemini Nano, ~4 GB)\",\"paths\":[\"OptGuideOnDeviceModel\",\"OptGuideOnDeviceClassifierModel\",\"OptGuidePredictionModels\",\"optimization_guide_model_store\"],\"title\":\"Browser on-device AI model\"},{\"detail\":\"HTTP, code, GPU and shader caches of the browser profile; cookies, logins and settings are kept\",\"paths\":[\"Default/Cache\",\"Default/Code Cache\",\"Default/GPUCache\",\"Default/Service Worker/CacheStorage\",\"Default/Service Worker/ScriptCache\",\"GrShaderCache\",\"GraphiteDawnCache\",\"ShaderCache\",\"GPUPersistentCache\"],\"title\":\"Browser caches\"}],\"path\":\"browser\",\"processLock\":{\"entry\":\"SingletonLock\",\"processName\":\"Chrome\",\"resourceName\":\"browser profile\"}}]},\"id\":\"browser-tools\",\"invocationTimeoutSeconds\":180,\"isInstalledOnLinux\":true,\"productName\":\"browser-tools-feature\",\"sourceRelativePath\":\"Sources/Features/BrowserTools\",\"toolNamePrefixes\":[\"browser.\"]}",
         ),
         ZenBundledFeatureMetadata(
             id: "confluence-tools",
             productName: "confluence-tools-feature",
             sourceRelativePath: "Sources/Features/ConfluenceTools",
             isInstalledOnLinux: true,
+            declarationJSON: "{\"description\":\"Read Confluence Cloud documentation: spaces, search, pages, hierarchy, history, comments, and attachments.\",\"discoversToolsAtRuntime\":true,\"id\":\"confluence-tools\",\"invocationTimeoutSeconds\":180,\"isInstalledOnLinux\":true,\"productName\":\"confluence-tools-feature\",\"sourceRelativePath\":\"Sources/Features/ConfluenceTools\",\"toolNamePrefixes\":[\"confluence.\"]}",
         ),
         ZenBundledFeatureMetadata(
             id: "debug-tools",
             productName: "debug-tools",
             sourceRelativePath: "Sources/Features/DebugTools",
             isInstalledOnLinux: true,
+            declarationJSON: "{\"description\":\"Interactive debugging without Xcode on macOS and Linux through the Debug Adapter Protocol: lldb-dap, gdb, debugpy, dlv, js-debug, netcoredbg, or any custom DAP adapter.\",\"discoversToolsAtRuntime\":true,\"id\":\"debug-tools\",\"invocationTimeoutSeconds\":180,\"isInstalledOnLinux\":true,\"productName\":\"debug-tools\",\"sourceRelativePath\":\"Sources/Features/DebugTools\",\"supportsPersistentSession\":true,\"toolNamePrefixes\":[\"debug.\"]}",
         ),
         ZenBundledFeatureMetadata(
             id: "figma-tools",
             productName: "figma-tools-feature",
             sourceRelativePath: "Sources/Features/FigmaTools",
             isInstalledOnLinux: true,
+            declarationJSON: "{\"description\":\"Inspect Figma files, frames, and design data.\",\"discoversToolsAtRuntime\":true,\"host\":{\"selectionAliases\":[\"figma\"]},\"id\":\"figma-tools\",\"invocationTimeoutSeconds\":660,\"isInstalledOnLinux\":true,\"productName\":\"figma-tools-feature\",\"sourceRelativePath\":\"Sources/Features/FigmaTools\",\"toolNamePrefixes\":[\"figma.\"]}",
         ),
         ZenBundledFeatureMetadata(
             id: "git-tools",
             productName: "git-tools-feature",
             sourceRelativePath: "Sources/Features/GitTools",
             isInstalledOnLinux: true,
+            declarationJSON: "{\"description\":\"Run Git operations: status, diff, commit, branch, log, and more.\",\"discoversToolsAtRuntime\":true,\"host\":{\"consentRequiredTools\":[\"git.push\",\"git.restore\"],\"profiles\":[{\"role\":\"developer\"},{\"role\":\"builder\"},{\"role\":\"reviewer\"},{\"role\":\"tester\"},{\"role\":\"reporter\"},{\"role\":\"planner\"}],\"selectionAliases\":[\"git\"],\"toolFileAccess\":{\"git.restore\":{\"editsFilesWhen\":[\"worktree\",\"discardChanges\"],\"locations\":[{\"baseKey\":\"workingDirectory\",\"keys\":[\"paths\",\"path\"],\"style\":\"pathspec\"}]}}},\"id\":\"git-tools\",\"isInstalledOnLinux\":true,\"productName\":\"git-tools-feature\",\"sourceRelativePath\":\"Sources/Features/GitTools\",\"toolNamePrefixes\":[\"git.\"]}",
         ),
         ZenBundledFeatureMetadata(
             id: "github-tools",
             productName: "github-tools",
             sourceRelativePath: "Sources/Features/GithubTools",
             isInstalledOnLinux: true,
+            declarationJSON: "{\"description\":\"Control GitHub through the REST API: pull requests, issues, Actions runs and logs, releases, and raw API calls.\",\"discoversToolsAtRuntime\":true,\"id\":\"github-tools\",\"invocationTimeoutSeconds\":660,\"isInstalledOnLinux\":true,\"productName\":\"github-tools\",\"sourceRelativePath\":\"Sources/Features/GithubTools\",\"toolNamePrefixes\":[\"github.\"]}",
         ),
         ZenBundledFeatureMetadata(
             id: "gitlab-tools",
             productName: "gitlab-tools",
             sourceRelativePath: "Sources/Features/GitlabTools",
             isInstalledOnLinux: true,
+            declarationJSON: "{\"description\":\"Control GitLab (gitlab.com or self-managed) through the REST API v4 with a per-project login: merge requests, issues, pipelines and job logs, releases, and raw API calls.\",\"discoversToolsAtRuntime\":true,\"id\":\"gitlab-tools\",\"invocationTimeoutSeconds\":660,\"isInstalledOnLinux\":true,\"productName\":\"gitlab-tools\",\"sourceRelativePath\":\"Sources/Features/GitlabTools\",\"toolNamePrefixes\":[\"gitlab.\"]}",
         ),
         ZenBundledFeatureMetadata(
             id: "jira-tools",
             productName: "jira-tools-feature",
             sourceRelativePath: "Sources/Features/JiraTools",
             isInstalledOnLinux: true,
+            declarationJSON: "{\"description\":\"Query and manage Jira issues and projects.\",\"discoversToolsAtRuntime\":true,\"id\":\"jira-tools\",\"invocationTimeoutSeconds\":660,\"isInstalledOnLinux\":true,\"productName\":\"jira-tools-feature\",\"sourceRelativePath\":\"Sources/Features/JiraTools\",\"toolNamePrefixes\":[\"jira.\"]}",
         ),
         ZenBundledFeatureMetadata(
             id: "macos-tools",
             productName: "macos-tools-feature",
             sourceRelativePath: "Sources/Features/MacosTools",
             isInstalledOnLinux: false,
+            declarationJSON: "{\"description\":\"Personal macOS apps, desktop control, and screen sharing with the model under macos.*.\",\"discoversToolsAtRuntime\":true,\"host\":{\"applicationUsageDescriptions\":{\"NSAppleEventsUsageDescription\":\"ZenCODE controls Mail, Messages, Notes, and Photos for the macos.* tools.\",\"NSCalendarsFullAccessUsageDescription\":\"ZenCODE reads and changes your events for the macos.calendar tool.\",\"NSCalendarsUsageDescription\":\"ZenCODE reads and changes your events for the macos.calendar tool.\",\"NSContactsUsageDescription\":\"ZenCODE reads and changes your contacts for the macos.contacts tool.\",\"NSRemindersFullAccessUsageDescription\":\"ZenCODE reads and changes your reminders for the macos.reminders tool.\",\"NSRemindersUsageDescription\":\"ZenCODE reads and changes your reminders for the macos.reminders tool.\"},\"consentRequiredTools\":[\"macos.run\",\"desktop.run\"],\"legacyIDs\":[\"macOS\"],\"liveFrameTools\":[\"macos.screen\"],\"profiles\":[{\"instructions\":\"- Use `macos.run` (desktop control) only when the user asks you to operate an app's interface or no app tool covers the request.\\n- If `macos.screen` is available but inactive and seeing the screen would materially help, briefly explain why and offer screen sharing once. Start only on a direct request to watch the screen or after the user clearly accepts that offer. If declined, continue without sharing.\\n- When no `macos.*` tool is in your tool list, say that these apps are not available in this session and do not imitate them with other tools; on macOS, the feature is installed with `zen --setup` and selected with `/tools`.\\n- Pass `confirm=true` only after the user approved that exact operation in the current conversation: a changed draft, another recipient, or a repeated action needs a new approval.\\n- Write mail and messages in the user's voice.\",\"role\":\"generic\",\"section\":\"macOS apps\"}],\"selectionAliases\":[\"desktop\",\"screenshot\",\"mouse\",\"keyboard\",\"clipboard\"],\"services\":[{\"arguments\":{\"action\":\"send\",\"confirm\":true},\"kind\":\"mail.send\",\"tool\":\"macos.mail\"}]},\"id\":\"macos-tools\",\"invocationTimeoutSeconds\":180,\"isInstalledOnLinux\":false,\"productName\":\"macos-tools-feature\",\"sourceRelativePath\":\"Sources/Features/MacosTools\",\"supportsPersistentSession\":true,\"toolNamePrefixes\":[\"macos.\"]}",
         ),
         ZenBundledFeatureMetadata(
             id: "swift-tools",
             productName: "swift-tools-feature",
             sourceRelativePath: "Sources/Features/SwiftTools",
             isInstalledOnLinux: true,
+            declarationJSON: "{\"description\":\"Build, test, run, and inspect SwiftPM packages.\",\"discoversToolsAtRuntime\":true,\"host\":{\"selectionAliases\":[\"swift\",\"build\",\"test\"]},\"id\":\"swift-tools\",\"invocationTimeoutSeconds\":3660,\"isInstalledOnLinux\":true,\"productName\":\"swift-tools-feature\",\"sourceRelativePath\":\"Sources/Features/SwiftTools\",\"toolNamePrefixes\":[\"swift.\"]}",
         ),
         ZenBundledFeatureMetadata(
             id: "web-tools",
             productName: "web-tools-feature",
             sourceRelativePath: "Sources/Features/WebTools",
             isInstalledOnLinux: true,
+            declarationJSON: "{\"description\":\"Search the web and fetch pages, PDFs, and JSON as Markdown or text.\",\"discoversToolsAtRuntime\":true,\"host\":{\"profiles\":[{\"role\":\"developer\"},{\"role\":\"builder\"},{\"role\":\"planner\"},{\"instructions\":\"- Answer directly when the answer does not depend on recent or changing facts; otherwise, or when the user asks for sources, use the `web.*` tools.\",\"role\":\"generic\",\"section\":\"Questions and research\"}],\"selectionAliases\":[\"web\"]},\"id\":\"web-tools\",\"invocationTimeoutSeconds\":180,\"isInstalledOnLinux\":true,\"productName\":\"web-tools-feature\",\"sourceRelativePath\":\"Sources/Features/WebTools\",\"toolNamePrefixes\":[\"web.\"]}",
         ),
         ZenBundledFeatureMetadata(
             id: "xcode-tools",
             productName: "xcode-tools-feature",
             sourceRelativePath: "Sources/Features/XcodeTools",
             isInstalledOnLinux: false,
+            declarationJSON: "{\"description\":\"Build, test, preview, and inspect Xcode projects.\",\"discoversToolsAtRuntime\":true,\"host\":{\"toolFileAccess\":{\"xcode.XcodeMV\":{\"editsFilesWhen\":[],\"locations\":[{\"keys\":[\"sourcePath\",\"source_path\",\"from\"]},{\"keys\":[\"destinationPath\",\"destination_path\",\"to\"]}]},\"xcode.XcodeRM\":{\"editsFilesWhen\":[]},\"xcode.XcodeUpdate\":{\"editsFilesWhen\":[]},\"xcode.XcodeWrite\":{\"editsFilesWhen\":[]}}},\"id\":\"xcode-tools\",\"invocationTimeoutSeconds\":3660,\"isInstalledOnLinux\":false,\"productName\":\"xcode-tools-feature\",\"sourceRelativePath\":\"Sources/Features/XcodeTools\",\"supportsPersistentSession\":true,\"toolNameAliases\":[\"BuildProject\",\"DocumentationSearch\",\"ExecuteSnippet\",\"GetBuildLog\",\"GetTestList\",\"RenderPreview\",\"RunAllTests\",\"RunSomeTests\"],\"toolNamePrefixes\":[\"xcode.\",\"Xcode\"]}",
         )
     ]
 

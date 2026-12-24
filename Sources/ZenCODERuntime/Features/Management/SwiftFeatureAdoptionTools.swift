@@ -330,12 +330,24 @@ extension SwiftFeatureRuntime {
         if let outputSchema = tool.outputSchema?.nilIfBlank {
             object["outputSchema"] = outputSchema
         }
-        if let presentation = tool.presentation,
-           let data = try? JSONEncoder().encode(presentation),
-           let value = try? JSONDecoder().decode(JSONValue.self, from: data) {
-            object["presentation"] = value.jsonObject
+        if let presentation = jsonObject(of: tool.presentation) {
+            object["presentation"] = presentation
+        }
+        if let hostContract = jsonObject(of: tool.hostContract) {
+            object["hostContract"] = hostContract
         }
         return object
+    }
+
+    /// `value` as the JSON object a manifest holds, or `nil` for a missing one
+    /// or one that does not encode.
+    private static func jsonObject(of value: (some Encodable)?) -> Any? {
+        guard let value,
+              let data = try? JSONEncoder().encode(value),
+              let json = try? JSONDecoder().decode(JSONValue.self, from: data) else {
+            return nil
+        }
+        return json.jsonObject
     }
 
     static func adoptedDisplayName(for id: String) -> String {

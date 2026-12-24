@@ -127,13 +127,19 @@ extension SwiftFeatureRuntime {
         let quoted = swiftLiteral(productName)
         return contents.contains("name: \(quoted)")
     }
+
+    /// The `feature-distribution.json` of a promoted feature.
+    ///
+    /// `host` is the JSON object to publish as the `host` block. It is written
+    /// as given, so a field this version does not know is kept.
     static func promotionDistributionManifestData(
         sourceManifest: SwiftFeatureManifest,
         productName: String,
         sourceRelativePath: String,
         isInstalledOnLinux: Bool,
         normalizedDescription: String,
-        normalizedToolNamePrefixes: [String]
+        normalizedToolNamePrefixes: [String],
+        host: Any?
     ) throws -> Data {
         let encoded = try JSONEncoder().encode(sourceManifest)
         guard var object = try JSONSerialization.jsonObject(with: encoded) as? [String: Any] else {
@@ -146,6 +152,7 @@ extension SwiftFeatureRuntime {
         object["platforms"] = isInstalledOnLinux ? ["macOS", "linux"] : ["macOS"]
         object["description"] = normalizedDescription
         object["toolNamePrefixes"] = normalizedToolNamePrefixes
+        object["host"] = host
         if let generated = object["generated"] { object["origin"] = generated }
         object.removeValue(forKey: "enabled")
         object.removeValue(forKey: "generated")
@@ -385,10 +392,6 @@ extension SwiftFeatureRuntime {
             .replacingOccurrences(of: "\n", with: "\\n")
             .replacingOccurrences(of: "\r", with: "\\r")
         return "\"\(escaped)\""
-    }
-
-    static func swiftLiteralArray(_ values: [String]) -> String {
-        "[" + values.map(swiftLiteral).joined(separator: ", ") + "]"
     }
 
     func promotionGitChangedPaths(rootURL: URL, paths: [URL]) async -> [String] {

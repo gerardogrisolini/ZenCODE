@@ -165,7 +165,8 @@ public actor DirectMCPToolRuntime {
                 inputSchema: tool.inputSchema,
                 title: tool.title,
                 outputSchema: tool.outputSchema,
-                presentation: tool.presentation
+                presentation: tool.presentation,
+                hostContract: tool.hostContract
             )
         }
         let previousServers = servers.filter { $0.family == family }
@@ -254,7 +255,8 @@ public actor DirectMCPToolRuntime {
                     inputSchema: tool.inputSchema,
                     title: tool.title,
                     outputSchema: tool.outputSchema,
-                    presentation: tool.presentation
+                    presentation: tool.presentation,
+                    hostContract: tool.hostContract
                 )
             }
             guard isActive(shutdownFence, installationFence: installFence) else {

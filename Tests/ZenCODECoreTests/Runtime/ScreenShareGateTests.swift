@@ -4,8 +4,8 @@
 //
 //  Created by Gerardo Grisolini on 12/12/26.
 //
-//  The host side of `macos.screen`: the refusals the host decides before the
-//  feature is invoked, the order of ownership around the invocation, and the
+//  The host side of a tool that shares the screen, here one of a made-up feature:
+//  the refusals the host decides before the feature is invoked, the order of ownership around the invocation, and the
 //  release on stop, on closing the session, and on shutdown of the executor
 //  (which also stops the capture). The tool has no authorization of its own.
 //
@@ -14,6 +14,7 @@ import FeatureKit
 import Foundation
 import Synchronization
 import Testing
+import ToolCore
 @testable import ZenCODERuntime
 
 typealias Delivery = SwiftFeatureScreenShare.Delivery
@@ -52,6 +53,28 @@ struct ScreenShareGateFixture {
         await executor.execute(sessionID: sessionID, toolCall: toolCall, workingDirectory: workingDirectory)
     }
 
+    /// Like ``execute(_:sessionID:in:)``, for the calls that reach a real child.
+    /// `execute` makes the evidence of every file change of the process uncertain
+    /// while a feature runs (`OperationMutationUncertainty`): a child lasts long
+    /// enough to disturb the suites that check that evidence next to this one.
+    func dispatch(
+        _ toolCall: DirectAgentToolCall,
+        in workingDirectory: URL
+    ) async -> DirectAgentToolResult {
+        do {
+            let output = try await executor.executeThrowingResult(
+                sessionID: "session-1",
+                toolCall: toolCall,
+                workingDirectory: workingDirectory,
+                allowedToolNames: nil
+            ).output
+            return DirectAgentToolResult(output: output, summary: output)
+        } catch {
+            let output = error.localizedDescription
+            return DirectAgentToolResult(output: output, summary: output, status: .failed)
+        }
+    }
+
     var share: SwiftFeatureScreenShare { runtime.screenShare }
 
     func owner(_ sessionID: String) -> Owner {
@@ -72,20 +95,27 @@ struct ScreenShareGateFixture {
     }
 }
 
-/// The feature that serves `macos.screen`, with an executable that does not
-/// exist: a call that reaches it registers its persistent process before the
+/// The sample feature, with an executable that does not exist: a call that reaches it registers its persistent process before the
 /// start fails, so `persistentProcessesByFeatureID` tells whether the feature
 /// was reached.
-func screenFeature() -> SwiftFeatureBundle {
+func screenFeature(
+    id: String = SampleScreen.featureID,
+    toolName: String = SampleScreen.toolName,
+    contract: ToolHostContract? = SampleScreen.contract,
+    manifestHost: SwiftFeatureHostDeclaration? = nil
+) -> SwiftFeatureBundle {
     let missing = FileManager.default.temporaryDirectory
         .appendingPathComponent("screen-share-gate-\(UUID().uuidString)", isDirectory: true)
-        .appendingPathComponent(SwiftFeatureScreenShare.sourceFeatureID)
+        .appendingPathComponent(id)
     return SwiftFeatureBundle(
-        id: SwiftFeatureScreenShare.sourceFeatureID,
+        id: id,
         executableURL: missing,
-        tools: [],
-        toolNamePrefixes: ["macos."],
-        supportsPersistentSession: true
+        tools: [ToolDescriptor(
+            name: toolName, description: "Shares the screen.", inputSchema: "{}", hostContract: contract
+        )],
+        toolNamePrefixes: [String(toolName.prefix { $0 != "." }) + "."],
+        supportsPersistentSession: true,
+        manifestHost: manifestHost
     )
 }
 
@@ -127,7 +157,7 @@ let screenShareWorkspace = FileManager.default.temporaryDirectory
 
 func screenCall(
     _ action: String?,
-    toolName: String = "macos.screen"
+    toolName: String = SampleScreen.toolName
 ) -> DirectAgentToolCall {
     var arguments: [String: Any] = [:]
     if let action {
@@ -179,35 +209,29 @@ struct ScreenShareGateTests {
     // MARK: No authorization of its own
 
     @Test
-    func macosScreenAsksNoAuthorizationOfItsOwn() async throws {
+    func aToolThatSharesTheScreenAsksNoAuthorizationOfItsOwn() async throws {
         try await withIsolatedSupportDirectory {
-            #expect(!DirectToolExecutor.destructiveGatedToolNames.contains("macos.screen"))
-
             // With a handler that would refuse everything, and with none: the
             // gate has nothing to say about any action of the tool.
             let refusing = DirectToolExecutor(
                 authorizationHandler: { _ in false },
-                swiftFeatureRuntime: SwiftFeatureRuntime(features: []),
+                swiftFeatureRuntime: SwiftFeatureRuntime(features: [screenFeature()]),
                 subAgentContextualBackendFactory: DirectSubAgentRuntime.unavailableContextualBackendFactory
             )
-            let unattended = makeFixture().executor
+            let unattended = makeFixture(features: [screenFeature()]).executor
+            await refusing.swiftFeatureRuntime.screenShare.declare(.imageItems, executorID: refusing.screenShareOwnerID)
             for action in ["start", " START ", "status", "stop", "pause", ""] {
-                let call = screenCall(action)
-                #expect(
-                    DirectToolExecutor.destructiveAuthorizationRequest(
-                        sessionID: "session-1",
-                        toolCall: call,
-                        workingDirectory: screenShareWorkspace
-                    ) == nil,
-                    "\(action.debugDescription) builds no request"
-                )
                 for executor in [refusing, unattended] {
-                    let denial = await executor.deniedDestructiveToolOutputIfNeeded(
+                    // It throws when the user refuses.
+                    let gate = try await executor.passConsentGate(
                         sessionID: "session-1",
-                        toolCall: call,
-                        workingDirectory: screenShareWorkspace
+                        toolCall: screenCall(action),
+                        workingDirectory: screenShareWorkspace,
+                        directlyAllowed: true,
+                        featureAllowed: true
                     )
-                    #expect(denial == nil, "\(action.debugDescription) is never denied by the host")
+                    #expect(gate.declaration != nil)
+                    #expect(gate.hostGatedToolName == nil, "\(action.debugDescription) is not gated by the host")
                 }
             }
         }
@@ -225,20 +249,26 @@ struct ScreenShareGateTests {
         func refusal(
             sessionID: String? = "session-1",
             delivery: Delivery = .imageItems,
-            activeOwner: Owner? = nil
+            activeOwner: Owner? = nil,
+            activeSource: SwiftFeatureScreenShare.Source = SampleScreen.source
         ) -> DirectToolExecutor.ScreenShareStartRefusal? {
             DirectToolExecutor.screenShareStartRefusal(
                 sessionID: sessionID,
                 executorID: executorID,
                 delivery: delivery,
-                activeOwner: activeOwner
+                source: SampleScreen.source,
+                active: activeOwner.map { SwiftFeatureScreenShare.Capture(owner: $0, source: activeSource) }
             )
         }
 
-        // A model that takes no frames is refused first.
-        #expect(refusal(delivery: .unsupported) == .unsupportedModel)
-        #expect(refusal(sessionID: nil, delivery: .unsupported) == .unsupportedModel)
-        #expect(refusal(delivery: .unsupported, activeOwner: otherSession) == .unsupportedModel)
+        // A model that takes no frames is refused first, with what the feature
+        // suggests instead.
+        let unsupported = DirectToolExecutor.ScreenShareStartRefusal.unsupportedModel(
+            hint: SampleScreen.contract.liveFrames?.unsupportedModelHint
+        )
+        #expect(refusal(delivery: .unsupported) == unsupported)
+        #expect(refusal(sessionID: nil, delivery: .unsupported) == unsupported)
+        #expect(refusal(delivery: .unsupported, activeOwner: otherSession) == unsupported)
 
         for delivery in [Delivery.videoStream, .imageItems, .imagePerRequest] {
             #expect(refusal(delivery: delivery) == nil)
@@ -246,6 +276,17 @@ struct ScreenShareGateTests {
             #expect(refusal(delivery: delivery, activeOwner: own) == nil)
             #expect(refusal(delivery: delivery, activeOwner: otherSession) == .anotherShareActive)
             #expect(refusal(delivery: delivery, activeOwner: otherExecutor) == .anotherShareActive)
+            // The owner has one share, whatever tool opened it: another tool, of
+            // the same feature or of another one, does not restart it.
+            for (featureID, toolName) in [
+                (SampleScreen.featureID, "sample.camera"), ("other-screen", SampleScreen.toolName)
+            ] {
+                let other = SampleScreen.source(featureID: featureID, toolName: toolName)
+                #expect(refusal(delivery: delivery, activeOwner: own, activeSource: other)
+                    == .anotherToolActive(toolName: toolName))
+                #expect(refusal(delivery: delivery, activeOwner: otherSession, activeSource: other)
+                    == .anotherShareActive)
+            }
         }
 
         // A call with no session has nothing to own the share.
@@ -256,12 +297,14 @@ struct ScreenShareGateTests {
 
     @Test
     func theRefusalMessagesSayWhy() {
-        let unsupported = DirectToolExecutor.ScreenShareStartRefusal.unsupportedModel.message
+        let unsupported = DirectToolExecutor.ScreenShareStartRefusal.unsupportedModel(hint: nil).message
         #expect(unsupported.hasPrefix("The selected model cannot receive the shared screen"))
         #expect(unsupported.contains("nothing was shared"))
         #expect(DirectToolExecutor.ScreenShareStartRefusal.anotherShareActive.message
             .contains("already shared with another session"))
         #expect(DirectToolExecutor.ScreenShareStartRefusal.noSession.message.contains("session"))
+        #expect(DirectToolExecutor.ScreenShareStartRefusal.anotherToolActive(toolName: "sample.camera").message
+            .contains("already shares the screen through sample.camera"))
     }
 
     @Test
@@ -274,7 +317,7 @@ struct ScreenShareGateTests {
             #expect(result.status == .failed)
             #expect(result.output.contains("The selected model cannot receive the shared screen"))
             #expect(await fixture.runtime.persistentProcessesByFeatureID.isEmpty)
-            #expect(fixture.share.activeOwner() == nil)
+            #expect(fixture.share.activeCapture()?.owner == nil)
         }
     }
 
@@ -291,7 +334,7 @@ struct ScreenShareGateTests {
             #expect(result.output.contains("already shared with another session"))
             #expect(await fixture.runtime.persistentProcessesByFeatureID.isEmpty)
             // The share of the other owner is untouched.
-            #expect(fixture.share.activeOwner() == other)
+            #expect(fixture.share.activeCapture()?.owner == other)
         }
     }
 
@@ -305,7 +348,7 @@ struct ScreenShareGateTests {
             #expect(result.status == .failed)
             #expect(result.output.contains("needs a session"))
             #expect(await fixture.runtime.persistentProcessesByFeatureID.isEmpty)
-            #expect(fixture.share.activeOwner() == nil)
+            #expect(fixture.share.activeCapture()?.owner == nil)
         }
     }
 
@@ -336,7 +379,7 @@ struct ScreenShareGateTests {
             let result = await fixture.execute(screenCall("start"))
 
             #expect(result.status == .failed)
-            #expect(fixture.share.activeOwner() == nil)
+            #expect(fixture.share.activeCapture()?.owner == nil)
         }
     }
 
@@ -354,7 +397,7 @@ struct ScreenShareGateTests {
                 ("session-1", Set(["local.read"]), false),
                 (nil, Set(["local.read"]), false),
                 ("session-1", Set<String>(), false),
-                ("session-1", Set(["macos."]), true)
+                ("session-1", Set(["sample."]), true)
             ] as [(String?, Set<String>, Bool)] {
                 let error = await #expect(throws: DirectToolError.self) {
                     _ = try await fixture.executor.executeThrowingResult(
@@ -369,7 +412,7 @@ struct ScreenShareGateTests {
                     #expect(message.contains("cannot receive the shared screen"))
                 } else {
                     #expect(
-                        message.contains("macos.screen") && !message.lowercased().contains("shar"),
+                        message.contains("sample.screen") && !message.lowercased().contains("shar"),
                         "\(message.debugDescription) is the ordinary answer of a missing tool"
                     )
                 }
@@ -386,16 +429,17 @@ struct ScreenShareGateTests {
                 )
             }
             let message = error?.localizedDescription ?? ""
-            #expect(message.contains("macos.screen") && !message.lowercased().contains("shar"))
+            #expect(message.contains("sample.screen") && !message.lowercased().contains("shar"))
 
             #expect(await fixture.runtime.persistentProcessesByFeatureID.isEmpty)
-            #expect(fixture.share.activeOwner() == other)
+            #expect(fixture.share.activeCapture()?.owner == other)
         }
     }
 }
 
-/// The feature `macos-tools` as a shell script: a real child that logs every
-/// request it receives, and answers each one as a `macos.screen` that streams.
+/// The sample feature as a shell script: a real child that lists its tools with
+/// their contracts, logs every request it receives, sends a frame when it is
+/// asked to start and the host takes its events, and answers that it streams.
 struct ScriptedFeature {
     let root: URL
     let executable: URL
@@ -414,7 +458,7 @@ struct ScriptedFeature {
             isDirectory: true
         )
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        executable = root.appendingPathComponent(SwiftFeatureScreenShare.sourceFeatureID)
+        executable = root.appendingPathComponent(SampleScreen.featureID)
         try FileManager.default.createSymbolicLink(at: executable, withDestinationURL: Self.script)
     }
 
@@ -427,10 +471,11 @@ struct ScriptedFeature {
 
     var bundle: SwiftFeatureBundle {
         SwiftFeatureBundle(
-            id: SwiftFeatureScreenShare.sourceFeatureID,
+            id: SampleScreen.featureID,
             executableURL: executable,
             tools: [],
-            toolNamePrefixes: ["macos."],
+            toolNamePrefixes: ["sample."],
+            discoversToolsAtRuntime: true,
             supportsPersistentSession: true
         )
     }
@@ -444,10 +489,14 @@ struct ScriptedFeature {
         }
     }
 
+    /// The requests that ran a tool.
+    func invocations() -> [FeaturePersistentRequest] {
+        requests().filter { $0.operation == .invoke }
+    }
+
     func screenActions() -> [String] {
-        requests().compactMap { request in
-            guard request.operation == .invoke,
-                request.toolName == DirectToolExecutor.screenShareToolName,
+        invocations().compactMap { request in
+            guard request.toolName == SampleScreen.toolName,
                 let input = request.inputData,
                 let object = try? JSONSerialization.jsonObject(with: input) as? [String: Any]
             else {
@@ -458,7 +507,7 @@ struct ScriptedFeature {
     }
 }
 
-/// Runs `body` with a runtime whose `macos-tools` is a shell script, and shuts
+/// Runs `body` with a runtime whose only feature is the shell script, and shuts
 /// the runtime down, which ends the child, whatever `body` does.
 func withScriptedFeature(
     _ body: (ScriptedFeature, ScreenShareGateFixture) async throws -> Void

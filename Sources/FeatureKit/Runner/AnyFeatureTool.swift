@@ -3,6 +3,7 @@ import Foundation
 public struct AnyFeatureTool: Sendable {
     public let descriptor: FeatureToolDescriptor
     private let invokeBody: @Sendable (Data, FeatureContext) async throws -> AnyFeatureToolInvocationResult
+    private let preflightBody: @Sendable (Data, FeatureContext) async throws -> FeatureToolPreflight
 
     public init<T: FeatureTool>(_ tool: T) {
         self.descriptor = FeatureToolDescriptor(
@@ -10,18 +11,23 @@ public struct AnyFeatureTool: Sendable {
             description: T.description,
             inputSchema: T.inputSchema,
             outputSchema: T.outputSchema,
-            presentation: T.presentation
+            presentation: T.presentation,
+            hostContract: T.hostContract
         )
         self.invokeBody = { inputData, context in
-            let normalizedInputData = inputData.isEmpty ? Data("{}".utf8) : inputData
-            let input = try JSONDecoder().decode(T.Input.self, from: normalizedInputData)
+            let input = try Self.input(T.Input.self, from: inputData)
             let output = try await tool.run(input, context: context)
             let attachments = (output as? any FeatureInvocationAttachmentProviding)?
                 .featureInvocationAttachments ?? []
             return AnyFeatureToolInvocationResult(
                 outputData: try JSONEncoder().encode(output),
-                attachments: attachments
+                attachments: attachments,
+                verification: (output as? any FeatureInvocationVerificationProviding)?
+                    .featureInvocationVerification
             )
+        }
+        self.preflightBody = { inputData, context in
+            try await tool.preflight(try Self.input(T.Input.self, from: inputData), context: context)
         }
     }
 
@@ -31,5 +37,14 @@ public struct AnyFeatureTool: Sendable {
 
     public func invokeResult(inputData: Data, context: FeatureContext) async throws -> AnyFeatureToolInvocationResult {
         try await invokeBody(inputData, context)
+    }
+
+    /// The tool's preflight for the arguments an invocation would receive.
+    public func preflight(inputData: Data, context: FeatureContext) async throws -> FeatureToolPreflight {
+        try await preflightBody(inputData, context)
+    }
+
+    private static func input<Input: Decodable>(_ type: Input.Type, from inputData: Data) throws -> Input {
+        try JSONDecoder().decode(type, from: inputData.isEmpty ? Data("{}".utf8) : inputData)
     }
 }

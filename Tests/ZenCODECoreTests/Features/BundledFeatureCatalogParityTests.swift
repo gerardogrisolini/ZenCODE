@@ -9,7 +9,7 @@ import Foundation
 @testable import ZenCODECore
 @testable import ZenCODERuntime
 import ToolCore
-import ZenPackageMetadata
+@testable import ZenPackageMetadata
 import Testing
 
 @Suite
@@ -260,6 +260,65 @@ struct BundledFeatureCatalogParityTests {
         #expect(displayNames["macos-tools"] == "macOS")
         #expect(displayNames["xcode-tools"] == "Xcode")
         #expect(displayNames["git-tools"] == "Git")
+    }
+
+    /// `swift test` checks what `GenerateFeatureCatalog --check` does: both
+    /// generated files come from the per-package declarations.
+    @Test
+    func generatedCatalogsMatchThePerPackageDeclarations() throws {
+        let packageRoot = try RepositoryTestSupport.packageRoot(containing: #filePath)
+        let metadataRoot = packageRoot.appendingPathComponent("Sources/ZenPackageMetadata", isDirectory: true)
+        let catalogs = try ZenFeatureCatalogRenderer.render(distributionRecords(packageRoot: packageRoot))
+
+        #expect(
+            try Data(contentsOf: metadataRoot.appendingPathComponent(ZenBundledFeatureCatalog.declarativeCatalogFilename))
+                == catalogs.declarativeCatalog
+        )
+        #expect(
+            try Data(contentsOf: metadataRoot.appendingPathComponent("ZenBundledFeatureCatalog.swift"))
+                == catalogs.swiftCatalog
+        )
+    }
+
+    /// Decoding ignores unknown keys, so a misspelled one would silently drop a
+    /// consent rule: what the declaration says must survive the typed model.
+    @Test
+    func hostDeclarationsAreFullyUnderstoodByTheRuntime() throws {
+        for metadata in ZenBundledFeatureCatalog.all {
+            let declaration = try #require(
+                try JSONSerialization.jsonObject(with: Data(metadata.declarationJSON.utf8)) as? [String: Any]
+            )
+            let host = try SwiftBundledFeatureCatalog.entry(for: metadata).host
+            guard let declared = declaration["host"] else {
+                #expect(host == nil)
+                continue
+            }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            #expect(
+                try JSONValue(jsonObject: declared).jsonData(outputFormatting: encoder.outputFormatting)
+                    == encoder.encode(host),
+                "The host block of \(metadata.id) has a key or a value the runtime does not read."
+            )
+        }
+    }
+
+    @Test
+    func catalogLiteralsEscapeEveryJSONCharacter() {
+        #expect(ZenFeatureCatalogRenderer.literal(#"{"a":"b\n"}"#) == #""{\"a\":\"b\\n\"}""#)
+        #expect(ZenFeatureCatalogRenderer.literal("\\(x) \n\r\u{07} è") == #""\\(x) \n\r\u{7} è""#)
+    }
+
+    private func distributionRecords(packageRoot: URL) throws -> [ZenFeatureCatalogRecord] {
+        try ZenBundledFeatureCatalog.all.map { feature in
+            try ZenFeatureCatalogRecord(
+                json: Data(
+                    contentsOf: packageRoot
+                        .appendingPathComponent(feature.sourceRelativePath, isDirectory: true)
+                        .appendingPathComponent(SwiftFeatureRegistry.distributionManifestFilename)
+                )
+            )
+        }
     }
 
     private func dumpedPackageProducts(at packageRoot: URL) throws -> DumpedPackageProducts {

@@ -13,7 +13,7 @@ struct ToolMutationClassifierTests {
     @Test(arguments: [
         "local.write", "local.edit", "local.applyPatch",
         "local.exec", " local.exec ", "exec.job",
-        "git.restore", "swift.package", "agent.wait", "someServer.unknownTool"
+        "sample.restore", "sample.package", "agent.wait", "someServer.unknownTool"
     ])
     func toolsThatMayChangeFilesRefreshTheGitSummary(name: String) {
         #expect(ToolMutationClassifier.mayChangeWorkingTree(name))

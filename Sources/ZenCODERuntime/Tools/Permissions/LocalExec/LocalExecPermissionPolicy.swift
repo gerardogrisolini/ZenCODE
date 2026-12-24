@@ -16,10 +16,6 @@ import Foundation
 /// in `ZenCODECore`) and the Telegram broker both apply it, and
 /// ``ChatToolConsentAuthorizer`` relies on it for every host.
 package enum LocalExecPermissionPolicy {
-    /// Tool names gated by consent: shell commands plus the destructive
-    /// direct tools. Everything else is pre-approved by tool selection.
-    static let gatedToolNames: Set<String> = ChatToolConsentAuthorizer.gatedToolNames
-
     /// The executable identities of `command` that a local-exec permission
     /// covers, in persisted form: every authorizable executable, in order.
     /// The shared parser's structured candidates filter harmless built-ins and
@@ -142,8 +138,17 @@ package enum LocalExecPermissionPolicy {
 
     // MARK: - Consent text
 
+    /// The diagnostic of a request nobody can answer, with what the operator can
+    /// do about it. It depends on how long "Always" lasts: for `local.exec` every
+    /// executable identity of the request is saved in the permissions manifest, so
+    /// a later run without an operator finds it approved; for any other tool the
+    /// approval ends with its session, so nothing can be approved in advance.
     package static func nonInteractiveConsentMessage(for request: AgentToolAuthorizationRequest) -> String {
-        let hint = Self.alwaysChoiceHint(forToolName: request.toolName)
+        let advice = request.toolName == "local.exec"
+            ? "To pre-approve it, run in an interactive session and choose [A]lways. "
+                + "Always: remember every executable identity in this request across sessions."
+            : "It cannot be pre-approved: for this tool, \"Always\" lasts only for the session that chose it. "
+                + "Run the operation in an interactive session and approve it there."
         return """
         \nPermission required but no interactive terminal is available (this \
         happens in CI, pipes, or background sessions).
@@ -152,24 +157,8 @@ package enum LocalExecPermissionPolicy {
         Command:
         \(request.command)
 
-        To pre-approve it, run in an interactive session and choose \
-        [A]lways. \(hint)
+        \(advice)
         """
-    }
-
-    /// Explains the scope of the "Always" choice so the consent dialog makes
-    /// the authorization duration unambiguous:
-    /// - `local.exec`: every executable identity in the request is remembered
-    ///   across sessions (persisted to the permissions manifest), so future
-    ///   commands ask only when they introduce an unapproved identity.
-    /// - Destructive direct tools (delete, push, restore, …): "Always" grants
-    ///   the tool for the current session/process only; it is never persisted.
-    static func alwaysChoiceHint(forToolName toolName: String) -> String {
-        if toolName == "local.exec" {
-            "Always: remember every executable identity in this request across sessions."
-        } else {
-            "Always: allow this tool for this session only."
-        }
     }
 
     /// Strips terminal control characters (ESC, CSI/OSC introducers, carriage

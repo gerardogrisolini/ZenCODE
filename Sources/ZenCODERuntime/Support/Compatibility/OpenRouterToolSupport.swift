@@ -211,7 +211,8 @@ public nonisolated struct RemoteToolWireCatalog: Sendable {
             argumentsObject: toolCall.argumentsObject,
             argumentsJSON: toolCall.argumentsJSON,
             descriptorTitle: binding.descriptor.title,
-            presentation: binding.descriptor.presentation
+            presentation: binding.descriptor.presentation,
+            hostContract: binding.descriptor.hostContract
         )
     }
 

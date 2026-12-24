@@ -17,6 +17,7 @@ enum ValidateFeatureCatalog {
             .appendingPathComponent("feature-catalog.json")
         let data = try Data(contentsOf: catalogURL)
         let declarative = try JSONDecoder().decode(Root.self, from: data)
+        let declarations = try declarationsByID(data)
         let declarativeDuplicates = Dictionary(grouping: declarative.features, by: \.id)
             .filter { $0.value.count > 1 }.keys.sorted()
         guard declarativeDuplicates.isEmpty else {
@@ -37,6 +38,10 @@ enum ValidateFeatureCatalog {
                   record.sourceRelativePath == feature.sourceRelativePath,
                   record.isInstalledOnLinux == feature.isInstalledOnLinux else {
                 throw ValidationError("catalog metadata differs for \(feature.id)")
+            }
+            let declaration = try JSONSerialization.jsonObject(with: Data(record.declarationJSON.utf8))
+            guard try canonicalJSON(declaration) == declarations[feature.id] else {
+                throw ValidationError("declarationJSON differs from the declarative catalog for \(feature.id)")
             }
             let packageURL = root.appendingPathComponent(feature.sourceRelativePath, isDirectory: true)
             let packageManifest = packageURL.appendingPathComponent("Package.swift")
@@ -73,6 +78,21 @@ enum ValidateFeatureCatalog {
             try rejectSymlinks(below: packageURL)
         }
         print("Feature catalog valid (\(declarative.features.count) entries).")
+    }
+
+    /// The canonical JSON of every declarative record, by feature id.
+    static func declarationsByID(_ catalog: Data) throws -> [String: Data] {
+        let root = try JSONSerialization.jsonObject(with: catalog) as? [String: Any]
+        var declarations: [String: Data] = [:]
+        for feature in root?["features"] as? [[String: Any]] ?? [] {
+            guard let id = feature["id"] as? String else { continue }
+            declarations[id] = try canonicalJSON(feature)
+        }
+        return declarations
+    }
+
+    static func canonicalJSON(_ object: Any) throws -> Data {
+        try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
     }
 
     static func rejectSymlinks(below root: URL) throws {

@@ -2,6 +2,27 @@
   "description": "Search the web and fetch pages, PDFs, and JSON as Markdown or text.",
   "discoversToolsAtRuntime": true,
   "distributionSchemaVersion": 1,
+  "host": {
+    "profiles": [
+      {
+        "role": "developer"
+      },
+      {
+        "role": "builder"
+      },
+      {
+        "role": "planner"
+      },
+      {
+        "instructions": "- Answer directly when the answer does not depend on recent or changing facts; otherwise, or when the user asks for sources, use the `web.*` tools.",
+        "role": "generic",
+        "section": "Questions and research"
+      }
+    ],
+    "selectionAliases": [
+      "web"
+    ]
+  },
   "id": "web-tools",
   "invocationTimeoutSeconds": 180,
   "isInstalledOnLinux": true,

@@ -203,12 +203,28 @@ extension SwiftFeatureRuntime {
         ) && Self.isExposableToolName(toolName)
     }
 
+    /// What the model reads when a call is stopped because the tools changed
+    /// after its consent was decided.
+    static let catalogChangedMessage =
+        "The available tools changed before this call could start, so it was not run. Try again."
+
+    /// Runs `toolCall` with the feature that executes its name; `nil` when no
+    /// feature does. `declaration` is what the consent of the call was decided
+    /// on: when the catalog changed since, the call does not run, because
+    /// another feature, or another version of the same one, could now serve it.
+    /// `acceptsEvents` tells the feature that the host takes the events of the
+    /// call, and `eventStreamID` names the capture they belong to.
     func executeResultIfAvailable(
         toolCall: DirectAgentToolCall,
         workingDirectory: URL,
+        declaration: SwiftFeatureToolDeclaration? = nil,
         hostGatedToolName: String? = nil,
+        acceptsEvents: Bool = false,
         eventStreamID: UUID? = nil
     ) async throws -> SwiftFeatureInvocationResult? {
+        if let declaration, declaration.catalogRevision != catalogRevision {
+            throw DirectToolError.toolFailed(Self.catalogChangedMessage)
+        }
         guard let feature = features.first(where: { $0.contains(toolName: toolCall.name) }) else {
             return nil
         }
@@ -224,8 +240,8 @@ extension SwiftFeatureRuntime {
                         workingDirectoryPath: workingDirectory.path,
                         inputData: Data(toolCall.argumentsJSON.utf8),
                         hostGatedToolName: hostGatedToolName,
-                        hostAcceptsEvents: consumesPersistentEvents(of: feature) ? true : nil,
-                        eventStreamID: consumesPersistentEvents(of: feature) ? eventStreamID : nil
+                        hostAcceptsEvents: acceptsEvents ? true : nil,
+                        eventStreamID: eventStreamID
                     ),
                     timeout: feature.invocationTimeoutSeconds ?? 60
                 )
@@ -253,10 +269,10 @@ extension SwiftFeatureRuntime {
         return try Self.invocationResult(result, feature: feature)
     }
 
-    /// Asks the feature that serves `macos.screen` to stop capturing the screen,
-    /// for a share the host has just closed (the session ended, the executor
-    /// shut down, or a start failed): the capture would otherwise run to its own
-    /// deadline with nobody reading it.
+    /// Asks the feature that serves `capture` to stop capturing the screen, through
+    /// the tool that started it, for a share the host has just closed (the session
+    /// ended, the executor shut down, or a start failed): the capture would
+    /// otherwise run to its own deadline with nobody reading it.
     ///
     /// It never starts the feature: the request is sent only to a persistent
     /// process that is running at that moment
@@ -267,26 +283,21 @@ extension SwiftFeatureRuntime {
     /// targets only the retired capture, even if a new share is already open.
     /// The feature ignores a mismatched ID. Errors are ignored: the feature
     /// ends the capture on its deadline anyway.
-    func stopScreenCaptureIfRunning(_ captureID: UUID) async {
+    func stopScreenCaptureIfRunning(_ capture: SwiftFeatureScreenShare.Capture) async {
         screenCaptureStopRequestCounter.withLock { $0 += 1 }
-        guard let feature = features.first(where: {
-            $0.contains(toolName: DirectToolExecutor.screenShareToolName)
-        }),
-            feature.supportsPersistentSession,
-            consumesPersistentEvents(of: feature),
-            acceptsPersistentProcessRequests,
-            let process = persistentProcessesByFeatureID[feature.id]
+        guard acceptsPersistentProcessRequests,
+              let process = persistentProcessesByFeatureID[capture.source.featureID]
         else {
             return
         }
         _ = try? await process.response(
             to: FeaturePersistentRequest(
                 operation: .invoke,
-                toolName: DirectToolExecutor.screenShareToolName,
+                toolName: capture.source.toolName,
                 inputData: Data(#"{"action":"stop"}"#.utf8),
                 hostGatedToolName: nil,
                 hostAcceptsEvents: true,
-                eventStreamID: captureID
+                eventStreamID: capture.id
             ),
             timeout: 10,
             startingProcess: false
@@ -339,6 +350,7 @@ extension SwiftFeatureRuntime {
                     generated: current.generated,
                     issue: current.issue
                 )
+                statuses[index].hostDeclaration = current.hostDeclaration
             }
         }
 

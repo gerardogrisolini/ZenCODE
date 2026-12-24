@@ -128,7 +128,14 @@ extension TelegramChannel {
         if let reporter = activeProgressReporter, reporter.chatID == chatID {
             return await reporter.send(payload)
         }
-        return await sendSystemMessage(payload.text, to: chatID, lease: lease)
+        // Outside a turn there is no reporter to split the text, and one message
+        // holds only its beginning: a permission request would lose the end of
+        // its command and its replies without saying so.
+        let pieces = TerminalTelegramAPIClient.messageTextPieces(payload.text)
+        for piece in pieces {
+            guard await sendSystemMessage(piece, to: chatID, lease: lease) else { return false }
+        }
+        return !pieces.isEmpty
     }
 
     /// Publishes a turn message to the linked chat on `lease`, when the
@@ -270,7 +277,7 @@ extension TelegramChannel {
         While /plan is asking questions, ordinary replies continue that same runtime discussion.
         While /goal is waiting for an answer, ordinary replies continue that same workflow task graph.
         Permission replies: /allow, /always, /deny.
-        Gated operations (shell commands, deletions, git push/restore) are asked here.
+        Operations that need your approval, such as shell commands and deletions, are asked here.
         """
     }
 

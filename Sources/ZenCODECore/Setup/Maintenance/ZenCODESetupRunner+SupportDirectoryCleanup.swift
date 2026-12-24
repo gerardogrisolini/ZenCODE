@@ -6,8 +6,8 @@
 //
 //  Setup › Data management › Clean support directory: free disk space in the
 //  support directory by deleting only data that is regenerated when needed
-//  (the browser's on-device AI model and caches, the dependency downloads and
-//  intermediate build files of the installed features, and the build
+//  (what the features declare for their directories, the dependency downloads
+//  and intermediate build files of the installed features, and the build
 //  directories of the macOS app and of ZenCRON), after an explicit
 //  confirmation.
 //
@@ -28,21 +28,30 @@ import ZenCODERuntime
 /// are pure of terminal I/O; the interactive flow only wires them to prompts.
 /// Only the exact listed paths are removed: a candidate is skipped when it is
 /// not a strict descendant of the support directory or when it, or any
-/// directory between it and the support directory, is a symbolic link.
+/// directory between it and the support directory, is a symbolic link. The
+/// paths a feature declares are also checked before they become candidates
+/// (see `DeclaredSupportDirectory`).
 extension ZenCODESetupRunner {
-    /// One kind of regenerable data, in menu order.
-    enum SupportCleanupGroup: Int, CaseIterable, Hashable, Sendable {
-        case browserModel
-        case browserCaches
+    /// One kind of regenerable data: one a feature declares for a directory of
+    /// its own, or one of the application.
+    enum SupportCleanupGroup: Hashable, Sendable {
+        case declared(DeclaredSupportDirectory.CleanupGroup, in: DeclaredSupportDirectory)
         case featureDependencies
         case featureIntermediates
         case appBuild
         case zencronBuild
 
+        /// Every group in menu order: the declared ones, then those of the
+        /// application.
+        static func all(declaredIn directories: [DeclaredSupportDirectory]) -> [SupportCleanupGroup] {
+            directories.flatMap { directory in
+                directory.cleanupGroups.map { SupportCleanupGroup.declared($0, in: directory) }
+            } + [.featureDependencies, .featureIntermediates, .appBuild, .zencronBuild]
+        }
+
         var title: String {
             switch self {
-            case .browserModel: "Browser on-device AI model"
-            case .browserCaches: "Browser caches"
+            case let .declared(group, _): group.title
             case .featureDependencies: "Feature dependency downloads"
             case .featureIntermediates: "Feature intermediate build files"
             case .appBuild: "App build directory"
@@ -52,10 +61,8 @@ extension ZenCODESetupRunner {
 
         var detail: String {
             switch self {
-            case .browserModel:
-                "Chrome downloads it again when needed (Gemini Nano, ~4 GB)"
-            case .browserCaches:
-                "HTTP, code, GPU and shader caches of the browser profile; cookies, logins and settings are kept"
+            case let .declared(group, _):
+                group.detail
             case .featureDependencies:
                 "package repositories and checkouts of the installed features; downloaded again on the next feature update"
             case .featureIntermediates:
@@ -65,11 +72,6 @@ extension ZenCODESetupRunner {
             case .zencronBuild:
                 "zencron/package/.build; the installed bin/ZenCRON is kept"
             }
-        }
-
-        /// Groups inside the Chrome profile, skipped while Chrome uses it.
-        var usesBrowserProfile: Bool {
-            self == .browserModel || self == .browserCaches
         }
     }
 
@@ -120,37 +122,28 @@ extension ZenCODESetupRunner {
         case unsafe(String)
     }
 
-    static let supportCleanupBrowserDirectoryName = "browser"
     /// Matches `SwiftFeatureRegistry.appFeatureRootURL`.
     static let supportCleanupFeaturesDirectoryName = "features"
-    static let chromeProfileLockName = "SingletonLock"
-
-    static let browserModelEntryNames = [
-        "OptGuideOnDeviceModel",
-        "OptGuideOnDeviceClassifierModel",
-        "OptGuidePredictionModels",
-        "optimization_guide_model_store"
-    ]
-    static let browserDefaultProfileCacheNames = ["Cache", "Code Cache", "GPUCache"]
-    static let browserServiceWorkerCacheNames = ["CacheStorage", "ScriptCache"]
-    static let browserSharedCacheNames = [
-        "GrShaderCache",
-        "GraphiteDawnCache",
-        "ShaderCache",
-        "GPUPersistentCache"
-    ]
 
     // MARK: - Inventory
 
     /// The groups that have something to delete under `supportDirectoryURL`,
-    /// in menu order, with the size of every path. The browser groups carry a
+    /// in menu order, with the size of every path. A declared group carries a
     /// ``SupportCleanupGroupInventory/skipReason`` while a live process holds
-    /// the Chrome profile lock. Walks the listed directories, so it can take a
-    /// few seconds.
-    static func supportCleanupInventory(supportDirectoryURL: URL) -> [SupportCleanupGroupInventory] {
+    /// the lock of its directory. Walks the listed directories, so it can take
+    /// a few seconds.
+    ///
+    /// `supportDirectories` are the directories the features declare, whether
+    /// or not those are installed: their data outlives them. An invalid
+    /// declaration is ignored.
+    static func supportCleanupInventory(
+        supportDirectoryURL: URL,
+        supportDirectories: [SwiftFeatureHostDeclaration.SupportDirectory] =
+            SwiftBundledFeatureCatalog.supportDirectories
+    ) -> [SupportCleanupGroupInventory] {
         let rootURL = supportDirectoryURL.standardizedFileURL
-        let browserSkipReason = browserProfileSkipReason(supportDirectoryURL: rootURL)
-        return SupportCleanupGroup.allCases.compactMap { group in
+        let declaredDirectories = DeclaredSupportDirectory.validated(supportDirectories)
+        return SupportCleanupGroup.all(declaredIn: declaredDirectories).compactMap { group in
             let items = supportCleanupCandidateURLs(
                 for: group,
                 supportDirectoryURL: rootURL
@@ -170,7 +163,7 @@ extension ZenCODESetupRunner {
             return SupportCleanupGroupInventory(
                 group: group,
                 items: items,
-                skipReason: group.usesBrowserProfile ? browserSkipReason : nil
+                skipReason: supportCleanupInUseReason(group, supportDirectoryURL: rootURL)
             )
         }
     }
@@ -182,27 +175,14 @@ extension ZenCODESetupRunner {
         supportDirectoryURL: URL
     ) -> [URL] {
         let rootURL = supportDirectoryURL.standardizedFileURL
-        let browserURL = rootURL.appendingPathComponent(
-            supportCleanupBrowserDirectoryName,
-            isDirectory: true
-        )
         switch group {
-        case .browserModel:
-            return browserModelEntryNames.map {
-                browserURL.appendingPathComponent($0, isDirectory: true)
-            }
-        case .browserCaches:
-            let defaultURL = browserURL.appendingPathComponent("Default", isDirectory: true)
-            let serviceWorkerURL = defaultURL.appendingPathComponent("Service Worker", isDirectory: true)
-            return browserDefaultProfileCacheNames.map {
-                defaultURL.appendingPathComponent($0, isDirectory: true)
-            }
-                + browserServiceWorkerCacheNames.map {
-                    serviceWorkerURL.appendingPathComponent($0, isDirectory: true)
+        case let .declared(cleanupGroup, directory):
+            let directoryURL = directory.url(in: rootURL)
+            return cleanupGroup.paths.map { components in
+                components.reduce(directoryURL) {
+                    $0.appendingPathComponent($1, isDirectory: true)
                 }
-                + browserSharedCacheNames.map {
-                    browserURL.appendingPathComponent($0, isDirectory: true)
-                }
+            }
         case .featureDependencies:
             return supportCleanupFeatureDirectories(supportDirectoryURL: rootURL).flatMap { featureURL in
                 let buildURL = featureURL.appendingPathComponent(".build", isDirectory: true)
@@ -275,12 +255,15 @@ extension ZenCODESetupRunner {
         let rootPath = supportDirectoryURL.standardizedFileURL.path
         let path = url.standardizedFileURL.path
         let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
-        guard path.hasPrefix(prefix), path.count > prefix.count else {
+        // Compared and split by bytes, as the file system reads a path: a `/`
+        // followed by a combining mark separates too, though the two are one
+        // `Character`.
+        guard path.utf8.starts(with: prefix.utf8), path.utf8.count > prefix.utf8.count else {
             return .unsafe("outside the support directory \(rootPath)")
         }
-        var currentPath = String(prefix.dropLast())
-        for component in path.dropFirst(prefix.count).split(separator: "/") {
-            currentPath += "/" + component
+        var currentPath = String(decoding: prefix.utf8.dropLast(), as: UTF8.self)
+        for component in path.utf8.dropFirst(prefix.utf8.count).split(separator: UInt8(ascii: "/")) {
+            currentPath += "/" + String(decoding: component, as: UTF8.self)
             guard let attributes = try? FileManager.default.attributesOfItem(atPath: currentPath),
                   let type = attributes[.type] as? FileAttributeType else {
                 return .missing
@@ -341,25 +324,22 @@ extension ZenCODESetupRunner {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
-    // MARK: - Chrome profile lock
+    // MARK: - Process locks
 
-    /// The live process that owns `<profile>/SingletonLock`, if any. Chrome
-    /// stores the owner as the `hostname-pid` target of that symbolic link.
-    static func chromeProfileLockOwnerPID(profileDirectoryURL: URL) -> Int32? {
-        let lockPath = profileDirectoryURL
-            .appendingPathComponent(chromeProfileLockName, isDirectory: false)
-            .path
-        guard let target = try? FileManager.default.destinationOfSymbolicLink(atPath: lockPath) else {
+    /// The live process that owns the lock at `lockURL`, if any: the owner is
+    /// the `hostname-pid` target of that symbolic link.
+    static func supportCleanupLockOwnerPID(lockURL: URL) -> Int32? {
+        guard let target = try? FileManager.default.destinationOfSymbolicLink(atPath: lockURL.path) else {
             return nil
         }
-        return chromeProfileLockOwnerPID(lockTarget: target) { pid in
+        return supportCleanupLockOwnerPID(lockTarget: target) { pid in
             kill(pid, 0) == 0 || errno == EPERM
         }
     }
 
     /// The pid after the last `-` of a lock target when it is positive and
     /// `isAlive` accepts it.
-    static func chromeProfileLockOwnerPID(
+    static func supportCleanupLockOwnerPID(
         lockTarget: String,
         isAlive: (Int32) -> Bool
     ) -> Int32? {
@@ -372,15 +352,21 @@ extension ZenCODESetupRunner {
         return pid
     }
 
-    private static func browserProfileSkipReason(supportDirectoryURL: URL) -> String? {
-        let profileURL = supportDirectoryURL.appendingPathComponent(
-            supportCleanupBrowserDirectoryName,
-            isDirectory: true
-        )
-        guard let pid = chromeProfileLockOwnerPID(profileDirectoryURL: profileURL) else {
+    /// Why `group` cannot be deleted now: the live process that holds the lock
+    /// of its declared directory, or `nil`.
+    private static func supportCleanupInUseReason(
+        _ group: SupportCleanupGroup,
+        supportDirectoryURL: URL
+    ) -> String? {
+        guard case let .declared(_, directory) = group, let lock = directory.processLock else {
             return nil
         }
-        return "Chrome (pid \(pid)) is using the browser profile \(profileURL.path); close it and run the cleanup again."
+        let directoryURL = directory.url(in: supportDirectoryURL)
+        let lockURL = directoryURL.appendingPathComponent(lock.entry, isDirectory: false)
+        guard let pid = supportCleanupLockOwnerPID(lockURL: lockURL) else {
+            return nil
+        }
+        return "\(lock.processName) (pid \(pid)) is using the \(lock.resourceName) \(directoryURL.path); close it and run the cleanup again."
     }
 
     // MARK: - App install lock
@@ -419,8 +405,8 @@ extension ZenCODESetupRunner {
 
     // MARK: - Apply
 
-    /// Deletes the paths of `groups`. The browser groups are skipped when a
-    /// live process holds the Chrome profile lock now, and the app build
+    /// Deletes the paths of `groups`. A declared group is skipped when a live
+    /// process holds the lock of its directory now, and the app build
     /// directory while a `zen --ui` holds its install lock (held here for
     /// the whole deletion). A path that is gone is ignored; one that became
     /// unsafe or cannot be removed is reported without stopping the others.
@@ -431,8 +417,7 @@ extension ZenCODESetupRunner {
         let rootURL = supportDirectoryURL.standardizedFileURL
         var result = SupportCleanupResult()
         for inventory in groups {
-            if inventory.group.usesBrowserProfile,
-               let reason = browserProfileSkipReason(supportDirectoryURL: rootURL) {
+            if let reason = supportCleanupInUseReason(inventory.group, supportDirectoryURL: rootURL) {
                 result.skipped.append(.init(group: inventory.group, reason: reason))
                 continue
             }

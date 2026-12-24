@@ -1,7 +1,9 @@
 //  Created by Gerardo Grisolini on 30/05/26.
 //
+import FeatureKit
 import Foundation
 import Synchronization
+import ToolCore
 
 /// Internal, task-scoped isolation; never persisted or added to a public protocol.
 enum MemoryConsolidationContext {
@@ -112,18 +114,19 @@ actor MemoryLearningLedger {
         case .toolCallCompleted(let call, let result):
             guard !Self.ignoredMemoryReads.contains(call.name) else { return }
             sequence += 1
-            // Only these internally supported observations are known read-only.
-            // Everything else (including swift.run/package and arbitrary aliases)
-            // may mutate the workspace: do not infer safety from a blacklist.
-            let observations: Set<String> = [
+            // Only the core's read-only tools and the calls whose tool declares
+            // an observation are known read-only. Everything else (arbitrary
+            // aliases and tools that declare nothing included) may mutate the
+            // workspace: do not infer safety from a blacklist.
+            let coreObservations: Set<String> = [
                 "local.read", "local.multiRead", "local.inspect", "local.ls", "local.pwd",
-                "search.glob", "search.grep", "search.locate", "text.head", "text.tail", "text.wc", "text.sort",
-                "git.status", "git.diff", "git.log", "git.show", "git.grep", "git.lsFiles", "git.blame", "git.branch", "git.remote",
-                "swift.outline"
+                "search.glob", "search.grep", "search.locate", "text.head", "text.tail", "text.wc", "text.sort"
             ]
+            let effect = call.hostContract?.effect
             let isCorrection = ["local.edit", "local.multiEdit", "local.write"].contains(call.name)
-            let isVerification = call.name == "swift.test" || call.name == "swift.build"
-            guard observations.contains(call.name) || isCorrection || isVerification else { overflow = true; return }
+            let isVerification = effect == .verification
+            guard coreObservations.contains(call.name) || effect == .observation || isCorrection || isVerification
+            else { overflow = true; return }
             // A verification/correction that cannot be interpreted cannot leave
             // an earlier pass authoritative (including failures outside root).
             var recorded = false
@@ -134,8 +137,9 @@ actor MemoryLearningLedger {
             guard started.remove(call.id) != nil, !overflow,
                   result.status != .permissionDenied, result.attachments.isEmpty else { return }
             let args = call.argumentsObject
-            // Swift's adapter prefers workingDirectory, then path, then the
-            // session cwd. File-tool resolution deliberately stays unchanged.
+            // A verification runs in a directory: its `workingDirectory`, else
+            // its `path`, else the session cwd. File-tool resolution
+            // deliberately stays unchanged.
             let keys = isVerification ? ["workingDirectory", "path"] : ["path", "file_path", "workingDirectory"]
             let selectedPath = keys.compactMap { args[$0] as? String }
                 .map { isVerification ? $0.trimmingCharacters(in: .whitespacesAndNewlines) : $0 }
@@ -153,27 +157,16 @@ actor MemoryLearningLedger {
             var kind: MemoryLearningEvidence.Kind
             var detail: String
             var invocation: String?
-            if call.name == "swift.test" || call.name == "swift.build" {
-                // Parse only the leading machine-authored header, never logs.
-                let structured = result.output.components(separatedBy: "\nRaw output:").first ?? ""
-                let header = Array(structured.components(separatedBy: .newlines).prefix(6))
-                guard let command = header.first, command.hasPrefix("command: swift "),
-                      header.count >= 2 else { return }
-                invocation = call.name + "@" + relative + " " + command
-                if call.name == "swift.test" {
-                    guard header.contains("timed_out: false"), header.contains("stdout_truncated: false"),
-                          header.contains("stderr_truncated: false") else { return }
-                    detail = structured
-                } else {
-                    // Build's public summary has no truncation metadata: retain
-                    // ONLY command/status, never its possibly partial diagnostics.
-                    detail = header.prefix(2).joined(separator: "\n")
-                }
-                if header[1] == (call.name == "swift.test" ? "status: passed (exit 0)" : "status: success (exit 0)"), !result.isFailure {
-                    kind = .verification
-                } else if header[1].hasPrefix("status: failed (exit "), header[1] != "status: failed (exit 0)" {
-                    kind = .failure
-                } else { return }
+            if isVerification {
+                // The tool states what it verified and how it went: its output
+                // is never parsed. No statement, or a success that contradicts
+                // the result of the call, cannot be interpreted.
+                guard let verification = result.verification,
+                      !(verification.succeeded && result.isFailure),
+                      MemoryLearningPrivacy.accepts(verification.invocation, limit: 2400) else { return }
+                invocation = call.name + "@" + relative + " " + verification.invocation
+                detail = verification.summary
+                kind = verification.succeeded ? .verification : .failure
             } else if call.name == "local.read", !result.isFailure {
                 guard !result.output.lowercased().contains("truncated"), result.output.count <= 2400 else { return }
                 kind = .projectFile

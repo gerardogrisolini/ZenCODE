@@ -85,9 +85,9 @@ extension ZenCODEACPBridge {
     /// with the tool names of the features that replace the ones it skipped.
     ///
     /// A server whose normalized id is that of a loaded feature is the same
-    /// integration offered twice: Xcode passes its `xcode-tools` MCP bridge to
-    /// every session, including one whose agent does not run the `xcode-tools`
-    /// feature. Such a server is not installed, whatever the session's own
+    /// integration offered twice: a client such as Xcode passes its own MCP
+    /// bridge to every session, including one whose agent does not run the
+    /// feature for the same integration. Such a server is not installed, whatever the session's own
     /// tool grant selects: the session is granted the feature's tools instead
     /// (``ACPProvidedMCPServers/replacingFeatureToolNames``), so it opens one
     /// connection to the integration, and asks for its consent once, and the

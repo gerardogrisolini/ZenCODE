@@ -144,9 +144,11 @@ package struct GeminiLiveDialect: RealtimeDialect {
 
     /// A frame is one image of the realtime video stream, which the server
     /// takes at one frame per second at most; it keeps no item to remove, so
-    /// the item IDs are ignored and there is no removal message.
+    /// the item IDs are ignored and there is no removal message. The guidance
+    /// is in the instructions of the connection or in the result of the tool.
     package func screenFrameMessages(
         jpeg: Data,
+        guidance: String,
         itemID: String,
         replacing previousItemID: String?
     ) -> [[String: Any]] {

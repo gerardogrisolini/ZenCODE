@@ -2,6 +2,11 @@
   "description": "Inspect Figma files, frames, and design data.",
   "discoversToolsAtRuntime": true,
   "distributionSchemaVersion": 1,
+  "host": {
+    "selectionAliases": [
+      "figma"
+    ]
+  },
   "id": "figma-tools",
   "invocationTimeoutSeconds": 660,
   "isInstalledOnLinux": true,

@@ -18,6 +18,7 @@ public struct DirectToolDescriptor: Sendable, Equatable {
     public let inputSchema: String
     public let outputSchema: String?
     public let presentation: ToolPresentationDefinition?
+    public let hostContract: ToolHostContract?
 
     public init(
         name: String,
@@ -25,7 +26,8 @@ public struct DirectToolDescriptor: Sendable, Equatable {
         inputSchema: String,
         title: String? = nil,
         outputSchema: String? = nil,
-        presentation: ToolPresentationDefinition? = nil
+        presentation: ToolPresentationDefinition? = nil,
+        hostContract: ToolHostContract? = nil
     ) {
         self.name = name
         self.title = title
@@ -33,6 +35,7 @@ public struct DirectToolDescriptor: Sendable, Equatable {
         self.inputSchema = inputSchema
         self.outputSchema = outputSchema
         self.presentation = presentation
+        self.hostContract = hostContract
     }
 }
 
@@ -165,7 +168,8 @@ extension DirectToolDescriptor {
             inputSchema: toolDescriptor.inputSchema,
             title: toolDescriptor.title,
             outputSchema: toolDescriptor.outputSchema,
-            presentation: toolDescriptor.presentation
+            presentation: toolDescriptor.presentation,
+            hostContract: toolDescriptor.hostContract
         )
     }
 
@@ -176,7 +180,8 @@ extension DirectToolDescriptor {
             description: description,
             inputSchema: inputSchema,
             outputSchema: outputSchema,
-            presentation: presentation
+            presentation: presentation,
+            hostContract: hostContract
         )
     }
 

@@ -38,9 +38,10 @@ extension DirectToolExecutor {
     }
 
     /// Builds the `local.exec` consent request for a shell command, or nil when
-    /// the parser proves the command safe. Shared by `local.exec` and by
-    /// `desktop.run` `type_text` calls that submit lines with Enter, so both
-    /// routes use the same analysis, cache keys, and persisted approvals.
+    /// the parser proves the command safe. Shared by `local.exec` and by the
+    /// tools of a feature whose preflight says that the call runs a shell command
+    /// (`FeatureToolAuthorization.shellCommand`), so both routes use the same
+    /// analysis, cache keys, and persisted approvals.
     static func localExecAuthorizationRequest(
         sessionID: String?,
         toolCallID: String,

@@ -102,8 +102,8 @@ public actor AgentCoreSessionRunner {
     let defaultToolAuthorizationHandler: AgentToolAuthorizationHandler?
     let mcpRuntime: DirectMCPToolRuntime
     /// Session-scoped feature runtime shared with the UI and remote tool
-    /// executors. Its persistent-feature registry owns connections such as the
-    /// Xcode MCP bridge, so it must not be recreated for a live backend.
+    /// executors. Its persistent-feature registry owns the connections of the
+    /// features, so it must not be recreated for a live backend.
     public nonisolated let swiftFeatureRuntime: SwiftFeatureRuntime
     public let taskOrchestrator: SessionTaskOrchestrator
     /// The in-memory history of the tool calls of this runner's sessions
@@ -170,9 +170,9 @@ public actor AgentCoreSessionRunner {
     /// The mode is runner-wide: it applies to every session this runner
     /// serves. It is transient and never persisted, so a new runner starts in
     /// ``AgentLocalExecAccessMode/standard``. While it is
-    /// ``AgentLocalExecAccessMode/fullAccess``, `local.exec` and the
-    /// destructive direct tools (``ChatToolConsentAuthorizer/gatedToolNames``)
-    /// are admitted without asking the tool authorization handler.
+    /// ``AgentLocalExecAccessMode/fullAccess``, `local.exec` and every other
+    /// gated tool call are admitted without asking the tool authorization
+    /// handler.
     public func localExecAccessMode() -> AgentLocalExecAccessMode {
         authorizationRouter.localExecAccessMode
     }
@@ -183,9 +183,8 @@ public actor AgentCoreSessionRunner {
     /// The change applies to every session of this runner, including a turn
     /// that is running, from its next gated tool call. It is transient and
     /// never persisted. In ``AgentLocalExecAccessMode/fullAccess`` the tool
-    /// authorization handler is not asked for `local.exec` or the destructive
-    /// direct tools; back in ``AgentLocalExecAccessMode/standard`` it is asked
-    /// again.
+    /// authorization handler is not asked for `local.exec` or any other gated
+    /// tool; back in ``AgentLocalExecAccessMode/standard`` it is asked again.
     @discardableResult
     public func toggleLocalExecAccessMode() -> AgentLocalExecAccessMode {
         authorizationRouter.toggleLocalExecAccessMode()

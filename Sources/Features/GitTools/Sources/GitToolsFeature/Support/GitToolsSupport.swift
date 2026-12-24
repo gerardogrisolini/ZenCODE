@@ -91,6 +91,29 @@ enum GitToolsSupport {
         return directory
     }
 
+    /// The preflight of a call that needs the user's consent to run
+    /// `git <arguments>`. The command shows those arguments, whole, and the
+    /// directory the call will really use when it is not the session's, so the
+    /// user approves what runs.
+    static func consent<T: GitWorkingDirectoryInput>(
+        title: String,
+        arguments: [String],
+        input: T,
+        context: FeatureContext
+    ) throws -> FeatureToolPreflight {
+        let directory = try gitWorkingDirectory(input: input, context: context)
+        var words = ["git"]
+        if directory.path != context.workingDirectory.path {
+            words += ["-C", directory.path]
+        }
+        words += arguments
+        return FeatureToolPreflight(authorization: .operation(
+            title: title,
+            command: words.map(FeatureShellQuoting.quoted).joined(separator: " "),
+            destructive: true
+        ))
+    }
+
     /// The child environment: git must never block on a credential or
     /// passphrase prompt on the controlling terminal, which the feature
     /// process shares with ZenCODE. Caller-provided values are preserved.

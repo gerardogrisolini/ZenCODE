@@ -13,13 +13,16 @@ import ToolCore
 struct DirectToolExecutionOutput: Sendable {
     let output: String
     let attachments: [AgentRuntimeAttachment]
+    let verification: FeatureInvocationVerification?
 
     init(
         output: String,
-        attachments: [AgentRuntimeAttachment] = []
+        attachments: [AgentRuntimeAttachment] = [],
+        verification: FeatureInvocationVerification? = nil
     ) {
         self.output = output
         self.attachments = attachments
+        self.verification = verification
     }
 }
 
@@ -43,15 +46,6 @@ extension DirectToolExecutor {
             sessionID: featureExposureSessionID(for: sessionID)
         )
 
-        // A start of the screen share that the host can refuse without the
-        // feature (a model that takes no frames, no session, another share) is
-        // refused before any step. Only for a session that has the tool: any
-        // other gets the ordinary answer of a tool it does not have, and no
-        // message about sharing.
-        if featureAllowed {
-            try refuseScreenShareStartIfNeeded(sessionID: sessionID, toolCall: toolCall)
-        }
-
         // Only predicates over immutable inputs select the admissible steps.
         // Each step evaluates the rest of its original condition, with its
         // effects and awaits, when the chain reaches it, so the steps keep
@@ -62,7 +56,7 @@ extension DirectToolExecutor {
             featureAllowed: featureAllowed,
             canonicalCoreCoordinationToolName: canonicalCoreCoordinationToolName
         )
-        var hostGatedToolName: String?
+        var gate = DirectToolHostGate()
         for step in steps {
             let outcome: DirectToolDispatchOutcome
             switch step {
@@ -74,14 +68,15 @@ extension DirectToolExecutor {
                 )
             case .execJob:
                 outcome = try await dispatchExecJob(toolCall: toolCall)
-            case .destructiveGate:
-                outcome = try await enforceDestructiveGate(
+            case .consentGate:
+                gate = try await passConsentGate(
                     sessionID: sessionID,
                     toolCall: toolCall,
-                    workingDirectory: workingDirectory
+                    workingDirectory: workingDirectory,
+                    directlyAllowed: directlyAllowed,
+                    featureAllowed: featureAllowed
                 )
-                // Only the unified desktop tool requires a gate-aware host. A denial throws above.
-                if toolCall.name == "macos.run" { hostGatedToolName = toolCall.name }
+                outcome = .notHandled
             case .coreLocalTool:
                 outcome = try await dispatchCoreLocalTool(
                     toolCall: toolCall,
@@ -90,7 +85,8 @@ extension DirectToolExecutor {
             case .providerRegistry:
                 outcome = try await dispatchProviderRegistry(
                     sessionID: sessionID,
-                    toolCall: toolCall
+                    toolCall: toolCall,
+                    gate: gate
                 )
             case .featureManagement:
                 outcome = try await dispatchFeatureManagement(toolCall: toolCall)
@@ -99,7 +95,7 @@ extension DirectToolExecutor {
                     sessionID: sessionID,
                     toolCall: toolCall,
                     workingDirectory: workingDirectory,
-                    hostGatedToolName: hostGatedToolName
+                    gate: gate
                 )
             case .mcp:
                 outcome = try await dispatchMCP(
@@ -173,25 +169,6 @@ extension DirectToolExecutor {
         ))
     }
 
-    /// Destructive names are gated independently of the dispatch owner. A
-    /// feature manifest may advertise a core-looking name as an alias, and a
-    /// programmatic allowlist may enable that feature without making the raw
-    /// name `directlyAllowed`; neither route may bypass operator consent.
-    private func enforceDestructiveGate(
-        sessionID: String?,
-        toolCall: DirectAgentToolCall,
-        workingDirectory: URL
-    ) async throws -> DirectToolDispatchOutcome {
-        if let deniedOutput = await deniedDestructiveToolOutputIfNeeded(
-            sessionID: sessionID,
-            toolCall: toolCall,
-            workingDirectory: workingDirectory
-        ) {
-            throw DirectToolExecutorError.authorizationDenied(deniedOutput)
-        }
-        return .notHandled
-    }
-
     private func dispatchCoreLocalTool(
         toolCall: DirectAgentToolCall,
         workingDirectory: URL
@@ -207,12 +184,18 @@ extension DirectToolExecutor {
 
     private func dispatchProviderRegistry(
         sessionID: String?,
-        toolCall: DirectAgentToolCall
+        toolCall: DirectAgentToolCall,
+        gate: DirectToolHostGate
     ) async throws -> DirectToolDispatchOutcome {
         guard let toolExecutor = toolProviderRegistry(
             forSessionID: sessionID
         ).executor(for: toolCall.name) else {
             return .notHandled
+        }
+        // The gate decided on what a feature says about the call: a provider
+        // registered since then must not run it on that decision.
+        guard gate.declaration == nil else {
+            throw DirectToolError.toolFailed(SwiftFeatureRuntime.catalogChangedMessage)
         }
         return .handled(DirectToolExecutionOutput(
             output: try await toolExecutor(
@@ -238,23 +221,32 @@ extension DirectToolExecutor {
         ))
     }
 
+    /// Runs the call with the feature the consent gate read its decision from
+    /// (`gate.declaration`), never with one the gate did not see. What the feature
+    /// answered before the call is in `gate.preflight`.
     private func dispatchFeature(
         sessionID: String?,
         toolCall: DirectAgentToolCall,
         workingDirectory: URL,
-        hostGatedToolName: String?
+        gate: DirectToolHostGate
     ) async throws -> DirectToolDispatchOutcome {
-        // `macos.screen` opens the share of its owner right before the feature
-        // is invoked and closes it when the call says it is not running.
+        guard let declaration = gate.declaration else {
+            return .notHandled
+        }
+        // A source of live frames opens the share of its owner right before the
+        // feature is invoked and closes it when the call says it is not running.
         let swiftFeatureRuntime = swiftFeatureRuntime
         guard let result = try await trackingScreenShare(
             sessionID: sessionID,
             toolCall: toolCall,
+            gate: gate,
             invoke: { eventStreamID in
                 try await swiftFeatureRuntime.executeResultIfAvailable(
                     toolCall: toolCall,
                     workingDirectory: workingDirectory,
-                    hostGatedToolName: hostGatedToolName,
+                    declaration: declaration,
+                    hostGatedToolName: gate.hostGatedToolName,
+                    acceptsEvents: gate.involvesLiveFrames,
                     eventStreamID: eventStreamID
                 )
             }
@@ -271,7 +263,8 @@ extension DirectToolExecutor {
         }
         return .handled(DirectToolExecutionOutput(
             output: result.output,
-            attachments: result.attachments
+            attachments: result.attachments,
+            verification: result.verification
         ))
     }
 

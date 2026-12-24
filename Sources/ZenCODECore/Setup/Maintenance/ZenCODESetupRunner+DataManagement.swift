@@ -69,7 +69,7 @@ extension ZenCODESetupRunner {
             TerminalCheckboxMenuItem(
                 value: .cleanSupportDirectory,
                 title: "Clean support directory",
-                detail: "free disk space: delete browser caches and build files that are regenerated"
+                detail: "free disk space: delete caches and build files that are regenerated"
             ),
             TerminalCheckboxMenuItem(
                 value: .rebuildEmbeddings,
@@ -257,8 +257,9 @@ extension ZenCODESetupRunner {
     /// files?" throws `ZenCODESetupError.cancelled`, so the whole export is
     /// cancelled with nothing deleted. No on the confirmation writes that the
     /// cleanup was skipped and returns; nothing to clean, no group selected,
-    /// skipped browser groups and a cleanup that could not delete some paths
-    /// return as well, after the step's own messages, so the export goes on.
+    /// groups skipped because they are in use and a cleanup that could not
+    /// delete some paths return as well, after the step's own messages, so the
+    /// export goes on.
     static func runDataExportCleanupStep(supportDirectoryURL: URL) throws {
         let outcome = try runSupportDirectoryCleanupStep(supportDirectoryURL: supportDirectoryURL)
         switch outcome {

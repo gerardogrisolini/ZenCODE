@@ -2,6 +2,55 @@
   "description": "Search Google and visit pages using a real Chrome browser.",
   "discoversToolsAtRuntime": true,
   "distributionSchemaVersion": 1,
+  "host": {
+    "selectionAliases": [
+      "browser"
+    ],
+    "supportDirectories": [
+      {
+        "archiveExcludedEntries": [
+          "RunningChromeVersion",
+          "DevToolsActivePort",
+          "SingletonLock",
+          "SingletonSocket",
+          "SingletonCookie"
+        ],
+        "cleanupGroups": [
+          {
+            "detail": "Chrome downloads it again when needed (Gemini Nano, ~4 GB)",
+            "paths": [
+              "OptGuideOnDeviceModel",
+              "OptGuideOnDeviceClassifierModel",
+              "OptGuidePredictionModels",
+              "optimization_guide_model_store"
+            ],
+            "title": "Browser on-device AI model"
+          },
+          {
+            "detail": "HTTP, code, GPU and shader caches of the browser profile; cookies, logins and settings are kept",
+            "paths": [
+              "Default/Cache",
+              "Default/Code Cache",
+              "Default/GPUCache",
+              "Default/Service Worker/CacheStorage",
+              "Default/Service Worker/ScriptCache",
+              "GrShaderCache",
+              "GraphiteDawnCache",
+              "ShaderCache",
+              "GPUPersistentCache"
+            ],
+            "title": "Browser caches"
+          }
+        ],
+        "path": "browser",
+        "processLock": {
+          "entry": "SingletonLock",
+          "processName": "Chrome",
+          "resourceName": "browser profile"
+        }
+      }
+    ]
+  },
   "id": "browser-tools",
   "invocationTimeoutSeconds": 180,
   "isInstalledOnLinux": true,

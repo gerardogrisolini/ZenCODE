@@ -30,13 +30,20 @@ public protocol FeatureInvocationAttachmentProviding: Sendable {
 }
 
 /// Type-erased invocation output used by `FeatureRunner` to preserve the tool's
-/// JSON output and any separately declared model-facing media attachments.
+/// JSON output and any separately declared model-facing media attachments and
+/// verification evidence.
 public struct AnyFeatureToolInvocationResult: Sendable {
     public let outputData: Data
     public let attachments: [FeatureInvocationAttachment]
+    public let verification: FeatureInvocationVerification?
 
-    public init(outputData: Data, attachments: [FeatureInvocationAttachment] = []) {
+    public init(
+        outputData: Data,
+        attachments: [FeatureInvocationAttachment] = [],
+        verification: FeatureInvocationVerification? = nil
+    ) {
         self.outputData = outputData
         self.attachments = attachments
+        self.verification = verification
     }
 }

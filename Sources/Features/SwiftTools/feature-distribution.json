@@ -2,6 +2,13 @@
   "description": "Build, test, run, and inspect SwiftPM packages.",
   "discoversToolsAtRuntime": true,
   "distributionSchemaVersion": 1,
+  "host": {
+    "selectionAliases": [
+      "swift",
+      "build",
+      "test"
+    ]
+  },
   "id": "swift-tools",
   "invocationTimeoutSeconds": 3660,
   "isInstalledOnLinux": true,
