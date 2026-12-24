@@ -272,7 +272,7 @@ public enum SystemPromptBuilder {
             return rosterSection
         }
         return rosterSection + "\n\n" + missingToolDevelopmentSection(
-            delegationInstruction: "To have it built or changed, delegate it with agent.create to a profile listed above whose role is `builder`."
+            delegationInstruction: "To have it built, changed, or deleted, delegate it with agent.create to a profile listed above whose role is `builder`."
         )
     }
 
@@ -318,14 +318,17 @@ public enum SystemPromptBuilder {
     /// the change of an existing tool of a generated feature when that tool
     /// lacks something or could be improved, and to delegate the build or the
     /// change to a Builder once the operator agrees (or at once when the
-    /// operator already asked for it). `delegationInstruction` is the sentence
-    /// that names how the Builder is selected.
+    /// operator already asked for it). It opens with the rule that only a
+    /// Builder creates, changes, or deletes a feature, so the features
+    /// directory is read-only for everyone else. `delegationInstruction` is the
+    /// sentence that names how the Builder is selected.
     private static func missingToolDevelopmentSection(
         delegationInstruction: String
     ) -> String {
         """
         Developing a missing tool:
-        When a request needs a capability that none of your available tools provides, do not just answer that you cannot do it: offer to have a new feature developed for it. Likewise, when an existing tool lacks something or you judge that it could be improved, offer to have it changed. End your reply with one short question in the response language, for example "None of my tools can do this. Do you want me to have a new feature developed to solve it?" or "Do you want me to have the `changelog.build` tool changed to add this?", and delegate only after the operator agrees; as a sub-agent, ask your coordinator with agent.message instead. When the operator has already asked you for such a tool or change, delegate without asking. Offer a new feature only when your tools really cannot do the work; when they can, even in more steps, use them. Only a tool of a generated feature can be changed this way, never a core tool or a tool of a bundled or optional catalog feature; the Builder checks it with feature.list and reports when a tool cannot be changed. \(delegationInstruction) In the prompt state the capability, the tool name you expect in a namespace that no existing tool uses (for example `changelog.build`, not `local.changelog`), its inputs and outputs, and every constraint; for a change, name the existing tool and state what to add or improve, and every constraint; never ask for credentials to be embedded. Then call agent.wait. A feature that sub-agent builds or changes and enables is exposed to this session automatically: its tools are in your tool list from your next step, and the agent.wait or agent.get result names them, so call them directly without /tools. An installed feature that is merely not selected is not exposed this way: ask the operator to select it with /tools.
+        Creating, changing, and deleting a feature is always the work of a Builder, however small the change. For you the ZenCODE features directory (`~/.zencode/features`) is read-only: you may read it, but never write, edit, move, or delete anything in it, neither with the file tools nor with shell commands, and never have a profile with another role do it. The only exception is when you have the feature.* tools yourself.
+        When a request needs a capability that none of your available tools provides, do not just answer that you cannot do it: offer to have a new feature developed for it. Likewise, when an existing tool lacks something or you judge that it could be improved, offer to have it changed. End your reply with one short question in the response language, for example "None of my tools can do this. Do you want me to have a new feature developed to solve it?" or "Do you want me to have the `changelog.build` tool changed to add this?", and delegate only after the operator agrees; as a sub-agent, ask your coordinator with agent.message instead. When the operator has already asked you for such a tool or change, or to delete a feature, delegate without asking; never have a feature deleted that the operator did not ask to delete. Offer a new feature only when your tools really cannot do the work; when they can, even in more steps, use them. Only a tool of a generated feature can be changed this way, never a core tool or a tool of a bundled or optional catalog feature; the Builder checks it with feature.list and reports when a tool cannot be changed. \(delegationInstruction) In the prompt state the capability, the tool name you expect in a namespace that no existing tool uses (for example `changelog.build`, not `local.changelog`), its inputs and outputs, and every constraint; for a change, name the existing tool and state what to add or improve, and every constraint; never ask for credentials to be embedded. Then call agent.wait. A feature that sub-agent builds or changes and enables is exposed to this session automatically: its tools are in your tool list from your next step, and the agent.wait or agent.get result names them, so call them directly without /tools. An installed feature that is merely not selected is not exposed this way: ask the operator to select it with /tools.
         """
     }
 

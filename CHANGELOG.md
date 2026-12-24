@@ -36,6 +36,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- The model always has a Builder create, change, or delete a feature: its
+  instructions now say that `~/.zencode/features` is read-only for every other
+  agent. A delegated Builder can also delete a feature, when you ask for it.
 - **Always** is now really always, for every tool and on every channel: it is
   saved in `permissions.json`, holds in every session and folder, and is not
   asked again. Until now only `local.exec` was saved; `git.push`, `git.restore`,
