@@ -259,6 +259,7 @@ extension AnthropicSubscriptionGenerationClient {
         var contentNormalizer = ThinkingBoundarySpacingNormalizer()
         var toolAccumulator = AnthropicToolUseAccumulator()
         var thinkingAccumulator = AnthropicThinkingBlockAccumulator()
+        var progressUpdates = AnthropicProgressUpdate.Relay()
 
         func markFirstDelta() {
             if firstDeltaAt == nil {
@@ -285,6 +286,12 @@ extension AnthropicSubscriptionGenerationClient {
                 markFirstDelta()
                 toolAccumulator.ingestContentBlockStart(object)
                 thinkingAccumulator.ingestContentBlockStart(object)
+                let contentBlock = object["content_block"] as? [String: Any]
+                if let event = progressUpdates.blockStarted(
+                    type: Self.stringValue(contentBlock?["type"])?.lowercased()
+                ) {
+                    await onEvent(event)
+                }
                 if let text = Self.contentBlockText(from: object), !text.isEmpty {
                     let normalizedDelta = contentNormalizer.append(text)
                     if !normalizedDelta.isEmpty {
@@ -308,8 +315,8 @@ extension AnthropicSubscriptionGenerationClient {
                         }
                     case "thinking_delta":
                         let thinking = Self.stringValue(delta["thinking"]) ?? ""
-                        if !thinking.isEmpty {
-                            await onEvent(.thought(thinking))
+                        if let event = progressUpdates.thinking(thinking) {
+                            await onEvent(event)
                         }
                     case "input_json_delta":
                         toolAccumulator.ingestInputJSONDelta(
@@ -345,6 +352,9 @@ extension AnthropicSubscriptionGenerationClient {
             )
         }
 
+        if let event = progressUpdates.finish() {
+            await onEvent(event)
+        }
         let normalizedRemainder = contentNormalizer.finish()
         if !normalizedRemainder.isEmpty {
             markFirstDelta()

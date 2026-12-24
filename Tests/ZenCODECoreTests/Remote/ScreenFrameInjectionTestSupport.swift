@@ -36,12 +36,16 @@ extension AnthropicSubscriptionGenerationClient: ScreenShareBackend {
     var screenShareExecutor: DirectToolExecutor { toolExecutor }
 }
 
-/// The diagnostics a turn emitted.
+/// The events a turn emitted, and its diagnostics.
 final class EventLog: Sendable {
     private let events = Mutex<[DirectAgentEvent]>([])
 
     func record(_ event: DirectAgentEvent) {
         events.withLock { $0.append(event) }
+    }
+
+    var recorded: [DirectAgentEvent] {
+        events.withLock { $0 }
     }
 
     var diagnostics: [String] {

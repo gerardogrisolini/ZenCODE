@@ -16,6 +16,7 @@ struct AnthropicMessagesStreamAccumulator {
     private var textBuffers: [Int: String] = [:]
     private var thinkingBuffers: [Int: String] = [:]
     private var signatureBuffers: [Int: String] = [:]
+    private var progressUpdates = AnthropicProgressUpdate.Relay()
     private var text = ""
     private var reasoning = ""
     private var stopReason = "end_turn"
@@ -35,6 +36,7 @@ struct AnthropicMessagesStreamAccumulator {
             guard let index = JSONValue.intValue(fromJSONObject: object["index"]),
                   let block = object["content_block"] as? [String: Any],
                   let blockType = RemoteGenerationClient.stringValue(block["type"])?.lowercased() else { return }
+            if let event = progressUpdates.blockStarted(type: blockType) { await onEvent(event) }
             switch blockType {
             case "text":
                 let initial = RemoteGenerationClient.stringValue(block["text"]) ?? ""
@@ -48,7 +50,8 @@ struct AnthropicMessagesStreamAccumulator {
                 saved["thinking"] = initial
                 if let signature = RemoteGenerationClient.stringValue(block["signature"]) { saved["signature"] = signature }
                 startBlock(saved, at: index)
-                if !initial.isEmpty { markDelta(); reasoning += initial; await onEvent(.thought(initial)) }
+                if !initial.isEmpty { markDelta(); reasoning += initial }
+                if let event = progressUpdates.thinking(initial) { await onEvent(event) }
             case "redacted_thinking":
                 startBlock(block, at: index)
             case "tool_use":
@@ -82,7 +85,7 @@ struct AnthropicMessagesStreamAccumulator {
                     thinkingBuffers[index] = streamedFieldBase("thinking", at: index, placeholderType: "thinking")
                 }
                 thinkingBuffers[index]?.append(value)
-                await onEvent(.thought(value))
+                if let event = progressUpdates.thinking(value) { await onEvent(event) }
             case "signature_delta":
                 let value = RemoteGenerationClient.stringValue(delta["signature"]) ?? ""
                 if signatureBuffers[index] == nil {
@@ -103,7 +106,9 @@ struct AnthropicMessagesStreamAccumulator {
             if let delta = object["delta"] as? [String: Any],
                let reason = RemoteGenerationClient.stringValue(delta["stop_reason"])?.nilIfBlank { stopReason = reason }
             updateUsage(object["usage"])
-        case "message_stop": sawMessageStop = true
+        case "message_stop":
+            sawMessageStop = true
+            if let event = progressUpdates.finish() { await onEvent(event) }
         case "error":
             throw RemoteGenerationClientError.remoteFailure(
                 RemoteStreamTransport.responseErrorMessage(from: object) ?? "Anthropic stream error"

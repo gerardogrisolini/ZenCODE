@@ -121,6 +121,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- The notes that recent Claude models write between tool calls were shown as
+  reasoning, in grey, in the sub-agent detail and in the chat; they are now shown
+  as assistant text. A note without reasoning before it still looks like
+  reasoning: the API does not tell the two apart.
 - `local.applyPatch` on a symbolic link replaced the link with a file; it now
   changes the file the link leads to, as the other file tools do.
 - A permission request spells out the control characters of a path or an argument

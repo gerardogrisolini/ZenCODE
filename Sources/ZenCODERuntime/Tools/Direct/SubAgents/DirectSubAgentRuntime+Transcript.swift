@@ -24,6 +24,8 @@ extension DirectSubAgentRuntime {
     ///   only in those blocks (Anthropic) still has it in the transcript.
     ///   `redacted_thinking` blocks have no text and are skipped. Reasoning the
     ///   message already has always wins.
+    /// - A progress update among those blocks (``AnthropicProgressUpdate``) is
+    ///   the text of its message, not part of its thought, as it was live.
     /// - A tool call gets the title and the presentation of the agent's own
     ///   tool descriptor with its name
     ///   (``AgentRuntimeBackend/knownToolDescriptors(sessionID:)``), so it is
@@ -72,7 +74,7 @@ extension DirectSubAgentRuntime {
             return nil
         }
         let kinds = ChatTurnEntry.kinds(
-            fromTranscript: history.map(Self.transcriptMessageWithThinkingBlockReasoning)
+            fromTranscript: history.map(Self.transcriptMessageWithThinkingBlockText)
         )
         guard kinds.contains(where: Self.isToolCallKind) else {
             return ChatSubAgentTranscript(
@@ -101,30 +103,42 @@ extension DirectSubAgentRuntime {
         )
     }
 
-    /// `message` with the text of its `thinking` blocks as its reasoning, when
-    /// it is an assistant message without reasoning whose blocks have text;
-    /// otherwise `message` unchanged. Every other field is kept.
-    private static func transcriptMessageWithThinkingBlockReasoning(
+    /// `message` with the text of its `thinking` blocks, when it is an
+    /// assistant message whose blocks have text: a progress update as its
+    /// content and the other blocks as its reasoning, or, without an update,
+    /// all of them as the reasoning of a message that has none. Otherwise
+    /// `message` unchanged. Every other field is kept.
+    static func transcriptMessageWithThinkingBlockText(
         _ message: AgentRuntimeMessage
     ) -> AgentRuntimeMessage {
         guard message.role == .assistant,
-              message.reasoningContent == nil,
-              let reasoning = thinkingText(fromThinkingBlocksJSON: message.thinkingBlocksJSON) else {
+              let data = message.thinkingBlocksJSON?.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode(JSONValue.self, from: data),
+              case let .array(blocks) = decoded else {
+            return message
+        }
+        if let (reasoning, update) = AnthropicProgressUpdate.split(
+            blocks,
+            isFollowedByToolCall: !message.toolCalls.isEmpty && message.content.nilIfBlank == nil
+        ) {
+            // Reasoning the message already has comes from the same blocks,
+            // the update included: it is replaced, also by none.
+            return message.replacing(
+                content: update,
+                reasoningContent: thinkingText(of: reasoning) ?? ""
+            )
+        }
+        guard message.reasoningContent == nil,
+              let reasoning = thinkingText(of: blocks) else {
             return message
         }
         return message.replacing(reasoningContent: reasoning)
     }
 
-    /// The `thinking` text of the blocks in `json` (a JSON array of block
-    /// objects), in order and joined by a blank line. Only `thinking` blocks
-    /// count, whatever their signature; blocks without text are skipped.
-    /// `nil` when `json` is not such an array or no block has text.
-    private static func thinkingText(fromThinkingBlocksJSON json: String?) -> String? {
-        guard let data = json?.data(using: .utf8),
-              let decoded = try? JSONDecoder().decode(JSONValue.self, from: data),
-              case let .array(blocks) = decoded else {
-            return nil
-        }
+    /// The `thinking` text of `blocks`, in order and joined by a blank line.
+    /// Only `thinking` blocks count, whatever their signature; blocks without
+    /// text are skipped. `nil` when no block has text.
+    private static func thinkingText(of blocks: [JSONValue]) -> String? {
         let texts = blocks.compactMap { block -> String? in
             guard case let .object(fields) = block,
                   fields["type"] == .string("thinking"),
