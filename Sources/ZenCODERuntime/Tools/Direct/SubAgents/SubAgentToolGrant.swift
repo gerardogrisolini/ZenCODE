@@ -17,8 +17,9 @@ import Foundation
 ///    starts from its own profile grant;
 /// 2. a task-bound child gains the intrinsic task-reporting tools;
 /// 3. every child gains the intrinsic prompt-skill tools;
-/// 4. the profile's core-tool policy is reapplied (read-only profiles drop
-///    mutating core tools, inherited ones included);
+/// 4. the profile's tool policy is reapplied (read-only profiles drop
+///    mutating core tools, inherited ones included, and mark the grant so the
+///    tools of features are restricted too);
 /// 5. every child gains the intrinsic collaboration tools, after the policy,
 ///    so a read-only child keeps `agent.message`.
 /// Every union applies only to a restricted grant.

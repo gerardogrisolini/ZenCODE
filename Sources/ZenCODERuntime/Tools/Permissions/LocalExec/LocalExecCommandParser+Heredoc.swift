@@ -7,201 +7,122 @@
 
 import Foundation
 
-extension LocalExecCommandParser {
-    // MARK: - Heredoc body detection
-
-    /// Result of scanning a command for heredoc bodies.
-    struct HeredocScan {
-        /// Character indices that belong to heredoc bodies (masked during
-        /// segmentation).
-        var mask: [Bool]
-        /// Body text of heredocs whose delimiter is unquoted. The shell expands
-        /// `$(...)` and backticks in these bodies, so their command
-        /// substitutions must still be authorized.
-        var unquotedBodies: [String]
-        /// Character ranges of `unquotedBodies` in the scanned command, in the
-        /// same order.
-        var unquotedBodyRanges: [Range<Int>]
+extension LocalExecCommandParser.Reader {
+    /// A here-document whose operator was read and whose body was not yet.
+    struct Heredoc {
+        let delimiter: [Unicode.Scalar]
+        /// A quoted delimiter makes the body literal: nothing in it runs.
+        let isLiteral: Bool
+        /// Whether `<<-` removes the leading tabs of every line.
+        let stripsTabs: Bool
     }
 
-    /// Returns a boolean mask marking character indices that belong to heredoc
-    /// bodies. These characters are skipped during segmentation so that heredoc
-    /// content is not mistaken for executable commands.
-    static func heredocBodySkipMask(in characters: [Character]) -> [Bool] {
-        scanHeredocs(in: characters).mask
-    }
-
-    /// Returns the bodies of unquoted heredocs, whose command substitutions the
-    /// shell still expands.
-    static func unquotedHeredocBodies(in command: String) -> [String] {
-        locatedUnquotedHeredocBodies(in: command).map(\.text)
-    }
-
-    /// ``unquotedHeredocBodies(in:)`` with, for each body character, its index
-    /// in `command`.
-    static func locatedUnquotedHeredocBodies(in command: String) -> [LocatedText] {
-        let scan = scanHeredocs(in: Array(command))
-        return zip(scan.unquotedBodies, scan.unquotedBodyRanges).map { body, range in
-            LocatedText(text: body, origins: range.map(Optional.some))
+    /// Reads the delimiter after `<<`, on the same line.
+    mutating func readHeredocDelimiter(stripsTabs: Bool) throws {
+        while isBlank(current) {
+            index += 1
         }
-    }
-
-    static func scanHeredocs(in characters: [Character]) -> HeredocScan {
-        var mask = Array(repeating: false, count: characters.count)
-        var unquotedBodies: [String] = []
-        var unquotedBodyRanges: [Range<Int>] = []
-        var i = 0
-        var inSingle = false
-        var inDouble = false
-        var escaping = false
-        var inBacktick = false
-        var substDepth = 0
-
-        while i < characters.count {
-            let c = characters[i]
-
-            if escaping { escaping = false; i += 1; continue }
-            if inSingle {
-                if c == "'" { inSingle = false }
-                i += 1; continue
-            }
-            if inDouble {
-                if c == "\\" { escaping = true }
-                else if c == "\"" { inDouble = false }
-                i += 1; continue
-            }
-            if inBacktick {
-                if c == "`" { inBacktick = false }
-                else if c == "\\" { escaping = true }
-                i += 1; continue
-            }
-            if substDepth > 0 {
-                if c == "'" { inSingle = true }
-                else if c == "\"" { inDouble = true }
-                else if c == "`" { inBacktick = true }
-                else if c == "$", i + 1 < characters.count, characters[i + 1] == "(" {
-                    substDepth += 1; i += 1
-                } else if c == "(" {
-                    substDepth += 1
-                } else if c == ")" {
-                    substDepth -= 1
+        var delimiter: [Unicode.Scalar] = []
+        var isLiteral = false
+        while let scalar = current, !isWordEnd(scalar) {
+            switch scalar {
+            case "'", "\"":
+                isLiteral = true
+                index += 1
+                while let next = current, next != scalar {
+                    guard next != "\n", scalar == "'" || !"\\$`".unicodeScalars.contains(next) else {
+                        throw incomplete("The delimiter of a here-document is not in the usual form.")
+                    }
+                    delimiter.append(next)
+                    index += 1
                 }
-                i += 1; continue
-            }
-
-            switch c {
-            case "\\": escaping = true; i += 1
-            case "'": inSingle = true; i += 1
-            case "\"": inDouble = true; i += 1
-            case "`": inBacktick = true; i += 1
-            case "$":
-                if i + 1 < characters.count, characters[i + 1] == "(" {
-                    substDepth = 1; i += 1
+                guard current != nil else {
+                    throw incomplete("A quote is not closed.")
                 }
-                i += 1
-            case "<":
-                // Heredoc: << (but not <<< here-string).
-                if i + 1 < characters.count, characters[i + 1] == "<",
-                   !(i + 2 < characters.count && characters[i + 2] == "<") {
-                    var j = i + 2
-                    // Optional <<-
-                    if j < characters.count, characters[j] == "-" { j += 1 }
-                    // Skip whitespace before delimiter.
-                    while j < characters.count,
-                          characters[j] == " " || characters[j] == "\t" {
-                        j += 1
-                    }
-
-                    var delimiter = ""
-                    // A quoted delimiter (e.g. <<'EOF' or <<"EOF") makes the
-                    // body fully literal — no expansion occurs.
-                    var delimiterQuoted = false
-                    if j < characters.count {
-                        if characters[j] == "'" || characters[j] == "\"" {
-                            delimiterQuoted = true
-                            let close = characters[j]; j += 1
-                            while j < characters.count, characters[j] != close {
-                                delimiter.append(characters[j]); j += 1
-                            }
-                            if j < characters.count { j += 1 }
-                        } else {
-                            while j < characters.count, !characters[j].isWhitespace {
-                                // A backslash before the delimiter also quotes
-                                // it (e.g. <<\EOF).
-                                if characters[j] == "\\" {
-                                    delimiterQuoted = true
-                                    j += 1
-                                    continue
-                                }
-                                delimiter.append(characters[j]); j += 1
-                            }
-                        }
-                    }
-
-                    guard !delimiter.isEmpty else { i += 1; continue }
-
-                    // Find end of current line (heredoc body starts on next line).
-                    while j < characters.count, characters[j] != "\n" { j += 1 }
-                    let bodyStart = j + 1
-
-                    // Scan body lines for the delimiter.
-                    var k = bodyStart
-                    var found = false
-                    while k < characters.count {
-                        var lineEnd = k
-                        while lineEnd < characters.count, characters[lineEnd] != "\n" {
-                            lineEnd += 1
-                        }
-                        let line = String(characters[k..<lineEnd])
-                            .trimmingCharacters(in: .whitespacesAndNewlines)
-                        if line == delimiter {
-                            if bodyStart < lineEnd {
-                                for idx in bodyStart..<lineEnd where idx < mask.count {
-                                    mask[idx] = true
-                                }
-                                if !delimiterQuoted {
-                                    unquotedBodies.append(
-                                        String(characters[bodyStart..<lineEnd])
-                                    )
-                                    unquotedBodyRanges.append(bodyStart..<lineEnd)
-                                }
-                            }
-                            found = true
-                            i = lineEnd
-                            break
-                        }
-                        k = lineEnd + 1
-                    }
-
-                    if !found {
-                        if bodyStart < characters.count {
-                            for idx in bodyStart..<characters.count {
-                                mask[idx] = true
-                            }
-                            if !delimiterQuoted {
-                                unquotedBodies.append(
-                                    String(characters[bodyStart..<characters.count])
-                                )
-                                unquotedBodyRanges.append(bodyStart..<characters.count)
-                            }
-                        }
-                        i = characters.count
-                    }
-                } else {
-                    i += 1
-                }
+            case "\\" where self.scalar(at: 1) != nil && self.scalar(at: 1) != "\n":
+                isLiteral = true
+                index += 1
+                delimiter.append(text[index])
+            case "$", "`", "\\":
+                throw incomplete("The delimiter of a here-document is not in the usual form.")
+            case "#" where delimiter.isEmpty && !isLiteral:
+                throw incomplete("The delimiter of a here-document is not in the usual form.")
             default:
-                i += 1
+                delimiter.append(scalar)
             }
+            index += 1
         }
-
-        return HeredocScan(
-            mask: mask,
-            unquotedBodies: unquotedBodies,
-            unquotedBodyRanges: unquotedBodyRanges
-        )
+        guard !delimiter.isEmpty else {
+            throw incomplete("A here-document has no delimiter.")
+        }
+        pendingHeredocs.append(Heredoc(delimiter: delimiter, isLiteral: isLiteral, stripsTabs: stripsTabs))
     }
 
-    // MARK: - Authorization candidate extraction
+    /// Reads the bodies of the pending here-documents, in order, from the start
+    /// of a line, authorizing the commands in the substitutions of those the
+    /// shell expands.
+    mutating func readHeredocBodies() throws {
+        let heredocs = pendingHeredocs
+        pendingHeredocs = []
+        for heredoc in heredocs {
+            let start = index
+            let end = try skipHeredocBody(heredoc)
+            guard !heredoc.isLiteral else {
+                continue
+            }
+            let next = index
+            let outerLimit = limit
+            index = start
+            limit = end
+            var body = Word(start: start, end: end)
+            try readQuotedText(closedBy: nil, into: &body)
+            index = next
+            limit = outerLimit
+        }
+    }
 
+    /// Moves past the line that closes `heredoc` and returns where its body
+    /// ends.
+    private mutating func skipHeredocBody(_ heredoc: Heredoc) throws -> Int {
+        while index < limit {
+            let start = index
+            // A backslash joins two lines of a body that is not literal.
+            var line: [Unicode.Scalar] = []
+            var hasDelimiterPart = false
+            var part = nextHeredocLine(heredoc)
+            while !heredoc.isLiteral, part.reversed().prefix(while: { $0 == "\\" }).count % 2 == 1, index < limit {
+                hasDelimiterPart = hasDelimiterPart || part.dropLast() == heredoc.delimiter[...]
+                line += part.dropLast()
+                part = nextHeredocLine(heredoc)
+                hasDelimiterPart = hasDelimiterPart || part == heredoc.delimiter[...]
+            }
+            guard line.isEmpty, !hasDelimiterPart else {
+                line += part
+                guard !hasDelimiterPart, line != heredoc.delimiter else {
+                    throw incomplete("A line continuation hides the end of a here-document.")
+                }
+                continue
+            }
+            if part == heredoc.delimiter[...] {
+                return start
+            }
+            // Some shells end the here-document of a substitution here.
+            if isInParentheses, part.starts(with: heredoc.delimiter),
+               part.dropFirst(heredoc.delimiter.count).first(where: { !isBlank($0) }) == ")" {
+                throw incomplete("The end of a here-document is not on its own line.")
+            }
+        }
+        throw incomplete("A here-document is not closed.")
+    }
+
+    /// Moves past the line at the cursor and returns its text.
+    private mutating func nextHeredocLine(_ heredoc: Heredoc) -> ArraySlice<Unicode.Scalar> {
+        let start = index
+        while index < limit, text[index] != "\n" {
+            index += 1
+        }
+        let line = text[start..<index]
+        index = min(index + 1, limit)
+        return heredoc.stripsTabs ? line.drop(while: { $0 == "\t" }) : line
+    }
 }

@@ -44,15 +44,19 @@ extension DirectToolExecutor {
 
     /// `output` of an `agent.*` call, followed by the announcement of the
     /// exposures of `sessionID` not announced yet, if any. Each exposure is
-    /// announced once.
+    /// announced once, with the tools `allowedToolNames` offers.
     func appendingFeatureExposureAnnouncement(
         to output: String,
-        sessionID: String?
+        sessionID: String?,
+        allowedToolNames: Set<String>?
     ) async -> String {
         guard sessionID?.nilIfBlank != nil else {
             return output
         }
-        let exposures = await swiftFeatureRuntime.takeUnannouncedExposures(sessionID: sessionID)
+        let exposures = await swiftFeatureRuntime.takeUnannouncedExposures(
+            sessionID: sessionID,
+            allowedToolNames: allowedToolNames
+        )
         guard let announcement = SwiftFeatureRuntime.featureExposureAnnouncement(
             for: exposures
         ) else {

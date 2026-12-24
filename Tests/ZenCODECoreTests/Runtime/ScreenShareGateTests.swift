@@ -228,7 +228,8 @@ struct ScreenShareGateTests {
                         toolCall: screenCall(action),
                         workingDirectory: screenShareWorkspace,
                         directlyAllowed: true,
-                        featureAllowed: true
+                        featureAllowed: true,
+                        readOnlyGrant: false
                     )
                     #expect(gate.declaration != nil)
                     #expect(gate.hostGatedToolName == nil, "\(action.debugDescription) is not gated by the host")

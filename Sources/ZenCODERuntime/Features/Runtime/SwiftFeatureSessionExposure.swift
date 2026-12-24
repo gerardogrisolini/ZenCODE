@@ -63,24 +63,35 @@ extension SwiftFeatureRuntime {
             && feature.executableURL.standardizedFileURL.path == executablePath
     }
 
-    /// The features exposed to `sessionID`, in load order, with the tool
-    /// names and prefixes each one owns: a name another feature loaded
-    /// earlier answers for is left out, as in
+    /// The exposures of `sessionID`, in load order, with the tool names and
+    /// prefixes each feature owns: a name another feature loaded earlier
+    /// answers for is left out, as in
     /// ``descriptors(allowedToolNames:excludingFeatureIDs:sessionID:)``.
-    public func exposures(sessionID: String?) -> [SwiftFeatureSessionExposure] {
+    /// Under a read-only grant in `allowedToolNames` they carry only the names
+    /// it admits and no prefix, and a feature with none is left out.
+    public func exposures(
+        sessionID: String?,
+        allowedToolNames: Set<String>? = nil
+    ) -> [SwiftFeatureSessionExposure] {
         var seenFeatureIDs = Set<String>()
+        let isReadOnly = ReadOnlyToolGrant.isReadOnly(allowedToolNames)
         return features.compactMap { feature in
             guard isExposed(feature, sessionID: sessionID),
                   seenFeatureIDs.insert(feature.id).inserted else {
                 return nil
             }
+            let toolList = knownListing(for: feature)
+            let toolNames = publishedNames(
+                offered(toolList.tools, from: toolList, allowedToolNames: allowedToolNames).map(\.name),
+                of: feature
+            )
+            guard !isReadOnly || !toolNames.isEmpty else {
+                return nil
+            }
             return SwiftFeatureSessionExposure(
                 featureID: feature.id,
-                toolNames: publishedNames(
-                    knownTools(for: feature).map(\.name),
-                    of: feature
-                ),
-                toolNamePrefixes: publishedNames(feature.toolNamePrefixes, of: feature)
+                toolNames: toolNames,
+                toolNamePrefixes: isReadOnly ? [] : publishedNames(feature.toolNamePrefixes, of: feature)
             )
         }
     }
@@ -99,13 +110,17 @@ extension SwiftFeatureRuntime {
     /// The exposures of `sessionID` not announced yet, which are marked
     /// announced: a later call returns only exposures that became available
     /// since. A built feature that is not loaded yet is not returned, and is
-    /// returned once it is loaded.
-    public func takeUnannouncedExposures(sessionID: String?) -> [SwiftFeatureSessionExposure] {
+    /// returned once it is loaded. The names are those `allowedToolNames`
+    /// offers (``exposures(sessionID:allowedToolNames:)``).
+    public func takeUnannouncedExposures(
+        sessionID: String?,
+        allowedToolNames: Set<String>? = nil
+    ) -> [SwiftFeatureSessionExposure] {
         guard let sessionID = sessionID?.nilIfBlank else {
             return []
         }
         let announced = announcedExposedFeatureIDsBySessionID[sessionID] ?? []
-        let unannounced = exposures(sessionID: sessionID).filter {
+        let unannounced = exposures(sessionID: sessionID, allowedToolNames: allowedToolNames).filter {
             !announced.contains($0.featureID)
         }
         guard !unannounced.isEmpty else {

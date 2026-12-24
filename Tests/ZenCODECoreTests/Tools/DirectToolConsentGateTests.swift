@@ -111,7 +111,7 @@ struct DirectToolConsentGateTests {
         try await ConsentGateFixture.run { fixture in
             let gate = try await fixture.executor(answering: true).passConsentGate(
                 sessionID: "session", toolCall: ConsentGateFixture.toolCall("fixture.gated"),
-                workingDirectory: fixture.root, directlyAllowed: true, featureAllowed: true
+                workingDirectory: fixture.root, directlyAllowed: true, featureAllowed: true, readOnlyGrant: false
             )
             #expect(gate.preflight?.liveFrames == FeatureLiveFrameUse(requiresActiveCapture: false, mayChangeFrames: true))
             #expect(gate.declaration?.contract == ToolHostContract(requiresPreflight: true))
@@ -119,7 +119,7 @@ struct DirectToolConsentGateTests {
 
             let plain = try await fixture.executor(answering: false).passConsentGate(
                 sessionID: "session", toolCall: ConsentGateFixture.toolCall("fixture.plain"),
-                workingDirectory: fixture.root, directlyAllowed: true, featureAllowed: true
+                workingDirectory: fixture.root, directlyAllowed: true, featureAllowed: true, readOnlyGrant: false
             )
             #expect(plain.preflight == nil)
             #expect(plain.declaration?.contract == ToolHostContract(effect: .observation))
@@ -373,19 +373,21 @@ struct DirectToolConsentGateTests {
             try FileManager.default.createSymbolicLink(
                 at: workspace.appendingPathComponent("link"), withDestinationURL: outside
             )
-            func request(_ path: String, _ name: String = "local.delete") -> AgentToolAuthorizationRequest? {
-                DirectToolExecutor.deleteAuthorizationRequest(
+            func request(_ path: String, _ name: String = "local.delete") throws -> AgentToolAuthorizationRequest? {
+                try DirectToolExecutor.fileMutationAuthorizationRequest(
                     sessionID: "s",
                     toolCall: ConsentGateFixture.toolCall(name, ["path": path, "recursive": true]),
                     workingDirectory: workspace
                 )
             }
-            #expect(request("link/a file.txt")?.command == "delete -r 'link/a file.txt'")
-            #expect(request("link/a file.txt")?.title == "Delete link/a file.txt")
-            #expect(request("link/a file.txt")?.kind == "destructive")
+            // The request names the file that goes, not the way to it.
+            let target = outside.resolvingSymlinksInPath().path + "/a file.txt"
+            #expect(try request("link/a file.txt")?.command == "delete -r '\(target)'")
+            #expect(try request("link/a file.txt")?.title == "Delete '\(target)'")
+            #expect(try request("link/a file.txt")?.kind == "destructive")
             // Deleting the symlink itself only removes the link.
-            #expect(request("link") == nil)
-            #expect(request("link/a file.txt", "sample.delete") == nil)
+            #expect(try request("link") == nil)
+            #expect(try request("link/a file.txt", "sample.delete") == nil)
 
             let victim = outside.appendingPathComponent("keep.txt")
             try Data("keep".utf8).write(to: victim)
@@ -430,15 +432,18 @@ struct ConsentGateFixture {
     }
 
     /// `tools`, when given, are the only tools of the feature, declared by its
-    /// manifest without a contract; otherwise the feature lists its own.
+    /// manifest without a contract; `descriptors` are the same with their
+    /// contracts. Otherwise the feature lists its own.
     static func run(
         id: String = "contract-feature",
         persistent: Bool = false,
         consentRequiredTools: [String] = [],
         tools: [String]? = nil,
+        descriptors: [ToolDescriptor]? = nil,
         aliases: [String] = [],
         _ body: (ConsentGateFixture) async throws -> Void
     ) async throws {
+        let declared = descriptors ?? tools?.map { ToolDescriptor(name: $0, description: "D", inputSchema: "{}") }
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("consent-gate-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -454,10 +459,10 @@ struct ConsentGateFixture {
             SwiftFeatureBundle(
                 id: id,
                 executableURL: executable,
-                tools: (tools ?? []).map { ToolDescriptor(name: $0, description: "D", inputSchema: "{}") },
-                toolNamePrefixes: tools == nil ? ["fixture."] : [],
+                tools: declared ?? [],
+                toolNamePrefixes: declared == nil ? ["fixture."] : [],
                 toolNameAliases: aliases,
-                discoversToolsAtRuntime: tools == nil,
+                discoversToolsAtRuntime: declared == nil,
                 supportsPersistentSession: persistent,
                 manifestHost: consentRequiredTools.isEmpty
                     ? nil

@@ -85,7 +85,8 @@ public struct SwiftFeatureBundle: Hashable, Sendable {
     }
 
     public func isRelevant(allowedToolNames: Set<String>?) -> Bool {
-        guard let allowedToolNames else {
+        // The read-only marker names no tool: it must match no name or prefix.
+        guard let allowedToolNames = allowedToolNames.map(ReadOnlyToolGrant.toolNames(in:)) else {
             return true
         }
 

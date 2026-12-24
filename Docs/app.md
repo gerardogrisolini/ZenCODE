@@ -899,7 +899,7 @@ no effect on a turn the chat runs: stop it from the chat. A question the
 session had open in the window is asked again in the chat. The coordinator
 turns that the shared chat asks for run from Telegram, which also relays the
 room to the chat, as for the terminal (see [Shared chat](#shared-chat)). An
-*Always* given in the chat covers the session in the window afterwards.
+*Always* given in the chat is saved like one given in the window.
 
 ### Taking the session back
 

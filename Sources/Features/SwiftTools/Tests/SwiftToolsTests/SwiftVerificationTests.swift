@@ -14,16 +14,17 @@ import ToolCore
 
 @Suite
 struct SwiftVerificationTests {
-    @Test("Build and test declare a verification, the outline an observation, the rest nothing")
+    @Test("Build and test declare a verification, the reading tools an observation, the rest nothing")
     func hostContracts() {
         let tools = [
             AnyFeatureTool(SwiftBuildTool()), AnyFeatureTool(SwiftTestTool()), AnyFeatureTool(SwiftOutlineTool()),
-            AnyFeatureTool(SwiftRunTool()), AnyFeatureTool(SwiftPackageTool()),
-            AnyFeatureTool(SwiftDefinitionTool()), AnyFeatureTool(SwiftReferencesTool())
+            AnyFeatureTool(SwiftDefinitionTool()), AnyFeatureTool(SwiftReferencesTool()),
+            AnyFeatureTool(SwiftRunTool()), AnyFeatureTool(SwiftPackageTool())
         ]
         #expect(tools.map(\.descriptor.hostContract) == [
             ToolHostContract(effect: .verification), ToolHostContract(effect: .verification),
-            ToolHostContract(effect: .observation), nil, nil, nil, nil
+            ToolHostContract(effect: .observation), ToolHostContract(effect: .observation),
+            ToolHostContract(effect: .observation), nil, nil
         ])
     }
 

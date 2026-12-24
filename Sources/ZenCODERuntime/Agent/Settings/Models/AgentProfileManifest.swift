@@ -82,7 +82,9 @@ public struct AgentProfile: Codable, Hashable, Sendable {
     public let name: String
     public let instructions: String?
     public let symbolName: String?
-    /// Limits configured core tools to their non-mutating descriptors.
+    /// Limits configured core tools to their non-mutating descriptors, and the
+    /// tools of features to those whose host contract admits them
+    /// (``resolvedAllowedToolNames(_:)``).
     ///
     /// Missing values in persisted manifests decode as `false` for backwards
     /// compatibility with profiles saved before this setting existed.
@@ -408,7 +410,7 @@ public struct AgentProfile: Codable, Hashable, Sendable {
         return resolvedAllowedToolNames(allowedToolNames)
     }
 
-    /// Applies this profile's core-tool policy to an already-resolved grant.
+    /// Applies this profile's tool policy to an already-resolved grant.
     ///
     /// A read-only profile can retain every grant that does not cover a core
     /// descriptor. When a grant is an exact core name or a prefix that covers
@@ -416,14 +418,32 @@ public struct AgentProfile: Codable, Hashable, Sendable {
     /// it permits. This prevents broad grants such as `local.` from restoring
     /// mutable core tools while leaving optional feature, MCP, and external
     /// tool grants unchanged.
+    ///
+    /// The tools of the granted features are restricted where they are offered
+    /// and run, by their host contracts: the grant of a read-only profile asks
+    /// for it with ``ReadOnlyToolGrant/marker``, which a grant composed by any
+    /// other profile does not carry.
     public func resolvedAllowedToolNames(
         _ allowedToolNames: Set<String>
     ) -> Set<String> {
-        let enforcesReadOnlyCoreGrant = readOnly || AgentProfileStore.isPlannerAgent(self)
-        guard enforcesReadOnlyCoreGrant, !allowedToolNames.isEmpty else {
-            return allowedToolNames
+        let toolNames = ReadOnlyToolGrant.toolNames(in: allowedToolNames)
+        let enforcesReadOnlyGrant = readOnly || AgentProfileStore.isPlannerAgent(self)
+        guard enforcesReadOnlyGrant, !toolNames.isEmpty else {
+            return toolNames
         }
 
+        let narrowedToolNames = Self.narrowingCoreGrants(in: toolNames)
+        // An empty grant stays empty: the marker alone is not a grant.
+        return narrowedToolNames.isEmpty
+            ? narrowedToolNames
+            : narrowedToolNames.union([ReadOnlyToolGrant.marker])
+    }
+
+    /// `allowedToolNames` with every grant of core tools replaced by the
+    /// read-only core tools it permits.
+    private static func narrowingCoreGrants(
+        in allowedToolNames: Set<String>
+    ) -> Set<String> {
         let coreDescriptors = DirectToolCatalog.coreDescriptors
         let coreReadDescriptors = DirectToolCatalog.coreReadDescriptors
         let coreGrantNames = Set(allowedToolNames.filter { allowedToolName in

@@ -17,17 +17,7 @@ public enum LocalFeatureTools {
     }
 
     public static func mutatingFileTools() -> [AnyFeatureTool] {
-        [
-            AnyFeatureTool(LocalWriteFileTool()),
-            AnyFeatureTool(LocalReplaceTool()),
-            AnyFeatureTool(LocalEditFileTool()),
-            AnyFeatureTool(LocalMultiEditTool()),
-            AnyFeatureTool(LocalAppendTool()),
-            AnyFeatureTool(LocalMakeDirectoryTool()),
-            AnyFeatureTool(LocalDeleteTool()),
-            AnyFeatureTool(LocalMoveTool()),
-            AnyFeatureTool(LocalApplyPatchTool())
-        ]
+        mutatingTools.map { AnyFeatureTool($0) }
     }
 
     public static func searchTools() -> [AnyFeatureTool] {

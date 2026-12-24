@@ -233,6 +233,14 @@ extension SwiftOutlineTool {
     static var hostContract: ToolHostContract? { ToolHostContract(effect: .observation) }
 }
 
+extension SwiftDefinitionTool {
+    static var hostContract: ToolHostContract? { ToolHostContract(effect: .observation) }
+}
+
+extension SwiftReferencesTool {
+    static var hostContract: ToolHostContract? { ToolHostContract(effect: .observation) }
+}
+
 // MARK: - Semantic presentation
 
 extension SwiftBuildTool {

@@ -438,6 +438,16 @@ struct PersistedContractCompatibilityTests {
         #expect(profiles.agents.first?.role == .reviewer)
         #expect(profiles.agents.first?.thinkingSelection == .high)
         #expect(permissions.localExecAllowedCommands == ["swift test --filter Focused", "git status"])
+        // The operations are an addition: absent in a file of an earlier
+        // version, and not written while there are none.
+        #expect(permissions.allowedOperations.isEmpty)
+        #expect(try !String(decoding: JSONEncoder().encode(permissions), as: UTF8.self).contains("allowedOperations"))
+        let operation = AgentPermissionsManifest.AllowedOperation(tool: "sample.push", command: "push main")
+        let extended = AgentPermissionsManifest(
+            localExecAllowedCommands: ["ls"], allowedOperations: [operation, operation]
+        )
+        #expect(extended.allowedOperations == [operation])
+        #expect(try JSONDecoder().decode(AgentPermissionsManifest.self, from: JSONEncoder().encode(extended)) == extended)
 
         let reloadedSettings = try JSONDecoder().decode(
             AgentSettingsManifest.self,

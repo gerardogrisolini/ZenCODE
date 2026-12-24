@@ -15,10 +15,14 @@ enum LocalToolsSupport {
     }
 
     static func requiredPath(_ paths: String?..., context: FeatureContext) throws -> URL {
+        try requiredPath(paths, for: .contents, context: context)
+    }
+
+    static func requiredPath(_ paths: [String?], for access: LocalPathAccess, context: FeatureContext) throws -> URL {
         guard let path = paths.compactMap({ $0?.nilIfBlank }).first else {
             throw LocalToolsFeatureError.missingArgument("path")
         }
-        return context.resolvePath(path)
+        return try resolve(path, for: access, context: context)
     }
 
     static func requiredRawString(_ values: String?..., name: String) throws -> String {
@@ -199,7 +203,7 @@ enum LocalToolsSupport {
             root = patternPath
             pattern = nil
         } else {
-            root = context.resolvePath(input.path ?? ".")
+            root = try resolve(input.path ?? ".", context: context)
         }
         let maxResults = max(1, input.maxResults ?? input.max_results ?? 200)
         guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: []) else {
@@ -211,6 +215,7 @@ enum LocalToolsSupport {
         // pattern that names one (`.build/checkouts/**/Package.swift`).
         let prunesExcludedDirectories = !isInsideSearchExcludedDirectory(root)
             && !globPatternNamesSearchExcludedDirectory(pattern)
+        let protectedFiles = LocalProtectedFiles.current
         var matches: [String] = []
         var visited = 0
         let rootPrefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
@@ -240,7 +245,7 @@ enum LocalToolsSupport {
             } else {
                 isMatch = true
             }
-            if isMatch {
+            if isMatch, protectedFiles?.covers(url.path) != true {
                 matches.append(relative)
                 if matches.count >= maxResults {
                     break

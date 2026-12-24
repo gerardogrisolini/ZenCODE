@@ -4,36 +4,28 @@
 //
 //  Created by Gerardo Grisolini on 30/05/26.
 //
-//  Parses `local.exec` command strings to extract authorization-relevant
-//  information: pipeline/sequence segmentation and per-segment executable
-//  identity. Pure (no side effects).
+//  Tells which executables a `local.exec` command string runs, so that the
+//  consent gate can ask for each of them. Pure (no side effects).
 //
 
 import Foundation
 
-/// Pure helper that segments `local.exec` command strings into individual
-/// commands and extracts the executable identity that should be authorized,
-/// stripping shell noise (redirections, environment assignments, built-ins,
-/// control keywords, grouping delimiters) so prompts surface the real
-/// executable instead of tokens like `true` or `FOO=bar`.
+/// Inventories the executables of a `local.exec` command.
+///
+/// ``Reader`` reads the command once, the way the shells do, and hands every
+/// simple command to the identity rules, which skip shell noise (harmless
+/// built-ins, decorative `echo`/`printf`, wrappers, keywords) and name the
+/// executable that would run. An approval of that name lasts forever and covers
+/// any argument, so whatever cannot be told with certainty makes the whole
+/// analysis incomplete: a partial list is never returned.
 enum LocalExecCommandParser {
-    /// Result of identifying the executable for an authorization segment.
-    enum Identity: Equatable, Sendable {
-        /// A concrete executable name worth prompting for (e.g. `swift`).
-        case executable(String)
-        /// A harmless shell built-in or control keyword that should not be
-        /// prompted for (e.g. `true`, `cd`).
-        case skip
-        /// The parser could not confidently resolve the executable; fall back
-        /// to the first raw token (legacy behaviour) for safety.
-        case unresolved(String)
-    }
-
-    /// A structured authorization candidate extracted from a command string.
-    /// Carries the canonical executable identity (for dedup/cache/persistence)
-    /// and a cleaned significant invocation (for display/authorization).
+    /// An executable the authorization of a command must cover.
     struct AuthorizationCandidate: Equatable, Sendable {
+        /// What an "Always" remembers: the executable, preceded by the
+        /// environment and followed by the options that can make it run
+        /// something else (`GIT_PAGER=cat git`, `git -c key=value`).
         let identity: String
+        /// The text of the command that runs it, for display.
         let invocation: String
     }
 
@@ -47,433 +39,158 @@ enum LocalExecCommandParser {
         case incomplete(reason: String)
     }
 
-    // MARK: - Segmentation
-
-    /// Splits a command string into authorization segments at shell separators
-    /// (`|`, `|&`, `||`, `&&`, `;`, `&`, and newlines), respecting single and
-    /// double quotes, `\` escapes, and treating `$(...)`, backticks, and
-    /// process substitution `<(...)`/`>(...)` as opaque (no split inside).
-    ///
-    /// Quote tracking operates at all nesting levels so that quoted delimiters
-    /// (e.g. `'('` inside `$()`) do not corrupt depth tracking.
-    static func commandSegments(in command: String) -> [String] {
-        locatedCommandSegments(in: command).map(\.text)
+    /// Thrown when the commands a text runs cannot all be told.
+    struct IncompleteAnalysis: Error {
+        let reason: String
     }
 
-    /// ``commandSegments(in:)`` with, for each segment character, its index in
-    /// `command` (`nil` for the synthetic `case _ in ` header of a later case
-    /// branch pattern).
-    static func locatedCommandSegments(in command: String) -> [LocatedText] {
-        let characters = Array(command)
-        let heredocSkipMask = Self.heredocBodySkipMask(in: characters)
-        var segments: [LocatedText] = []
-        var current = ""
-        var currentOrigins: [Int?] = []
-        var quote = Quote.none
-        var isEscaping = false
-        var inBacktick = false
-        // Shell compound expressions can legally contain unquoted `|`, `||`,
-        // `&&`, and newlines that are operators inside the expression rather
-        // than command separators. Keep those regions opaque while segmenting.
-        var doubleBracketDepth = 0
-        var arithmeticCommandDepth = 0
-        var casePatternContexts: [CasePatternContext] = []
-        // Depth of opaque substitution contexts: $( ), <( ), >( ).
-        // A plain grouping `( ... )` is NOT opaque: its inner separators still
-        // split (e.g. `(cd x && make)` yields segments).
-        var substitutionDepth = 0
-        // Records the command-substitution depth at which each `${...}` opened.
-        // A `}` inside a nested `$()` must not close an outer parameter expansion.
-        var parameterExpansionSubstitutionDepths: [Int] = []
-        var index = 0
+    // MARK: - Limits
 
-        /// Copies the command character at `index` into the current segment.
-        func keep(_ index: Int) {
-            current.append(characters[index])
-            currentOrigins.append(index)
+    /// Maximum depth of programs inside programs: substitutions and shell `-c`
+    /// payloads.
+    static let maxProgramDepth = 8
+
+    /// Maximum depth of every nested construct, programs included. It bounds
+    /// the recursion of the reader.
+    static let maxNesting = 32
+
+    /// Maximum number of distinct candidates of one command.
+    static let maxCandidateCount = 64
+
+    /// Stands for a command that was not fully inventoried. It may gate one
+    /// exact command, but must never become a reusable or persisted executable
+    /// permission.
+    static let unanalyzedCommandIdentity = "<command-not-fully-analyzed>"
+
+    static func isNonPersistableIdentity(_ identity: String) -> Bool {
+        identity == unanalyzedCommandIdentity
+    }
+
+    // MARK: - Analysis
+
+    /// Performs the fail-closed inventory for the local-exec consent gate.
+    static func authorizationAnalysis(in command: String) -> AuthorizationAnalysis {
+        guard !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return .safe
+        }
+        do {
+            let entries = try inventory(of: command)
+            guard !entries.isEmpty else {
+                // A non-empty shell program can still have effects through its
+                // built-ins. Never make this fail open.
+                return .incomplete(reason: "No executable could be determined with confidence.")
+            }
+            return .candidates(entries.map {
+                AuthorizationCandidate(identity: $0.identity, invocation: $0.invocation)
+            })
+        } catch let error as IncompleteAnalysis {
+            return .incomplete(reason: error.reason)
+        } catch {
+            return .incomplete(reason: "The command could not be analyzed.")
+        }
+    }
+
+    /// The candidates of `command` in order of appearance, without duplicates:
+    /// none when nothing in it needs an authorization of its own, only
+    /// ``unanalyzedCommandIdentity`` when they cannot all be told.
+    static func authorizationCandidates(in command: String) -> [AuthorizationCandidate] {
+        do {
+            return try inventory(of: command).map {
+                AuthorizationCandidate(identity: $0.identity, invocation: $0.invocation)
+            }
+        } catch {
+            return [AuthorizationCandidate(
+                identity: unanalyzedCommandIdentity,
+                invocation: command.trimmingCharacters(in: .whitespacesAndNewlines)
+            )]
+        }
+    }
+
+    /// Returns the indices (in `Array(command)`) of the characters that name
+    /// what the authorization of `command` covers, sorted and unique: every
+    /// occurrence of the identities `authorizationCandidates(in:)` produces,
+    /// with the assignments and options that are part of them. For a shell `-c`
+    /// invocation the commands of a fixed payload are located, not the shell.
+    /// Empty when the analysis is incomplete, because the consent then covers
+    /// the command as a whole.
+    static func executablePositions(in command: String) -> [Int] {
+        guard let entries = try? inventory(of: command) else {
+            return []
+        }
+        let scalarPositions = Set(entries.flatMap(\.positions))
+        guard !scalarPositions.isEmpty else {
+            return []
+        }
+        var positions: [Int] = []
+        var scalarIndex = 0
+        for (index, character) in command.enumerated() {
+            let count = character.unicodeScalars.count
+            if (scalarIndex..<(scalarIndex + count)).contains(where: scalarPositions.contains) {
+                positions.append(index)
+            }
+            scalarIndex += count
+        }
+        return positions
+    }
+
+    private static func inventory(of command: String) throws -> [Inventory.Entry] {
+        let text = Array(command.unicodeScalars)
+        guard !text.contains("\0") else {
+            // The shell would receive the text up to the NUL only.
+            throw IncompleteAnalysis(reason: "The command contains a NUL character.")
+        }
+        let inventory = Inventory(textCount: text.count)
+        var reader = Reader(text: text, origins: Array(text.indices), inventory: inventory)
+        try reader.readList(until: .endOfText)
+        try inventory.finish()
+        // The programs nested in a command are found before the command itself.
+        return inventory.entries
+            .map { (first: $0.positions.min() ?? 0, entry: $0) }
+            .sorted { $0.first < $1.first }
+            .map(\.entry)
+    }
+
+    // MARK: - Inventory
+
+    /// What the readers of one command, and of the programs nested in it, found.
+    final class Inventory {
+        struct Entry {
+            let identity: String
+            let invocation: String
+            /// Positions, in the scalars of the root command, of every
+            /// occurrence of the identity.
+            var positions: [Int]
         }
 
-        func currentCasePatternState() -> CasePatternState? {
-            casePatternContexts.last?.state
+        var entries: [Entry] = []
+        /// Whether a value the shell keeps holds the text of a substitution
+        /// (`x='a[$(cmd)]'`), and whether something evaluates values as
+        /// arithmetic: bash runs the substitution when it evaluates that value.
+        var keepsSubstitutionText = false
+        var evaluatesArithmetic = false
+        /// Steps left for ``Reader/checkBashMatching(from:)``, so that its
+        /// rescans stay proportional to the length of the command.
+        var matchingBudget: Int
+
+        init(textCount: Int) {
+            matchingBudget = 32 * textCount + 1024
         }
 
-        func ensureCasePatternContext(for segment: String) {
-            guard Self.segmentContainsCaseHeader(segment),
-                  currentCasePatternState() != .awaitingPatternEnd else {
+        func add(_ identity: String, invocation: String, positions: [Int]) throws {
+            if let index = entries.firstIndex(where: { $0.identity == identity }) {
+                entries[index].positions += positions
                 return
             }
-            casePatternContexts.append(
-                CasePatternContext(state: .awaitingPatternEnd)
-            )
+            guard entries.count < LocalExecCommandParser.maxCandidateCount else {
+                throw IncompleteAnalysis(reason: "The command runs too many executables.")
+            }
+            entries.append(Entry(identity: identity, invocation: invocation, positions: positions))
         }
 
-        func setCurrentCasePatternState(_ state: CasePatternState) {
-            guard !casePatternContexts.isEmpty else {
-                casePatternContexts.append(CasePatternContext(state: state))
-                return
-            }
-            let contextIndex = casePatternContexts.count - 1
-            casePatternContexts[contextIndex].state = state
-            if state == .awaitingPatternEnd {
-                casePatternContexts[contextIndex].patternBracketDepth = 0
-                casePatternContexts[contextIndex].patternBracketHasMember = false
+        func finish() throws {
+            if keepsSubstitutionText, evaluatesArithmetic {
+                throw IncompleteAnalysis(reason: "An arithmetic evaluation can run a value of the command.")
             }
         }
-
-        func appendCurrentSegment() {
-            let trimmed = LocatedText(text: current, origins: currentOrigins)
-                .trimmingWhitespacesAndNewlines()
-            if !trimmed.text.isEmpty {
-                segments.append(trimmed)
-                if Self.segmentContainsCaseTerminator(trimmed.text) {
-                    if !casePatternContexts.isEmpty {
-                        casePatternContexts.removeLast()
-                    }
-                } else {
-                    ensureCasePatternContext(for: trimmed.text)
-                }
-            }
-            current = ""
-            currentOrigins = []
-        }
-
-        while index < characters.count {
-            let character = characters[index]
-
-            if index < heredocSkipMask.count, heredocSkipMask[index] {
-                index += 1
-                continue
-            }
-
-            switch quote {
-            case .single:
-                keep(index)
-                if character == "'" {
-                    quote = .none
-                }
-            case .double:
-                keep(index)
-                if isEscaping {
-                    isEscaping = false
-                } else if character == "\\" {
-                    isEscaping = true
-                } else if character == "\"" {
-                    quote = .none
-                }
-            case .none:
-                if isEscaping {
-                    keep(index)
-                    isEscaping = false
-                } else if inBacktick {
-                    keep(index)
-                    if character == "`" {
-                        inBacktick = false
-                    } else if character == "\\" {
-                        isEscaping = true
-                    }
-                } else {
-                    if let contextIndex = casePatternContexts.indices.last,
-                       casePatternContexts[contextIndex].state == .awaitingPatternEnd,
-                       casePatternContexts[contextIndex].patternBracketDepth == 1,
-                       character != "[",
-                       character != "]",
-                       !((character == "!" || character == "^")
-                           && !casePatternContexts[contextIndex].patternBracketHasMember) {
-                        casePatternContexts[contextIndex].patternBracketHasMember = true
-                    }
-                    switch character {
-                    case "\\":
-                        keep(index)
-                        isEscaping = true
-                    case "'":
-                        keep(index)
-                        quote = .single
-                    case "\"":
-                        keep(index)
-                        quote = .double
-                    case "`":
-                        keep(index)
-                        inBacktick = true
-                    case "[":
-                        ensureCasePatternContext(for: current)
-                        if let contextIndex = casePatternContexts.indices.last,
-                           casePatternContexts[contextIndex].state == .awaitingPatternEnd,
-                           substitutionDepth == 0,
-                           parameterExpansionSubstitutionDepths.isEmpty,
-                           arithmeticCommandDepth == 0,
-                           doubleBracketDepth == 0 {
-                            if casePatternContexts[contextIndex].patternBracketDepth == 0 {
-                                casePatternContexts[contextIndex].patternBracketDepth = 1
-                                casePatternContexts[contextIndex].patternBracketHasMember = false
-                            } else if index + 1 < characters.count,
-                                      characters[index + 1] == ":"
-                                        || characters[index + 1] == "."
-                                        || characters[index + 1] == "=" {
-                                casePatternContexts[contextIndex].patternBracketDepth += 1
-                                casePatternContexts[contextIndex].patternBracketHasMember = true
-                            } else if casePatternContexts[contextIndex].patternBracketDepth == 1 {
-                                casePatternContexts[contextIndex].patternBracketHasMember = true
-                            }
-                            keep(index)
-                        } else if substitutionDepth == 0,
-                           arithmeticCommandDepth == 0,
-                           doubleBracketDepth == 0,
-                           index + 1 < characters.count,
-                           characters[index + 1] == "[",
-                           Self.isCompoundCommandBoundary(current.last),
-                           Self.isCompoundCommandBoundary(
-                               index + 2 < characters.count ? characters[index + 2] : nil
-                           ) {
-                            keep(index)
-                            keep(index + 1)
-                            doubleBracketDepth = 1
-                            index += 1
-                        } else {
-                            keep(index)
-                        }
-                    case "]":
-                        keep(index)
-                        if let contextIndex = casePatternContexts.indices.last,
-                           casePatternContexts[contextIndex].state == .awaitingPatternEnd,
-                           substitutionDepth == 0,
-                           parameterExpansionSubstitutionDepths.isEmpty,
-                           arithmeticCommandDepth == 0,
-                           doubleBracketDepth == 0,
-                           casePatternContexts[contextIndex].patternBracketDepth > 0 {
-                            if casePatternContexts[contextIndex].patternBracketDepth > 1 {
-                                casePatternContexts[contextIndex].patternBracketDepth -= 1
-                            } else if casePatternContexts[contextIndex].patternBracketHasMember {
-                                casePatternContexts[contextIndex].patternBracketDepth = 0
-                            } else {
-                                // `]` in the first member position is literal.
-                                casePatternContexts[contextIndex].patternBracketHasMember = true
-                            }
-                        } else if substitutionDepth == 0,
-                           doubleBracketDepth > 0,
-                           index + 1 < characters.count,
-                           characters[index + 1] == "]" {
-                            keep(index + 1)
-                            doubleBracketDepth -= 1
-                            index += 1
-                        }
-                    case "$":
-                        // `$( ... )` opens an opaque substitution context.
-                        if index + 1 < characters.count, characters[index + 1] == "(" {
-                            keep(index)
-                            keep(index + 1)
-                            substitutionDepth += 1
-                            index += 1
-                        } else if index + 1 < characters.count,
-                                  characters[index + 1] == "{" {
-                            keep(index)
-                            keep(index + 1)
-                            parameterExpansionSubstitutionDepths.append(substitutionDepth)
-                            index += 1
-                        } else {
-                            keep(index)
-                        }
-                    case "}":
-                        keep(index)
-                        if parameterExpansionSubstitutionDepths.last == substitutionDepth {
-                            parameterExpansionSubstitutionDepths.removeLast()
-                        }
-                    case "<", ">":
-                        // Process substitution: `<(...)` or `>(...)`.
-                        if index + 1 < characters.count, characters[index + 1] == "(" {
-                            keep(index)
-                            keep(index + 1)
-                            substitutionDepth += 1
-                            index += 1
-                        } else {
-                            // Plain redirection operator: never a separator.
-                            keep(index)
-                        }
-                    case "(":
-                        // Nested `(` inside a substitution increments depth.
-                        // Outside a substitution, plain grouping parentheses
-                        // do not open an opaque context.
-                        if substitutionDepth > 0 {
-                            keep(index)
-                            substitutionDepth += 1
-                        } else if arithmeticCommandDepth > 0 {
-                            keep(index)
-                            arithmeticCommandDepth += 1
-                        } else if doubleBracketDepth == 0,
-                                  index + 1 < characters.count,
-                                  characters[index + 1] == "(",
-                                  Self.isCompoundCommandBoundary(current.last) {
-                            keep(index)
-                            keep(index + 1)
-                            arithmeticCommandDepth = 2
-                            index += 1
-                        } else {
-                            keep(index)
-                        }
-                    case ")":
-                        let currentContainsCaseHeader = Self
-                            .segmentContainsCaseHeader(current)
-                        if currentContainsCaseHeader {
-                            ensureCasePatternContext(for: current)
-                        }
-                        let closesCasePattern = substitutionDepth == 0
-                            && parameterExpansionSubstitutionDepths.isEmpty
-                            && arithmeticCommandDepth == 0
-                            && doubleBracketDepth == 0
-                            && (casePatternContexts.last?.patternBracketDepth ?? 0) == 0
-                            && (currentCasePatternState() == .awaitingPatternEnd
-                                || currentContainsCaseHeader)
-                        keep(index)
-                        if substitutionDepth > 0 {
-                            substitutionDepth -= 1
-                            if substitutionDepth < 0 { substitutionDepth = 0 }
-                        } else if arithmeticCommandDepth > 0 {
-                            arithmeticCommandDepth -= 1
-                        }
-                        if closesCasePattern {
-                            if currentContainsCaseHeader {
-                                // Keep the `case` header as a harmless segment;
-                                // the identity parser knows how to skip it.
-                                appendCurrentSegment()
-                            } else {
-                                // Later branch patterns are syntax, not
-                                // commands, but may contain command
-                                // substitutions. Wrap them in a synthetic case
-                                // header so identity parsing skips the pattern
-                                // while nested extraction still sees its input.
-                                let header = "case _ in "
-                                current = header + current
-                                currentOrigins = Array(repeating: nil, count: header.count)
-                                    + currentOrigins
-                                appendCurrentSegment()
-                            }
-                            setCurrentCasePatternState(.inBranchBody)
-                        }
-                    default:
-                        if substitutionDepth > 0
-                            || !parameterExpansionSubstitutionDepths.isEmpty
-                            || doubleBracketDepth > 0
-                            || arithmeticCommandDepth > 0 {
-                            // Inside an opaque shell expression: never split.
-                            keep(index)
-                        } else {
-                            switch character {
-                            case "|":
-                                if current.last == ">" {
-                                    // POSIX clobber redirection (`>|`) is one
-                                    // operator, not a pipeline. Whitespace keeps
-                                    // `> |` intentionally distinct.
-                                    keep(index)
-                                } else if Self.segmentContainsCaseTerminator(current) {
-                                    appendCurrentSegment()
-                                } else {
-                                    ensureCasePatternContext(for: current)
-                                    if currentCasePatternState() == .awaitingPatternEnd {
-                                        // `case ... in foo|bar)` uses `|` as a
-                                        // pattern alternative, not a pipeline.
-                                        keep(index)
-                                    } else {
-                                        appendCurrentSegment()
-                                        if index + 1 < characters.count {
-                                            let next = characters[index + 1]
-                                            if next == "|" || next == "&" {
-                                                index += 1
-                                            }
-                                        }
-                                    }
-                                }
-                            case "&":
-                                if index + 1 < characters.count, characters[index + 1] == "&" {
-                                    appendCurrentSegment()
-                                    index += 1
-                                } else if index + 1 < characters.count, characters[index + 1] == ">" {
-                                    // `&>` / `&>>` redirection operator, not a separator.
-                                    keep(index)
-                                } else if current.last == ">" || current.last == "<" {
-                                    // `>&` / `<&` fd redirection (e.g. `2>&1`).
-                                    keep(index)
-                                } else {
-                                    // Background `&` separator.
-                                    appendCurrentSegment()
-                                }
-                            case ";":
-                                appendCurrentSegment()
-                                if currentCasePatternState() == .inBranchBody,
-                                   index + 1 < characters.count {
-                                    let next = characters[index + 1]
-                                    if next == ";" {
-                                        index += 1
-                                        if index + 1 < characters.count,
-                                           characters[index + 1] == "&" {
-                                            index += 1
-                                        }
-                                        setCurrentCasePatternState(.awaitingPatternEnd)
-                                    } else if next == "&" {
-                                        index += 1
-                                        setCurrentCasePatternState(.awaitingPatternEnd)
-                                    }
-                                }
-                            case "\n", "\r":
-                                if Self.segmentContainsCaseTerminator(current) {
-                                    appendCurrentSegment()
-                                } else {
-                                    ensureCasePatternContext(for: current)
-                                    if currentCasePatternState() == .awaitingPatternEnd {
-                                        keep(index)
-                                    } else {
-                                        appendCurrentSegment()
-                                    }
-                                }
-                            case "#":
-                                // Shell comment: only at a word boundary
-                                // (preceded by whitespace or segment start).
-                                if let last = current.last, !last.isWhitespace {
-                                    keep(index)
-                                } else {
-                                    while index < characters.count, characters[index] != "\n" {
-                                        index += 1
-                                    }
-                                    // Flush the current segment when the
-                                    // comment ends at a newline separator.
-                                    if index < characters.count, characters[index] == "\n" {
-                                        appendCurrentSegment()
-                                    }
-                                }
-                            default:
-                                keep(index)
-                            }
-                        }
-                    }
-                }
-            }
-
-            index += 1
-        }
-
-        appendCurrentSegment()
-        return segments
-    }
-
-    enum Quote {
-        case none
-        case single
-        case double
-    }
-
-    enum CasePatternState {
-        case awaitingPatternEnd
-        case inBranchBody
-    }
-
-    struct CasePatternContext {
-        var state: CasePatternState
-        var patternBracketDepth = 0
-        var patternBracketHasMember = false
-    }
-
-    static func isCompoundCommandBoundary(_ character: Character?) -> Bool {
-        guard let character else {
-            return true
-        }
-        return character.isWhitespace || ";|&({".contains(character)
     }
 }

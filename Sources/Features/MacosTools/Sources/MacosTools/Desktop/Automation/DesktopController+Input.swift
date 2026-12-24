@@ -200,19 +200,26 @@ extension DesktopController {
         }
     }
 
+    /// The modifiers press_key accepts, in the order a keystroke names them.
+    static let modifierKeys: [(name: String, flag: CGEventFlags)] = [
+        ("fn", .maskSecondaryFn), ("control", .maskControl), ("option", .maskAlternate),
+        ("shift", .maskShift), ("command", .maskCommand)
+    ]
+
     static func modifierFlags(_ values: [String]) throws -> CGEventFlags {
         var flags: CGEventFlags = []
         for value in values {
-            switch value.lowercased() {
-            case "command": flags.insert(.maskCommand)
-            case "shift": flags.insert(.maskShift)
-            case "option": flags.insert(.maskAlternate)
-            case "control": flags.insert(.maskControl)
-            case "fn": flags.insert(.maskSecondaryFn)
-            default: throw DesktopControlError.invalidArgument("modifiers", "unsupported modifier '\(value)'.")
+            guard let modifier = modifierKeys.first(where: { $0.name == value.lowercased() }) else {
+                throw DesktopControlError.invalidArgument("modifiers", "unsupported modifier '\(value)'.")
             }
+            flags.insert(modifier.flag)
         }
         return flags
+    }
+
+    /// The names of the modifiers held in `flags`, each once, in a fixed order.
+    static func modifierNames(_ flags: CGEventFlags) -> [String] {
+        modifierKeys.filter { flags.contains($0.flag) }.map(\.name)
     }
 
 }

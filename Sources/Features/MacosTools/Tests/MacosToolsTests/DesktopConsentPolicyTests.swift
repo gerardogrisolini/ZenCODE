@@ -1,3 +1,4 @@
+import CoreGraphics
 import FeatureKit
 import Foundation
 import Testing
@@ -51,7 +52,11 @@ struct DesktopConsentPolicyTests {
                 #"{"action":"screenshot"}"#,
                 #"{"action":"click","x":1,"y":2}"#,
                 #"{"action":"list_apps"}"#,
-                #"{"action":"press_key","key":"return"}"#,
+                #"{"action":"press_key","key":"tab"}"#,
+                #"{"action":"press_key"}"#,
+                // press_key rejects a blank key, so a line break as `key` presses nothing.
+                #"{"action":"press_key","key":"\n"}"#,
+                #"{"action":"press_key","key":"\r"}"#,
                 #"{"action":"launch_app","bundle_id":"com.apple.Safari"}"#,
                 #"{"action":"launch_app","app_name":"Safari"}"#,
                 #"{"action":"activate_app","app_path":"/Applications/Safari.app"}"#,
@@ -151,20 +156,25 @@ struct DesktopConsentPolicyTests {
 
     // MARK: Typing
 
-    /// A line break presses Return: the text is a shell command, which follows
-    /// the host's policy for them.
+    /// Return submits the whole line, also what was typed before and the text does
+    /// not show, so no text with a line break is taken as harmless or approved.
     @Test
-    func typingALineBreakIsAShellCommand() async throws {
+    func typingALineBreakAlwaysAsks() async throws {
         try await withSession { context in
-            for (text, command) in [
-                (#"rm -rf tmp\r\n"#, "rm -rf tmp\n"), (#"git push --force\rls"#, "git push --force\nls"),
-                (#"a\tb\n"#, "a\tb\n"),
+            for (text, shown) in [
+                (#"rm -rf tmp\r\n"#, #""rm -rf tmp\n""#), (#"git push\rls"#, #""git push\nls""#),
+                (#"true\n"#, #""true\n""#), (#"a\tb\n"#, #""a\tb\n""#),
             ] {
                 let asked = try await authorization(#"{"action":"type_text","text":"\#(text)"}"#, context)
-                #expect(asked == .shellCommand(command: command), "\(text)")
+                #expect(
+                    asked == .operation(
+                        title: "Type text and press Return", command: "type_text \(shown)", destructive: false
+                    ),
+                    "\(text)"
+                )
             }
-            // Text on one line is not submitted, and blank lines run nothing.
-            for text in ["rm -rf tmp", #"a\tb"#, #"\t"#, #"\n"#, #" \r\n\n"#, ""] {
+            // Text on one line is not submitted.
+            for text in ["rm -rf tmp", #"a\tb"#, #"\t"#, " ", ""] {
                 let asked = try await authorization(#"{"action":"type_text","text":"\#(text)"}"#, context)
                 #expect(asked == nil, "\(text)")
             }
@@ -199,6 +209,130 @@ struct DesktopConsentPolicyTests {
     func differentTextsAreShownDifferently() {
         let texts = ["a\u{F}", #"a\u{F}"#, #"a\\u{F}"#, "a\n", #"a\n"#, "a\"", #"a\""#, "a\t", "a "]
         #expect(Set(texts.map(DesktopConsentPolicy.visibleText)).count == texts.count)
+    }
+
+    // MARK: Return
+
+    /// Line breaks with only blanks submit the line typed before.
+    @Test
+    func typingOnlyLineBreaksAsks() async throws {
+        try await withSession { context in
+            for (text, shown) in [
+                (#"\n"#, #""\n""#), (#"\r"#, #""\n""#), (#"\r\n"#, #""\n""#), (#" \r\n\n"#, #"" \n\n""#),
+                (#"\t\r"#, #""\t\n""#),
+            ] {
+                let asked = try await authorization(#"{"action":"type_text","text":"\#(text)"}"#, context)
+                #expect(
+                    asked == .operation(title: "Press Return", command: "type_text \(shown)", destructive: false),
+                    "\(text)"
+                )
+            }
+        }
+    }
+
+    private func pressReturn(_ keystroke: String) -> FeatureToolAuthorization {
+        .operation(title: "Press Return", command: "press_key \(keystroke)", destructive: false)
+    }
+
+    /// The host remembers an approval by the command: aliases, case, spaces, and
+    /// the order of the modifiers do not change it.
+    @Test
+    func pressingReturnAsksWithOneCommandForEachKeystroke() async throws {
+        try await withSession { context in
+            for (arguments, keystroke) in [
+                (#""key":"return""#, "return"), (#""key":" ENTER ""#, "return"), (#""key":"Return\n""#, "return"),
+                (#""key":"keypad_enter""#, "keypad_enter"),
+                (#""key":"enter","modifiers":["command"]"#, "command+return"),
+                (#""key":"return","modifiers":["Command","command"]"#, "command+return"),
+                (#""key":"return","modifiers":["shift","control"]"#, "control+shift+return"),
+                (
+                    #""key":"Keypad_Enter","modifiers":["command","option","fn"],"repeat_count":3"#,
+                    "fn+option+command+keypad_enter"
+                ),
+            ] {
+                let asked = try await authorization(#"{"action":"press_key",\#(arguments)}"#, context)
+                #expect(asked == pressReturn(keystroke), "\(arguments)")
+            }
+        }
+    }
+
+    @Test
+    func otherKeysAndShortcutsNeedNoConsent() async throws {
+        try await withSession { context in
+            for arguments in [
+                #""key":"tab""#, #""key":"escape","modifiers":["control"]"#, #""key":"space""#,
+                #""key":"left""#, #""key":"right""#, #""key":"up","modifiers":["command"]"#, #""key":"down""#,
+                #""key":"delete""#, #""key":"keypad_0","modifiers":["control"]"#,
+            ] {
+                let asked = try await authorization(#"{"action":"press_key",\#(arguments)}"#, context)
+                #expect(asked == nil, "\(arguments)")
+            }
+        }
+    }
+
+    /// A call press_key would refuse asks nobody.
+    @Test
+    func anUnknownKeyOrModifierIsRefusedBeforeTheRequest() async throws {
+        try await withSession { context in
+            for arguments in [#""key":"36""#, #""key":"return","modifiers":["hyper"]"#] {
+                await #expect(throws: DesktopControlError.self, "\(arguments)") {
+                    try await authorization(#"{"action":"press_key",\#(arguments)}"#, context)
+                }
+            }
+        }
+    }
+
+    /// The characters some keys of a keyboard layout produce.
+    private struct Layout: DesktopKeyTranslating {
+        let characters: [CGKeyCode: String]
+
+        func character(forKeyCode keyCode: CGKeyCode, layer: DesktopKeyLayer) -> String? {
+            layer == .none ? characters[keyCode] : nil
+        }
+    }
+
+    /// Without a translator the keys are the US ones.
+    @MainActor
+    @Test
+    func controlShortcutsThatATerminalTakesAsReturnAsk() throws {
+        for (key, modifiers, keystroke) in [
+            ("m", ["control"], "control+m"), (" J ", ["Control"], "control+j"), ("o", ["control"], "control+o"),
+            ("M", ["command", "control"], "control+command+m"),
+        ] {
+            let asked = try DesktopConsentPolicy.keyPressAuthorization(key: key, modifiers: modifiers, translator: nil)
+            #expect(asked == pressReturn(keystroke), "\(modifiers) \(key)")
+        }
+        for (key, modifiers) in [
+            ("j", []), ("m", ["command"]), ("o", ["command", "shift"]), ("s", ["command"]),
+            ("c", ["control"]), ("h", ["control"]),
+        ] {
+            let asked = try DesktopConsentPolicy.keyPressAuthorization(key: key, modifiers: modifiers, translator: nil)
+            #expect(asked == nil, "\(modifiers) \(key)")
+        }
+    }
+
+    /// The letters are those of the current layout, where press_key finds them.
+    @MainActor
+    @Test
+    func controlShortcutsFollowTheKeyboardLayout() throws {
+        // As on AZERTY, M is not on the US key.
+        let moved = Layout(characters: [41: "m", 46: ",", 38: "j", 31: "o"])
+        #expect(
+            try DesktopConsentPolicy.keyPressAuthorization(key: "m", modifiers: ["control"], translator: moved)
+                == pressReturn("control+m")
+        )
+        #expect(
+            try DesktopConsentPolicy.keyPressAuthorization(key: ",", modifiers: ["control"], translator: moved) == nil
+        )
+        // A layout without Latin letters keeps the Control shortcuts of the US keys.
+        let cyrillic = Layout(characters: [46: "ь", 1: "ы"])
+        #expect(
+            try DesktopConsentPolicy.keyPressAuthorization(key: "ь", modifiers: ["control"], translator: cyrillic)
+                == pressReturn("control+m")
+        )
+        #expect(
+            try DesktopConsentPolicy.keyPressAuthorization(key: "ы", modifiers: ["control"], translator: cyrillic) == nil
+        )
     }
 
     // MARK: Batch

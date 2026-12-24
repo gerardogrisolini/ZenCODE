@@ -62,7 +62,7 @@ extension DirectToolExecutor {
             // for request presentation/cache scoping.
             candidates = [
                 .init(
-                    identity: LocalExecCommandParser.analysisDepthLimitIdentity,
+                    identity: LocalExecCommandParser.unanalyzedCommandIdentity,
                     invocation: "[analysis incomplete: \(reason)] \(command)"
                 )
             ]
@@ -84,6 +84,9 @@ extension DirectToolExecutor {
         for candidates: [LocalExecCommandParser.AuthorizationCandidate]
     ) -> String {
         let identities = candidates.map(\.identity)
+        guard !identities.contains(where: LocalExecCommandParser.isNonPersistableIdentity) else {
+            return "Run a shell command"
+        }
         guard identities.count > 1 else {
             return "Run \(identities[0])"
         }

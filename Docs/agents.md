@@ -18,7 +18,7 @@ start by `AgentProfileStore`.
 | `role` | **Required.** One of `developer`, `builder`, `generic`, `planner`, `reviewer`, `reporter`, `tester`: the only field that determines the kind of agent (see [Profile Roles](#profile-roles)) |
 | `instructions` | System-prompt fragment defining the role and constraints |
 | `tools` | Allowed tool groups and feature packages |
-| `readOnly` | Enforces only non-mutating catalog-owned core tools (`false` by default) |
+| `readOnly` | Enforces only non-mutating core tools and feature tools (`false` by default); see [Sub-Agents](#sub-agents) |
 | `skills` | Optional prompt skills from the app catalog, as `[{"name": "swift-review"}]`. A skill is identified only by its name (the `name:` of its `SKILL.md`), compared without regard to case, accents, or the punctuation between its words (`pdf_tools`, `PDF Tools`, and `pdf-tools` name the same skill); `title`, `summary`, and `symbolName` are optional descriptive metadata that never take part in the match. `name` is required: an entry without it, such as the former `{"id": "<hash>"}`, makes `agents.json` invalid (there is no migration), and `zen --setup` offers to rewrite the file after showing the reason, keeping a copy as `agents.json.invalid` |
 | `modelBindings` | Models explicitly authorized for the profile — see [bindings.md](bindings.md) |
 | `defaultModelBindingID` | Profile default for direct/profile-selected sessions; delegation still names a binding explicitly |
@@ -545,8 +545,15 @@ Write authority normally comes from the selected profile's configured tools. A c
 - The request cannot assign, add, remove, or override the profile's tools.
 - When `readOnly` is `true`, the runtime removes mutable descriptors from the
   catalog-owned core grant after resolving profile tools, `/tools`, app/ACP
-  inputs, and child intrinsics. Optional feature packages, MCP tools, and other
-  external grants are not classified or changed by this setting.
+  inputs, and child intrinsics. A feature tool is then offered and run according
+  to its [`hostContract`](architecture.md#core-and-optional-features): never when
+  it declares that it edits files, and, when its feature classifies its tools (at
+  least one declares an `effect`), only when it observes or verifies. So a
+  read-only profile keeps `git.status`, `git.diff`, or `git.log` and loses
+  `git.commit`, `git.stash`, or `git.switch`; it keeps `swift.build` and
+  `swift.test` and loses `swift.run`. The tools of a feature or an MCP server that
+  classifies nothing, such as `web-tools`, stay available, and so do those of a
+  feature installed by an earlier version until you update it with `zen --setup`.
 - **A child bound to a task** additionally receives the intrinsic `tasks.list`,
   `tasks.get`, and `tasks.update` tools needed to report its attempt. A
   read-only child retains all three because `tasks.update` is classified as a

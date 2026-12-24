@@ -44,11 +44,14 @@ enum LocalIOOffloader {
         try Task.checkCancellation()
 
         let recorder = OperationFileChangeRecorder.current
+        let protectedFiles = LocalProtectedFiles.current
         let value = try await withCheckedThrowingContinuation { continuation in
             Self.ioQueue.async {
                 do {
                     let result = try OperationFileChangeRecorder.$current.withValue(recorder) {
-                        try operation()
+                        try LocalProtectedFiles.$current.withValue(protectedFiles) {
+                            try operation()
+                        }
                     }
                     continuation.resume(returning: result)
                 } catch is CancellationError {

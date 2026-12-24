@@ -7,7 +7,7 @@ import Glibc
 import FeatureKit
 import ToolCore
 
-struct LocalApplyPatchTool: FeatureTool {
+struct LocalApplyPatchTool: LocalMutatingTool {
     /// Internal fault injection scoped to a test task, never a tool input.
     @TaskLocal static var failAfterCommitCount: Int?
     struct Input: Decodable, Sendable {
@@ -30,6 +30,47 @@ struct LocalApplyPatchTool: FeatureTool {
         let temporaryURL: URL?
         let backupURL: URL?
         let hadOriginal: Bool
+    }
+
+    static func mutation(of input: Input, context: FeatureContext) throws -> LocalFileMutation {
+        let rawPatch = try LocalToolsSupport.requiredRawString(input.patch, input.diff, name: "patch")
+        let targets = if LocalToolsSupport.isBeginPatchFormat(rawPatch) {
+            try LocalToolsSupport.parseBeginPatch(rawPatch).map { try target(of: $0, context: context) }
+        } else {
+            try LocalToolsSupport.parseUnifiedDiff(rawPatch).map { try target(of: $0, context: context) }
+        }
+        return LocalFileMutation(operation: .applyPatch, targets: targets)
+    }
+
+    private static func target(
+        of filePatch: LocalToolsSupport.BeginPatchFilePatch,
+        context: FeatureContext
+    ) throws -> LocalFileMutation.Target {
+        try target(filePatch.path, isDelete: filePatch.action == .delete, context: context)
+    }
+
+    private static func target(
+        of filePatch: LocalToolsSupport.FilePatch,
+        context: FeatureContext
+    ) throws -> LocalFileMutation.Target {
+        try target(filePatch.path, isDelete: filePatch.isDeletedFile, context: context)
+    }
+
+    /// A deletion removes the entry at `path`, which may be a whole directory. Any
+    /// other change goes through a symlink, like that of the other file tools: it
+    /// changes the file the link leads to, and never replaces the link.
+    private static func target(
+        _ path: String,
+        isDelete: Bool,
+        context: FeatureContext
+    ) throws -> LocalFileMutation.Target {
+        let access: LocalPathAccess = isDelete ? .entry : .contents
+        let url = try LocalToolsSupport.resolve(path, for: access, context: context)
+        let isLink = (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) != nil
+        guard !isDelete, isLink else {
+            return .init(url: url, access: access)
+        }
+        return .init(url: URL(fileURLWithPath: LocalPathResolution.resolved(url.path)), access: access)
     }
 
     func run(_ input: Input, context: FeatureContext) async throws -> String {
@@ -63,7 +104,7 @@ struct LocalApplyPatchTool: FeatureTool {
         let filePatches = try LocalToolsSupport.parseBeginPatch(rawPatch)
         try requireNonEmptyFilePatches(filePatches)
         return try filePatches.map { filePatch in
-            let url = context.resolvePath(filePatch.path)
+            let url = try Self.target(of: filePatch, context: context).url
             let result = try LocalToolsSupport.applyBeginPatch(filePatch, at: url)
             return PlannedPatchChange(url: url, newContent: result.newContent, isDelete: result.isDelete)
         }
@@ -76,7 +117,7 @@ struct LocalApplyPatchTool: FeatureTool {
         let filePatches = try LocalToolsSupport.parseUnifiedDiff(rawPatch)
         try requireNonEmptyFilePatches(filePatches)
         return try filePatches.map { filePatch in
-            let url = context.resolvePath(filePatch.path)
+            let url = try Self.target(of: filePatch, context: context).url
             let result = try LocalToolsSupport.applyFilePatch(filePatch, at: url)
             return PlannedPatchChange(url: url, newContent: result.newContent, isDelete: result.isDelete)
         }

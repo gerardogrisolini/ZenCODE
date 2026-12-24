@@ -704,8 +704,8 @@ sending them to the model as prompts (while the editor drives the session
 `ChatSlotAdmission.dormantRefusalText` to every
 other line. The consent authorizer resolves the host that asks each session's
 consent by session id (`ChatToolConsentAuthorizer.setConsentHostResolver(_:)`,
-installed by the host), so an *Always* given in the chat is recorded in the
-slot's authorizer and covers the session on every channel. `ChatSessionObserver`
+installed by the host), so an *Always* given in the chat is saved like one given
+on any other channel. `ChatSessionObserver`
 (`Chat/Contracts`) is the presenter that observes a controller whatever
 channel presents it, the reducer: `addObserver(_:)` and `removeObserver(_:)`,
 read at every call by the internal `ChatObservedPresenter`, so an observer
@@ -862,9 +862,19 @@ extension of the ACP wire, the shape of every ACP request, reply, and
 notification is unchanged, and so are the headless output and the JSONL wire
 ([JSONL](jsonl.md)).
 
-- Every channel: in-memory "always" consent decisions use the ACP key
-  semantics (owning session `delegatedIdentity.rootSessionID ?? sessionID`,
-  tool, working directory, command identity, delegated identity).
+- Every channel: an "always" approval is saved in `permissions.json` and covers
+  its request in every session, folder, and agent
+  (`LocalExecPermissionPolicy.alwaysGrant(for:)`): for `local.exec` the
+  executables, in `localExecAllowedCommands`; for any other tool, and for a
+  shell command whose executables cannot all be told, the tool and the exact
+  command text, in the optional `allowedOperations` (`{"tool", "command"}`).
+  `ChatToolConsentAuthorizer` remembers the decisions about tools, and reads the
+  file at every request (so does the Telegram channel for the access to the
+  workspace folder), so an approval removed from it is asked
+  again. One that cannot be saved lasts for the process. An "always" rejection
+  stays in memory with the ACP key semantics (owning session
+  `delegatedIdentity.rootSessionID ?? sessionID`, tool, working directory,
+  command identity, delegated identity).
 - ACP: a turn that changes files ends with one more `agent_message_chunk`,
   the file-change summary (`🪬 Summary: …` and one line per file, without the
   terminal `/undo` hint), sent before the `stopReason` reply. It is a message
@@ -1283,14 +1293,17 @@ notification is unchanged, and so are the headless output and the JSONL wire
   `DirectToolExecutor` honors it only for a call whose `sessionID` is the one it
   names (`SessionWorkspaceRoots.additionalDirectories(forSessionID:)`): a
   delegated agent runs in a session of its own, inside a task that inherits the
-  value, and never reads it. The perimeter it widens is `local.delete`'s consent
-  (`deleteTargetIsInsideWorkingDirectory(_:workingDirectory:additionalRoots:)`):
-  the target is inside when, for the working directory or one of the roots, its
-  standardized path is inside the root by path components and its parent
-  directory, resolved through symlinks, is inside the resolved root, so a root
-  itself, `..`, a symlinked parent, and a lookalike sibling still ask. It is the
-  only consent check bound to the working directory; the file tools and
-  `local.exec` never were, and `agent.create`'s `workingDirectory` stays limited
+  value, and never reads it. The perimeter it widens is the consent of the local
+  tools that change files (`fileMutationAuthorizationRequest`,
+  `isInsideWorkspace(_:workingDirectory:additionalRoots:)`): a target is inside
+  when, for the working directory or one of the roots, the path with its symlinks
+  resolved, the last one too when the tool writes through it, is inside the
+  resolved root by path components, so a root itself, `..`, a symlink that leads
+  outside, and a lookalike sibling still ask, while a workspace opened through a
+  symlink is the same by either path. The
+  support directory is never part of a workspace that contains it. Reading is
+  bound to no folder, nor is `local.exec`, and `agent.create`'s
+  `workingDirectory` stays limited
   to the coordinator's own directory. A restore of a session the process still
   holds replaces the roots of the incarnation with the request's, when they
   differ, as a reconfiguration reserved in the host
@@ -1299,9 +1312,6 @@ notification is unchanged, and so are the headless output and the JSONL wire
   runner session is created again, while a running prompt answers
   `invalidParams` (`Cannot change the additional directories of the session
   while a prompt is running.`).
-- Terminal: "always" approvals of destructive tools other than `local.exec`
-  now last for the current session instead of the process, while
-  `local.exec` approvals remain persisted and valid across sessions.
 - Terminal: `/review` turns also get `tasks.create`, `tasks.list`,
   `tasks.get`, and `tasks.update`.
 - Terminal: `/agents` reports `Switched to agent: <name>. Plan and task graph
@@ -2826,8 +2836,9 @@ need consent are the union of both: a manifest can add one of its own feature's
 tools, never remove one of the catalog.
 
 **Consent is fail-closed.** The gate
-(`DirectToolExecutor+ConsentGate.swift`) decides in this order. `local.delete`
-asks when its target is outside the workspace. A tool of a feature that declares
+(`DirectToolExecutor+ConsentGate.swift`) decides in this order. A local
+tool that changes files asks when a path is outside the workspace; the paths come
+from `LocalFileMutation`, which the tool itself uses to run. A tool of a feature that declares
 a preflight asks what the preflight says. A name in any `consentRequiredTools`
 (whoever serves it: a feature, an MCP server, or a provider), or a tool that the
 host cannot match to the tool list of its feature, gets a generic request with

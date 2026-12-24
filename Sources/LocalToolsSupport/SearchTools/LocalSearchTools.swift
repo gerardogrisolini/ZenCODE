@@ -25,16 +25,40 @@ private func runGrep(
     if let maximumMatches {
         arguments.append(contentsOf: ["-m", "\(maximumMatches)"])
     }
+    let listsFilesOnly = options.contains("-l")
+    if !listsFilesOnly {
+        arguments.append("--null")
+    }
     arguments.append(contentsOf: ["-e", pattern, "--", path.path])
-    let result = try await FeatureProcessRunner.run(
-        executableURL: URL(fileURLWithPath: "/usr/bin/grep"),
-        arguments: arguments,
-        workingDirectory: context.workingDirectory,
-        environment: context.environment,
-        timeout: 60,
-        stdoutLineLimit: stdoutLineLimit
-    )
-    return grepResultInterpretingLineLimit(result)
+    var lineLimit = stdoutLineLimit
+    while true {
+        let result = try await FeatureProcessRunner.run(
+            executableURL: URL(fileURLWithPath: "/usr/bin/grep"),
+            arguments: arguments,
+            workingDirectory: context.workingDirectory,
+            environment: context.environment,
+            timeout: 60,
+            stdoutLineLimit: lineLimit
+        )
+        let output = GrepOutput(
+            grepResultInterpretingLineLimit(result),
+            listsFilesOnly: listsFilesOnly,
+            protectedFiles: LocalProtectedFiles.current
+        )
+        // The lines of a protected file must not take the place of the others.
+        guard output.hidesLines, output.lineCount < stdoutLineLimit, wasStoppedByLineLimit(result) else {
+            return output.result
+        }
+        lineLimit *= 2
+    }
+}
+
+/// Whether grep was stopped because it had written the lines asked for, and not
+/// by the timeout or by the byte limit.
+private func wasStoppedByLineLimit(_ result: FeatureProcessResult) -> Bool {
+    result.stdoutWasTruncated
+        && !result.timedOut
+        && result.stdoutData.count < FeatureProcessRunner.defaultMaximumOutputBytesPerStream
 }
 
 /// `-m` bounds matches per file, not in total, so the callers' cut also stops
@@ -44,9 +68,7 @@ private func runGrep(
 /// Errors grep would have met after the cut are not reported. Reaching the
 /// 16 MiB byte bound or the timeout keeps the banner and the real exit status.
 func grepResultInterpretingLineLimit(_ result: FeatureProcessResult) -> FeatureProcessResult {
-    guard result.stdoutWasTruncated,
-          !result.timedOut,
-          result.stdoutData.count < FeatureProcessRunner.defaultMaximumOutputBytesPerStream else {
+    guard wasStoppedByLineLimit(result) else {
         return result
     }
     let exitCode: Int32
@@ -110,7 +132,7 @@ struct SearchGrepTool: FeatureTool {
         guard let pattern = input.pattern?.nilIfBlank else {
             throw LocalToolsFeatureError.missingArgument("pattern")
         }
-        let path = context.resolvePath(input.path ?? ".")
+        let path = try LocalToolsSupport.resolve(input.path ?? ".", context: context)
         let maxResults = max(1, input.maxResults ?? input.max_results ?? 200)
         let filesOnly = input.filesOnly ?? input.files_only ?? false
         var options: [String] = []
@@ -164,7 +186,7 @@ struct SearchLocateTool: FeatureTool {
             throw LocalToolsFeatureError.missingArgument("pattern")
         }
 
-        let path = context.resolvePath(input.path ?? ".")
+        let path = try LocalToolsSupport.resolve(input.path ?? ".", context: context)
         let maxResults = min(max(1, input.maxResults ?? input.max_results ?? 40), 500)
         let result = try await runGrep(
             pattern: pattern, path: path, maximumMatches: maxResults,

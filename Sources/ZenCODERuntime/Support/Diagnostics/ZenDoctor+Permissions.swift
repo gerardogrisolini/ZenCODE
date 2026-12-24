@@ -4,7 +4,7 @@
 //
 //  Created by Gerardo Grisolini on 12/12/26.
 //
-//  The permissions section of the doctor report: the local.exec allowlist.
+//  The permissions section of the doctor report: what "Always" approved.
 //
 
 import Foundation
@@ -31,6 +31,18 @@ extension ZenDoctor {
                     detail: count == 0
                         ? "No commands are pre-approved for local.exec; each run asks for consent."
                         : "\(count) command pattern(s) are pre-approved for local.exec.",
+                    remedy: nil
+                )
+            )
+            let operationCount = manifest.allowedOperations.count
+            checks.append(
+                ZenDoctorCheck(
+                    id: "permissions.operations",
+                    title: "Allowed operations",
+                    status: .ok,
+                    detail: operationCount == 0
+                        ? "No operation of another tool is pre-approved."
+                        : "\(operationCount) operation(s) of other tools are pre-approved.",
                     remedy: nil
                 )
             )

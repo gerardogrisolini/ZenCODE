@@ -1133,8 +1133,8 @@ What happens at the handover:
 - The link belongs to the slot: a new or loaded session keeps the channel and
   the handover, and `rebind(sessionID:displayName:)` moves the session's
   topic to it. `closeSlot(_:)` and `shutdown()` shut the channel down.
-- An *Always* given in the chat is recorded in the slot's consent authorizer
-  and covers the session on every channel afterwards.
+- An *Always* given in the chat is saved in `permissions.json`, like one given on
+  any other channel.
 
 ## Voice Mode
 

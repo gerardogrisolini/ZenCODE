@@ -25,8 +25,6 @@ enum TerminalTelegramPermissionMessageResult: Sendable, Equatable {
 /// refusal to tell the local operator whether the remote user declined, never
 /// answered, or never received the request at all.
 enum TerminalTelegramPermissionOutcome: Sendable, Equatable {
-    /// A previous decision already covers the request.
-    case notRequired
     case allowedOnce
     case allowedAlways
     case denied
@@ -44,7 +42,8 @@ private enum TerminalTelegramPermissionResolution: Sendable, Equatable {
 }
 
 /// The permission requests of one channel, asked in the chat one at a time: a
-/// reply decides the request the chat shows, so it names none.
+/// reply decides the request the chat shows, so it names none. It remembers no
+/// decision: whoever asks knows what an earlier "always" covers.
 actor TerminalTelegramPermissionBroker {
     static let defaultTimeoutNanoseconds: UInt64 = 600_000_000_000
 
@@ -63,47 +62,14 @@ actor TerminalTelegramPermissionBroker {
     /// The requests waiting for a decision on each route, in arrival order:
     /// the first one is asked in the chat, the others wait for their turn.
     private var pendingRequestsByLease: [TerminalTelegramRouteLease: [PendingRequest]] = [:]
-    /// Session-scoped "always" decisions, keyed exactly like the terminal
-    /// authorizer's cache so the same command approved remotely is not asked
-    /// again through a different surface.
-    private var alwaysAllowedKeysByLease: [TerminalTelegramRouteLease: Set<String>] = [:]
-
-    /// Returns `true` when this request needs no remote dialogue because a
-    /// previous decision already covers it. A request exists only because
-    /// something needs the user's consent, so its tool name never exempts it.
-    func isAlreadyAuthorized(
-        _ request: AgentToolAuthorizationRequest,
-        lease: TerminalTelegramRouteLease
-    ) -> Bool {
-        let cacheKeys = Self.permissionCacheKeys(for: request)
-        let allowed = alwaysAllowedKeysByLease[lease] ?? []
-        if cacheKeys.allSatisfy(allowed.contains) {
-            return true
-        }
-        guard request.toolName == "local.exec",
-              LocalExecPermissionPolicy.isCommandPersistentlyAllowed(request.command) else {
-            return false
-        }
-        // Kept for the lease, so permissions.json is not read again.
-        alwaysAllowedKeysByLease[lease, default: []].formUnion(cacheKeys)
-        return true
-    }
 
     /// Requests remote authorization for a gated tool call, or for the access to
-    /// the workspace folder.
-    ///
-    /// Every request is asked, so a remote turn cannot silently perform an
-    /// operation that a local turn would have to confirm.
+    /// the workspace folder. Every request is asked.
     func authorize(
         _ request: AgentToolAuthorizationRequest,
         lease: TerminalTelegramRouteLease,
         sendMessage: @escaping @Sendable (String) async -> Bool
     ) async -> TerminalTelegramPermissionOutcome {
-        guard !isAlreadyAuthorized(request, lease: lease) else {
-            return .notRequired
-        }
-        let cacheKeys = Self.permissionCacheKeys(for: request)
-
         let requestID = UUID()
         let resolution = await withTaskCancellationHandler(
             operation: {
@@ -130,7 +96,6 @@ actor TerminalTelegramPermissionBroker {
         case .decision(.allowOnce):
             return .allowedOnce
         case .decision(.allowAlways):
-            alwaysAllowedKeysByLease[lease, default: []].formUnion(cacheKeys)
             return .allowedAlways
         case .decision(.deny):
             return .denied
@@ -141,27 +106,6 @@ actor TerminalTelegramPermissionBroker {
         case .timedOut:
             _ = await sendMessage(Self.permissionTimedOutMessage)
             return .timedOut
-        }
-    }
-
-    /// Mirrors ``LocalExecPermissionPolicy``'s cache identity so both
-    /// surfaces agree on what a previous "always" decision already covers.
-    private static func permissionCacheKeys(
-        for request: AgentToolAuthorizationRequest
-    ) -> [String] {
-        let identities: [String]
-        if request.toolName == "local.exec" {
-            let parsedIdentities = LocalExecPermissionPolicy
-                .localExecPermissionCacheIdentities(for: request.command)
-            identities = parsedIdentities.isEmpty ? [request.command] : parsedIdentities
-        } else {
-            identities = [request.command]
-        }
-        return identities.map {
-            LocalExecPermissionPolicy.permissionCacheKey(
-                toolName: request.toolName,
-                identity: $0
-            )
         }
     }
 

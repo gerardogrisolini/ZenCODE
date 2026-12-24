@@ -7,6 +7,7 @@
 
 import Foundation
 import FeatureKit
+import LocalToolsSupport
 import ToolCore
 
 extension DirectToolExecutor {
@@ -27,13 +28,17 @@ extension DirectToolExecutor {
             return nil
         }
 
-        let outputData = try await tool.invoke(
-            inputData: Data(toolCall.argumentsJSON.utf8),
-            context: FeatureContext(
-                workingDirectory: workingDirectory,
-                environment: DeveloperToolEnvironment.processEnvironment()
+        // The manifests with credentials and approvals are out of reach whoever
+        // approved the call, and also when there is nobody to ask.
+        let outputData = try await LocalProtectedFiles.$current.withValue(SensitiveManifestFiles.protection()) {
+            try await tool.invoke(
+                inputData: Data(toolCall.argumentsJSON.utf8),
+                context: FeatureContext(
+                    workingDirectory: workingDirectory,
+                    environment: DeveloperToolEnvironment.processEnvironment()
+                )
             )
-        )
+        }
         return try Self.renderCoreLocalOutput(outputData)
     }
 

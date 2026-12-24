@@ -54,7 +54,7 @@ private func multiEditFailureMessage(_ failure: LocalFileEditFailure, edit: Int,
     return "Multi-edit failed at edit \(edit) of \(total) in \(path): \(reason) No changes were written."
 }
 
-struct LocalReplaceTool: FeatureTool {
+struct LocalReplaceTool: LocalMutatingTool {
     struct Input: Decodable, Sendable {
         let path: String?
         let old: String?
@@ -68,8 +68,12 @@ struct LocalReplaceTool: FeatureTool {
         required: ["path", "old", "new"]
     )
 
+    static func mutation(of input: Input, context: FeatureContext) throws -> LocalFileMutation {
+        try .one(.edit, input.path, context: context)
+    }
+
     func run(_ input: Input, context: FeatureContext) async throws -> String {
-        let path = try LocalToolsSupport.requiredPath(input.path, context: context)
+        let path = try Self.target(of: input, context: context)
         let oldText = try LocalToolsSupport.requiredRawString(input.old, name: "old")
         guard let newText = input.new else {
             throw LocalToolsFeatureError.missingArgument("new")
@@ -93,7 +97,7 @@ struct LocalReplaceTool: FeatureTool {
     }
 }
 
-struct LocalEditFileTool: FeatureTool {
+struct LocalEditFileTool: LocalMutatingTool {
     struct Input: Decodable, Sendable {
         let path: String?
         let old: String?
@@ -107,8 +111,12 @@ struct LocalEditFileTool: FeatureTool {
         required: ["path", "old", "new"]
     )
 
+    static func mutation(of input: Input, context: FeatureContext) throws -> LocalFileMutation {
+        try .one(.edit, input.path, context: context)
+    }
+
     func run(_ input: Input, context: FeatureContext) async throws -> String {
-        let path = try LocalToolsSupport.requiredPath(input.path, context: context)
+        let path = try Self.target(of: input, context: context)
         let oldText = input.old ?? ""
         guard let newText = input.new else {
             throw LocalToolsFeatureError.missingArgument("new")
@@ -137,7 +145,7 @@ struct LocalEditFileTool: FeatureTool {
     }
 }
 
-struct LocalMultiEditTool: FeatureTool {
+struct LocalMultiEditTool: LocalMutatingTool {
     struct Input: Decodable, Sendable {
         let path: String?
         let edits: [Edit]?
@@ -155,8 +163,12 @@ struct LocalMultiEditTool: FeatureTool {
         required: ["path", "edits"]
     )
 
+    static func mutation(of input: Input, context: FeatureContext) throws -> LocalFileMutation {
+        try .one(.edit, input.path, context: context)
+    }
+
     func run(_ input: Input, context: FeatureContext) async throws -> String {
-        let path = try LocalToolsSupport.requiredPath(input.path, context: context)
+        let path = try Self.target(of: input, context: context)
         guard let edits = input.edits, !edits.isEmpty else {
             throw LocalToolsFeatureError.permissionDenied(
                 "Multi-edit failed in \(path.path): edits must not be empty. No changes were written."

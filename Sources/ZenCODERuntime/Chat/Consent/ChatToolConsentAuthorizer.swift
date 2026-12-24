@@ -12,10 +12,11 @@ import ToolCore
 /// Channel-neutral consent policy for gated tool calls.
 ///
 /// The authorizer owns everything about consent that does not depend on the
-/// transport: the consent cache key, in-memory "always" decisions scoped to the
-/// owning session, persisted `local.exec` approvals, dialog serialization, and
-/// teardown invalidation. The operator interaction itself is delegated to a
-/// ``ChatInteractionHost`` (terminal card, ACP `session/request_permission`, a
+/// transport: the "always" approvals saved in the permissions manifest, which
+/// cover their request in every session and folder and on every channel, the
+/// "always" rejections kept in memory for the owning session, dialog
+/// serialization, and teardown invalidation. The operator interaction itself is
+/// delegated to a ``ChatInteractionHost`` (terminal card, ACP `session/request_permission`, a
 /// headless host that offers none).
 ///
 /// It does not decide which tools are gated: a request exists only because the
@@ -50,19 +51,16 @@ public actor ChatToolConsentAuthorizer {
         let continuation: CheckedContinuation<Bool, Never>
     }
 
-    private struct CacheKeys {
-        let ownerSessionID: String
-        let request: String
-        let executables: [(identity: String, key: String)]
-    }
-
     private let host: any ChatInteractionHost
     /// The host that asks the operator for the requests of one session, when
     /// a ``ChatSessionHost`` routes them (see ``setConsentHostResolver(_:)``).
     private nonisolated let hostResolver = Mutex<ConsentHostResolver?>(nil)
-    private var alwaysAllowedKeys = Set<String>()
+    /// The "always" approvals that could not be saved: they last as long as the
+    /// authorizer. The saved ones are read from the permissions manifest at every
+    /// request, so an approval removed from the file is asked again.
+    private var unsavedApprovals = AgentPermissionsManifest()
     private var alwaysRejectedKeys = Set<String>()
-    private var decisionKeysBySessionID: [String: Set<String>] = [:]
+    private var rejectedKeysBySessionID: [String: Set<String>] = [:]
     private var sessionGenerations: [String: UInt64] = [:]
     private var generation: UInt64 = 0
     private var isDialogActive = false
@@ -106,12 +104,11 @@ public actor ChatToolConsentAuthorizer {
     public func authorizationOutcome(
         for request: AgentToolAuthorizationRequest
     ) async -> AuthorizationOutcome {
-        let cacheKeys = Self.cacheKeys(for: request)
-        let ownerSessionID = cacheKeys.ownerSessionID
+        let ownerSessionID = Self.ownerSessionID(for: request)
         let sessionGeneration = sessionGenerations[ownerSessionID, default: 0]
         let currentGeneration = generation
-        if let cached = cachedOutcome(for: cacheKeys) {
-            return cached
+        if let remembered = rememberedOutcome(for: request) {
+            return remembered
         }
 
         // The host is resolved once, so the host whose capabilities are
@@ -158,8 +155,8 @@ public actor ChatToolConsentAuthorizer {
             }
             // A request ahead of us may have chosen Always while this request
             // was queued, so avoid presenting a now-redundant dialog.
-            if let cached = cachedOutcome(for: cacheKeys) {
-                return cached
+            if let remembered = rememberedOutcome(for: request) {
+                return remembered
             }
         }
 
@@ -177,7 +174,8 @@ public actor ChatToolConsentAuthorizer {
             return .cancelled
         }
         // A concurrent dialog may have rejected this same request while we waited.
-        if alwaysRejectedKeys.contains(cacheKeys.request) {
+        let rejectionKey = Self.rejectionKey(for: request)
+        if alwaysRejectedKeys.contains(rejectionKey) {
             return .denied
         }
 
@@ -185,35 +183,37 @@ public actor ChatToolConsentAuthorizer {
         case .allowOnce:
             return .allowedOnce
         case .allowAlways:
-            let keys = cacheKeys.executables.isEmpty
-                ? [cacheKeys.request]
-                : cacheKeys.executables.map { $0.key }
-            rememberAllowedKeys(keys, for: ownerSessionID)
-            // Only shell command identities are persisted across sessions;
-            // every other approval lives in memory for the owning session.
-            if request.toolName == "local.exec" {
-                LocalExecPermissionPolicy.persistAllowedCommand(request.command)
+            do {
+                try LocalExecPermissionPolicy.saveAlwaysAllowed(request)
+            } catch {
+                unsavedApprovals = LocalExecPermissionPolicy.adding(request, to: unsavedApprovals)
+                ZenLogger.warning(
+                    .diagnostics,
+                    "Failed to save an \"always\" approval: \(error.localizedDescription)"
+                )
             }
             return .allowedAlways
         case .denyOnce:
             return .denied
         case .denyAlways:
-            alwaysRejectedKeys.insert(cacheKeys.request)
-            remember(cacheKeys: [cacheKeys.request], for: ownerSessionID)
+            alwaysRejectedKeys.insert(rejectionKey)
+            if let sessionID = ownerSessionID.nilIfBlank {
+                rejectedKeysBySessionID[sessionID, default: []].insert(rejectionKey)
+            }
             return .denied
         }
     }
 
     /// Authorizes a request without ever involving the host.
     ///
-    /// Headless callers must retain cached and persisted approvals, but a new
+    /// Headless callers honor the remembered decisions, but a new
     /// request has no operator available to answer: it is refused with an
     /// actionable diagnostic.
     public func nonInteractiveOutcome(
         for request: AgentToolAuthorizationRequest
     ) -> AuthorizationOutcome {
-        if let cached = cachedOutcome(for: Self.cacheKeys(for: request)) {
-            return cached
+        if let remembered = rememberedOutcome(for: request) {
+            return remembered
         }
         AgentOutput.standardError.writeString(
             LocalExecPermissionPolicy.nonInteractiveConsentMessage(for: request)
@@ -228,97 +228,54 @@ public actor ChatToolConsentAuthorizer {
     /// avoid announcing a consent step that will never be presented. A remembered
     /// rejection is deliberately not "already authorized".
     public func isAlreadyAuthorized(_ request: AgentToolAuthorizationRequest) -> Bool {
-        cachedOutcome(for: Self.cacheKeys(for: request))?.isApproved == true
+        rememberedOutcome(for: request)?.isApproved == true
     }
 
-    // MARK: - Cache lifecycle
+    // MARK: - Lifecycle
 
-    /// Drops the in-memory decisions owned by one session and invalidates its
-    /// dialogs that are still awaiting an answer.
+    /// Drops the "always" rejections of one session and invalidates its dialogs
+    /// that are still awaiting an answer. The approvals belong to no session.
     public func removeCachedDecisions(sessionID: String) {
         sessionGenerations[sessionID, default: 0] &+= 1
-        guard let keys = decisionKeysBySessionID.removeValue(forKey: sessionID) else {
+        guard let keys = rejectedKeysBySessionID.removeValue(forKey: sessionID) else {
             return
         }
-        alwaysAllowedKeys.subtract(keys)
         alwaysRejectedKeys.subtract(keys)
     }
 
     /// Drops every in-memory decision and invalidates all dialogs that are
-    /// still awaiting an answer.
+    /// still awaiting an answer. The saved approvals stay.
     public func removeAllCachedDecisions() {
         generation &+= 1
         sessionGenerations.removeAll()
-        alwaysAllowedKeys.removeAll()
+        unsavedApprovals = AgentPermissionsManifest()
         alwaysRejectedKeys.removeAll()
-        decisionKeysBySessionID.removeAll()
+        rejectedKeysBySessionID.removeAll()
     }
 
-    // MARK: - Cache keys
+    // MARK: - Remembered decisions
 
-    private static func cacheKeys(for request: AgentToolAuthorizationRequest) -> CacheKeys {
-        let identities = localExecCommandIdentities(for: request)
-        let requestKey = permissionCacheKeyValue(
-            for: request,
-            commandIdentity: permissionCacheCommandIdentity(for: request.command, identities: identities)
-        )
-        let executables: [(identity: String, key: String)]
-        if identities.contains(where: LocalExecCommandParser.isNonPersistableIdentity) {
-            // An incomplete inventory can only reuse an approval for the
-            // exact command; it cannot grant executable-level cache entries.
-            executables = []
-        } else {
-            executables = identities.map { identity in
-                let key = permissionCacheKeyValue(for: request, commandIdentity: identity)
-                // Disjoint from request keys, which start with a component count.
-                return (identity, "executable:\(key)")
-            }
+    /// The decision an earlier "always" already gives, or `nil` when the
+    /// operator must be asked.
+    private func rememberedOutcome(for request: AgentToolAuthorizationRequest) -> AuthorizationOutcome? {
+        if alwaysRejectedKeys.contains(Self.rejectionKey(for: request)) {
+            return .denied
         }
-        return CacheKeys(
-            ownerSessionID: ownerSessionID(for: request),
-            request: requestKey,
-            executables: executables
-        )
+        return LocalExecPermissionPolicy.isAlwaysAllowed(request, unsaved: unsavedApprovals) ? .allowedAlways : nil
     }
 
-    static func permissionCacheKeyValue(for request: AgentToolAuthorizationRequest) -> String {
-        permissionCacheKeyValue(for: request, commandIdentity: permissionCacheCommandIdentity(for: request))
-    }
-
-    private static func permissionCacheKeyValue(
-        for request: AgentToolAuthorizationRequest,
-        commandIdentity: String
-    ) -> String {
-        let components = [
-            request.sessionID ?? "",
-            request.toolName,
-            request.workingDirectory,
-            commandIdentity
-        ]
-        guard let identity = request.delegatedIdentity else {
-            return lengthPrefixedComponents(components)
+    /// What an "always" rejection covers: the request in its session, folder,
+    /// and agent. A `local.exec` command is told by its executables.
+    static func rejectionKey(for request: AgentToolAuthorizationRequest) -> String {
+        let identity = switch LocalExecPermissionPolicy.alwaysGrant(for: request) {
+        case let .executables(identities): lengthPrefixedComponents(identities)
+        case let .operation(operation): operation.command
         }
-        return lengthPrefixedComponents(components + [identity.rootSessionID, identity.agentID])
-    }
-
-    static func permissionCacheCommandIdentity(
-        for request: AgentToolAuthorizationRequest
-    ) -> String {
-        permissionCacheCommandIdentity(for: request.command, identities: localExecCommandIdentities(for: request))
-    }
-
-    private static func localExecCommandIdentities(for request: AgentToolAuthorizationRequest) -> [String] {
-        guard request.toolName == "local.exec" else { return [] }
-        return LocalExecPermissionPolicy.persistedCommandPermissionIdentities(for: request.command)
-    }
-
-    private static func permissionCacheCommandIdentity(for command: String, identities: [String]) -> String {
-        guard !identities.isEmpty else {
-            return command
+        var components = [request.sessionID ?? "", request.toolName, request.workingDirectory, identity]
+        if let delegated = request.delegatedIdentity {
+            components += [delegated.rootSessionID, delegated.agentID]
         }
-        return lengthPrefixedComponents(
-            LocalExecPermissionPolicy.localExecPermissionCacheIdentities(for: command, identities: identities)
-        )
+        return lengthPrefixedComponents(components)
     }
 
     private static func lengthPrefixedComponents(_ components: [String]) -> String {
@@ -331,29 +288,6 @@ public actor ChatToolConsentAuthorizer {
         request.delegatedIdentity?.rootSessionID ?? request.sessionID ?? ""
     }
 
-    // MARK: - Decision bookkeeping
-
-    private func cachedOutcome(for cacheKeys: CacheKeys) -> AuthorizationOutcome? {
-        if alwaysRejectedKeys.contains(cacheKeys.request) {
-            return .denied
-        }
-        // Non-shell tools and shell fallbacks have only request-level keys;
-        // a shell request with no candidates does not get a vacuous approval.
-        guard !cacheKeys.executables.isEmpty else {
-            return alwaysAllowedKeys.contains(cacheKeys.request) ? .allowedAlways : nil
-        }
-        let missing = cacheKeys.executables.filter { !alwaysAllowedKeys.contains($0.key) }
-        if missing.isEmpty {
-            return .allowedAlways
-        }
-        // Check all uncached identities against one manifest snapshot.
-        guard LocalExecPermissionPolicy.areCommandIdentitiesPersistentlyAllowed(missing.map { $0.identity }) else {
-            return nil
-        }
-        rememberAllowedKeys(missing.map { $0.key }, for: cacheKeys.ownerSessionID)
-        return .allowedAlways
-    }
-
     private func isCurrent(
         ownerSessionID: String,
         sessionGeneration: UInt64,
@@ -361,16 +295,6 @@ public actor ChatToolConsentAuthorizer {
     ) -> Bool {
         generation == currentGeneration
             && sessionGenerations[ownerSessionID, default: 0] == sessionGeneration
-    }
-
-    private func rememberAllowedKeys(_ keys: [String], for ownerSessionID: String) {
-        alwaysAllowedKeys.formUnion(keys)
-        remember(cacheKeys: keys, for: ownerSessionID)
-    }
-
-    private func remember(cacheKeys: [String], for rawSessionID: String) {
-        guard let sessionID = rawSessionID.nilIfBlank else { return }
-        decisionKeysBySessionID[sessionID, default: []].formUnion(cacheKeys)
     }
 
     // MARK: - Dialog queue

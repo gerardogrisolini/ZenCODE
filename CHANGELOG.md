@@ -36,6 +36,38 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- **Always** is now really always, for every tool and on every channel: it is
+  saved in `permissions.json`, holds in every session and folder, and is not
+  asked again. Until now only `local.exec` was saved; `git.push`, `git.restore`,
+  `local.delete`, `macos.run`, and the access to the workspace folder from
+  Telegram asked again in a new session. For these it covers the exact operation,
+  whatever the folder: `git restore --worktree -- .` is then approved in every
+  project, also in runs without an operator. Remove an entry from the file to be
+  asked again. An older `zen` ignores these entries, and drops them when it saves
+  an approval of its own.
+- The tools that change files ask for permission when a path is outside the
+  workspace, as `local.delete` already did: `local.write`, `local.append`,
+  `local.replace`, `local.edit`, `local.multiEdit`, `local.applyPatch`,
+  `local.mkdir`, and `local.move`, from and to. `/tmp` is outside too, and so is
+  the support directory when the workspace is your home folder. In a run without an
+  operator, such as a scheduled prompt, these calls are refused unless approved
+  before with **Always**. The request of `local.delete` now shows the absolute
+  path.
+- `local.exec`: an environment assignment before a command, and the options `-c`,
+  `--config-env`, and `--exec-path` of `git`, are part of what is approved:
+  `TMPDIR=/x swift test` asks once for `TMPDIR=/x swift`, also when `swift` is
+  approved. Language, time zone, color, and terminal-size variables do not count.
+  A command with an executable that is not a fixed text (`$BIN --version`) is
+  approved as a whole.
+- A read-only profile (`Reviewer`, `Reporter`, `Planner`, or your own) no longer
+  gets the tools of `git-tools`, `swift-tools`, and `xcode-tools` that change
+  something: `git.add`, `git.commit`,
+  `git.stash`, `git.switch`, `git.fetch`, `git.pull`, `git.push`, `git.restore`,
+  `swift.run`, `swift.package`, and the ones of Xcode that edit files. The other
+  features do not say yet what their tools do, and stay available whole.
+- `macos.run` asks for permission before it presses Return: `press_key` with
+  Return, Enter, or Control-M, -J, or -O, and every `type_text` with a line break,
+  which followed the rules of `local.exec` and could go through unasked.
 - **Update your installed features with `zen --setup`.** ZenCODE now knows no
   optional feature by name: each one declares its consent, the files it changes,
   its verification results, and its screen sharing. Until a feature is updated:
@@ -70,8 +102,26 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - **Integrators:** a `FeaturePersistentProcess` request with a timeout waits at
   most that long behind a request without one, then fails with `.timedOut`.
 
+### Security
+
+- The local tools could rewrite `permissions.json`, so an agent could approve its
+  own commands, and read the API keys in `settings.json`. No local tool can read,
+  search, change, move, or delete those files any more, whatever path leads to
+  them; no approval and no access mode lifts this.
+
+- `local.exec` could run a command without asking when it was hidden behind an
+  approved executable: a changed environment (`PATH=…; git status`,
+  `GIT_EXTERNAL_DIFF=… git diff`), a configuration option (`git -c alias.x=…`), a
+  function with the name of the executable, quotes nested in `"$(…)"`, `$'…'`, and
+  the zsh forms `=(…)` and `$(() …)`. One reader of the shell syntax replaces the
+  separate scanners, and what it cannot tell for sure asks for the exact command.
+
 ### Fixed
 
+- `local.applyPatch` on a symbolic link replaced the link with a file; it now
+  changes the file the link leads to, as the other file tools do.
+- A permission request spells out the control characters of a path or an argument
+  (`$'a\u0001b'`), which looked like spaces.
 - The permission request of `git.push` showed `refspec` although the `branch`
   argument was pushed when both were given, and did not show `--tags`,
   `--set-upstream`, or a different repository directory.
@@ -81,9 +131,6 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - A long permission request sent to Telegram outside a turn lost the end of its
   command and the reply commands without saying so; it is now sent whole, in
   several messages.
-- Without an interactive terminal, the message of a blocked operation other than
-  `local.exec` advised to pre-approve it with **Always**, which lasts only for
-  the session that chose it.
 - `feature.promote` with `overwrite=true` can promote again a feature that the
   checkout's catalog already holds.
 - **Clean support directory** splits paths byte by byte, so a symbolic link

@@ -74,7 +74,10 @@ extension DirectToolExecutor {
                     toolCall: toolCall,
                     workingDirectory: workingDirectory,
                     directlyAllowed: directlyAllowed,
-                    featureAllowed: featureAllowed
+                    featureAllowed: featureAllowed,
+                    readOnlyGrant: ReadOnlyToolGrant.isReadOnly(allowedToolNames),
+                    mayScaffoldFeatures: allowedToolNames != nil
+                        && Self.isAllowed("feature.scaffold", allowedToolNames: allowedToolNames)
                 )
                 outcome = .notHandled
             case .coreLocalTool:
@@ -114,7 +117,8 @@ extension DirectToolExecutor {
             case .borrowedSubAgent:
                 outcome = try await dispatchBorrowedSubAgent(
                     sessionID: sessionID,
-                    toolCall: toolCall
+                    toolCall: toolCall,
+                    allowedToolNames: allowedToolNames
                 )
             case .subAgent:
                 outcome = try await dispatchSubAgent(
@@ -332,7 +336,8 @@ extension DirectToolExecutor {
     /// Builders expose their features there.
     private func dispatchBorrowedSubAgent(
         sessionID: String?,
-        toolCall: DirectAgentToolCall
+        toolCall: DirectAgentToolCall,
+        allowedToolNames: Set<String>?
     ) async throws -> DirectToolDispatchOutcome {
         guard let borrowedSubAgentToolExecutor,
               DirectSubAgentRuntime.isSubAgentToolName(toolCall.name) else {
@@ -348,7 +353,8 @@ extension DirectToolExecutor {
         if toolExecutionContext.isDelegatedCoordinator {
             output = await appendingFeatureExposureAnnouncement(
                 to: output,
-                sessionID: featureExposureSessionID(for: sessionID)
+                sessionID: featureExposureSessionID(for: sessionID),
+                allowedToolNames: allowedToolNames
             )
         }
         return .handled(DirectToolExecutionOutput(output: output))
@@ -374,7 +380,8 @@ extension DirectToolExecutor {
         return .handled(DirectToolExecutionOutput(
             output: await appendingFeatureExposureAnnouncement(
                 to: output,
-                sessionID: sessionID
+                sessionID: sessionID,
+                allowedToolNames: allowedToolNames
             )
         ))
     }

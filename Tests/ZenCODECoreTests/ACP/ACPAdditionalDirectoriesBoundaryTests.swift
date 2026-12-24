@@ -262,11 +262,22 @@ extension ACPCompatibilityTests {
             let workspace = directories.workspace
             let roots = directories.additionalRoots
             func inside(_ path: String, roots: [URL] = roots) -> Bool {
-                DirectToolExecutor.deleteTargetIsInsideWorkingDirectory(
-                    path,
-                    workingDirectory: workspace,
-                    additionalRoots: roots
-                )
+                do {
+                    return try DirectToolExecutor.fileMutationAuthorizationRequest(
+                        sessionID: "session",
+                        toolCall: DirectAgentToolCall(
+                            id: "call",
+                            name: "local.delete",
+                            argumentsObject: ["path": path],
+                            argumentsJSON: ""
+                        ),
+                        workingDirectory: workspace,
+                        additionalWorkspaceRoots: roots
+                    ) == nil
+                } catch {
+                    // The path leads to the support directory: refused, not asked.
+                    return false
+                }
             }
 
             // Inside a root, by path components.
@@ -299,10 +310,13 @@ extension ACPCompatibilityTests {
             #expect(inside(link.path))
             #expect(!inside(link.path + "/file"))
             #expect(!inside("../root-a/link/file"))
-            // A symlink that leads into a root from outside grants nothing.
+            // What counts is where the change lands: through a symlink that leads
+            // into a root it is in the root, and the link itself is outside.
             let inbound = directories.outside.appendingPathComponent("inbound", isDirectory: true)
             try FileManager.default.createSymbolicLink(at: inbound, withDestinationURL: directories.rootB)
-            #expect(!inside(inbound.path + "/file"))
+            #expect(inside(inbound.path + "/file"))
+            #expect(!inside(inbound.path + "/../file"))
+            #expect(!inside(inbound.path))
             // A root that is itself a symlink is compared resolved.
             let linkedRoot = directories.root.appendingPathComponent("linked-root", isDirectory: true)
             try FileManager.default.createSymbolicLink(at: linkedRoot, withDestinationURL: directories.rootB)

@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import LocalToolsSupport
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
@@ -26,6 +27,28 @@ enum SensitiveManifestCoordinationError: LocalizedError {
         case let .recoveryConflict(path):
             return "Refusing to recover over independently changed manifest: \(path)"
         }
+    }
+}
+
+/// The files of the support directory that hold credentials and approvals.
+enum SensitiveManifestFiles {
+    /// Whether `name`, in lower case, is one of them: the settings and permissions
+    /// manifests, the lock and journal that coordinate their writes, and what is
+    /// written beside each one, such as the copy of an invalid manifest and the
+    /// temporary file of an atomic write (`.<name>.<uuid>.tmp`).
+    static func contain(_ name: String) -> Bool {
+        let manifests = [
+            AgentSettingsManifestStore.settingsFilename,
+            AgentPermissionsManifestStore.permissionsFilename
+        ]
+        return [name, name.hasPrefix(".") ? String(name.dropFirst()) : name].contains { name in
+            name.hasPrefix(".manifests.") || manifests.contains { name == $0 || name.hasPrefix($0 + ".") }
+        }
+    }
+
+    /// What keeps the local tools away from them.
+    static func protection() -> LocalProtectedFiles {
+        LocalProtectedFiles(directory: AppStorageDirectory.appSupportDirectoryURL(), isProtectedName: contain)
     }
 }
 

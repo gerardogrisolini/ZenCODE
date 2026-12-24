@@ -17,8 +17,7 @@ import ToolCore
 /// card, one request at a time as in the terminal and the app, and answered
 /// with `/allow`, `/always` or `/deny`; the decision goes
 /// back to the ``ChatToolConsentAuthorizer`` of the incarnation, which
-/// records an *Always* exactly as one given on the primary channel, so it
-/// keeps covering the session after the link or the topic changes. A line of
+/// saves an *Always* exactly as one given on the primary channel. A line of
 /// text is the next text message of the chat, an attachment the next
 /// document or image, and a single or multiple choice a tap on an inline menu
 /// (`TelegramChannel+ChoiceMenus.swift`); the focused multiple choice is not
@@ -53,7 +52,7 @@ extension TelegramChannel {
         let outcome = await permissionBroker.authorize(request, lease: lease, sendMessage: send)
         await presentTelegramPermissionOutcome(outcome, request: request)
         switch outcome {
-        case .notRequired, .allowedOnce:
+        case .allowedOnce:
             return .allowOnce
         case .allowedAlways:
             return .allowAlways
@@ -94,9 +93,6 @@ extension TelegramChannel {
         request: AgentToolAuthorizationRequest
     ) async {
         switch outcome {
-        case .notRequired:
-            // A previous decision already covered the request; nothing was asked.
-            break
         case .allowedOnce, .allowedAlways:
             await presentNotice("Telegram approved \(request.toolName).\n", channel: .system)
         case .denied:
@@ -119,8 +115,22 @@ extension TelegramChannel {
     // MARK: - Workspace access
 
     public func requestWorkspaceAccess(_ request: ChatWorkspaceAccessRequest) async -> Bool {
-        switch await requestToolConsent(Self.workspaceAccessAuthorization(request, sessionID: sessionID)) {
-        case .allowOnce, .allowAlways:
+        let authorization = Self.workspaceAccessAuthorization(request, sessionID: sessionID)
+        if LocalExecPermissionPolicy.isAlwaysAllowed(authorization) {
+            return true
+        }
+        switch await requestToolConsent(authorization) {
+        case .allowOnce:
+            return true
+        case .allowAlways:
+            do {
+                try LocalExecPermissionPolicy.saveAlwaysAllowed(authorization)
+            } catch {
+                ZenLogger.warning(
+                    .diagnostics,
+                    "Failed to save an \"always\" approval: \(error.localizedDescription)"
+                )
+            }
             return true
         case .denyOnce, .denyAlways, nil:
             return false
@@ -128,8 +138,8 @@ extension TelegramChannel {
     }
 
     /// The permission request that asks for the workspace folder: the folder and
-    /// the tool groups that need it. An *Always* covers that folder while the
-    /// link lasts.
+    /// the tool groups that need it. An *Always* covers that folder, and is
+    /// saved like any other.
     nonisolated static func workspaceAccessAuthorization(
         _ request: ChatWorkspaceAccessRequest,
         sessionID: String

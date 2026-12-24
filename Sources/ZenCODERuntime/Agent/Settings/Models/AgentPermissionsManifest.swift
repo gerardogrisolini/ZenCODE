@@ -7,59 +7,103 @@
 
 import Foundation
 
+/// What the operator approved with "Always", in every session and folder.
 public struct AgentPermissionsManifest: Codable, Equatable, Sendable, SensitiveVersionedManifest {
+    /// One operation of a tool: the same tool with the same command text.
+    public struct AllowedOperation: Codable, Hashable, Sendable {
+        public let tool: String
+        public let command: String
+
+        public init(tool: String, command: String) {
+            self.tool = tool
+            self.command = command
+        }
+    }
+
     private enum CodingKeys: String, CodingKey {
         case version
         case localExecAllowedCommands
+        case allowedOperations
     }
 
     public static let currentVersion = 1
     public static let minimumSupportedVersion = 1
 
     public let version: Int
+    /// The executables `local.exec` may run, with any arguments. An entry can
+    /// also fix the environment and the options of its executable, as in
+    /// `GIT_PAGER=cat git` or `git -c key=value`.
     public let localExecAllowedCommands: [String]
+    /// The approved operations of the other tools, and the `local.exec`
+    /// commands whose executables could not all be told.
+    public let allowedOperations: [AllowedOperation]
 
     public init(
         version: Int = Self.currentVersion,
-        localExecAllowedCommands: [String] = []
+        localExecAllowedCommands: [String] = [],
+        allowedOperations: [AllowedOperation] = []
     ) {
-        self.version = version
-        self.localExecAllowedCommands = Self.deduplicatedCommandIdentities(
-            localExecAllowedCommands.flatMap {
-                LocalExecPermissionPolicy
-                    .persistedCommandPermissionIdentities(for: $0)
-            }
+        self.init(
+            version: version,
+            normalizedLocalExecAllowedCommandIdentities: localExecAllowedCommands.flatMap {
+                LocalExecCommandParser.identities(ofSavedEntry: $0)
+            },
+            allowedOperations: allowedOperations
         )
     }
 
     private init(
         version: Int,
-        normalizedLocalExecAllowedCommandIdentities: [String]
+        normalizedLocalExecAllowedCommandIdentities: [String],
+        allowedOperations: [AllowedOperation]
     ) {
         self.version = version
         self.localExecAllowedCommands = Self.deduplicatedCommandIdentities(
             normalizedLocalExecAllowedCommandIdentities
         )
+        var seen = Set<AllowedOperation>()
+        self.allowedOperations = allowedOperations.filter { seen.insert($0).inserted }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(Int.self, forKey: .version)
+        localExecAllowedCommands = try container.decode([String].self, forKey: .localExecAllowedCommands)
+        allowedOperations = try container.decodeIfPresent([AllowedOperation].self, forKey: .allowedOperations) ?? []
+    }
+
+    /// The operations are written only when there are some, so a file without
+    /// them stays as earlier versions wrote it.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(version, forKey: .version)
+        try container.encode(localExecAllowedCommands, forKey: .localExecAllowedCommands)
+        if !allowedOperations.isEmpty {
+            try container.encode(allowedOperations, forKey: .allowedOperations)
+        }
     }
 
     public func containsLocalExecAllowedCommand(_ commandIdentity: String) -> Bool {
         localExecAllowedCommands.contains {
-            $0.caseInsensitiveCompare(commandIdentity) == .orderedSame
+            LocalExecCommandParser.identity(commandIdentity, isCoveredBy: $0)
         }
     }
 
     func appendingLocalExecAllowedCommandIdentities(
         _ commandIdentities: [String]
     ) -> AgentPermissionsManifest {
-        let updatedIdentities = Self.deduplicatedCommandIdentities(
-            localExecAllowedCommands + commandIdentities
-        )
-        guard updatedIdentities != localExecAllowedCommands else {
-            return self
-        }
-        return AgentPermissionsManifest(
+        AgentPermissionsManifest(
             version: version,
-            normalizedLocalExecAllowedCommandIdentities: updatedIdentities
+            normalizedLocalExecAllowedCommandIdentities: localExecAllowedCommands + commandIdentities,
+            allowedOperations: allowedOperations
+        )
+    }
+
+    func appendingAllowedOperation(_ operation: AllowedOperation) -> AgentPermissionsManifest {
+        AgentPermissionsManifest(
+            version: version,
+            normalizedLocalExecAllowedCommandIdentities: localExecAllowedCommands,
+            allowedOperations: allowedOperations + [operation]
         )
     }
 
@@ -71,7 +115,8 @@ public struct AgentPermissionsManifest: Codable, Equatable, Sendable, SensitiveV
                   !LocalExecCommandParser.isNonPersistableIdentity(normalized) else {
                 return nil
             }
-            let key = normalized.lowercased()
+            let isPlainName = LocalExecCommandParser.isPlainExecutableName(normalized)
+            let key = isPlainName ? normalized.lowercased() : normalized
             guard seen.insert(key).inserted else {
                 return nil
             }
@@ -114,6 +159,16 @@ public enum AgentPermissionsManifestStore {
     static func appendingLocalExecAllowedCommandIdentities(
         _ identities: [String]
     ) throws -> AgentPermissionsManifest {
+        try update { $0.appendingLocalExecAllowedCommandIdentities(identities) }
+    }
+
+    /// Replaces the saved manifest with what `transform` makes of it, under the
+    /// manifest lock; a missing file counts as an empty manifest, and an
+    /// unchanged one is not written.
+    @discardableResult
+    static func update(
+        _ transform: (AgentPermissionsManifest) -> AgentPermissionsManifest
+    ) throws -> AgentPermissionsManifest {
         let url = permissionsURL()
         return try SensitiveManifestCoordination.withExclusiveLock(
             supportDirectoryURL: url.deletingLastPathComponent()
@@ -124,9 +179,7 @@ public enum AgentPermissionsManifestStore {
             } catch AgentPermissionsManifestStoreError.missingFile(_) {
                 current = AgentPermissionsManifest()
             }
-            let updated = current.appendingLocalExecAllowedCommandIdentities(
-                identities
-            )
+            let updated = transform(current)
             if updated != current {
                 try SensitiveFilePermissions.write(
                     SensitiveManifestFile.encodedData(updated),

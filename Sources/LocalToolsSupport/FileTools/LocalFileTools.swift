@@ -97,6 +97,7 @@ struct LocalReadFilesTool: FeatureTool {
             try Task.checkCancellation()
             let url = context.resolvePath(rawPath)
             do {
+                try LocalProtectedFiles.current?.check(url, .contents)
                 let body: String
                 if let read = ClientTextFileSystem.current?.read {
                     body = LocalToolsSupport.renderFileText(try await read(url), offset: offset, limit: limit)
@@ -140,7 +141,7 @@ struct LocalInspectFileTool: FeatureTool {
     }
 }
 
-struct LocalWriteFileTool: FeatureTool {
+struct LocalWriteFileTool: LocalMutatingTool {
     struct Input: Decodable, Sendable {
         let path: String?
         let file_path: String?
@@ -155,8 +156,12 @@ struct LocalWriteFileTool: FeatureTool {
         required: ["path", "content"]
     )
 
+    static func mutation(of input: Input, context: FeatureContext) throws -> LocalFileMutation {
+        try .one(.write, input.path, input.file_path, context: context)
+    }
+
     func run(_ input: Input, context: FeatureContext) async throws -> String {
-        let path = try LocalToolsSupport.requiredPath(input.path, input.file_path, context: context)
+        let path = try Self.target(of: input, context: context)
         guard let content = input.content else {
             throw LocalToolsFeatureError.missingArgument("content")
         }
@@ -180,7 +185,7 @@ struct LocalWriteFileTool: FeatureTool {
     }
 }
 
-struct LocalAppendTool: FeatureTool {
+struct LocalAppendTool: LocalMutatingTool {
     struct Input: Decodable, Sendable {
         let path: String?
         let file_path: String?
@@ -191,8 +196,12 @@ struct LocalAppendTool: FeatureTool {
     static let description = "Appends UTF-8 text to a file."
     static let inputSchema = buildInputSchema([.string("path"), .string("content")], required: ["path", "content"])
 
+    static func mutation(of input: Input, context: FeatureContext) throws -> LocalFileMutation {
+        try .one(.append, input.path, input.file_path, context: context)
+    }
+
     func run(_ input: Input, context: FeatureContext) async throws -> String {
-        let path = try LocalToolsSupport.requiredPath(input.path, input.file_path, context: context)
+        let path = try Self.target(of: input, context: context)
         guard let content = input.content else {
             throw LocalToolsFeatureError.missingArgument("content")
         }
@@ -220,7 +229,7 @@ struct LocalAppendTool: FeatureTool {
     }
 }
 
-struct LocalMakeDirectoryTool: FeatureTool {
+struct LocalMakeDirectoryTool: LocalMutatingTool {
     struct Input: Decodable, Sendable {
         let path: String?
         let createIntermediateDirectories: Bool?
@@ -233,8 +242,12 @@ struct LocalMakeDirectoryTool: FeatureTool {
         required: ["path"]
     )
 
+    static func mutation(of input: Input, context: FeatureContext) throws -> LocalFileMutation {
+        try .one(.makeDirectory, input.path, context: context)
+    }
+
     func run(_ input: Input, context: FeatureContext) async throws -> String {
-        let path = try LocalToolsSupport.requiredPath(input.path, nil, context: context)
+        let path = try Self.target(of: input, context: context)
         let withIntermediateDirectories = input.createIntermediateDirectories ?? true
         return try await LocalIOOffloader.run {
             try FileManager.default.createDirectory(at: path, withIntermediateDirectories: withIntermediateDirectories)
@@ -243,9 +256,10 @@ struct LocalMakeDirectoryTool: FeatureTool {
     }
 }
 
-struct LocalDeleteTool: FeatureTool {
+struct LocalDeleteTool: LocalMutatingTool {
     struct Input: Decodable, Sendable {
         let path: String?
+        let file_path: String?
         let recursive: Bool?
     }
 
@@ -253,8 +267,17 @@ struct LocalDeleteTool: FeatureTool {
     static let description = "Deletes a file or directory. Directories require recursive=true."
     static let inputSchema = buildInputSchema([.string("path"), .boolean("recursive")], required: ["path"])
 
+    static func mutation(of input: Input, context: FeatureContext) throws -> LocalFileMutation {
+        try .one(
+            .delete(recursive: input.recursive == true),
+            input.path, input.file_path,
+            access: .entry,
+            context: context
+        )
+    }
+
     func run(_ input: Input, context: FeatureContext) async throws -> String {
-        let path = try LocalToolsSupport.requiredPath(input.path, nil, context: context)
+        let path = try Self.target(of: input, context: context)
         let recursive = input.recursive
         return try await LocalIOOffloader.run {
             try LocalOperationWrite.serialized {
@@ -274,7 +297,7 @@ struct LocalDeleteTool: FeatureTool {
     }
 }
 
-struct LocalMoveTool: FeatureTool {
+struct LocalMoveTool: LocalMutatingTool {
     struct Input: Decodable, Sendable {
         let sourcePath: String?
         let destinationPath: String?
@@ -288,13 +311,22 @@ struct LocalMoveTool: FeatureTool {
         required: ["sourcePath", "destinationPath"]
     )
 
-    func run(_ input: Input, context: FeatureContext) async throws -> String {
+    static func mutation(of input: Input, context: FeatureContext) throws -> LocalFileMutation {
         guard let sourcePath = input.sourcePath?.nilIfBlank,
               let destinationPath = input.destinationPath?.nilIfBlank else {
             throw LocalToolsFeatureError.missingArgument("sourcePath/destinationPath")
         }
-        let sourceURL = context.resolvePath(sourcePath)
-        let destinationURL = context.resolvePath(destinationPath)
+        return try LocalFileMutation(
+            operation: .move(overwriting: input.overwriteExisting == true),
+            targets: [sourcePath, destinationPath].map {
+                .init(url: try LocalToolsSupport.resolve($0, for: .entry, context: context), access: .entry)
+            }
+        )
+    }
+
+    func run(_ input: Input, context: FeatureContext) async throws -> String {
+        let targets = try Self.mutation(of: input, context: context).targets
+        let (sourceURL, destinationURL) = (targets[0].url, targets[1].url)
         let overwriteExisting = input.overwriteExisting == true
         return try await LocalIOOffloader.run {
             try LocalOperationWrite.serialized {

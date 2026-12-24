@@ -30,6 +30,9 @@ struct SwiftFeatureToolDeclaration: Sendable {
     /// The host read the tools of the feature. When it did not, nothing can be
     /// concluded from a missing ``contract``.
     let isListingComplete: Bool
+    /// A read-only grant can run the tool
+    /// (``SwiftFeatureRuntime/ToolListing/isAdmittedByReadOnlyGrant(_:)``).
+    let isAdmittedByReadOnlyGrant: Bool
     /// The revision of the feature catalog this was read from. What it says
     /// holds for a call only while the revision is the same.
     let catalogRevision: UInt64
@@ -104,6 +107,7 @@ extension SwiftFeatureRuntime {
             isUncertain: contract?.requiresPreflight != true
                 && (!listing.isComplete || (!isListed && hasGatedTools)),
             isListingComplete: listing.isComplete,
+            isAdmittedByReadOnlyGrant: listing.isAdmittedByReadOnlyGrant(toolName),
             catalogRevision: catalogRevision
         )
     }

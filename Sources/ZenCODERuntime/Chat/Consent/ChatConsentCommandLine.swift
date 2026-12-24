@@ -18,18 +18,22 @@
 /// command fits one logical line.
 ///
 /// For `local.exec`, every occurrence of every executable the authorization
-/// covers is marked: the identities the consent remembers, never harmless
-/// built-ins such as `cd`, decorative `echo`/`printf`, wrappers such as `env`
-/// and their options, assignments, control keywords, arguments, or heredoc
+/// covers is marked: the identities the consent remembers, with the assignments
+/// and the options that are part of them (`GIT_PAGER=cat git`, `git -c a=b`),
+/// never harmless built-ins such as `cd`, decorative `echo`/`printf`, wrappers
+/// such as `env`, other assignments, control keywords, arguments, or heredoc
 /// bodies; for a shell `-c` invocation, the commands of its payload rather
-/// than the shell. For any other tool, the first word is marked. The runs are
+/// than the shell, which is marked too when the payload is not fixed. Nothing is
+/// marked when the executables cannot all be told: the consent then covers the
+/// exact command. For any other tool, the first word is marked. The runs are
 /// presentation only: no authorization decision depends on them.
 public struct ChatConsentCommandLine: Sendable, Equatable {
     /// A stretch of the command text with one emphasis.
     public struct Run: Sendable, Equatable {
         /// The text of the run.
         public let text: String
-        /// Whether the run names an executable the consent covers.
+        /// Whether the run names an executable the consent covers, or is an
+        /// assignment or an option that belongs to its identity.
         public let isExecutable: Bool
     }
 

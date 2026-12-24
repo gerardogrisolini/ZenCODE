@@ -150,17 +150,11 @@ extension ACPCompatibilityTests {
             workingDirectory: "/tmp/project"
         )
 
-        #expect(ChatToolConsentAuthorizer.permissionCacheCommandIdentity(for: localExecRequest) == "1:5:swift")
-        #expect(ChatToolConsentAuthorizer.permissionCacheCommandIdentity(for: secondLocalExecRequest) == "1:5:swift")
-        #expect(ChatToolConsentAuthorizer.permissionCacheCommandIdentity(for: nonLocalRequest) == "swift test --filter One")
-        #expect(
-            ChatToolConsentAuthorizer.permissionCacheCommandIdentity(for: pipelineRequest)
-            == "2:5:swift4:tail"
-        )
-        #expect(
-            ChatToolConsentAuthorizer.permissionCacheCommandIdentity(for: separatorPipelineRequest)
-            != ChatToolConsentAuthorizer.permissionCacheCommandIdentity(for: separatorExecutableRequest)
-        )
+        let key = ChatToolConsentAuthorizer.rejectionKey(for:)
+        #expect(key(localExecRequest) == key(secondLocalExecRequest))
+        #expect(key(localExecRequest) != key(nonLocalRequest))
+        #expect(key(localExecRequest) != key(pipelineRequest))
+        #expect(key(separatorPipelineRequest) != key(separatorExecutableRequest))
 
         let tupleCollisionA = AgentToolAuthorizationRequest(
             sessionID: "session",
@@ -180,10 +174,7 @@ extension ACPCompatibilityTests {
             command: "q",
             workingDirectory: "/tmp/a\u{1f}1:7:p"
         )
-        #expect(
-            ChatToolConsentAuthorizer.permissionCacheKeyValue(for: tupleCollisionA)
-            != ChatToolConsentAuthorizer.permissionCacheKeyValue(for: tupleCollisionB)
-        )
+        #expect(key(tupleCollisionA) != key(tupleCollisionB))
     }
 
     @Test

@@ -47,8 +47,11 @@ extension DirectToolExecutor {
     /// Asks the user for the consent `toolCall` needs, if any, and throws when it
     /// is not given or the feature refuses the call. In order:
     ///
-    /// 1. `local.delete` asks when its target is outside the workspace, whoever
-    ///    serves the name.
+    /// 1. A local tool that changes files asks when a path is outside the
+    ///    workspace, whoever serves the name, and is refused when a path is one no
+    ///    local tool may touch. For a call whose grant names the scaffold of a
+    ///    feature (`mayScaffoldFeatures`), the features directory is part of the
+    ///    workspace: it is where that work is done.
     /// 2. A tool of a feature that requires a preflight asks what the preflight
     ///    says, and nothing when it says nothing. A preflight that fails stops the
     ///    call.
@@ -61,12 +64,17 @@ extension DirectToolExecutor {
     /// Without an authorization handler nothing is asked and the call goes on, but
     /// the preflight runs all the same: a feature can refuse the call, and what it
     /// says about live frames is in the result.
+    ///
+    /// Before any of that, under a read-only grant (`readOnlyGrant`), a tool of a
+    /// feature that the grant does not admit is refused as one not granted.
     func passConsentGate(
         sessionID: String?,
         toolCall: DirectAgentToolCall,
         workingDirectory: URL,
         directlyAllowed: Bool,
-        featureAllowed: Bool
+        featureAllowed: Bool,
+        readOnlyGrant: Bool,
+        mayScaffoldFeatures: Bool = false
     ) async throws -> DirectToolHostGate {
         let servedByFeature = featureAllowed
             && !(directlyAllowed && runsBeforeFeatures(toolCall.name, sessionID: sessionID))
@@ -74,6 +82,9 @@ extension DirectToolExecutor {
             forToolNamed: toolCall.name,
             servedByFeature: servedByFeature
         )
+        if readOnlyGrant, declaration?.isAdmittedByReadOnlyGrant == false {
+            throw DirectToolExecutorError.toolNotAllowed(toolCall.name)
+        }
         try refuseScreenShareStartIfNeeded(sessionID: sessionID, toolCall: toolCall, declaration: declaration)
         var preflight: FeatureToolPreflight?
         if let declaration, declaration.requiresPreflight {
@@ -90,11 +101,12 @@ extension DirectToolExecutor {
 
         if let authorizationHandler {
             let identity = delegatedAuthorizationIdentity
-            var request = Self.deleteAuthorizationRequest(
+            var request = try Self.fileMutationAuthorizationRequest(
                 sessionID: sessionID,
                 toolCall: toolCall,
                 workingDirectory: workingDirectory,
-                additionalWorkspaceRoots: SessionWorkspaceRoots.additionalDirectories(forSessionID: sessionID),
+                additionalWorkspaceRoots: SessionWorkspaceRoots.additionalDirectories(forSessionID: sessionID)
+                    + (mayScaffoldFeatures ? [SwiftFeatureRegistry.appFeatureRootURL()] : []),
                 delegatedIdentity: identity
             )
             if request == nil, let authorization = preflight?.authorization {

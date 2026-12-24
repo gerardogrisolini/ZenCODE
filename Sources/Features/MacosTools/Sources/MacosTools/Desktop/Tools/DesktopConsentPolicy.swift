@@ -10,12 +10,13 @@ import ToolCore
 /// screen share.
 ///
 /// The actions that need it run code or end processes: opening anything but a
-/// plain web address, launching an app from a path, terminating an app, and
-/// typing text that submits a line. The other actions, `press_key` included,
-/// run without it. What is shown is resolved like the call resolves it, so the
-/// operator approves what runs.
+/// plain web address, launching an app from a path, terminating an app, typing
+/// a line break, and pressing Return or a shortcut a terminal takes as Return.
+/// The other actions and keys run without it. What is shown is resolved like
+/// the call resolves it, so the operator approves what runs.
 enum DesktopConsentPolicy {
     /// Throws for a call that would fail anyway: nobody is asked about it.
+    @MainActor
     static func preflight(_ input: DesktopRunInput, context: FeatureContext) throws -> FeatureToolPreflight {
         FeatureToolPreflight(
             authorization: try authorization(for: input, context: context),
@@ -25,6 +26,7 @@ enum DesktopConsentPolicy {
 
     // MARK: Consent
 
+    @MainActor
     static func authorization(for input: DesktopRunInput, context: FeatureContext) throws -> FeatureToolAuthorization? {
         switch DesktopAction(rawValue: DesktopAction.normalizedName(input.action)) {
         case .open:
@@ -37,6 +39,10 @@ enum DesktopConsentPolicy {
             return terminationAuthorization(input)
         case .typeText:
             return typingAuthorization(input.text)
+        case .pressKey:
+            return try keyPressAuthorization(
+                key: input.key, modifiers: input.modifiers, translator: CarbonKeyTranslator()
+            )
         case .batch:
             // No step of a batch needs consent: one that would is refused here,
             // as it is when the batch runs.
@@ -105,15 +111,17 @@ enum DesktopConsentPolicy {
         )
     }
 
-    /// Typing a line break presses Return, which submits the line to a focused
-    /// shell, so such text is a shell command and follows the host's policy for
-    /// them. Text with another control character always asks: a terminal may take
-    /// it as a key that submits or edits the line, so what would run cannot be
-    /// read from the text. Tabs, and text on one line, only edit the input; blank
-    /// lines run nothing.
+    /// Typing a line break presses Return, which submits to a focused shell the
+    /// whole line, with what was typed before this text and the text does not
+    /// show. So text with a line break always asks, whatever it is, and is not
+    /// left to the host's policy for shell commands, which would let a harmless
+    /// or an approved ending through. Text with another control character asks
+    /// too: a terminal may take it as a key that submits or edits the line. Tabs,
+    /// and text on one line, only edit the input.
     private static func typingAuthorization(_ text: String?) -> FeatureToolAuthorization? {
         guard let text else { return nil }
         let controls = text.unicodeScalars.filter(DesktopBatchPolicy.isRefusedInTypedText)
+        guard !controls.isEmpty else { return nil }
         guard controls.allSatisfy({ $0 == "\n" || $0 == "\r" }) else {
             return .operation(
                 title: "Type text with control characters",
@@ -121,10 +129,34 @@ enum DesktopConsentPolicy {
                 destructive: false
             )
         }
-        guard !controls.isEmpty, text.nilIfBlank != nil else { return nil }
-        return .shellCommand(command: text
+        let lines = text
             .replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n"))
+            .replacingOccurrences(of: "\r", with: "\n")
+        return .operation(
+            title: text.nilIfBlank == nil ? "Press Return" : "Type text and press Return",
+            command: "type_text \(visibleText(lines))",
+            destructive: false
+        )
+    }
+
+    /// Return submits the line typed before in a focused shell, so pressing it
+    /// asks, and so does a Control shortcut a terminal takes as Return. The key
+    /// is resolved as press_key resolves it, and each keystroke has one command
+    /// text, by which the host remembers an approval.
+    @MainActor
+    static func keyPressAuthorization(
+        key: String?, modifiers: [String]?, translator: (any DesktopKeyTranslating)?
+    ) throws -> FeatureToolAuthorization? {
+        guard let key = key?.nilIfBlank else { return nil }
+        let held = try DesktopController.modifierFlags(modifiers ?? [])
+        let resolved = try DesktopKeyResolver.resolve(key, translator: translator)
+        // A character key may bring the Shift or Option its layout needs.
+        let flags = held.union(resolved.flags)
+        guard let name = DesktopKeyResolver.submittingKeyName(
+            keyCode: resolved.keyCode, flags: flags, translator: translator
+        ) else { return nil }
+        let keystroke = (DesktopController.modifierNames(flags) + [name]).joined(separator: "+")
+        return .operation(title: "Press Return", command: "press_key \(keystroke)", destructive: false)
     }
 
     /// `text` in double quotes with every control character spelled out, as a

@@ -4,404 +4,566 @@
 //
 //  Created by Gerardo Grisolini on 12/12/26.
 //
+//  From a simple command to the identity its authorization covers.
+//
 
 import Foundation
 
 extension LocalExecCommandParser {
-    static func executableIdentity(for segment: String) -> Identity {
-        executableIdentityMatch(for: segment).identity
-    }
-
-    /// ``executableIdentity(for:)`` with the positions in `segment` of the
-    /// characters that name the reported executable: the cleaned word, or the
-    /// opening `((`/`[[` of a compound command with trailing syntax. `.skip`
-    /// and `.unresolved` have no positions.
-    static func executableIdentityMatch(for segment: String) -> (identity: Identity, positions: [Int]) {
-        let trimmedSegment = segment.trimmingCharacters(in: .whitespacesAndNewlines)
-        if Self.isStandaloneGroupingDelimiter(trimmedSegment) {
-            return (.skip, [])
-        }
-        let compoundSegment = strippingLeadingCompoundExpressionKeywords(from: trimmedSegment)
-        if compoundSegment.hasPrefix("(("),
-           let trailingText = arithmeticCommandTrailingText(in: compoundSegment) {
-            // Arithmetic evaluation is a shell construct, not an executable.
-            // Nested command substitutions are extracted separately. Anything
-            // after the balanced expression is retained conservatively.
-            return trailingText.isEmpty
-                ? (.skip, [])
-                : (.executable("(("), compoundCommandOpeningPositions(of: compoundSegment, in: segment))
-        }
-        if startsExtendedTest(compoundSegment),
-           let trailingText = extendedTestTrailingText(in: compoundSegment) {
-            // Operators such as `>`, `<`, `&&`, and `||` inside `[[ ... ]]`
-            // belong to the conditional expression. Only syntax following the
-            // balanced closing token can turn the builtin into a side effect.
-            return trailingText.isEmpty
-                ? (.skip, [])
-                : (.executable("[["), compoundCommandOpeningPositions(of: compoundSegment, in: segment))
-        }
-
-        let words = locatedShellWords(in: segment)
-        guard !words.isEmpty else {
-            return (.unresolved(segment.trimmingCharacters(in: .whitespacesAndNewlines)), [])
-        }
-
-        var index = 0
-        var skipNextAsRedirectTarget = false
-        // Environment assignments are only meaningful as a leading prefix
-        // (before the actual command). Once we consume a non-assignment token,
-        // we stop treating subsequent tokens as assignments.
-        var skippingLeadingAssignments = true
-        var sawAnyAssignment = false
-        var sawAnyKeyword = false
-
-        while index < words.count {
-            let located = words[index]
-            let word = located.word
-
-            if skipNextAsRedirectTarget {
-                skipNextAsRedirectTarget = false
-                index += 1
-                continue
-            }
-
-            // Redirection operators (with or without an attached target).
-            if let redirect = redirectionInfo(for: word.value) {
-                if !redirect.hasAttachedTarget {
-                    skipNextAsRedirectTarget = true
-                }
-                index += 1
-                continue
-            }
-
-            // Standalone grouping delimiters: `(`, `)`, `{`, `}`.
-            if isStandaloneGroupingDelimiter(word.value) {
-                index += 1
-                continue
-            }
-
-            // Leading environment assignments: `NAME=value`.
-            if skippingLeadingAssignments && isEnvironmentAssignment(word.value) {
-                sawAnyAssignment = true
-                index += 1
-                continue
-            }
-
-            // Command wrappers: unwrap `env`, `command`, `exec`, `nohup`,
-            // `time` and keep scanning for the real command. Following
-            // assignments (e.g. `env A=1 swift`) and options (e.g. `env -i`)
-            // are still skipped.
-            if !word.wasQuoted && isUnwrappableWrapper(word.value) {
-                let wrapperName = word.value
-                skippingLeadingAssignments = true
-                index += 1
-                // After a wrapper, also skip leading options (`-i`, `--`, `-p`).
-                while index < words.count {
-                    let nextWord = words[index].word
-                    if nextWord.value == "--" {
-                        index += 1
-                        break
-                    }
-                    if nextWord.value.hasPrefix("-") && nextWord.value != "-" {
-                        let info = wrapperOptionInfo(wrapper: wrapperName, option: nextWord.value)
-                        if info == .introspection {
-                            return (.skip, [])
-                        }
-                        index += 1
-                        if info == .consumesOperand {
-                            index += 1
-                        }
-                        continue
-                    }
-                    if isEnvironmentAssignment(nextWord.value) {
-                        index += 1
-                        continue
-                    }
-                    break
-                }
-                continue
-            }
-
-            // Control-flow keywords: consume them as syntactic prefixes and
-            // keep scanning for the real executable. `if true; then rm; fi`
-            // yields segments like `then rm`, and `then` is consumed so `rm`
-            // surfaces for authorization.
-            if !word.wasQuoted && isControlFlowKeyword(word.value) {
-                // Header keywords (`for`, `select`) introduce a non-executable
-                // header (`for x in a b`) whose body lives in a separate `do`
-                // segment, so skip the whole header segment to avoid surfacing
-                // the loop variable as a false executable.
-                if Self.headerKeywords.contains(word.value) {
-                    return (.skip, [])
-                }
-                // `case` shares its segment with the first branch body
-                // (`case x in x) rm ...`). Consume `case`, the subject, `in`,
-                // and the pattern up to and including its terminating `)`, then
-                // keep scanning so the branch command surfaces.
-                if word.value == "case" {
-                    index += 1
-                    // Skip the subject token.
-                    if index < words.count { index += 1 }
-                    // Skip an optional `in`.
-                    if index < words.count, words[index].word.value == "in" { index += 1 }
-                    // Skip pattern tokens until one contains the terminating `)`.
-                    while index < words.count {
-                        let patternWord = words[index].word
-                        index += 1
-                        if patternWord.value.contains(")") { break }
-                    }
-                    sawAnyKeyword = true
-                    continue
-                }
-                sawAnyKeyword = true
-                index += 1
-                continue
-            }
-
-            // First real token reached: classify it.
-            skippingLeadingAssignments = false
-            let cleaned = cleanedExecutableName(from: word.value)
-            if cleaned.isEmpty {
-                index += 1
-                continue
-            }
-            // A quoted token was explicitly quoted by the user, so it is a
-            // literal path, not a shell keyword. Only apply skip-list logic to
-            // unquoted tokens.
-            if !word.wasQuoted {
-                if skippableBuiltins.contains(cleaned) {
-                    // C2: a built-in is only harmless if the segment has no
-                    // redirections that could read or modify files (e.g.
-                    // `: > victim`, `true < input`). Commands inside
-                    // substitutions are extracted independently below.
-                    if segmentHasRedirection(segment) {
-                        return (.executable(cleaned), cleanedExecutableNamePositions(of: located))
-                    }
-                    return (.skip, [])
-                }
-            }
-            return (.executable(cleaned), cleanedExecutableNamePositions(of: located))
-        }
-
-        // All tokens were consumed without finding a command (e.g. pure
-        // redirections, only environment assignments, or only control-flow
-        // keywords). Assignments and keyword-only segments are harmless.
-        if sawAnyAssignment || sawAnyKeyword {
-            return (.skip, [])
-        }
-        // Pure redirections or unknown constructs: fall back conservatively.
-        let firstRaw = words.first?.word.value ?? segment.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleaned = cleanedExecutableName(from: firstRaw)
-        if cleaned.isEmpty {
-            return (.unresolved(segment.trimmingCharacters(in: .whitespacesAndNewlines)), [])
-        }
-        return (.executable(cleaned), words.first.map(cleanedExecutableNamePositions(of:)) ?? [])
-    }
-
-    static let compoundExpressionPrefixKeywords: Set<String> = [
-        "if", "then", "else", "elif", "while", "until", "do", "!", "{"
+    /// Built-ins without effects outside the shell, which need no authorization
+    /// unless they are redirected.
+    static let harmlessBuiltins: Set<String> = [
+        "true", "false", ":", "cd", "pwd", "pushd", "popd", "dirs", "test", "["
     ]
 
-    static func strippingLeadingCompoundExpressionKeywords(
-        from segment: String
-    ) -> String {
-        var remainder = segment.trimmingCharacters(in: .whitespacesAndNewlines)
-        while true {
-            let words = shellWords(in: remainder)
-            guard let first = words.first,
-                  !first.wasQuoted,
-                  compoundExpressionPrefixKeywords.contains(first.value),
-                  remainder.hasPrefix(first.value) else {
-                return remainder
+    /// Words the shell reads as the start of a compound command, or as a prefix
+    /// of the command that follows.
+    static let reservedWords: Set<String> = [
+        "if", "then", "elif", "else", "fi", "for", "select", "while", "until", "do", "done",
+        "case", "esac", "function", "!", "{", "}", "[[", "always", "repeat", "foreach", "coproc"
+    ]
+
+    /// Built-ins whose arguments name the variables they assign.
+    private static let declaringBuiltins: Set<String> = [
+        "typeset", "declare", "local", "readonly", "integer", "float"
+    ]
+    private static let readingBuiltins: Set<String> = ["read", "mapfile", "readarray", "getopts"]
+    private static let shellNames: Set<String> = ["sh", "bash", "zsh", "dash", "ksh"]
+
+    struct SimpleCommand {
+        let start: Int
+        var end: Int
+        var assignments: [Word] = []
+        var words: [Word] = []
+        var redirections: [Reader.Redirection] = []
+
+        init(start: Int) {
+            self.start = start
+            end = start
+        }
+
+        /// Whether the arguments can be assignments with an array.
+        var isDeclaration: Bool {
+            guard let name = words.first?.text else {
+                return false
             }
-            let endIndex = remainder.index(remainder.startIndex, offsetBy: first.value.count)
-            if endIndex < remainder.endIndex,
-               !remainder[endIndex].isWhitespace {
-                return remainder
-            }
-            remainder = String(remainder[endIndex...])
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return name == "export" || declaringBuiltins.contains(name)
         }
     }
 
-    static func startsExtendedTest(_ segment: String) -> Bool {
-        let characters = Array(segment)
-        guard characters.count >= 2,
-              characters[0] == "[",
-              characters[1] == "[" else {
+    // MARK: - Text of an identity
+
+    /// `value` as a shell word: as it is when nothing in it is special, in
+    /// single quotes otherwise. Reading it back gives the same text.
+    static func quoted(
+        _ value: some Collection<Unicode.Scalar>,
+        allowingEquals: Bool = false
+    ) throws(IncompleteAnalysis) -> String {
+        guard !value.contains(where: isInvisible) else {
+            throw IncompleteAnalysis(reason: "A name or a value contains invisible characters.")
+        }
+        let isPlain = !value.isEmpty && value.first != "=" && value.allSatisfy { scalar in
+            isPlainNameScalar(scalar)
+                || allowingEquals && scalar == "="
+                || !scalar.isASCII && scalar.properties.isAlphabetic
+        }
+        // Scalar by scalar: a quote can be part of a grapheme cluster.
+        var text = String.UnicodeScalarView()
+        for scalar in value {
+            if scalar == "'" {
+                text.append(contentsOf: #"'\''"#.unicodeScalars)
+            } else {
+                text.append(scalar)
+            }
+        }
+        return isPlain ? String(text) : "'" + String(text) + "'"
+    }
+
+    /// Whether the operator could not see `scalar` in the text of an identity.
+    private static func isInvisible(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .control, .format, .lineSeparator, .paragraphSeparator: true
+        default: false
+        }
+    }
+
+    private static func isPlainNameScalar(_ scalar: Unicode.Scalar) -> Bool {
+        isNameScalar(scalar) || "@%+:,./-".unicodeScalars.contains(scalar)
+    }
+
+    /// Whether an approval of `approved` covers `identity`. The plain name of an
+    /// executable is compared ignoring case, as macOS does with files; any other
+    /// identity is a piece of shell text and must be the same.
+    static func identity(_ identity: String, isCoveredBy approved: String) -> Bool {
+        if approved.utf8.elementsEqual(identity.utf8) {
+            return true
+        }
+        guard isPlainExecutableName(identity) else {
+            // Earlier versions saved a path with blanks without its quotes.
+            return identity == "'\(approved)'" && approved.hasPrefix("/")
+        }
+        return isPlainExecutableName(approved) && approved.caseInsensitiveCompare(identity) == .orderedSame
+    }
+
+    /// Whether `identity` is only the name of an executable.
+    static func isPlainExecutableName(_ identity: String) -> Bool {
+        identity.unicodeScalars.allSatisfy(isPlainNameScalar)
+    }
+
+    /// The identities that an entry of the permissions manifest stands for: an
+    /// identity stands for itself, a command for the executables it runs.
+    static func identities(ofSavedEntry entry: String) -> [String] {
+        let entry = entry.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isIdentityThatIsNoCommand = harmlessBuiltins.contains(entry)
+            || ["echo", "printf", "((", "[["].contains(entry)
+            || entry.wholeMatch(of: #/[0-9]*&?[<>]+[&|]?/#) != nil
+        return isIdentityThatIsNoCommand ? [entry] : authorizationCandidates(in: entry).map(\.identity)
+    }
+}
+
+extension LocalExecCommandParser.Reader {
+    typealias SimpleCommand = LocalExecCommandParser.SimpleCommand
+
+    private typealias Parser = LocalExecCommandParser
+
+    /// The positions in the root command of the text from `start` to `end`.
+    private func positions(_ start: Int, _ end: Int) -> [Int] {
+        Array(origins[start..<end])
+    }
+
+    // MARK: Compound commands
+
+    /// Authorizes a `((…))` or `[[…]]` command that starts at `start`: it is
+    /// harmless unless it is redirected.
+    mutating func authorizeCompound(from start: Int) throws {
+        let end = index
+        guard try !readTrailingRedirections().isEmpty else {
+            return
+        }
+        try inventory.add(
+            string(start..<(start + 2)),
+            invocation: string(start..<end),
+            positions: positions(start, start + 2)
+        )
+    }
+
+    /// Authorizes the files that the redirections of a group write.
+    func authorizeGroupRedirections(_ redirections: [Redirection]) throws {
+        for redirection in redirections where redirection.writes {
+            guard let target = redirection.target else {
+                continue
+            }
+            let harmless = ["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"]
+            let duplicates = redirection.operation.hasSuffix("&")
+                && target.value.allSatisfy { "0"..."9" ~= $0 || $0 == "-" }
+            guard !target.isStatic || !duplicates && !harmless.contains(target.text) else {
+                continue
+            }
+            try authorizeRedirection(redirection, includingTarget: true)
+        }
+    }
+
+    private func authorizeRedirection(_ redirection: Redirection, includingTarget: Bool) throws {
+        var identity = redirection.operation
+        if includingTarget, let target = redirection.target, target.isStatic {
+            identity += try name(of: target)
+        }
+        let range = redirection.positions
+        try inventory.add(identity, invocation: string(range), positions: Array(origins[range]))
+    }
+
+    // MARK: Simple commands
+
+    /// How the shell reaches the executable of a simple command.
+    private struct Invocation {
+        /// Index in the words of the command of the executable.
+        var index = 0
+        /// The assignments of its environment.
+        var environment: [Word] = []
+        /// Whether a wrapper starts an executable, so that a name is never the
+        /// built-in or the reserved word of the shell.
+        var startsProcess = false
+        var isWrapped = false
+    }
+
+    /// Authorizes what `command` runs.
+    mutating func authorize(_ command: SimpleCommand) throws {
+        command.assignments.forEach(noteKeptValue)
+        if command.words.contains(where: \.holdsSubstitutionInSubscript) {
+            inventory.keepsSubstitutionText = true
+        }
+        guard !command.words.isEmpty else {
+            for word in command.assignments {
+                try checkAssignedName(word.assignment?.name ?? "")
+            }
+            if command.assignments.isEmpty, let redirection = command.redirections.first {
+                try authorizeRedirection(redirection, includingTarget: redirection.isAttached)
+            }
+            return
+        }
+
+        var invocation = Invocation(environment: command.assignments)
+        guard try unwrap(command.words, into: &invocation) else {
+            return
+        }
+        let word = command.words[invocation.index]
+        let name = word.text
+        guard word.isStatic, !name.isEmpty, !word.hasPlainEquals else {
+            throw incomplete("The name of an executable is not fixed.")
+        }
+        guard !name.hasPrefix("-") else {
+            // Where `time` is an executable, this is an option of it.
+            throw incomplete("An option is where an executable should be.")
+        }
+        guard word.isQuoted || invocation.startsProcess || invocation.isWrapped && name == "[["
+                || !Parser.reservedWords.contains(name) else {
+            throw incomplete("`\(name)` is out of place.")
+        }
+        let arguments = Array(command.words[(invocation.index + 1)...])
+        try checkVariables(assignedBy: name, arguments: arguments, of: command)
+
+        let isDecorative = name == "echo" || name == "printf"
+        if isDecorative || Parser.harmlessBuiltins.contains(name) {
+            try authorizeBuiltin(name, word: word, command: command, invocation: invocation)
+            return
+        }
+
+        var parts = try environmentParts(invocation.environment, of: name)
+        parts.append((try self.name(of: word), word.origins))
+        parts += try gitOptionParts(name: name, arguments: arguments)
+
+        if try authorizeShellProgram(name: name, arguments: arguments), parts.count == 1 {
+            return
+        }
+        try inventory.add(
+            parts.map(\.text).joined(separator: " "),
+            invocation: string(command.start..<command.end),
+            positions: parts.flatMap(\.positions)
+        )
+    }
+
+    private func authorizeBuiltin(
+        _ name: String,
+        word: Word,
+        command: SimpleCommand,
+        invocation: Invocation
+    ) throws {
+        for assignment in invocation.environment.compactMap(\.assignment?.name)
+        where !Parser.isHarmlessEnvironmentName(assignment) {
+            // The executable of the same name would get the environment.
+            guard !invocation.startsProcess else {
+                throw incomplete("A command changes the environment of `\(name)`.")
+            }
+            if name == ":" {
+                // In POSIX mode the assignment outlives this built-in.
+                try checkAssignedName(assignment)
+            }
+        }
+        let isDecorative = name == "echo" || name == "printf"
+        guard command.redirections.contains(where: { !isDecorative || $0.writes }) else {
+            return
+        }
+        try inventory.add(name, invocation: string(command.start..<command.end), positions: word.origins)
+    }
+
+    /// The text that names the executable `word` in an identity.
+    private func name(of word: Word) throws -> String {
+        guard word.startsWithTilde else {
+            let name = try Parser.quoted(word.value)
+            return Parser.reservedWords.contains(name) ? "'\(name)'" : name
+        }
+        // The tilde and the user after it are special only without quotes.
+        let user = string(word.value.dropFirst().prefix(while: { $0 != "/" }))
+        guard Parser.isPlainExecutableName(user) else {
+            throw incomplete("A home directory is not in the usual form.")
+        }
+        let path = word.value.dropFirst(user.unicodeScalars.count + 2)
+        return "~" + user + (word.value.contains("/") ? "/" : "") + (path.isEmpty ? "" : try Parser.quoted(path))
+    }
+
+    // MARK: Wrappers
+
+    /// Finds the executable behind the commands that only start another one,
+    /// with the environment they give it. Returns `false` when nothing runs.
+    private func unwrap(_ words: [Word], into invocation: inout Invocation) throws -> Bool {
+        while invocation.index < words.count {
+            let start = invocation.index
+            let word = words[start]
+            // macOS finds `ENV` as well.
+            let wrapper = word.isStatic ? word.text.lowercased() : ""
+            var next = start + 1
+            switch wrapper {
+            case "command":
+                while let option = optionText(at: next, in: words) {
+                    guard option.isEmpty || option.allSatisfy({ "pvV".contains($0) }) else {
+                        throw incomplete("An option of `command` is not known.")
+                    }
+                    next += 1
+                    if option.isEmpty {
+                        break
+                    }
+                    if option != "p" {
+                        // Only tells what would run.
+                        return false
+                    }
+                }
+            case "exec", "nohup":
+                if let option = optionText(at: next, in: words) {
+                    guard option.isEmpty else {
+                        throw incomplete("An option of `\(wrapper)` changes what it runs.")
+                    }
+                    next += 1
+                }
+                invocation.startsProcess = invocation.startsProcess || next < words.count
+            case "time":
+                while let option = optionText(at: next, in: words) {
+                    guard let operands = timeOperandCount(of: words[next].text) else {
+                        throw incomplete("An option of `time` is not known.")
+                    }
+                    next += 1 + operands
+                    if option.isEmpty {
+                        break
+                    }
+                }
+                // Not a reserved word here, so an executable.
+                invocation.startsProcess = invocation.startsProcess || next < words.count
+            case "env":
+                next = try readEnvironment(words, from: next, into: &invocation)
+                invocation.startsProcess = invocation.startsProcess || next < words.count
+            case "noglob", "nocorrect", "builtin":
+                break
+            default:
+                return true
+            }
+            guard next < words.count else {
+                // The wrapper alone, such as `env` that prints the environment.
+                return true
+            }
+            invocation.index = next
+            invocation.isWrapped = true
+        }
+        return true
+    }
+
+    /// The letters of the option at `index`: empty for `--`, `nil` when the word
+    /// is no option. A long option keeps a leading dash, as `-` alone does.
+    private func optionText(at index: Int, in words: [Word]) -> Substring? {
+        guard index < words.count, words[index].value.first == "-" else {
+            return nil
+        }
+        let text = words[index].text
+        return text == "-" ? "-" : text == "--" ? "" : text.dropFirst()
+    }
+
+    /// Adds the assignments of `env` to `invocation` and returns the index of
+    /// what follows them. Its options change what is run or where.
+    private func readEnvironment(
+        _ words: [Word],
+        from start: Int,
+        into invocation: inout Invocation
+    ) throws -> Int {
+        var index = start
+        if let option = optionText(at: index, in: words) {
+            guard option.isEmpty else {
+                throw incomplete("An option of `env` changes what it runs.")
+            }
+            index += 1
+        }
+        while index < words.count, words[index].value.contains("=") || !words[index].isStatic {
+            var word = words[index]
+            if word.assignment == nil {
+                // `env` also takes a quoted name.
+                let name = word.value.prefix(while: { $0 != "=" })
+                guard name.count < word.value.count, Parser.isVariableName(name) else {
+                    throw incomplete("An argument of `env` is not in the usual form.")
+                }
+                word.assignment = Word.Assignment(
+                    name: string(name),
+                    valueStart: name.count + 1,
+                    isPartial: false
+                )
+            }
+            invocation.environment.append(word)
+            index += 1
+        }
+        return index
+    }
+
+    /// How many words the option `text` of `time` takes, or `nil` when it is not
+    /// known.
+    func timeOperandCount(of text: String) -> Int? {
+        switch text {
+        case "--": 0
+        case "-o", "-f": 1
+        default: text.dropFirst().allSatisfy { "plhavq".contains($0) } ? 0 : nil
+        }
+    }
+
+    // MARK: Environment
+
+    private typealias IdentityPart = (text: String, positions: [Int])
+
+    /// The assignments that belong to the identity of `name`: none when all of
+    /// them are harmless.
+    private func environmentParts(_ environment: [Word], of name: String) throws -> [IdentityPart] {
+        let assignments = environment.compactMap { word in word.assignment.map { (word, $0) } }
+        let isRelevant = assignments.contains { _, assignment in
+            // `IFS= read` is the usual way to read a line as it is.
+            !Parser.isHarmlessEnvironmentName(assignment.name) && !(name == "read" && assignment.name == "IFS")
+        }
+        guard isRelevant else {
+            return []
+        }
+        return try assignments.map { word, assignment in
+            let value = word.value[assignment.valueStart...]
+            guard word.isStatic, !assignment.isPartial else {
+                throw incomplete("The value of `\(assignment.name)` is not fixed.")
+            }
+            return (
+                "\(assignment.name)=\(try Parser.quoted(value, allowingEquals: true))",
+                positions(word.start, word.end)
+            )
+        }
+    }
+
+    /// Checks the variables that a built-in assigns through its arguments.
+    private func checkVariables(assignedBy name: String, arguments: [Word], of command: SimpleCommand) throws {
+        let texts = arguments.map(\.text)
+        switch name {
+        case "printf" where texts.first?.hasPrefix("-v") == true:
+            guard let target = texts.first == "-v" ? arguments.dropFirst().first : nil,
+                  target.isStatic, Parser.isVariableName(target.value) else {
+                throw incomplete("The variable that `printf` sets is not a plain name.")
+            }
+            try checkAssignedName(target.text)
+            arguments.forEach(noteKeptValue)
+        case "print" where texts.prefix(while: { $0.hasPrefix("-") }).contains(where: { $0.contains("v") }):
+            throw incomplete("`print` sets a variable.")
+        case "test", "[":
+            if texts.contains(where: Parser.arithmeticTests.contains) {
+                inventory.evaluatesArithmetic = true
+                arguments.forEach(noteKeptValue)
+            }
+        case "set":
+            // `-k` makes assignments of all arguments; zsh sets an array with `-A`.
+            let options = texts.prefix(while: { $0.hasPrefix("-") && $0 != "--" })
+            guard !options.contains(where: { $0.contains("k") }), !texts.contains("keyword") else {
+                throw incomplete("`set` changes how the command is read.")
+            }
+            try texts.forEach(checkAssignedName)
+            arguments.forEach(noteKeptValue)
+        case _ where Parser.readingBuiltins.contains(name) || Parser.declaringBuiltins.contains(name):
+            for text in texts {
+                // The value matters too: `declare -n name=PATH` makes an alias.
+                try text.split(separator: "=", maxSplits: 1).forEach {
+                    try checkAssignedName(String($0.prefix(while: { !"+[?".contains($0) })))
+                }
+            }
+            arguments.forEach(noteKeptValue)
+            command.redirections.compactMap(\.target).forEach(noteKeptValue)
+        default:
+            break
+        }
+    }
+
+    // MARK: Git
+
+    /// The options of `git` that can make any of its commands run something
+    /// else. They come before the command, which must be fixed to find them.
+    private func gitOptionParts(name: String, arguments: [Word]) throws -> [IdentityPart] {
+        guard (name.lowercased() as NSString).lastPathComponent == "git" else {
+            return []
+        }
+        var parts: [IdentityPart] = []
+        var index = 0
+        func operand() throws -> Word {
+            index += 1
+            guard index < arguments.count, arguments[index].isStatic else {
+                throw incomplete("An option of `git` is not fixed.")
+            }
+            return arguments[index]
+        }
+        while index < arguments.count {
+            let word = arguments[index]
+            guard word.isStatic else {
+                throw incomplete("The options of `git` are not fixed.")
+            }
+            let option = word.text
+            switch option {
+            case "-c", "--config-env":
+                let value = try operand()
+                let prefix = option == "-c" ? "-c " : "--config-env="
+                parts.append((
+                    prefix + (try Parser.quoted(value.value, allowingEquals: true)),
+                    positions(word.start, value.end)
+                ))
+            case _ where option.hasPrefix("--config-env=") || option.hasPrefix("--exec-path="):
+                parts.append((try Parser.quoted(word.value, allowingEquals: true), positions(word.start, word.end)))
+            case "-C", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--attr-source":
+                index += 1
+            case _ where option.hasPrefix("--") && option.contains("=") || Parser.gitFlags.contains(option):
+                break
+            case _ where option.hasPrefix("-"):
+                throw incomplete("An option of `git` is not known.")
+            default:
+                return parts
+            }
+            index += 1
+        }
+        return parts
+    }
+
+    // MARK: Shell programs
+
+    /// Authorizes the commands of a shell `-c` program. Returns whether they are
+    /// all the command runs: a program that contains expansions of the outer
+    /// shell is not known, so the shell itself needs an authorization as well.
+    private mutating func authorizeShellProgram(name: String, arguments: [Word]) throws -> Bool {
+        guard Parser.shellNames.contains((name.lowercased() as NSString).lastPathComponent),
+              let program = shellProgram(in: arguments) else {
             return false
         }
-        return characters.count == 2 || isCompoundCommandBoundary(characters[2])
-    }
-
-    /// Returns text following a balanced top-level `(( ... ))` arithmetic
-    /// command. Nil means the construct is unbalanced and must fall through to
-    /// conservative executable parsing rather than being silently skipped.
-    static func arithmeticCommandTrailingText(in segment: String) -> String? {
-        let characters = Array(segment)
-        guard characters.count >= 4, characters[0] == "(", characters[1] == "(" else {
-            return nil
+        guard !program.isStatic else {
+            try readProgram(program.value, origins: program.origins)
+            return true
         }
-
-        var depth = 0
-        var quote = Quote.none
-        var escaping = false
-        var index = 0
-        while index < characters.count {
-            let character = characters[index]
-            switch quote {
-            case .single:
-                if character == "'" { quote = .none }
-            case .double:
-                if escaping {
-                    escaping = false
-                } else if character == "\\" {
-                    escaping = true
-                } else if character == "\"" {
-                    quote = .none
-                }
-            case .none:
-                if escaping {
-                    escaping = false
-                } else {
-                    switch character {
-                    case "\\": escaping = true
-                    case "'": quote = .single
-                    case "\"": quote = .double
-                    case "(": depth += 1
-                    case ")":
-                        depth -= 1
-                        if depth == 0 {
-                            return String(characters.dropFirst(index + 1))
-                                .trimmingCharacters(in: .whitespacesAndNewlines)
-                        }
-                    default: break
-                    }
-                }
-            }
-            index += 1
-        }
-        return nil
-    }
-
-    /// Returns text following a balanced top-level `[[ ... ]]` expression.
-    /// Quoted and substitution-contained `]]` text does not close the command.
-    static func extendedTestTrailingText(in segment: String) -> String? {
-        let characters = Array(segment)
-        guard characters.count >= 4, characters[0] == "[", characters[1] == "[" else {
-            return nil
-        }
-
-        var quote = Quote.none
-        var escaping = false
-        var inBacktick = false
-        var substitutionDepth = 0
-        var index = 2
-        while index < characters.count {
-            let character = characters[index]
-            switch quote {
-            case .single:
-                if character == "'" { quote = .none }
-            case .double:
-                if escaping {
-                    escaping = false
-                } else if character == "\\" {
-                    escaping = true
-                } else if character == "\"" {
-                    quote = .none
-                }
-            case .none:
-                if escaping {
-                    escaping = false
-                } else if inBacktick {
-                    if character == "`" {
-                        inBacktick = false
-                    } else if character == "\\" {
-                        escaping = true
-                    }
-                } else {
-                    switch character {
-                    case "\\": escaping = true
-                    case "'": quote = .single
-                    case "\"": quote = .double
-                    case "`": inBacktick = true
-                    case "$":
-                        if index + 1 < characters.count, characters[index + 1] == "(" {
-                            substitutionDepth += 1
-                            index += 1
-                        }
-                    case "(":
-                        if substitutionDepth > 0 { substitutionDepth += 1 }
-                    case ")":
-                        if substitutionDepth > 0 { substitutionDepth -= 1 }
-                    case "]":
-                        if substitutionDepth == 0,
-                           index + 1 < characters.count,
-                           characters[index + 1] == "]" {
-                            return String(characters.dropFirst(index + 2))
-                                .trimmingCharacters(in: .whitespacesAndNewlines)
-                        }
-                    default: break
-                    }
-                }
-            }
-            index += 1
-        }
-        return nil
-    }
-
-    /// Returns `true` when the segment contains a shell redirection operator
-    /// (`>`, `>>`, `<`, `2>&1`, `&>`, etc.). Process substitutions are excluded:
-    /// their nested commands are extracted independently.
-    static func segmentHasRedirection(_ segment: String) -> Bool {
-        let chars = Array(segment)
-        var i = 0
-        var inSingle = false
-        var inDouble = false
-        var escaping = false
-
-        while i < chars.count {
-            let c = chars[i]
-
-            if escaping {
-                escaping = false
-                i += 1
-                continue
-            }
-            if inSingle {
-                if c == "'" { inSingle = false }
-                i += 1
-                continue
-            }
-            if inDouble {
-                if c == "\\" { escaping = true }
-                else if c == "\"" { inDouble = false }
-                i += 1
-                continue
-            }
-
-            switch c {
-            case "\\":
-                escaping = true
-            case "'":
-                inSingle = true
-            case "\"":
-                inDouble = true
-            case ">":
-                if i + 1 >= chars.count || chars[i + 1] != "(" {
-                    return true
-                }
-            case "<":
-                if i + 1 >= chars.count || chars[i + 1] != "(" {
-                    return true
-                }
-            case "&":
-                if i + 1 < chars.count, chars[i + 1] == ">" { return true }
-            default:
-                break
-            }
-            i += 1
+        let entries = inventory.entries
+        do {
+            try readProgram(program.value, origins: program.origins)
+        } catch is Parser.IncompleteAnalysis {
+            inventory.entries = entries
         }
         return false
     }
+
+    /// The argument of `-c` in the arguments of a shell. Options with an
+    /// argument of their own are not modeled: the shell is then authorized as
+    /// any other executable.
+    private func shellProgram(in arguments: [Word]) -> Word? {
+        var hasProgram = false
+        for word in arguments {
+            let text = word.text
+            guard let first = text.first, first == "-" || first == "+", text != "-", text != "--" else {
+                return hasProgram && text != "-" && text != "--" ? word : nil
+            }
+            guard word.isStatic, text.hasPrefix("--") || !text.contains(where: { $0 == "o" || $0 == "O" }) else {
+                return nil
+            }
+            hasProgram = hasProgram || first == "-" && !text.hasPrefix("--") && text.contains("c")
+        }
+        return nil
+    }
+}
+
+private extension LocalExecCommandParser {
+    /// The operators and options of a test that evaluate their operands.
+    static let arithmeticTests: Set<String> = ["-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-v"]
+
+    /// The options of `git` without an argument.
+    static let gitFlags: Set<String> = [
+        "-p", "--paginate", "-P", "--no-pager", "--bare", "--no-replace-objects", "--no-lazy-fetch",
+        "--no-optional-locks", "--no-advice", "--literal-pathspecs", "--no-literal-pathspecs", "--glob-pathspecs",
+        "--noglob-pathspecs", "--icase-pathspecs", "--exec-path", "--html-path", "--man-path", "--info-path",
+        "--version", "-v", "--help", "-h"
+    ]
 }

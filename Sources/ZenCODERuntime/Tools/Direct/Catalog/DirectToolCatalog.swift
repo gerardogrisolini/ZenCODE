@@ -51,8 +51,9 @@ public enum DirectToolCatalog {
     /// All built-in descriptors whose mutability is owned by this catalog.
     ///
     /// Optional feature, MCP, and externally provided descriptors deliberately
-    /// do not appear here: their authorization remains unchanged by an agent
-    /// profile's `readOnly` setting.
+    /// do not appear here: an agent profile's `readOnly` setting does not
+    /// narrow their grant by name. It restricts the tools of features by their
+    /// host contracts instead (``ReadOnlyToolGrant``).
     public static var coreDescriptors: [DirectToolDescriptor] {
 #if canImport(Darwin) || canImport(Glibc)
         coreLocalFileAndTextDescriptors + coreProcessDescriptors + skillToolDescriptors + memoryDescriptors + todoTaskDescriptors + subAgentDescriptors

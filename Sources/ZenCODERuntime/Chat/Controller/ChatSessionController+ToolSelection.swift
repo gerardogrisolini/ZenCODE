@@ -153,9 +153,16 @@ extension ChatSessionController {
             sessionID: sessionID
         ) ?? []
         return Self.resolvedActiveToolNames(
-            fallbackAllowedToolNames: fallbackAllowedToolNames,
+            fallbackAllowedToolNames: await presentableToolNames(fallbackAllowedToolNames),
             activeDescriptors: activeDescriptors
         )
+    }
+
+    /// `allowedToolNames` as the tools of this session can be named to the
+    /// user or to the model (``SwiftFeatureRuntime/presentableToolNames(in:)``).
+    private func presentableToolNames(_ allowedToolNames: Set<String>) async -> Set<String> {
+        await environment.featureRuntime?.presentableToolNames(in: allowedToolNames)
+            ?? ReadOnlyToolGrant.toolNames(in: allowedToolNames)
     }
 
     nonisolated static func resolvedActiveToolNames(
@@ -215,10 +222,12 @@ extension ChatSessionController {
                 cacheKey = previousSnapshot?.cacheKey ?? cacheKey
                 history = previousSnapshot?.history ?? history
                 if !history.isEmpty {
+                    let previousToolNames = await presentableToolNames(previousAllowedToolNames ?? [])
+                    let currentToolNames = await presentableToolNames(allowedToolNames)
                     history.append(
                         Self.toolSelectionChangedMessage(
-                            previousAllowedToolNames: previousAllowedToolNames ?? [],
-                            currentAllowedToolNames: allowedToolNames
+                            previousAllowedToolNames: previousToolNames,
+                            currentAllowedToolNames: currentToolNames
                         )
                     )
                 }

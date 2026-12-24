@@ -295,7 +295,7 @@ and paired beforehand with `zen --setup` (**Telegram** section). See
 Creates files under `~/.zencode/`:
 
 - `settings.json` — provider/model configuration, the names of the subscription accounts and the tokens of the further ones (`subscriptionAccounts`, see [Subscription Accounts](#subscription-accounts)), selected model, optional Telegram, voice (the switch of Telegram voice-message transcription), memory-embedding settings (endpoint, optional model), and the optional `usageStatisticsEnabled` and `diagnosticLogLevel` keys (see [Usage Statistics](#usage-statistics) and [Diagnostics](#diagnostics)).
-- `permissions.json` — persistent runtime approvals.
+- `permissions.json` — what you approved with **Always**: the executables of `local.exec` (`localExecAllowedCommands`) and the exact operations of the other tools (`allowedOperations`). Remove an entry to be asked again, from the next request on.
 - `agents.json` — agent profiles, authorized model bindings, tools, and instructions.
 - `agents.json.invalid` — the copy setup keeps of an `agents.json` it could not read, when you choose to rewrite it. Only the latest one is kept, and **Reset configuration** removes it.
 - `settings.json.invalid` — the copy setup keeps of a `settings.json` it could not read, when you choose to rewrite it. It may hold keys and tokens and is readable only by you. Only the latest one is kept, and **Reset configuration** removes it.
@@ -1455,8 +1455,8 @@ the chat, and the prompts already queued in the terminal wait, to run after
 what it did not see under `Catch-up from Telegram:`, with the response still in
 progress, before anything more of a turn still running from Telegram, which
 goes on in the terminal (Esc stops it); `Telegram remote control stopped.`
-follows the catch-up. An *Always* given in the chat covers the session in the
-terminal too.
+follows the catch-up. An *Always* given in the chat is saved
+like one given in the terminal.
 
 During a turn driven from Telegram the chat receives, in order and with no
 setting to turn on: each completed reasoning block, as one collapsed quotation
@@ -1630,25 +1630,47 @@ In a local macOS session, when a plain `Enter` or `Backspace` arrives, or the ch
 
 Full access bypasses every approval prompt: `local.exec`, the destructive tools, and the requests of feature tools such as `macos.run`. A feature's preflight still runs and can refuse a call. Full access does not expose disabled tools or bypass OS permissions. The status bar shows a red dot while active.
 
-`local.exec` authorization filters shell noise so that only significant commands trigger approval. Comments, decorative `echo`/`printf` (without output redirections), harmless built-ins (`true`, `false`, `cd`, `pwd`, …), environment assignments, wrappers (`env`, `command`, …), and control-flow keywords are stripped or skipped. Nested commands inside shell `-c` payloads, `$(...)`/backtick command substitutions, process substitutions `<(...)`/`>(...)`, and unquoted heredoc bodies are recursively inventoried, while `$((...))` arithmetic expansion and quoted heredoc bodies are treated as literal. Extended `[[ ... ]]` expressions, arithmetic `(( ... ))` commands, and `case` pattern alternatives remain opaque during pipeline segmentation, so regex, bitwise, and pattern `|` characters are not mistaken for shell pipes. Wrapper options that consume an operand (`env -u NAME`, `env -C DIR`, `time -o FILE`) are handled so the real executable surfaces, and introspection-only forms (`command -v`) are not authorized as executions. When parsing hits its recursion or candidate limits it fails closed by emitting a conservative fallback candidate. Each `local.exec` tool call presents one authorization request containing the full command; all parsed executable identities still participate in cache and persistence checks.
+`local.exec` authorization filters shell noise so that only significant commands trigger approval. Comments, decorative `echo`/`printf` (without output redirections), harmless built-ins (`true`, `false`, `cd`, `pwd`, …), wrappers (`command`, plain `env`, …), and control-flow keywords are stripped or skipped. Nested commands inside shell `-c` payloads, `$(...)`/backtick command substitutions, process substitutions `<(...)`/`>(...)`/`=(...)`, function bodies, and unquoted heredoc bodies are recursively inventoried, while `$((...))` arithmetic expansion and quoted heredoc bodies are treated as literal. Introspection-only forms (`command -v`) are not authorized as executions.
 
-The terminal consent prompt makes the scope of **Always** explicit: for
-`local.exec`, it remembers each parsed executable identity independently, in
-the session cache and across sessions via the permissions manifest. Arguments,
-order, and combinations can change, but every executable in the new request
-must be approved. For every other request, **Always** grants only that exact
-operation in the current session and is not persisted. Use **Run once** when the broader
-executable-level approval is not intended.
+What can make an approved executable run something else is part of what you approve. An environment assignment before the command counts (`GIT_PAGER=cat git log` asks for `GIT_PAGER=cat git`, which `git` alone does not cover), except for the ones that only change language, time zone, colors, or terminal size (`LC_ALL`, `TZ`, `NO_COLOR`, `CI`, …). So do the options `-c`, `--config-env`, and `--exec-path` of `git`. The name of an executable is compared ignoring letter case, the rest exactly. A plain shell variable (`x=1; cmd $x`) does not count, unless it is one that programs or the shell obey, such as `PATH`, `IFS`, `HOME`, `EDITOR`, `GIT_*`, or `LD_*`.
 
-`local.delete` asks for consent only when the target escapes the session's
+When ZenCODE cannot tell every command that would run, it does not guess: the request is for the exact command, and so is its **Always**. This is the case for an executable or an assignment that is not a fixed text (`$BIN --version`, `PATH=$x:$PATH git status`), the other options of `env` (`-i`, `-u`, `-S`, …), and constructs that shells read differently or that are nested too deeply. A shell `-c` with a payload that is not a fixed text asks for the shell too. An interpreter you approved (`sh`, `python3`, `find`, `xargs`, …) can still run anything. Each `local.exec` tool call presents one authorization request containing the full command; all its executables take part in the check.
+
+**Always** is saved in `permissions.json` and is not asked again: it holds in
+every session, folder, and channel (terminal, macOS app, ACP, and Telegram), for
+sub-agents, and in runs without an operator, such as headless and scheduled ones.
+For `local.exec` it covers each parsed executable identity independently:
+arguments, order, and combinations can change, but every executable in the new
+request must be approved. For every other request, and for a shell command whose
+executables cannot all be told, it covers that exact operation of that tool. The
+folder does not count, so a command that names no absolute path, such as `git
+restore --worktree -- .`, is approved in every project. Use **Run once** when you
+do not want that. To withdraw an approval, remove it from `permissions.json`.
+
+The tools that change files (`local.write`, `local.append`, `local.replace`,
+`local.edit`, `local.multiEdit`, `local.applyPatch`, `local.mkdir`, `local.move`,
+and `local.delete`) ask for consent only when a path escapes the session's
 workspace, the folders the session is already authorized to modify: its working
 directory and, in an ACP session, the additional directories its client added
-(see [Additional Workspace Roots](#additional-workspace-roots)). It asks for an
-absolute path outside all of them, a relative path that climbs out with `..`, a
-path that reaches outside through a symlinked parent, or one of those folders
-itself. Deleting a file, a directory, or a symlink inside the working directory
-or an additional root runs without a prompt. A relative path is always taken
-from the working directory.
+(see [Additional Workspace Roots](#additional-workspace-roots)). They ask for an
+absolute path outside all of them (`/tmp` included), a relative path that climbs
+out with `..`, a path that reaches outside through a symlink, or one of those
+folders itself. Moving a file into the workspace asks too, since it takes it away
+from where it was. Inside the working directory or an additional root they run
+without a prompt. A relative path is always taken from the working directory. The
+prompt shows the operation and the absolute paths, such as `write /etc/hosts` or
+`move /data/a.txt /work/a.txt`, never the content. The ZenCODE support directory
+(`~/.zencode`) is never part of a workspace that contains it, such as your home
+folder. The one exception is `features/`, for an agent that may create features
+(the Builder). Without an operator, such as in a scheduled prompt, these calls are
+refused unless you approved them with **Always** before.
+
+No local tool can read, search, change, move, or delete `settings.json` and
+`permissions.json` in the support directory, nor the copies and temporary files
+ZenCODE makes of them, whatever path leads there: they hold your API keys and your
+approvals. This is not a consent, so neither **Always** nor Full access lifts it;
+searches skip those files. It does not cover `local.exec`, feature tools, or MCP
+servers: a shell command you approved, such as `cat`, can still read them.
 
 A feature tool asks for the consent its feature requires. A tool that declares a
 preflight is asked before every call, and the answer names the operation to
@@ -1656,13 +1678,16 @@ approve, hands a shell command to the `local.exec` rules above, or needs
 nothing; a preflight that fails stops the call. `git.push` asks unless it is a
 dry run, and `git.restore` only when it discards worktree changes; both show the
 `git` command that runs. `macos.run` asks only for actions that can run code or
-end processes: `open` of anything other than a plain http/https URL (local
+end processes, or that press Return: `open` of anything other than a plain http/https URL (local
 files, `file:` URLs, other schemes, or an app given by path), `launch_app` and
-`activate_app` from an app path, every `terminate_app`, and `type_text` whose
-text contains a line break (Return would submit it to a focused shell, so it is
-treated as a `local.exec` command) or another control character than tab (a
-terminal may take it as a key that submits or edits the line, so it always
-asks). The prompt shows the equivalent command, for example
+`activate_app` from an app path, every `terminate_app`, `type_text` whose
+text contains a line break (Return would submit it to a focused shell, with
+whatever was typed there before) or another control character than tab (a
+terminal may take it as a key that submits or edits the line), and `press_key` with a key that submits the line (Return, Enter, and the
+keypad's Enter with any modifier, and Control with M, J, or O). The request
+shows the text or the key, not the line already typed: an **Always** given to
+`press_key return` therefore submits any line from then on. Pasting is not
+checked: text with a line break pasted into a shell that runs it asks nothing. The prompt shows the equivalent command, for example
 `open /path/run.command`, `open -a /tmp/Tool.app https://example.com`, or
 `terminate_app --force --pid 4242 # loginwindow` (a pid is shown with its
 process name). Screenshots, the element actions (`list_elements`,
@@ -2674,18 +2699,18 @@ request creates, loads, or resumes anything.
 The roots are the workspace the tools work in, for the turns of that session:
 the editor's prompts and the turns of its linked Telegram chat.
 
-- **`local.delete`** asks no consent for a target inside the working directory
-  or an additional root, and still asks it for anything outside all of them. The
-  rules are the ones the working directory always had: the path is resolved
-  (`~`, `..`, and the parent directory through its symlinks), it is compared with
+- **The tools that change files** (`local.write`, `local.edit`, `local.move`,
+  `local.delete`, …) ask no consent for a target inside the working directory
+  or an additional root, and still ask it for anything outside all of them. The
+  rules are the ones of the working directory: the path is resolved
+  (`~`, `..`, and its symlinks), it is compared with
   each root by path components (`/work/shared-old` is not inside `/work/shared`),
   a root itself is gated, and what cannot be shown to be inside is asked about.
   The roots are the client's choice: a client that adds `/` makes the whole file
   system part of the workspace.
   It is the only consent check ZenCODE has that takes the working directory as
-  its perimeter: the file tools (`local.read`, `local.write`, `local.edit`, …),
-  `local.exec`, and the other tools were never bound to it and stay as they are,
-  and `agent.create` still starts a delegated agent only inside the
+  its perimeter: reading (`local.read`, `search.grep`, …), `local.exec`, and the
+  other tools are not bound to it, and `agent.create` still starts a delegated agent only inside the
   coordinator's working directory. The roots belong to the session, not to the
   agents it delegates to: a delegated agent works in a session of its own, and
   for it only its own working directory is the workspace.

@@ -8,6 +8,7 @@
 import FeatureKit
 import FeatureMCPBridgeKit
 import Foundation
+import LocalToolsSupport
 import ToolCore
 
 extension DirectToolExecutor {
@@ -167,6 +168,9 @@ extension DirectToolExecutor {
     }
 
     private static func isPermissionDenied(_ error: Error) -> Bool {
+        if error is LocalProtectedFileError {
+            return true
+        }
         if let directToolError = error as? DirectToolError,
            case .permissionDenied = directToolError {
             return true

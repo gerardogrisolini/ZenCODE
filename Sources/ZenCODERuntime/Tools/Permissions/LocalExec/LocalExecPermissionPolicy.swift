@@ -7,14 +7,13 @@
 
 import Foundation
 
-/// The `local.exec` permission policy shared by every consent channel: the
-/// executable identities a command is approved for, their persistence in the
-/// permissions manifest, the in-memory cache keys, and the sanitizing of the
-/// untrusted request fields shown to the operator.
+/// The permission policy shared by every consent channel: what an "Always"
+/// covers and its persistence in the permissions manifest, for `local.exec` and
+/// every other tool, and the sanitizing of the untrusted request fields shown to
+/// the operator.
 ///
-/// It is channel-neutral. The terminal adapter (`LocalExecPermissionAuthorizer`
-/// in `ZenCODECore`) and the Telegram broker both apply it, and
-/// ``ChatToolConsentAuthorizer`` relies on it for every host.
+/// It is channel-neutral: ``ChatToolConsentAuthorizer`` relies on it for every
+/// host, and the Telegram channel for the access to the workspace folder.
 package enum LocalExecPermissionPolicy {
     /// The executable identities of `command` that a local-exec permission
     /// covers, in persisted form: every authorizable executable, in order.
@@ -25,86 +24,62 @@ package enum LocalExecPermissionPolicy {
         LocalExecCommandParser.authorizationCandidates(in: command).map(\.identity)
     }
 
-    package static func isCommandPersistentlyAllowed(_ command: String) -> Bool {
-        areCommandIdentitiesPersistentlyAllowed(
-            persistedCommandPermissionIdentities(for: command),
-            permissions: persistedPermissions()
-        )
+    // MARK: - "Always"
+
+    /// What an "Always" given to a request covers, whatever the session, the
+    /// folder, the agent, or the channel.
+    enum AlwaysGrant: Equatable {
+        /// Every executable of a `local.exec` command, with any arguments, but
+        /// only in the environment and with the options its identity names.
+        case executables([String])
+        /// This operation of the tool only. It is also what a `local.exec`
+        /// command covers when its executables cannot all be told: the whole
+        /// command, never a part of it.
+        case operation(AgentPermissionsManifest.AllowedOperation)
     }
 
-    static func areCommandIdentitiesPersistentlyAllowed(
-        _ commandIdentities: [String],
-        permissions: AgentPermissionsManifest? = persistedPermissions()
-    ) -> Bool {
-        guard !commandIdentities.isEmpty,
-              !commandIdentities.contains(where: LocalExecCommandParser.isNonPersistableIdentity),
-              let permissions else {
-            return false
-        }
-        return commandIdentities.allSatisfy(permissions.containsLocalExecAllowedCommand)
-    }
-
-    static func persistAllowedCommand(_ command: String) {
-        let commandIdentities = persistedCommandPermissionIdentities(for: command)
-        guard !commandIdentities.isEmpty else {
-            return
-        }
-        persistAllowedCommandIdentities(commandIdentities)
-    }
-
-    package static func localExecPermissionCacheIdentities(for command: String) -> [String] {
-        localExecPermissionCacheIdentities(
-            for: command,
-            identities: persistedCommandPermissionIdentities(for: command)
-        )
-    }
-
-    static func localExecPermissionCacheIdentities(for command: String, identities: [String]) -> [String] {
-        identities.map { identity in
-            guard LocalExecCommandParser.isNonPersistableIdentity(identity) else {
-                return identity
+    static func alwaysGrant(for request: AgentToolAuthorizationRequest) -> AlwaysGrant {
+        if request.toolName == "local.exec" {
+            let identities = persistedCommandPermissionIdentities(for: request.command)
+            if !identities.isEmpty, !identities.contains(where: LocalExecCommandParser.isNonPersistableIdentity) {
+                return .executables(identities)
             }
-            // NUL cannot occur in a POSIX executable name. Scoping the fallback
-            // to the full command prevents it from authorizing a different,
-            // unanalyzed tail while still allowing an exact in-memory repeat.
-            return "\(identity)\0\(command)"
+        }
+        return .operation(.init(tool: request.toolName, command: request.command))
+    }
+
+    /// Whether an "Always" saved in the permissions manifest, or in `unsaved`,
+    /// covers `request`.
+    package static func isAlwaysAllowed(
+        _ request: AgentToolAuthorizationRequest,
+        unsaved: AgentPermissionsManifest = AgentPermissionsManifest()
+    ) -> Bool {
+        let manifests = [persistedPermissions(), unsaved].compactMap(\.self)
+        switch alwaysGrant(for: request) {
+        case let .executables(identities):
+            return identities.allSatisfy { identity in
+                manifests.contains { $0.containsLocalExecAllowedCommand(identity) }
+            }
+        case let .operation(operation):
+            return manifests.contains { $0.allowedOperations.contains(operation) }
         }
     }
 
-    /// Builds a case-insensitive cache key for ordinary executable identities.
-    /// A non-persistable parser fallback embeds the full original
-    /// command after a NUL and deliberately retains its exact case: executable
-    /// names may be case-sensitive, particularly on Linux.
-    package static func permissionCacheKey(toolName: String, identity: String) -> String {
-        let identityParts = identity.split(
-            separator: "\0",
-            maxSplits: 1,
-            omittingEmptySubsequences: false
-        )
-        let isExactFallback = identityParts.count == 2
-            && LocalExecCommandParser.isNonPersistableIdentity(String(identityParts[0]))
-        let normalizedIdentity: String
-        if isExactFallback {
-            normalizedIdentity = identity
-        } else {
-            // Persisted executable identities are matched case-insensitively.
-            normalizedIdentity = identity.lowercased()
-        }
-        return Self.lengthPrefixedComponents([toolName, normalizedIdentity])
+    /// Saves the "Always" given to `request` in the permissions manifest.
+    package static func saveAlwaysAllowed(_ request: AgentToolAuthorizationRequest) throws {
+        try AgentPermissionsManifestStore.update { adding(request, to: $0) }
     }
 
-    private static func lengthPrefixedComponents(_ components: [String]) -> String {
-        "\(components.count):" + components.map {
-            "\($0.utf8.count):\($0)"
-        }.joined()
-    }
-
-    private static func persistAllowedCommandIdentities(_ commandIdentities: [String]) {
-        do {
-            _ = try AgentPermissionsManifestStore
-                .appendingLocalExecAllowedCommandIdentities(commandIdentities)
-        } catch {
-            return
+    /// `manifest` with what an "Always" given to `request` covers.
+    static func adding(
+        _ request: AgentToolAuthorizationRequest,
+        to manifest: AgentPermissionsManifest
+    ) -> AgentPermissionsManifest {
+        switch alwaysGrant(for: request) {
+        case let .executables(identities):
+            manifest.appendingLocalExecAllowedCommandIdentities(identities)
+        case let .operation(operation):
+            manifest.appendingAllowedOperation(operation)
         }
     }
 
@@ -139,16 +114,12 @@ package enum LocalExecPermissionPolicy {
     // MARK: - Consent text
 
     /// The diagnostic of a request nobody can answer, with what the operator can
-    /// do about it. It depends on how long "Always" lasts: for `local.exec` every
-    /// executable identity of the request is saved in the permissions manifest, so
-    /// a later run without an operator finds it approved; for any other tool the
-    /// approval ends with its session, so nothing can be approved in advance.
+    /// do about it: an "Always" given in an interactive session is saved, so a
+    /// later run without an operator finds the request approved.
     package static func nonInteractiveConsentMessage(for request: AgentToolAuthorizationRequest) -> String {
-        let advice = request.toolName == "local.exec"
-            ? "To pre-approve it, run in an interactive session and choose [A]lways. "
-                + "Always: remember every executable identity in this request across sessions."
-            : "It cannot be pre-approved: for this tool, \"Always\" lasts only for the session that chose it. "
-                + "Run the operation in an interactive session and approve it there."
+        let covered = request.toolName == "local.exec"
+            ? "every executable identity in this request"
+            : "this exact request"
         return """
         \nPermission required but no interactive terminal is available (this \
         happens in CI, pipes, or background sessions).
@@ -157,7 +128,8 @@ package enum LocalExecPermissionPolicy {
         Command:
         \(request.command)
 
-        \(advice)
+        To pre-approve it, run in an interactive session and choose [A]lways. \
+        Always: remember \(covered) across sessions.
         """
     }
 

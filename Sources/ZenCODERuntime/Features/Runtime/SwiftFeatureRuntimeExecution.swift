@@ -17,6 +17,8 @@ extension SwiftFeatureRuntime {
     /// feature that is not relevant contributes only its exposable tools: no
     /// kernel feature-management or core catalog name. Without a session ID,
     /// or with a nil or empty allowlist, the result is the relevance alone.
+    /// Under a read-only grant each feature contributes only the tools that
+    /// ``SwiftFeatureRuntime/ToolListing/isAdmittedByReadOnlyGrant(_:)`` admits.
     public func descriptors(
         allowedToolNames: Set<String>? = nil,
         excludingFeatureIDs: Set<String> = [],
@@ -40,11 +42,9 @@ extension SwiftFeatureRuntime {
             // call for each feature incurs the cost; a failed discovery is
             // retried on the next call. When the SwiftFeatureRuntime is shared
             // (parent → subagent), the cache is reused across all sessions.
-            let featureTools = feature.discoversToolsAtRuntime
-                ? await tools(for: feature)
-                : feature.tools
+            let toolList = await toolListing(for: feature)
             appendOwnedTools(
-                listing.tools(featureTools),
+                offered(listing.tools(toolList.tools), from: toolList, allowedToolNames: allowedToolNames),
                 of: feature,
                 to: &resolvedTools,
                 seenToolNames: &seenToolNames
@@ -78,8 +78,9 @@ extension SwiftFeatureRuntime {
             ) else {
                 continue
             }
+            let toolList = knownListing(for: feature)
             appendOwnedTools(
-                listing.tools(knownTools(for: feature)),
+                offered(listing.tools(toolList.tools), from: toolList, allowedToolNames: allowedToolNames),
                 of: feature,
                 to: &resolvedTools,
                 seenToolNames: &seenToolNames
@@ -110,7 +111,8 @@ extension SwiftFeatureRuntime {
         sessionID: String?,
         allowedToolNames: Set<String>?
     ) -> Bool {
-        allowedToolNames?.isEmpty != true && isExposed(feature, sessionID: sessionID)
+        allowedToolNames.map(ReadOnlyToolGrant.toolNames(in:))?.isEmpty != true
+            && isExposed(feature, sessionID: sessionID)
     }
 
     /// How a feature is listed: because it is relevant to the allowlist (all
@@ -180,6 +182,9 @@ extension SwiftFeatureRuntime {
     /// through the exposure must be an exposable name, and an empty allowlist
     /// allows nothing through it (see
     /// ``descriptors(allowedToolNames:excludingFeatureIDs:sessionID:)``).
+    ///
+    /// The restriction of a read-only grant is not applied here: it needs the
+    /// tools of the feature, so the consent gate applies it once they are read.
     public func featureToolIsAllowed(
         toolName: String,
         allowedToolNames: Set<String>?,

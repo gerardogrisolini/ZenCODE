@@ -116,25 +116,19 @@ struct ConsentChannelTests {
 
     // MARK: - Without an operator
 
-    /// Only an approval of `local.exec` outlives its session, so only that one can
-    /// be given in advance.
+    /// Every "Always" is saved, so every operation can be approved in advance.
     @Test
-    func theDiagnosticAdvisesToPreApproveOnlyWhatCanBe() {
-        func message(_ toolName: String) -> String {
-            LocalExecPermissionPolicy.nonInteractiveConsentMessage(for: AgentToolAuthorizationRequest(
+    func theDiagnosticAdvisesToPreApprove() {
+        for (toolName, covered) in [
+            ("local.exec", "every executable identity in this request"), ("sample.push", "this exact request")
+        ] {
+            let message = LocalExecPermissionPolicy.nonInteractiveConsentMessage(for: AgentToolAuthorizationRequest(
                 sessionID: "session", toolCallID: "1", toolName: toolName, title: "T", kind: "execute",
                 command: "the command", workingDirectory: "/tmp"
             ))
-        }
-        let shell = message("local.exec")
-        #expect(shell.contains("the command"))
-        #expect(shell.hasSuffix("To pre-approve it, run in an interactive session and choose [A]lways. "
-            + "Always: remember every executable identity in this request across sessions."))
-        for toolName in ["local.delete", "sample.push"] {
-            let other = message(toolName)
-            #expect(other.contains("the command"))
-            #expect(!other.contains("To pre-approve it") && !other.contains("across sessions"))
-            #expect(other.hasSuffix("Run the operation in an interactive session and approve it there."))
+            #expect(message.contains("the command"))
+            #expect(message.hasSuffix("To pre-approve it, run in an interactive session and choose [A]lways. "
+                + "Always: remember \(covered) across sessions."))
         }
     }
 
@@ -227,33 +221,108 @@ struct ConsentChannelTests {
         }
     }
 
-    /// "Always" covers the exact request in its session, and is never saved.
+    /// "Always" is saved and covers the exact request from then on: in every
+    /// session, folder, and agent, after a restart, and without an operator.
+    /// Removing it from the file withdraws it at once.
     @Test
-    func alwaysCoversTheExactRequestInItsSession() async throws {
+    func alwaysIsSavedAndCoversTheExactRequestEverywhere() async throws {
         try await withIsolatedSupportDirectory {
-            func request(_ command: String, session: String = "session") -> AgentToolAuthorizationRequest {
+            func request(
+                _ command: String, tool: String = "sample.push", session: String = "session",
+                directory: String = "/tmp", agent: AgentToolAuthorizationRequest.DelegatedIdentity? = nil
+            ) -> AgentToolAuthorizationRequest {
                 AgentToolAuthorizationRequest(
-                    sessionID: session, toolCallID: UUID().uuidString, toolName: "sample.push", title: "Push",
-                    kind: "destructive", command: command, workingDirectory: "/tmp"
+                    sessionID: session, toolCallID: UUID().uuidString, toolName: tool, title: "Push",
+                    kind: "destructive", command: command, workingDirectory: directory, delegatedIdentity: agent
                 )
             }
             let host = AnsweringConsentHost(.allowAlways)
-            let consent = ChatToolConsentAuthorizer(host: host)
-            #expect(await !consent.isAlreadyAuthorized(request("push main")))
-            #expect(await consent.authorizationOutcome(for: request("push main")) == .allowedAlways)
-            #expect(await consent.isAlreadyAuthorized(request("push main")))
-            #expect(await consent.nonInteractiveOutcome(for: request("push main")) == .allowedAlways)
-            #expect(await !consent.isAlreadyAuthorized(request("push other")))
-            #expect(await !consent.isAlreadyAuthorized(request("push main", session: "other")))
-            #expect(await consent.nonInteractiveOutcome(for: request("push other")) == .unavailable)
-            #expect(AgentPermissionsManifestStore.load() == nil)
+            let first = ChatToolConsentAuthorizer(host: host)
+            #expect(await !first.isAlreadyAuthorized(request("push main")))
+            #expect(await first.authorizationOutcome(for: request("push main")) == .allowedAlways)
+            #expect(try AgentPermissionsManifestStore.loadRequired().allowedOperations
+                == [.init(tool: "sample.push", command: "push main")])
+
+            await first.removeAllCachedDecisions()
+            let refusing = AnsweringConsentHost(.denyOnce)
+            for authorizer in [first, ChatToolConsentAuthorizer(host: refusing)] {
+                #expect(await authorizer.isAlreadyAuthorized(request("push main", session: "other")))
+                #expect(await authorizer.isAlreadyAuthorized(request("push main", directory: "/elsewhere")))
+                #expect(await authorizer.isAlreadyAuthorized(
+                    request("push main", agent: .init(agentID: "agent", rootSessionID: "root"))
+                ))
+                #expect(await authorizer.nonInteractiveOutcome(for: request("push main")) == .allowedAlways)
+                #expect(await !authorizer.isAlreadyAuthorized(request("push other")))
+                #expect(await !authorizer.isAlreadyAuthorized(request("push main", tool: "other.push")))
+                #expect(await !authorizer.isAlreadyAuthorized(request("push main", tool: "local.exec")))
+            }
+            #expect(host.requests.count == 1 && refusing.requests.isEmpty)
+
+            // An executable approved later leaves the operation in the file.
+            #expect(await first.authorizationOutcome(for: request("ls -l", tool: "local.exec")) == .allowedAlways)
+            let saved = try AgentPermissionsManifestStore.loadRequired()
+            #expect(saved.localExecAllowedCommands == ["ls"] && saved.allowedOperations.count == 1)
+
+            try FileManager.default.removeItem(at: AgentPermissionsManifestStore.permissionsURL())
+            #expect(await !first.isAlreadyAuthorized(request("push main")))
+        }
+    }
+
+    /// A shell command whose executables cannot all be told is saved whole: it
+    /// approves neither a part of it nor another command.
+    @Test
+    func alwaysSavesACommandThatCannotBeAnalyzedWhole() async throws {
+        try await withIsolatedSupportDirectory {
+            func request(_ command: String) -> AgentToolAuthorizationRequest {
+                AgentToolAuthorizationRequest(
+                    sessionID: "session", toolCallID: UUID().uuidString, toolName: "local.exec", title: "Run",
+                    kind: "execute", command: command, workingDirectory: "/tmp"
+                )
+            }
+            let nested = (0 ..< 40).reduce("rm x") { inner, _ in "$(\(inner))" }
+            let command = "ls \(nested)"
+            #expect(LocalExecPermissionPolicy.alwaysGrant(for: request(command))
+                == .operation(.init(tool: "local.exec", command: command)))
+            let consent = ChatToolConsentAuthorizer(host: AnsweringConsentHost(.allowAlways))
+            #expect(await consent.authorizationOutcome(for: request(command)) == .allowedAlways)
+            let saved = try AgentPermissionsManifestStore.loadRequired()
+            #expect(saved.localExecAllowedCommands.isEmpty && saved.allowedOperations.map(\.command) == [command])
+            #expect(await consent.isAlreadyAuthorized(request(command)))
+            #expect(await !consent.isAlreadyAuthorized(request("ls")))
+            #expect(await !consent.isAlreadyAuthorized(request(command + "; rm y")))
+        }
+    }
+
+    /// An approval that cannot be saved still holds until the process ends, and
+    /// the unreadable file is left alone.
+    @Test
+    func anApprovalThatCannotBeSavedLastsForTheProcess() async throws {
+        try await withIsolatedSupportDirectory {
+            let url = AgentPermissionsManifestStore.permissionsURL()
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true
+            )
+            try Data("not json".utf8).write(to: url)
+            func request(_ session: String) -> AgentToolAuthorizationRequest {
+                AgentToolAuthorizationRequest(
+                    sessionID: session, toolCallID: UUID().uuidString, toolName: "sample.push", title: "Push",
+                    kind: "destructive", command: "push", workingDirectory: "/tmp"
+                )
+            }
+            let consent = ChatToolConsentAuthorizer(host: AnsweringConsentHost(.allowAlways))
+            #expect(await consent.authorizationOutcome(for: request("one")) == .allowedAlways)
+            await consent.removeCachedDecisions(sessionID: "one")
+            #expect(await consent.isAlreadyAuthorized(request("two")))
+            #expect(try Data(contentsOf: url) == Data("not json".utf8))
+            #expect(await !ChatToolConsentAuthorizer(host: AnsweringConsentHost(.denyOnce))
+                .isAlreadyAuthorized(request("one")))
         }
     }
 
     // MARK: - Workspace access in the chat
 
     /// The access to the workspace folder is a question of the chat like any
-    /// other: it is asked, answered yes or no, remembered, and withdrawn.
+    /// other: it is asked, answered yes or no, and withdrawn.
     @Test(.timeLimit(.minutes(1)))
     func theChatIsAskedForTheWorkspaceFolder() async {
         let chat = TelegramChat()
@@ -275,12 +344,13 @@ struct ConsentChannelTests {
         #expect(await chat.nextMessage() != nil)
         withdrawn.cancel()
         #expect(await withdrawn.value == .cancelled)
+        #expect(LocalExecPermissionPolicy.alwaysGrant(for: request)
+            == .operation(.init(tool: "workspace.access", command: "/tmp/project")))
 
         async let allowed = chat.ask(request)
         #expect(await chat.nextMessage() != nil)
         await chat.reply("/always")
         #expect(await allowed == .allowedAlways)
-        #expect(await chat.ask(request) == .notRequired)
     }
 
     /// A refused folder takes the tools that need it out of the selection and

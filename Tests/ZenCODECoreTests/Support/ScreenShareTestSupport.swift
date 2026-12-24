@@ -58,6 +58,7 @@ enum SampleScreen {
                 requiresPreflight: contract.requiresPreflight,
                 isUncertain: false,
                 isListingComplete: true,
+                isAdmittedByReadOnlyGrant: true,
                 catalogRevision: 0
             ),
             preflight: sharesTheScreen ? nil : FeatureToolPreflight(liveFrames: use)

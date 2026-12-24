@@ -110,6 +110,28 @@ enum DesktopKeyResolver {
         )
     }
 
+    /// Canonical name of a resolved key when pressing it submits the line of a
+    /// focused shell; nil for every other key press. Return (also written
+    /// enter) and the keypad Enter do with any modifiers. With Control held, a
+    /// terminal takes M and J as line breaks, and bash runs the line on O.
+    static func submittingKeyName(
+        keyCode: CGKeyCode,
+        flags: CGEventFlags,
+        translator: (any DesktopKeyTranslating)?
+    ) -> String? {
+        if let name = ["return", "keypad_enter"].first(where: { namedKeyCodes[$0] == keyCode }) {
+            return name
+        }
+        guard flags.contains(.maskControl) else { return nil }
+        return ["m", "j", "o"].first { letter in
+            // On a layout that cannot type the letter (Cyrillic, Greek),
+            // Control shortcuts stay on the US keys.
+            let key = (try? resolve(letter, translator: translator))
+                ?? (try? resolve(letter, translator: nil))
+            return key?.keyCode == keyCode
+        }
+    }
+
     /// Physical key (and modifiers) that types each character on the current
     /// layout. Case-sensitive; dead keys are skipped because pressing them only
     /// starts a composition. The first match in layer order wins.
