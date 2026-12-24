@@ -54,8 +54,9 @@ struct ACPPromptPresenter: ChatSessionPresenter {
     let workspaceURL: URL
     let writer: ACPWriter
     let updatePipeline: ACPPromptUpdatePipeline?
-    /// Starts the taskless sub-agent observer before a tool call is shown.
-    let ensureTasklessObserver: @Sendable () async -> Void
+    /// Makes sure the session follows its sub-agents before a tool call is
+    /// shown (``ZenCODEACPBridge/ensureSubAgentObserver(sessionID:epoch:)``).
+    let ensureSubAgentObserver: @Sendable () async -> Void
     /// Presents a delegated agent's tool event in the session
     /// (``ZenCODEACPBridge/presentDelegatedToolEvent(_:sessionID:)``).
     let presentDelegatedToolEvent: @Sendable (DirectSubAgentToolEvent) async -> Void
@@ -74,7 +75,7 @@ struct ACPPromptPresenter: ChatSessionPresenter {
         workspaceURL: URL,
         writer: ACPWriter,
         updatePipeline: ACPPromptUpdatePipeline?,
-        ensureTasklessObserver: @escaping @Sendable () async -> Void,
+        ensureSubAgentObserver: @escaping @Sendable () async -> Void,
         presentDelegatedToolEvent: @escaping @Sendable (DirectSubAgentToolEvent) async -> Void,
         presentSharedChatMessages: @escaping @Sendable () async -> Void,
         presentedToolCalls: ACPPresentedToolCalls = ACPPresentedToolCalls()
@@ -83,7 +84,7 @@ struct ACPPromptPresenter: ChatSessionPresenter {
         self.workspaceURL = workspaceURL
         self.writer = writer
         self.updatePipeline = updatePipeline
-        self.ensureTasklessObserver = ensureTasklessObserver
+        self.ensureSubAgentObserver = ensureSubAgentObserver
         self.presentDelegatedToolEvent = presentDelegatedToolEvent
         self.presentSharedChatMessages = presentSharedChatMessages
         self.presentedToolCalls = presentedToolCalls
@@ -142,7 +143,7 @@ struct ACPPromptPresenter: ChatSessionPresenter {
     }
 
     func presentToolCallStarted(_ toolCall: DirectAgentToolCall) async {
-        await ensureTasklessObserver()
+        await ensureSubAgentObserver()
         _ = presentedToolCalls.markPresented(toolCall.id)
         await send(ZenCODEACPBridge.toolCallCreateJSONUpdate(
             for: toolCall,
@@ -183,8 +184,7 @@ struct ACPPromptPresenter: ChatSessionPresenter {
         await finishThought()
     }
 
-    /// A delegated agent's tool call is presented in the session as a tool
-    /// call of its own, named after the agent
+    /// A delegated agent's tool call is presented in the agent's row
     /// (``ZenCODEACPBridge/presentDelegatedToolEvent(_:sessionID:)``): the
     /// client sees every call the session's agents make, as the terminal and
     /// the macOS app show them.

@@ -34,7 +34,7 @@ extension ACPCompatibilityTests {
             "toolCallId": .string("call_wire"),
             "name": .string("local.exec"),
             "title": .string("local.exec swift test"),
-            "kind": .string("other"),
+            "kind": .string("execute"),
             "status": .string("pending"),
             "content": .array([Self.textBlock("""
             Tool: local.exec
@@ -157,7 +157,7 @@ extension ACPCompatibilityTests {
             let expected = JSONValue.object([
                 "sessionUpdate": .string("tool_call_update"),
                 "toolCallId": .string("call_wire"),
-                "kind": .string("other"),
+                "kind": .string("execute"),
                 "status": .string(fixture.wireStatus),
                 "locations": .array(
                     (fixture.fileChanges.isEmpty
@@ -223,8 +223,7 @@ extension ACPCompatibilityTests {
     }
 
     @Test
-    func toolCallUpdatesOnlyUseTheKindsTheClientKnows() {
-        let clientKinds: Set<String> = ["edit", "other"]
+    func toolCallAndCompletionShareTheKindOfTheCall() {
         let inspectToolCall = presentedToolCall(
             id: "call_inspect",
             name: "local.inspect",
@@ -262,20 +261,13 @@ extension ACPCompatibilityTests {
             argumentsJSON: #"{"id":"sample-tools"}"#
         )
 
-        #expect(ZenCODEACPBridge.toolCallCreateUpdate(for: inspectToolCall)["kind"] as? String == "other")
-        #expect(ZenCODEACPBridge.toolCallCreateUpdate(for: directoryCreationToolCall)["kind"] as? String == "other")
-        #expect(ZenCODEACPBridge.toolCallCreateUpdate(for: fileWriteToolCall)["kind"] as? String == "edit")
-        #expect(ZenCODEACPBridge.toolCallCreateUpdate(for: taskCreationToolCall)["kind"] as? String == "other")
-        #expect(ZenCODEACPBridge.toolCallCreateUpdate(for: taskUpdateToolCall)["kind"] as? String == "other")
-        #expect(ZenCODEACPBridge.toolCallCreateUpdate(for: featureToolCall)["kind"] as? String == "other")
-
-        for toolCall in [
-            inspectToolCall,
-            directoryCreationToolCall,
-            fileWriteToolCall,
-            taskCreationToolCall,
-            taskUpdateToolCall,
-            featureToolCall
+        for (toolCall, kind) in [
+            (inspectToolCall, "read"),
+            (directoryCreationToolCall, "other"),
+            (fileWriteToolCall, "edit"),
+            (taskCreationToolCall, "other"),
+            (taskUpdateToolCall, "other"),
+            (featureToolCall, "other")
         ] {
             let create = ZenCODEACPBridge.toolCallCreateUpdate(for: toolCall)
             let completion = ZenCODEACPBridge.toolCallCompletionUpdate(
@@ -283,10 +275,77 @@ extension ACPCompatibilityTests {
                 result: DirectAgentToolResult(output: "done", summary: "done")
             )
             for update in [create, completion] {
-                let kind = update["kind"] as? String ?? ""
-                #expect(clientKinds.contains(kind))
+                #expect(update["kind"] as? String == kind, "\(toolCall.name)")
             }
         }
+    }
+
+    /// A call for ``toolKindFollowsTheDeclaredPresentationAndTheChangedFiles(_:)``.
+    struct KindFixture: Sendable {
+        let kind: String
+        let declared: ToolPresentationKind?
+        var name = "sample.call"
+        /// Declares that the call changes files of the project.
+        var editsFiles = false
+        var path: String? = "a.swift"
+        var format = ToolPresentationValueFormat.path
+    }
+
+    @Test(arguments: [
+        KindFixture(kind: "read", declared: .read),
+        KindFixture(kind: "read", declared: .read, path: nil),
+        KindFixture(kind: "read", declared: .inspect),
+        KindFixture(kind: "fetch", declared: .read, format: .url),
+        KindFixture(kind: "search", declared: .search),
+        KindFixture(kind: "execute", declared: .execute),
+        // A mutation that changes no file of the project.
+        KindFixture(kind: "other", declared: .create),
+        KindFixture(kind: "other", declared: .edit),
+        KindFixture(kind: "other", declared: .delete),
+        KindFixture(kind: "other", declared: .move),
+        KindFixture(kind: "other", declared: .communicate),
+        KindFixture(kind: "other", declared: .manage),
+        KindFixture(kind: "other", declared: .other),
+        KindFixture(kind: "other", declared: nil),
+        // Changes of files of the project, which need a file to name.
+        KindFixture(kind: "edit", declared: .create, editsFiles: true),
+        KindFixture(kind: "edit", declared: .edit, editsFiles: true),
+        KindFixture(kind: "delete", declared: .delete, editsFiles: true),
+        KindFixture(kind: "move", declared: .move, editsFiles: true),
+        KindFixture(kind: "other", declared: .delete, editsFiles: true, path: nil),
+        // Core file tools without a presentation.
+        KindFixture(kind: "delete", declared: nil, name: "local.delete"),
+        KindFixture(kind: "move", declared: nil, name: "local.move"),
+        KindFixture(kind: "edit", declared: nil, name: "local.write")
+    ])
+    func toolKindFollowsTheDeclaredPresentationAndTheChangedFiles(_ fixture: KindFixture) {
+        let toolCall = DirectAgentToolCall(
+            id: "call_kind",
+            name: fixture.name,
+            argumentsObject: fixture.path.map { ["path": $0] } ?? [:],
+            argumentsJSON: "{}",
+            presentation: fixture.declared.map {
+                .standard(
+                    title: "Sample",
+                    action: "Use",
+                    kind: $0,
+                    targetKeyPaths: ["path"],
+                    targetFormat: fixture.format
+                )
+            },
+            hostContract: fixture.editsFiles
+                ? ToolHostContract(fileAccess: ToolFileAccess(editsFilesWhen: []))
+                : nil
+        )
+
+        let create = ZenCODEACPBridge.toolCallCreateUpdate(for: toolCall)
+        let completion = ZenCODEACPBridge.toolCallCompletionUpdate(
+            for: toolCall,
+            result: DirectAgentToolResult(output: "done", summary: "done")
+        )
+
+        #expect(create["kind"] as? String == fixture.kind)
+        #expect(completion["kind"] as? String == fixture.kind)
     }
 
     @Test

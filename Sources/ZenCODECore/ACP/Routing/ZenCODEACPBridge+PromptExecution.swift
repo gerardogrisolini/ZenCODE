@@ -69,8 +69,8 @@ extension ZenCODEACPBridge {
             workspaceURL: workspaceURL,
             writer: writer,
             updatePipeline: updatePipeline,
-            ensureTasklessObserver: { [weak self] in
-                await self?.ensureTasklessObserver(sessionID: turn.sessionID, epoch: turn.epoch, promptID: turn.promptID)
+            ensureSubAgentObserver: { [weak self] in
+                await self?.ensureSubAgentObserver(sessionID: turn.sessionID, epoch: turn.epoch)
             },
             presentDelegatedToolEvent: { [weak self] event in
                 await self?.presentDelegatedToolEvent(event, sessionID: turn.sessionID)
@@ -215,8 +215,8 @@ extension ZenCODEACPBridge {
     }
 
     /// Gives the live incarnation the turn's update `pipeline`, the registry
-    /// of the calls its presenter shows, and starts presenting through it the
-    /// taskless agents and the task graph.
+    /// of the calls its presenter shows, and starts presenting the task graph
+    /// through it. The sub-agents' rows go through it too while it is there.
     private func startPromptTurnPresentation(
         _ turn: ACPPromptTurn,
         session: SessionState,
@@ -227,8 +227,8 @@ extension ZenCODEACPBridge {
             live.promptUpdatePipeline = pipeline
             live.promptPresentedToolCalls = presentedToolCalls
         }
-        // Persistent taskless agents may run during a text-only follow-up.
-        await ensureTasklessObserver(sessionID: turn.sessionID, epoch: turn.epoch, promptID: turn.promptID)
+        // Sub-agents may run during a text-only follow-up.
+        await ensureSubAgentObserver(sessionID: turn.sessionID, epoch: turn.epoch)
         let taskPresentation = session.taskPresentation
         let graphEvents = await sessionRunner.taskOrchestrator.events(sessionID: turn.sessionID)
         let graphObserver = Task {
@@ -277,19 +277,15 @@ extension ZenCODEACPBridge {
         await presentation.graphObserver.value
         presentation.sharedChatObserver.cancel()
         await presentation.sharedChatObserver.value
-        await presentSharedChatMessages(sessionID: turn.sessionID, epoch: turn.epoch)
+        await presentSharedChatMessages(sessionID: turn.sessionID, epoch: turn.epoch, endsPrompt: true)
         await publishTaskPresentation(sessionID: turn.sessionID, epoch: turn.epoch, promptID: turn.promptID,
                                       presentation: presentation.taskPresentation, pipeline: presentation.pipeline)
         await publishFileChangeSummary(fileChangeSummary, for: turn, pipeline: presentation.pipeline)
         await Self.flushPromptUpdates(through: presentation.pipeline)
         await presentation.pipeline.drain()
         if liveSession(id: turn.sessionID, epoch: turn.epoch)?.promptUpdatePipeline === presentation.pipeline {
-            let tasklessObserver = sessions[turn.sessionID]?.tasklessObserver
-            sessions[turn.sessionID]?.tasklessObserver = nil
             sessions[turn.sessionID]?.promptUpdatePipeline = nil
             sessions[turn.sessionID]?.promptPresentedToolCalls = nil
-            tasklessObserver?.cancel()
-            await tasklessObserver?.value
         }
     }
 

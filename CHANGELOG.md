@@ -36,6 +36,18 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- **ACP:** every tool call now reports its real `kind` (`read`, `search`,
+  `execute`, `fetch`, `edit`, `delete`, `move`, or `other`), the same for every
+  client; before, it was only `edit` or `other`. In Xcode, rows other than
+  `other` now use Xcode's own label (`AgentSearch`, `Terminal Command`, the chip
+  of the file) instead of the tool's title, and a read that names no file may not
+  be shown.
+- **ACP:** the work of a sub-agent is now one row, updated in place until it ends,
+  also after the prompt: its tools, comments, messages with the other agents, and
+  answer, under its name and its task (`Worker — Fix the parser`), instead of
+  messages and rows mixed with the main agent's. A tool of a sub-agent that
+  changes files, with its diffs, or that asks for your permission still has a row
+  of its own, and a message addressed to you stays a message.
 - The model always has a Builder create, change, or delete a feature: its
   instructions now say that `~/.zencode/features` is read-only for every other
   agent. A delegated Builder can also delete a feature, when you ask for it.

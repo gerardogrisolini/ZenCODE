@@ -163,9 +163,10 @@ struct ACPConsentHost: ChatInteractionHost {
     /// The `tool_call` that announces the call of a delegated `request` right
     /// before its permission request: the fields that describe the call on its
     /// own (id, title, locations, `rawInput`), the programmatic tool `name`,
-    /// `status: pending`, no content yet, as a call starts, and the open `other`
-    /// kind, whose row shows the title. From then on the client knows the call,
-    /// so the permission that follows carries the consent alone.
+    /// `status: pending`, no content yet, as a call starts, and the kind the
+    /// request implies: `execute` for an execution request, `other` for any
+    /// other one. From then on the client knows the call, so the permission
+    /// that follows carries the consent alone.
     ///
     /// The announcement claims no changed file, because the consent host knows
     /// the operation but not the files it will touch: an `edit` without those
@@ -179,7 +180,8 @@ struct ACPConsentHost: ChatInteractionHost {
         var update = selfDescribingToolCallFields(for: request)
         update["sessionUpdate"] = "tool_call"
         update["name"] = request.toolName
-        update["kind"] = ACPToolKind.other.rawValue
+        let kind: ACPToolKind = request.kind == "execute" ? .execute : .other
+        update["kind"] = kind.rawValue
         update["status"] = "pending"
         update["content"] = [Any]()
         if request.kind == "destructive" {

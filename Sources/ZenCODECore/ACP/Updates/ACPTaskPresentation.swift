@@ -6,15 +6,16 @@ import ZenCODERuntime
 
 /// Runtime projection only; the session owns one instance per incarnation and
 /// the orchestrator remains the sole DAG owner. The projection reads one graph
-/// snapshot: the `plan` lists its tasks and every delegated attempt is a
-/// `tool_call`.
+/// snapshot and presents its tasks as the `plan`; the agents that work on them
+/// have their own rows (see ``ACPSubAgentRowPresentation``).
 ///
-/// Two paths present through it: a prompt, whose presentation writes the
-/// updates through its pipeline and acknowledges the units the pipeline
-/// accepted, and the session's own observer or an explicit `/tasks`, which read
-/// the graph, write the plan themselves and acknowledge it. Preparing never
-/// commits deduplication state; ``acknowledge(_:)`` does, once the update
-/// reached the writer (or the pipeline).
+/// Two paths present through it: a prompt, whose presentation writes the plan
+/// through its pipeline and acknowledges it once the pipeline accepted it, and
+/// the session's own observer or an explicit `/tasks`, which read the graph,
+/// write the plan themselves and acknowledge it. Preparing never commits
+/// deduplication state, so a plan that a cancelled observer or a rejected
+/// pipeline unit did not write is prepared again; ``acknowledge(_:)`` does,
+/// once the plan reached the writer (or the pipeline).
 ///
 /// Preparing does reserve the graph as the newest one prepared
 /// (``planToPresent(for:force:)``), so a plan built from a snapshot an event
@@ -27,74 +28,11 @@ actor ACPTaskPresentation {
     /// within one graph: another graph replaces the section.
     private var newestGraphID: String?
     private var newestGraphRevision: Int?
-    private var attempts: [String: JSONValue] = [:]
 
-    /// The updates to present for `graph`: the `plan` when it changed, then one
-    /// `tool_call`/`tool_call_update` per delegated attempt. Preparing an update
-    /// does not commit deduplication state: a cancelled observer or a rejected
-    /// pipeline unit has to be replayable by the next prompt.
-    func updates(for graph: TaskGraphSnapshot?) -> [JSONValue] {
-        var updates: [JSONValue] = []
-        if let plan = planToPresent(for: graph) {
-            updates.append(plan)
-        }
-        let tasks = Self.orderedTasks(graph)
-        guard let graph else {
-            // No graph, no task rows to keep: the section is gone with it.
-            attempts.removeAll()
-            return updates
-        }
-        var liveAttemptIDs = Set<String>()
-        for task in tasks {
-            for attempt in task.attempts where attempt.executor == .subAgent {
-                let id = "acp:work:\(graph.id):\(task.id):\(attempt.id)"
-                liveAttemptIDs.insert(id)
-                let status: String
-                switch attempt.status {
-                case .queued: status = "pending"
-                case .running: status = "in_progress"
-                case .completed: status = "completed"
-                case .failed, .cancelled, .interrupted: status = "failed"
-                }
-                let text = [
-                    "Execution: \(attempt.status.rawValue). Task: \(task.status.rawValue).",
-                    attempt.output, attempt.error
-                ].compactMap { $0 }.joined(separator: "\n\n")
-                let fields: [String: JSONValue] = [
-                    "toolCallId": .string(id),
-                    "title": .string("\(task.title) — \(attempt.agentID ?? "delegated agent") · attempt \(attempt.ordinal)"),
-                    "kind": .string(ACPToolKind.other.rawValue),
-                    "status": .string(status),
-                    "content": .array([.object([
-                        "type": .string("content"),
-                        "content": .object(["type": .string("text"), "text": .string(text)])
-                    ])])
-                ]
-                let snapshot = JSONValue.object(fields)
-                guard attempts[id] != snapshot else { continue }
-                var update = fields
-                update["sessionUpdate"] = .string(attempts[id] == nil ? "tool_call" : "tool_call_update")
-                updates.append(.object(update))
-            }
-        }
-        // The rows of attempts the graph no longer has are dropped, so a long
-        // incarnation does not keep the text of every attempt it ever ran.
-        attempts = attempts.filter { liveAttemptIDs.contains($0.key) }
-        return updates
-    }
-
-    /// Called only once the update reached its destination: the unit the prompt
-    /// pipeline accepted, or the plan this projection wrote itself.
-    func acknowledge(_ update: JSONValue) {
-        guard let object = update.objectValue else { return }
-        if object["sessionUpdate"] == .string("plan") {
-            lastPlan = update
-            return
-        }
-        var fields = object
-        guard let id = fields["toolCallId"]?.acpStringValue else { return }
-        fields.removeValue(forKey: "sessionUpdate")
-        attempts[id] = .object(fields)
+    /// Called only once `plan` reached its destination: the unit the prompt
+    /// pipeline accepted, or the writer.
+    func acknowledge(_ plan: JSONValue) {
+        lastPlan = plan
     }
 
     /// The `plan` to write for `graph`, or `nil` when that graph's plan is
@@ -179,6 +117,8 @@ extension ZenCODEACPBridge {
         await reservedPromptSession(sessionID: sessionID, epoch: epoch, promptID: promptID) != nil
     }
 
+    /// Publishes the `plan` of the session's graph through the pipeline of the
+    /// prompt `promptID`, when it changed.
     func publishTaskPresentation(
         sessionID: String, epoch: UInt64, promptID: UUID,
         presentation: ACPTaskPresentation, pipeline: ACPPromptUpdatePipeline
@@ -188,14 +128,12 @@ extension ZenCODEACPBridge {
         do { graph = try await sessionRunner.taskGraphSnapshot(sessionID: sessionID) }
         catch { return } // An unavailable snapshot is not an authoritative clear.
         guard !Task.isCancelled,
+              await isCurrentPresentation(sessionID: sessionID, epoch: epoch, promptID: promptID),
+              let plan = await presentation.planToPresent(for: graph) else { return }
+        guard !Task.isCancelled,
               await isCurrentPresentation(sessionID: sessionID, epoch: epoch, promptID: promptID) else { return }
-        let updates = await presentation.updates(for: graph)
-        for update in updates {
-            guard !Task.isCancelled,
-                  await isCurrentPresentation(sessionID: sessionID, epoch: epoch, promptID: promptID) else { return }
-            await pipeline.enqueue(.init(kind: .consume(update)), onAccepted: {
-                await presentation.acknowledge(update)
-            }).value
-        }
+        await pipeline.enqueue(.init(kind: .consume(plan)), onAccepted: {
+            await presentation.acknowledge(plan)
+        }).value
     }
 }

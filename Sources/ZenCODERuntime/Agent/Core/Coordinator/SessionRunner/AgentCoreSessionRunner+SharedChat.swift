@@ -239,6 +239,11 @@ extension AgentCoreSessionRunner {
         return await backend.existingSubAgentSnapshotEvents(rootSessionID: rootSessionID)
     }
 
+    /// Identifies the backend ``existingSubAgentSnapshotEvents(rootSessionID:)``
+    /// follows. Another value means that the backend was replaced: its stream
+    /// has no more events, and the new backend needs its own.
+    package var subAgentBackendGeneration: UInt64 { backendGeneration }
+
     public func subAgentSnapshotEvents(rootSessionID: String) async -> AsyncStream<[DirectSubAgentRuntime.AgentSnapshot]> {
         guard let backend else { return AsyncStream { $0.finish() } }
         return await backend.subAgentSnapshotEvents(rootSessionID: rootSessionID)

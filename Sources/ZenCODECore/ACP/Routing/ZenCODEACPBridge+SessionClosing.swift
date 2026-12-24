@@ -127,7 +127,7 @@ extension ZenCODEACPBridge {
             dropMCPComposition(sessionID: sessionID, epoch: closedSession.epoch)
             host.retireIncarnation(in: closedSession.slotID, controller: closedSession.controller)
         }
-        closedSession?.tasklessObserver?.cancel()
+        closedSession?.subAgentObserver?.task.cancel()
         closedSession?.taskGraphObserver?.cancel()
         // Withdraw the startup offer of old task graphs before anything
         // suspends: its pending `session/request_permission` returns, so the
@@ -141,7 +141,8 @@ extension ZenCODEACPBridge {
         // owns different prompt handlers and must not hold this close hostage.
         let promptHandlersToDrain = promptHandlerTokensSnapshot(sessionID: sessionID)
         await permissionBroker.removeCachedDecisions(sessionID: sessionID)
-        await closedSession?.tasklessObserver?.value
+        await closedSession?.subAgentObserver?.task.value
+        await closedSession?.subAgentWriter?.value
         await closedSession?.taskGraphObserver?.value
         await closedSession?.promptUpdatePipeline?.drain()
         closedSession?.activePromptTask?.cancel()

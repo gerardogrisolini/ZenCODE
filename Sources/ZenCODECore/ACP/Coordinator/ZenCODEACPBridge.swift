@@ -92,10 +92,11 @@ public actor ZenCODEACPBridge {
         /// ``promptUpdatePipeline``: `nil` while no prompt presents the
         /// session, and then no root call is known.
         var promptPresentedToolCalls: ACPPresentedToolCalls?
-        /// The delegated tool calls (`acp:tool:<agent>:<call>`) the client was
-        /// announced with a `tool_call`, by a delegated agent's tool event or
-        /// by a permission request, and whether each still owes the client its
-        /// final state (see `ACPDelegatedToolPresentation.swift`). The
+        /// The delegated tool calls with a row of their own
+        /// (`acp:tool:<agent>:<call>`) the client was announced with a
+        /// `tool_call`, by a delegated agent's tool event or by a permission
+        /// request, and whether each still owes the client its final state
+        /// (see `ACPDelegatedToolPresentation.swift`). The
         /// incarnation's, not a prompt's: a delegated agent keeps working, asks
         /// permissions, and completes its tools outside the prompt that was
         /// running.
@@ -109,12 +110,19 @@ public actor ZenCODEACPBridge {
         /// message (one a previous incarnation of the same session id may have
         /// seen) is never presented.
         var sharedChatPresentationStart = Date()
-        var tasklessObserver: Task<Void, Never>?
+        /// The rows of the session's sub-agents, one per execution, and what
+        /// they owe the client (see `ACPSubAgentRowPresentation.swift`). The
+        /// incarnation's, like the observer and the writer below.
+        var subAgentRows = ACPSubAgentRowPresentation()
+        /// Follows the sub-agent snapshots of the current backend, inside a
+        /// prompt and outside one (see `ACPSubAgentObserver.swift`).
+        var subAgentObserver: ACPSubAgentObserver?
+        /// The latest write of ``subAgentRows``: the next one waits for it.
+        var subAgentWriter: Task<Void, Never>?
         /// The incarnation's observer of the session's task-graph events: it
         /// publishes the plan of a graph that changes while no prompt owns the
         /// presentation (see `ACPTaskGraphObserver.swift`).
         var taskGraphObserver: Task<Void, Never>?
-        var tasklessPresentation = ACPTasklessPresentation()
         var taskPresentation = ACPTaskPresentation()
         /// Transient fence: only cancellation of this workflow prompt may arm recovery.
         var activeWorkflowPromptID: UUID? = nil
@@ -341,8 +349,9 @@ public actor ZenCODEACPBridge {
         // as Start fresh and the prompts waiting for it wake up fenced.
         let taskGraphOffers = cancelAllResumableTaskGraphOffers()
         let sessionIDs = Array(sessions.keys)
-        let tasklessObservers = sessions.values.compactMap(\.tasklessObserver)
-        for observer in tasklessObservers { observer.cancel() }
+        let subAgentObservers = sessions.values.compactMap(\.subAgentObserver?.task)
+        for observer in subAgentObservers { observer.cancel() }
+        let subAgentWriters = sessions.values.compactMap(\.subAgentWriter)
         let taskGraphObservers = sessions.values.compactMap(\.taskGraphObserver)
         for observer in taskGraphObservers { observer.cancel() }
         for sessionID in sessionIDs {
@@ -368,7 +377,8 @@ public actor ZenCODEACPBridge {
         // writer, so latching it here is what makes "nothing is written after
         // shutdown" true regardless of where in-flight work was parked.
         await writer.close()
-        for observer in tasklessObservers { await observer.value }
+        for observer in subAgentObservers { await observer.value }
+        for writer in subAgentWriters { await writer.value }
         for observer in taskGraphObservers { await observer.value }
         for offer in taskGraphOffers { await offer.value }
         await permissionBroker.removeAllCachedDecisions()

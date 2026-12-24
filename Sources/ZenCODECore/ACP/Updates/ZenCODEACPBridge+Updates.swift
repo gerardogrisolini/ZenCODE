@@ -270,12 +270,10 @@ extension ZenCODEACPBridge {
     /// The fields `tool_call` and `tool_call_update` share: the id, the ACP
     /// kind, and the locations the arguments point at.
     ///
-    /// The kind is ``ACPToolKind/of(_:hasFileLocations:)``: `edit` only for a
-    /// call that changes files of the project and names their locations, so the
-    /// client builds the artifact of the changed file (and its diff badge) and
-    /// shows our title on every other row. The completion repeats this kind
-    /// because it repeats the same fields of the same call: same function, same
-    /// input, so the kind never changes between a call and its completion.
+    /// The kind is ``ACPToolKind/of(_:hasFileLocations:)``: what the call
+    /// does, as ACP names it. The completion repeats this kind because it
+    /// repeats the same fields of the same call: same function, same input, so
+    /// the kind never changes between a call and its completion.
     private static func toolCallCommonFields(
         for toolCall: DirectAgentToolCall,
         workingDirectory: URL?

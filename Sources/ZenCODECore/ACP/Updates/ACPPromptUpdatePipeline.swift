@@ -24,8 +24,10 @@
 //  stretch of the same stream: the text of the model, or a block of thought.
 //  It ends, and the next chunk opens a message with a new id, when anything
 //  else visible comes between (a thought, a tool call, a plan, a boundary of a
-//  model round or of the turn). A chunk that already carries an id is a message
-//  of its own and keeps it.
+//  model round or of the turn). A `tool_call_update` changes a row the client
+//  already shows, so the message goes on after it with the same id: a sub-agent
+//  that works while the model writes does not split the text. A chunk that
+//  already carries an id is a message of its own and keeps it.
 //
 
 import Foundation
@@ -178,10 +180,11 @@ final class ACPPromptUpdatePipeline: Sendable {
 
     /// Whether an update of this kind, written between two text chunks, ends
     /// the message they would share: anything the client shows as something
-    /// else. Metadata the client does not show in the conversation does not.
+    /// else after the text. A change of a row already shown does not, nor does
+    /// metadata the client does not show in the conversation.
     private static func interruptsStreamedMessages(_ kind: String?) -> Bool {
         switch kind {
-        case "agent_message_chunk", "agent_thought_chunk",
+        case "agent_message_chunk", "agent_thought_chunk", "tool_call_update",
              "usage_update", "available_commands_update", "config_option_update", "session_info_update":
             return false
         default:

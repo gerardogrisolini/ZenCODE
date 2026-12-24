@@ -35,8 +35,8 @@ import ZenCODERuntime
 ///   presentation of the descriptor with its name when the caller supplies the
 ///   ones the process already knows
 ///   (`DirectAgentToolCall.presented(withKnown:)`); a call without a known
-///   descriptor keeps the generic `other` kind. A call the history never
-///   completed stays as its `tool_call` announced it.
+///   descriptor has no presentation to take its ``ACPToolKind`` from. A call
+///   the history never completed stays as its `tool_call` announced it.
 /// - System messages, the session context leading a history
 ///   (``AgentRuntimeDynamicContext``), and the text a turn appended to its
 ///   prompt (``AgentRuntimeMessage/turnAddition``) are never replayed.

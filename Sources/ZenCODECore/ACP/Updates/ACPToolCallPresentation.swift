@@ -17,10 +17,8 @@
 //  that block before the result. A completion that changed files names the
 //  tool that changed each one before its diff, so a file edited, created, or
 //  deleted always says which tool (and which agent) did it. The `kind` is the
-//  one ``ACPToolKind`` gives the call: `edit` only for a call that changes
-//  files of the project, with their locations, so the client builds the
-//  artifact of the changed file and its diff badge, and `other` for every
-//  other row, whose label the client takes from the title.
+//  one ``ACPToolKind`` gives the call, from what the call does; a client may
+//  draw a label of its own for a kind instead of the title.
 //
 
 import Foundation

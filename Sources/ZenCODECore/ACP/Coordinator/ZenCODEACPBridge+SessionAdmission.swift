@@ -289,12 +289,14 @@ extension ZenCODEACPBridge {
         guard sessions[sessionID]?.epoch == epoch else {
             return
         }
-        sessions[sessionID]?.tasklessObserver?.cancel()
+        sessions[sessionID]?.subAgentObserver?.task.cancel()
         sessions[sessionID]?.taskGraphObserver?.cancel()
         guard let discarded = sessions.removeValue(forKey: sessionID) else {
             return
         }
         dropMCPComposition(sessionID: sessionID, epoch: epoch)
+        await discarded.subAgentObserver?.task.value
+        await discarded.subAgentWriter?.value
         await host.closeSlot(discarded.slotID, runtimeSession: .keep)
     }
 }

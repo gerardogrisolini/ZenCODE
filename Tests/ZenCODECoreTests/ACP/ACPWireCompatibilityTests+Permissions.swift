@@ -164,7 +164,7 @@ extension ACPCompatibilityTests {
 
     /// The `tool_call` that announces a delegated call before its permission:
     /// the fields of the permission of a call the client does not know (id,
-    /// title, locations, `rawInput`), the tool's `name`, the open `other` kind,
+    /// title, locations, `rawInput`), the tool's `name`, the `execute` kind,
     /// `pending`, and no content, with no `_meta`.
     @Test
     func delegatedToolCallAnnouncementMatchesItsPermission() throws {
@@ -177,7 +177,7 @@ extension ACPCompatibilityTests {
 
         #expect(announcement["sessionUpdate"] == .string("tool_call"))
         #expect(announcement["name"] == .string("local.exec"))
-        #expect(announcement["kind"] == .string("other"))
+        #expect(announcement["kind"] == .string("execute"))
         #expect(announcement["status"] == .string("pending"))
         #expect(announcement["content"] == .array([]))
         #expect(announcement["_meta"] == nil)
@@ -233,8 +233,8 @@ extension ACPCompatibilityTests {
     }
 
     /// A `sample.push` removes no file, so the `tool_call` that announces the
-    /// delegated call claims none: it is the open `other` kind, which shows the
-    /// title, and names no location.
+    /// delegated call claims none: it is the `other` kind and names no
+    /// location.
     @Test
     func delegatedDestructiveToolCallAnnouncementClaimsNoFile() throws {
         let request = Self.delegatedPushRequest()
