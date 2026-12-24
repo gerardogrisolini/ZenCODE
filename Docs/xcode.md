@@ -27,11 +27,15 @@ Xcode can run `zen` as an ACP stdio coding agent.
    the session uses the feature's tools, named `xcode.*`, so `zen` opens a
    single connection to Xcode, which asks for the MCP consent once, and the
    changes the tools make to files show their diffs and artifacts like local
-   writes. Without the feature installed, the session uses Xcode's own
+   writes. A read-only profile (`Planner`, `Reviewer`, `Reporter`, or a
+   read-only one of your own) is not given the four tools that change files,
+   `xcode.XcodeWrite`, `xcode.XcodeUpdate`, `xcode.XcodeRM`, and
+   `xcode.XcodeMV`, while the others, `xcode.XcodeMakeDir` included, stay
+   available to it. Without the feature installed, the session uses Xcode's own
    server, with tools named `xcode-tools.*` and no diff or artifact for the
    changes they make to files.
 
-3. Make sure the recommended agents exist. The setup can create `Developer`, `Builder`, `Planner`, `Reviewer`, and `Reporter`.
+3. Make sure the recommended agents exist. The setup can create `Developer`, `Builder`, `Planner`, `Reviewer`, `Reporter`, `Tester`, and `Assistant`.
 4. Verify the executable path:
 
    ```bash
@@ -136,7 +140,7 @@ own skills.
 ## Troubleshooting
 
 - **Xcode cannot start the agent**: use an absolute executable path, not just `zen`.
-- **Xcode tools are unavailable**: install or update `xcode-tools` with `zen --install-features xcode-tools`, keep Xcode open, enable the package in `/tools`, and approve any MCP/automation prompt shown by Xcode.
+- **Xcode tools are unavailable**: install or update `xcode-tools` with `zen --install-features xcode-tools` in Terminal (this also enables the package, so it turns a disabled one back on), keep Xcode open, and approve any MCP/automation prompt shown by Xcode.
 - **No model is configured**: run `zen --setup` in Terminal, then start the session in Xcode again.
 - **“This provider requires authentication” in Xcode 27 beta 3**: update ZenCODE, select **Continue with ZenCODE**, then retry the session. This is an Xcode ACP compatibility acknowledgment, not provider authentication.
 
@@ -306,13 +310,17 @@ that conservative suppression lasts until this ZenCODE process exits**, even if
 the job later finishes: there is no trustworthy end-of-writers signal here.
 Unrelated external writers are outside the in-process attribution guarantee.
 
-Permission dialogs use the root ACP session for delegated requests, with distinct
-per-agent consent keys and root cleanup. Only offered `allow_once`/`allow_always`
-choices authorize; cancellation takes precedence over contradictory selection
-fields. Legacy response envelopes are still decoded, but an invented `allow_*`
-option is not authorization. Full-access policy and persistent local.exec consent
-remain unchanged. Pending tool rows do not claim execution while permission is
-still being requested.
+Permission dialogs use the root ACP session for delegated requests. Only offered
+`allow_once`/`allow_always` choices authorize; cancellation takes precedence over
+contradictory selection fields. Legacy response envelopes are still decoded, but
+an invented `allow_*` option is not authorization. `allow_always` is saved in
+`permissions.json` and holds in every session, folder, and agent; to withdraw
+it, remove it from that file. The paragraph that begins with **Always** in
+[Terminal TUI Commands](zen.md#terminal-tui-commands) says what it covers.
+`reject_always` is not saved: it stays in memory until the root session is
+closed, for that request in its session and folder and, when a delegated agent
+asked, for that agent only. Full-access policy remains unchanged. Pending tool
+rows do not claim execution while permission is still being requested.
 
 The permission of a delegated agent's tool call stays on the root session and
 refers to a call the client knows: the one the agent's tool event announced with
