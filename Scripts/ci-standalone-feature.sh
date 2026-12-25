@@ -7,7 +7,7 @@
 #
 # Usage: Scripts/ci-standalone-feature.sh <package-path> <product>
 #
-# Used by the `standalone-features` and `standalone-features-macos` jobs in
+# Used by the `standalone-features` and `macos` jobs in
 # .github/workflows/ci.yml. Compatible with the Bash 3.2 shipped by macOS.
 set -euo pipefail
 

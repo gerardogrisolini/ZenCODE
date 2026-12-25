@@ -21,6 +21,9 @@ public actor FeaturePersistentProcess {
     /// long the reader may still deliver the child's last events before
     /// `.processEnded` is reported anyway (a grandchild can keep the pipe open).
     private static let exitDrainGrace: Duration = .seconds(2)
+    /// How long a child that was asked to cancel a request may take to answer it
+    /// before it is closed.
+    private static let cancellationGrace: Duration = .seconds(2)
 
     private let executableURL: URL
     private let workingDirectory: URL?
@@ -63,9 +66,28 @@ public actor FeaturePersistentProcess {
     }
 
     struct PendingResponse {
+        /// How much of the request the child can have seen.
+        enum Delivery {
+            case notStarted
+            case writing
+            case written
+        }
+
         let id: UUID
         let continuation: CheckedContinuation<Data, Error>
+        var delivery = Delivery.notStarted
+        /// The caller gave up: whatever answers the request is discarded.
+        var isCancelled = false
     }
+
+    /// A cancelled request that leaves the child usable: it answered in time, or
+    /// never received the request. `response` turns it into `requestCancelled`.
+    struct SettledCancellation: Error {}
+
+    private static let requestCancelled = FeaturePersistentProcessError(
+        kind: .closed,
+        message: "Feature persistent request was cancelled."
+    )
 
     /// Reader tasks must not retain their owner for the lifetime of the child;
     /// otherwise the actor and its task properties form a cycle and `deinit`
@@ -128,6 +150,10 @@ public actor FeaturePersistentProcess {
     /// behind a request without a timeout, which may never end, does it bound the
     /// wait too: the request then fails with `.timedOut` and the child, busy with
     /// the other one, is left alone.
+    ///
+    /// Cancelling the caller asks the child to cancel the request and waits up to
+    /// two seconds for its answer, which is discarded: a child that answers stays
+    /// alive, with the connections it holds, and one that does not is closed.
     public func response(to request: FeaturePersistentRequest, timeout: TimeInterval? = nil) async throws -> Data {
         try await response(to: request, timeout: timeout, startingProcess: true)
     }
@@ -156,6 +182,8 @@ public actor FeaturePersistentProcess {
 
         do {
             return try await exchange(request, timeout: timeout, canStartProcess: startingProcess)
+        } catch is SettledCancellation {
+            throw Self.requestCancelled
         } catch {
             if shouldInvalidate(after: error) {
                 await closeCurrentProcess(
@@ -255,7 +283,7 @@ public actor FeaturePersistentProcess {
 
         if let timeout, timeout > 0 {
             do {
-                return try await withThrowingTaskGroup(of: Data.self) { group in
+                return try await withThrowingTaskGroup(of: Data?.self) { group in
                     group.addTask { [self] in
                         try await self.sendAndAwait(
                             requestID: request.id,
@@ -263,21 +291,31 @@ public actor FeaturePersistentProcess {
                             generation: generation
                         )
                     }
-                    group.addTask {
-                        try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-                        throw FeaturePersistentProcessError(
+                    group.addTask { [self] in
+                        do {
+                            try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                        } catch {
+                            // The request ended, or its caller was cancelled:
+                            // `sendAndAwait` settles both.
+                            return nil
+                        }
+                        let timedOut = FeaturePersistentProcessError(
                             kind: .timedOut,
                             message: "Feature persistent request timed out."
                         )
+                        // Ends the request before the group is cancelled, so a
+                        // timeout never waits for the child to cancel it.
+                        await self.failPendingRequest(id: request.id, error: timedOut)
+                        throw timedOut
                     }
                     defer { group.cancelAll() }
-                    guard let response = try await group.next() else {
-                        throw self.transportError(
-                            kind: .closed,
-                            message: "Feature persistent request ended without a response."
-                        )
+                    for try await case let response? in group {
+                        return response
                     }
-                    return response
+                    throw self.transportError(
+                        kind: .closed,
+                        message: "Feature persistent request ended without a response."
+                    )
                 }
             } catch let error as FeaturePersistentProcessError where error.kind == .timedOut {
                 throw transportError(kind: .timedOut, message: error.message)
@@ -389,35 +427,84 @@ public actor FeaturePersistentProcess {
                     ))
                     return
                 }
+                guard !Task.isCancelled else {
+                    continuation.resume(throwing: SettledCancellation())
+                    return
+                }
                 pendingResponse = PendingResponse(id: requestID, continuation: continuation)
                 Task(name: "Persistent feature request write") { [weak self] in
-                    guard let self else {
-                        return
-                    }
-                    do {
-                        try await self.writePayload(payload, generation: generation)
-                    } catch {
-                        await self.failPendingRequest(
-                            id: requestID,
-                            error: self.transportError(
-                                kind: .closed,
-                                message: "Unable to write to feature persistent process: \(error.localizedDescription)"
-                            )
-                        )
-                    }
+                    await self?.writeRequest(id: requestID, payload: payload, generation: generation)
                 }
             }
         } onCancel: {
             Task(name: "Persistent feature request cancellation") { [weak self] in
-                await self?.failPendingRequest(
-                    id: requestID,
-                    error: FeaturePersistentProcessError(
-                        kind: .closed,
-                        message: "Feature persistent request was cancelled."
-                    )
-                )
+                await self?.cancelPendingRequest(id: requestID, generation: generation)
             }
         }
+    }
+
+    private func writeRequest(id: UUID, payload: Data, generation: UUID) async {
+        // Cancelled before its first byte: the child never hears about it.
+        guard pendingResponse?.id == id else {
+            return
+        }
+        pendingResponse?.delivery = .writing
+        do {
+            try await writePayload(payload, generation: generation)
+        } catch {
+            failPendingRequest(
+                id: id,
+                error: transportError(
+                    kind: .closed,
+                    message: "Unable to write to feature persistent process: \(error.localizedDescription)"
+                )
+            )
+            return
+        }
+        guard pendingResponse?.id == id else {
+            return
+        }
+        pendingResponse?.delivery = .written
+        if pendingResponse?.isCancelled == true {
+            await writeCancellation(ofRequest: id, generation: generation)
+        }
+    }
+
+    /// The caller of the request `id` was cancelled. The slot stays taken until
+    /// the child answers the request, or is closed because it did not in time.
+    private func cancelPendingRequest(id: UUID, generation: UUID) async {
+        guard let pending = pendingResponse, pending.id == id, !pending.isCancelled else {
+            return
+        }
+        guard !isClosing else {
+            failPendingRequest(id: id, error: Self.requestCancelled)
+            return
+        }
+        guard pending.delivery != .notStarted else {
+            failPendingRequest(id: id, error: SettledCancellation())
+            return
+        }
+        pendingResponse?.isCancelled = true
+        Task(name: "Persistent feature cancellation grace") { [weak self] in
+            try? await Task.sleep(for: Self.cancellationGrace)
+            await self?.failPendingRequest(id: id, error: Self.requestCancelled)
+        }
+        // A request still being written is followed by its cancellation in
+        // `writeRequest`: the two frames must not mix.
+        if pending.delivery == .written {
+            await writeCancellation(ofRequest: id, generation: generation)
+        }
+    }
+
+    /// A failed write is not reported: the request is then answered, or ends
+    /// with the grace of the cancellation.
+    private func writeCancellation(ofRequest id: UUID, generation: UUID) async {
+        guard let frame = try? FeatureProcessProtocol.renderJSON(
+            FeaturePersistentRequest(id: id, operation: .cancel)
+        ) else {
+            return
+        }
+        try? await writePayload(frame + Data("\n".utf8), generation: generation, whilePending: id)
     }
 
     func streamClosed(_ stream: OutputStreamKind, generation: UUID) {
@@ -491,10 +578,11 @@ public actor FeaturePersistentProcess {
         failCurrentRequest(error)
     }
 
+    /// A cancelled request always ends with the error of its cancellation.
     func failCurrentRequest(_ error: Error) {
         let pending = pendingResponse
         pendingResponse = nil
-        pending?.continuation.resume(throwing: error)
+        pending?.continuation.resume(throwing: pending?.isCancelled == true ? Self.requestCancelled : error)
     }
 
     func appendDiagnostic(_ chunk: Data) {

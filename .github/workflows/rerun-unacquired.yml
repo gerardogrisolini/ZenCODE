@@ -1,0 +1,40 @@
+name: Rerun jobs without a runner
+
+# GitHub cancels a macOS job that gets no runner within 15 minutes, and the run
+# fails although nothing failed (actions/runner-images#15291). This workflow runs
+# those jobs again until a runner takes them. A job that ran and failed is left
+# alone. See Scripts/ci-rerun-unacquired.sh.
+#
+# A `workflow_run` workflow always runs from the default branch, so neither this
+# file nor the script comes from the pull request that is being checked.
+
+on:
+  workflow_run:
+    workflows: [CI, Release]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+# One follower per run: a second one waits, and then finds nothing to do.
+concurrency:
+  group: rerun-unacquired-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: Rerun jobs without a runner
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-24.04
+    # 20 attempts of 15 minutes, under the 6 hours GitHub allows a job.
+    timeout-minutes: 355
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Follow the run until its jobs get a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: Scripts/ci-rerun-unacquired.sh "$RUN_ID"

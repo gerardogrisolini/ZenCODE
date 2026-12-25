@@ -21,6 +21,9 @@ public enum FeaturePersistentService {
         descriptor: FileHandle.standardOutput.fileDescriptor
     )
     private static let maximumRequestFrameBytes = 16 * 1024 * 1024
+    /// How long a request cancelled by EOF may still run before the service ends
+    /// without it.
+    private static let cancellationGrace: Duration = .seconds(2)
 
     /// Sends an event to the host over the persistent channel.
     ///
@@ -48,6 +51,12 @@ public enum FeaturePersistentService {
     /// Serves requests serially from standard input until EOF or a shutdown
     /// frame. Serial execution protects stateful feature integrations (notably
     /// MCP clients) and ensures one response frame corresponds to one request.
+    ///
+    /// `handler` runs in a task of its own, so that input is read while it works:
+    /// a cancel frame for its request, or EOF, cancels that task. The handler
+    /// still answers, or throws. At EOF, `shutdown` runs once the handler ended,
+    /// or after two seconds if it ignores the cancellation; only then can the two
+    /// overlap, just before the process ends.
     public static func run(
         handler: @escaping (FeaturePersistentRequest) async throws -> Data,
         shutdown: @escaping () async -> Void = {}
@@ -56,15 +65,42 @@ public enum FeaturePersistentService {
         // A host that stopped reading must surface as a failed write (so `emit`
         // can say false), not kill the process before it can run `shutdown`.
         FeatureProcessDescriptors.ignoreSIGPIPEOnce()
-        setNonBlocking(FileHandle.standardInput.fileDescriptor)
         standardOutput.open()
         defer { standardOutput.close() }
+        await serve(
+            input: FileHandle.standardInput.fileDescriptor,
+            output: standardOutput,
+            handler: handler,
+            shutdown: shutdown
+        )
+        #else
+        _ = handler
+        await shutdown()
+        #endif
+    }
 
+    #if canImport(Darwin) || canImport(Glibc) || canImport(Musl)
+    /// `run` on the given descriptors, so tests can serve a pipe.
+    package static func serve(
+        input inputDescriptor: Int32,
+        output: FeaturePersistentOutput,
+        handler: @escaping (FeaturePersistentRequest) async throws -> Data,
+        shutdown: @escaping () async -> Void
+    ) async {
+        setNonBlocking(inputDescriptor)
+        var queue = FeaturePersistentRequestQueue()
+        var shutdownFrame: Data?
         var lineBuffer = Data()
         var scratch = [UInt8](repeating: 0, count: 16_384)
-        let inputDescriptor = FileHandle.standardInput.fileDescriptor
 
-        while !Task.isCancelled {
+        reading: while !Task.isCancelled {
+            if let shutdownFrame, queue.isIdle {
+                // A shutdown request is acknowledged by `handle`, then the
+                // protocol has no more useful work to do on this connection.
+                await handle(frame: shutdownFrame, output: output, handler: handler, shutdown: shutdown)
+                return
+            }
+
             let bytesRead = scratch.withUnsafeMutableBytes { rawBuffer -> Int in
                 guard let baseAddress = rawBuffer.baseAddress else {
                     return 0
@@ -73,65 +109,74 @@ public enum FeaturePersistentService {
             }
 
             if bytesRead > 0 {
+                // After a shutdown frame only EOF still counts.
+                guard shutdownFrame == nil else {
+                    continue
+                }
                 lineBuffer.append(contentsOf: scratch[0 ..< bytesRead])
                 guard lineBuffer.count <= maximumRequestFrameBytes else {
-                    await shutdown()
-                    return
+                    break reading
                 }
 
                 while let newline = lineBuffer.firstIndex(of: 0x0A) {
                     let frame = lineBuffer.subdata(in: lineBuffer.startIndex ..< newline)
                     lineBuffer.removeSubrange(lineBuffer.startIndex ... newline)
-                    guard !frame.isEmpty else {
+                    guard let request = try? JSONDecoder().decode(FeaturePersistentRequest.self, from: frame) else {
                         continue
                     }
-                    await handle(frame: frame, output: standardOutput, handler: handler, shutdown: shutdown)
-                    // A shutdown request is acknowledged by `handle`, then the
-                    // protocol has no more useful work to do on this connection.
-                    if let request = try? JSONDecoder().decode(
-                        FeaturePersistentRequest.self,
-                        from: frame
-                    ), request.operation == .shutdown {
-                        return
+                    switch request.operation {
+                    case .cancel:
+                        if queue.cancel(request.id) {
+                            respond(
+                                FeaturePersistentResponse(
+                                    id: request.id,
+                                    responseData: nil,
+                                    error: "The request was cancelled before it started."
+                                ),
+                                to: output
+                            )
+                        }
+                    case .shutdown:
+                        shutdownFrame = frame
+                        continue reading
+                    case .listTools, .invoke, .preflight:
+                        // Safe although `handler` is not `Sendable`: the queue
+                        // never runs two requests at once, and this task does not
+                        // call it.
+                        nonisolated(unsafe) let handler = handler
+                        queue.append(id: request.id) {
+                            await answer(request, output: output, handler: handler)
+                        }
                     }
                 }
                 continue
             }
 
             if bytesRead == 0 {
-                await shutdown()
-                return
+                break
             }
 
             let capturedErrno = errno
             if capturedErrno == EINTR {
                 continue
             }
-            if capturedErrno == EAGAIN || capturedErrno == EWOULDBLOCK {
-                do {
-                    // This loop can remain idle for an entire agent session, so
-                    // keep polling responsive without waking hundreds of times
-                    // per second when no request is pending.
-                    try await Task.sleep(for: .milliseconds(20))
-                } catch {
-                    await shutdown()
-                    return
-                }
-                continue
+            guard capturedErrno == EAGAIN || capturedErrno == EWOULDBLOCK else {
+                break
             }
-
-            await shutdown()
-            return
+            do {
+                // This loop can remain idle for an entire agent session, so
+                // keep polling responsive without waking hundreds of times
+                // per second when no request is pending.
+                try await Task.sleep(for: .milliseconds(20))
+            } catch {
+                break
+            }
         }
 
+        await queue.cancelAll(waitingAtMost: cancellationGrace)
         await shutdown()
-        #else
-        _ = handler
-        await shutdown()
-        #endif
     }
 
-    #if canImport(Darwin) || canImport(Glibc) || canImport(Musl)
     /// Handles one request frame and writes its response (or the shutdown
     /// acknowledgement) through `output`.
     package static func handle(
@@ -145,15 +190,26 @@ public enum FeaturePersistentService {
             return
         }
 
-        if request.operation == .shutdown {
+        switch request.operation {
+        case .shutdown:
             // Complete feature-owned cleanup (for example, disconnecting an MCP
             // bridge) before acknowledging shutdown. Once the parent receives
             // the acknowledgement it may terminate this process immediately.
             await shutdown()
             respond(FeaturePersistentResponse(id: request.id, responseData: Data()), to: output)
+        case .cancel:
+            // Only `serve` knows the request it is about.
             return
+        case .listTools, .invoke, .preflight:
+            await answer(request, output: output, handler: handler)
         }
+    }
 
+    private static func answer(
+        _ request: FeaturePersistentRequest,
+        output: FeaturePersistentOutput,
+        handler: (FeaturePersistentRequest) async throws -> Data
+    ) async {
         do {
             let responseData = try await handler(request)
             try writeResponse(FeaturePersistentResponse(id: request.id, responseData: responseData), to: output)

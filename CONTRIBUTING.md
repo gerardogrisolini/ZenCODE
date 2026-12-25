@@ -68,14 +68,16 @@ macOS 26 and SwiftUI.
 
 The feature packages (`Sources/Features/*`) build separately. The CI
 job `standalone-features` builds each of them on Linux, one job per feature,
-and checks its `--list-tools` output. The job `standalone-features-macos` does
-the same on macOS for every feature, one after the other in a single job. A CI
-run keeps to 2 macOS jobs (this one and `macos`): a GitHub Free account gets at
-most 5 concurrent macOS jobs, and GitHub cancels a macOS job that does not get a
-runner within 15 minutes. Both feature jobs use
-`Scripts/ci-standalone-feature.sh`, which you can run locally with the package
-path and the product name. If a package gains a test target, the script runs its
-tests too.
+and checks its `--list-tools` output. The job `macos` does the same on macOS for
+every feature, one after the other. Both use `Scripts/ci-standalone-feature.sh`,
+which you can run locally with the package path and the product name. If a
+package gains a test target, the script runs its tests too.
+
+`macos` is the only macOS job of a CI run, on purpose: GitHub cancels a macOS job
+that gets no runner within 15 minutes, so add a step to it rather than a second
+job. The workflow `rerun-unacquired.yml` runs a job that got no runner again, up
+to 20 attempts; a job that ran and failed is never run again. See
+[Docs/release.md](Docs/release.md).
 
 `Scripts/test-all.sh` runs `swift test` for the root package, ZenCRON and
 features with test targets (ConfluenceTools, GitTools, SwiftTools and, on macOS,
@@ -150,8 +152,8 @@ validation gate moves.
   starve every other suite. Do not exec a fixture the test has just written
   either: a sibling test forking at that moment can fail the exec with "Text
   file busy". Feature packages are built by their own CI jobs
-  (`standalone-features` on Linux, `standalone-features-macos` on macOS), which
-  is where their build coverage lives.
+  (`standalone-features` on Linux, `macos` on macOS), which is where their build
+  coverage lives.
 - Never turn local runtime state (`~/.zencode`, or `ZENCODE_SUPPORT_DIRECTORY`)
   into repository fixtures.
 

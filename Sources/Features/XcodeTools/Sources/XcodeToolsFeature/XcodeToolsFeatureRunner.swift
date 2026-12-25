@@ -201,6 +201,11 @@ struct XcodeFeatureConfiguration: MCPFeatureConfiguration, PersistentMCPFeatureC
     /// not mistake an ordinary cancellation or rejection for a consent problem.
     private func isXcodeConsentDenied(_ error: Error) -> Bool {
         if let clientError = error as? MCPClientError {
+            // The transport policy has already turned a refused consent into
+            // `authorizationRequired`: a server error left is the tool's own.
+            if case .serverError = clientError {
+                return false
+            }
             return clientError.indicatesPermissionDenied
         }
         if error is CancellationError || error is XcodeFeatureError {
@@ -247,6 +252,10 @@ actor XcodePersistentMCPFeatureSession: MCPFeaturePersistentSession {
             return ToolDescriptor.canonicalized(publicTools).map(
                 XcodeToolsFeatureRunner.featureToolDescriptor(for:)
             )
+        } catch let error as CancellationError {
+            // The consent request may still be open in Xcode: keep the connection
+            // it belongs to for the next discovery.
+            throw error
         } catch {
             await discardExecutor()
             throw error

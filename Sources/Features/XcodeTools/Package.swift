@@ -36,7 +36,8 @@ let package = Package(
             dependencies: [
                 "XcodeToolsFeature",
                 .product(name: "FeatureKit", package: "ZenCODE"),
-                .product(name: "ToolCore", package: "ZenCODE")
+                .product(name: "ToolCore", package: "ZenCODE"),
+                .product(name: "FeatureMCPBridgeKit", package: "ZenCODE")
             ],
             swiftSettings: memberImportVisibilitySettings
         )

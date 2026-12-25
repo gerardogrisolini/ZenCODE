@@ -280,7 +280,10 @@ final class ACPSubAgentTestSession: Sendable {
     }
 
     /// Sends a shared-chat message, from the coordinator when `senderID` is
-    /// `nil`.
+    /// `nil`. The reader of a running prompt may claim it before the tool call
+    /// that follows does, and still be writing it when that call returns: what
+    /// the message puts on the wire is awaited (`transport.wait`), not read at
+    /// once.
     func send(_ text: String, from senderID: String? = nil, to destination: AgentSharedChat.Destination) async throws {
         let chat = try await runtime.sharedChat
         _ = try await chat.registerCoordinator(roomID: sessionID)

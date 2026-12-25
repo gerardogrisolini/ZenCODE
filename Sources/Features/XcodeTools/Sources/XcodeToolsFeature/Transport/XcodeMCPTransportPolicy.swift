@@ -35,17 +35,22 @@ public nonisolated enum XcodeMCPTransportPolicy {
         )
     }
 
+    /// A classified event ends the bridge, and Xcode asks the user again for every
+    /// new one. So the words of a refusal count only while the connection is being
+    /// authorized: during a tool call they are the tool's own output or error.
     private static func authorizationError(
         for event: LocalMCPTransportEvent
     ) -> MCPClientError? {
         switch event.kind {
         case .stderr:
-            return messageLooksLikeConsentDenied(event.message)
+            return isAwaitingAuthorization(event)
+                && messageLooksLikeConsentDenied(event.message)
                 ? XcodeMCPServerConfiguration.authorizationError()
                 : nil
 
         case .stdout:
-            return bridgeOutputLooksLikeConsentDenied(event.message)
+            return isAwaitingAuthorization(event)
+                && bridgeOutputLooksLikeConsentDenied(event.message)
                 ? XcodeMCPServerConfiguration.authorizationError()
                 : nil
 
@@ -61,7 +66,8 @@ public nonisolated enum XcodeMCPTransportPolicy {
                 return nil
             }
             if event.requestMethod == "tools/list"
-                || messageLooksLikeConsentDenied(event.message)
+                || (event.requestMethod == "initialize"
+                    && messageLooksLikeConsentDenied(event.message))
                 || bridgeErrorLooksLikeConsentDenied(
                     message: event.message,
                     code: event.errorCode
@@ -76,7 +82,9 @@ public nonisolated enum XcodeMCPTransportPolicy {
                 : nil
 
         case .unroutedMessage:
-            return hasPendingToolsList(event)
+            // Without an error it is a notification, or the late answer to a
+            // request that was cancelled.
+            return hasPendingToolsList(event) && event.errorCode != nil
                 ? XcodeMCPServerConfiguration.authorizationError()
                 : nil
 
@@ -100,6 +108,11 @@ public nonisolated enum XcodeMCPTransportPolicy {
         @unknown default:
             return nil
         }
+    }
+
+    /// Xcode asks for the consent while one of these requests is pending.
+    private static func isAwaitingAuthorization(_ event: LocalMCPTransportEvent) -> Bool {
+        hasPendingToolsList(event) || event.pendingRequestMethods.contains("initialize")
     }
 
     private static func hasPendingToolsList(_ event: LocalMCPTransportEvent) -> Bool {

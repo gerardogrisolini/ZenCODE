@@ -2198,6 +2198,14 @@ The transport is opt-in and internal: the one-shot `--list-tools` and
 sent only for a tool that declares `requiresPreflight`. The process answers one
 request at a time. The timeout of a request starts when it is sent, but behind a
 request without one, such as the tool list of a session, it also bounds the wait.
+When the caller of a request is cancelled, the host sends a `cancel` frame with
+the id of that request and waits up to two seconds for its answer, which it
+discards: a process that answers stays alive, with the connections it holds, and
+one that does not is closed. The service reads its input while a request runs: a
+`cancel` frame cancels that request, or answers a queued one with an error
+without running it, and the end of the input cancels what runs and ends the
+process, after at most two seconds for a request that ignores the cancellation. A
+feature that predates `cancel` skips the frame.
 `xcode-tools`
 uses this mode so its package-local MCP executor and Xcode consent live for the
 whole ZenCODE session instead of being recreated for every tool call.
@@ -3225,7 +3233,8 @@ features keep doing until they are updated. For source integrators,
 `ChatToolConsentAuthorizer.gatedToolNames`, and
 `LocalExecPermissionAuthorizer.gatedToolNames` are removed: the authorizers ask
 every request they receive, whatever tool it names, unless an earlier decision
-covers it. `FeaturePersistentRequest.Operation` has the new case `preflight`.
+covers it. `FeaturePersistentRequest.Operation` has the new cases `preflight` and
+`cancel`.
 
 The interactive setup now starts only with `zen --setup`. The terminal command
 `/setup` was intentionally removed and answers as an unknown command.

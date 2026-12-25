@@ -58,6 +58,7 @@ struct FeaturePersistentRequestCompatibilityTests {
             hostGatedToolName: "desktop.run"
         )
         let shutdown = FeaturePersistentRequest(id: Self.requestID, operation: .shutdown)
+        let cancel = FeaturePersistentRequest(id: Self.requestID, operation: .cancel)
 
         #expect(
             String(decoding: try FeatureProcessProtocol.renderJSON(plain), as: UTF8.self)
@@ -70,6 +71,10 @@ struct FeaturePersistentRequestCompatibilityTests {
         #expect(
             String(decoding: try FeatureProcessProtocol.renderJSON(shutdown), as: UTF8.self)
                 == #"{"id":"A40E5E3E-883C-439A-825E-BB87C6E3A34C","operation":"shutdown"}"#
+        )
+        #expect(
+            String(decoding: try FeatureProcessProtocol.renderJSON(cancel), as: UTF8.self)
+                == #"{"id":"A40E5E3E-883C-439A-825E-BB87C6E3A34C","operation":"cancel"}"#
         )
     }
 

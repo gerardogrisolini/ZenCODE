@@ -8,7 +8,10 @@ import Musl
 #endif
 
 extension FeaturePersistentProcess {
-    func writePayload(_ payload: Data, generation: UUID) async throws {
+    /// With `requestID`, nothing is written once that request is no longer the
+    /// pending one, so a frame about it never lands inside the next request. Such
+    /// a frame must fit in one pipe write, which is whole or not at all.
+    func writePayload(_ payload: Data, generation: UUID, whilePending requestID: UUID? = nil) async throws {
         #if canImport(Darwin) || canImport(Glibc) || canImport(Musl)
         guard self.generation == generation,
               let inputHandle else {
@@ -21,6 +24,9 @@ extension FeaturePersistentProcess {
             try Task.checkCancellation()
             guard self.generation == generation else {
                 throw transportError(kind: .closed, message: "Feature persistent process was replaced during write.")
+            }
+            if let requestID, pendingResponse?.id != requestID {
+                return
             }
 
             let bytesWritten = payload.withUnsafeBytes { rawBuffer -> Int in
@@ -47,6 +53,7 @@ extension FeaturePersistentProcess {
         #else
         _ = payload
         _ = generation
+        _ = requestID
         throw transportError(kind: .unavailable, message: "Persistent feature processes are unavailable on this platform.")
         #endif
     }
@@ -158,7 +165,9 @@ extension FeaturePersistentProcess {
             }
             let pending = pendingResponse
             pendingResponse = nil
-            if let error = response.error, !error.isEmpty {
+            if pending?.isCancelled == true {
+                pending?.continuation.resume(throwing: SettledCancellation())
+            } else if let error = response.error, !error.isEmpty {
                 pending?.continuation.resume(throwing: transportError(kind: .remote, message: error))
             } else if let responseData = response.responseData {
                 pending?.continuation.resume(returning: responseData)

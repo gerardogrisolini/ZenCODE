@@ -51,11 +51,14 @@ struct FeaturePersistentProcessLifecycleTests {
         )
     }
 
-    private static func invokeRequest(_ toolName: String = "sample.run") -> FeaturePersistentRequest {
+    private static func invokeRequest(
+        _ toolName: String = "sample.run",
+        inputData: Data = Data("{}".utf8)
+    ) -> FeaturePersistentRequest {
         FeaturePersistentRequest(
             operation: .invoke,
             toolName: toolName,
-            inputData: Data("{}".utf8),
+            inputData: inputData,
             hostGatedToolName: nil,
             hostAcceptsEvents: true
         )
@@ -291,6 +294,121 @@ struct FeaturePersistentProcessLifecycleTests {
                 #expect(!error.message.contains("busy with another request"))
             }
         }
+    }
+
+    // MARK: - Cancellation
+
+    /// Expects `request` to end with the error of a cancelled caller.
+    private static func expectCancelled(
+        _ request: Task<Data, any Error>,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) async {
+        await #expect(sourceLocation: sourceLocation) {
+            try await request.value
+        } throws: { error in
+            guard let error = error as? FeaturePersistentProcessError else { return false }
+            return error.kind == .closed && error.message == "Feature persistent request was cancelled."
+        }
+    }
+
+    /// The child answers the cancelled request, with an error here: the answer is
+    /// discarded and the same child serves the next request.
+    @Test(arguments: [nil, 30] as [TimeInterval?])
+    func cancellingARequestKeepsAChildThatAnswersIt(timeout: TimeInterval?) async throws {
+        let fixture = try Self.makeEventFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let log = EventLog()
+        let process = Self.loggedProcess(fixture, log)
+
+        let request = Task { try await process.response(to: Self.invokeRequest("cancellable"), timeout: timeout) }
+        #expect(try await Self.waitUntil { log.events.count == 1 })
+        let child = try #require(await process.processIdentifier)
+        request.cancel()
+        await Self.expectCancelled(request)
+
+        #expect(await process.processIdentifier == child)
+        let next = try await process.response(to: Self.invokeRequest(), timeout: 30)
+        #expect(next == Data("ok".utf8))
+        #expect(await process.processIdentifier == child)
+        #expect(log.endedCount == 0)
+        await process.shutdown()
+    }
+
+    /// The child reads the cancellation and does not answer: it gets the whole
+    /// grace, then it is closed and the next request starts another one.
+    @Test(arguments: [nil, 30] as [TimeInterval?])
+    func cancellingARequestClosesAChildThatIgnoresIt(timeout: TimeInterval?) async throws {
+        let fixture = try Self.makeEventFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let log = EventLog()
+        let process = Self.loggedProcess(fixture, log)
+
+        let request = Task { try await process.response(to: Self.invokeRequest("silent"), timeout: timeout) }
+        #expect(try await Self.waitUntil { log.events.count == 1 })
+        let child = try #require(await process.processIdentifier)
+        let cancelled = ContinuousClock.now
+        request.cancel()
+        await Self.expectCancelled(request)
+
+        #expect(ContinuousClock.now - cancelled >= .seconds(2))
+        #expect(log.events == [.event(Self.tick), .event(Self.tock), .processEnded])
+        let next = try await process.response(to: Self.invokeRequest(), timeout: 30)
+        #expect(next == Data("ok".utf8))
+        #expect(await process.processIdentifier != child)
+        await process.shutdown()
+    }
+
+    /// Closing the session does not wait for the grace of a cancelled request:
+    /// the error is the one of the closed session.
+    @Test
+    func shutdownInterruptsTheWaitForACancelledRequest() async throws {
+        let fixture = try Self.makeEventFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let log = EventLog()
+        let process = Self.loggedProcess(fixture, log)
+
+        let request = Task { try await process.response(to: Self.invokeRequest("silent")) }
+        #expect(try await Self.waitUntil { log.events.count == 1 })
+        request.cancel()
+        // The child has read the cancellation, so the wait has begun.
+        #expect(try await Self.waitUntil { log.events.count == 2 })
+        await process.shutdown()
+
+        await #expect {
+            try await request.value
+        } throws: { error in
+            (error as? FeaturePersistentProcessError)?.message == "Feature persistent session closed."
+        }
+        #expect(log.endedCount == 1)
+    }
+
+    /// Cancelled before, during, or after its write, and with an input larger
+    /// than a pipe holds, a request never costs the child that would answer it.
+    @Test
+    func aRequestCancelledAtAnyMomentKeepsTheChild() async throws {
+        let fixture = try Self.makeEventFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let process = FeaturePersistentProcess(executableURL: fixture.executable, workingDirectory: fixture.root)
+        _ = try await process.response(to: Self.invokeRequest(), timeout: 30)
+        let child = try #require(await process.processIdentifier)
+
+        let largeInput = Data(repeating: 0x20, count: 100_000)
+        for round in 0 ..< 40 {
+            let inputData = round.isMultiple(of: 8) ? largeInput : Data("{}".utf8)
+            let request = Task {
+                try await process.response(to: Self.invokeRequest(inputData: inputData), timeout: 30)
+            }
+            for _ in 0 ..< round {
+                await Task.yield()
+            }
+            request.cancel()
+            _ = await request.result
+        }
+
+        let next = try await process.response(to: Self.invokeRequest(), timeout: 30)
+        #expect(next == Data("ok".utf8))
+        #expect(await process.processIdentifier == child)
+        await process.shutdown()
     }
 
     @Test

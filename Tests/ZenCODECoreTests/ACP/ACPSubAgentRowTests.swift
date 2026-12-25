@@ -219,6 +219,10 @@ struct ACPSubAgentRowTests {
             try await session.send("The parser is broken.", from: agentID, to: .coordinator)
             try await session.send("Look at the lexer.", to: .direct([agentID]))
             await root.run(Self.build, result: Self.ok)
+            await session.transport.wait {
+                let activity = session.rows()[session.rowID(of: worker)]?.texts.first ?? ""
+                return activity.contains("The parser is broken.") && activity.contains("Look at the lexer.")
+            }
             let activity = try #require(try session.row(of: worker).texts.first)
             #expect(activity.contains("→ Coordinator**\n\nThe parser is broken."))
             #expect(activity.contains("→ Worker**\n\nLook at the lexer."))
@@ -226,6 +230,8 @@ struct ACPSubAgentRowTests {
 
             try await session.send("May I delete it?", from: agentID, to: .operator)
             await root.run(Self.read, result: Self.ok)
+            // The row is written before the message on its own.
+            await session.transport.wait { !session.messages().isEmpty }
             #expect(try session.row(of: worker).texts.first?.contains("May I delete it?") == true)
             #expect(session.messages().count == 1)
             #expect(session.messages().first?.contains("→ Operator**\n\nMay I delete it?") == true)
@@ -249,6 +255,9 @@ struct ACPSubAgentRowTests {
             let woken = try await session.nextAgentTurn()
             #expect(woken.prompt.contains("One more thing."))
             await root.run(Self.read, result: Self.ok)
+            await session.transport.wait {
+                session.rows()[session.rowID(of: worker, execution: 2)]?.texts.first?.contains("One more thing.") == true
+            }
             #expect(try session.row(of: worker, execution: 2).texts.first?.contains("One more thing.") == true)
             woken.finish("Second answer.")
             #expect(try await session.finalRow(of: worker, execution: 2).texts.last == "Second answer.")
@@ -258,10 +267,12 @@ struct ACPSubAgentRowTests {
             // The row of the sender is over: the message is on its own.
             try await session.send("I forgot this.", from: agentID, to: .coordinator)
             await root.run(Self.build, result: Self.ok)
+            await session.transport.wait { !session.messages().isEmpty }
             #expect(session.messages().count == 1)
             #expect(session.messages().first?.contains("I forgot this.") == true)
             root.finish("")
             await request.value
+            #expect(session.messages().count == 1)
         }
     }
 

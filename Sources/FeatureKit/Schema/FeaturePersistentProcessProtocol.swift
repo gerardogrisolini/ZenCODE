@@ -13,6 +13,10 @@ public struct FeaturePersistentRequest: Codable, Sendable {
         /// feature that predates this operation declares no such tool.
         case preflight
         case shutdown
+        /// Asks to stop the request whose `id` this frame carries. The frame has
+        /// no answer of its own: that request still gets its one response, or an
+        /// error. A feature that predates this operation skips the frame.
+        case cancel
     }
 
     public let id: UUID

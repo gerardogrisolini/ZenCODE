@@ -51,18 +51,27 @@ but it is not a reproducible release input.
 
 The **CI** and **Release** workflows require Swift 6.4 or newer. Linux jobs use
 Ubuntu 24.04 on x86_64 and arm64 with `swift:6.4-noble`; that published image tag
-has both architectures. All macOS jobs, including the standalone feature job, use
-GitHub's arm64 `xcode-27` runner with Xcode 27 and Swift 6.4, generally available
-since 2026-10-15. Runner selection is not evidence that ZenCODE's hosted gates
-pass; macOS CI and release builds must not be considered validated until those
-gates succeed.
+has both architectures. All macOS jobs use GitHub's arm64 `xcode-27` runner with
+Xcode 27 and Swift 6.4, generally available since 2026-10-15. Runner selection is
+not evidence that ZenCODE's hosted gates pass; macOS CI and release builds must
+not be considered validated until those gates succeed.
 
-A GitHub Free account gets at most 5 concurrent macOS jobs. A CI run therefore
-uses 2 macOS jobs (`macos`, which also tests and builds ZenCRON and builds
-ZenApp, and one job that checks the standalone features one after the other), so
-the macOS Release gate fits next to it. GitHub also cancels a macOS job that does
-not get a runner within 15 minutes (actions/runner-images#15291), so fewer jobs
-mean fewer chances of a cancellation. The feature matrix is generated on Linux.
+GitHub cancels a macOS job that does not get a runner within 15 minutes
+(actions/runner-images#15291), and the run fails although nothing failed; no
+workflow setting extends that wait. Two measures keep it from needing attention:
+
+- A CI run has a single macOS job, `macos`, which also tests and builds ZenCRON,
+  checks the standalone features one after the other, and builds ZenApp. A
+  Release run has one too, its macOS gate.
+- The workflow `rerun-unacquired.yml` follows a failed **CI** or **Release** run
+  and runs the jobs that got no runner again, up to 20 attempts (about 5 hours).
+  The run is red between one attempt and the next, and ends with the real
+  outcome; `publish-release` follows as soon as the macOS gate passes. A job that
+  got a runner and failed is never run again, and neither is a run superseded by
+  a newer one of the same branch. After the last attempt, use **Re-run failed
+  jobs** by hand.
+
+The feature matrix is generated on Linux.
 
 The platform gates use the resolved lockfile without updating it, run the full
 non-live test suite, and build `ZenCODECore` and the release `zen` product. CI also

@@ -160,7 +160,8 @@ public enum FeatureRunner {
                     FeatureErrorResponse(error: error.localizedDescription)
                 )
             }
-        case .shutdown:
+        case .shutdown, .cancel:
+            // Handled by `FeaturePersistentService`, never passed on.
             return Data()
         }
     }

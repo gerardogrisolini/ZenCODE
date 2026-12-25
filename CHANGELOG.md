@@ -134,6 +134,12 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `preflight`.
 - **Integrators:** a `FeaturePersistentProcess` request with a timeout waits at
   most that long behind a request without one, then fails with `.timedOut`.
+- The CI now runs a single macOS job per run instead of 2, and runs it again by
+  itself when GitHub finds no runner for it within 15 minutes
+  (actions/runner-images#15291), up to 20 attempts; the same holds for the macOS
+  gate of a release. The `macos` job also checks the standalone features, and the
+  `standalone-features-macos` job no longer exists. The new workflow
+  `rerun-unacquired.yml` never runs a job again that ran and failed.
 
 ### Security
 
@@ -172,6 +178,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
   checkout's catalog already holds.
 - **Clean support directory** splits paths byte by byte, so a symbolic link
   before a name that starts with a combining mark is found and left in place.
+- **Xcode tools:** Xcode no longer asks again to allow the connection after you
+  stop a call or after an ordinary error of a tool: ZenCODE used to close the
+  connection it had. A `zen` that is terminated no longer leaves one open. Update
+  the installed Xcode feature to apply it.
 
 ## [11.1.0] - 2026-12-23
 

@@ -3,8 +3,8 @@ import Foundation
 /// Lists the standalone feature packages the CI has to check on one platform.
 ///
 /// The Linux matrix is the JSON consumed by `fromJSON` in `.github/workflows/ci.yml`.
-/// The macOS features run in a single job, one after the other, so they use the
-/// TSV format. See the comment on `standalone-features-macos` in that workflow.
+/// The macOS features run in the only macOS job, one after the other, so they use
+/// the TSV format. See the comment on `macos` in that workflow.
 @main
 enum FeatureCIMatrix {
     struct Entry: Codable {

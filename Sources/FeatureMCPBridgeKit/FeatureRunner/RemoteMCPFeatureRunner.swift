@@ -300,7 +300,8 @@ public enum RemoteMCPFeatureRunner {
                             error: "\(configuration.featureName) tools do not support a preflight."
                         )
                     )
-                case .shutdown:
+                case .shutdown, .cancel:
+                    // Handled by `FeaturePersistentService`, never passed on.
                     return Data()
                 }
             },
