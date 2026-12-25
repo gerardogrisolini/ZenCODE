@@ -62,7 +62,7 @@ enum FeatureCIMatrix {
                         feature: feature.id,
                         product: feature.productName,
                         packagePath: feature.sourceRelativePath,
-                        // The xcode-27 arm64 preview is explicitly accepted; see Docs/release.md.
+                        // xcode-27 is GitHub's arm64 image with Xcode 27; see Docs/release.md.
                         os: "xcode-27",
                         platform: "macos",
                         container: ""

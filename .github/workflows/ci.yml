@@ -90,7 +90,7 @@ jobs:
   # Release gate macOS job of release.yml fits next to it.
   standalone-features-macos:
     name: Standalone features (macOS)
-    # The xcode-27 arm64 preview is explicitly accepted; see Docs/release.md.
+    # xcode-27 is GitHub's arm64 image with Xcode 27; see Docs/release.md.
     runs-on: xcode-27
     timeout-minutes: 90
     steps:
@@ -134,8 +134,8 @@ jobs:
           echo "All standalone features passed on macOS."
 
   macos:
-    name: macOS (Xcode 27 preview, Swift 6.4)
-    # The xcode-27 arm64 preview is explicitly accepted; see Docs/release.md.
+    name: macOS (Xcode 27, Swift 6.4)
+    # xcode-27 is GitHub's arm64 image with Xcode 27; see Docs/release.md.
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
