@@ -90,9 +90,9 @@ struct TerminalStopConfirmationTests {
         #expect(try Self.confirmation(1).card(columns: 64, colored: false) == """
         ╭─ Stop ───────────────────────────────────────────────────────╮
         │ ❯ 1 sub-agent is working                                     │
-        │ The turn goes on until you choose · Esc continues            │
+        │ The turn goes on until you choose · Esc cancels              │
         ├──────────────────────────────────────────────────────────────┤
-        │ [O]nly the coordinator / [S]ub-agents too / [C]ontinue       │
+        │ [O]nly the coordinator / [S]ub-agents too / [C]ancel         │
         ╰──────────────────────────────────────────────────────────────╯
         """)
 

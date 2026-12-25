@@ -19,11 +19,12 @@ import Foundation
 import ToolCore
 import ZenCODERuntime
 
-/// What a cancellation covers: the prompts that were not inserted, and the
-/// foreground work that runs.
+/// What a cancellation covers: the prompts that were not inserted, the
+/// foreground work that runs, and the agents that work waits for.
 struct ACPCancelledWork {
     let session: ZenCODEACPBridge.SessionState
     let prompts: [ACPPromptQueue.Prompt]
+    let awaitedAgentIDs: Set<String>
     let foregroundWork: UUID?
     let brainstormingID: UUID?
 }
@@ -128,10 +129,11 @@ extension ZenCODEACPBridge {
     ///
     /// What it covers is decided in one synchronous step: the queued prompts,
     /// which are answered with `-32800`, and the foreground work that runs now,
-    /// which ends by itself with an idle state (``endForegroundWork(_:sessionID:epoch:stop:toolCalls:)``).
-    /// A prompt that arrives later waits for that end. The work in the
-    /// background goes on. A session that is unknown has nothing to cancel. The
-    /// one of a delegated agent has a cancellation of its own
+    /// which ends by itself with an idle state (``endForegroundWork(_:sessionID:epoch:stop:toolCalls:)``),
+    /// after the agents it waited for (``stopAwaitedAgents(_:of:)``). A prompt that
+    /// arrives later waits for that end. The work in the background goes on. A
+    /// session that is unknown has nothing to cancel. The one of a delegated agent
+    /// has a cancellation of its own
     /// (``cancelChildSession(ofAgent:rootSessionID:)``).
     func cancelV2(params: [String: Any]) async throws {
         try ensureNotShutDown()
@@ -151,18 +153,21 @@ extension ZenCODEACPBridge {
     }
 
     /// Decides what a cancellation of `session` covers, without suspending. It
-    /// takes effect with ``cancelWork(_:)``.
-    func takeCancelledWork(of session: SessionState) -> ACPCancelledWork {
+    /// takes effect with ``cancelWork(_:)``. A session that closes ends its agents
+    /// by itself, all of them: `coversAwaitedAgents` is `false` for it.
+    func takeCancelledWork(of session: SessionState, coversAwaitedAgents: Bool = true) -> ACPCancelledWork {
         ACPCancelledWork(
             session: session,
             prompts: dropQueuedPrompts(of: SessionBinding(sessionID: session.id, epoch: session.epoch)),
+            awaitedAgentIDs: coversAwaitedAgents ? sessions[session.id]?.activity.takeAwaitedAgents() ?? [] : [],
             foregroundWork: sessions[session.id]?.activity.cancel(),
             brainstormingID: session.controller.commandState.planBrainstorming?.collectionID
         )
     }
 
-    /// Stops the foreground work of `work` and answers its prompts. The work
-    /// reports its own end, which can come later.
+    /// Stops the foreground work of `work`, answers its prompts, and stops the
+    /// agents the work waited for. The work reports its own end, which can come
+    /// later.
     func cancelWork(_ work: ACPCancelledWork) async {
         if let foregroundWork = work.foregroundWork {
             await cancelForegroundWork(foregroundWork, of: work.session)
@@ -175,6 +180,7 @@ extension ZenCODEACPBridge {
                 expectedCollectionID: brainstormingID
             )
         }
+        await stopAwaitedAgents(work.awaitedAgentIDs, of: work.session)
     }
 
     /// Stops the foreground work `work`, a prompt or a turn from Telegram, as

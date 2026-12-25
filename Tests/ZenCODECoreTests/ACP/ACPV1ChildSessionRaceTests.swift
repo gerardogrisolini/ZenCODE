@@ -40,7 +40,7 @@ struct ACPV1ChildSessionRaceTests {
         let played = session.played
         let hasTasks = seed % 4 < 2
         let agents = RacingAgents(session: session, seed: seed, hasTasks: hasTasks)
-        let roots = Task { await session.playEveryRootTurn() }
+        let roots = Task { await agents.playRootTurns() }
         let players = Task { await agents.play() }
         try await session.prompt("Go", id: 2).value
         if hasTasks {
@@ -61,6 +61,10 @@ struct ACPV1ChildSessionRaceTests {
             case 3..<5:
                 tasks.append(try await session.prompt("P\(id)", id: id))
             case 5:
+                if Bool.random(using: &random) {
+                    tasks.append(try await session.prompt("W\(id)", id: 1_000 + id))
+                    await agents.untilATurnWaits()
+                }
                 tasks.append(try await session.cancel())
             case 6..<8:
                 if let agentID = agents.ids.randomElement(using: &random) {

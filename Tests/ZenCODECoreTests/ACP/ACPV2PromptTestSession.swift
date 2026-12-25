@@ -18,9 +18,17 @@ import ToolCore
 extension ZenCODEACPBridge {
     /// Delivers one message as the input loop does: its handler runs up to its
     /// first suspension before this returns, so the messages are received in
-    /// the order of the calls.
-    func deliver(_ message: [String: JSONValue]) throws -> Task<Void, Never> {
+    /// the order of the calls. `willHandle` is told, in the same step, which child
+    /// sessions the turn of the session `sessionID` waits for.
+    func deliver(
+        _ message: [String: JSONValue],
+        sessionID: String = "",
+        willHandle: @Sendable (_ awaitedIDs: Set<String>) -> Void = { _ in }
+    ) throws -> Task<Void, Never> {
         let line = String(decoding: try JSONEncoder().encode(JSONValue.object(message)), as: UTF8.self)
+        let activity = sessions[sessionID]?.activity
+        let awaitedAgentIDs = activity?.isCancelled == false ? activity?.awaitedAgentIDs ?? [] : []
+        willHandle(Set(awaitedAgentIDs.map { ACPChildSessionID.make(rootSessionID: sessionID, agentID: $0) }))
         return Task.immediate { await self.handleLine(line) }
     }
 
@@ -49,6 +57,13 @@ extension ACPPromptQueue {
     var isEmpty: Bool {
         var queue = self
         return queue.takeAll().isEmpty
+    }
+
+    /// How many wait in `waitForForeground(until:)`: turns that wait for the agents
+    /// that stop with them, and prompts that wait for their turn.
+    var foregroundWaiterCount: Int {
+        var queue = self
+        return queue.takeForegroundWaiters().count
     }
 }
 
@@ -87,8 +102,14 @@ struct ACPV2PromptTestSession: Sendable {
     func deliver(_ method: String, id: JSONValue? = nil, params: [String: JSONValue]) async throws -> Task<Void, Never> {
         let replays = params["replayFrom"].map { $0 != .null } ?? false
         let childID = params["sessionId"]?.stringValue.flatMap { ACPChildSessionID.parse($0) == nil ? nil : $0 }
-        played.willSend(method, id: id?.numberValue.map(Int.init), replays: replays, childID: childID)
-        return try await bridge.deliver(message(method, id: id, params: params))
+        return try await bridge.deliver(
+            message(method, id: id, params: params), sessionID: sessionID
+        ) { [played] awaitedIDs in
+            played.willSend(
+                method, id: id?.numberValue.map(Int.init), replays: replays, childID: childID,
+                awaitedIDs: method == "session/cancel" && childID == nil ? awaitedIDs : []
+            )
+        }
     }
 
     func message(_ method: String, id: JSONValue? = nil, params: [String: JSONValue] = [:]) -> [String: JSONValue] {
@@ -162,12 +183,30 @@ struct ACPV2PromptTestSession: Sendable {
         return turn.runTool { await consent.requestToolConsent(request) }
     }
 
+    /// Runs the `agent.wait` `id` of `turn` as the runtime runs it, for the agent
+    /// `name` or for all of them: it is over when they are, or when the turn is
+    /// cancelled.
+    @discardableResult
+    func startWait(_ id: String = "wait", for name: String? = nil, in turn: PlayedTurn) async throws -> Task<Void, Never> {
+        let runtime = try played.runtime
+        let call = DirectAgentToolCall(
+            id: id, name: "agent.wait", argumentsObject: name.map { ["name": $0] } ?? [:], argumentsJSON: "{}"
+        )
+        await turn.emit(.toolCallStarted(call))
+        return turn.runTool {
+            let output = await runtime.waitForAgents(arguments: name.map { ["name": .string($0)] } ?? [:])
+            await turn.emit(.toolCallCompleted(call, DirectAgentToolResult(output: output, summary: "")))
+        }
+    }
+
     /// Plays every turn of the session's own agent until the task is cancelled:
-    /// one call that completes, and one the turn leaves open.
-    func playEveryRootTurn() async {
+    /// one call that completes, and one the turn leaves open. `prepare` runs
+    /// before them.
+    func playEveryRootTurn(_ prepare: (_ turn: PlayedTurn, _ count: Int) async -> Void = { _, _ in }) async {
         var count = 0
         while let turn = try? await played.nextRootTurn() {
             count += 1
+            await prepare(turn, count)
             await turn.run(Self.toolCall("done_\(count)"), result: Self.toolResult)
             await turn.emit(.toolCallStarted(Self.toolCall("open_\(count)")))
             turn.finish("Done")

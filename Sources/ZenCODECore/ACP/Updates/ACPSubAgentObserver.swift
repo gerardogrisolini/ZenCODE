@@ -108,14 +108,17 @@ extension ZenCODEACPBridge {
     /// them, in one synchronous step, after the read of the task titles a new
     /// one needs. The turn of a child and the row of the same execution end in
     /// that step, whoever tells the end first: the snapshots, or `endedTurn`.
+    /// `goneAgentIDs` are agents the runtime does not have any more, which only a
+    /// complete snapshot says by itself.
     ///
     /// The runtime drops the events of an agent that is closed or interrupted
     /// while a tool runs, so no completion ever comes for that call: a call of
     /// its own row ends with the agent, as `failed`, and the ledger ignores
     /// whatever follows.
-    private func applySubAgentSnapshots(
+    func applySubAgentSnapshots(
         _ snapshots: [DirectSubAgentRuntime.AgentSnapshot],
         endedTurn: ACPEndedTurn? = nil,
+        goneAgentIDs: Set<String> = [],
         isComplete: Bool,
         sessionID: String,
         epoch: UInt64
@@ -142,6 +145,7 @@ extension ZenCODEACPBridge {
             }
             sessions[sessionID]?.childSessions.apply(
                 snapshots,
+                goneAgentIDs: goneAgentIDs,
                 taskTitles: taskTitles,
                 modelNames: modelNames,
                 isComplete: isComplete
@@ -155,6 +159,7 @@ extension ZenCODEACPBridge {
         }
         let interruptedAgentIDs = sessions[sessionID]?.subAgentRows.apply(
             snapshots,
+            goneAgentIDs: goneAgentIDs,
             taskTitles: taskTitles,
             childSessionIDs: childSessionIDs,
             runningRevisions: runningRevisions,

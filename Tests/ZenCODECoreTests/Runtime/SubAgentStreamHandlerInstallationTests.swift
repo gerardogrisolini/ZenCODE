@@ -88,7 +88,7 @@ struct SubAgentStreamHandlerInstallationTests {
 
             // Installed before there is a backend.
             await runner.updateSubAgentStreamEventHandler(log.streamHandler)
-            #expect(await runner.cancelSubAgentTurn(id: "agent", rootSessionID: root) == false)
+            #expect(await runner.cancelSubAgentTurn(id: "agent", rootSessionID: root) == nil)
             #expect(await runner.closeSubAgentIfWorking(id: "agent", rootSessionID: root) == false)
             try await agentTurn(modelID: "first").finish()
             #expect(try await log.untilTurnEnd() == [started, .turn(1, .turnEnded(.completed))])
@@ -96,8 +96,8 @@ struct SubAgentStreamHandlerInstallationTests {
             // Another model replaces the backend.
             let turn = try await agentTurn(modelID: "second")
             #expect(backends.withLock { $0.count } == 2)
-            #expect(await runner.cancelSubAgentTurn(id: turn.agentID, rootSessionID: "other") == false)
-            #expect(await runner.cancelSubAgentTurn(id: turn.agentID, rootSessionID: root))
+            #expect(await runner.cancelSubAgentTurn(id: turn.agentID, rootSessionID: "other") == nil)
+            #expect(await runner.cancelSubAgentTurn(id: turn.agentID, rootSessionID: root) == 1)
             #expect(try await log.untilTurnEnd() == [started, .turn(1, .turnEnded(.cancelled))])
 
             // An agent that ends with its turn.

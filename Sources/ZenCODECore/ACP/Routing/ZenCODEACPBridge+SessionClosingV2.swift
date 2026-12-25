@@ -144,7 +144,7 @@ extension ZenCODEACPBridge {
         host.retireIncarnation(in: session.slotID, controller: session.controller)
         invalidateLifecycleOperations(sessionID: session.id, epoch: session.epoch)
         return ClosingWork(
-            cancelled: takeCancelledWork(of: session),
+            cancelled: takeCancelledWork(of: session, coversAwaitedAgents: false),
             taskGraphOffer: cancelResumableTaskGraphOffer(sessionID: session.id, epoch: session.epoch),
             handlers: promptHandlerTokensSnapshot(sessionID: session.id)
         )

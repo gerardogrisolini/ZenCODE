@@ -52,10 +52,11 @@ public protocol AgentRuntimeBackend: Actor {
     /// Backends without delegation may ignore it: `false` closes nothing.
     func closeSubAgentIfWorking(id: String, rootSessionID: String) async -> Bool
 
-    /// Cancels the running turn of a delegated agent and leaves the agent open;
-    /// see ``DirectSubAgentRuntime/cancelAgentTurn(id:rootSessionID:)``.
-    /// Backends without delegation may ignore it: `false` cancels nothing.
-    func cancelSubAgentTurn(id: String, rootSessionID: String) async -> Bool
+    /// Cancels the running turn of a delegated agent, leaves the agent open, and
+    /// returns the execution that ends; see
+    /// ``DirectSubAgentRuntime/cancelAgentTurn(id:rootSessionID:)``.
+    /// Backends without delegation may ignore it: `nil` cancels nothing.
+    func cancelSubAgentTurn(id: String, rootSessionID: String) async -> UInt64?
 
     func interruptSubAgents(rootSessionID: String) async -> Int
 
@@ -230,8 +231,8 @@ extension AgentRuntimeBackend {
         false
     }
 
-    public func cancelSubAgentTurn(id _: String, rootSessionID _: String) async -> Bool {
-        false
+    public func cancelSubAgentTurn(id _: String, rootSessionID _: String) async -> UInt64? {
+        nil
     }
 
     public func interruptSubAgents(rootSessionID: String) async -> Int {

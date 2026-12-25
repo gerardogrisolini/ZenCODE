@@ -53,8 +53,8 @@ extension AgentCoreBackend {
         return await activeBackend.closeSubAgentIfWorking(id: id, rootSessionID: rootSessionID)
     }
 
-    public func cancelSubAgentTurn(id: String, rootSessionID: String) async -> Bool {
-        guard let activeBackend else { return false }
+    public func cancelSubAgentTurn(id: String, rootSessionID: String) async -> UInt64? {
+        guard let activeBackend else { return nil }
         return await activeBackend.cancelSubAgentTurn(id: id, rootSessionID: rootSessionID)
     }
 

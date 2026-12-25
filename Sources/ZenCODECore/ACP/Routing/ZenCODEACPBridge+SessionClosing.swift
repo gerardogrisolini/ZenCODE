@@ -36,6 +36,10 @@ extension ZenCODEACPBridge {
         // owner. A turn from Telegram (the slot's Telegram channel holds the
         // reservation while it drives the slot) is stopped in the channel too,
         // so it ends now and the chat is told it stopped.
+        // The agents the prompt waits for, which only a client that reads child
+        // sessions sees stop, are taken in the same step.
+        let awaitedAgentIDs = sessions[sessionID]?.activity.takeAwaitedAgents() ?? []
+        _ = sessions[sessionID]?.activity.cancel()
         let cancelledTask = session.activePromptTask
         let cancelledTaskPromptID = session.activePromptTaskID
         let workflowPromptID = session.activeWorkflowPromptID
@@ -61,6 +65,7 @@ extension ZenCODEACPBridge {
             await host.stopTelegramTurnIfReserved(cancelledPromptID, in: session.slotID)
         }
         await clearACPPlanBrainstorming(sessionID: sessionID, epoch: session.epoch)
+        await stopAwaitedAgents(awaitedAgentIDs, of: session)
         await writer.sendResultIfRequest(id: id, result: .object([:]))
     }
 
@@ -140,6 +145,8 @@ extension ZenCODEACPBridge {
             dropMCPComposition(sessionID: sessionID, epoch: closedSession.epoch)
             host.retireIncarnation(in: closedSession.slotID, controller: closedSession.controller)
         }
+        // A cancelled prompt waits for no agent of a session that is gone.
+        foregroundDidChange()
         closedSession?.subAgentObserver?.task.cancel()
         closedSession?.taskGraphObserver?.cancel()
         // Withdraw the startup offer of old task graphs before anything

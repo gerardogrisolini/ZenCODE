@@ -25,6 +25,9 @@ struct ACPV2ClientMessage: Sendable {
     let replays: Bool
     /// The child session it is about.
     var childID: String?
+    /// The child sessions the turn of the session was waiting for when the agent
+    /// read it, a `session/cancel` of the session.
+    var awaitedIDs: Set<String> = []
 }
 
 struct ACPV2WireRules {
@@ -56,6 +59,11 @@ struct ACPV2WireRules {
     /// every child since the answer before.
     var restore: (id: Int?, isLoad: Bool, followsAnother: Bool)?
     private var isEnded = false
+    /// The agents that work, and that the turn the client cancelled was waiting
+    /// for: they stop before it ends.
+    var stoppingIDs = Set<String>()
+    /// The prompts of ACP v1 one of which is that turn, until they are answered.
+    var cancelledPromptIDs = Set<Int>()
 
     private init(rootID: String, version: ACPProtocolVersion) {
         self.rootID = rootID
@@ -81,7 +89,17 @@ struct ACPV2WireRules {
             for message in sent where message.index == index {
                 switch message.method {
                 case "session/resume", "session/load": rules.resumeWasSent(message)
-                case "session/cancel": message.childID.map { rules.cancelWasSent(to: $0) }
+                case "session/cancel":
+                    if let childID = message.childID {
+                        rules.cancelWasSent(to: childID)
+                    } else {
+                        rules.cancelWasSent(whileWaitingFor: message.awaitedIDs)
+                    }
+                case "session/prompt" where version == .v1:
+                    message.id.map { rules.promptWasSent($0) }
+                case "session/close", "session/delete":
+                    // It ends every agent, after the turn.
+                    rules.stoppingIDs = []
                 default: break
                 }
             }
@@ -89,6 +107,7 @@ struct ACPV2WireRules {
             if message["method"] == nil {
                 let id = message["id"]?.numberValue.map(Int.init)
                 rules.restoreWasAnswered(id)
+                if version == .v1 { rules.promptWasAnswered(id) }
                 if version == .v2, let resume = resumes.first(where: { $0.id == id }) {
                     message["result"] == nil ? rules.resumeFailed() : rules.resumeWasAnswered(resume)
                 }
@@ -294,6 +313,7 @@ struct ACPV2WireRules {
         guard sessionID != rootID else {
             sessions[rootID, default: .init()].state = state
             requireRowsAndChildrenEndTogether()
+            if state["state"] == .string("idle") { requireStopped() }
             return
         }
         #expect(previous.mirror == previous.state, "\(sessionID) is mirrored before its next state")
@@ -309,6 +329,7 @@ struct ACPV2WireRules {
             #expect(!previous.isClosed, "\(sessionID) is over for good")
             return
         }
+        stoppingIDs.remove(sessionID)
         #expect(previous.openToolCalls.isEmpty, "the turn of \(sessionID) ends its calls")
         // Nothing withdraws a request on ACP v1: the client answers it by itself.
         for (id, asking) in openRequests where asking == sessionID && !answered.contains(id) && version == .v2 {
@@ -469,6 +490,21 @@ struct ACPV2WireRules {
     private mutating func cancelWasSent(to childID: String) {
         guard sessions[childID]?.canCancel == true else { return }
         sessions[childID]?.cancelRequests += 1
+    }
+
+    /// The turn of the session is cancelled, and the agents it waits for with it:
+    /// the ones the client knows at work have to end their turn first.
+    private mutating func cancelWasSent(whileWaitingFor awaitedIDs: Set<String>) {
+        for id in awaitedIDs where sessions[id] != nil {
+            sessions[id]?.cancelRequests += 1
+            if sessions[id]?.isActive == true { stoppingIDs.insert(id) }
+        }
+    }
+
+    /// The turn ended.
+    mutating func requireStopped() {
+        #expect(stoppingIDs.isEmpty, "the turn that waited for \(stoppingIDs.sorted()) was cancelled, and they go on")
+        stoppingIDs = []
     }
 
     private mutating func sessionEnded(answered: Set<Int>) {

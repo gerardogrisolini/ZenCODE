@@ -3183,10 +3183,11 @@ that one it is not given to the agents' own backends, which create no agent.
 Without a handler (`nil`, the default) the runtime does nothing more per event.
 
 **Cancelling a turn.** `cancelSubAgentTurn(id:rootSessionID:)` stops the turn of
-an agent without a task and drops the prompts queued behind it. It returns
-`false`, and changes nothing, for an agent that does not work, belongs to
-another root session, works on a task, or is a delegated coordinator: the last
-two are closed instead, with `closeSubAgentIfWorking(id:rootSessionID:)`, which
+an agent without a task, drops the prompts queued behind it, and returns the
+`executionRevision` that ends: that of the turn in flight, or of the queued one that
+starts only to end. It returns `nil`, and changes nothing, for an agent that does
+not work, belongs to another root session, works on a task, or is a delegated
+coordinator: the last two are closed instead, with `closeSubAgentIfWorking(id:rootSessionID:)`, which
 reads in the step that closes the agent whether there is a turn to cancel, and
 otherwise returns `false` and closes nothing. The agent ends as after a completed turn: `idle`, with
 the error `Turn cancelled by the operator.`, its backend and its session kept,
@@ -3499,6 +3500,11 @@ decided at the edges:
 - Before `idle`, a turn writes its plan, its sub-agent rows, and a final status
   for each tool call of the main agent left open. That `idle` precedes the next
   turn's message.
+- The `idle` of a turn that was cancelled follows the end of every sub-agent that
+  stops with it (`waitForStoppedAgents`): its last state, the mirror, its row, and
+  the plan with its task cancelled. No state of the root decided after the
+  cancellation lists it until then. Work that comes to it afterwards is in the
+  background.
 - States are written in the order the activity changed (`writeInActivityOrder`).
   The final update of a row precedes the `state_update` that drops it from
   `background`. The writer of the sub-agents (`writeSubAgentPresentation`) takes
@@ -3544,8 +3550,27 @@ request with the form of a child id with `-32602`, before its handler runs.
   runtime tells, so a cancellation that comes after the end changes nothing. A
   call that the cancellation stopped is `cancelled`, also when the runtime
   reports it as failed; one that ended before keeps its status.
-- A cancellation of the root leaves the agents running, also the ones its turn
-  waits for.
+
+**What a cancellation of the root covers.** The agents its turn waits for with
+`agent.wait` stop with it (`ZenCODEACPBridge+AwaitedAgents.swift`), each by the
+rules above (`stopSubAgent`); the ones in the background go on.
+
+- `ACPSessionActivity` knows who they are. `takeAwaitedAgents` takes them in the
+  synchronous step that decides what the cancellation covers, because the end of
+  the turn ends the wait. A wait that begins after it covers nobody, and a second
+  cancellation finds none. It also keeps them out of the background until
+  `didStopAgent`.
+- The turn stops first, so that its model does not go on from the end of the wait,
+  and then the agents, all at once. A delegated coordinator closes its own; one of
+  them that is awaited too is stopped by itself only when the coordinator had ended.
+- Each is waited for until the client was told of the end of the execution that was
+  cancelled, or of the one that was ending by itself: not until the agent rests,
+  because new work can have come. The wait reads the snapshots of the runtime, which
+  say also that an agent is gone, and never needs the client. An agent whose tool
+  does not return holds the turn as a tool of the turn does, and a close frees it.
+- `session/close` takes none of them: it ends the turn, and then every agent.
+- A turn from Telegram stops alone, because the bridge does not follow its tool
+  calls and does not know whom it waits for.
 
 **Child sessions on v1.** `exposesChildSessions` is decided by `initialize`: always
 on v2, and on v1 when `clientCapabilities.subagents` is an object. A repeated
@@ -3560,6 +3585,9 @@ same code runs, and these are the only differences:
 - `ACPChildSessions` writes no `state_update`: the mirror in the parent is the state,
   without `background`, and `ACPSessionActivity` counts nothing behind the
   foreground. A call that does not end by itself is `failed`.
+- The activity of the root is not told. It follows the prompt that runs and its
+  `agent.wait` only to know which agents stop with it (`followForegroundWork`,
+  `followWait`), and the `cancelled` answer of the prompt stands for the `idle`.
 - The writer holds nothing back and withdraws nothing. `cancelRequests` still ends the
   requests on this side, so a late answer finds nobody, and `ACPConsentHost` ignores
   the one that meets the cancellation. A request of a child that was never announced,

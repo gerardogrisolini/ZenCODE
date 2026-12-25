@@ -75,6 +75,30 @@ final class RacingAgents: Sendable {
         }
     }
 
+    /// Plays every turn of the session's own agent: most of them wait for the
+    /// agents first, for one by its name or for all of them.
+    func playRootTurns() async {
+        await session.playEveryRootTurn { turn, count in
+            let choice = roll(0..<4)
+            guard choice > 0 else { return }
+            let name = choice == 1 && !names.isEmpty ? names[roll(0..<names.count)] : nil
+            await (try? session.startWait("wait_\(count)", for: name, in: turn))?.value
+        }
+    }
+
+    /// Gives work to one of the agents and waits, for a while at most, until a turn
+    /// of the session waits for some: a cancellation covers them then.
+    func untilATurnWaits() async {
+        let ids = ids
+        guard !ids.isEmpty else { return }
+        try? await session.played.runtime.queuePrompt("Work", for: ids[roll(0..<ids.count)])
+        for _ in 0..<5_000 {
+            let activity = await session.bridge.rootActivityForTesting(sessionID: session.sessionID)
+            if activity?.isCancelled == false, activity?.awaitedAgentIDs.isEmpty == false { return }
+            await Task.yield()
+        }
+    }
+
     /// Plays the turns of every agent as they come, all at once.
     func play() async {
         await withTaskGroup(of: Void.self) { group in
@@ -89,11 +113,15 @@ final class RacingAgents: Sendable {
     }
 
     /// A turn tells everything before it ends, cancelled or not. One that was
-    /// cancelled can go on for a while, and even answer.
+    /// cancelled can go on for a while, longer than the turn that waited for it,
+    /// and even answer.
     private func play(_ turn: PlayedTurn) async {
         guard let agentID = turn.agentID else { return }
         turn.windDownByHand()
         for step in 0..<roll(1..<8) {
+            if turn.wasCancelled, roll(0..<8) == 0 {
+                for _ in 0..<roll(0..<20_000) { await Task.yield() }
+            }
             if turn.wasCancelled, roll(0..<2) == 0 {
                 turn.fail(CancellationError())
                 return

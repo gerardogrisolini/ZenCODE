@@ -219,7 +219,7 @@ private struct ZenToolbarMenuPopover: ViewModifier {
         content
             .zenPendingMenuPopover(
                 ZenWindowTabBarLogic.menuPopoverRequest(
-                    session.pendingRequest,
+                    session.presentedRequest,
                     selectedTab: session.selectedTab,
                     anchor: session.pendingRequestAnchor,
                     presenter: anchor

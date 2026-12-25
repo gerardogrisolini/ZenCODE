@@ -136,7 +136,8 @@ struct ZenWindowOpenFailureView: View {
 /// the sidebar, the conversation in the detail. It presents the pending
 /// requests over any tab as sheets of the window, except the menus, which
 /// are a popover over the composer (``ZenBottomChrome``), or over the
-/// toolbar button that launched their command (``ZenWindowToolbar``).
+/// toolbar button that launched their command (``ZenWindowToolbar``), and the
+/// stop question as an alert (``ZenStopQuestionAlert``).
 struct ZenSessionWindow: View {
     let window: ZenWorkspaceWindow
     let session: ZenWindowSession
@@ -148,9 +149,10 @@ struct ZenSessionWindow: View {
         } detail: {
             ZenConversationScreen(session: session)
         }
-        .zenPendingRequests(session.pendingRequest) { requestID, answer in
+        .zenPendingRequests(session.presentedRequest) { requestID, answer in
             session.answer(requestID, with: answer)
         }
+        .modifier(ZenStopQuestionAlert(session: session))
     }
 }
 

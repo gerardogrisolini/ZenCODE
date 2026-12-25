@@ -59,7 +59,10 @@ struct ACPSessionActivity: Sendable {
     /// end.
     private var refusedCalls = Set<String>()
     /// The agents each tool call of the foreground work waits for.
-    private var awaitedAgentIDs: [String: Set<String>] = [:]
+    private var awaitedAgentIDsByCall: [String: Set<String>] = [:]
+    /// The agents the cancellation of the foreground work stops because it
+    /// waited for them, each until the client was told of its end.
+    private var stoppingAgentIDs = Set<String>()
     private var detachedToolCalls: [DetachedToolCall] = []
     private var backgroundSessions: [BackgroundSession] = []
     /// The terminals of the processes that run in the background, all of them
@@ -69,22 +72,27 @@ struct ACPSessionActivity: Sendable {
 
     /// The ids of the tool calls that run in the background, all of them
     /// already reported to the client. One the foreground waits for is not in
-    /// the background meanwhile.
+    /// the background meanwhile, nor is one that stops with it.
     var backgroundToolCallIDs: [String] {
-        let awaited = allAwaitedAgentIDs
-        return detachedToolCalls.filter { !awaited.contains($0.agentID) }.map(\.id)
+        let foreground = awaitedAgentIDs.union(stoppingAgentIDs)
+        return detachedToolCalls.filter { !foreground.contains($0.agentID) }.map(\.id)
     }
 
     /// The ids of the child sessions that run in the background, by the same
     /// rule.
     var backgroundSessionIDs: [String] {
-        let awaited = allAwaitedAgentIDs
-        return backgroundSessions.filter { !awaited.contains($0.agentID) }.map(\.id)
+        let foreground = awaitedAgentIDs.union(stoppingAgentIDs)
+        return backgroundSessions.filter { !foreground.contains($0.agentID) }.map(\.id)
     }
 
-    private var allAwaitedAgentIDs: Set<String> {
-        awaitedAgentIDs.values.reduce(into: Set<String>()) { $0.formUnion($1) }
+    /// The agents the foreground work waits for.
+    var awaitedAgentIDs: Set<String> {
+        awaitedAgentIDsByCall.values.reduce(into: Set<String>()) { $0.formUnion($1) }
     }
+
+    /// Whether an agent the cancellation stops has not ended yet, as far as the
+    /// client was told.
+    var isStoppingAgents: Bool { !stoppingAgentIDs.isEmpty }
 
     /// Whether nothing runs, in the foreground or behind it: the session of an
     /// agent that is quiet is not in the background of its parent.
@@ -111,6 +119,22 @@ struct ACPSessionActivity: Sendable {
         return foregroundWork
     }
 
+    /// Takes the agents the foreground work waits for, which its cancellation
+    /// covers: before ``cancel()``, in the same step. None once the work was
+    /// cancelled, because it waits for nobody any more. They do not go to the
+    /// background until ``didStopAgent(_:)``.
+    mutating func takeAwaitedAgents() -> Set<String> {
+        guard foregroundWork != nil, !isCancelled else { return [] }
+        stoppingAgentIDs.formUnion(awaitedAgentIDs)
+        return awaitedAgentIDs
+    }
+
+    /// Records that the client was told of the end of the agent, or that it can
+    /// hear nothing more of it. `false` when the background list stays the same.
+    mutating func didStopAgent(_ agentID: String) -> Bool {
+        updatingBackground { $0.stoppingAgentIDs.remove(agentID) }
+    }
+
     /// Ends `work`; work that was cancelled ends `cancelled`, whatever it
     /// failed with while it wound down. `false` when it is not the one that
     /// runs.
@@ -122,7 +146,7 @@ struct ACPSessionActivity: Sendable {
         isBlockedOnUser = false
         callsAwaitingPermission.removeAll()
         refusedCalls.removeAll()
-        awaitedAgentIDs.removeAll()
+        awaitedAgentIDsByCall.removeAll()
         return true
     }
 
@@ -187,11 +211,11 @@ struct ACPSessionActivity: Sendable {
     }
 
     /// Records the agents the call `toolCallID` of the foreground work waits
-    /// for; `nil` when it does not wait any more. `false` when the background
-    /// list stays the same.
+    /// for; `nil` when it does not wait any more. Work that was cancelled waits
+    /// for nobody new. `false` when the background list stays the same.
     mutating func setAwaitedAgentIDs(_ agentIDs: Set<String>?, by toolCallID: String) -> Bool {
-        guard foregroundWork != nil else { return false }
-        return updatingBackground { $0.awaitedAgentIDs[toolCallID] = agentIDs }
+        guard foregroundWork != nil, agentIDs == nil || !isCancelled else { return false }
+        return updatingBackground { $0.awaitedAgentIDsByCall[toolCallID] = agentIDs }
     }
 
     /// Replaces the terminals that run in the background. `false` when the

@@ -55,6 +55,9 @@ extension ZenWindowSession {
         )
         guard !isClosed else { return }
         isDrivenFromTelegram = activation.isDriving
+        if activation.isDriving {
+            dismissStopQuestion()
+        }
         if let failureText = activation.failureText {
             await appendLocal(.local(text: failureText, isFailure: true))
         }
@@ -137,6 +140,7 @@ extension ZenWindowSession {
         adoptedTelegramPromptID = nil
         adoptedTelegramTurnTask = nil
         guard !isClosed else { return }
+        reviewStopQuestion()
         drainQueueIfIdle()
         sharedChatConsumerStateDidChange()
     }

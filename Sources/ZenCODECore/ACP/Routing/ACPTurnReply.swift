@@ -39,8 +39,14 @@ extension ZenCODEACPBridge {
     /// queue and drops it; one that comes after it finds foreground work to
     /// cancel, and the request still succeeds. Throws when the prompt was
     /// dropped, and then somebody else answered it.
+    ///
+    /// An ACP v1 client is told nothing here: the bridge only follows whom the
+    /// turn waits for (``followForegroundWork(of:)``).
     func acceptPromptTurn(_ turn: ACPPromptTurn) async throws {
-        guard case let .insertion(queuedPromptID, _) = turn.reply else { return }
+        guard case let .insertion(queuedPromptID, _) = turn.reply else {
+            followForegroundWork(of: turn)
+            return
+        }
         // A turn from Telegram whose cancellation released the reservation may
         // still be winding down.
         await waitForForeground {
@@ -84,10 +90,16 @@ extension ZenCODEACPBridge {
     ///
     /// Whatever the turn changed of the session's graph reaches the client
     /// first: an update the client receives after the end of the turn, or after
-    /// a `cancelled` one, is one ACP expects the agent to have sent before.
+    /// a `cancelled` one, is one ACP expects the agent to have sent before. So is
+    /// the end of the agents that stop with the turn, whose tasks are in that
+    /// graph.
     func endPromptTurn(_ turn: ACPPromptTurn, _ outcome: ACPPromptTurnOutcome) async throws {
+        await waitForStoppedAgents(sessionID: turn.sessionID, epoch: turn.epoch)
         switch turn.reply {
         case let .completion(requestID):
+            updateLiveSession(id: turn.sessionID, epoch: turn.epoch) { live in
+                _ = live.activity.end(turn.promptID, Self.activityStop(for: outcome))
+            }
             switch outcome {
             case let .stopped(stopReason):
                 await publishTaskGraphPlan(sessionID: turn.sessionID, epoch: turn.epoch)

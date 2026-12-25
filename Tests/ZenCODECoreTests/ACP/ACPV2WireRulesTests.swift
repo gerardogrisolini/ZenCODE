@@ -22,7 +22,7 @@ struct ACPV2WireRulesTests {
     private typealias Wire = ACPRecordedWire
 
     /// An agent that is cancelled, works again, is replayed while it writes, and
-    /// is closed.
+    /// is closed; then one that stops with the turn that waits for it.
     private static func record() async throws -> Wire {
         let recorded = Mutex<Wire?>(nil)
         try await ACPSubAgentTestSession.run(version: .v2) { played in
@@ -46,7 +46,9 @@ struct ACPV2WireRulesTests {
             #expect(try await played.runtime.closeAgent(id: agent.agentID ?? ""))
             await session.transport.wait { session.tree().contains("root: close Worker") }
             await session.wait(for: "tool \(played.rowID(of: agent, execution: 2)) failed")
-            turn.finish("Done")
+            _ = try await played.startAgent("Awaited")
+            try await session.startWait(in: turn)
+            try await session.cancel()
             await handler.value
             await session.settle()
             let wire = try Wire(session, childOf: agent)
@@ -148,6 +150,15 @@ struct ACPV2WireRulesTests {
             let close = try wire.index { $0.update["capabilities"] == .object([:]) }
             let running = try wire.index { $0.sessionID == wire.childID && $0.update["state"] == .string("running") }
             wire.lines.insert(wire.lines[running], at: close + 1)
+        }),
+        ("a turn that ends before the agent it waited for", { wire in
+            let awaited = try wire.awaitedID()
+            let agentEnd = try wire.index { $0.sessionID == awaited && $0.update["state"] == .string("idle") }
+            let turnEnd = try wire.index { $0.sessionID == wire.rootID && $0.update["stopReason"] == .string("cancelled") }
+            wire.move(turnEnd, before: agentEnd)
+        }),
+        ("an agent that stops with a turn that did not wait for it", { wire in
+            for index in wire.sent.indices { wire.sent[index].awaitedIDs = [] }
         }),
     ]
 

@@ -21,17 +21,19 @@ Release tags follow the strict `vX.Y.Z` contract described in
   messages, text, reasoning, tool calls and diffs, permission requests, processes,
   context use, and state as they happen; the main session keeps one row for each
   execution, with a link to it and the final answer. The editor can stop one
-  sub-agent without stopping the others or the turn, and an editor that reopens
-  the session gets the turn each sub-agent is running. A prompt that starts with
-  the `@handle` of an active sub-agent goes to that agent at once, also while a
+  sub-agent without stopping the others or the turn; stopping the turn stops also
+  the sub-agents it is waiting for, and leaves the others at work. An editor that
+  reopens the session gets the turn each sub-agent is running. A prompt that starts
+  with the `@handle` of an active sub-agent goes to that agent at once, also while a
   turn runs. Closing a session stops its background processes. v2 has no client file
   system: ZenCODE does not see what the editor has not saved. See the ACP v2
   section of `Docs/zen.md`.
 - **ACP:** a v1 editor that declares `clientCapabilities.subagents` also reads each
   sub-agent as a session of its own, with its messages, text, tool calls, diffs,
-  permission requests, and state, and can stop one alone; what a sub-agent reads
-  and writes in the editor is asked in that session. Any other v1 editor receives
-  exactly what it did before. See "Sub-agents as Sessions" in `Docs/zen.md`.
+  permission requests, and state, and can stop one alone, or with the turn that is
+  waiting for it; what a sub-agent reads and writes in the editor is asked in that
+  session. Any other v1 editor receives exactly what it did before. See "Sub-agents
+  as Sessions" in `Docs/zen.md`.
 - **Feature authors:** a tool declares in `hostContract` what its host needs to
   know: whether to ask a preflight before each call, whether the call only reads
   or verifies the workspace, which files it edits, and whether it shares live
@@ -62,6 +64,11 @@ Release tags follow the strict `vX.Y.Z` contract described in
   line-by-line fallback, and for a turn taken back from Telegram, stopping only the
   coordinator now also keeps the background processes. See "Stopping a Turn" in
   `Docs/zen.md`.
+- **macOS app:** stopping a turn asks the same question when sub-agents are
+  working. Esc, ⌘., the stop button, and **Session > Stop** open an alert with
+  **Stop Coordinator Only**, **Stop Sub-Agents Too**, and **Cancel**; Return
+  stops nothing, and stopping only the coordinator leaves the consent requests of
+  the sub-agents open. See "Stopping a turn" in `Docs/app.md`.
 - **ACP:** every tool call now reports its real `kind` (`read`, `search`,
   `execute`, `fetch`, `edit`, `delete`, `move`, or `other`), the same for every
   client; before, it was only `edit` or `other`. In Xcode, rows other than

@@ -5,7 +5,9 @@
 //  Created by Gerardo Grisolini on 24/12/26.
 //
 //  The `state_update` notifications of ACP v2: what a session is doing, in the
-//  foreground and in the background. Nothing here writes on a v1 connection.
+//  foreground and in the background. Nothing here writes on a v1 connection:
+//  there the bridge only follows whom the foreground waits for, when the client
+//  reads child sessions (`ZenCODEACPBridge+AwaitedAgents.swift`).
 //
 //  Foreground work is a `session/prompt` turn or a turn from the linked
 //  Telegram chat. Only one runs at a time (``ACPSessionActivity/begin(_:)``),
@@ -36,17 +38,17 @@ extension ZenCODEACPBridge {
 
     /// ``presentActivity(sessionID:epoch:_:)`` without waiting: the task that
     /// writes the new state, whose place among the states is taken when this
-    /// returns; `nil` when the client is owed none.
+    /// returns; `nil` when the client is owed none, as always on ACP v1.
     func changeActivity(
         sessionID: String,
         epoch: UInt64,
         _ change: (inout ACPSessionActivity) -> Bool
     ) -> Task<Void, Never>? {
-        guard protocolVersion == .v2, let session = liveSession(id: sessionID, epoch: epoch) else { return nil }
+        guard let session = liveSession(id: sessionID, epoch: epoch) else { return nil }
         var activity = session.activity
         let isOwed = change(&activity)
         sessions[sessionID]?.activity = activity
-        guard isOwed else { return nil }
+        guard isOwed, protocolVersion == .v2 else { return nil }
         let update = activity.update
         return enqueueInActivityOrder(sessionID: sessionID, epoch: epoch) { writer in
             await writer.sendSessionUpdate(sessionID: sessionID, update: update)
@@ -162,6 +164,8 @@ extension ZenCODEACPBridge {
                 "status": .string(status),
             ]))
         }
+        // A cancellation can come until the end is decided.
+        await waitForStoppedAgents(sessionID: sessionID, epoch: epoch)
         await presentActivity(sessionID: sessionID, epoch: epoch) { $0.end(work, stop) }
         foregroundDidChange()
     }
@@ -177,9 +181,15 @@ extension ZenCODEACPBridge {
         sessionID: String,
         epoch: UInt64
     ) async {
-        guard protocolVersion == .v2 else { return }
+        let isWait = DirectSubAgentRuntime.canonicalSubAgentToolName(for: toolCall.name) == "agent.wait"
+        guard protocolVersion == .v2 else {
+            if isWait, exposesChildSessions {
+                await followWait(toolCall, isRunning: isRunning, sessionID: sessionID, epoch: epoch)
+            }
+            return
+        }
         var awaitedAgentIDs: Set<String>?
-        if DirectSubAgentRuntime.canonicalSubAgentToolName(for: toolCall.name) == "agent.wait" {
+        if isWait {
             // Read also when the wait ends: an agent that has finished gets its
             // final state now, instead of going back to the background first.
             let agents = await refreshSubAgentRows(sessionID: sessionID, epoch: epoch)
@@ -244,20 +254,4 @@ extension ZenCODEACPBridge {
         )
     }
 
-    /// The agents of `agents` that `toolCall`, an `agent.wait`, waits for: the
-    /// ones it names, or every one with work to do.
-    static func agentIDs(
-        awaitedBy toolCall: DirectAgentToolCall,
-        among agents: [DirectSubAgentRuntime.AgentSnapshot]
-    ) -> Set<String> {
-        let identifiers = Set(DirectSubAgentRuntime.requestedAgentIdentifiers(
-            from: toolCall.argumentsObject.mapValues { JSONValue(jsonObject: $0) }
-        ).map { $0.lowercased() })
-        let awaited = agents.filter { agent in
-            identifiers.isEmpty
-                ? agent.status.isPending
-                : [agent.id, agent.name, agent.taskID].compactMap { $0?.lowercased() }.contains(where: identifiers.contains)
-        }
-        return Set(awaited.map(\.id))
-    }
 }

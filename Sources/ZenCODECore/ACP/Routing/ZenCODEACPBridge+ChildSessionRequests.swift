@@ -37,14 +37,22 @@ extension ZenCODEACPBridge {
     /// Ignored for a child the client can cancel nothing of: its agent is gone, or
     /// its root is not active any more.
     func cancelChildSession(ofAgent agentID: String, rootSessionID: String) async {
-        guard sessionRestores[rootSessionID] == nil, !isClosing(rootSessionID),
-              let endsWithItsTurn = sessions[rootSessionID]?.childSessions.endsWithItsTurn(agentID: agentID)
-        else { return }
+        guard sessionRestores[rootSessionID] == nil, !isClosing(rootSessionID) else { return }
+        _ = await stopSubAgent(agentID, rootSessionID: rootSessionID)
+    }
+
+    /// Stops what the agent of a child session does, as above. Returns the
+    /// execution that ends for it; `nil` for an agent that was closed, and for one
+    /// that had nothing to stop.
+    func stopSubAgent(_ agentID: String, rootSessionID: String) async -> UInt64? {
+        guard let endsWithItsTurn = sessions[rootSessionID]?.childSessions.endsWithItsTurn(agentID: agentID) else {
+            return nil
+        }
         // Whether it works is decided there, in the step that stops it.
         if endsWithItsTurn {
             _ = await sessionRunner.closeSubAgentIfWorking(id: agentID, rootSessionID: rootSessionID)
-        } else {
-            _ = await sessionRunner.cancelSubAgentTurn(id: agentID, rootSessionID: rootSessionID)
+            return nil
         }
+        return await sessionRunner.cancelSubAgentTurn(id: agentID, rootSessionID: rootSessionID)
     }
 }

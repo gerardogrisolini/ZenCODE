@@ -1239,7 +1239,7 @@ coordinator included), a card says how many and asks what to stop:
 | --- | --- |
 | `O` | Only the coordinator: the turn stops, the sub-agents and the background processes go on |
 | `S` | The sub-agents too: the turn and every sub-agent of the session |
-| `C`, `Esc`, or `Ctrl+D` | Nothing: the turn goes on |
+| `C` (Cancel), `Esc`, or `Ctrl+D` | Nothing: the turn goes on |
 
 Any other key, `Enter` included, asks again. The turn goes on while the card is
 open, and the draft stays as you left it. The answer is only about that turn: if it
@@ -2959,6 +2959,10 @@ ACP v1 says less than v2:
   cancelled or closed, and that answer permits nothing. Any other request with the
   id of a child answers `-32602`, `session/load`, `session/resume`, and
   `session/set_mode` included, and there is no way to write to a sub-agent.
+  `session/cancel` of the session stops the sub-agents its turn waits for with
+  `agent.wait` in the same way, and the prompt answers `cancelled` after their
+  last state; the other sub-agents go on. For a client that does not declare
+  `subagents` they all go on.
 - **Files.** What a sub-agent reads and writes in the editor (`fs/read_text_file`
   and `fs/write_text_file`) is asked with the `sessionId` of its child session.
 - **Load and resume.** The client forgets the children when it asks, and hears of
@@ -3086,8 +3090,12 @@ differs as follows.
   whichever session started it, and their end is reported: a sub-agent is `idle`
   with an `error`, "Interrupted."
 - **Cancel and close.** `session/cancel` answers `-32800` to the prompts still
-  waiting and ends the running turn as `idle` with `cancelled`; sub-agents and
-  background processes go on. `$/cancel_request` drops one waiting prompt.
+  waiting and ends the running turn as `idle` with `cancelled`. The sub-agents that
+  turn waits for with `agent.wait` stop with it, each as if its own child session
+  had been cancelled, and the session is `idle` once they are; the ones in the
+  latest `background` list, and the background processes, go on. A sub-agent that
+  ends by itself meanwhile keeps its end. A turn from Telegram stops alone: the
+  sub-agents it waits for go on too. `$/cancel_request` drops one waiting prompt.
   `session/cancel` with the id of a child session stops that sub-agent alone,
   while its `capabilities` have `cancel`: the session and the other sub-agents go
   on. Its permission requests are withdrawn, the tool calls it was running end as

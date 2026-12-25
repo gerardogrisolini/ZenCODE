@@ -167,9 +167,10 @@ struct ACPV2SessionActivityTests {
         }
     }
 
-    /// Also the agent the cancelled turn was waiting for: it goes on without it.
-    @Test(arguments: [false, true])
-    func aCancelLeavesTheBackgroundAlone(isAwaited: Bool) async throws {
+    /// An agent the cancelled turn was not waiting for. The ones it was stop with it
+    /// (`ACPAwaitedAgentCancellationTests`).
+    @Test
+    func aCancelLeavesTheBackgroundAlone() async throws {
         try await Session.run { session in
             let handler = try await session.prompt("Go", id: 2)
             let turn = try await session.played.nextRootTurn()
@@ -178,10 +179,6 @@ struct ACPV2SessionActivityTests {
             await turn.emit(.toolCallCompleted(Session.toolCall("create", "agent.create"), Session.toolResult))
             let (row, work) = (session.played.rowID(of: agent), session.work(of: agent))
             await session.wait(for: "running [\(work)]")
-            if isAwaited {
-                await turn.emit(.toolCallStarted(Session.toolCall("wait", "agent.wait")))
-                #expect(session.lifecycle().last == "running")
-            }
             try await session.cancel()
             await handler.value
             #expect(session.lifecycle().last == "idle cancelled [\(work)]")

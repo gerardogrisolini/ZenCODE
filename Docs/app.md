@@ -433,7 +433,8 @@ session) select the Chat tab before they start, so you see their result.
 **New Session** adds a session to the same window instead. **Show Chat Reader** (⌃Y)
 and the **Chat** button of the toolbar select the Chat tab and open the reader. Esc works
 in the Chat tab only: in a sub-agent tab it does nothing. ⌘. (**Stop** in the
-**Session** menu) stops the turn from any tab, without changing tab. The
+**Session** menu) stops the turn from any tab, without changing tab, asking
+first while sub-agents work (see [Stopping a turn](#stopping-a-turn)). The
 toolbar and the sidebar (the artifacts or the memory) belong to the window.
 The tabs are a state of the window: they are not saved, a `/sessions new`
 typed in the window or a loaded session closes the sub-agent tabs and shows
@@ -467,10 +468,11 @@ The composer is at the bottom of the window.
   or Telegram drives the window, the paperclip and drops are disabled instead
   of adding a refusal to the conversation. `/attach list` and `/attach delete`
   work as in the terminal.
-- **Stop** (Esc in the Chat tab, ⌘., or the stop button) cancels the turn and
-  refuses the open requests. The queue is kept. While a consent sheet shows,
-  Esc denies the call instead. While live voice plays an answer, Esc also stops
-  it (see [Voice](#voice)); it never clears the draft.
+- **Stop** (Esc in the Chat tab, ⌘., **Session > Stop**, or the stop button)
+  stops the turn. While sub-agents of the session work it first asks what to
+  stop (see [Stopping a turn](#stopping-a-turn)). The queue is kept. While a
+  consent sheet shows, Esc denies the call instead. While live voice plays an
+  answer, Esc also stops it (see [Voice](#voice)); it never clears the draft.
 - Under the field, a monospaced line names the keys that do something now, in
   the words of the terminal's input panel, after its mode, `Prompt` (or `Next
   prompt` while a turn runs): `Prompt · Enter send · Ctrl+G access · Ctrl+Y
@@ -492,6 +494,41 @@ The composer is at the bottom of the window.
 The response language is locked on the first prompt you type in a session, as
 in the terminal: the configured language, else the system one. It is decided
 again after a new or loaded session and after an agent switch.
+
+### Stopping a turn
+
+Stop asks the same question as `Esc` in the terminal (see
+[zen.md](zen.md#stopping-a-turn)). With no sub-agent of the session working,
+the turn stops at once and the open requests are refused. When sub-agents are
+working (queued or running, the delegated coordinator included), an alert over
+the window, **Stop the turn?**, says how many (`2 sub-agents are working. The
+turn goes on until you choose.`) and asks what to stop:
+
+| Button | What stops |
+| --- | --- |
+| **Stop Coordinator Only** | The turn and the requests of its coordinator. The sub-agents go on, and their consent requests stay open |
+| **Stop Sub-Agents Too** | The turn, every sub-agent of the session, and every open request |
+| **Cancel** (Esc) | Nothing: the turn goes on |
+
+Neither stop button is the default, so Return stops nothing. The turn goes on
+while the alert is open, and a second Esc or ⌘. opens no other one. The answer
+is only about that turn: if it ends first, **Stop Sub-Agents Too** still stops
+the sub-agents, and a queued prompt starts and is never stopped by the answer.
+When the turn has ended and no sub-agent works any more, the alert closes by
+itself. It also closes, stopping nothing, when the window shows another
+session, closes, or passes to Telegram.
+
+The alert and a request never show together. A consent sheet or another request
+that waits when you press ⌘. is answered first, then the alert opens; the
+sub-agents are counted again then, and with none left the turn stops at once. A
+request that arrives while the alert is open waits behind it.
+
+The background processes of the session go on, except for a turn adopted from
+Telegram (see [Telegram](#telegram)): there they stop with **Stop Sub-Agents
+Too**, and with a stop when no sub-agent is working.
+
+While no turn runs, Stop asks nothing: it refuses the open requests and leaves
+the sub-agents at work. While Telegram drives the window, Stop does nothing.
 
 ## Shared chat
 
@@ -660,7 +697,9 @@ the rest of live voice, see [voice.md](voice.md#live-voice).
 While live voice plays an answer, Esc in the Chat tab stops the playback and the
 generation of the answer (see
 [Interrupting an answer](voice.md#interrupting-an-answer)); while a turn runs,
-it stops the turn and the answer. Changing tab does not stop it: selecting a
+it stops the turn and the answer. The answer stops at once, also when sub-agents
+work and the turn waits for your choice (see
+[Stopping a turn](#stopping-a-turn)). Changing tab does not stop it: selecting a
 sub-agent tab, or going back to the Chat tab, leaves the spoken answer playing.
 Only these stop it: Esc in the Chat tab, a change of session or of window, and
 `/voice` when it pauses or stops live voice.
@@ -987,9 +1026,10 @@ starts in the default mode.
 | ↑, ↓ | Chat tab, reader open | Scrolls the chat message shown, also from the composer, ahead of the history and the suggestions |
 | ⌃Y | Menu bar | Shows or hides the chat reader |
 | ⌃G | Menu bar | Turns Full Access on or off, for every window |
-| Esc | Chat tab | Denies the tool call while a tool consent waits, otherwise stops the turn and, in the window live voice follows (the one in front), the spoken answer of live voice; never clears the draft |
+| Esc | Chat tab | Denies the tool call while a tool consent waits, otherwise stops the turn (asking first while sub-agents work) and, in the window live voice follows (the one in front), the spoken answer of live voice; never clears the draft |
 | Esc | Sub-agent tab | Does nothing |
-| ⌘. | Window | Stops the turn, from any tab |
+| ⌘. | Window | Stops the turn, from any tab, asking first while sub-agents work |
+| Return, Esc | [Stop alert](#stopping-a-turn) | Return does nothing; Esc cancels the stop and the turn goes on |
 | ←, →, Return, Esc | Consent sheet | Moves the focus, chooses the focused button, denies |
 | ↑, ↓, Space, Return, Esc | Menu popover | Moves, toggles or chooses, confirms, cancels |
 | ⌘F | Menu bar | Finds text in the transcript; Return selects the next match and Esc closes the search |

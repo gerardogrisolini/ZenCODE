@@ -127,13 +127,14 @@ struct ACPSubAgentRowPresentation: Sendable {
     /// The state of an execution only advances, so a snapshot older than one
     /// already applied changes nothing. `isComplete` tells that `snapshots` is
     /// the next element of the runtime's ordered stream: only then a missing
-    /// agent is gone, and an execution can be queued (one that is no longer
-    /// queued, and did not start, never ran). `childSessionIDs` are the child
+    /// agent is gone, besides `goneAgentIDs`, and an execution can be queued (one
+    /// that is no longer queued, and did not start, never ran). `childSessionIDs` are the child
     /// sessions the client was told of, by agent, and `runningRevisions` the
     /// executions they show running: the row of one waits for its end there
     /// (``endRow(ofAgent:revision:outcome:)``), so both are over at once.
     mutating func apply(
         _ snapshots: [DirectSubAgentRuntime.AgentSnapshot],
+        goneAgentIDs: Set<String> = [],
         taskTitles: [String: String] = [:],
         childSessionIDs: [String: String] = [:],
         runningRevisions: [String: UInt64] = [:],
@@ -152,17 +153,18 @@ struct ACPSubAgentRowPresentation: Sendable {
                 releaseWaitingMessages(for: [snapshot.id])
             }
         }
+        var goneAgentIDs = goneAgentIDs
         if isComplete {
             let agentIDs = Set(snapshots.map(\.id))
-            let goneAgentIDs = observedAgentIDs.subtracting(agentIDs)
+            goneAgentIDs.formUnion(observedAgentIDs.subtracting(agentIDs))
             observedAgentIDs = agentIDs
-            for index in rows.indices where goneAgentIDs.contains(rows[index].agentID) {
-                if rows[index].close(as: .failed, outcome: nil) {
-                    interruptedAgentIDs.append(rows[index].agentID)
-                }
-            }
-            releaseWaitingMessages(for: goneAgentIDs)
         }
+        for index in rows.indices where goneAgentIDs.contains(rows[index].agentID) {
+            if rows[index].close(as: .failed, outcome: nil) {
+                interruptedAgentIDs.append(rows[index].agentID)
+            }
+        }
+        releaseWaitingMessages(for: goneAgentIDs)
         return interruptedAgentIDs
     }
 

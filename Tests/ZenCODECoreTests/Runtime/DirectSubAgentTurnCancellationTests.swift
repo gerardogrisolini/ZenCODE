@@ -39,7 +39,7 @@ struct DirectSubAgentTurnCancellationTests {
                 await runtime.waitForAgents(arguments: ["id": .string(turn.agentID), "timeoutSeconds": .number(900)])
             }
 
-            #expect(await runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root))
+            #expect(await runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root) == 1)
             let waited = await wait.value
             #expect(waited.contains("status=idle pending=false"))
             #expect(waited.contains("latest_error: Turn cancelled by the operator."))
@@ -82,7 +82,7 @@ struct DirectSubAgentTurnCancellationTests {
         try await StreamTestAgents.run { agents in
             let turn = try await agents.start()
             turn.onCancellation(throw: nil)
-            #expect(await agents.runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root))
+            #expect(await agents.runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root) == 1)
             await turn.cancelled.pass()
             try await agents.runtime.queuePrompt("Next.", for: turn.agentID)
             turn.fail(CancellationError())
@@ -110,7 +110,7 @@ struct DirectSubAgentTurnCancellationTests {
             _ = try await agents.runtime.sendSharedChatMessage(
                 text: "Are you there?", destination: .direct([turn.agentID]), rootSessionID: Self.root
             )
-            #expect(await agents.runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root))
+            #expect(await agents.runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root) == 1)
             let next = try await agents.turns.next()
             #expect(next.prompt.contains("Are you there?"))
             next.finish()
@@ -128,7 +128,7 @@ struct DirectSubAgentTurnCancellationTests {
         try await StreamTestAgents.run { agents in
             let turn = try await agents.start()
             turn.onCancellation(throw: nil)
-            #expect(await agents.runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root))
+            #expect(await agents.runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root) == 1)
             await turn.cancelled.pass()
             try await agents.runtime.queuePrompt("Next.", for: turn.agentID)
             turn.finish("The answer.")
@@ -149,7 +149,7 @@ struct DirectSubAgentTurnCancellationTests {
         try await StreamTestAgents.run { agents in
             let turn = try await agents.start()
             turn.onCancellation(throw: Failure())
-            #expect(await agents.runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root))
+            #expect(await agents.runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root) == 1)
             #expect(try await agents.log.untilTurnEnd().last == .turn(1, .turnEnded(.cancelled)))
             #expect(try await agents.snapshot(turn.agentID).status == .idle)
         }
@@ -161,7 +161,7 @@ struct DirectSubAgentTurnCancellationTests {
             let turn = try await agents.start()
             turn.onCancellation(throw: nil)
             let loop = try #require(await agents.runtime.agents[turn.agentID]?.runTask)
-            #expect(await agents.runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root))
+            #expect(await agents.runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root) == 1)
             #expect(await agents.runtime.closeAgent(id: turn.agentID))
             turn.fail(CancellationError())
             await loop.value
@@ -181,7 +181,7 @@ struct DirectSubAgentTurnCancellationTests {
             let turn = try await agents.start()
             turn.finish()
             await reached.pass()
-            #expect(await agents.runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root) == false)
+            #expect(await agents.runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root) == nil)
             release.open()
             #expect(!turn.cancelled.isSet)
             try await agents.runtime.queuePrompt("Next.", for: turn.agentID)
@@ -202,12 +202,13 @@ struct DirectSubAgentTurnCancellationTests {
                 #expect(!turn.startedCancelled)
                 async let cancelled = agents.runtime.cancelAgentTurn(id: agentID, rootSessionID: Self.root)
                 async let finished: Void = turn.finish()
-                let (didCancel, _) = await (cancelled, finished)
+                let (cancelledRevision, _) = await (cancelled, finished)
+                #expect(cancelledRevision == nil || cancelledRevision == revision)
                 let told = try await agents.log.untilTurnEnd()
                 #expect(told.count == 2)
                 #expect(told.first == .turn(revision, .turnStarted(.direct("Work."))))
                 #expect(told.last == .turn(revision, .turnEnded(.completed))
-                    || (didCancel && told.last == .turn(revision, .turnEnded(.cancelled))))
+                    || (cancelledRevision != nil && told.last == .turn(revision, .turnEnded(.cancelled))))
             }
             #expect(agents.log.all.count == 120)
         }
@@ -232,7 +233,7 @@ struct DirectSubAgentTurnCancellationTests {
             let turn = try await agents.start()
             turn.onCancellation(throw: nil)
             await complete("before", failure, in: turn)
-            #expect(await agents.runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root))
+            #expect(await agents.runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root) == 1)
             await complete("told late", failure.ended(afterCancellation: false), in: turn)
             await complete("stopped", failure.ended(afterCancellation: true), in: turn)
             await complete("unknown", failure, in: turn)
@@ -287,7 +288,7 @@ struct DirectSubAgentTurnCancellationTests {
             turn.finish()
             await reached.pass()
             #expect(try await agents.snapshot(turn.agentID).status == .queued)
-            #expect(await agents.runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root))
+            #expect(await agents.runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root) == 2)
             try await agents.runtime.queuePrompt("Fourth.", for: turn.agentID)
             release.open()
 
@@ -315,7 +316,7 @@ struct DirectSubAgentTurnCancellationTests {
             agents.log.hold(at: { _ in true }, reached: reached, until: release)
             let agentID = try await agents.create(["prompt": .string("Do the work.")])
             await reached.pass()
-            #expect(await agents.runtime.cancelAgentTurn(id: agentID, rootSessionID: Self.root))
+            #expect(await agents.runtime.cancelAgentTurn(id: agentID, rootSessionID: Self.root) == 1)
             release.open()
             #expect(try await agents.log.untilTurnEnd().last == .turn(1, .turnEnded(.cancelled)))
             #expect(agents.turns.all.isEmpty)
@@ -329,19 +330,19 @@ struct DirectSubAgentTurnCancellationTests {
         try await StreamTestAgents.run { agents in
             let runtime = agents.runtime
             let turn = try await agents.start()
-            #expect(await runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: "other") == false)
-            #expect(await runtime.cancelAgentTurn(id: "agent_unknown", rootSessionID: Self.root) == false)
+            #expect(await runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: "other") == nil)
+            #expect(await runtime.cancelAgentTurn(id: "agent_unknown", rootSessionID: Self.root) == nil)
             #expect(!turn.cancelled.isSet)
             turn.finish()
             _ = try await agents.log.untilTurnEnd()
-            #expect(await runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root) == false)
+            #expect(await runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root) == nil)
             #expect(try await agents.snapshot(turn.agentID).latestError == nil)
             #expect(await runtime.closeAgent(id: turn.agentID))
-            #expect(await runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root) == false)
+            #expect(await runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root) == nil)
 
             try await agents.activateGraph()
             let attempt = try await agents.start(["taskID": .string("a")])
-            #expect(await runtime.cancelAgentTurn(id: attempt.agentID, rootSessionID: Self.root) == false)
+            #expect(await runtime.cancelAgentTurn(id: attempt.agentID, rootSessionID: Self.root) == nil)
             #expect(!attempt.cancelled.isSet)
             #expect(try await agents.snapshot(attempt.agentID).status == .running)
         }
@@ -350,7 +351,7 @@ struct DirectSubAgentTurnCancellationTests {
     @Test func aDelegatedCoordinatorIsNotCancelled() async throws {
         try await StreamTestAgents.run(parentRole: .generic) { agents in
             let turn = try await agents.start(["coordinator": .bool(true), "profileRole": .string("developer")])
-            #expect(await agents.runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root) == false)
+            #expect(await agents.runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root) == nil)
             #expect(!turn.cancelled.isSet)
             turn.finish()
             #expect(try await agents.log.untilTurnEnd().last == .turn(1, .turnEnded(.completed)))

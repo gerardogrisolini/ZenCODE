@@ -33,8 +33,9 @@ extension ACPV2WireRules {
         let params = message["params"]?.objectValue ?? [:]
         guard let update = params["update"]?.objectValue else { return }
         let kind = update["sessionUpdate"]?.stringValue ?? "?"
-        let isRoot = params["sessionId"] == .string(rootID)
-        #expect((isRoot ? Self.kinds : Self.childKinds).contains(kind), "\(kind) is not of ACP v1")
+        // The client can have another session.
+        let isChild = params["sessionId"]?.stringValue.flatMap(ACPChildSessionID.parse) != nil
+        #expect((isChild ? Self.childKinds : Self.kinds).contains(kind), "\(kind) is not of ACP v1")
     }
 
     /// A call is created once, and first; it has the content and the statuses of
@@ -88,6 +89,18 @@ extension ACPV2WireRules {
             #expect(session.isConfirmed || session.state == nil, "the client knows what \(id) does")
             #expect(session.rowIDs.isEmpty || openRowIDs(of: session).isEmpty != session.isActive, "\(id) and its rows agree")
         }
+    }
+
+    // MARK: - Cancellation
+
+    mutating func promptWasSent(_ id: Int) { cancelledPromptIDs.insert(id) }
+
+    /// The state of the session is told by the answer of its prompts. The client
+    /// does not hear of a child while it loads the session.
+    mutating func promptWasAnswered(_ id: Int?) {
+        guard let id, cancelledPromptIDs.remove(id) != nil, cancelledPromptIDs.isEmpty else { return }
+        if restore != nil { stoppingIDs = [] }
+        requireStopped()
     }
 
     // MARK: - Load and resume

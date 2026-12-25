@@ -427,6 +427,7 @@ extension ZenWindowSession {
         stop: ZenLineStop,
         controller: ChatSessionController
     ) async -> ZenTurnOutcome {
+        stop.beginTurn()
         let outcome = await ZenWindowSteps.runTurn(
             ZenTurnStart(prompt: prompt, purpose: purpose, typedByOperator: typedByOperator, stop: stop),
             controller: controller,
@@ -435,6 +436,8 @@ extension ZenWindowSession {
             hooks: hooks,
             hiddenPrompts: hiddenPrompts
         )
+        stop.endTurn()
+        reviewStopQuestion()
         switch outcome {
         case .finished:
             break

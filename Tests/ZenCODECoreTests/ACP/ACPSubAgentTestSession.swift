@@ -234,7 +234,7 @@ private actor PlayedRootBackend: InertAgentBackend {
         await runtime.updateSubAgentStreamEventHandler(handler)
     }
 
-    func cancelSubAgentTurn(id: String, rootSessionID: String) async -> Bool {
+    func cancelSubAgentTurn(id: String, rootSessionID: String) async -> UInt64? {
         await runtime.cancelAgentTurn(id: id, rootSessionID: rootSessionID)
     }
 
@@ -358,10 +358,17 @@ final class ACPSubAgentTestSession: Sendable {
     var sentMessages: [ACPV2ClientMessage] { sent.withLock(\.self) }
 
     /// Records that the client sends a message now, about the child session
-    /// `childID` if any.
-    func willSend(_ method: String?, id: Int?, replays: Bool = false, childID: String? = nil) {
+    /// `childID` if any, or while the turn waits for `awaitedIDs`.
+    func willSend(
+        _ method: String?,
+        id: Int?,
+        replays: Bool = false,
+        childID: String? = nil,
+        awaitedIDs: Set<String> = []
+    ) {
         let message = ACPV2ClientMessage(
-            index: transport.messageCount, method: method, id: id, replays: replays, childID: childID
+            index: transport.messageCount, method: method, id: id, replays: replays, childID: childID,
+            awaitedIDs: awaitedIDs
         )
         sent.withLock { $0.append(message) }
     }

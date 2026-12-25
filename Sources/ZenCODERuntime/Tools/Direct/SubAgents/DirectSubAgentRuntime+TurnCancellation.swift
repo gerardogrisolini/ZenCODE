@@ -19,40 +19,41 @@ extension DirectSubAgentRuntime {
     /// it. The agent keeps its backend and its session: once the turn is over
     /// it is idle, and the next prompt or live message starts a new one.
     ///
-    /// Returns `false`, changing nothing, when there is no turn to cancel, or
-    /// when the agent does not belong to `rootSessionID`, works on a task, or
-    /// is a delegated coordinator: cancelling one of these two means closing
-    /// it (``closeAgentIfWorking(id:rootSessionID:)``), since its task attempt
-    /// or its role ends with its turn.
+    /// Returns the execution that ends (``AgentSnapshot/executionRevision``), or
+    /// `nil`, changing nothing, when there is no turn to cancel, or when the
+    /// agent does not belong to `rootSessionID`, works on a task, or is a
+    /// delegated coordinator: cancelling one of these two means closing it
+    /// (``closeAgentIfWorking(id:rootSessionID:)``), since its task attempt or
+    /// its role ends with its turn.
     ///
     /// It does not wait for the turn to end. A response that is already there
     /// wins, and the turn ends as completed. A queued agent takes its first
     /// prompt only to end that turn as cancelled, without calling the model,
     /// so a cancelled execution always has a revision, a start, and an end.
-    public func cancelAgentTurn(id: String, rootSessionID: String) async -> Bool {
-        guard let turn = mutateAgent(id, where: { agent in
+    public func cancelAgentTurn(id: String, rootSessionID: String) async -> UInt64? {
+        guard let cancelled = mutateAgent(id, where: { agent in
             agent.rootSessionID == rootSessionID
                 && agent.taskID == nil
                 && !agent.isDelegatedCoordinator
                 && agent.hasTurnToCancel
-        }, { agent -> Task<Void, Never>? in
+        }, { agent -> (turn: Task<Void, Never>?, executionRevision: UInt64) in
             agent.turnCancellationRequested = true
             agent.updatedAt = .now
             guard agent.isTurnInFlight else {
                 // The loop may still be ending the previous turn: its task is
                 // left alone.
                 agent.pendingPrompts.removeSubrange(1...)
-                return nil
+                return (nil, agent.executionRevision &+ 1)
             }
             agent.pendingPrompts.removeAll()
             // Not revoked: the loop owns its token until it has recorded the
             // end of the turn.
-            return agent.runTask
+            return (agent.runTask, agent.executionRevision)
         }) else {
-            return false
+            return nil
         }
-        turn?.cancel()
-        return true
+        cancelled.turn?.cancel()
+        return cancelled.executionRevision
     }
 
     /// Throws `CancellationError` when the turn the work loop is about to run

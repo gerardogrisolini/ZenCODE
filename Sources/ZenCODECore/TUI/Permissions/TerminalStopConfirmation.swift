@@ -26,7 +26,7 @@ enum TerminalStopDecision: Equatable, Sendable {
 /// terminal.
 struct TerminalStopConfirmation: Equatable, Sendable {
     /// The answer a key reader returns for `Esc`, which the consent card
-    /// ignores and this one takes as "continue".
+    /// ignores and this one takes as "Cancel": the turn goes on.
     static let escapeAnswer = "\u{1B}"
 
     /// The sub-agents of the session at work, the delegated coordinator

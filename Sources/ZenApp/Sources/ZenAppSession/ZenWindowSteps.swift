@@ -139,6 +139,7 @@ enum ZenWindowSteps {
             sessionHost.releasePrompt(reservation)
             return .refused(.noSession)
         }
+        start.stop.turnDidReserve(reservation.promptID)
         if start.typedByOperator {
             hooks.lockResponseLanguageIfNeeded()
         }
@@ -216,13 +217,13 @@ enum ZenWindowSteps {
         return sessionHost.cancelPrompt(in: slotID)
     }
 
-    /// The stop of a window: in one step, cancels the prompt reserved on the
-    /// slot and refuses the open requests of the session it runs now; then,
-    /// when the cancelled prompt is a turn of the slot's Telegram channel (one
-    /// the window adopted at `/telegram off`), the channel stops it (nothing
-    /// happens for the window's own prompts). `true` when it cancelled a
-    /// prompt. While Telegram drives the slot it does nothing and returns
-    /// `false`: a dormant window stops no turn the chat runs, as the
+    /// The stop of a window while it runs no turn (a command waiting for an
+    /// answer, a line about to start one): in one step, cancels the prompt
+    /// reserved on the slot, if one is, and refuses the open requests of the
+    /// session it runs now; then, when the cancelled prompt is a turn of the
+    /// slot's Telegram channel, the channel stops it. `true` when it
+    /// cancelled a prompt. While Telegram drives the slot it does nothing and
+    /// returns `false`: a dormant window stops no turn the chat runs, as the
     /// terminal's Esc does not.
     static func stop(in sessionHost: ChatSessionHost, slotID: ChatSlotID) async -> Bool {
         guard sessionHost.activeChannel(in: slotID) == .primary else { return false }
@@ -230,6 +231,53 @@ enum ZenWindowSteps {
         sessionHost.incarnation(in: slotID)?.pendingRequestHost?.cancelPendingRequests()
         guard let cancelled else { return false }
         await sessionHost.stopTelegramTurnIfReserved(cancelled, in: slotID)
+        return true
+    }
+
+    /// The stop of the turn that reserved `promptID` (`nil`: it reserved none
+    /// yet, or it ended), in one step: cancels that prompt only while it is
+    /// still the one reserved, so a later turn is never cancelled, and refuses
+    /// open requests of the session as `choice` asks; `nil` is the stop with no
+    /// sub-agent at work. ``ZenStopChoice/coordinatorOnly`` refuses the
+    /// requests of the coordinator's turn and leaves the consents sub-agents
+    /// ask for; ``ZenStopChoice/includingSubAgents`` and `nil` refuse them all,
+    /// except the coordinator's requests of a later turn. A cancelled turn of
+    /// the slot's Telegram channel is then stopped by the channel, which keeps
+    /// the sub-agents and the background processes for the coordinator only.
+    /// `true` when it cancelled a prompt. While Telegram drives the slot it
+    /// does nothing.
+    static func stopTurn(
+        _ promptID: UUID?,
+        choice: ZenStopChoice?,
+        in sessionHost: ChatSessionHost,
+        slotID: ChatSlotID
+    ) async -> Bool {
+        guard choice != .continueTurn,
+              sessionHost.activeChannel(in: slotID) == .primary,
+              let incarnation = sessionHost.incarnation(in: slotID) else { return false }
+        let activePromptID = incarnation.activePromptID
+        let turnRuns = promptID != nil && activePromptID == promptID
+        let laterTurnRuns = activePromptID != nil && !turnRuns
+        let cancelled = turnRuns ? sessionHost.cancelPrompt(in: slotID) : nil
+        for request in sessionHost.reducer(in: slotID)?.snapshot.pendingRequests ?? [] {
+            let isFromSubAgent = if case let .toolConsent(consent) = request.kind {
+                consent.delegatedIdentity != nil
+            } else {
+                false
+            }
+            let refuses = switch choice {
+            case .coordinatorOnly: turnRuns && !isFromSubAgent
+            case .includingSubAgents: isFromSubAgent || !laterTurnRuns
+            default: !laterTurnRuns
+            }
+            if refuses {
+                _ = incarnation.pendingRequestHost?.resolve(request.id, answer: nil)
+            }
+        }
+        guard let cancelled else { return false }
+        await sessionHost.stopTelegramTurnIfReserved(
+            cancelled, in: slotID, keepingBackgroundWork: choice == .coordinatorOnly
+        )
         return true
     }
 

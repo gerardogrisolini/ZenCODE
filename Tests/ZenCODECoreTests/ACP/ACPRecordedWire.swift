@@ -53,6 +53,16 @@ struct ACPRecordedWire {
         )
     }
 
+    /// The child session of the agent the cancelled turn waited for.
+    func awaitedID() throws -> String {
+        try #require(sent.lazy.compactMap(\.awaitedIDs.first).first)
+    }
+
+    /// Moves the line at `index` before the one at `other`.
+    mutating func move(_ index: Int, before other: Int) {
+        lines.insert(lines.remove(at: index), at: other)
+    }
+
     /// The position of the `number`th line that satisfies `condition`.
     func index(_ number: Int = 0, where condition: (Line) -> Bool) throws -> Int {
         let indices = lines.indices.filter { condition(lines[$0]) }

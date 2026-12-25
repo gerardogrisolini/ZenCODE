@@ -23,6 +23,8 @@ extension ZenWindowSession {
         // A slot without session keeps showing the last one.
         guard !isClosed, let incarnation, incarnation.epoch != current.epoch else { return }
         current = incarnation
+        // A stop asked about the earlier session is not this one's.
+        dismissStopQuestion()
         // The new session does not inherit what the operator opened of the
         // earlier one's artifacts: its entries all start unread.
         readArtifactIDs.removeAll()
@@ -87,6 +89,7 @@ extension ZenWindowSession {
         updateLiveBlock(from: snapshot)
         if subAgents != snapshot.subAgents {
             subAgents = snapshot.subAgents
+            reviewStopQuestion()
         }
         followPendingSubAgentsIfNeeded()
         let firstRequest = snapshot.pendingRequests.first
@@ -106,6 +109,7 @@ extension ZenWindowSession {
             }
             pendingRequest = firstRequest
         }
+        resumeStopRequestIfNeeded()
         let generating = snapshot.turn.isGenerating
         if isGenerating != generating {
             isGenerating = generating

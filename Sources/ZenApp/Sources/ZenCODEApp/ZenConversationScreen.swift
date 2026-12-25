@@ -26,7 +26,9 @@ import ZenCODECore
 /// it denies the call (the answer of the consent sheet's own Esc, which
 /// handles the key while it shows); otherwise it stops the turn and the
 /// spoken answer of live voice, and never clears the draft. ⌘. and the stop
-/// buttons always stop the turn only. Esc acts only in the conversation: a
+/// buttons always stop the turn only, never a consent alone. While sub-agents
+/// work, a stop during a turn asks first what to stop
+/// (``ZenStopQuestionAlert``). Esc acts only in the conversation: a
 /// sub-agent tab consumes it and does nothing.
 enum ZenEscapeAction: Equatable {
     /// Answer the consent request `requestID` with ``consentAnswer``.
@@ -144,6 +146,11 @@ struct ZenConversationScreen: View {
                 isComposerFocused = true
             }
         }
+        .onChange(of: session.stopQuestion?.id) { _, questionID in
+            if questionID == nil, session.presentedRequest == nil, session.selectedTab == .chat {
+                isComposerFocused = true
+            }
+        }
         // Back in the conversation the composer takes the focus again,
         // unless a request waits: its sheet or its popover has it.
         .onChange(of: session.selectedTab) { _, tab in
@@ -162,8 +169,8 @@ struct ZenConversationScreen: View {
     private var escapeAction: ZenEscapeAction {
         ZenEscapeAction(
             selectedTab: session.selectedTab,
-            pendingRequestID: session.pendingRequest?.id,
-            kind: session.pendingRequest?.kind
+            pendingRequestID: session.presentedRequest?.id,
+            kind: session.presentedRequest?.kind
         )
     }
 
@@ -263,7 +270,7 @@ private struct ZenWindowMenuPopover: ViewModifier {
         content
             .zenPendingMenuPopover(
                 ZenWindowTabBarLogic.menuPopoverRequest(
-                    session.pendingRequest,
+                    session.presentedRequest,
                     selectedTab: session.selectedTab,
                     anchor: session.pendingRequestAnchor,
                     presenter: nil

@@ -179,6 +179,43 @@ struct ACPV1WireRulesTests {
         try #require(Self.faults.first { $0.name == name }).apply(&wire)
         withKnownIssue { try wire.check() }
     }
+
+    // MARK: - An agent that stops with the turn
+
+    /// An agent the turn waits for, and the cancellation of that turn.
+    private static func recordCancelledTurn() async throws -> ACPRecordedWire {
+        let recorded = Mutex<ACPRecordedWire?>(nil)
+        try await Session.runV1 { session in
+            let handler = try await session.prompt("Go", id: 2)
+            let turn = try await session.played.nextRootTurn()
+            let agent = try await session.played.startAgent("Awaited")
+            try await session.startWait(in: turn)
+            try await session.cancel()
+            await handler.value
+            await session.settle()
+            let wire = try ACPRecordedWire(session, childOf: agent)
+            recorded.withLock { $0 = wire }
+        }
+        let wire = recorded.withLock(\.self)
+        return try #require(wire)
+    }
+
+    /// The answer of the prompt comes after the end of the agent, which nobody else
+    /// stopped.
+    @Test
+    func aTurnThatEndsBeforeTheAgentItWaitedForIsFound() async throws {
+        let wire = try await Self.recordCancelledTurn()
+        try wire.check()
+
+        var early = wire
+        let answer = try early.index { $0.message["id"] == .number(2) }
+        early.move(answer, before: try early.index { $0.hasState("idle") })
+        withKnownIssue { try early.check() }
+
+        var unasked = wire
+        for index in unasked.sent.indices { unasked.sent[index].awaitedIDs = [] }
+        withKnownIssue { try unasked.check() }
+    }
 }
 
 private extension ACPRecordedWire.Line {

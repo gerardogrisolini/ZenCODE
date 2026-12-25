@@ -30,7 +30,7 @@ extension DirectToolRuntimeBackend {
         await toolExecutor.closeSubAgentIfWorking(id: id, rootSessionID: rootSessionID)
     }
 
-    public func cancelSubAgentTurn(id: String, rootSessionID: String) async -> Bool {
+    public func cancelSubAgentTurn(id: String, rootSessionID: String) async -> UInt64? {
         await toolExecutor.cancelSubAgentTurn(id: id, rootSessionID: rootSessionID)
     }
 

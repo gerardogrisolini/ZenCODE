@@ -22,12 +22,12 @@ extension AgentCoreSessionRunner {
         return await backend.closeSubAgentIfWorking(id: id, rootSessionID: rootSessionID)
     }
 
-    /// Cancels the running turn of a delegated agent without a task and leaves
-    /// the agent open; `false` when there was nothing to cancel, or when the
-    /// agent must be closed instead (see
+    /// Cancels the running turn of a delegated agent without a task, leaves the
+    /// agent open, and returns the execution that ends; `nil` when there was
+    /// nothing to cancel, or when the agent must be closed instead (see
     /// ``DirectSubAgentRuntime/cancelAgentTurn(id:rootSessionID:)``).
-    package func cancelSubAgentTurn(id: String, rootSessionID: String) async -> Bool {
-        guard let backend else { return false }
+    package func cancelSubAgentTurn(id: String, rootSessionID: String) async -> UInt64? {
+        guard let backend else { return nil }
         return await backend.cancelSubAgentTurn(id: id, rootSessionID: rootSessionID)
     }
 

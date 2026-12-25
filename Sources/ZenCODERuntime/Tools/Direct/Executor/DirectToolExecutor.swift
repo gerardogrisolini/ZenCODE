@@ -343,7 +343,7 @@ public actor DirectToolExecutor {
         await subAgentRuntime.closeAgentIfWorking(id: id, rootSessionID: rootSessionID)
     }
 
-    public func cancelSubAgentTurn(id: String, rootSessionID: String) async -> Bool {
+    public func cancelSubAgentTurn(id: String, rootSessionID: String) async -> UInt64? {
         await subAgentRuntime.cancelAgentTurn(id: id, rootSessionID: rootSessionID)
     }
 

@@ -23,7 +23,7 @@ extension TerminalStopConfirmation {
     /// The question in the frame and the palette of the consent card.
     func card(columns: Int, colored: Bool) -> String {
         let marker = colored ? "\(TerminalStyle.Permission.marker)❯ \(TerminalStyle.reset)" : "❯ "
-        let hint = "The turn goes on until you choose · Esc continues"
+        let hint = "The turn goes on until you choose · Esc cancels"
         return LocalExecPermissionAuthorizer.renderConsentBox(
             title: "Stop",
             innerLines: [
@@ -48,7 +48,7 @@ extension TerminalStopConfirmation {
 
     /// The three choices, their keys in the accent of the consent card's.
     private static func choices(colored: Bool) -> String {
-        let choices = [("O", "nly the coordinator"), ("S", "ub-agents too"), ("C", "ontinue")]
+        let choices = [("O", "nly the coordinator"), ("S", "ub-agents too"), ("C", "ancel")]
         guard colored else {
             return choices.map { "[\($0)]\($1)" }.joined(separator: " / ")
         }

@@ -110,6 +110,13 @@ struct ACPChildSessions: Sendable {
         children[agentID]?.turnRevision == revision
     }
 
+    /// Whether the client was told of the end of the execution `revision` of the
+    /// agent, or can hear nothing more of it.
+    func hasEnded(_ revision: UInt64, ofAgent agentID: String) -> Bool {
+        guard let child = children[agentID], !child.isClosed else { return true }
+        return child.turnRevision > revision || child.turnRevision == revision && !child.isRunning
+    }
+
     /// The execution each child session shows running, by agent id.
     var runningRevisions: [String: UInt64] {
         children.compactMapValues { $0.isRunning ? $0.turnRevision : nil }
@@ -215,9 +222,11 @@ struct ACPChildSessions: Sendable {
     /// good. Nothing is guessed: an agent whose parent or directory is not known
     /// is not announced at all. `isComplete` tells that `snapshots` is the next
     /// element of the runtime's ordered stream: only then a missing agent is
-    /// gone. One that was not closed first was interrupted: its backend shut down.
+    /// gone, besides `goneAgentIDs`, which the caller knows to be. One that was not
+    /// closed first was interrupted: its backend shut down.
     mutating func apply(
         _ snapshots: [DirectSubAgentRuntime.AgentSnapshot],
+        goneAgentIDs: Set<String> = [],
         taskTitles: [String: String] = [:],
         modelNames: [String: String] = [:],
         isComplete: Bool
@@ -229,6 +238,9 @@ struct ACPChildSessions: Sendable {
             guard children[snapshot.id] != nil else { continue }
             describe(snapshot, taskTitle: snapshot.taskID.flatMap { taskTitles[$0] }, modelNames: modelNames)
             endTurn(accordingTo: snapshot)
+        }
+        for agentID in agentIDs where goneAgentIDs.contains(agentID) {
+            close(agentID, stop: Self.interruption)
         }
         guard isComplete else { return }
         let presentAgentIDs = Set(snapshots.map(\.id))

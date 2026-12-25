@@ -50,6 +50,7 @@ extension ZenWindowSession {
         isClosed = true
         bringToFront = nil
         queuedLines = []
+        dismissStopQuestion()
         clearSavedSessionLoad()
         return sharedChatObservation.stop()
     }
@@ -69,6 +70,8 @@ extension ZenWindowSession {
         lineTask?.cancel()
         lineTask = nil
         lineStop = nil
+        stopTask?.cancel()
+        stopTask = nil
         for task in besideTasks.values {
             task.cancel()
         }
