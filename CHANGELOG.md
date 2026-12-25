@@ -12,6 +12,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Added
 
+- **ACP:** `zen --acp` also speaks ACP v2, when the editor asks for it; with a v1
+  editor nothing changes. Over v2, a prompt sent while a turn runs waits for its
+  turn instead of being refused, the editor is told what the session is doing and
+  which sub-agents and background processes still run, with the output of the
+  processes, and file diffs carry a Git patch where one can be built. Closing a
+  session stops its background processes. v2 has no client file system: ZenCODE
+  does not see what the editor has not saved. See the ACP v2 section of
+  `Docs/zen.md`.
 - **Feature authors:** a tool declares in `hostContract` what its host needs to
   know: whether to ask a preflight before each call, whether the call only reads
   or verifies the workspace, which files it edits, and whether it shares live
@@ -36,6 +44,18 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- **ACP:** every tool call now reports its real `kind` (`read`, `search`,
+  `execute`, `fetch`, `edit`, `delete`, `move`, or `other`), the same for every
+  client; before, it was only `edit` or `other`. In Xcode, rows other than
+  `other` now use Xcode's own label (`AgentSearch`, `Terminal Command`, the chip
+  of the file) instead of the tool's title, and a read that names no file may not
+  be shown.
+- **ACP:** the work of a sub-agent is now one row, updated in place until it ends,
+  also after the prompt: its tools, comments, messages with the other agents, and
+  answer, under its name and its task (`Worker — Fix the parser`), instead of
+  messages and rows mixed with the main agent's. A tool of a sub-agent that
+  changes files, with its diffs, or that asks for your permission still has a row
+  of its own, and a message addressed to you stays a message.
 - The model always has a Builder create, change, or delete a feature: its
   instructions now say that `~/.zencode/features` is read-only for every other
   agent. A delegated Builder can also delete a feature, when you ask for it.
@@ -60,8 +80,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `--config-env`, and `--exec-path` of `git`, are part of what is approved:
   `TMPDIR=/x swift test` asks once for `TMPDIR=/x swift`, also when `swift` is
   approved. Language, time zone, color, and terminal-size variables do not count.
-  A command with an executable that is not a fixed text (`$BIN --version`) is
-  approved as a whole.
+  A command with an executable that is not a fixed text (`$BIN --version`), or
+  with an assignment that is not (`DIR=$(mktemp -d) swift test`), is approved as a
+  whole, and the request says so: `always · this exact request, across sessions`.
 - A read-only profile (`Reviewer`, `Reporter`, `Planner`, or your own) no longer
   gets the tools of `git-tools`, `swift-tools`, and `xcode-tools` that change
   something: `git.add`, `git.commit`,

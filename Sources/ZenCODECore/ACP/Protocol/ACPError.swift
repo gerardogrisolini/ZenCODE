@@ -24,6 +24,16 @@ public struct ACPError: LocalizedError {
         message
     }
 
+    /// JSON-RPC `invalid_request`: the message is not a valid request, or it
+    /// comes when the connection does not admit it.
+    static func invalidRequest(_ message: String) -> ACPError {
+        ACPError(code: -32600, message: message)
+    }
+
+    static func methodNotFound(_ method: String) -> ACPError {
+        ACPError(code: -32601, message: "Method not found: \(method)")
+    }
+
     public static func invalidParams(_ message: String) -> ACPError {
         ACPError(code: -32602, message: message)
     }
@@ -36,6 +46,20 @@ public struct ACPError: LocalizedError {
     /// authenticates (here: until ZenCODE is configured).
     public static func authRequired(_ message: String) -> ACPError {
         ACPError(code: -32000, message: message)
+    }
+
+    /// ACP `unsupported_protocol_version` (`-32022`): the bridge speaks no
+    /// version at or below `requested`. The error's `data` names the versions
+    /// it speaks.
+    static func unsupportedProtocolVersion(requested: Int) -> ACPError {
+        ACPError(
+            code: -32022,
+            message: "Unsupported protocol version",
+            data: .object([
+                "requested": .number(Double(requested)),
+                "supported": .array(ACPProtocolVersion.allCases.map { .number(Double($0.rawValue)) })
+            ])
+        )
     }
 
     /// ACP `resource_not_found` (`-32002`) for the session `sessionID`, which

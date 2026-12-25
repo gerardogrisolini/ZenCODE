@@ -105,7 +105,8 @@ macOS app offer the same menu, each in its own way:
   meanwhile waits for the answer (a `session/cancel` meanwhile ends that prompt
   as `cancelled` without a turn), and `session/close` cancels the question. The
   notices of the result reach the editor as agent messages. Sessions opened with
-  `session/load` or `session/resume` are not asked.
+  `session/load` or `session/resume` are not asked. A [v2 connection](#acp-v2)
+  names the capability and ends a waiting prompt differently.
 - **macOS app (`zen --ui`)**: every new window offers the menu, as a choice
   sheet, after it opens. A graph already resumed in another open window (any
   session that a window of the app currently runs) is not offered. While the
@@ -1634,7 +1635,7 @@ Full access bypasses every approval prompt: `local.exec`, the destructive tools,
 
 What can make an approved executable run something else is part of what you approve. An environment assignment before the command counts (`GIT_PAGER=cat git log` asks for `GIT_PAGER=cat git`, which `git` alone does not cover), except for the ones that only change language, time zone, colors, or terminal size (`LC_ALL`, `TZ`, `NO_COLOR`, `CI`, …). So do the options `-c`, `--config-env`, and `--exec-path` of `git`. The name of an executable is compared ignoring letter case, the rest exactly. A plain shell variable (`x=1; cmd $x`) does not count, unless it is one that programs or the shell obey, such as `PATH`, `IFS`, `HOME`, `EDITOR`, `GIT_*`, or `LD_*`.
 
-When ZenCODE cannot tell every command that would run, it does not guess: the request is for the exact command, and so is its **Always**. This is the case for an executable or an assignment that is not a fixed text (`$BIN --version`, `PATH=$x:$PATH git status`), the other options of `env` (`-i`, `-u`, `-S`, …), and constructs that shells read differently or that are nested too deeply. A shell `-c` with a payload that is not a fixed text asks for the shell too. An interpreter you approved (`sh`, `python3`, `find`, `xargs`, …) can still run anything. Each `local.exec` tool call presents one authorization request containing the full command; all its executables take part in the check.
+When ZenCODE cannot tell every command that would run, it does not guess: the request is for the exact command, and so is its **Always**. This is the case for an executable or an assignment that is not a fixed text (`$BIN --version`, `PATH=$x:$PATH git status`), the other options of `env` (`-i`, `-u`, `-S`, …), and constructs that shells read differently or that are nested too deeply. The request then reads `always · this exact request, across sessions`; its executables are still in bold when they are all known, as in `DIR=$(mktemp -d) swift test`, and nothing is when they are not. A shell `-c` with a payload that is not a fixed text asks for the shell too. An interpreter you approved (`sh`, `python3`, `find`, `xargs`, …) can still run anything. Each `local.exec` tool call presents one authorization request containing the full command; all its executables take part in the check.
 
 **Always** is saved in `permissions.json` and is not asked again: it holds in
 every session, folder, and channel (terminal, macOS app, ACP, and Telegram), for
@@ -2436,7 +2437,7 @@ To split a conversation into a separate file, restore to the desired point and t
 
 ### Session Format
 
-Version 4 snapshots embed the checkpoint tree alongside the task graph and active plan, and may also carry the queued plans of a plan sequence as an optional ordered list and, for a session that ACP saved by itself, an optional marker that says so (sessions saved without them still load). Sessions saved before v4 are not loadable. Remote sessions save the local transcript with replay metadata. Subscription sessions persist continuation metadata for efficient resume; a message's metadata from a further subscription account carries that account's identifier, and a session resumed on another account drops it and keeps the text.
+Version 4 snapshots embed the checkpoint tree alongside the task graph and active plan, and may also carry the queued plans of a plan sequence as an optional ordered list and, for a session that ACP saved by itself, an optional marker that says so and, for the prompts of an ACP v2 client, their optional message ids and idempotency keys (sessions saved without them still load). Sessions saved before v4 are not loadable. Remote sessions save the local transcript with replay metadata. Subscription sessions persist continuation metadata for efficient resume; a message's metadata from a further subscription account carries that account's identifier, and a session resumed on another account drops it and keeps the text.
 
 ## Memory and Project Context
 
@@ -2604,6 +2605,11 @@ profile until `/skills` chooses others. After a `session/new` reply, the client
 may be asked through `elicitation/create` (when it advertises form support) whether to resume the task
 graphs that earlier sessions left incomplete (see [Recovering Incomplete Tasks at
 Startup](#recovering-incomplete-tasks-at-startup)).
+
+ZenCODE speaks ACP v1 and ACP v2, and the client chooses in `initialize`: a
+`protocolVersion` of 1 selects v1, 2 or more selects v2, and a request without
+one is v1. This section describes v1 first; [ACP v2](#acp-v2) says what a v2
+connection does differently.
 
 The conversation text follows the standard ACP v1 fields only, because clients
 read `_meta` for nothing. A `session/prompt` does not echo the prompt: the
@@ -2899,6 +2905,135 @@ The configuration is not reloaded while the agent runs. After setup, the client
 must restart the agent; the `zencode-setup` flow does this by itself. If setup
 is cancelled, ZenCODE stays unconfigured and those requests keep returning
 `-32000`.
+
+### ACP v2
+
+A client gets ACP v2 only when it asks for it; nothing changes for a v1 client.
+A `protocolVersion` below 1 answers `-32022` with `data`
+`{"requested": 0, "supported": [1, 2]}`, and one that is not an integer from 0 to
+65535 answers `-32602`. `initialize` can be repeated until the client sends any
+other request. After that, a v2 connection refuses it with `-32600`, and a v1
+connection stays on v1: it answers every later version with v1. A v2 client sends
+`info`, with a `name` and a `version`, and its `capabilities`.
+
+Saved sessions, the session title, the appended system prompt, the additional
+workspace roots, and an unconfigured ZenCODE work as described above. The rest
+differs as follows.
+
+- **Advertised.** `initialize` answers `protocolVersion: 2`, `info`,
+  `authMethods`, `_meta.models`, and `capabilities.session`: `prompt` (`image`
+  and `embeddedContext`), `mcp` (`stdio` and `http`), `delete`,
+  `additionalDirectories`, and `systemPrompt`.
+- **Methods.** `initialize`, `auth/login`, `auth/logout`, `session/new`,
+  `session/resume`, `session/list`, `session/close`, `session/delete`,
+  `session/prompt`, `session/cancel`, `session/set_config_option`,
+  `$/cancel_request`, and the `_zencode/*` extensions. Any other method,
+  `session/load` and `session/set_mode` included, answers `-32601`. A
+  `session/prompt` or `session/set_config_option` for a session that is not open
+  on the connection, and a `session/resume` for one ZenCODE does not have,
+  answer `-32002`; `session/cancel` ignores such a session.
+- **Not offered.** There are no child sessions, cancellation of a single tool
+  call or terminal, `session/options`, `session/set_title`, or `auth/status`. A
+  sub-agent is still one tool-call row. There is no client file system: ZenCODE
+  reads and writes files on disk, and does not see what the editor has not
+  saved. Audio prompts are refused.
+- **Prompts wait their turn.** A prompt is never refused because the session is
+  busy with another prompt, a turn from Telegram, or a reconfiguration: it
+  waits, and prompts run in the order they arrived. `session/prompt` is
+  answered with `{"messageId": …}` when its turn starts, followed by a
+  `user_message` with the blocks as the client sent them and a `running` state.
+  A prompt that cannot be prepared, such as one with content other than `text`,
+  `resource_link`, `image`, or `resource`, answers a JSON-RPC error and adds no
+  message. After the answer, a turn never ends with a JSON-RPC error: it ends
+  with an `idle` state.
+- **Retries.** An `idempotencyKey` (1 to 255 characters) makes a retry safe: the
+  same key answers the same `messageId` and inserts nothing, and while the first
+  request still waits, both are answered together. A key is recognized for as
+  long as its message is kept in the conversation, after a restart too. For a
+  message the conversation does not keep (a command, or one a compaction
+  dropped), it is recognized while the session stays open. A prompt that
+  answered an error frees its key.
+- **Commands.** A command ZenCODE answers without the model, such as `/tasks` or
+  `/skills`, is a prompt like the others: it waits for the running turn, gets a
+  `messageId`, and reports `running` and `idle`. The conversation does not keep
+  it, so a replay does not show it. While Telegram drives the session, a line
+  other than `/telegram` and `/telegram off` still gets the refusal text, after
+  a running turn from Telegram has ended.
+- **State.** `state_update` says what the session is doing: `running`;
+  `requires_action` while a permission request of the main agent leaves nothing
+  else to go on (a sub-agent's request does not change the state); and `idle`,
+  with the `stopReason` of the last turn, if there was one. A failed turn has
+  `stopReason: "error"` and an `error`. A turn from Telegram is reported too.
+  Before `idle`, every tool call the turn left open gets a final status,
+  `cancelled` or `failed`. The `background` list names the tool calls that go on
+  without the turn, such as the rows of running sub-agents, except while the
+  turn waits for them with `agent.wait`, and the terminals of the processes
+  that run in the background.
+- **Background processes.** A process that `local.exec` starts with
+  `background: true`, also from a sub-agent, is a terminal the client only
+  displays. The tool call that started it is `completed` and shows the terminal
+  in its `content`. A `terminal_update` gives the `command` and the `cwd`,
+  `terminal_output_chunk` the output as the process writes it, and a last
+  `terminal_update` the `exitStatus`: the exit code, or the name of the signal.
+  The process never waits for the client: when it writes faster than the output
+  can be sent, a `terminal_update` replaces what the client holds with the last
+  256 KB. The sessions of a connection share one backend, and opening a session
+  or running a turn with another model, agent, or working directory than the
+  last one replaces it: that stops every process that runs, whichever session
+  started it, and their end is reported.
+- **Cancel and close.** `session/cancel` answers `-32800` to the prompts still
+  waiting and ends the running turn as `idle` with `cancelled`; sub-agents and
+  background processes go on. `$/cancel_request` drops one waiting prompt.
+  `session/close` also answers the waiting prompts with `-32800`, reports `idle`
+  with `cancelled` if a turn was running, stops the background processes of the
+  session, and then replies: nothing of the session follows.
+- **Setup.** `cwd` is required and absolute, and for an open session it must be
+  its working directory. `mcpServers` and `additionalDirectories` are the
+  complete lists: leaving one out asks for none. Each MCP server needs a `type`
+  (`stdio` or `http`), a unique `name`, and for `stdio` an absolute `command`.
+  `configOptions` can give initial values: they are not saved as defaults, and
+  a value the session does not accept is ignored. A malformed parameter answers
+  `-32602`. An MCP server that cannot be started is reported with a `notice`.
+- **Resume.** `session/resume` opens a saved session or synchronizes an open
+  one; there is no `session/load`. Only `replayFrom: {"type": "start"}` replays
+  the history: each message and tool call whole (`user_message`,
+  `agent_message`, `agent_thought`, `tool_call_update`), the plan, and then
+  `replay_complete`. The title, the background work (a terminal with its latest
+  output), and the current state follow, then the reply; without `replayFrom`
+  they come with no history. A user message keeps the id its prompt was answered
+  with. The agent messages and thoughts of an ended turn get ids that stay the
+  same in every replay, also after a restart, while a turn still running is
+  repeated with its live ids. A tool call that has no result and is not running
+  is `cancelled`. What the session does meanwhile arrives after the replay. A
+  second replay while one is running answers `-32600`.
+- **Limit of resume.** While a turn runs, a `session/resume` of the open session
+  that changes its MCP servers, system prompt, or additional directories is
+  refused with `-32602`. Leaving out `mcpServers` or `additionalDirectories` is
+  a change when the session has some.
+- **Options.** `session/set_config_option` (`configId`, `type: "id"`, `value`)
+  is accepted while a turn runs: that turn ends as it started, and the next one
+  uses the new value. The reply carries all `configOptions`, and the choice is
+  saved as the default, as in v1. There are no session modes.
+- **Permissions.** `session/request_permission` has a `title`, a `description`,
+  and a `subject`: the `command` and `cwd` of a shell command, or else the tool
+  call. The names of the two "always" options say what they cover, which is the
+  same as in every channel: an approval is saved in `permissions.json` and holds
+  in every folder, for each program of a command with any arguments, or else for
+  the exact operation; a rejection lasts for the session, in the folder, and for
+  the sub-agent, that asked. A request ZenCODE no longer waits for is withdrawn
+  with `$/cancel_request`.
+- **Diffs and plan.** A file change is a `diff` with the absolute `path` and the
+  operation (`add`, `modify`, or `delete`), plus a `git_patch` when ZenCODE can
+  build a reliable one (never for a binary file). The patch uses absolute paths,
+  without `a/` and `b/`. The plan is a `plan_update`, where a cancelled task has
+  the status `cancelled`.
+- **Authentication.** The only method is `zencode-setup` (`type: terminal`),
+  offered when `capabilities.auth.terminal` is an object. `auth/login` answers
+  `-32602`, because the setup runs in a terminal. `auth/logout` answers `{}` and
+  does **not** delete any credentials, which the terminal and the other channels
+  use too. From then on, the requests that need authentication answer `-32000`
+  until the client connects again. With no method offered, `auth/login` and
+  `auth/logout` answer `-32601`.
 
 ## Telegram Mode
 

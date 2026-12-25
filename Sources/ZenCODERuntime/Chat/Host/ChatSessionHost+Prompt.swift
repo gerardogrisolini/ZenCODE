@@ -28,6 +28,61 @@ extension ChatSessionHost {
         try reserveIncarnation(in: slotID).reservation
     }
 
+    /// ``reservePrompt(in:)`` for a prompt that waits its turn: while a prompt
+    /// or a reconfiguration is reserved it suspends, and the step that ends
+    /// that reservation hands the slot to the first prompt that waits, so
+    /// nothing else is reserved in between. Throws what ``reservePrompt(in:)``
+    /// throws, but never `.sessionBusy`: also when the slot is retired or
+    /// closed, or the host shuts down, meanwhile. A cancelled wait throws
+    /// `CancellationError` and leaves nothing reserved.
+    package func reservePromptWhenAvailable(in slotID: ChatSlotID) async throws -> ChatPromptReservation {
+        try Task.checkCancellation()
+        do {
+            return try reservePrompt(in: slotID)
+        } catch ChatSessionHostError.sessionBusy {}
+        let waiterID = UUID()
+        let reservation = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                retirement.addPromptWaiter(waiterID, in: slotID, continuation)
+                // The cancellation may have landed before the waiter was there.
+                if Task.isCancelled {
+                    retirement.cancelPromptWaiter(waiterID)
+                }
+            }
+        } onCancel: {
+            retirement.cancelPromptWaiter(waiterID)
+        }
+        guard !Task.isCancelled else {
+            releasePrompt(reservation)
+            throw CancellationError()
+        }
+        return reservation
+    }
+
+    /// Reserves `slotID` for the first prompt that waits for it, once nothing
+    /// is reserved there any more. Every step that ends a reservation, or the
+    /// incarnation that holds it, calls it.
+    func servePromptWaiters(in slotID: ChatSlotID) {
+        while retirement.hasPromptWaiter(in: slotID) {
+            let result: Result<ChatPromptReservation, any Error>
+            do {
+                result = .success(try reservePrompt(in: slotID))
+            } catch ChatSessionHostError.sessionBusy {
+                return
+            } catch {
+                result = .failure(error)
+            }
+            guard let waiter = retirement.takePromptWaiter(in: slotID) else {
+                // It was cancelled in between.
+                if case let .success(reservation) = result {
+                    releasePrompt(reservation)
+                }
+                return
+            }
+            waiter.resume(with: result)
+        }
+    }
+
     /// ``reservePrompt(in:)``, returning with the reservation the slot and
     /// the incarnation it reserved, read in the same step.
     func reserveIncarnation(
@@ -66,6 +121,7 @@ extension ChatSessionHost {
         incarnation.activePromptID = nil
         incarnation.operationState = .idle
         slot.incarnation = incarnation
+        servePromptWaiters(in: reservation.slotID)
         return true
     }
 
@@ -140,6 +196,13 @@ extension ChatSessionHost {
         return slots[slotID]?.incarnation?.activePromptID
     }
 
+    /// The prompt reserved on the session that runs `controller` now, if any.
+    package func activePromptID(of controller: ChatSessionController) -> UUID? {
+        guard !isShutDown else { return nil }
+        return slots.values.first { $0.incarnation?.controller === controller }?
+            .incarnation?.activePromptID
+    }
+
     // MARK: - Cancel
 
     /// Cancels the prompt reserved on the session `slotID` runs now: the
@@ -170,6 +233,7 @@ extension ChatSessionHost {
             incarnation.operationState = .idle
         }
         slot.incarnation = incarnation
+        servePromptWaiters(in: slotID)
         return cancelledPromptID
     }
 
@@ -180,9 +244,13 @@ extension ChatSessionHost {
     /// released (by a cancel of its own) keeps its turn and its reservation.
     /// Returns whether it cancelled.
     @discardableResult
-    func cancelPrompt(_ promptID: UUID, in slotID: ChatSlotID) -> Bool {
+    package func cancelPrompt(
+        _ promptID: UUID,
+        in slotID: ChatSlotID,
+        armingWorkflowRecovery: Bool = false
+    ) -> Bool {
         guard activePromptID(in: slotID) == promptID else { return false }
-        return cancelPrompt(in: slotID) == promptID
+        return cancelPrompt(in: slotID) { _ in armingWorkflowRecovery } == promptID
     }
 
     // MARK: - Reconfiguration
@@ -230,6 +298,7 @@ extension ChatSessionHost {
         }
         incarnation.operationState = .idle
         slot.incarnation = incarnation
+        servePromptWaiters(in: reservation.slotID)
         return true
     }
 
@@ -265,13 +334,37 @@ extension ChatSessionHost {
 }
 
 /// What ``ChatSessionHost/retireIncarnation(in:controller:)`` and
-/// ``ChatSessionHost/beginShutdown()`` latch, under a lock: they are called
-/// from another isolation domain without suspending, and every reservation
-/// reads it on ``ChatSessionActor``.
+/// ``ChatSessionHost/beginShutdown()`` latch, and the prompts that wait for a
+/// slot (``ChatSessionHost/reservePromptWhenAvailable(in:)``), under a lock:
+/// both are called from another isolation domain without suspending, and a
+/// slot they close to reservations must not keep a prompt waiting.
 final class ChatSlotRetirement: Sendable {
+    typealias PromptContinuation = CheckedContinuation<ChatPromptReservation, any Error>
+
+    private struct PromptWaiter {
+        let id: UUID
+        let slotID: ChatSlotID
+        let continuation: PromptContinuation
+    }
+
     private struct State {
         var isShuttingDown = false
         var retiredSlotIDs: Set<ChatSlotID> = []
+        /// The prompts that wait for their slot, first come first served.
+        var promptWaiters: [PromptWaiter] = []
+
+        /// Removes and returns the waiters that satisfy `condition`.
+        mutating func takeWaiters(where condition: (PromptWaiter) -> Bool) -> [PromptWaiter] {
+            let taken = promptWaiters.filter(condition)
+            promptWaiters.removeAll(where: condition)
+            return taken
+        }
+
+        /// Why nothing is reserved on `slotID` any more, if so.
+        func refusal(in slotID: ChatSlotID) -> ChatSessionHostError? {
+            guard !isShuttingDown else { return .shutDown }
+            return retiredSlotIDs.contains(slotID) ? .noSession : nil
+        }
     }
 
     private let state = Mutex(State())
@@ -296,16 +389,58 @@ final class ChatSlotRetirement: Sendable {
     }
 
     func retire(_ slotID: ChatSlotID) {
-        state.withLock { _ = $0.retiredSlotIDs.insert(slotID) }
+        let waiters = state.withLock { state in
+            state.retiredSlotIDs.insert(slotID)
+            return state.takeWaiters { $0.slotID == slotID }
+        }
+        waiters.forEach { $0.continuation.resume(throwing: ChatSessionHostError.noSession) }
     }
 
     func beginShutdown() {
-        state.withLock { $0.isShuttingDown = true }
+        let waiters = state.withLock { state in
+            state.isShuttingDown = true
+            return state.takeWaiters { _ in true }
+        }
+        waiters.forEach { $0.continuation.resume(throwing: ChatSessionHostError.shutDown) }
     }
 
     /// Forgets a retired slot once it is closed: its id is unknown from now
     /// on, so nothing reads the entry again.
     func forget(_ slotID: ChatSlotID) {
         state.withLock { _ = $0.retiredSlotIDs.remove(slotID) }
+    }
+
+    // MARK: - Prompts that wait
+
+    /// Adds a prompt that waits for `slotID`, or ends its wait at once when
+    /// the slot was closed to reservations meanwhile.
+    func addPromptWaiter(_ id: UUID, in slotID: ChatSlotID, _ continuation: PromptContinuation) {
+        let refusal = state.withLock { state in
+            let refusal = state.refusal(in: slotID)
+            if refusal == nil {
+                state.promptWaiters.append(PromptWaiter(id: id, slotID: slotID, continuation: continuation))
+            }
+            return refusal
+        }
+        if let refusal {
+            continuation.resume(throwing: refusal)
+        }
+    }
+
+    func cancelPromptWaiter(_ id: UUID) {
+        let waiters = state.withLock { $0.takeWaiters { $0.id == id } }
+        waiters.forEach { $0.continuation.resume(throwing: CancellationError()) }
+    }
+
+    func hasPromptWaiter(in slotID: ChatSlotID) -> Bool {
+        state.withLock { $0.promptWaiters.contains { $0.slotID == slotID } }
+    }
+
+    /// Removes and returns the first prompt that waits for `slotID`.
+    func takePromptWaiter(in slotID: ChatSlotID) -> PromptContinuation? {
+        state.withLock { state in
+            state.promptWaiters.firstIndex { $0.slotID == slotID }
+                .map { state.promptWaiters.remove(at: $0).continuation }
+        }
     }
 }

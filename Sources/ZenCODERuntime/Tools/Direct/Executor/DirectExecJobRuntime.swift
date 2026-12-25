@@ -4,8 +4,8 @@
 //
 //  Created by Gerardo Grisolini on 30/05/26.
 //
-//  Background job lifecycle for `local.exec` with background=true and the
-//  `exec.job` management tool (poll/kill/list).
+//  Background job lifecycle for `local.exec` with background=true. The
+//  `exec.job` management tool is in `DirectExecJobRuntime+Management.swift`.
 //
 
 import FeatureKit
@@ -39,8 +39,23 @@ public actor DirectExecJobRuntime {
         name == toolName
     }
 
+    /// Who a job is started for.
+    struct JobOwner: Sendable {
+        /// The root session of the agent that starts it.
+        let rootSessionID: String
+        /// The call that starts it, when the session's own agent makes it.
+        let rootToolCallID: String?
+    }
+
+    struct JobLaunch: Sendable {
+        /// What the model reads.
+        let summary: String
+        /// ``DirectExecJobRecord/id``; `nil` for a job no registry knows.
+        let recordID: String?
+    }
+
 #if os(macOS) || os(Linux)
-    private final class Job {
+    final class Job {
         let id: String
         let command: String
         let process: Process
@@ -58,6 +73,9 @@ public actor DirectExecJobRuntime {
         /// descendants (pipes, subshells, dev servers) are reached; otherwise
         /// descendants could survive the shell and become orphaned processes.
         var processGroupLeader = false
+        /// What the registry knows of the job. Released when the job ends: it
+        /// holds the runtime.
+        var record: DirectExecJobRecord?
 
         init(
             id: String,
@@ -76,17 +94,28 @@ public actor DirectExecJobRuntime {
         }
     }
 
-    private var jobsByID: [String: Job] = [:]
-    private var jobOrder: [String] = []
+    private(set) var jobsByID: [String: Job] = [:]
+    private(set) var jobOrder: [String] = []
     private var nextJobNumber = 1
     private let maxRunningJobs: Int
     /// How long a job gets after SIGTERM before SIGKILL is sent.
     private let terminationGracePeriod: Duration
+    /// Where the jobs that have an owner are followed from.
+    private let registry: DirectExecJobRegistry?
 
     public init(
         maxRunningJobs: Int = DirectExecJobRuntime.defaultMaxRunningJobs,
         terminationGracePeriod: Duration = DirectExecJobRuntime.defaultTerminationGracePeriod
     ) {
+        self.init(registry: nil, maxRunningJobs: maxRunningJobs, terminationGracePeriod: terminationGracePeriod)
+    }
+
+    init(
+        registry: DirectExecJobRegistry?,
+        maxRunningJobs: Int = DirectExecJobRuntime.defaultMaxRunningJobs,
+        terminationGracePeriod: Duration = DirectExecJobRuntime.defaultTerminationGracePeriod
+    ) {
+        self.registry = registry
         self.maxRunningJobs = max(maxRunningJobs, 1)
         self.terminationGracePeriod = terminationGracePeriod
     }
@@ -102,6 +131,26 @@ public actor DirectExecJobRuntime {
         environment: [String: String]? = nil,
         timeout: TimeInterval? = nil
     ) throws -> String {
+        try launchBackgroundJob(
+            command: command,
+            shellPath: shellPath,
+            workingDirectory: workingDirectory,
+            environment: environment,
+            timeout: timeout,
+            owner: nil
+        ).summary
+    }
+
+    /// ``startBackgroundJob(command:shellPath:workingDirectory:environment:timeout:)``
+    /// for `owner`: the registry of this runtime knows the job from its start.
+    func launchBackgroundJob(
+        command: String,
+        shellPath: String,
+        workingDirectory: URL,
+        environment: [String: String]?,
+        timeout: TimeInterval?,
+        owner: JobOwner?
+    ) throws -> JobLaunch {
         let runningCount = jobsByID.values.filter { $0.status == .running }.count
         guard runningCount < maxRunningJobs else {
             throw DirectExecJobError.tooManyJobs(limit: maxRunningJobs)
@@ -118,8 +167,13 @@ public actor DirectExecJobRuntime {
             process.environment = environment
         }
 
+        var onAppend: (@Sendable () -> Void)?
+        if let registry, let owner {
+            onAppend = { registry.outputDidGrow(ofRootSession: owner.rootSessionID) }
+        }
         let transcript = DirectExecJobTranscript(
-            maxRetainedBytes: Self.maxRetainedTranscriptBytes
+            maxRetainedBytes: Self.maxRetainedTranscriptBytes,
+            onAppend: onAppend
         )
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
@@ -133,11 +187,11 @@ public actor DirectExecJobRuntime {
             .map { DirectExecJobOutputReader(handle: $0, transcript: transcript) }
         outputReaders.forEach { $0.start() }
 
-        let exitMonitor = FeatureProcessExitMonitor { [weak self] exitCode in
+        let exitMonitor = FeatureProcessExitMonitor(onExit: { [weak self] exit in
             Task(name: "local.exec background job exit monitor") {
-                await self?.markFinished(jobID: jobID, exitCode: exitCode)
+                await self?.markFinished(jobID: jobID, exit: exit)
             }
-        }
+        })
         exitMonitor.install(on: process)
 
         do {
@@ -170,6 +224,19 @@ public actor DirectExecJobRuntime {
         #endif
         jobsByID[jobID] = job
         jobOrder.append(jobID)
+        if let registry, let owner {
+            let record = DirectExecJobRecord(
+                rootSessionID: owner.rootSessionID,
+                rootToolCallID: owner.rootToolCallID,
+                command: command,
+                workingDirectory: workingDirectory.path,
+                runtime: self,
+                jobID: jobID,
+                transcript: transcript
+            )
+            job.record = record
+            registry.add(record)
+        }
         exitMonitor.startMonitoring(processID: process.processIdentifier)
 
         if let timeout, timeout.isFinite, timeout > 0 {
@@ -189,88 +256,13 @@ public actor DirectExecJobRuntime {
             }
         }
 
-        return """
+        let summary = """
         Started background job \(jobID) (pid \(process.processIdentifier)).
         command: \(command)
         working directory: \(workingDirectory.path)
         Use exec.job {"action":"poll","id":"\(jobID)"} to read incremental output and exec.job {"action":"kill","id":"\(jobID)"} to stop it.
         """
-    }
-
-    // MARK: - exec.job dispatch
-
-    public func execute(toolCall: DirectAgentToolCall) async throws -> String {
-        let arguments = toolCall.argumentsObject
-        let action = arguments.string("action")?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-        switch action {
-        case "poll", "status", "output":
-            let jobID = try requiredJobID(in: arguments)
-            let offset = arguments.int("offset") ?? 0
-            return try poll(jobID: jobID, offset: offset)
-        case "kill", "stop", "terminate":
-            let jobID = try requiredJobID(in: arguments)
-            return try await kill(jobID: jobID)
-        case "list", nil, "":
-            return list()
-        default:
-            throw DirectTodoTaskRuntimeError.invalidArgument(
-                "action '\(action ?? "")' (expected poll, kill, or list)"
-            )
-        }
-    }
-
-    // MARK: - Poll / Kill / List
-
-    public func poll(jobID: String, offset: Int) throws -> String {
-        guard let job = jobsByID[jobID] else {
-            throw DirectExecJobError.jobNotFound(jobID)
-        }
-        let snapshot = job.transcript.read(from: offset)
-
-        var lines: [String] = [statusLine(for: job)]
-        if snapshot.outputWasDropped {
-            lines.append("[output before the retained tail was dropped; showing what is still buffered]")
-        }
-        if snapshot.text.isEmpty {
-            lines.append("[no new output since offset \(min(max(offset, 0), snapshot.nextOffset))]")
-        } else {
-            lines.append("[new output; poll again with offset \(snapshot.nextOffset) for later output]")
-            lines.append(snapshot.text)
-        }
-        if job.status == .running {
-            lines.append("Job is still running. Poll again with exec.job {\"action\":\"poll\",\"id\":\"\(jobID)\",\"offset\":\(snapshot.nextOffset)} or stop it with {\"action\":\"kill\",\"id\":\"\(jobID)\"}.")
-        }
-        return lines.joined(separator: "\n")
-    }
-
-    public func kill(jobID: String) async throws -> String {
-        guard let job = jobsByID[jobID] else {
-            throw DirectExecJobError.jobNotFound(jobID)
-        }
-        guard job.status == .running else {
-            return "Job \(jobID) already finished: \(statusLine(for: job))"
-        }
-        let pid = job.process.processIdentifier
-        terminate(jobID: jobID, reason: "requested by user")
-        return "Requested termination of job \(jobID) (pid \(pid)). Final output remains readable with exec.job {\"action\":\"poll\",\"id\":\"\(jobID)\"}."
-    }
-
-    public func list() -> String {
-        guard !jobOrder.isEmpty else {
-            return "No background jobs. Start one with local.exec {\"command\":\"...\",\"background\":true}."
-        }
-        let lines = jobOrder.compactMap { jobID -> String? in
-            guard let job = jobsByID[jobID] else {
-                return nil
-            }
-            return "- \(statusLine(for: job)) — \(commandPreview(job.command))"
-        }
-        return """
-        \(lines.count) background job(s):
-        \(lines.joined(separator: "\n"))
-        """
+        return JobLaunch(summary: summary, recordID: job.record?.id)
     }
 
     /// Callback counters and EOF flags of a job's stdout and stderr readers, in
@@ -281,18 +273,23 @@ public actor DirectExecJobRuntime {
     }
 
     public func shutdown() async {
-        let runningIDs = jobsByID.values
-            .filter { $0.status == .running }
-            .map(\.id)
+        await stop(Array(jobsByID.keys), reason: "session shutdown")
+    }
+
+    /// Stops the jobs of `jobIDs` that still run, and returns once they have
+    /// ended or could not be stopped.
+    func stop(_ jobIDs: [String], reason: String) async {
+        let runningIDs = jobIDs.filter { jobsByID[$0]?.status == .running }
         guard !runningIDs.isEmpty else { return }
 
-        // Shutdown owns escalation directly rather than returning after queuing a
-        // weak fallback task. This guarantees a bounded TERM -> KILL -> exit/reap
-        // sequence while the runtime actor is still alive.
+        // The caller owns escalation directly rather than returning after
+        // queuing a weak fallback task. This guarantees a bounded
+        // TERM -> KILL -> exit/reap sequence while the runtime actor is still
+        // alive.
         for jobID in runningIDs {
             guard let job = jobsByID[jobID], job.status == .running else { continue }
             job.killRequested = true
-            job.killReason = "session shutdown"
+            job.killReason = reason
             job.timeoutTask?.cancel()
             job.timeoutTask = nil
             job.terminationTask?.cancel()
@@ -313,6 +310,10 @@ public actor DirectExecJobRuntime {
         for jobID in runningIDs {
             guard let job = jobsByID[jobID], job.status == .running else { continue }
             job.outputReaders.forEach { $0.finish() }
+            // Nobody will see its end any more, and nothing may signal it
+            // later: its process id can be another process's by then.
+            job.status = .killed
+            endRecord(of: job, .unknown)
         }
     }
 
@@ -358,7 +359,7 @@ public actor DirectExecJobRuntime {
         }
     }
 
-    private func markFinished(jobID: String, exitCode: Int32) {
+    private func markFinished(jobID: String, exit: FeatureProcessExitMonitor.Exit) {
         guard let job = jobsByID[jobID], job.status == .running else {
             return
         }
@@ -366,13 +367,20 @@ public actor DirectExecJobRuntime {
         // Linux. Synchronize and drain both pipes before exposing terminal state.
         job.outputReaders.forEach { $0.finish() }
         job.status = job.killRequested ? .killed : .exited
-        job.exitCode = exitCode
+        job.exitCode = exit.status
         job.process.terminationHandler = nil
         job.timeoutTask?.cancel()
         job.timeoutTask = nil
         job.terminationTask?.cancel()
         job.terminationTask = nil
+        endRecord(of: job, DirectExecJobExit(exit))
         pruneFinishedJobs()
+    }
+
+    private func endRecord(of job: Job, _ exit: DirectExecJobExit) {
+        guard let record = job.record else { return }
+        job.record = nil
+        registry?.end(record, exit)
     }
 
     private func killIfRunning(jobID: String, reason: String) {
@@ -382,7 +390,7 @@ public actor DirectExecJobRuntime {
     /// Centralized, idempotent process-group termination. Every exit path
     /// follows SIGTERM -> bounded grace -> SIGKILL; the exit monitor performs
     /// the corresponding wait/reap and `markFinished` cancels both timers.
-    private func terminate(jobID: String, reason: String) {
+    func terminate(jobID: String, reason: String) {
         guard let job = jobsByID[jobID], job.status == .running else {
             return
         }
@@ -420,37 +428,6 @@ public actor DirectExecJobRuntime {
             jobOrder.removeAll { $0 == jobID }
         }
     }
-
-    // MARK: - Rendering helpers
-
-    private func statusLine(for job: Job) -> String {
-        switch job.status {
-        case .running:
-            return "job \(job.id): running (pid \(job.process.processIdentifier))"
-        case .exited:
-            return "job \(job.id): exited (code \(job.exitCode.map(String.init) ?? "unknown"))"
-        case .killed:
-            let reason = job.killReason.map { " — \($0)" } ?? ""
-            return "job \(job.id): killed (code \(job.exitCode.map(String.init) ?? "unknown"))\(reason)"
-        }
-    }
-
-    private func commandPreview(_ command: String) -> String {
-        let singleLine = command
-            .components(separatedBy: .newlines)
-            .joined(separator: " ")
-        guard singleLine.count > 80 else {
-            return singleLine
-        }
-        return String(singleLine.prefix(80)) + "…"
-    }
-
-    private func requiredJobID(in arguments: [String: Any]) throws -> String {
-        guard let jobID = arguments.string("id", "jobID", "job_id")?.nilIfBlank else {
-            throw DirectToolError.missingArgument("id")
-        }
-        return jobID
-    }
 #else
     public init(
         maxRunningJobs: Int = DirectExecJobRuntime.defaultMaxRunningJobs,
@@ -458,6 +435,10 @@ public actor DirectExecJobRuntime {
     ) {
         _ = maxRunningJobs
         _ = terminationGracePeriod
+    }
+
+    init(registry: DirectExecJobRegistry?) {
+        _ = registry
     }
 
     public func startBackgroundJob(
@@ -470,11 +451,24 @@ public actor DirectExecJobRuntime {
         throw DirectExecJobError.unsupportedPlatform
     }
 
+    func launchBackgroundJob(
+        command: String,
+        shellPath: String,
+        workingDirectory: URL,
+        environment: [String: String]?,
+        timeout: TimeInterval?,
+        owner: JobOwner?
+    ) throws -> JobLaunch {
+        throw DirectExecJobError.unsupportedPlatform
+    }
+
     public func execute(toolCall: DirectAgentToolCall) async throws -> String {
         throw DirectExecJobError.unsupportedPlatform
     }
 
     public func shutdown() async {}
+
+    func stop(_ jobIDs: [String], reason: String) async {}
 
     @discardableResult
     public func interruptRunningJobs(reason: String = "interrupted by user") -> Int {
@@ -483,3 +477,15 @@ public actor DirectExecJobRuntime {
     }
 #endif
 }
+
+#if os(macOS) || os(Linux)
+extension DirectExecJobExit {
+    fileprivate init(_ exit: FeatureProcessExitMonitor.Exit) {
+        self = switch exit {
+        case let .exited(code): .exited(code: code)
+        case let .signaled(signal): .signaled(signal)
+        case .unknown: .unknown
+        }
+    }
+}
+#endif

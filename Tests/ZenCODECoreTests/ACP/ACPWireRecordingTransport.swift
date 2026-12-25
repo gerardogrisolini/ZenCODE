@@ -11,7 +11,12 @@ import Synchronization
 import Testing
 
 final class ACPWireRecordingTransport: Sendable {
-    private let messages = Mutex<[Data]>([])
+    private struct Wire {
+        var messages: [Data] = []
+        var waiters: [CheckedContinuation<Void, Never>] = []
+    }
+
+    private let wire = Mutex(Wire())
     private let promptCount = Mutex(0)
 
     /// Sends `line` as a prompt of `sessionID` and returns the agent messages it wrote.
@@ -40,13 +45,43 @@ final class ACPWireRecordingTransport: Sendable {
 
     var sink: ACPWriter.Sink {
         { [self] data in
-            messages.withLock { $0.append(data) }
+            wire.withLock { $0.messages.append(data) }
+            resumeWaiters()
         }
     }
 
-    private var decodedMessages: [[String: Any]] {
-        messages.withLock { rawMessages in
-            rawMessages.compactMap { data in
+    private func resumeWaiters() {
+        let waiters = wire.withLock { wire in
+            defer { wire.waiters.removeAll() }
+            return wire.waiters
+        }
+        waiters.forEach { $0.resume() }
+    }
+
+    /// Suspends until the messages written so far satisfy `condition`, which is
+    /// checked again after every message, or the test is cancelled.
+    func wait(until condition: () -> Bool) async {
+        while !Task.isCancelled {
+            let checkedCount = messageCount
+            if condition() { return }
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    let hasNews = wire.withLock { wire in
+                        guard wire.messages.count == checkedCount, !Task.isCancelled else { return true }
+                        wire.waiters.append(continuation)
+                        return false
+                    }
+                    if hasNews { continuation.resume() }
+                }
+            } onCancel: {
+                resumeWaiters()
+            }
+        }
+    }
+
+    var decodedMessages: [[String: Any]] {
+        wire.withLock { wire in
+            wire.messages.compactMap { data in
                 guard let object = try? JSONSerialization.jsonObject(with: data) else {
                     return nil
                 }
@@ -84,7 +119,7 @@ final class ACPWireRecordingTransport: Sendable {
 
     /// How many messages reached the wire so far.
     var messageCount: Int {
-        messages.withLock { $0.count }
+        wire.withLock { $0.messages.count }
     }
 }
 

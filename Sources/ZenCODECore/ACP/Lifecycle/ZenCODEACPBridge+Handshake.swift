@@ -4,8 +4,10 @@
 //
 //  Created by Gerardo Grisolini on 12/12/26.
 //
-//  The ACP connection handshake: initialize, authenticate with the methods it
-//  advertises, and the _zencode/model/preload warm-up.
+//  The ACP connection handshake: initialize, which selects the version of the
+//  connection, the ACP v1 answer, authenticate with the methods it advertises,
+//  and the _zencode/model/preload warm-up. The ACP v2 answer is in
+//  `ZenCODEACPBridge+HandshakeV2.swift`.
 //
 
 import Foundation
@@ -13,20 +15,64 @@ import ToolCore
 import ZenCODERuntime
 
 extension ZenCODEACPBridge {
+    /// Selects the highest version the bridge speaks that is not above the
+    /// requested one, and answers in the shape of that version. A request that
+    /// fails leaves the connection as it was.
+    ///
+    /// An ACP v1 client may repeat `initialize` at any time. ACP v2 admits it
+    /// only before the first other request, so a connection never enters or
+    /// leaves v2 once it served one: a v1 connection that did answers any later
+    /// version with v1, the only one it still speaks.
     public func initialize(id: JSONValue?, params: [String: Any]) async throws {
         try ensureNotShutDown()
+        guard protocolVersion == .v1 || !didReceiveOtherRequest else {
+            throw ACPError.invalidRequest(Self.lateInitializeMessage)
+        }
+        let requested = try requestedProtocolVersion(from: params)
+        guard let version = ACPProtocolVersion.negotiated(requested: requested) else {
+            throw ACPError.unsupportedProtocolVersion(requested: requested)
+        }
+        if version == .v1 || didReceiveOtherRequest {
+            await initializeV1(id: id, params: params)
+        } else {
+            try await initializeV2(id: id, params: params, requested: requested)
+        }
+    }
+
+    private static let lateInitializeMessage = "initialize must come before every other request."
+
+    /// The `protocolVersion` of an `initialize`, read before any other
+    /// parameter. A client that sends none speaks v1, unless the connection
+    /// already selected v2, where the field is required.
+    private func requestedProtocolVersion(from params: [String: Any]) throws -> Int {
+        guard let value = params["protocolVersion"] else {
+            guard protocolVersion == .v1 else {
+                throw ACPError.invalidParams("initialize requires params.protocolVersion.")
+            }
+            return ACPProtocolVersion.v1.rawValue
+        }
+        guard let number = JSONValue(jsonObject: value).numberValue,
+              let requested = Int(exactly: number),
+              ACPProtocolVersion.validRequests.contains(requested) else {
+            throw ACPError.invalidParams("protocolVersion must be an integer from 0 to 65535.")
+        }
+        return requested
+    }
+
+    private func initializeV1(id: JSONValue?, params: [String: Any]) async {
+        let previousVersion = protocolVersion
+        protocolVersion = .v1
         clientFileSystem = ACPClientFileSystem.negotiated(writer: writer, params: params)
         let capabilities = params["clientCapabilities"] as? [String: Any]
         let elicitation = capabilities?["elicitation"] as? [String: Any]
         clientSupportsFormElicitation = elicitation?["form"] as? [String: Any] != nil
-        let protocolVersion = 1
         let authMethods = Self.authenticationMethods(from: params)
         advertisedAuthenticationMethodIDs = Set(
             authMethods.compactMap { $0["id"] as? String }
         )
         let defaultModelID = defaultSessionModelID()
         let result: [String: Any] = [
-            "protocolVersion": protocolVersion,
+            "protocolVersion": ACPProtocolVersion.v1.rawValue,
             "agentCapabilities": [
                 "loadSession": true,
                 "promptCapabilities": [
@@ -47,17 +93,26 @@ extension ZenCODEACPBridge {
                     "systemPrompt": [:]
                 ]
             ],
-            "agentInfo": [
-                "name": "ZenCODE",
-                "title": "ZenCODE",
-                "version": agentVersion
-            ],
+            "agentInfo": Self.implementationInfo,
             "authMethods": authMethods,
             "_meta": [
                 "models": modelState(for: defaultModelID)
             ]
         ]
+        // Only a repeated `initialize` finds another version.
+        if previousVersion != .v1 {
+            await writer.use(.v1)
+        }
         await writer.sendResultIfRequest(id: id, result: JSONValue.acpValue(from: result))
+    }
+
+    /// What ZenCODE tells the client about itself.
+    static var implementationInfo: [String: Any] {
+        [
+            "name": "ZenCODE",
+            "title": "ZenCODE",
+            "version": agentVersion
+        ]
     }
 
     public func authenticate(id: JSONValue?, params: [String: Any]) async throws {

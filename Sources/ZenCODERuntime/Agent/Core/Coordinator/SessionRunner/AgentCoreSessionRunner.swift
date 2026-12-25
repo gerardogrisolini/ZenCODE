@@ -116,6 +116,11 @@ public actor AgentCoreSessionRunner {
     /// do the executors of the delegated agents. Never persisted; a sibling
     /// runner (``makeSiblingRunner()``) of a recording runner has its own.
     nonisolated let toolCallHistoryStore: ToolCallHistory?
+    /// The background jobs (`local.exec` with `background: true`) of this
+    /// runner's sessions, their delegated agents' included: one session's can
+    /// be followed and stopped apart from the others', across every backend the
+    /// runner builds.
+    package nonisolated let execJobRegistry = DirectExecJobRegistry()
     let backendFactory: AgentRuntimeBackendFactory?
     /// Process-wide DS4 engine owner, closed by `shutdown()` once no DS4
     /// session is live. The public initializer always uses the shared registry.

@@ -8,10 +8,14 @@
 //
 //  The terminal and the macOS app show every live message of the session's
 //  room (the coordinator, the delegated agents, and the operator talking to
-//  each other); ACP shows them too, each as a message of its own: an
-//  `agent_message_chunk` with its own `messageId`, the route label every
-//  channel shows (`💬 Worker [18:05:09] → Coordinator`, see
-//  ``SharedChatMessageLabel``) and the text.
+//  each other); ACP shows them too, under the route label every channel shows
+//  (`💬 Worker [18:05:09] → Coordinator`, see ``SharedChatMessageLabel``). A
+//  message between agents is part of the work of the agent that sent it, or of
+//  the agents that receive it, so it goes into their rows (see
+//  `ACPSubAgentRowPresentation.swift`); a message that wakes an agent up goes
+//  into the row its next execution opens. A message is an
+//  `agent_message_chunk` of its own, with its own `messageId`, only when the
+//  operator receives it or when no row can show it, so none is ever lost.
 //
 //  The bridge only reads the room's transcript
 //  (`AgentCoreSessionRunner.sharedChatTranscriptMessages(rootSessionID:)`): it
@@ -38,19 +42,47 @@ extension ZenCODEACPBridge {
 
     /// Presents the messages of the room of `sessionID` the live incarnation
     /// `epoch` has not presented yet, in the order the room keeps them.
-    func presentSharedChatMessages(sessionID: String, epoch: UInt64) async {
+    ///
+    /// `endsPrompt` is the last read of a prompt. From then on nothing reads
+    /// the room periodically, so a message for an agent that is not about to
+    /// run stops waiting for its next row.
+    func presentSharedChatMessages(sessionID: String, epoch: UInt64, endsPrompt: Bool = false) async {
         guard liveSession(id: sessionID, epoch: epoch) != nil else { return }
         let messages = await sessionRunner.sharedChatTranscriptMessages(rootSessionID: sessionID)
-        guard !messages.isEmpty,
-              let live = liveSession(id: sessionID, epoch: epoch),
-              messages.contains(where: {
-                  $0.sentAt >= live.sharedChatPresentationStart
-                      && live.presentedSharedChatMessages[$0.id] == nil
-              }) else { return }
+        guard let live = liveSession(id: sessionID, epoch: epoch) else { return }
+        let hasFreshMessages = messages.contains {
+            $0.sentAt >= live.sharedChatPresentationStart && live.presentedSharedChatMessages[$0.id] == nil
+        }
+        let releasesMessages = live.subAgentRows.hasWaitingMessages
+            && (endsPrompt || live.promptUpdatePipeline == nil)
+        guard hasFreshMessages || releasesMessages else { return }
         let participants = await sessionRunner.sharedChatParticipants(rootSessionID: sessionID)
-        // Claimed in one synchronous step, after the last suspension of the
-        // read: two reads that overlap never present a message twice.
-        var fresh: [AgentSharedChat.Message] = []
+        let agents = await refreshSubAgentRows(sessionID: sessionID, epoch: epoch)
+        presentSharedChatMessages(
+            messages,
+            participantMap: Dictionary(participants.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }),
+            agentIDs: Set(agents.map(\.id)),
+            sessionID: sessionID,
+            epoch: epoch
+        )
+        if releasesMessages {
+            sessions[sessionID]?.subAgentRows.releaseWaitingMessages(
+                except: Set(agents.filter(\.status.isPending).map(\.id))
+            )
+        }
+        await writeSubAgentPresentation(sessionID: sessionID, epoch: epoch)
+    }
+
+    /// Claims the messages not presented yet and gives each its place, in one
+    /// synchronous step after the last suspension of the read: two reads that
+    /// overlap never present a message twice.
+    private func presentSharedChatMessages(
+        _ messages: [AgentSharedChat.Message],
+        participantMap: [String: AgentSharedChat.Participant],
+        agentIDs: Set<String>,
+        sessionID: String,
+        epoch: UInt64
+    ) {
         updateLiveSession(id: sessionID, epoch: epoch) { live in
             // The ids of the messages the room no longer keeps can never come
             // back: they are dropped, so the set stays as bounded as the room.
@@ -63,32 +95,31 @@ extension ZenCODEACPBridge {
             where message.sentAt >= live.sharedChatPresentationStart
                 && live.presentedSharedChatMessages[message.id] == nil {
                 live.presentedSharedChatMessages[message.id] = message.sentAt
-                fresh.append(message)
+                let text = Self.sharedChatMessageText(message, participantMap: participantMap)
+                live.subAgentRows.place(
+                    message,
+                    text: text,
+                    update: Self.sharedChatMessageUpdate(text),
+                    agentIDs: agentIDs
+                )
             }
         }
-        guard !fresh.isEmpty else { return }
-        let participantMap = Dictionary(
-            participants.map { ($0.id, $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        await writeSessionPresentation(
-            fresh.map { Self.sharedChatMessageUpdate($0, participantMap: participantMap) },
-            sessionID: sessionID,
-            epoch: epoch
-        )
     }
 
-    /// The `agent_message_chunk` of one live message: a message of its own,
-    /// with the route label and the text. Clients may append it to the text
-    /// before it, so it opens with two line feeds.
-    static func sharedChatMessageUpdate(
+    /// The route label and the text of a live message.
+    static func sharedChatMessageText(
         _ message: AgentSharedChat.Message,
         participantMap: [String: AgentSharedChat.Participant]
-    ) -> JSONValue {
-        let route = SharedChatMessageLabel.route(for: message, participantMap: participantMap)
-        return textChunkJSONUpdate(
+    ) -> String {
+        "💬 **\(SharedChatMessageLabel.route(for: message, participantMap: participantMap))**\n\n\(message.text)"
+    }
+
+    /// The `agent_message_chunk` of a live message on its own. Clients may
+    /// append it to the text before it, so it opens with two line feeds.
+    static func sharedChatMessageUpdate(_ text: String) -> JSONValue {
+        textChunkJSONUpdate(
             kind: "agent_message_chunk",
-            text: "\n\n💬 **\(route)**\n\n\(message.text)\n",
+            text: "\n\n\(text)\n",
             messageID: newMessageID()
         )
     }

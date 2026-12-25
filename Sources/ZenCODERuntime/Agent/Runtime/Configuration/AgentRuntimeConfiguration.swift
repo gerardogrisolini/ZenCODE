@@ -244,6 +244,12 @@ public struct AgentRuntimeConfiguration: Sendable {
     /// reaches the executors of the agents too, nested ones included.
     private(set) var toolCallHistory: ToolCallHistory?
 
+    /// Where the background jobs of a backend built from this configuration are
+    /// followed from (``DirectExecJobRegistry``): the one of the runner, which
+    /// outlives the backend. As the history above, it reaches the executors of
+    /// the delegated agents.
+    private(set) var execJobRegistry: DirectExecJobRegistry?
+
     public init(
         modelID: String?,
         workingDirectory: URL,
@@ -320,6 +326,14 @@ public struct AgentRuntimeConfiguration: Sendable {
         _ toolCallHistory: ToolCallHistory?
     ) -> AgentRuntimeConfiguration {
         renormalized { $0.toolCallHistory = toolCallHistory }
+    }
+
+    /// This configuration carrying `execJobRegistry` (see
+    /// ``execJobRegistry``).
+    func withExecJobRegistry(
+        _ execJobRegistry: DirectExecJobRegistry?
+    ) -> AgentRuntimeConfiguration {
+        renormalized { $0.execJobRegistry = execJobRegistry }
     }
 
     public func withProfileIdentity(
@@ -419,6 +433,7 @@ public struct AgentRuntimeConfiguration: Sendable {
             swiftFeatureRuntime: copy.swiftFeatureRuntime
         )
         result.toolCallHistory = copy.toolCallHistory
+        result.execJobRegistry = copy.execJobRegistry
         return result
     }
 }

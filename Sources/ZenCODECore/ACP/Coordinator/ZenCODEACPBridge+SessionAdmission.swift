@@ -29,6 +29,8 @@ extension ZenCODEACPBridge {
             return
         }
         sessionRestores.removeValue(forKey: sessionID)
+        // An ACP v2 close that interrupted it waits for its end.
+        foregroundDidChange()
     }
 
     /// Fences the restore of `sessionID` that is opening right now, if any: it
@@ -289,12 +291,14 @@ extension ZenCODEACPBridge {
         guard sessions[sessionID]?.epoch == epoch else {
             return
         }
-        sessions[sessionID]?.tasklessObserver?.cancel()
+        sessions[sessionID]?.subAgentObserver?.task.cancel()
         sessions[sessionID]?.taskGraphObserver?.cancel()
         guard let discarded = sessions.removeValue(forKey: sessionID) else {
             return
         }
         dropMCPComposition(sessionID: sessionID, epoch: epoch)
+        await discarded.subAgentObserver?.task.value
+        await discarded.subAgentWriter?.value
         await host.closeSlot(discarded.slotID, runtimeSession: .keep)
     }
 }

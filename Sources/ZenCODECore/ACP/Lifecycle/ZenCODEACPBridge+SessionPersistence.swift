@@ -111,15 +111,27 @@ extension ZenCODEACPBridge {
     /// Saves the conversation of the live session whose incarnation runs
     /// `controller`, after a turn another channel of its slot (Telegram) ran
     /// on it: the runner's snapshot, with the selections of the session's
-    /// configuration. The session itself is left as it is. A session that
+    /// configuration. The session itself is left as it is, but on a v2
+    /// connection, where it takes the history as it does after the editor's
+    /// turns: an option the client sets makes the next turn start from the
+    /// session's own configuration, which must know this turn. A session that
     /// closed or was replaced while the snapshot was read is not saved.
     func saveSessionHistoryAfterTurn(of controller: ChatSessionController) async {
         guard let session = liveSession(of: controller) else {
             return
         }
+        guard protocolVersion == .v1 else {
+            await refreshSessionStateIfAvailable(
+                sessionID: session.id,
+                preservingAllowedToolNames: session.allowedToolNames,
+                expectedEpoch: session.epoch
+            )
+            return
+        }
         guard let snapshot = await sessionRunner.snapshotSession(id: session.id) else {
             return
         }
+        settleUserMessages(sessionID: session.id, epoch: session.epoch, snapshot: snapshot)
         await saveSession(sessionID: session.id, epoch: session.epoch, snapshot: snapshot)
     }
 
@@ -237,7 +249,11 @@ extension ZenCODEACPBridge {
             autosaveChannel: TerminalSavedSession.acpAutosaveChannel,
             // Written only for a `/skills` choice, so a restore reads an empty
             // selection above as one.
-            skillSelectionIsExplicit: live.skillOverride != nil ? true : nil
+            skillSelectionIsExplicit: live.skillOverride != nil ? true : nil,
+            // The ids the client knows its messages by, so that a replay after
+            // a restart gives them again; a v1 connection only carries over the
+            // ones the session was restored with.
+            userMessages: live.userMessages.savedRecords(for: conversation)
         )
         do {
             _ = try TerminalSessionStore.save(savedSession)

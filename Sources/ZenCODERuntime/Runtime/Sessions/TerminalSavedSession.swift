@@ -5,7 +5,8 @@
 //  Created by Gerardo Grisolini on 12/12/26.
 //
 //  The saved session file format: the persisted session with its context
-//  window, and the header that lookups decode without the conversation.
+//  window and the ids of its user messages, and the header that lookups decode
+//  without the conversation.
 //
 
 import Foundation
@@ -48,6 +49,24 @@ public struct TerminalSavedSessionContextWindow: Codable, Equatable, Sendable {
             modelID: modelID,
             isApproximate: isApproximate
         )
+    }
+}
+
+/// A user message of ``TerminalSavedSession/history`` that an ACP v2
+/// `session/prompt` inserted, as the client knows it.
+public struct TerminalSavedUserMessage: Codable, Equatable, Sendable {
+    /// Index of the message in ``TerminalSavedSession/history``.
+    public let position: Int
+    /// The id the prompt was answered with.
+    public let messageID: String
+    /// The idempotency key the prompt carried; absent from the file without
+    /// one. Never logged.
+    public let idempotencyKey: String?
+
+    public init(position: Int, messageID: String, idempotencyKey: String? = nil) {
+        self.position = position
+        self.messageID = messageID
+        self.idempotencyKey = idempotencyKey
     }
 }
 
@@ -102,6 +121,12 @@ public struct TerminalSavedSession: Codable, Equatable, Sendable {
     /// key when it is `nil`, so existing files and the sessions saved with the
     /// agent's skills encode identically (no new key, no version bump).
     public let skillSelectionIsExplicit: Bool?
+    /// The messages of ``history`` that ACP v2 prompts inserted, so that they
+    /// keep their ids and keys after a restart. Sessions saved without it
+    /// decode to `nil`, and the writer omits the key when there is none, so
+    /// existing files and sessions without ACP v2 prompts encode identically
+    /// (no new key, no version bump).
+    public let userMessages: [TerminalSavedUserMessage]?
 
     public init(
         version: Int = Self.currentVersion,
@@ -127,7 +152,8 @@ public struct TerminalSavedSession: Codable, Equatable, Sendable {
         taskGraph: TaskGraphSnapshot? = nil,
         checkpointTree: SessionCheckpointTree,
         autosaveChannel: String? = nil,
-        skillSelectionIsExplicit: Bool? = nil
+        skillSelectionIsExplicit: Bool? = nil,
+        userMessages: [TerminalSavedUserMessage]? = nil
     ) {
         self.version = version
         self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -155,11 +181,13 @@ public struct TerminalSavedSession: Codable, Equatable, Sendable {
         self.checkpointTree = checkpointTree
         self.autosaveChannel = autosaveChannel?.nilIfBlank
         self.skillSelectionIsExplicit = skillSelectionIsExplicit == true ? true : nil
+        self.userMessages = userMessages?.isEmpty == false ? userMessages : nil
     }
 
     /// Decodes exactly what the synthesized conformance would, except that
     /// `selectedSkillNames` may be absent (a session saved while skills were
-    /// identified by id) and then decodes as empty.
+    /// identified by id) and then decodes as empty, and that `userMessages`
+    /// that cannot be read decode as absent.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.version = try container.decode(Int.self, forKey: .version)
@@ -193,6 +221,12 @@ public struct TerminalSavedSession: Codable, Equatable, Sendable {
         self.autosaveChannel = try container.decodeIfPresent(String.self, forKey: .autosaveChannel)
         let skillSelectionIsExplicit = try container.decodeIfPresent(Bool.self, forKey: .skillSelectionIsExplicit)
         self.skillSelectionIsExplicit = skillSelectionIsExplicit == true ? true : nil
+        // Records that cannot be read are none: the conversation does not depend
+        // on them.
+        self.userMessages = try? container.decodeIfPresent(
+            [TerminalSavedUserMessage].self,
+            forKey: .userMessages
+        )
     }
 
     public var displayHistory: [AgentRuntimeMessage] {

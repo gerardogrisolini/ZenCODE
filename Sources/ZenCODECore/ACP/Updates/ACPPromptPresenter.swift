@@ -17,11 +17,14 @@ import ZenCODERuntime
 /// cancelled before it was shown) writes the creation first. The presenter of
 /// a prompt shares it with the session while the turn runs
 /// (`SessionState.promptPresentedToolCalls`), so a permission request of a call
-/// the client already shows carries the consent alone. Only presentation state:
-/// nothing of it is persisted.
+/// the client already shows carries the consent alone. It also knows which
+/// calls reached the client and are not finished, for ACP v2, which reports
+/// when the turn waits for the user and gives every call a final status before
+/// the turn ends. Only presentation state: nothing of it is persisted.
 struct ACPPresentedToolCalls: Sendable {
     private final class Storage: Sendable {
         let ids = Mutex<Set<String>>(Set())
+        let unfinished = Mutex<[String]>([])
     }
 
     private let storage = Storage()
@@ -39,6 +42,30 @@ struct ACPPresentedToolCalls: Sendable {
     func contains(_ id: String) -> Bool {
         storage.ids.withLock { $0.contains(id) }
     }
+
+    /// Records that the client received the `tool_call` of `id`, or its
+    /// completion.
+    func didWrite(_ id: String, isFinished: Bool) {
+        storage.unfinished.withLock { unfinished in
+            unfinished.removeAll { $0 == id }
+            if !isFinished {
+                unfinished.append(id)
+            }
+        }
+    }
+
+    /// The calls the client received without their completion, in order.
+    var unfinished: [String] {
+        storage.unfinished.withLock { $0 }
+    }
+
+    /// ``unfinished``, which the caller finishes.
+    func takeUnfinished() -> [String] {
+        storage.unfinished.withLock { unfinished in
+            defer { unfinished.removeAll() }
+            return unfinished
+        }
+    }
 }
 
 /// Presents one ACP prompt turn as `session/update` notifications.
@@ -54,8 +81,9 @@ struct ACPPromptPresenter: ChatSessionPresenter {
     let workspaceURL: URL
     let writer: ACPWriter
     let updatePipeline: ACPPromptUpdatePipeline?
-    /// Starts the taskless sub-agent observer before a tool call is shown.
-    let ensureTasklessObserver: @Sendable () async -> Void
+    /// Makes sure the session follows its sub-agents before a tool call is
+    /// shown (``ZenCODEACPBridge/ensureSubAgentObserver(sessionID:epoch:)``).
+    let ensureSubAgentObserver: @Sendable () async -> Void
     /// Presents a delegated agent's tool event in the session
     /// (``ZenCODEACPBridge/presentDelegatedToolEvent(_:sessionID:)``).
     let presentDelegatedToolEvent: @Sendable (DirectSubAgentToolEvent) async -> Void
@@ -68,33 +96,55 @@ struct ACPPromptPresenter: ChatSessionPresenter {
     /// the root session knows whether the client already shows the call
     /// (`ZenCODEACPBridge.clientKnowsPermissionToolCall(_:)`).
     let presentedToolCalls: ACPPresentedToolCalls
+    /// Told that a tool call of the session's own agent reached the client
+    /// (`true`), or its completion did
+    /// (``ZenCODEACPBridge/foregroundToolCallDidChange(_:isRunning:sessionID:epoch:)``).
+    let toolCallDidChange: @Sendable (DirectAgentToolCall, Bool) async -> Void
+    /// The ACP version of the connection: a completion carries its diffs in
+    /// that version's shape.
+    let protocolVersion: ACPProtocolVersion
 
     init(
         sessionID: String,
         workspaceURL: URL,
         writer: ACPWriter,
         updatePipeline: ACPPromptUpdatePipeline?,
-        ensureTasklessObserver: @escaping @Sendable () async -> Void,
+        ensureSubAgentObserver: @escaping @Sendable () async -> Void,
         presentDelegatedToolEvent: @escaping @Sendable (DirectSubAgentToolEvent) async -> Void,
         presentSharedChatMessages: @escaping @Sendable () async -> Void,
-        presentedToolCalls: ACPPresentedToolCalls = ACPPresentedToolCalls()
+        presentedToolCalls: ACPPresentedToolCalls = ACPPresentedToolCalls(),
+        toolCallDidChange: @escaping @Sendable (DirectAgentToolCall, Bool) async -> Void = { _, _ in },
+        protocolVersion: ACPProtocolVersion = .v1
     ) {
         self.sessionID = sessionID
         self.workspaceURL = workspaceURL
         self.writer = writer
         self.updatePipeline = updatePipeline
-        self.ensureTasklessObserver = ensureTasklessObserver
+        self.ensureSubAgentObserver = ensureSubAgentObserver
         self.presentDelegatedToolEvent = presentDelegatedToolEvent
         self.presentSharedChatMessages = presentSharedChatMessages
         self.presentedToolCalls = presentedToolCalls
+        self.toolCallDidChange = toolCallDidChange
+        self.protocolVersion = protocolVersion
     }
 
-    private func send(_ update: JSONValue) async {
+    /// Writes `update`, and calls `onWritten` once it is written: never when
+    /// the turn lost the session and the update was dropped.
+    private func send(_ update: JSONValue, onWritten: (@Sendable () async -> Void)? = nil) async {
         if let updatePipeline {
-            await updatePipeline.enqueue(.init(kind: .consume(update))).value
+            await updatePipeline.enqueue(.init(kind: .consume(update)), onAccepted: onWritten).value
         } else {
             await writer.sendSessionUpdate(sessionID: sessionID, update: update)
+            await onWritten?()
         }
+    }
+
+    /// Writes an update of `toolCall`, which starts it or finishes it.
+    private func send(_ update: JSONValue, of toolCall: DirectAgentToolCall, isFinished: Bool) async {
+        await send(update, onWritten: { [presentedToolCalls] in
+            presentedToolCalls.didWrite(toolCall.id, isFinished: isFinished)
+        })
+        await toolCallDidChange(toolCall, !isFinished)
     }
 
     private func finishThought() async {
@@ -142,12 +192,12 @@ struct ACPPromptPresenter: ChatSessionPresenter {
     }
 
     func presentToolCallStarted(_ toolCall: DirectAgentToolCall) async {
-        await ensureTasklessObserver()
+        await ensureSubAgentObserver()
         _ = presentedToolCalls.markPresented(toolCall.id)
         await send(ZenCODEACPBridge.toolCallCreateJSONUpdate(
             for: toolCall,
             workingDirectory: workspaceURL
-        ))
+        ), of: toolCall, isFinished: false)
     }
 
     /// The call's completion `tool_call_update`: its final status, and as
@@ -166,15 +216,21 @@ struct ACPPromptPresenter: ChatSessionPresenter {
                 ZenCODEACPBridge.toolCallCreateJSONUpdate(
                     for: toolCall,
                     workingDirectory: workspaceURL
-                )
+                ),
+                onWritten: { [presentedToolCalls] in
+                    presentedToolCalls.didWrite(toolCall.id, isFinished: false)
+                }
             )
         }
         await send(
             ZenCODEACPBridge.toolCallCompletionJSONUpdate(
                 for: toolCall,
                 result: result,
-                workingDirectory: workspaceURL
-            )
+                workingDirectory: workspaceURL,
+                protocolVersion: protocolVersion
+            ),
+            of: toolCall,
+            isFinished: true
         )
         await presentSharedChatMessages()
     }
@@ -183,8 +239,7 @@ struct ACPPromptPresenter: ChatSessionPresenter {
         await finishThought()
     }
 
-    /// A delegated agent's tool call is presented in the session as a tool
-    /// call of its own, named after the agent
+    /// A delegated agent's tool call is presented in the agent's row
     /// (``ZenCODEACPBridge/presentDelegatedToolEvent(_:sessionID:)``): the
     /// client sees every call the session's agents make, as the terminal and
     /// the macOS app show them.

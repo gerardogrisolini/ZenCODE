@@ -14,15 +14,19 @@ struct DirectToolExecutionOutput: Sendable {
     let output: String
     let attachments: [AgentRuntimeAttachment]
     let verification: FeatureInvocationVerification?
+    /// See ``DirectAgentToolResult/execJobRecordID``.
+    let execJobRecordID: String?
 
     init(
         output: String,
         attachments: [AgentRuntimeAttachment] = [],
-        verification: FeatureInvocationVerification? = nil
+        verification: FeatureInvocationVerification? = nil,
+        execJobRecordID: String? = nil
     ) {
         self.output = output
         self.attachments = attachments
         self.verification = verification
+        self.execJobRecordID = execJobRecordID
     }
 }
 
@@ -151,12 +155,10 @@ extension DirectToolExecutor {
         workingDirectory: URL
     ) async throws -> DirectToolDispatchOutcome {
 #if canImport(Darwin) || canImport(Glibc)
-        return .handled(DirectToolExecutionOutput(
-            output: try await executeLocalExec(
-                sessionID: sessionID,
-                toolCall: toolCall,
-                workingDirectory: workingDirectory
-            )
+        return .handled(try await localExecOutput(
+            sessionID: sessionID,
+            toolCall: toolCall,
+            workingDirectory: workingDirectory
         ))
 #else
         throw DirectToolError.unknownTool(toolCall.name)

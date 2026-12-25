@@ -8,41 +8,65 @@
 import ToolCore
 import ZenCODERuntime
 
-/// The ACP `kind` of a tool call: `edit` only for a call that changes files of
-/// the project, which the client tracks as modified, and `other` for
-/// everything else.
+/// The ACP `kind` of a tool call: what the call does, as ACP v1 names it, the
+/// same for every client.
 ///
-/// The kind is not a classification of the tool. Xcode draws a label of its
-/// own for every kind other than `other` and ignores the `title` we send: a
-/// `search` row reads `AgentSearch`, a `read` row is the chip of the file it
-/// names (and is not shown at all when it names none), and an `execute` row
-/// reads `Terminal Command`. With
-/// `other` it shows our title (``ZenCODEACPBridge/toolTitle(for:)``), which
-/// names the tool. Only `edit` together with the `locations` of the changed
-/// files buys something the title cannot: the artifact of the changed file and
-/// its diff badge. The kind is therefore one bit, decided by the one rule
-/// ``of(_:hasFileLocations:)``, which the `tool_call` and its completion share.
+/// A call that changes files of the project, and names at least one of them,
+/// is `edit`, `delete`, or `move`. Every other call takes its kind from the one
+/// its tool declares in the presentation (``ToolPresentationKind``): `read`,
+/// `search`, or `execute`, and `fetch` for a read whose target is a URL.
+/// Everything else is `other`: a mutation that changes no file of the project
+/// (a task graph, a memory entry, a repository index, a browser page, a
+/// directory) and a call without a presentation. One rule,
+/// ``of(_:hasFileLocations:)``, gives the kind that the `tool_call`, its
+/// completion, and the replay share.
 enum ACPToolKind: String, Sendable {
-    /// A call that changes files of the project, which the client tracks as
-    /// modified.
+    case read
+    case search
+    case execute
+    case fetch
     case edit
-    /// Every other call: the open kind, whose row shows the title.
+    case delete
+    case move
     case other
+
+    /// Whether a call of this kind changes files of the project it names.
+    var changesFiles: Bool {
+        switch self {
+        case .edit, .delete, .move: true
+        case .read, .search, .execute, .fetch, .other: false
+        }
+    }
 
     /// The kind of `toolCall`, given the locations its arguments name.
     ///
-    /// `edit` if and only if the call names a location and it changes files of
-    /// the project: a core file tool (``coreFileEditingToolNames``), or a tool
-    /// whose file access (``ToolCallPresentation/fileAccess(for:)``: its host
-    /// contract's) says so (`editsFilesWhen`: an empty list for every call,
-    /// otherwise only a call whose listed arguments are all true); `other`
-    /// otherwise. A mutation that changes no file of the project — a task
-    /// graph, a memory entry, a sub-agent, a feature package, a repository
-    /// index, a browser page — is therefore `other` even when its arguments
-    /// name a path, so a client never builds an artifact that does not exist.
+    /// A call changes files of the project when it is a core file tool
+    /// (``coreFileEditingToolNames``), or a tool whose file access
+    /// (``ToolCallPresentation/fileAccess(for:)``: its host contract's) says so
+    /// (`editsFilesWhen`: an empty list for every call, otherwise only a call
+    /// whose listed arguments are all true). With a location, such a call is
+    /// `delete` or `move` when its tool declares that, and `edit` otherwise.
+    /// Without one it claims no file, so a client never builds an artifact that
+    /// does not exist. A read needs no location.
     static func of(_ toolCall: DirectAgentToolCall, hasFileLocations: Bool) -> ACPToolKind {
-        guard hasFileLocations, changesProjectFiles(toolCall) else { return .other }
-        return .edit
+        let declared = toolCall.presentation?.kind ?? coreFileRemovalKinds[toolCall.name]
+        if hasFileLocations, changesProjectFiles(toolCall) {
+            return switch declared {
+            case .delete: .delete
+            case .move: .move
+            default: .edit
+            }
+        }
+        switch declared {
+        case .read, .inspect:
+            return toolCall.presentation?.target?.format == .url ? .fetch : .read
+        case .search:
+            return .search
+        case .execute:
+            return .execute
+        case .create, .edit, .delete, .move, .communicate, .manage, .other, nil:
+            return .other
+        }
     }
 
     private static func changesProjectFiles(_ toolCall: DirectAgentToolCall) -> Bool {
@@ -59,5 +83,12 @@ enum ACPToolKind: String, Sendable {
         "local.write", "local.append", "local.replace",
         "local.edit", "local.multiEdit", "local.applyPatch",
         "local.delete", "local.move",
+    ]
+
+    /// What the core tools that remove or rename a file declare, for a call
+    /// that carries no presentation.
+    private static let coreFileRemovalKinds: [String: ToolPresentationKind] = [
+        "local.delete": .delete,
+        "local.move": .move,
     ]
 }

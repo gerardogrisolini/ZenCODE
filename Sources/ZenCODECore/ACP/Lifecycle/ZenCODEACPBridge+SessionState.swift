@@ -168,9 +168,10 @@ extension ZenCODEACPBridge {
             delegatedToolCalls: live.delegatedToolCalls,
             presentedSharedChatMessages: live.presentedSharedChatMessages,
             sharedChatPresentationStart: live.sharedChatPresentationStart,
-            tasklessObserver: live.tasklessObserver,
+            subAgentRows: live.subAgentRows,
+            subAgentObserver: live.subAgentObserver,
+            subAgentWriter: live.subAgentWriter,
             taskGraphObserver: live.taskGraphObserver,
-            tasklessPresentation: live.tasklessPresentation,
             taskPresentation: live.taskPresentation,
             activeWorkflowPromptID: live.activeWorkflowPromptID,
             activePromptTask: live.activePromptTask,
@@ -189,6 +190,12 @@ extension ZenCODEACPBridge {
         session.clientSystemPrompt = live.clientSystemPrompt
         // And the workspace roots the client added: the incarnation's too.
         session.additionalDirectories = live.additionalDirectories
+        // And what an ACP v2 client knows of the incarnation: its activity and
+        // the messages it inserted.
+        session.activity = live.activity
+        session.activityWriter = live.activityWriter
+        session.terminals = live.terminals
+        session.userMessages = live.userMessages
         return session
     }
 
@@ -241,7 +248,11 @@ extension ZenCODEACPBridge {
         }
         let epoch = existingSession.epoch
         // The prompt reservation is the host's: a refresh bound to a prompt
-        // runs only while that prompt still holds its incarnation.
+        // runs only while that prompt still holds its incarnation. On a v2
+        // connection a cancelled turn is kept as any other, because the client
+        // was given the id of its message: no prompt starts before the previous
+        // one has ended for good, so none can hold the session meanwhile.
+        let expectedPromptID = protocolVersion == .v1 ? expectedPromptID : nil
         if let expectedPromptID {
             guard await host.holdsPrompt(existingSession.promptReservation(expectedPromptID)) else {
                 return
@@ -281,13 +292,22 @@ extension ZenCODEACPBridge {
                     cacheKey: snapshot.cacheKey,
                     sessionRevision: session.configuration.sessionRevision,
                     history: snapshot.history,
-                    allowedToolNames: allowedToolNames ?? snapshot.allowedToolNames,
+                    // The grant of the turn, not the one its purpose widened.
+                    // On v2 it is the session's own as it is now: a resume can
+                    // change it while a cancelled turn still winds down.
+                    allowedToolNames: protocolVersion == .v1
+                        ? allowedToolNames ?? snapshot.allowedToolNames
+                        : session.configuration.allowedToolNames,
                     configuredContextWindowLimit: session.configuration.configuredContextWindowLimit,
                     generationParameterOverrides: session.configuration.generationParameterOverrides,
                     maxToolRounds: configuration.maxToolRounds,
                     maxOutputTokens: configuration.maxOutputTokens,
                     appMode: configuration.appMode,
-                    thinkingSelection: snapshot.thinkingSelection,
+                    // A v2 client can set the level while the turn runs, for
+                    // the next one: the runner still holds the previous level.
+                    thinkingSelection: protocolVersion == .v1
+                        ? snapshot.thinkingSelection
+                        : session.configuration.thinkingSelection,
                     preserveThinking: snapshot.preserveThinking
                 ),
                 selectedAgent: session.selectedAgent,
@@ -299,6 +319,13 @@ extension ZenCODEACPBridge {
         // restarted. Saved only when the refresh took place, for the same
         // incarnation.
         if didRefresh {
+            // On v2 the end of the turn settles the ids of the user messages
+            // (`settleUserMessages`). A v1 connection only carries over the ones
+            // the session was restored with, and inserts none, so it can settle
+            // them here, even when the turn goes on (`/plan load`).
+            if protocolVersion == .v1 {
+                settleUserMessages(sessionID: sessionID, epoch: epoch, snapshot: snapshot)
+            }
             await saveSession(sessionID: sessionID, epoch: epoch, snapshot: snapshot)
         }
     }
@@ -326,28 +353,12 @@ extension ZenCODEACPBridge {
     /// written one at a time, so an image is encoded only when it is written.
     public func replaySessionHistory(_ snapshot: AgentRuntimeSessionSnapshot) async {
         let session = sessions[snapshot.sessionID]
-        // A prompt the session presents with the operator's text alone — the
-        // context Xcode sent before it removed — is replayed that way, as the
-        // saved session presents it (see `promptDisplayTexts`).
-        let displayTexts = session?.promptDisplayTexts ?? [:]
         // The workspace a live turn resolves tool locations against.
         let workingDirectory = URL(fileURLWithPath: session?.cwd ?? snapshot.workingDirectoryPath)
-        // The history stores a tool call without the descriptor metadata a
-        // live one carries, so the replay presents it with the descriptor the
-        // process already knows: the built-ins always, and the feature and MCP
-        // tools already known without starting a discovery (`--list-tools`).
-        // Only a history with tool calls asks for them.
-        let hasToolCalls = snapshot.history.contains {
-            !$0.toolCalls.isEmpty || $0.role == .tool
-        }
-        let descriptorsByName = hasToolCalls
-            ? await sessionRunner.knownToolDescriptorLookup(sessionID: snapshot.sessionID)
-            : [:]
-        let entries = ACPHistoryReplay.entries(
+        let entries = await replayEntries(
             history: snapshot.history,
             sessionID: snapshot.sessionID,
-            displayTexts: displayTexts,
-            descriptorsByName: descriptorsByName
+            displayTexts: session?.promptDisplayTexts ?? [:]
         )
         for entry in entries {
             // Looking up descriptors and writing each update can suspend. Never
@@ -361,6 +372,39 @@ extension ZenCODEACPBridge {
                 )
             )
         }
+    }
+
+    /// The entries a replay of `history` gives the client of `sessionID`, in
+    /// both versions of the protocol. A prompt with a display text — the
+    /// operator's text without the context Xcode sent before it — is replayed
+    /// with it, as the saved session presents it (see `promptDisplayTexts`).
+    /// `userMessageIDs` are the ids of the messages the client knows by one, by
+    /// position among the user messages.
+    func replayEntries(
+        history: [AgentRuntimeMessage],
+        sessionID: String,
+        displayTexts: [String: String],
+        userMessageIDs: [Int: String] = [:]
+    ) async -> [ACPHistoryReplay.Entry] {
+        // The history stores a tool call without the descriptor metadata a
+        // live one carries, so the replay presents it with the descriptor the
+        // process already knows: the built-ins always, and the feature and MCP
+        // tools already known without starting a discovery (`--list-tools`).
+        // Only a history with tool calls asks for them.
+        let hasToolCalls = history.contains {
+            !$0.toolCalls.isEmpty || $0.role == .tool
+        }
+        let descriptorsByName = hasToolCalls
+            ? await sessionRunner.knownToolDescriptorLookup(sessionID: sessionID)
+            : [:]
+        return ACPHistoryReplay.entries(
+            history: history,
+            sessionID: sessionID,
+            displayTexts: displayTexts,
+            descriptorsByName: descriptorsByName,
+            userMessageIDs: userMessageIDs,
+            protocolVersion: protocolVersion
+        )
     }
 
     /// The title of a session restored with `history`: the name it was saved

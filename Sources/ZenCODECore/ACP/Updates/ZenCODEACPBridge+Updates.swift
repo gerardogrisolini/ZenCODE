@@ -199,6 +199,26 @@ extension ZenCODEACPBridge {
         workingDirectory: URL? = nil,
         delegatedAgentName: String? = nil
     ) -> [String: Any] {
+        toolCallCompletionUpdate(
+            for: toolCall,
+            result: result,
+            workingDirectory: workingDirectory,
+            delegatedAgentName: delegatedAgentName,
+            protocolVersion: .v1
+        )
+    }
+
+    /// The completion for a connection that speaks `protocolVersion`. In v2 the
+    /// diffs are built from the change evidence, which says what happened to
+    /// each file (``ACPV2FileDiff``), and a call that started a background
+    /// process shows its terminal (``ACPSessionTerminals``).
+    static func toolCallCompletionUpdate(
+        for toolCall: DirectAgentToolCall,
+        result: DirectAgentToolResult,
+        workingDirectory: URL? = nil,
+        delegatedAgentName: String? = nil,
+        protocolVersion: ACPProtocolVersion
+    ) -> [String: Any] {
         var update = toolCallCommonFields(for: toolCall, workingDirectory: workingDirectory)
         update["sessionUpdate"] = "tool_call_update"
         update["status"] = result.isFailure ? "failed" : "completed"
@@ -235,19 +255,24 @@ extension ZenCODEACPBridge {
             content.append(toolCallTextContent(fileChanges))
         }
         for artifact in artifacts {
-            if let explanation = artifact.explanation {
+            if protocolVersion == .v2, let diff = ACPV2FileDiff.content(for: artifact) {
+                content.append(diff)
+            } else if let explanation = artifact.explanation {
                 content.append(toolCallTextContent("\(artifact.absolutePath): \(explanation)"))
             } else if let patch = artifact.patch {
-                // ACP diff content requires complete old/new images. A compact
+                // ACP v1 diff content requires complete old/new images. A compact
                 // patch is standard text content, never a fabricated empty file.
                 content.append(toolCallTextContent("\(artifact.absolutePath):\n\(patch)"))
-            } else {
+            } else if protocolVersion == .v1 {
                 content.append([
                     "type": "diff", "path": artifact.absolutePath,
                     "oldText": artifact.oldText as Any? ?? NSNull(),
                     "newText": artifact.newText ?? ""
                 ])
             }
+        }
+        if protocolVersion == .v2, let jobID = result.execJobRecordID {
+            content.append(ACPSessionTerminals.content(ofJob: jobID))
         }
         update["content"] = content
         return update
@@ -259,23 +284,38 @@ extension ZenCODEACPBridge {
         workingDirectory: URL? = nil,
         delegatedAgentName: String? = nil
     ) -> JSONValue {
+        toolCallCompletionJSONUpdate(
+            for: toolCall,
+            result: result,
+            workingDirectory: workingDirectory,
+            delegatedAgentName: delegatedAgentName,
+            protocolVersion: .v1
+        )
+    }
+
+    static func toolCallCompletionJSONUpdate(
+        for toolCall: DirectAgentToolCall,
+        result: DirectAgentToolResult,
+        workingDirectory: URL? = nil,
+        delegatedAgentName: String? = nil,
+        protocolVersion: ACPProtocolVersion
+    ) -> JSONValue {
         JSONValue.acpValue(from: toolCallCompletionUpdate(
             for: toolCall,
             result: result,
             workingDirectory: workingDirectory,
-            delegatedAgentName: delegatedAgentName
+            delegatedAgentName: delegatedAgentName,
+            protocolVersion: protocolVersion
         ))
     }
 
     /// The fields `tool_call` and `tool_call_update` share: the id, the ACP
     /// kind, and the locations the arguments point at.
     ///
-    /// The kind is ``ACPToolKind/of(_:hasFileLocations:)``: `edit` only for a
-    /// call that changes files of the project and names their locations, so the
-    /// client builds the artifact of the changed file (and its diff badge) and
-    /// shows our title on every other row. The completion repeats this kind
-    /// because it repeats the same fields of the same call: same function, same
-    /// input, so the kind never changes between a call and its completion.
+    /// The kind is ``ACPToolKind/of(_:hasFileLocations:)``: what the call
+    /// does, as ACP names it. The completion repeats this kind because it
+    /// repeats the same fields of the same call: same function, same input, so
+    /// the kind never changes between a call and its completion.
     private static func toolCallCommonFields(
         for toolCall: DirectAgentToolCall,
         workingDirectory: URL?

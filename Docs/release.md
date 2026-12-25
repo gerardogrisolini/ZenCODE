@@ -52,10 +52,10 @@ but it is not a reproducible release input.
 The **CI** and **Release** workflows require Swift 6.4 or newer. Linux jobs use
 Ubuntu 24.04 on x86_64 and arm64 with `swift:6.4-noble`; that published image tag
 has both architectures. All macOS jobs, including the standalone feature job, use
-GitHub's arm64 `xcode-27` runner with Xcode 27 and Swift 6.4. Its preview status
-and possible capacity and stability limitations are explicitly accepted. Runner
-selection is not evidence that ZenCODE's hosted gates pass; macOS CI and release
-builds must not be considered validated until those gates succeed.
+GitHub's arm64 `xcode-27` runner with Xcode 27 and Swift 6.4, generally available
+since 2026-10-15. Runner selection is not evidence that ZenCODE's hosted gates
+pass; macOS CI and release builds must not be considered validated until those
+gates succeed.
 
 A GitHub Free account gets at most 5 concurrent macOS jobs. A CI run therefore
 uses 2 macOS jobs (`macos`, which also tests and builds ZenCRON and builds
@@ -81,10 +81,11 @@ or running a hosted workflow:
 - [The `macos-26` software inventory](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md)
   lists Xcode 26.6 as its default. The separate
   [`xcode-27` inventory](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
-  lists Xcode 27.0 (build `27A266a`) as its default on macOS 27.0.1, with Swift 6.4.
-  [GitHub's announcement](https://github.com/actions/runner-images/issues/14404)
-  documents the `xcode-27` label and its preview status, including possible capacity
-  and stability limitations. No `macos-27` label or custom Xcode path is assumed.
+  lists Xcode 27.1 (build `27A9275`) as its default on macOS 27.0.1 (rechecked on
+  2026-12-25); hosted CI logs report Apple Swift 6.4.
+  [GitHub's announcement](https://github.com/actions/runner-images/issues/15397)
+  documents that the image left public preview with the same `xcode-27` label and
+  configuration. No `macos-27` label or custom Xcode path is assumed.
 - [Swift release metadata](https://www.swift.org/api/v1/install/releases.json)
   lists Swift 6.4.0 and 6.4.1 for Debian 12/aarch64. The local Raspberry Pi image
   recipe and an already-created `zencode-rpios` machine are separate: check the

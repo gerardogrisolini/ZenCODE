@@ -95,8 +95,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The xcode-27 arm64 preview is explicitly accepted; see Docs/release.md.
-          - name: macOS (Xcode 27 preview, Swift 6.4)
+          # xcode-27 is GitHub's arm64 image with Xcode 27; see Docs/release.md.
+          - name: macOS (Xcode 27, Swift 6.4)
             os: xcode-27
             container: ""
             platform: macos-arm64

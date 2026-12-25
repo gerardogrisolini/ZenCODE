@@ -143,6 +143,10 @@ public struct DirectAgentToolResult: Sendable, Equatable {
     /// while the event is delivered: no transcript, history, snapshot, or wire
     /// carries it.
     public let verification: FeatureInvocationVerification?
+    /// The background job the call started (``DirectExecJobRecord/id``), for a
+    /// surface that shows the job with its call. As ``verification``, it lives
+    /// in memory only.
+    package let execJobRecordID: String?
 
     public init(
         output: String,
@@ -154,6 +158,30 @@ public struct DirectAgentToolResult: Sendable, Equatable {
         elapsed: Duration? = nil,
         verification: FeatureInvocationVerification? = nil
     ) {
+        self.init(
+            output: output,
+            summary: summary,
+            modelOutput: modelOutput,
+            status: status,
+            attachments: attachments,
+            fileChanges: fileChanges,
+            elapsed: elapsed,
+            verification: verification,
+            execJobRecordID: nil
+        )
+    }
+
+    package init(
+        output: String,
+        summary: String,
+        modelOutput: String? = nil,
+        status: Status = .completed,
+        attachments: [AgentRuntimeAttachment] = [],
+        fileChanges: [OperationFileChange] = [],
+        elapsed: Duration? = nil,
+        verification: FeatureInvocationVerification? = nil,
+        execJobRecordID: String?
+    ) {
         self.output = output
         self.summary = summary
         self.modelOutput = modelOutput ?? output
@@ -162,6 +190,7 @@ public struct DirectAgentToolResult: Sendable, Equatable {
         self.fileChanges = fileChanges
         self.elapsed = elapsed
         self.verification = verification
+        self.execJobRecordID = execJobRecordID
     }
 
     /// The display metadata of this result, without the tool payload: its
@@ -190,6 +219,22 @@ public struct DirectAgentToolResult: Sendable, Equatable {
     /// outlives the event that delivered it.
     func withoutVerification() -> DirectAgentToolResult {
         copy(modelOutput: modelOutput, fileChanges: fileChanges, elapsed: elapsed, verification: nil)
+    }
+
+    /// The same result naming the background job its call started: a result
+    /// rebuilt from a history does not know it.
+    package func withExecJobRecordID(_ id: String?) -> DirectAgentToolResult {
+        DirectAgentToolResult(
+            output: output,
+            summary: summary,
+            modelOutput: modelOutput,
+            status: status,
+            attachments: attachments,
+            fileChanges: fileChanges,
+            elapsed: elapsed,
+            verification: verification,
+            execJobRecordID: id
+        )
     }
 
     /// The same result with `modelOutput` and `fileChanges` replaced; a `nil`
@@ -223,7 +268,8 @@ public struct DirectAgentToolResult: Sendable, Equatable {
             attachments: attachments,
             fileChanges: fileChanges,
             elapsed: elapsed,
-            verification: verification
+            verification: verification,
+            execJobRecordID: execJobRecordID
         )
     }
 

@@ -165,8 +165,7 @@ section at its end. A section is written once per change, and an older graph
 never replaces a newer one, while `/tasks` answers with the graph as text on
 demand. Creating a delegated agent is distinct from that agent's execution and
 from task validation. Failed/blocked/cancelled plan entries are explicitly
-labelled because ACP's plan status enum has no matching failure values.
-Taskless idle or standby alone is not evidence of successful execution. A tool
+labelled because ACP's plan status enum has no matching failure values. A tool
 call is described with standard ACP v1 fields only, because clients read `_meta`
 for nothing. The `tool_call` carries a readable `title`, the programmatic `name`
 (`local.exec`, `xcode.XcodeRead`), the `kind`, the `locations`, and the
@@ -174,45 +173,54 @@ tool's arguments as `rawInput`. The title always names the tool, as the one
 Telegram shows does: `<tool name> <target>` (`local.exec git diff --check HEAD`,
 `local.read Sources/App.swift`, `xcode.XcodeRead App/main.swift`), or the
 name alone when the call has no safe target; a payload such as a file's content
-or a message is never in it. Xcode draws its own label for a call of a specific
-`kind` and ignores the `title` we send — every `search` row reads
-`AgentSearch`, a reading row is only the chip of its file (or is not shown
-without one), a
-command row reads `Terminal Command` — while with the open `other` kind it
-shows our title (the row of a `tasks.create` call reads its tool and the task
-title). The kind is therefore not a classification of the tool but the one
-bit the client cannot do without, and one rule decides it
-(`ACPToolKind.of(_:hasFileLocations:)`): `edit` when the call names a location
-and the tool changes files of the project — `local.write`, `local.append`,
-`local.replace`, `local.edit`, `local.multiEdit`, `local.applyPatch`,
-`local.delete`, `local.move`, `xcode.XcodeWrite`, `xcode.XcodeUpdate`,
-`xcode.XcodeRM`, and `xcode.XcodeMV`, the last with its canonical
-`sourcePath`/`destinationPath` or
-the aliases `from`/`to` and `source_path`/`destination_path` — because Xcode
-builds the artifact of a changed file and its diff badge from an `edit` with
-those locations. A `git.restore` that discards changes to named worktree
-files (`worktree` and `discardChanges`) is `edit` too, since it rewrites them.
-A feature tool says so in its contract. A call that carries none — a feature
-installed by an earlier version of ZenCODE, or a history replayed before the
-feature's tools are listed — takes the file access the feature catalog declares
-for its tool (`toolFileAccess`), so these rows stay `edit` with their
-locations.
-Every other call is `other`: a reading, searching, or running tool, a web
-fetch, a task, a to-do, a memory entry, a sub-agent, a feature package, the
-Git index, a browser page, and a directory creation (`local.mkdir`,
-`xcode.XcodeMakeDir`), which tracks no file of the project. A file a tool
-creates is an `edit` whose diff has no `oldText`. A `session/request_permission`
+or a message is never in it. The `kind` says what the call does, with the
+values of ACP v1, and is the same for every client: ZenCODE does not adapt it
+to the client that connects. One rule decides it
+(`ACPToolKind.of(_:hasFileLocations:)`), which the `tool_call`, its
+completion, and a replayed history share. A call that names a location and
+changes files of the project is `delete` or `move` when its tool declares so,
+and `edit` otherwise. The tools that change files are `local.write`,
+`local.append`, `local.replace`, `local.edit`, `local.multiEdit`,
+`local.applyPatch`, `local.delete`, `local.move`, `xcode.XcodeWrite`,
+`xcode.XcodeUpdate`, `xcode.XcodeRM`, and `xcode.XcodeMV`, the last with its
+canonical `sourcePath`/`destinationPath` or the aliases `from`/`to` and
+`source_path`/`destination_path`. A client can build the artifact of a changed
+file and its diff badge from such a call and its locations. A `git.restore` that
+discards changes to named worktree files (`worktree` and `discardChanges`) is
+`edit` too, since it rewrites them. A feature tool says so in its contract. A
+call that carries none — a feature installed by an earlier version of ZenCODE,
+or a history replayed before the feature's tools are listed — takes the file
+access the feature catalog declares for its tool (`toolFileAccess`), so these
+rows stay file changes with their locations (`delete` and `move` only when the
+tool's presentation is known too).
+Every other call takes its kind from the presentation its tool declares:
+`read` for a tool that reads or inspects, also when the call names no file,
+`fetch` for a read whose target is a URL (a web fetch), `search`, and
+`execute`. Everything else is `other`: a task, a to-do, a memory entry, a
+sub-agent, a feature package, the Git index, a browser page, and a directory
+creation (`local.mkdir`, `xcode.XcodeMakeDir`), which tracks no file of the
+project, as well as a call whose tool declares no presentation. A file a tool
+creates is an `edit` whose diff has no `oldText`.
+
+Following the standard has a visible cost in Xcode. Xcode draws a label of its
+own for every kind other than `other` and ignores the `title` we send: every
+`search` row reads `AgentSearch`, a command row reads `Terminal Command`, a
+`read` row is only the chip of the file it names, and a read that names no file
+may not be shown at all. This is accepted, so that every client gets the real
+kind. A row of kind `other` still shows our title (the row of a `tasks.create`
+call reads its tool and the task title). A `session/request_permission`
 sends no `kind` at all: its `toolCall` is an update the client merges into the
 call announced before it, and it must not change the kind of that row. For the
 same reason it does not change the description of a call the client already
 shows: then it carries the call's id, `status: pending`, and the consent text,
 and nothing else, so the row keeps its title, its location, and its arguments.
 A call the client does not show is described by the request itself, as if it
-announced it. If a delegated destructive operation needs an announcement before
-the permission prompt, its row is `other` without a file location; the prompt
+announced it. If a delegated call needs an announcement before its permission
+prompt, its row is `execute` for a shell command and `other` otherwise, and a
+destructive operation is announced without a file location; the prompt
 still describes the operation being authorized. Reloading a conversation uses
-the descriptors already known to ZenCODE, so a built-in search still shows the
-title of its tool without rediscovering tools. Clients show
+the descriptors already known to ZenCODE, so a built-in search keeps its title
+and its kind without rediscovering tools. Clients show
 neither `name` nor `rawInput`, so the `content` of the `tool_call` is a readable
 block: `Tool: <name>`, `Agent: <name>`
 for a delegated agent's call, and `Arguments:` with one `key: value` line per
@@ -238,32 +246,61 @@ echo your prompt back (Xcode already shows the message you sent), and the sessio
 is titled by your first prompt, once: not by the folder's name, and not renamed
 by the prompts after it. Every message of the agent, text or thought, carries the
 standard `messageId`: the answer of the model is one message while it streams, the
-text that resumes after a tool call, a thought, or a plan is a new one, and the
+text that resumes after a new tool call, a thought, or a plan is a new one, and the
 answer of a command, the summary of the changed files, a message of the shared
-chat, a delegated agent's comment, and a workflow notice are messages of their
-own, never joined with the model's answer. Reopening a conversation replays its
-messages with ids that are the same every time.
+chat written on its own, and a workflow notice are messages of their own, never
+joined with the model's answer. An update of a row the client already shows does
+not end the message: a sub-agent that works while the model writes does not split
+its text. Reopening a conversation replays its messages with ids that are the same
+every time.
 
-The tool calls of a delegated agent are presented in the session that owns the
-agent, as the terminal and the macOS app show them. Each is a `tool_call` and a
-completing `tool_call_update` of its own, with the id `acp:tool:<agent>:<call>`,
-the title `[agent <name>] <title>` (`[agent Worker] local.edit
-Sources/App.swift`), the same content as a call of the session's own agent (with
-its `Agent:` line and its `Files changed by <tool> (agent <name>):` lines), and
-the same `kind`, `locations`, `name`, and `rawInput`. The comment the agent
-writes before a call is a message of its own before the call
-(`**[agent <name>]** …`). The calls are presented inside a prompt and outside
-one, because the agent keeps working after the prompt that started it ended or
-was cancelled. The rows of the agents themselves, the task attempts and the
-taskless agents, stay as they are, and so do the session's own calls, the
-`agent.*` ones included. A delegated call that asks the operator's consent is
-described with the permission dialogs below.
+Each execution of a sub-agent is **one row**: a `tool_call` with the id
+`acp:work:<agent>:<execution>`, `kind` `other`, and the agent's name and its
+task's title as title (`Worker — Fix the parser`, the name alone without a task),
+updated in place with `tool_call_update`. It is the same for every client. Its
+`status` is `pending` while the agent is queued, `in_progress` while it works,
+`completed` when the execution completes, and `failed` when it fails or the agent
+is closed or interrupted first; nothing is written for a row after its final
+state. An agent woken up by a message runs another execution, which is a new row.
+Each update carries the whole content, because ACP replaces it:
 
-The live shared chat of the session is presented too. Every message of its room,
-from the coordinator, a delegated agent, or you, is a message of its own: the
-route label the terminal and the macOS app show (`💬 **Worker [18:05:09] →
-Coordinator**`) and the text. A message is shown once per incarnation of the
-session, and only if it was sent after the incarnation started. ZenCODE only
+1. the activity, in order: every tool as a list item
+   (`- ✓ local.read Sources/App.swift`,
+   `- ✗ local.exec swift build — exit_code: 1`, and `- … search.grep foo` while it
+   runs, completed in the same item), the comments of the agent as paragraphs, and
+   its shared-chat messages with their route label;
+2. at the end, the agent's answer or the error, whole, in a block of its own.
+
+A row shows at most 100 entries and about 16,000 characters of activity: the
+oldest entries leave first, and a line says how many (`… 12 earlier entries`). A
+comment or a message shows at most 2,000 characters.
+
+A tool of a sub-agent also has a row of its own when there is something to do with
+it: it changes files of the project and names one (the row opens when the call
+starts), it changed files without announcing it, as a shell command can (the row
+and its completion are written together, so its diffs show), or it asks for your
+consent (see the permission dialogs below). Such a row has the id
+`acp:tool:<agent>:<call>`, the title `[agent <name>] <title>`
+(`[agent Worker] local.edit Sources/App.swift`), the same content as a call of the
+session's own agent (with its `Agent:` line and its
+`Files changed by <tool> (agent <name>):` lines), and the same `kind`,
+`locations`, `name`, and `rawInput`.
+
+The rows are written inside a prompt and outside one, until their final state,
+because a sub-agent keeps working after the prompt that started it ended or was
+cancelled. The tasks of a graph, with the attempts of a resumed one, are in the
+`plan`, and the session's own calls, the `agent.*` ones included, stay ordinary
+rows.
+
+The live shared chat of the session is presented too, under the route label the
+terminal and the macOS app show (`💬 **Worker [18:05:09] → Coordinator**`). A
+message between agents is in the row of the agent that sent it, or, when the
+coordinator or you sent it, in the rows of the agents that receive it; a message
+that wakes an agent up is in the row that opens then. A message is an
+`agent_message_chunk` of its own only when it is addressed to you (also when an
+agent writes to everybody), or when no row can show it, so no message is lost; one
+a sub-agent sends to you is in both places. A message is shown once per incarnation
+of the session, and only if it was sent after the incarnation started. ZenCODE only
 reads the room, so it drains no mailbox and starts no turn, and the delivery to
 the agents does not change. The room is read after every tool the agent or a
 delegated agent completes, every 750 ms while a prompt runs, and when the prompt
@@ -323,13 +360,13 @@ asked, for that agent only. Full-access policy remains unchanged. Pending tool
 rows do not claim execution while permission is still being requested.
 
 The permission of a delegated agent's tool call stays on the root session and
-refers to a call the client knows: the one the agent's tool event announced with
-its `tool_call` (see above). Only when the client does not know it (another
-channel drove the session when the call started) does the session announce it,
-right before the `session/request_permission`, with a `tool_call` whose id is
+refers to a call the client knows. A call that changes files of the project
+already has its row (see above). For any other one the session writes, right
+before the `session/request_permission`, a `tool_call` whose id is
 agent-qualified (`acp:tool:<agent>:<call>`), the title, the `locations`, and the
-`rawInput` that describe the call, the tool's `name`, the open `other` `kind`,
-and `status: pending`. The permission that follows describes the call only when
+`rawInput` that describe the call, the tool's `name`, the `kind` (`execute` for
+a shell command, `other` otherwise), and `status: pending`. The permission that
+follows describes the call only when
 the client still does not show it, and carries the consent alone otherwise. The
 title of a call a permission describes, or an announcement presents, names the
 tool as the title of a tool call does: `local.exec git diff --check HEAD` for
@@ -346,33 +383,30 @@ prompt that started it. A delegated call that needs no consent (an earlier
 `Allow Always`, full access) has no request and is presented like any other
 delegated call. The calls belong to the session's incarnation: a closed or
 replaced session receives no update of a call an older incarnation presented.
-Two cases leave a call open (`pending` or `in_progress`), because the completion
-of the tool never reaches the session: an agent closed while its tool runs (the
-runtime drops the events of a closed agent), and a session whose slot Telegram
-drives when the tool completes (Telegram presents it). The updates of a
-permission's answer go to the client directly, as the permission request does,
-after the text the running prompt has buffered.
+When an agent is closed or interrupted while a tool with a row of its own runs,
+that row ends with the agent, as `failed`. One case leaves a call open (`pending`
+or `in_progress`), because its completion never reaches the session: a session
+whose slot Telegram drives when the tool completes (Telegram presents it).
 
 Wire/schema tests **do not demonstrate that Xcode renders these views**. Rendering
 must be verified independently in a real Xcode session (plan replacement/clear,
 automatic plan updates during and between turns, `/tasks`, parallel agents and
-retry, delegated tool calls, shared-chat messages, file diff, command catalog,
-permission cancel/deny). The tool-call rows are one of them: the kind of each
-call is chosen from what Xcode shows today (its own label for `read`,
-`search`, `edit`, `delete`, `move`, and `execute`, the title for `other`), so a
-real session must confirm that a reading, searching, or running row keeps its
-label, that a task, memory, agent, feature, or git row shows the title it was
-given, and that a file the turn edits, creates, moves, or deletes still offers
-its artifact and diff badge.
+retry, sub-agent rows, shared-chat messages, file diff, command catalog,
+permission cancel/deny). The tool-call rows are one of them: each call carries
+its ACP kind, and Xcode draws its own label for every kind other than `other`,
+so a real session must check what the reading, searching, fetching, and running
+rows look like (a read without a file too), that a task, memory, agent, or
+feature row shows the title it was given, and that a file the turn edits,
+creates, moves, or deletes still offers its artifact and diff badge.
 No live-provider/network exercise or Xcode UI verification accompanies these source
-changes. Presentation observers are prompt-scoped for text and for the
-session's own tool rows and do not claim live updates while no ACP prompt is
-active. The exceptions are the plan,
-published by the session's own task-graph observer between turns and by an
-explicit `/tasks` with its answer, and the tool calls of delegated agents and the
-workflow notices, which the session's own presenter writes while no prompt does
-(the shared chat is then read after each tool a delegated agent completes).
-The next prompt reattaches existing runtime observation even when the root emits
-only text. Each taskless runtime execution has a separate transient identity;
-previous output cannot complete a later running turn. Close drains accepted
-updates before replying; replacement prompt/session fences suppress stale output.
+changes. Presentation is prompt-scoped for text and for the session's own tool
+rows, with no live updates while no ACP prompt is active. The exceptions are the
+plan, published by the session's own task-graph observer between turns and by an
+explicit `/tasks` with its answer, the rows of the sub-agents, which the session's
+own observer follows until their final state, and the workflow notices (the shared
+chat is then read after each tool a delegated agent completes). The session starts
+to follow its sub-agents as soon as a backend exists, and follows the new one when
+the backend is replaced: the agents of the old one end as `failed`. Each execution
+has a separate transient identity; previous output cannot complete a later running
+turn. Close drains accepted updates before replying; replacement prompt/session
+fences suppress stale output.

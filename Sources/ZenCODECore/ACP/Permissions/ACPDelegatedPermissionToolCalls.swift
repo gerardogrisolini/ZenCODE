@@ -13,17 +13,18 @@
 //  here would stay for good). Only a call the client does not know is
 //  described by the permission itself (see `ACPConsentHost`).
 //
-//  A delegated agent's tool calls are presented in the session that owns the
-//  agent (see `ACPDelegatedToolPresentation.swift`), and a call that asks the
-//  operator's consent keeps its permission on that root session: the request
-//  refers to the call by its delegated id. The `tool_call` the agent's tool
-//  event wrote already announced it; when no event did (the session's slot was
-//  driven by another channel when the call started), the session's consent
-//  host announces it with a `tool_call` right before the
+//  A delegated agent's tool call is an entry of the agent's row in the session
+//  that owns the agent, and has a row of its own only when it needs one (see
+//  `ACPDelegatedToolPresentation.swift`). A call that asks the operator's
+//  consent needs one: its permission stays on that root session and refers to
+//  the call by its delegated id. The agent's tool event already announced a
+//  call that changes files of the project; for any other one the session's
+//  consent host writes the `tool_call` right before the
 //  `session/request_permission`, and from then on the client knows it; that
-//  announcement is the open `other` kind and claims no file of the project, an
-//  irreversible request included, because the request names the workspace and
-//  not the file it changes (see `ACPConsentHost.delegatedToolCallAnnouncement`).
+//  announcement is `execute` for an execution request and `other` otherwise,
+//  and claims no changed file, an irreversible request included, because the
+//  request names the workspace and not the file it changes (see
+//  `ACPConsentHost.delegatedToolCallAnnouncement`).
 //  The root session then reports the transitions the answer implies:
 //
 //  - refused, dismissed, or not answered: a `tool_call_update` with
@@ -37,11 +38,11 @@
 //  (`SessionState.delegatedToolCalls`) that still owes its final state, so no
 //  `tool_call_update` is ever written for a call the client was not announced,
 //  and a new incarnation of the same session id (which starts with an empty
-//  ledger) never receives an update of an older one. The writes go to the
-//  writer directly, as the permission request does, not through the prompt's
-//  pipeline, whose admission ends with the prompt; while a prompt presents,
-//  its pipeline is flushed first, so the text it buffered keeps its place
-//  before the call.
+//  ledger) never receives an update of an older one. The updates go through
+//  the one writer of the session's sub-agents, in the order the ledger records
+//  them (``ZenCODEACPBridge/writeSubAgentPresentation(sessionID:epoch:)``): the
+//  `tool_call` is written before the permission request, after the text the
+//  prompt buffered, and a prompt that ended refuses none of them.
 //
 
 import Foundation
@@ -52,13 +53,17 @@ import ZenCODERuntime
 /// of a tool call (see ``ACPConsentHost``).
 struct ACPPermissionPresentation: Sendable {
     /// Announces the call with a `tool_call`, before the request is written,
-    /// when the client does not know it yet.
+    /// when the client does not know it yet. On an ACP v2 connection it also
+    /// reports `requires_action` when the request of the session's own agent
+    /// blocks its foreground work, until ``settle`` runs.
     let announce: @Sendable (AgentToolAuthorizationRequest) async -> Void
     /// `true` when the client already shows the call of the request: the
     /// permission then carries the consent alone and changes nothing of the
     /// row.
     let knowsToolCall: @Sendable (AgentToolAuthorizationRequest) async -> Bool
-    /// Gives the announced call the state the operator's answer implies.
+    /// Gives the announced call the state the operator's answer implies. On an
+    /// ACP v2 connection the call of the session's own agent gets it too when it
+    /// was allowed; one that was not is finished by its own completion.
     let settle: @Sendable (AgentToolAuthorizationRequest, ChatConsentDecision?) async -> Void
 }
 
@@ -69,12 +74,14 @@ extension ZenCODEACPBridge {
         ACPPermissionPresentation(
             announce: { [weak self] request in
                 await self?.announceDelegatedPermissionToolCall(request)
+                await self?.foregroundWillAskPermission(request)
             },
             knowsToolCall: { [weak self] request in
                 await self?.clientKnowsPermissionToolCall(request) ?? false
             },
             settle: { [weak self] request, decision in
                 await self?.settleDelegatedPermissionToolCall(request, decision: decision)
+                await self?.foregroundDidAskPermission(request, decision: decision)
             }
         )
     }
@@ -115,14 +122,11 @@ extension ZenCODEACPBridge {
         let id = Self.delegatedToolCallID(agentID: identity.agentID, toolCallID: request.toolCallID)
         guard let epoch = sessions[sessionID]?.epoch,
               sessions[sessionID]?.delegatedToolCalls.open(id) == true else { return }
-        await writeDelegatedPermissionToolCallUpdate(
-            JSONValue.acpValue(from: ACPConsentHost.delegatedToolCallAnnouncement(
-                for: request
-            )),
-            sessionID: sessionID,
-            epoch: epoch,
-            owedCallID: id
+        sessions[sessionID]?.subAgentRows.enqueue(
+            JSONValue.acpValue(from: ACPConsentHost.delegatedToolCallAnnouncement(for: request)),
+            agentID: identity.agentID
         )
+        await writeSubAgentPresentation(sessionID: sessionID, epoch: epoch)
     }
 
     /// Gives the announced call of `request` the state `decision` implies:
@@ -148,39 +152,11 @@ extension ZenCODEACPBridge {
             _ = sessions[sessionID]?.delegatedToolCalls.finish(id)
             isAllowed = false
         }
-        await writeDelegatedPermissionToolCallUpdate(
-            .object([
-                "sessionUpdate": .string("tool_call_update"),
-                "toolCallId": .string(id),
-                "status": .string(isAllowed ? "in_progress" : "failed"),
-            ]),
-            sessionID: sessionID,
-            epoch: epoch,
-            owedCallID: isAllowed ? id : nil
-        )
-    }
-
-    /// Writes `update`, of a delegated call of the incarnation `epoch` of
-    /// `sessionID`, after the text the prompt presenting the session now has
-    /// buffered. The flush may suspend, so the update is written only while
-    /// the transport is open, that incarnation is still the live one, and,
-    /// with an `owedCallID`, it still owes that call a final state (a final
-    /// update, which already took the id, passes `nil`).
-    private func writeDelegatedPermissionToolCallUpdate(
-        _ update: JSONValue,
-        sessionID: String,
-        epoch: UInt64,
-        owedCallID: String?
-    ) async {
-        if let pipeline = sessions[sessionID]?.promptUpdatePipeline {
-            await pipeline.enqueue(.init(kind: .flush)).value
-        }
-        guard !isShutDown,
-              let session = sessions[sessionID],
-              session.epoch == epoch else { return }
-        if let owedCallID {
-            guard session.delegatedToolCalls.isOpen(owedCallID) else { return }
-        }
-        await writer.sendSessionUpdate(sessionID: sessionID, update: update)
+        sessions[sessionID]?.subAgentRows.enqueue(.object([
+            "sessionUpdate": .string("tool_call_update"),
+            "toolCallId": .string(id),
+            "status": .string(isAllowed ? "in_progress" : "failed"),
+        ]), agentID: identity.agentID)
+        await writeSubAgentPresentation(sessionID: sessionID, epoch: epoch)
     }
 }

@@ -9,7 +9,16 @@ import Foundation
 import ToolCore
 import ZenCODERuntime
 
+/// A session a restore has just made live.
+struct ACPRestoredSession {
+    let epoch: UInt64
+    let title: String?
+    /// The MCP servers of the request the session goes on without.
+    let failedServerNames: [String]
+}
+
 extension ZenCODEACPBridge {
+    /// `session/load` (with `replayHistory`) and `session/resume` of ACP v1.
     public func restoreSession(
         id: JSONValue?,
         params: [String: Any],
@@ -24,16 +33,10 @@ extension ZenCODEACPBridge {
                 "\(replayHistory ? "session/load" : "session/resume") requires params.sessionId."
             )
         }
-        // The text the client appends to the system prompt is read first, as
-        // `session/new` reads it: a malformed `systemPrompt` is refused before
-        // anything is claimed, loaded, or created. A request without one is
-        // `nil`: a live session keeps its text, a session that is not live has
-        // none.
-        let requestedClientSystemPrompt = try Self.clientSystemPrompt(from: params)
-        // The workspace roots are read first as well, and are the complete list:
-        // a request without `additionalDirectories` asks for none, and ACP never
-        // restores the roots a session had.
-        let requestedAdditionalDirectories = try Self.additionalDirectories(from: params)
+        // Read first, as `session/new` reads it: a malformed `systemPrompt` or
+        // `additionalDirectories` is refused before anything is claimed, loaded,
+        // or created.
+        let setup = try ACPSessionSetup(v1: params)
         // Same claim-before-first-await rule as `newSession`: `session/load`
         // and `session/resume` also create sessions and backends.
         let operation = try registerLifecycleOperation()
@@ -44,37 +47,12 @@ extension ZenCODEACPBridge {
             // the MCP servers' reconfiguration, the Planner teardown, and the
             // subsequent replay/reply.
             bindLifecycleOperation(operation, sessionID: sessionID, epoch: session.epoch)
-            // The MCP servers the request provides replace the session's, as
-            // a reconfiguration of this incarnation, before anything else of
-            // the restore happens: a request refused there (a prompt is
-            // running) changes nothing. An unchanged list reserves nothing.
-            try await reconcileLiveSessionMCPServers(
-                from: params,
+            _ = try await reconcileLiveSession(
+                with: setup,
                 sessionID: sessionID,
                 epoch: session.epoch,
                 operation: operation
             )
-            try ensureLifecycleOperationLive(operation)
-            // The text the request appends to the system prompt replaces the
-            // incarnation's, again as a reconfiguration of it; a request
-            // without one keeps it.
-            try await reconcileLiveSessionClientSystemPrompt(
-                requestedClientSystemPrompt,
-                sessionID: sessionID,
-                epoch: session.epoch,
-                operation: operation
-            )
-            try ensureLifecycleOperationLive(operation)
-            // The workspace roots the request carries are the complete list: they
-            // replace the incarnation's, and an omission removes them, as a
-            // reconfiguration of this incarnation too.
-            try await reconcileLiveSessionAdditionalDirectories(
-                requestedAdditionalDirectories,
-                sessionID: sessionID,
-                epoch: session.epoch,
-                operation: operation
-            )
-            try ensureLifecycleOperationLive(operation)
             // ACP load/resume is a restore boundary even when the client reuses
             // an already-live id. Never infer an unfinished Planner exchange
             // from replayed chat history.
@@ -129,7 +107,97 @@ extension ZenCODEACPBridge {
             throw ACPError.invalidParams(Self.sessionRestoreBusyMessage(sessionID))
         }
         defer { releaseSessionRestore(sessionID, operation: operation) }
-        let rawCwd = Self.workingDirectory(from: params)
+        let restored = try await openRestoredSession(
+            sessionID: sessionID,
+            setup: setup,
+            operation: operation
+        ) { [self] _, configuration in
+            if replayHistory {
+                await replaySessionHistory(AgentRuntimeSessionSnapshot(configuration: configuration))
+                try ensureLifecycleOperationLive(operation)
+            }
+        }
+        try ensureLifecycleOperationLive(operation)
+
+        await writer.sendResultIfRequest(
+            id: id,
+            result: JSONValue.acpValue(from: sessionLifecycleResult(
+                sessionID: sessionID,
+                includeSessionID: false
+            ))
+        )
+        // The reply is written: as in the restore of a live id, a close or
+        // shutdown that lands now writes no second response for this request
+        // and no update for a session that is gone.
+        guard isLifecycleOperationLive(operation) else {
+            return
+        }
+        if let title = restored.title {
+            await sendSessionInfoUpdate(sessionID: sessionID, title: title)
+        }
+        await publishAvailableCommands(sessionID: sessionID, epoch: restored.epoch)
+        // Started after the reply, as in `session/new`: the session exists for
+        // the client before its first `plan`, and a graph restored with the
+        // session is published as the observer's first section.
+        await startTaskGraphObserverIfNeeded(sessionID: sessionID, epoch: restored.epoch)
+    }
+
+    /// Gives the live incarnation `epoch` of `sessionID` what `setup`, a restore
+    /// of it, asks for: the MCP servers, the appended system prompt, and the
+    /// workspace roots. Returns the names of the servers that could not be
+    /// started or connected.
+    func reconcileLiveSession(
+        with setup: ACPSessionSetup,
+        sessionID: String,
+        epoch: UInt64,
+        operation: UInt64
+    ) async throws -> [String] {
+        // The MCP servers the request provides replace the session's, as
+        // a reconfiguration of this incarnation, before anything else of
+        // the restore happens: a request refused there (a prompt is
+        // running) changes nothing. An unchanged list reserves nothing.
+        let failedServerNames = try await reconcileLiveSessionMCPServers(
+            from: setup.params,
+            sessionID: sessionID,
+            epoch: epoch,
+            operation: operation
+        )
+        try ensureLifecycleOperationLive(operation)
+        // The text the request appends to the system prompt replaces the
+        // incarnation's, again as a reconfiguration of it; a request
+        // without one keeps it.
+        try await reconcileLiveSessionClientSystemPrompt(
+            setup.clientSystemPrompt,
+            sessionID: sessionID,
+            epoch: epoch,
+            operation: operation
+        )
+        try ensureLifecycleOperationLive(operation)
+        // The workspace roots the request carries are the complete list: they
+        // replace the incarnation's, and an omission removes them, as a
+        // reconfiguration of this incarnation too.
+        try await reconcileLiveSessionAdditionalDirectories(
+            setup.additionalDirectories,
+            sessionID: sessionID,
+            epoch: epoch,
+            operation: operation
+        )
+        try ensureLifecycleOperationLive(operation)
+        return failedServerNames
+    }
+
+    /// Makes live the session `sessionID`, which the process does not hold and
+    /// `operation` has claimed, as `setup` asks: from the client's history, or
+    /// from the saved session of the id. `present` gives the client what it has
+    /// to receive before the answer; when it throws, or the session ends
+    /// meanwhile, nothing of the session stays behind.
+    func openRestoredSession(
+        sessionID: String,
+        setup: ACPSessionSetup,
+        operation: UInt64,
+        present: (_ epoch: UInt64, _ configuration: AgentCoreSessionConfiguration) async throws -> Void
+    ) async throws -> ACPRestoredSession {
+        let rawCwd = Self.workingDirectory(from: setup.params)
             ?? configuration.workingDirectory.path
         let workingDirectory = AgentConfiguration.resolvedWorkingDirectory(
             rawValue: rawCwd,
@@ -139,13 +207,13 @@ extension ZenCODEACPBridge {
         // The session's roots: the ones the request sent, never the saved ones;
         // `cwd` stays the main directory.
         let additionalDirectories = Self.additionalDirectories(
-            requestedAdditionalDirectories,
+            setup.additionalDirectories,
             excluding: workingDirectory
         )
         // The saved session of this id, unless the client sends its own
         // history, which wins. Read before the agent is resolved: the agent
         // decides the session's tool grant. The read does not suspend.
-        let clientHistory = Self.runtimeHistory(from: params["history"])
+        let clientHistory = Self.runtimeHistory(from: setup.params["history"])
         let savedSession = clientHistory.isEmpty
             ? savedACPSession(id: sessionID, workingDirectory: workingDirectory)
             : nil
@@ -160,29 +228,29 @@ extension ZenCODEACPBridge {
         // agent that cannot be resolved fails the restore before any MCP
         // server is installed.
         let selectedAgent = try resolvedACPAgentProfile(
-            from: params,
+            from: setup.params,
             workingDirectory: workingDirectory,
             savedAgentID: savedSession?.agentID,
             savedAgentName: savedSession?.agentName
         )
         try ensureLifecycleOperationLive(operation)
-        let (restoredSessionEpoch, restoredTitle) = try await withNewIncarnation(
+        return try await withNewIncarnation(
             sessionID: sessionID,
             cwd: workingDirectory.path,
-            params: params,
+            params: setup.params,
             operation: operation
         ) { incarnation, acpMCPServers in
             let restored = await restoredACPClientSessionConfiguration(
                 sessionID: sessionID,
-                params: params,
+                params: setup.params,
                 workingDirectory: workingDirectory,
                 acpMCPServers: acpMCPServers,
                 selectedAgent: selectedAgent,
                 savedSession: savedSession,
-                clientSystemPrompt: requestedClientSystemPrompt,
+                clientSystemPrompt: setup.clientSystemPrompt,
                 additionalDirectories: additionalDirectories
             )
-            let configuration = restored.configuration
+            let configuration = applyingInitialValues(setup.initialValues, to: restored.configuration)
             try ensureLifecycleOperationLive(operation)
             // The title the restored session keeps: its saved name, else the
             // one its first prompt gives. Set with the entry, so a prompt sent
@@ -204,8 +272,8 @@ extension ZenCODEACPBridge {
                 selectedAgent: selectedAgent,
                 baseAllowedToolNames: restored.baseAllowedToolNames,
                 requestedAllowedToolNames: restored.requestedAllowedToolNames,
-                params: params,
-                clientSystemPrompt: Self.normalizedClientSystemPrompt(requestedClientSystemPrompt),
+                params: setup.params,
+                clientSystemPrompt: Self.normalizedClientSystemPrompt(setup.clientSystemPrompt),
                 additionalDirectories: additionalDirectories,
                 savedSessionLink: savedSession.map {
                     ACPSavedSessionLink(
@@ -216,6 +284,13 @@ extension ZenCODEACPBridge {
                 },
                 promptDisplayTexts: promptDisplayTexts,
                 sessionTitle: title,
+                // The ids the client knows the saved messages by. Without a
+                // record the ledger still tells the messages already there
+                // from the ones a prompt will insert.
+                userMessages: ACPUserMessageLedger(
+                    restoring: savedSession?.userMessages,
+                    conversation: AgentRuntimeDynamicContext.separating(from: configuration.history).history
+                ),
                 operation: operation
             )
             // The `/skills` selection the session was saved with, if it is not
@@ -235,35 +310,13 @@ extension ZenCODEACPBridge {
                 operation,
                 sessionID: sessionID
             )
-            if replayHistory {
-                await replaySessionHistory(AgentRuntimeSessionSnapshot(configuration: configuration))
-                try ensureLifecycleOperationLive(operation)
-            }
-            return (incarnation.epoch, title)
+            try await present(incarnation.epoch, configuration)
+            return ACPRestoredSession(
+                epoch: incarnation.epoch,
+                title: title,
+                failedServerNames: acpMCPServers.failedServerNames
+            )
         }
-        try ensureLifecycleOperationLive(operation)
-
-        await writer.sendResultIfRequest(
-            id: id,
-            result: JSONValue.acpValue(from: sessionLifecycleResult(
-                sessionID: sessionID,
-                includeSessionID: false
-            ))
-        )
-        // The reply is written: as in the restore of a live id, a close or
-        // shutdown that lands now writes no second response for this request
-        // and no update for a session that is gone.
-        guard isLifecycleOperationLive(operation) else {
-            return
-        }
-        if let restoredTitle {
-            await sendSessionInfoUpdate(sessionID: sessionID, title: restoredTitle)
-        }
-        await publishAvailableCommands(sessionID: sessionID, epoch: restoredSessionEpoch)
-        // Started after the reply, as in `session/new`: the session exists for
-        // the client before its first `plan`, and a graph restored with the
-        // session is published as the observer's first section.
-        await startTaskGraphObserverIfNeeded(sessionID: sessionID, epoch: restoredSessionEpoch)
     }
 
     public static func sessionID(from params: [String: Any]) -> String? {

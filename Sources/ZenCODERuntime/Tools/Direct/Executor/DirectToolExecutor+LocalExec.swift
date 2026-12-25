@@ -15,6 +15,18 @@ extension DirectToolExecutor {
         toolCall: DirectAgentToolCall,
         workingDirectory: URL
     ) async throws -> String {
+        try await localExecOutput(
+            sessionID: sessionID,
+            toolCall: toolCall,
+            workingDirectory: workingDirectory
+        ).output
+    }
+
+    func localExecOutput(
+        sessionID: String?,
+        toolCall: DirectAgentToolCall,
+        workingDirectory: URL
+    ) async throws -> DirectToolExecutionOutput {
         let arguments = toolCall.argumentsObject
         guard let command = arguments.string("command")?.nilIfBlank else {
             throw DirectToolError.missingArgument("command")
@@ -35,13 +47,22 @@ extension DirectToolExecutor {
         // nor drop below one second. Background jobs manage their own lifetime.
         let timeout = min(max(TimeInterval(arguments.int("timeoutSeconds", "timeout") ?? 120), 1), 3_600)
         if arguments.bool("background") == true {
-            return try await execJobRuntime.startBackgroundJob(
+            // The job belongs to the root session, whichever agent starts it.
+            let owner = ToolCallHistory.owner(sessionID: sessionID, rootSessionID: sharedChatRootSessionID).map {
+                DirectExecJobRuntime.JobOwner(
+                    rootSessionID: $0,
+                    rootToolCallID: $0 == sessionID ? toolCall.id : nil
+                )
+            }
+            let launch = try await execJobRuntime.launchBackgroundJob(
                 command: command,
                 shellPath: Self.defaultShellPath(),
                 workingDirectory: cwd,
                 environment: DeveloperToolEnvironment.processEnvironment(),
-                timeout: arguments.int("timeoutSeconds", "timeout").map(TimeInterval.init)
+                timeout: arguments.int("timeoutSeconds", "timeout").map(TimeInterval.init),
+                owner: owner
             )
+            return DirectToolExecutionOutput(output: launch.summary, execJobRecordID: launch.recordID)
         }
         let result = await runProcess(
             executable: Self.defaultShellPath(),
@@ -50,7 +71,7 @@ extension DirectToolExecutor {
             environment: DeveloperToolEnvironment.processEnvironment(),
             timeout: timeout
         )
-        return renderProcessResult(result)
+        return DirectToolExecutionOutput(output: renderProcessResult(result))
     }
 
     private static func defaultShellPath() -> String {

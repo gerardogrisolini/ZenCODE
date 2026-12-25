@@ -154,7 +154,7 @@ extension LocalExecPermissionAuthorizer {
             ChatConsentText.oneLine(request.workingDirectory)
         )
         let command = ChatConsentCommandLine(request: request)
-        let hint = ChatConsentText.alwaysScopeText(forToolName: request.toolName)
+        let hint = ChatConsentText.alwaysScopeText(for: request)
 
         let commandLine = Self.commandLine(command, colored: useColor)
         let directoryPlain = "⊙ \(directory)"

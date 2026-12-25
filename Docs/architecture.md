@@ -27,7 +27,8 @@ migration says otherwise:
   releases; public enums are not `@frozen`, so a minor release may add cases
   and clients switch over them with a `default` case; the `@ChatSessionActor`
   isolation is part of the contract;
-- executable `zen` and its ACP entry point;
+- executable `zen` and its ACP entry point, which speaks ACP v1 and v2 (see
+  [ACP protocol versions](#acp-protocol-versions));
 - executable `ZenCRON`, the host that cron runs for scheduled prompts (see
   [ZenCRON Host](#zencron-host)): its installed path
   `<support directory>/bin/ZenCRON`, the single line `ZenCRON <number>` that
@@ -38,9 +39,9 @@ migration says otherwise:
 - settings, profiles, per-project agent selections, per-project subscription
   accounts (`projects/<project key>/subscriptions.json`), permissions, session snapshots
   (whose optional keys are omitted when absent and change no version:
-  `autosaveChannel`, `"acp"` for a session ACP saved by itself, and
+  `autosaveChannel`, `"acp"` for a session ACP saved by itself,
   `skillSelectionIsExplicit`, `true` when `/skills` chose the skills of an ACP
-  session),
+  session, and `userMessages`, the ids of the messages ACP v2 prompts inserted),
   feature manifests, per-workspace memory graphs and the Assistant's global
   memory graph, and cache key formats;
 - the ZenCODE crontab block markers (`# >>> ZenCODE cron >>>` /
@@ -890,9 +891,11 @@ notification is unchanged, and so are the headless output and the JSONL wire
   stream, or a new one (`ZenCODEACPBridge.newMessageID()`, a UUID); the text
   of the model and a block of thought are two streams, and a chunk of one ends
   the open message of the other. The open messages also end at a `tool_call`,
-  `tool_call_update`, `plan` (or any other update the client shows), at the end
-  of a model round or of the turn (`.finishThought`), and at a flush; a
-  `usage_update` or other metadata does not end one. A chunk written with an id
+  a `plan` (or any other new thing the client shows), at the end of a model
+  round or of the turn (`.finishThought`), and at a flush; a `tool_call_update`
+  changes a row the client already shows and does not end one, so a sub-agent
+  that works while the model writes does not split the text, and neither does a
+  `usage_update` or other metadata. A chunk written with an id
   of its own (the answer of a command, the prelude of a command, the planning
   answer, the file-change summary) keeps it and ends the open messages, and the
   notices of one task-graph offer share one id. `ACPPromptUpdateBuffer` merges
@@ -911,10 +914,12 @@ notification is unchanged, and so are the headless output and the JSONL wire
   `<tool name> <target>`, such as `local.exec git diff --check HEAD` and
   `local.read Sources/App.swift`, where the title was the bare command for
   `local.exec` and `<action> <target>` for a tool with a presentation. The
-  `kind` of a call is `edit` only when the call changes files of the project,
-  decided by the one rule `ACPToolKind.of(_:hasFileLocations:)`, which the
-  `tool_call` and its completion share: a location plus one of the core file
-  tools (`local.write`, `local.append`, `local.replace`, `local.edit`,
+  `kind` of a call is the ACP v1 value of what the call does, the same for every
+  client (nothing reads `clientInfo` for it), decided by the one rule
+  `ACPToolKind.of(_:hasFileLocations:)`, which the `tool_call`, its completion,
+  and the replay of `session/load` share. A call that changes files of the
+  project is one with a location and one of the core file tools
+  (`local.write`, `local.append`, `local.replace`, `local.edit`,
   `local.multiEdit`, `local.applyPatch`, `local.delete`, `local.move`), or a
   tool whose [`hostContract`](#core-and-optional-features) says so
   (`fileAccess.editsFilesWhen`: an empty list for every call, otherwise only a
@@ -922,20 +927,26 @@ notification is unchanged, and so are the headless output and the JSONL wire
   tools of `xcode-tools` declare the former; `git.restore` declares `worktree`
   and `discardChanges`, with its pathspecs as locations, which are relative to
   Git's working directory, not itself a file target.
-  Every other call is `other`: a reading, searching, or running tool, a web
-  fetch, a task, a to-do, a memory entry, a sub-agent, a feature package, the
-  Git index, a browser page, and a directory creation (`local.mkdir`,
-  `xcode.XcodeMakeDir`). The kind is not a classification of the tool but the
-  one bit a client cannot do without: Xcode draws a label of its own for every
-  kind other than `other` and ignores our `title` (a search row reads
-  `AgentSearch`, a reading row is only the chip of its file, or is not shown
-  without one, a command row reads `Terminal Command`), while `edit` with the
-  locations of the changed files
-  lets it build the artifact of a file and its diff badge. A tool names those
+  Such a call is `delete` or `move` when the `ToolPresentationKind` of its
+  presentation says so (`local.delete` and `local.move` also without a
+  presentation), and `edit` otherwise, so a client can build the artifact of a
+  file and its diff badge from it. A tool names those
   files in `fileAccess.locations`, as `xcode.XcodeMV` does for its source and
   destination and their aliases; without it the host reads the argument names it
   already knows. A file a tool creates is an
-  `edit` whose diff carries no `oldText`. A `session/request_permission`
+  `edit` whose diff carries no `oldText`. Every other call follows the
+  `ToolPresentationKind` its tool declares: `read` and `inspect` are `read`
+  (also without a location), a `read` whose target has the `.url` format is
+  `fetch`, `search` is `search`, and `execute` is `execute`. Everything else is
+  `other`: the other presentation kinds on a call that changes no file of the
+  project (a task, a to-do, a memory entry, a sub-agent, a feature package, the
+  Git index, a browser page, a directory creation such as `local.mkdir` and
+  `xcode.XcodeMakeDir`) and a call without a presentation. The kinds cost
+  something in Xcode, which draws a label of its own for every kind other than
+  `other` and ignores our `title`: a search row reads `AgentSearch`, a command
+  row reads `Terminal Command`, a reading row is only the chip of its file, and
+  a read without a file may not be shown at all. This is accepted to follow the
+  standard with every client. A `session/request_permission`
   carries no `kind` in its `toolCall`: it is a `ToolCallUpdate` the client
   merges into the call announced before it, and it must not change that row's
   kind; the tool authorizations ACP relays ask consent with `execute` and
@@ -949,8 +960,9 @@ notification is unchanged, and so are the headless output and the JSONL wire
   presents it, or a delegated call of a session nobody announced it for — is
   described by the request itself: the title, the workspace as its location,
   and `rawInput`. If the bridge must announce a delegated destructive request
-  before seeing the tool call, the announcement is `other` with no location:
-  the workspace is not the target. `session/load` restores descriptor
+  before seeing the tool call, the announcement is `other` with no location,
+  since the workspace is not the target; an `execute` request is announced as
+  `execute`. `session/load` restores descriptor
   metadata for replayed calls from the built-ins and descriptors already known
   to the session; it neither discovers tools nor changes the saved history, and
   it stops replaying as soon as the session is replaced or the bridge shuts
@@ -969,42 +981,72 @@ notification is unchanged, and so are the headless output and the JSONL wire
   `Files changed by <tool> [(agent <name>)]:` and one `- added|modified|deleted
   <path> (+n -m)` line per file, `(binary)` instead of the counts for a binary
   one), then the explanations and the diffs. `rawInput`, `name`, `kind`, and
-  `locations` are unchanged and stay on the `tool_call`, and the completion
-  still has no `title`.
-- ACP: the tool calls of delegated agents are presented in the session that
-  owns the agent (`ACP/Updates/ACPDelegatedToolPresentation.swift`), where they
-  were not forwarded and the client saw the agent only as the rows of its task
-  attempt or taskless presentation, which stay. Each call is a `tool_call` and
-  a completing `tool_call_update` of its own, with the id
+  `locations` stay on the `tool_call`, and the completion still has no `title`.
+- ACP: each execution of a sub-agent is one row of the session that owns the
+  agent, the same for every client: a `tool_call` updated in place until its
+  final state. `ACPSubAgentRowPresentation` (a value of `SessionState`) builds
+  the rows from the runtime's snapshots
+  (`DirectSubAgentRuntime.AgentSnapshot`), for every agent, with or without a
+  task. The id is `acp:work:<agent id>:<executionRevision>`, so an agent woken
+  up by a message opens a new row; the title is the agent's name and the title
+  of its task in the graph, fixed in the `tool_call`; the `kind` is `other`; the
+  `status` is `pending` (queued), `in_progress`, `completed`, or `failed`
+  (failed, closed, or interrupted before it completed, or gone with its
+  backend). Every update carries the whole `content`: the activity, then the
+  final answer or the error in a block of its own. The activity
+  (`ACPSubAgentActivity`) lists the tools
+  (`ToolCallPresentation.toolTitle(for:)` after `✓`, `✗`, or `…`, a failed one
+  with the first line of its reason), the commentary, and the shared-chat
+  messages; it keeps at most 100 entries, about 16,000 characters, and 2,000
+  characters per comment or message, and is released once the final state is
+  written. An execution that ended before the incarnation started has no row.
+  `ACPTaskPresentation` presents the `plan` only, so the attempts of a resumed
+  graph have no rows.
+- ACP: the rows are followed for the whole incarnation
+  (`ACP/Updates/ACPSubAgentObserver.swift`). `ensureSubAgentObserver` subscribes
+  to the snapshot stream when a prompt starts, before each tool of the session's
+  agent, and at each delegated tool event, so it starts as soon as a backend
+  exists and starts again when the backend is replaced
+  (`AgentCoreSessionRunner.subAgentBackendGeneration`; the agents of the old one
+  end as `failed`). A close, a discard, a replacement, and a shutdown cancel it
+  and wait for it. A tool event first reads the snapshots, so it finds the row of
+  the execution it belongs to. Order comes from one writer per incarnation
+  (`writeSubAgentPresentation(sessionID:epoch:)`): events and snapshots change
+  the state in one synchronous step, and the writer writes one update at a time
+  and builds a row's update only when its turn comes, so an update is never older
+  than one already written, a `tool_call` precedes its updates, an unchanged row
+  writes nothing, and an update the prompt's pipeline refuses is still written.
+  The state of an execution only advances, so an old snapshot takes nothing back.
+- ACP: a delegated agent's tool call has a row of its own too
+  (`ACP/Updates/ACPDelegatedToolPresentation.swift`) only when it changes files
+  of the project and names one (`ACPToolKind.changesFiles`; the row opens when
+  the call starts), when its result carries file changes although it announced
+  none (a shell command; the `tool_call` and its completion are written
+  together), or when it asks a permission. Its id is
   `acp:tool:<agent id>:<call id>` (`delegatedToolCallID(agentID:toolCallID:)`),
-  the title `[agent <name>] <title>` (the agent's id when it has no name), and
-  the content above with the `Agent:` line. The prompt's presenter and the
-  session's default presenter (`ACPSilentPresenter`) both hand the delegated
-  tool events to `presentDelegatedToolEvent(_:sessionID:)`, so the calls are
-  presented inside a prompt, after it ended or was cancelled, and while none
-  ran, since the agent keeps working. A `started` event writes the commentary
-  the agent wrote before the call, an `agent_message_chunk` of its own with its
-  own `messageId` (`**[agent <name>]** …`), then the `tool_call` once; a
-  `completed` event writes the completing `tool_call_update`, preceded by the
-  `tool_call` when the client never received it, and nothing for a call
-  already final. The calls the client knows belong to the incarnation
+  its title `[agent <name>] <title>` (the agent's id when it has no name), and
+  its content the one above with the `Agent:` line. The prompt's presenter and
+  the session's default presenter (`ACPSilentPresenter`) both hand the delegated
+  tool events to `presentDelegatedToolEvent(_:sessionID:)`, inside a prompt and
+  outside one. The calls the client knows belong to the incarnation
   (`SessionState.delegatedToolCalls`, an `ACPDelegatedToolCallLedger` that
   remembers at most 4,096 final calls), not to a prompt, and are updated in one
   synchronous step with the check, so two events never write one `tool_call`
-  twice. What no prompt produces (these calls, the shared chat, the workflow
-  notices) is written by `writeSessionPresentation(_:sessionID:epoch:)`:
-  through the pipeline of the prompt presenting the session when there is one,
-  so it keeps its place among the prompt's updates and ends the open streamed
-  messages, and directly to the writer otherwise, and only while the
-  incarnation is live. A delegated permission request refers to the call its
-  event announced; the consent host announces it itself with a `tool_call`
-  right before the `session/request_permission` only when the ledger does not
-  know it (the slot was driven by another channel when the call started), and
-  settles it as before (`failed` for a refused, dismissed, or unanswered
-  request, `in_progress` for an allowed one until the completion closes it; a
-  refused call is final, so its completion writes nothing more). Once announced
-  the client knows the call, so the permission that follows carries the consent
-  alone.
+  twice. The runtime drops the events of a closed agent, so the calls still open
+  when an agent fails or is interrupted end with it, as `failed`, and a late
+  completion writes nothing. A delegated permission request refers to the call
+  its event announced; the consent host announces it itself with a `tool_call`
+  right before the `session/request_permission` when the ledger does not have it
+  open, and settles it (`failed` for a refused, dismissed, or unanswered request,
+  `in_progress` for an allowed one until the completion closes it; a refused call
+  is final, so its completion writes nothing more). Once announced the client
+  knows the call, so the permission that follows carries the consent alone.
+- ACP: what no prompt produces (the sub-agents' rows and calls, the shared chat,
+  the workflow notices) is written by
+  `writeSessionPresentation(_:sessionID:epoch:)`: through the pipeline of the
+  prompt presenting the session when there is one, so it keeps its place among
+  the prompt's updates, and directly to the writer otherwise, or when the
+  pipeline refuses it, and only while the incarnation is live.
 - ACP: a `session/request_permission` describes a call only when the client
   does not show it yet. The permission of a known call carries the consent
   alone (see above), so the row keeps the title, the locations, and the
@@ -1021,14 +1063,19 @@ notification is unchanged, and so are the headless output and the JSONL wire
   that asks (`Requested by <agent>`) and shows the command whole.
 - ACP: the live messages of the session's shared-chat room (the coordinator,
   the delegated agents, and the operator) are presented
-  (`ACP/Updates/ACPSharedChatPresentation.swift`), each as an
-  `agent_message_chunk` with its own `messageId`: `💬 **<route label>**`
+  (`ACP/Updates/ACPSharedChatPresentation.swift`): `💬 **<route label>**`
   (`SharedChatMessageLabel.route(for:participantMap:)`, the label the terminal
-  reader and the macOS app show) and the text. A message is presented once per
-  incarnation (`SessionState.presentedSharedChatMessages`, claimed in the
-  synchronous step after the read, so overlapping reads never present one
-  twice, and pruned to the messages the room still keeps), and only if it was
-  sent after the incarnation started presenting
+  reader and the macOS app show) and the text. A message goes into the row of
+  the sub-agent that sent it, otherwise into the rows of the sub-agents that
+  receive it; one for an agent that is not running waits for the row its next
+  execution opens. It is an `agent_message_chunk` with its own `messageId` only
+  when the operator is among the recipients (then a sub-agent's message is in
+  both places) or when no row can show it: the sender's row is over, or the
+  agent is closed or not about to run when the prompt ends. A message is
+  presented once per incarnation (`SessionState.presentedSharedChatMessages`,
+  claimed in the synchronous step after the read, so overlapping reads never
+  present one twice, and pruned to the messages the room still keeps), and only
+  if it was sent after the incarnation started presenting
   (`sharedChatPresentationStart`). The bridge reads only the room's transcript
   (`AgentCoreSessionRunner.sharedChatTranscriptMessages(rootSessionID:)`) and
   never attaches an observation of the room, so no mailbox is drained, no
@@ -2677,7 +2724,7 @@ editor also runs (the terminal offers the terminal-only arguments too).
 | `Sources/ZenCODECore/Setup` | Interactive configuration for providers, models, agents, feature packages, Telegram (with the Linux voice-message files), response language, optional memory embeddings, and the build-and-install of ZenCRON (`Integrations/ZenCODESetupRunner+ScheduledPrompts.swift`). Setup is started only by `zen --setup`, which the executable composition root dispatches, even though its implementation and contracts belong to Core; no chat, mode, or channel opens it. |
 | `Sources/ZenCODERuntime/Runtime/Sessions` | Neutral session state and persistence, including the authoritative task DAG, attempt fencing, execution scopes, atomic task-graph checkpoints, startup enumeration/recovery, the session checkpoint tree (`SessionCheckpointTree`), and the lookups of the saved sessions by session id (`TerminalSessionStore.savedSessionFiles(in:)`, `savedSession(sessionID:workingDirectory:preferringAutosaveChannel:)`, `autosavedSessionFiles(sessionID:autosaveChannel:)`, `autosavedSessionFiles(autosaveChannel:workingDirectory:)`, `deleteSavedSessionFile(_:)` in `TerminalSessionStore+Lookup.swift`: they decode only a header of each file, `TerminalSavedSessionHeader`, skip hidden, temporary, and DS4 checkpoint files and every file that cannot be read, and rename or migrate nothing; ACP restores, lists, and deletes its saved sessions through them, since a client knows a session only by its id). Workflow-sourced graphs require sub-agent execution attempts, while coordinator tool grants remain independent of that lifecycle constraint. The orchestrator also keeps, in memory and never in a checkpoint, the registrations of delegated sessions: a session with no task can mutate no graph, and the session of a delegated coordinator resolves to its root session with owner access while that root session is refused graph and task-lifecycle mutations until the delegate's role ends. A root supervised by a delegate is refused every graph mutation except the attempt lifecycle the runtime drives, the release of taskless-delegation reservations, `savePlanDrafts` for a graph that is new or not current, and `restoreTaskGraph` unless it would make current a graph other than the delegate's non-terminal current graph or replace a graph with active attempts (the rollback of `/plan approve` can be such a restore). `resumeTaskGraph(_:workingDirectory:)` and `adoptResumableTaskGraph(_:intoSessionID:workingDirectory:)` need root access, for the source checkpoint as well when it differs from the target: a delegated session, or a root supervised by a delegate, is refused with `permissionDenied`. The registrations are guarded against mixing roles (`requireNoDelegatedRegistrationConflict`): `reserveDelegatedCoordinator`, `registerDelegatedSession`, and `registerExecutionScope` each refuse a session that already holds a role it cannot share, that is a coordinator registration, another delegated registration, an execution scope, or task-graph state of its own. Startup recovery is graph-specific and moves the graph into the session that is running (`SessionTaskOrchestrator.adoptResumableTaskGraph(_:intoSessionID:workingDirectory:)`, in `SessionTaskOrchestrator+ResumeAdoption.swift`): the orchestrator restores the owning session, which interrupts its persisted active attempts and blocks their tasks, activates exactly the operator-selected graph in the current session, which keeps its id, archives that session's other active graphs, and writes the graph as the current one into the current session's checkpoint first; only then does it remove the graph from the old checkpoint, deleted when nothing resumable remains while its other graphs stay. If that second write fails the graph is still resumed and at worst offered again at the next startup, never lost. The move works before the runtime session exists (the terminal, whose session creation finds the adopted graph, so `currentGraphID` is persisted before backend creation) and after it (Telegram, ACP, the app); a graph that already belongs to the session is resumed in place (`resumeTaskGraph(_:workingDirectory:)`). A negative validation persists `failed`; `tasks.retry` returns the task to `pending`, and retrying a failed attempt always claims a fresh workflow attempt through a new `agent.create(taskID:)` rather than resuming the prior agent. Separately, once a task-bound attempt completes, the agent may optionally remain in a runtime-only, non-persisted `.standby` state for conversational follow-up turns over direct messages that do not mutate the task graph; standby is bounded by a turn budget and an idle timeout, and is released when the graph becomes terminal, when a newer attempt supersedes it, or when the budget/timeout is exhausted. Standby turns are never task attempts, never reopen the completed attempt, and never change `task.activeAttemptID`. `AgentCoreSessionRunner` owns one orchestrator and injects it into every backend; its internal `AgentCoreBackendManager`, `AgentCoreSessionSnapshotStore`, and `AgentCoreAuthorizationRouter` isolate backend generations, session snapshot incarnations, and authorization lifecycle without changing the runner facade. The runner declaration itself keeps only actor state, initializers, local-exec access mode, session creation/options, and skill selection, with domain companions (`+PromptTurn`, `+SessionLifecycle`, `+SharedChat`, `+SnapshotAuthorization`, `+MCP`, `+Tasks`, `+SavedSessions`) implementing prompt-turn execution, session/backend lifecycle, shared-chat turns, snapshot/authorization routing, MCP wiring, task-graph projection, and saved-session persistence for the same actor. Direct task tools are stateless adapters and TUI/ACP code only projects or requests orchestrator-owned snapshot restoration. |
 | `Sources/ZenCODERuntime/Telegram` | Telegram remote-control runtime: Bot API transport, long-polling, pairing, channel state, voice-attachment download, tool-call permission brokering, safe tool-call presentation, and the ordered per-turn progress reporter (responses, reasoning blocks, tool activity, task-graph card, and sub-agent status; `TerminalTelegramTurnActivity` shapes the texts of the reasoning, activity, and status messages). `TerminalTelegramControlService` retains lifecycle and ingress coordination; pairing, wire effects, attachments, and the command registry are separated into dedicated runtime files. It depends only on `Foundation`/`FoundationNetworking`, `ToolCore`, and neutral runtime contracts (`Agent` settings, `Agent` tool-authorization requests, `ToolCallPresentation`, voice input); it must not depend on terminal presentation types. `TelegramChannel` (`Chat/Channels/Telegram`) is the only adapter that binds this runtime to a chat session, as the Telegram channel of a slot of the `ChatSessionHost`; the TUI and ACP hand their slot to it and back through the host (`TUI/Chat/Telegram/TerminalChat+Telegram.swift`, `ACP/Telegram/ZenCODEACPBridge+TelegramCommand.swift`); `zen --telegram` (`Runtime/Launcher/ZenCODETelegramRunner.swift`, with its process handling and log in `Runtime/Launcher/ZenCODETelegramProcess.swift`) opens a `.telegram` slot that it hands to the `TelegramChannel` at startup and never takes back. |
-| `Sources/ZenCODECore/ACP` | ACP protocol adaptation only: JSON-RPC routing, parsing, lifecycle, and event encoding. Tool-call updates are wire-normalized here: the ACP `kind` of a call is `edit` only when it changes files of the project and names their locations, and `other` for everything else (`ACPToolKind`, the one rule shared by the `tool_call` and its completion, because Xcode draws a label of its own for any other kind and ignores the title, while `edit` with those locations builds the artifact of the changed file and its diff badge), and `locations` are absolute paths resolved against the session workspace rather than the agent process directory. `ACP/Telegram` holds `ACPSessionChannelHooks`, the composition and the environment of the turns the Telegram channel runs on an ACP slot, the collection of the attach notices for the reply to `/telegram on`, and the `/telegram` command itself (`ZenCODEACPBridge+TelegramCommand.swift`). The history replay of `session/load` (`replaySessionHistory`; `session/resume` replays nothing) renders the log entries rebuilt from the runtime history (`ChatTurnEntry.kinds(fromTranscript:)`), each prompt as the operator typed it. A `session/prompt` turn runs in phases (prepare, route, execute, settle; `Routing/ZenCODEACPBridge+Prompt.swift` and `+PromptExecution.swift`), each of its exits that answers a stop reason publishes the turn's final task-graph plan and writes the reply before releasing the reservation, a leading `@Agent` mention routes the live incarnation to that agent only once the slot admits the line (recomposing the grant as `session/new` did — the request's own tools, the client's MCP servers or the tools of the features that replaced them, and the skill tools, narrowed by the agent), the mention also drops the prompt-skill selection the session's `/skills` made (`SessionState.skillOverride`), because the profile it routes to brings its own, and `/skills` is answered off the model (`Routing/ZenCODEACPBridge+SkillsCommand.swift`): a bare line answers the numbered installed catalog with the selected rows ticked and the shared usage line, since an ACP slot's interaction host offers consent only and the terminal's menu is not available, every line with arguments runs the shared command (`all`, `none`, a name, a number, `install`, `uninstall`), the selection it applies is what the following turns run (`effectiveAgentSkills(sessionID:selectedAgent:)`, which is also what the ACP slot's Telegram channel applies), and it is written into the saved session and adopted by `session/load` when it is not the one the agent declares, the attachments of a prompt are typed by the `mimeType` or name they declare and are read off the actor, bounded in size, and confined to the session workspace and the system temporary directories (`Routing/ZenCODEACPBridge+Attachments.swift`), a lifecycle request fenced by a `session/close` answers `-32602` while a `shutdown` stays silent, and the id a `session/load`/`session/resume` opens is claimed before its first suspension (`sessionRestores`, `Coordinator/ZenCODEACPBridge.swift`) so two restores of one id never open two incarnations; `session/new` and the restore of a session that is not live share the opening of the new incarnation, the install of its MCP servers (`installACPProvidedMCPServers`, `Lifecycle/ZenCODEACPBridge+SessionMCPServers.swift`: a server whose normalized id, `DirectMCPToolRuntime.externalServerID(for:)`, is that of a feature loaded in the injected `SwiftFeatureRuntime` is not installed, whatever the session's own tool grant selects, because the feature is the integration's only connection; the session is granted that feature's tool names instead, exactly those a profile selecting `feature:<id>` gets from `TerminalToolSelectionCatalog`, computed on the statuses of that runtime and added where the descriptors of the installed servers are, in `sessionBaseAllowedToolNames`; a server with no loaded feature of its id is installed, and the comparison is by id only, with no integration named in the core), and the cleanup of both on failure (`withNewIncarnation`, `Lifecycle/ZenCODEACPBridge+Lifecycle.swift`). The bridge saves each session as a saved session of its project at the end of every turn, under a project-wide save lock and checking that the name is still its own, restores it in `session/load` and `session/resume` of a session that is not live, and deletes it in `session/delete` (`Lifecycle/ZenCODEACPBridge+SessionPersistence.swift`), and lists the saved sessions in `session/list` (`Lifecycle/ZenCODEACPBridge+SessionList.swift`), through `TerminalSessionStore` in `Runtime/Sessions`. |
+| `Sources/ZenCODECore/ACP` | ACP protocol adaptation only: JSON-RPC routing, parsing, lifecycle, and event encoding. Tool-call updates are wire-normalized here: the ACP `kind` of a call is what the call does, as ACP v1 names it, the same for every client (`ACPToolKind`, the one rule shared by the `tool_call` and its completion: `edit`, `delete`, or `move` for a change of project files that names their locations, `read`, `search`, `execute`, or `fetch` from the presentation the tool declares, and `other` for everything else; Xcode draws a label of its own for every kind other than `other` and ignores the title, which is accepted to follow the standard), and `locations` are absolute paths resolved against the session workspace rather than the agent process directory. Each execution of a sub-agent is one `tool_call` updated in place until its final state, with its tools, comments, shared-chat messages, and answer (`Updates/ACPSubAgentRowPresentation.swift`, `ACPSubAgentActivity.swift`, and `ACPSubAgentObserver.swift`); only its calls that change files or ask a permission have a row of their own. `ACP/Telegram` holds `ACPSessionChannelHooks`, the composition and the environment of the turns the Telegram channel runs on an ACP slot, the collection of the attach notices for the reply to `/telegram on`, and the `/telegram` command itself (`ZenCODEACPBridge+TelegramCommand.swift`). The history replay of ACP v1's `session/load` (`replaySessionHistory`; its `session/resume` replays nothing, while v2's replays on request, see [ACP protocol versions](#acp-protocol-versions)) renders the log entries rebuilt from the runtime history (`ChatTurnEntry.kinds(fromTranscript:)`), each prompt as the operator typed it. A `session/prompt` turn runs in phases (prepare, route, execute, settle; `Routing/ZenCODEACPBridge+Prompt.swift` and `+PromptExecution.swift`), each of its exits that answers a stop reason publishes the turn's final task-graph plan and writes the reply before releasing the reservation, a leading `@Agent` mention routes the live incarnation to that agent only once the slot admits the line (recomposing the grant as `session/new` did — the request's own tools, the client's MCP servers or the tools of the features that replaced them, and the skill tools, narrowed by the agent), the mention also drops the prompt-skill selection the session's `/skills` made (`SessionState.skillOverride`), because the profile it routes to brings its own, and `/skills` is answered off the model (`Routing/ZenCODEACPBridge+SkillsCommand.swift`): a bare line answers the numbered installed catalog with the selected rows ticked and the shared usage line, since an ACP slot's interaction host offers consent only and the terminal's menu is not available, every line with arguments runs the shared command (`all`, `none`, a name, a number, `install`, `uninstall`), the selection it applies is what the following turns run (`effectiveAgentSkills(sessionID:selectedAgent:)`, which is also what the ACP slot's Telegram channel applies), and it is written into the saved session and adopted by `session/load` when it is not the one the agent declares, the attachments of a prompt are typed by the `mimeType` or name they declare and are read off the actor, bounded in size, and confined to the session workspace and the system temporary directories (`Routing/ZenCODEACPBridge+Attachments.swift`), a lifecycle request fenced by a `session/close` answers `-32602` while a `shutdown` stays silent, and the id a `session/load`/`session/resume` opens is claimed before its first suspension (`sessionRestores`, `Coordinator/ZenCODEACPBridge.swift`) so two restores of one id never open two incarnations; `session/new` and the restore of a session that is not live share the opening of the new incarnation, the install of its MCP servers (`installACPProvidedMCPServers`, `Lifecycle/ZenCODEACPBridge+SessionMCPServers.swift`: a server whose normalized id, `DirectMCPToolRuntime.externalServerID(for:)`, is that of a feature loaded in the injected `SwiftFeatureRuntime` is not installed, whatever the session's own tool grant selects, because the feature is the integration's only connection; the session is granted that feature's tool names instead, exactly those a profile selecting `feature:<id>` gets from `TerminalToolSelectionCatalog`, computed on the statuses of that runtime and added where the descriptors of the installed servers are, in `sessionBaseAllowedToolNames`; a server with no loaded feature of its id is installed, and the comparison is by id only, with no integration named in the core), and the cleanup of both on failure (`withNewIncarnation`, `Lifecycle/ZenCODEACPBridge+Lifecycle.swift`). The bridge saves each session as a saved session of its project at the end of every turn, under a project-wide save lock and checking that the name is still its own, restores it in `session/load` and `session/resume` of a session that is not live, and deletes it in `session/delete` (`Lifecycle/ZenCODEACPBridge+SessionPersistence.swift`), and lists the saved sessions in `session/list` (`Lifecycle/ZenCODEACPBridge+SessionList.swift`), through `TerminalSessionStore` in `Runtime/Sessions`. |
 | `Sources/ZenCODERuntime/Chat` | Channel-neutral chat-session layer consumed by `TUI`, ACP, the headless runner and the Telegram runner in `Runtime/Launcher`, and a host app through its public API (see [Embedding ZenCODECore in a Host App](embedding.md)); the headless runner composes its session configuration and prompt skills from a controller and does not instantiate `TerminalChat`. The layer contains no terminal, ACP, or JSONL types: the layout helpers that `Chat/Channels/Telegram` reads live with the runtime in `Presentation/Terminal` (see the note on the Telegram channel in the `Sources/ZenCODECore/TUI` row). `ChatSessionController` (one per session, isolated to the `ChatSessionActor` global actor) runs the turn pipeline: the purpose-specific coordinator tools from the single `ChatTurnPurpose` table, `/plan` finalization and `/goal` continuation, the bounded session transcript, file-change tracking (`TurnFileChangeCoordinator`, `SessionFileArtifactHistory`), and the mapping of runtime events onto a `ChatSessionPresenter`, which a channel may bind to one request (ACP prompts). `ChatSessionStateStore` keeps the transient command state and the turn fence under one lock, so a channel in another isolation domain can check its own fences and update that state in one synchronous step, and `cancelActiveTurn` fences a turn that is still unwinding. The controller also owns the session operations (`ChatSessionController+Sessions.swift`: new, save, save under a name, list, delete, compact, and the save of the DS4 engine checkpoint; `+SessionRestore.swift`: load, restore from a checkpoint, and the restore of the DS4 engine checkpoint) and the selections (`+ModelSelection.swift`: initial model and model; `+ThinkingSelection.swift`: thinking level; `+AgentSelection.swift`: agent and the project's agents; `+ToolSelection.swift`: tools; `+SkillSelection.swift`: skills with install and uninstall; `+SessionRecreation.swift`: the runtime session recreated for the selection; `+WorkspaceAccess.swift`: the workspace-folder access request that follows an agent or tool selection; `+Selection.swift` keeps the session state and the steps that apply the selection to the runtime session), and composes the session configuration and system prompt from them (`+Composition.swift`). `+RealtimeVoice.swift` attaches the live voice link of a live model and presents its voice turns as chat turns, with their transcript, artifacts, file-change summary and plan progress (see *Live voice* under the Compatibility Contract). The startup offer of the task graphs that earlier sessions left incomplete is one shared flow, `ChatSessionController.offerResumableTaskGraphs(choiceHost:)` (`+ResumeTaskGraph.swift`), used by the terminal, Telegram, ACP (with a session-scoped `elicitation/create` form only when the client advertises `elicitation.form`), and the macOS app: it lists the resumable graphs of the project without those of its own session and of the sessions another slot of the host runs (`ChatSessionHost.liveSessionIDs()`), asks for the resume, the deletion, or a fresh start through the `ChatInteractionHost` menus, moves the chosen graph into the controller's session with `ChatSessionManagementRuntime.adoptResumableTaskGraph(_:intoSessionID:workingDirectory:)` (the session keeps its id), and returns its notices for the channel to present when it is ready (`presentSessionNotices(_:)`). A channel without a multiple-choice menu deletes every listed graph. A channel gives it a `ChatSessionEnvironment`, the immutable launch facts read once from `AgentConfiguration` (hosted models and agent profiles, explicit and launch model, launch agent, tool-round and output limits, app mode, initial skills, feature runtime), so Chat never reads environment variables, the current directory, or the terminal. The operations run on `ChatSessionManagementRuntime`, the wider runtime contract that `AgentCoreSessionRunner` implements (session create, restore, reset, rebuild, and compaction, model preload, live voice attachment, prompt-skill selection, DS4 checkpoints, task graphs, tool descriptors) next to the turn-only `ChatSessionRuntime`. A `choose…` operation asks the host for a menu and, without the matching capability, returns the non-interactive output of its command instead; a `select…` operation applies a choice. Results reach the channel as `ChatSessionNotice` values, through `ChatSessionPresenter.presentSessionNotice` as they happen or in the `ChatSelectionOutcome` and `ChatSessionOperationOutcome` that an operation returns, and `ChatSessionNoticeText` is the exact text the terminal writes for each; the selection and the saved-session link (`ChatSessionState`) are mirrored to the channel through `presentSessionStateChanged`. A channel's own steps between the runtime steps of an operation (status bar, panel suggestions, response-language lock) and the response-language section of its prompt go through the weakly held `ChatSessionChannelHooks`, whose steps of a session replacement and of a compaction are one `incarnationDidChange(reason:)` with a `ChatIncarnationChange`. `ChatModelCatalog` (`Chat/Models`) lists, searches, and validates the models, resolves the thinking level and the default model, and saves a choice as the global default unless the channel supplies `hostedModels`; the terminal and ACP share it, while ACP keeps its epochs, fences, reconfiguration with rollback, and prompt composition. `ChatInteractionHost` declares `ChatChannelCapabilities` (tool consent, serial consent dialogs, single choice, multiple choice, focused multiple choice, text input, live file artifacts, external open, attachment picker); its public additions are source-compatible, each with a default: `chooseManyWithFocus(…)` (default `nil`, returning a `ChatFocusedChoice` with the ticked items and the confirmed one), `requestWorkspaceAccess(_:)` (default grants, taking a `ChatWorkspaceAccessRequest`), `openExternal(_:)` (default throws, taking a `ChatOpenTarget`), `pickAttachment(startingAt:)` (default `nil`), `pickAttachments(startingAt:)` (default: the single file of `pickAttachment(startingAt:)`), and `ChatChoiceItem.group` and `isCurrent`. The terminal host declares menus, text input, external open, and the attachment picker only when stdin or `/dev/tty` is an interactive terminal, and the headless host offers nothing. `ChatToolConsentAuthorizer` is the single consent policy behind `LocalExecPermissionAuthorizer` and `ACPPermissionBroker`, and refuses gated tools with a diagnostic when the host offers no consent. The controller also resolves and runs the shared slash commands (`Chat/Commands`: `ChatCommandRegistry`, `ChatCommandFence`, `ChatPlanningCommandPolicy`; `handleCommandLine(_:context:)`) and owns the task-graph observer and the sub-agent refresh that publish the semantic overviews of `Chat/Contracts/ChatOverviewState.swift`; `Chat/Queue` holds the bounded prompt queue (`ChatPromptQueue`). `Chat/Channels/Telegram` holds the Telegram channel (`TelegramChannel`, its `TelegramChannelPresenter`, and `TelegramChannelRegistry`), which the slot owns and which implements the generic single and multiple choice menus of `ChatInteractionHost` as inline buttons, so the controller's menus show in the linked chat instead of answering with the non-interactive output of their command; the controller presents through the slot's `ChatSlotPresenter` and the observers (`ChatSessionObserver`, through the internal `ChatObservedPresenter` of `Chat/Contracts`). `Chat/Contracts/SharedChatMentionParser.swift` parses and sanitizes live `@mentions` for every channel, with the wording of its refusals in `SharedChatMentionParser+Messages.swift` (as `ChatSessionNoticeText+Channels.swift` holds the `/telegram` and prompt-queue texts that Telegram, the terminal, and the app show alike, each adding its own line ending), and `Chat/Contracts/SharedChatMessageLabel.swift` builds the route label of a live message for every channel that shows one (the terminal reader and the macOS app; the terminal's `sharedChatIncomingCardRoute` forwards to it). `Chat/Runtime` holds `ChatSessionRuntimeFactory`, which builds the session runner (`makeSessionRunner(toolAuthorizationHandler:featureRuntime:mcpRuntime:backendFactory:)`): the backend is chosen in one place of the runtime, `ChatSessionRuntimeFactory.productionBackendFactory`; `zen` and a host app are composition roots that inject it; no other layer of `ZenCODERuntime` or `ZenCODECore` chooses a backend. `Chat/Host` holds the session host, the container of the chat sessions of one process (see *The session host* under the Compatibility Contract): `ChatSessionHost`, the slots a channel opens (`ChatSlotDescriptor`, `ChatSlotIdentity`, `ChatSlotInteraction`, `ChatSlotID`), the incarnations they run (`ChatSessionIncarnation`, with their epochs), the prompt reservation (`ChatPromptReservation`, `ChatSessionOperationState`), the shell snapshot of the host (`ChatShellSnapshot`, `ChatShellTelegramState`, `ChatSessionHost+Shell.swift`), the Telegram router and dispatcher shared per host, and the sleep assertion; the task graphs stay with the runner's orchestrator. `Chat/State` holds the observable session state: `ChatSessionStateReducer`, a presenter that builds a `ChatSessionSnapshot` from one ordered log per session, and `ChatPendingRequestHost`, a host that publishes the operator interactions in that snapshot until the client resolves them (see the transient rule above), and that implements `pickAttachments(startingAt:)` by publishing `ChatPendingRequest.Kind.pickAttachments(startingAt:)`, resolved with `Answer.attachments(_:)`. The public API of the layer follows the semver rule of the Compatibility Contract; `ChatCommandFence`, `ChatPlanningCommandPolicy`, `ChatSessionStateStore`, and `ChatCommandState` are internal. Channels keep their transport, the rendering of the overviews, their own commands (the terminal's `/telegram`, `/voice`, `/feature`, `/cron`, `/exit`, and `/tools logs`, and ACP's `/telegram`), the handover of their slot to Telegram and back, voice, and the steps only they have (the terminal's status bar). |
 | `Sources/ZenCODECore/TUI` | Terminal-only state, input, rendering, and presentation. `TerminalChatRenderCoordinator` is the sole actor owner of stateful chat writes and streaming formatter/cursor state; the coordinator declaration itself keeps only actor state, initializers, and cursor topology, while cohesive implementation units live in same-domain extension files (streaming and write coalescing, transcript messages, tool-block lifecycle and row ownership, the live tool-call preview, overview arbitration, diagnostics/snapshot barriers, and low-level channel output). Its actor-confined overview arbitration, tool-block accounting, and per-channel/pending-write value state live in `TerminalChatRenderState` value types, while stateless text normalization lives in `TerminalChatTextFormatting`, `TerminalTranscriptRendering` and `TerminalTranscriptTextBlock` (`Chat/Presentation`) are the one rendering of the blocks of a transcript (the prompt band and the rule between turns, the `💬` mark and the Markdown of a response, the title, Markdown, and style of a reasoning block), shared by the coordinator, live and when it replays a restored session, and by the `/subagent` detail, which differ only in their `TerminalTranscriptSurface` (the scrollback or a panel of a given width; tool calls share `TerminalChat.toolPresentationRows`), `TerminalMarkdownStreamFormatter` owns incremental Markdown state, `TerminalToolCallPreviewFormatter` is the pure state machine that draws a file write or edit while its tool call streams (rows written as they arrive and repainted in color with a carriage return and the same cells, never with an erase sequence), and `TerminalWidth` centralizes cached terminal-width probes, on which `TerminalTextMetrics` builds the text and geometry measures (display width, physical rows, terminal columns); both live in `ZenCODERuntime` (`Presentation/Terminal`). Several pure helpers have moved out of the extensions of `TerminalChat` into namespace enums: `ToolArgumentReader`, `ToolLanguageHint` (with the public `TerminalChat.codeLanguageHint(forPath:)` as forwarder), `ToolMutationClassifier` and `ToolSnippetRenderer` for the source rows of a tool call (`Chat/Presentation`), `TerminalSubAgentOverviewLayout` for the sub-agent overview, and `TerminalTaskGraphLayout` for the task-graph Markdown. The Telegram channel reads four functions of these enums (`TerminalSubAgentOverviewLayout.statusRows`, `partialResponses`, and `markdownResponses`, and `TerminalTaskGraphLayout.markdown`), so they live in `ZenCODERuntime`, under `Presentation/Terminal`, with the terminal-text primitives they build on (`TerminalANSIText`, `TerminalStyle`, `TerminalMarkdownPalette`, `TerminalWidth`, and `TerminalTextMetrics`): the declaration of `TerminalSubAgentOverviewLayout` with its inline rows, its activity line at the inline density, and its responses, whose types (`TerminalSubAgentPartialResponse` and `TerminalSubAgentMarkdownResponse`) the coordinator names `TerminalChatRenderCoordinator.SubAgentPartialResponse` and `SubAgentMarkdownResponse`. `TUI/Chat/Tools` extends the layout with the rest of the section (densities, row budget, elision, physical rows, the canonical tool rows, and the rendered thinking paragraph; `TerminalChat` keeps publication and refresh). They produce terminal-styled rows (ANSI, indentation); the ANSI is stripped downstream: the channel strips the task graph and the response headings with `TerminalANSIText` (`TelegramChannelPresenter+Overviews.swift`), and the Telegram runtime strips the status rows (`TerminalTelegramTurnActivity.singleLine`, in `Telegram/Presentation/TerminalTelegramTurnActivity.swift`). `TerminalStatusBar` separately owns status and input-panel rendering state. `TerminalChat` is one slot of a `ChatSessionHost` (`ChatSlotIdentity.terminal`, `publishesState: false`, `keepsSelectionOnNewSession: true`), opened in its `init` with its first session, and runs the controller of the slot's current incarnation (`chatSession`); it follows the slot through the host's incarnation observer when `/sessions new` or `/sessions load` replace the session, while the slot's Telegram channel follows the new controller by itself and its own per-session steps keep running in the channel hooks; the host is given by `ZenCODECommandLineRunner` or built over the runner the chat receives or creates, and ends the chat's session with `closeSession(in:)`. Shared runtime types must not be introduced here. Telegram runtime lives under `Telegram` and the channel of a slot under `Chat/Channels/Telegram`; in `TUI/Chat/Telegram`, `TerminalChat+Telegram.swift` holds the `/telegram` command, the notice sink, the status line, the dormant admission, the catch-up rendering, and the adoption of a turn still running from Telegram. |
 | `Sources/zen` | The executable composition root, command-line dispatch (`--setup` among the options, which runs the interactive setup and exits), the startup configuration gate that stops every mode except ACP when the configuration is missing or invalid, optional-feature installer CLI, and, on macOS only, the `--ui` launcher of the macOS app: `ZenCODEMain` validates the forwarded options with `ZenAppLaunchCommand` (runtime, `Support/App`), stops with the not-configured message when ZenCODE is not configured, and lets `ZenAppLaunchCommand.run` build, install, and start the app detached. The backend is chosen in one place of the runtime, `ChatSessionRuntimeFactory.productionBackendFactory`; `zen` and a host app are composition roots that inject it; no other layer of `ZenCODERuntime` or `ZenCODECore` chooses a backend. `ZenCODEMain` passes it to `ZenCODECommandLineRunner.main(arguments:backendFactory:)`. `ZenCODEMain` handles `zen --setup` itself, through `ZenCODESetupCommand.run()` (Core, `Setup/ZenCODESetupCommand.swift`), before it reaches the command-line runner; no setup handler exists, and a chat never rebuilds its configuration or its TUI around a setup. |
@@ -2792,7 +2839,8 @@ host cannot read:
   workspace. [Memory learning](memory.md) relies on it.
 - `fileAccess`: which calls edit project files (`editsFilesWhen`) and which
   arguments name files (`locations`, as paths or Git pathspecs with an optional
-  base directory). The ACP `kind` and `locations` of a call come from it; a call
+  base directory). The `locations` of the ACP row of a call come from it, and
+  so does whether its `kind` is one of a file change; a call
   without a contract takes the `toolFileAccess` of the catalog, for
   presentation only.
 - `liveFrames`: the tool is a source of live frames for the model. It takes an
@@ -2865,7 +2913,7 @@ conservative defaults until they are updated (`zen --setup`): every call of
 request; a `start` of `macos.screen` asks to update the feature, unless the model
 cannot receive the screen anyway; and memory
 learns nothing from a turn that uses a tool of `swift-tools` or `git-tools`.
-The ACP rows of their file changes stay `edit`, through the catalog's
+The ACP rows of their file changes stay file changes, through the catalog's
 `toolFileAccess`. Scheduled-prompt mail keeps working,
 because the service comes from the catalog. All new fields are optional, so a
 new feature also remains usable with an older host.
@@ -3279,19 +3327,110 @@ legacy manifests unchanged. These additive fields must survive settings round
 trips; cache contents contain no tokens or token hashes. Only setup may select
 new discovered models, and existing saved manifests are not silently replaced.
 
+## ACP protocol versions
+
+The bridge speaks ACP v1 and v2. One connection speaks one of them, and
+`initialize` selects it (`ACPProtocolVersion`). The v1 wire is a compatibility
+surface that v2 does not change. The `ACP:` entries of this document describe
+v1; what a v2 client sees is in [ACP v2](zen.md#acp-v2).
+
+**Boundary.** There is one session logic, and it produces v1 shapes. v2 is
+decided at the edges:
+
+- Requests: `handleV2Message` routes them to handlers of their own. These check
+  the v2 parameters and call the shared code that creates, restores, runs, and
+  closes a session.
+- Updates: `ACPWriter.sendSessionUpdate` translates them with
+  `ACPV2SessionUpdateEncoder`, which is pure and idempotent.
+- What a v1 shape cannot say is built where the data is: a diff from its
+  `FileChangeArtifact` (`ACPV2FileDiff`), the `cancelled` status of a plan entry
+  (`ACPTaskPresentation`), and the permission request
+  (`ACPConsentHost+V2.swift`).
+- The turn is the same. `ACPTurnReply` is the one point where the client is told
+  of it differently: v1 answers `session/prompt` when the turn ends, v2 when its
+  message is inserted.
+
+**Owners.** The state lives on the bridge actor.
+
+- `ACPPromptQueue` holds the prompts whose message is not inserted yet. A prompt
+  joins it in the first synchronous step of its request and leaves it once;
+  whoever takes it out answers its requests. The wait for a busy host is
+  `ChatSessionHost.reservePromptWhenAvailable(in:)`, without polling.
+- `ACPSessionActivity` (`SessionState.activity`) is the source of every
+  `state_update`: the foreground work, the wait for the user, the last stop, and
+  the background tool calls and terminals. It is a value that writes nothing;
+  `presentActivity` writes it.
+- `ACPSessionTerminals` (`SessionState.terminals`) holds the background processes
+  the client knows, and how much of each one's output it has. It holds no output:
+  the runtime keeps the last 2 MB of each process, and an update is built from it
+  when its turn to be written comes, so a slow client neither slows a process nor
+  grows a queue. The jobs come from the `DirectExecJobRegistry` of the runner,
+  which every backend it builds, and every delegated agent's, reports to: a job
+  carries its root session, and its end is seen also when its backend is gone.
+- `ACPUserMessageLedger` (`SessionState.userMessages`) holds the message ids and
+  idempotency keys. The runtime history knows neither, so the ledger pairs them
+  with it by the text the model received, from the last message backwards,
+  because a compaction drops the oldest. A message it is not sure of gets no
+  id. It settles when a turn ends, never while one runs.
+
+**Order on the wire.** A change must keep these.
+
+- Prompts are inserted in the order their lines arrived: the v2 dispatch does
+  not suspend before the handler runs.
+- Insertion writes the response with `messageId`, then `user_message`, then
+  `running`. No JSON-RPC error follows it.
+- Before `idle`, a turn writes its plan, its sub-agent rows, and a final status
+  for each tool call of the main agent left open. That `idle` precedes the next
+  turn's message.
+- States are written in the order the activity changed (`writeInActivityOrder`).
+  The final update of a row precedes the `state_update` that drops it from
+  `background`.
+- A `terminal_update` precedes the first `state_update` that lists its terminal,
+  and the one with `exitStatus`, after all of the output, the first that does not
+  (`writeTerminals`). A turn looks at the processes before its `idle`, so that
+  list names the ones it started.
+- `session/close` writes what a replay held back, `idle` for a cancelled turn,
+  and the end of the background processes it stops (`stopBackgroundProcesses`),
+  before its reply, and nothing of the session after it.
+
+**The writer and replay.** `ACPWriter` owns what only the output order can
+decide.
+
+- Between `beginReplay` and `endReplay` it holds the live updates, `_zencode/*`
+  notifications, and requests of the session, then writes them in arrival order.
+  `sendReplayUpdate` writes past the hold.
+- When a session closes, or the resume of one that was not open fails,
+  `endSession` drops what is held, withdraws the requests, and writes nothing of
+  the session until a resume opens it again (`openSession`).
+- It records what it wrote of the running turn (`ACPV2LiveTurn`). The runtime
+  history holds no streaming text, running tool call, or live id, so the replay
+  takes the ended turns from the history and repeats the running one from this
+  record.
+- A close waits for the replay in progress (`waitForReplayEnd`).
+- When the task waiting on a request is cancelled, it withdraws the request with
+  `$/cancel_request` (v2 only).
+
+**Persisted format.** A session ACP saved may hold `userMessages`
+(`TerminalSavedUserMessage`: the `position` in the saved `history`, the
+`messageID`, and an optional `idempotencyKey`). The key is omitted when there is
+none, so other files encode as before and no version changes. A v1 connection
+that restores and saves such a session keeps the records. Idempotency keys are
+stored in that file, and are never logged or sent.
+
 ## ACP standard presentation and operation evidence
 
 ACP projects the current `SessionTaskOrchestrator` snapshot as a complete standard
 `plan`, using its event stream as invalidation (including delegated mutations),
 not as a second DAG owner. `normal` priority becomes `medium`; blocked, failed and
 cancelled entries retain their real state in the label rather than being shown as
-successful completion. Attempt work is a separate standard tool row from the real
-`agent.create` call. Runtime snapshot streams provide the corresponding taskless
-presentation without polling. These streams and their projections are ephemeral;
-prompt teardown cancels/drains observers. Admission fences reject late producers;
+successful completion. Each execution of a sub-agent, with or without a task, is a
+separate standard tool row from the real `agent.create` call, built from the
+runtime snapshot stream without polling and followed by the session's incarnation,
+not by the prompt, until its final state. The plan alone shows the attempts of a
+graph. The streams and their projections are ephemeral; a close, a replacement, and
+a shutdown cancel and drain the observers. Admission fences reject late producers;
 accepted buffered output still drains during close, unless a replacement prompt or
-session owns the wire identity. Persistent taskless agents are re-observed at the
-next prompt start, even without root tools. Runtime execution revisions identify
+session owns the wire identity. Runtime execution revisions identify
 actual turns independently of historical output revisions; terminal rows are not
 reopened. These revisions and projections are not persisted. Validation remains
 a task state, not an inference from standby.

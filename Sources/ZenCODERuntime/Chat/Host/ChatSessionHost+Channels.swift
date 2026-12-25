@@ -377,10 +377,16 @@ extension ChatSessionHost {
     /// was not the channel's. A primary channel that took the slot back
     /// (`/telegram off`) calls it after ``cancelPrompt(in:armingWorkflowRecovery:)``
     /// to stop a turn from Telegram it adopted (the terminal's Esc, an app's Stop).
-    public func stopTelegramTurnIfReserved(_ promptID: UUID, in slotID: ChatSlotID) async {
+    /// With `keepingBackgroundWork` the sub-agents and the background jobs of
+    /// the session go on, as ACP v2 asks of a `session/cancel`.
+    public func stopTelegramTurnIfReserved(
+        _ promptID: UUID,
+        in slotID: ChatSlotID,
+        keepingBackgroundWork: Bool = false
+    ) async {
         guard let slot = slots[slotID], slot.telegramTurnPromptID == promptID,
               let channel = slot.telegramChannel else { return }
-        await channel.stopActiveTurn(promptID: promptID)
+        await channel.stopActiveTurn(promptID: promptID, keepingBackgroundWork: keepingBackgroundWork)
     }
 }
 

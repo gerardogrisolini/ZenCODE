@@ -487,11 +487,50 @@ struct LocalExecCommandParserTests {
         ("bash -c \"ls $x\"", ["bash", "ls"]),
         ("echo `date` \"$(wc -l < f)\"", ["date", "wc"]),
         ("ls \"é\u{301}\" 👩‍👩‍👧; git log", ["ls", "git"]),
-        ("ls; $x a", [])
+        // The executables are known, what one of them is given is not fixed.
+        ("cd /x && DIR=$(mktemp -d /x.XXX) swift test 2>&1 | grep -E 'a|b' | head -40",
+         ["mktemp", "swift", "grep", "head"]),
+        ("swift build; echo \"--\"; DIR=$(mktemp -d) swift test", ["swift", "mktemp", "swift"]),
+        ("PATH=$x:$PATH git status; GIT_PAGER=cat git log", ["git", "GIT_PAGER=cat", "git"]),
+        ("git -c \"a=$x\" log; git $options log; ls", ["git", "git", "ls"]),
+        ("A=$x bash -c 'git log'", ["bash", "git"]),
+        // A payload that is not told whole leaves the shell, as its identity.
+        ("bash -c \"A=$x git log\"", ["bash"]),
+        // An executable is not known.
+        ("ls; $x a", []),
+        ("A=$x git log; $x a", []),
+        ("env A=$x git log", []),
+        ("PATH=/x; git status", []),
+        ("env -i git log", [])
     ] as [(String, [String])])
     func consentCardMarksTheIdentities(command: String, marked: [String]) {
         let line = ChatConsentCommandLine(request: Self.request(command))
         #expect(line.runs.filter(\.isExecutable).map(\.text) == marked)
         #expect(line.text == command)
+    }
+
+    /// A line marks every executable or none, also when it is approved as a
+    /// whole: a partial list would hide what it leaves out.
+    @Test(arguments: hostileCommands)
+    func consentCardMarksTheHiddenCommandOrNothing(command: String) {
+        for command in [command, "A=$x ls; \(command)"] {
+            let marked = ChatConsentCommandLine(request: Self.request(command))
+                .runs.filter(\.isExecutable).map(\.text).joined()
+            #expect(marked.isEmpty || marked.contains("touch"), "\(command)")
+        }
+    }
+
+    /// The card tells an "Always" for the executables from one for the exact
+    /// command, which the emphasis alone does not.
+    @Test
+    func consentCardTellsWhatAlwaysCovers() {
+        let executables = ChatConsentText.alwaysScopeText(forToolName: "local.exec")
+        let exactRequest = ChatConsentText.alwaysScopeText(forToolName: "sample.push")
+        for (command, scope) in [
+            ("cd x && git status | head", executables), ("DIR=/x swift test", executables),
+            ("DIR=$(mktemp -d) swift test", exactRequest), ("$x a", exactRequest)
+        ] {
+            #expect(ChatConsentText.alwaysScopeText(for: Self.request(command)) == scope, "\(command)")
+        }
     }
 }

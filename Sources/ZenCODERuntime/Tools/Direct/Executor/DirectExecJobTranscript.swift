@@ -34,11 +34,24 @@ final class DirectExecJobTranscript: Sendable {
         var droppedBytes = 0
     }
 
+    /// A run of the raw output, at most as long as the reader asked for.
+    struct Slice: Sendable {
+        /// Where `data` starts in the job's full output: after the requested
+        /// offset when the bytes there were already dropped.
+        let offset: Int
+        let data: Data
+
+        var nextOffset: Int { offset + data.count }
+    }
+
     private let state = Mutex(State())
     private let maxRetainedBytes: Int
+    /// Told, on the queue of the pipe, that there is new output.
+    private let onAppend: (@Sendable () -> Void)?
 
-    init(maxRetainedBytes: Int) {
+    init(maxRetainedBytes: Int, onAppend: (@Sendable () -> Void)? = nil) {
         self.maxRetainedBytes = max(maxRetainedBytes, 1)
+        self.onAppend = onAppend
     }
 
     func append(_ chunk: Data) {
@@ -52,6 +65,24 @@ final class DirectExecJobTranscript: Sendable {
                 state.data = Data(state.data.dropFirst(overflow))
                 state.droppedBytes += overflow
             }
+        }
+        onAppend?()
+    }
+
+    /// The first `maximumBytes` bytes at or after `offset`.
+    func bytes(from offset: Int, maximumBytes: Int) -> Slice {
+        state.withLock { state in
+            let start = min(max(offset, state.droppedBytes), state.droppedBytes + state.data.count)
+            let data = state.data.dropFirst(start - state.droppedBytes).prefix(maximumBytes)
+            return Slice(offset: start, data: Data(data))
+        }
+    }
+
+    /// The last `maximumBytes` bytes of the output.
+    func tail(maximumBytes: Int) -> Slice {
+        state.withLock { state in
+            let data = state.data.suffix(maximumBytes)
+            return Slice(offset: state.droppedBytes + state.data.count - data.count, data: Data(data))
         }
     }
 

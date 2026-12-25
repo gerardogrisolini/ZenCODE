@@ -69,7 +69,8 @@ extension DirectToolExecutor {
                 toolName: toolCall.name,
                 status: .completed,
                 attachments: execution.attachments,
-                verification: execution.verification
+                verification: execution.verification,
+                execJobRecordID: execution.execJobRecordID
             )
         } catch {
             executionError = error
@@ -151,7 +152,8 @@ extension DirectToolExecutor {
         toolName: String,
         status: DirectAgentToolResult.Status,
         attachments: [AgentRuntimeAttachment],
-        verification: FeatureInvocationVerification? = nil
+        verification: FeatureInvocationVerification? = nil,
+        execJobRecordID: String? = nil
     ) -> DirectAgentToolResult {
         DirectAgentToolResult(
             output: truncated(output),
@@ -159,7 +161,8 @@ extension DirectToolExecutor {
             modelOutput: modelOutput(from: output, toolName: toolName),
             status: status,
             attachments: attachments,
-            verification: verification
+            verification: verification,
+            execJobRecordID: execJobRecordID
         )
     }
 

@@ -111,10 +111,15 @@ enum LocalExecCommandParser {
     /// occurrence of the identities `authorizationCandidates(in:)` produces,
     /// with the assignments and options that are part of them. For a shell `-c`
     /// invocation the commands of a fixed payload are located, not the shell.
-    /// Empty when the analysis is incomplete, because the consent then covers
-    /// the command as a whole.
+    ///
+    /// When the analysis is incomplete the authorization covers the command as a
+    /// whole. If that is only because of what an executable is given
+    /// (`DIR=$(mktemp -d) swift test`), every executable is located all the same,
+    /// that one by its name alone; otherwise the result is empty, because a
+    /// partial list would hide the executables that are not in it.
     static func executablePositions(in command: String) -> [Int] {
-        guard let entries = try? inventory(of: command) else {
+        guard let entries = (try? inventory(of: command))
+                ?? (try? inventory(of: command, acceptsUnfixedValues: true)) else {
             return []
         }
         let scalarPositions = Set(entries.flatMap(\.positions))
@@ -133,13 +138,18 @@ enum LocalExecCommandParser {
         return positions
     }
 
-    private static func inventory(of command: String) throws -> [Inventory.Entry] {
+    /// `acceptsUnfixedValues` is for display only: see
+    /// ``Inventory/acceptsUnfixedValues``.
+    private static func inventory(
+        of command: String,
+        acceptsUnfixedValues: Bool = false
+    ) throws -> [Inventory.Entry] {
         let text = Array(command.unicodeScalars)
         guard !text.contains("\0") else {
             // The shell would receive the text up to the NUL only.
             throw IncompleteAnalysis(reason: "The command contains a NUL character.")
         }
-        let inventory = Inventory(textCount: text.count)
+        let inventory = Inventory(textCount: text.count, acceptsUnfixedValues: acceptsUnfixedValues)
         var reader = Reader(text: text, origins: Array(text.indices), inventory: inventory)
         try reader.readList(until: .endOfText)
         try inventory.finish()
@@ -171,9 +181,14 @@ enum LocalExecCommandParser {
         /// Steps left for ``Reader/checkBashMatching(from:)``, so that its
         /// rescans stay proportional to the length of the command.
         var matchingBudget: Int
+        /// Whether an executable whose environment or options are not fixed is
+        /// listed by its name alone, instead of making the analysis incomplete.
+        /// Such a name is no identity: it must never reach an authorization.
+        let acceptsUnfixedValues: Bool
 
-        init(textCount: Int) {
+        init(textCount: Int, acceptsUnfixedValues: Bool) {
             matchingBudget = 32 * textCount + 1024
+            self.acceptsUnfixedValues = acceptsUnfixedValues
         }
 
         func add(_ identity: String, invocation: String, positions: [Int]) throws {

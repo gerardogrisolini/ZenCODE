@@ -71,8 +71,8 @@ extension ZenCODEACPBridge {
         await writer.sendResultIfRequest(id: id, result: .object([:]))
     }
 
-    /// `session/delete`: ends the session as `session/close` does when the
-    /// bridge runs it (``closeACPSession(sessionID:)``, the same path), then
+    /// `session/delete` of ACP v1: ends the session as `session/close` does
+    /// when the bridge runs it (``closeACPSession(sessionID:)``, the same path), then
     /// deletes, in every project, the saved sessions of its id that ACP saved
     /// by itself (``deleteAutosavedSessions(sessionID:)``). A session id that
     /// is unknown, already deleted, or has nothing saved answers `{}` too; a
@@ -107,15 +107,23 @@ extension ZenCODEACPBridge {
     }
 
     /// Ends the session `sessionID` for `session/close` and
-    /// `session/delete`, up to their reply: the live incarnation, if any, is
-    /// dropped before any suspension and retired in the host, its prompts and
-    /// lifecycle operations are cancelled and drained, its MCP servers
-    /// released, and its slot closed with its runner session.
+    /// `session/delete` of ACP v1, up to their reply
+    /// (``tearDownSession(_:)``).
     func closeACPSession(sessionID: String) async {
         // A restore of this id that is still opening is fenced too, and before
         // any suspension: it answers the error of a closed session instead of
         // publishing an incarnation whose slot this close never saw.
         invalidateSessionRestore(sessionID)
+        await tearDownSession(sessionID)
+    }
+
+    /// Ends whatever the bridge runs for `sessionID`: the live incarnation, if
+    /// any, is dropped before any suspension and retired in the host, its
+    /// prompts and lifecycle operations are cancelled and drained, its MCP
+    /// servers released, and its slot closed with its runner session. ACP v2
+    /// calls it once the work of the session has ended
+    /// (`ZenCODEACPBridge+SessionClosingV2.swift`).
+    func tearDownSession(_ sessionID: String) async {
         // Drop the session before any suspension so a prompt finishing
         // concurrently cannot restore it through refreshSessionStateIfAvailable.
         // In the same step the host retires the incarnation: its controller is
@@ -127,7 +135,7 @@ extension ZenCODEACPBridge {
             dropMCPComposition(sessionID: sessionID, epoch: closedSession.epoch)
             host.retireIncarnation(in: closedSession.slotID, controller: closedSession.controller)
         }
-        closedSession?.tasklessObserver?.cancel()
+        closedSession?.subAgentObserver?.task.cancel()
         closedSession?.taskGraphObserver?.cancel()
         // Withdraw the startup offer of old task graphs before anything
         // suspends: its pending `session/request_permission` returns, so the
@@ -141,7 +149,8 @@ extension ZenCODEACPBridge {
         // owns different prompt handlers and must not hold this close hostage.
         let promptHandlersToDrain = promptHandlerTokensSnapshot(sessionID: sessionID)
         await permissionBroker.removeCachedDecisions(sessionID: sessionID)
-        await closedSession?.tasklessObserver?.value
+        await closedSession?.subAgentObserver?.task.value
+        await closedSession?.subAgentWriter?.value
         await closedSession?.taskGraphObserver?.value
         await closedSession?.promptUpdatePipeline?.drain()
         closedSession?.activePromptTask?.cancel()

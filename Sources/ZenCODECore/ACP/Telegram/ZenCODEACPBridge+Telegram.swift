@@ -22,7 +22,10 @@ import ZenCODERuntime
 /// prompt typed in the editor does: a file the turn writes goes to the
 /// editor's buffer, not past it to the disk. Once the turn ran, however
 /// it ended, the session's conversation is saved, as the editor's turns save
-/// theirs (``ZenCODEACPBridge/saveSessionHistoryAfterTurn(of:)``).
+/// theirs (``ZenCODEACPBridge/saveSessionHistoryAfterTurn(of:)``). An ACP v2
+/// editor sees such a turn as foreground work of the session: `running` while
+/// it runs, then `idle` with the reason it ended for. It takes its place before
+/// it is composed, so it starts from what the turn before it left.
 ///
 /// One object serves every slot of the bridge: it finds the session by the
 /// controller it is asked for, which is the live incarnation's. The bridge
@@ -63,8 +66,19 @@ final class ACPSessionChannelHooks: ChatSessionChannelHooks {
         for purpose: ChatTurnPurpose,
         controller: ChatSessionController
     ) async throws -> AgentCoreSessionConfiguration {
-        guard let bridge, let configuration = await bridge.sessionConfiguration(of: controller) else {
+        // The turn holds the reservation here, before the first suspension: its
+        // prompt is what a `session/cancel` of the turn cancels in the host.
+        let promptID = bridge?.host.activePromptID(of: controller) ?? UUID()
+        guard let bridge,
+              let configuration = await bridge.beginTelegramTurn(promptID, of: controller) else {
             throw ACPTelegramTurnRefusal.sessionNotRunning
+        }
+        // The turn ends in ``runTurnFromAnotherChannel(controller:_:)``, and
+        // nothing suspends until there. One cancelled while it waited for its
+        // place never gets there: the host finds its reservation gone and
+        // refuses it, so it ends here.
+        if bridge.host.activePromptID(of: controller) != promptID {
+            await bridge.endTelegramTurn(promptID, of: controller, .failure(CancellationError()))
         }
         return configuration.addingAllowedToolNames(controller.additionalToolNames(for: purpose))
     }
@@ -79,9 +93,11 @@ final class ACPSessionChannelHooks: ChatSessionChannelHooks {
         controller: ChatSessionController,
         _ body: () async throws -> ChatTurnResult
     ) async throws -> ChatTurnResult {
+        let promptID = bridge?.host.activePromptID(of: controller) ?? UUID()
         // A controller the bridge no longer runs has no environment: the turn
         // is refused before it runs.
-        guard let bridge, let environment = await bridge.turnEnvironment(of: controller) else {
+        guard let bridge,
+              let environment = await bridge.turnEnvironment(of: controller) else {
             throw ACPTelegramTurnRefusal.sessionNotRunning
         }
         // The editor's order: inside the client's file system, the agent's
@@ -102,9 +118,11 @@ final class ACPSessionChannelHooks: ChatSessionChannelHooks {
             // The turn ran, however it ended: its history is kept, as the
             // editor's turns keep theirs on every exit.
             await bridge.saveSessionHistoryAfterTurn(of: controller)
+            await bridge.endTelegramTurn(promptID, of: controller, .failure(error))
             throw error
         }
         await bridge.saveSessionHistoryAfterTurn(of: controller)
+        await bridge.endTelegramTurn(promptID, of: controller, .success(result))
         return result
     }
 }
@@ -162,6 +180,40 @@ extension ZenCODEACPBridge {
             selectedAgent: session.selectedAgent,
             clientFiles: clientTextFileSystem(sessionID: session.id, epoch: session.epoch),
             workspaceRoots: Self.workspaceRoots(of: session)
+        )
+    }
+
+    /// Starts the turn from Telegram `promptID` as the foreground work of the
+    /// session of `controller`, which it waits for on ACP v2, and returns the
+    /// configuration it runs with, read once it has its place: a cancelled turn
+    /// that still wound down is in its history. `nil` when the session is not
+    /// there any more, or closes.
+    func beginTelegramTurn(
+        _ promptID: UUID,
+        of controller: ChatSessionController
+    ) async -> AgentCoreSessionConfiguration? {
+        guard await beginForegroundWork(promptID, of: controller) else { return nil }
+        return sessionConfiguration(of: controller)
+    }
+
+    /// Reports to an ACP v2 editor the end of the turn from Telegram `promptID`,
+    /// which ended with `result`, after the last change of the task graph.
+    func endTelegramTurn(
+        _ promptID: UUID,
+        of controller: ChatSessionController,
+        _ result: Result<ChatTurnResult, any Error>
+    ) async {
+        guard protocolVersion == .v2, let session = liveSession(of: controller) else { return }
+        let outcome: ACPPromptTurnOutcome = switch result {
+        case let .success(result): .stopped(stopReason: Self.acpStopReason(result.response.stopReason))
+        case let .failure(error): Self.turnOutcome(for: error)
+        }
+        await publishTaskGraphPlan(sessionID: session.id, epoch: session.epoch)
+        await endForegroundWork(
+            promptID,
+            sessionID: session.id,
+            epoch: session.epoch,
+            stop: Self.activityStop(for: outcome)
         )
     }
 

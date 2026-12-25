@@ -137,7 +137,7 @@ struct ZenConsentContent: Equatable {
         if !directory.isEmpty {
             metadata.append("⊙ " + PathPresentation.abbreviatedHome(directory, homeDirectory: homeDirectory))
         }
-        metadata.append(ChatConsentText.alwaysScopeText(forToolName: request.toolName))
+        metadata.append(ChatConsentText.alwaysScopeText(for: request))
         self.metadata = metadata
     }
 }

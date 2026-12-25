@@ -23,9 +23,12 @@
 /// never harmless built-ins such as `cd`, decorative `echo`/`printf`, wrappers
 /// such as `env`, other assignments, control keywords, arguments, or heredoc
 /// bodies; for a shell `-c` invocation, the commands of its payload rather
-/// than the shell, which is marked too when the payload is not fixed. Nothing is
-/// marked when the executables cannot all be told: the consent then covers the
-/// exact command. For any other tool, the first word is marked. The runs are
+/// than the shell, which is marked too when the payload is not fixed. When the
+/// consent covers the exact command (``ChatConsentText/alwaysScopeText(for:)``)
+/// only because an assignment or an option is not fixed
+/// (`DIR=$(mktemp -d) swift test`), the executables are marked as well, that one
+/// by its name alone; nothing is marked when the executables cannot all be told.
+/// For any other tool, the first word is marked. The runs are
 /// presentation only: no authorization decision depends on them.
 public struct ChatConsentCommandLine: Sendable, Equatable {
     /// A stretch of the command text with one emphasis.
