@@ -190,6 +190,18 @@ extension AgentConversationCompactionSupport {
                 )
             )
         }
+        // What the operator and the agents wrote during the call is not in the
+        // result's content: without its own entry a compaction would lose it.
+        if message.role == .tool,
+           let liveChat = message.turnAddition.map(AgentSharedChat.transcript(inDeliveredPrompt:))?.nilIfBlank {
+            entries.append(
+                SummaryEntry(
+                    prefix: "\(historicalLinePrefix)Live chat: ",
+                    text: escapedHistoricalText(liveChat),
+                    weight: summaryWeight(for: .user)
+                )
+            )
+        }
         let mediaSummary = mediaSummary(for: message)
         if !mediaSummary.isEmpty {
             entries.append(

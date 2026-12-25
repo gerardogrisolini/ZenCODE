@@ -63,7 +63,30 @@ extension RemoteGenerationClient {
     /// session rebuilt from its history or loaded from a saved one. The key
     /// itself never reaches a wire: the outgoing copy does not carry it and
     /// the chat-completions wire builder drops it.
+    ///
+    /// On a tool result the key holds the live chat messages that arrived
+    /// during the call (``liveChatPrompt(in:)``). The outgoing copy keeps it
+    /// there, and each wire builder sends the text as a user message after the
+    /// contiguous group of tool results, as it does with the images they
+    /// return: inside a result a model takes it for output of the tool and
+    /// does not follow it. The session holds no user message for it, so what
+    /// looks for the last prompt of the conversation still finds the prompt.
     static let turnAdditionKey = "zencode_turn_addition"
+
+    /// The live chat messages recorded on `message`, a tool result; `nil` for
+    /// every other message and for a result that delivered none.
+    static func liveChatPrompt(in message: [String: Any]) -> String? {
+        guard isToolMessage(message) else {
+            return nil
+        }
+        return (message[turnAdditionKey] as? String)?.nilIfBlank
+    }
+
+    static func isToolMessage(_ message: [String: Any]) -> Bool {
+        stringValue(message["role"])?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased() == "tool"
+    }
 
     /// `message`, the user message of a new prompt, with the text its turn
     /// appends recorded under ``turnAdditionKey``. The message is returned
@@ -107,6 +130,9 @@ extension RemoteGenerationClient {
     ///   exactly as it was first sent: sending it without its block on the
     ///   next turn would change the request from that message on and
     ///   invalidate the prefix the provider cached.
+    /// - A tool result keeps the key: the live chat messages it holds are not
+    ///   part of its content, and the wire builders send them after it
+    ///   (``liveChatPrompt(in:)``).
     /// - The last user message gets the current turn's `block` and
     ///   `instruction`, unless that very text is already its recorded
     ///   addition, which is the case of the turn's own prompt. Any other last
@@ -141,7 +167,8 @@ extension RemoteGenerationClient {
     ) -> [[String: Any]] {
         var updated = messages
         for index in messages.indices {
-            guard let recorded = messages[index][turnAdditionKey] else {
+            guard let recorded = messages[index][turnAdditionKey],
+                  !isToolMessage(messages[index]) else {
                 continue
             }
             var message = messages[index]
@@ -176,12 +203,14 @@ extension RemoteGenerationClient {
     /// The indices at which ``applyingCurrentTurnMemory(to:block:instruction:)``
     /// may return another message than the one of `messages`, whatever the
     /// block and the instruction: every message that recorded a turn addition,
-    /// and the last user message. At every other index the copy holds the
-    /// original message.
+    /// tool results aside, and the last user message. At every other index the
+    /// copy holds the original message.
     static func indicesRewrittenByTurnMemory(
         in messages: [[String: Any]]
     ) -> [Int] {
-        var indices = messages.indices.filter { messages[$0][turnAdditionKey] != nil }
+        var indices = messages.indices.filter {
+            messages[$0][turnAdditionKey] != nil && !isToolMessage(messages[$0])
+        }
         if let lastUserIndex = lastUserMessageIndex(in: messages) {
             indices.append(lastUserIndex)
         }
@@ -321,6 +350,7 @@ extension RemoteGenerationClient {
             )
         ]
         if result.isFailure { message["is_error"] = true }
+        if let liveChatPrompt = result.liveChatPrompt { message[turnAdditionKey] = liveChatPrompt }
         return message
     }
 
@@ -374,8 +404,12 @@ extension RemoteGenerationClient {
             // Private replay data of the in-process DS4 path never reaches a wire payload.
             message = DS4MessageKeys.removingPrivateKeys(from: message)
             // Neither does a recorded turn addition: the outgoing copy has
-            // already merged it into the content.
-            message.removeValue(forKey: turnAdditionKey)
+            // already merged it into the content. The one of a tool result
+            // becomes a user message, and loses its key, in
+            // `chatCompletionsMessagesExpandingToolImages(from:)`.
+            if !isToolMessage(message) {
+                message.removeValue(forKey: turnAdditionKey)
+            }
 
             let role = stringValue(message["role"])?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -446,30 +480,42 @@ extension RemoteGenerationClient {
 
     /// Chat Completions tool messages accept text output but not image content
     /// parts. Preserve each function result as a tool message, then emit its
-    /// images in one user message after the contiguous tool-result group.
+    /// images in one user message after the contiguous tool-result group. The
+    /// live chat messages recorded on the results (``liveChatPrompt(in:)``)
+    /// follow the images in that same message.
     public static func chatCompletionsMessagesExpandingToolImages(
         from messages: [[String: Any]]
     ) -> [[String: Any]] {
         var expanded: [[String: Any]] = []
         var pendingImageItems: [[String: Any]] = []
+        var pendingLiveChat: [String] = []
 
-        func flushPendingImages() {
-            guard !pendingImageItems.isEmpty else {
-                return
+        func flushPendingUserContent() {
+            let liveChat = pendingLiveChat.joined(separator: "\n\n")
+            if !pendingImageItems.isEmpty {
+                if !liveChat.isEmpty {
+                    pendingImageItems.append(["type": "text", "text": liveChat])
+                }
+                expanded.append(["role": "user", "content": pendingImageItems])
+            } else if !liveChat.isEmpty {
+                // Text alone stays a string: it is what every server takes.
+                expanded.append(["role": "user", "content": liveChat])
             }
-            expanded.append(["role": "user", "content": pendingImageItems])
             pendingImageItems.removeAll(keepingCapacity: true)
+            pendingLiveChat.removeAll(keepingCapacity: true)
         }
 
         for message in messages {
-            let role = stringValue(message["role"])?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .lowercased()
-            guard role == "tool" else {
-                flushPendingImages()
+            guard isToolMessage(message) else {
+                flushPendingUserContent()
                 expanded.append(message)
                 continue
             }
+            if let liveChatPrompt = liveChatPrompt(in: message) {
+                pendingLiveChat.append(liveChatPrompt)
+            }
+            var message = message
+            message.removeValue(forKey: turnAdditionKey)
 
             let imageItems = chatCompletionsImageContentItems(from: message["content"])
             guard !imageItems.isEmpty else {
@@ -487,7 +533,7 @@ extension RemoteGenerationClient {
             pendingImageItems.append(contentsOf: imageItems)
         }
 
-        flushPendingImages()
+        flushPendingUserContent()
         return expanded
     }
 }

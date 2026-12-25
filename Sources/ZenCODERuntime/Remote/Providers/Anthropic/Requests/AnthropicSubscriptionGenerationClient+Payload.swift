@@ -41,11 +41,18 @@ extension AnthropicSubscriptionGenerationClient {
     ) -> (system: String?, messages: [[String: Any]]) {
         var systemParts: [String] = []
         var anthropicMessages: [[String: Any]] = []
+        // The live chat messages delivered during a round of tools: text after
+        // all its `tool_result` blocks, which the API wants first.
+        var pendingLiveChat: [[String: Any]] = []
 
         for message in messages {
             let role = (message["role"] as? String ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .lowercased()
+            if role != "tool" {
+                appendUserBlocks(pendingLiveChat, to: &anthropicMessages)
+                pendingLiveChat.removeAll()
+            }
             if role == "system" {
                 if let text = RemoteGenerationClient.contentString(from: message["content"])?.nilIfBlank {
                     systemParts.append(text)
@@ -70,6 +77,9 @@ extension AnthropicSubscriptionGenerationClient {
                 if let block = toolResultBlock(from: message) {
                     appendUserBlocks([block], to: &anthropicMessages)
                 }
+                if let text = RemoteGenerationClient.liveChatPrompt(in: message) {
+                    pendingLiveChat.append(["type": "text", "text": text])
+                }
             default:
                 let blocks = userContentBlocks(from: message["content"])
                 if !blocks.isEmpty {
@@ -80,6 +90,7 @@ extension AnthropicSubscriptionGenerationClient {
                 }
             }
         }
+        appendUserBlocks(pendingLiveChat, to: &anthropicMessages)
 
         return (
             systemParts.joined(separator: "\n\n").nilIfBlank,

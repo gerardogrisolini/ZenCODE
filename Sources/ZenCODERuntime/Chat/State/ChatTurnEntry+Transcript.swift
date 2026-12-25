@@ -299,6 +299,7 @@ extension ChatTurnEntry {
         if result.modelOutput != result.output {
             ChatSessionController.addRetainedBytes(result.modelOutput, to: &total)
         }
+        ChatSessionController.addRetainedBytes(result.liveChatPrompt, to: &total)
         for attachment in result.attachments {
             total = ChatSessionController.saturatingSum(
                 total,

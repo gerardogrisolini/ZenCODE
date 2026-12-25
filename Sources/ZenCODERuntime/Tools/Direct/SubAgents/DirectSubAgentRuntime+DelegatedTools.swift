@@ -228,9 +228,10 @@ extension DirectSubAgentRuntime {
         """
     }
 
-    /// Model-facing delivery used when the coordinator is already inside a
-    /// turn. The message is appended to the next tool result, so the model can
-    /// reply immediately and then resume the work already in progress.
+    /// Model-facing delivery used when the recipient is already inside a turn.
+    /// It is the user message that follows the results of its current tool
+    /// round (``DirectAgentToolResult/liveChatPrompt``), so the model can reply
+    /// immediately and then resume the work already in progress.
     static func inlineSharedChatDeliveryBlock(
         _ messages: [AgentSharedChat.Message]
     ) -> String {

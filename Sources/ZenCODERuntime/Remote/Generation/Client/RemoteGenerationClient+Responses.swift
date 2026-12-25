@@ -31,7 +31,9 @@ extension RemoteGenerationClient {
     ) throws -> (instructions: String?, input: [Any]) {
         var instructions: [String] = []
         var input: [Any] = []
-        var pendingToolImageItems: [[String: Any]] = []
+        // What follows a contiguous group of tool results as one user message:
+        // the images they returned and the live chat messages they delivered.
+        var pendingToolUserItems: [[String: Any]] = []
         let lastUserIndex = messages.lastIndex { message in
             (message["role"] as? String ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -42,9 +44,9 @@ extension RemoteGenerationClient {
             let role = (message["role"] as? String ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .lowercased()
-            if role != "tool", !pendingToolImageItems.isEmpty {
-                input.append(responsesMessagePayload( role: "user", contentItems: pendingToolImageItems ))
-                pendingToolImageItems.removeAll(keepingCapacity: true)
+            if role != "tool", !pendingToolUserItems.isEmpty {
+                input.append(responsesMessagePayload( role: "user", contentItems: pendingToolUserItems ))
+                pendingToolUserItems.removeAll(keepingCapacity: true)
             }
             if role == "system" {
                 if let content = contentString(from: message["content"]),
@@ -96,6 +98,11 @@ extension RemoteGenerationClient {
             }
 
             if role == "tool" {
+                defer {
+                    if let liveChatPrompt = liveChatPrompt(in: message) {
+                        pendingToolUserItems.append(["type": "input_text", "text": liveChatPrompt])
+                    }
+                }
                 guard let callID = stringValue(message["tool_call_id"])?.nilIfBlank else {
                     if validate, contentString(from: message["content"])?.nilIfBlank != nil {
                         throw RemoteGenerationClientError.invalidRequestPayload(
@@ -113,12 +120,12 @@ extension RemoteGenerationClient {
                     continue
                 }
                 input.append(responseFunctionCallOutputPayload( callID: callID, output: output ))
-                pendingToolImageItems.append(contentsOf: responsesToolImageItems(from: message))
+                pendingToolUserItems.append(contentsOf: responsesToolImageItems(from: message))
             }
         }
 
-        if !pendingToolImageItems.isEmpty {
-            input.append(responsesMessagePayload( role: "user", contentItems: pendingToolImageItems ))
+        if !pendingToolUserItems.isEmpty {
+            input.append(responsesMessagePayload( role: "user", contentItems: pendingToolUserItems ))
         }
 
         let resolvedInstructions = instructions

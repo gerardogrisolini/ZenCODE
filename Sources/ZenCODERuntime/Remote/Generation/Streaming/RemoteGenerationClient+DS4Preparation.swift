@@ -280,6 +280,7 @@ extension RemoteGenerationClient {
         let pending = session.messages.indices.filter { index in
             let message = session.messages[index]
             return message[DS4MessageKeys.userContent] == nil
+                && !Self.isToolMessage(message)
                 && (index == lastUserIndex || message[Self.turnAdditionKey] != nil)
         }
         guard !pending.isEmpty else {

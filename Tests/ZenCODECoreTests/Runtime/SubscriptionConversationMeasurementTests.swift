@@ -161,6 +161,7 @@ struct SubscriptionConversationMeasurementTests {
         case recordedAdditionsAndNewBlock
         case recordedAdditionIsTheCurrentOne
         case emptyRecordedAddition
+        case liveChatOnToolResult
         case toolOnlyTail
         case noUserMessage
         case unrecognizedContentShape
@@ -201,6 +202,10 @@ struct SubscriptionConversationMeasurementTests {
         case .emptyRecordedAddition:
             history[1][RemoteGenerationClient.turnAdditionKey] = ""
             return (history, nil, nil)
+        case .liveChatOnToolResult:
+            let index = history.firstIndex { ($0["role"] as? String) == "tool" }!
+            history[index][RemoteGenerationClient.turnAdditionKey] = "[Live chat messages] 😀"
+            return (history, block, nil)
         case .toolOnlyTail:
             history.removeLast()
             history[1] = recorded(history[1], "<memory>vecchio</memory>")

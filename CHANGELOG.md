@@ -183,6 +183,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- A live chat message sent to the coordinator or to a sub-agent while it was
+  working was appended to the result of a tool, so the model could take it for
+  output of the tool, or for a prompt injection, and ignore it. It now reaches the
+  model as a user message, after the results of the round.
 - The notes that recent Claude models write between tool calls were shown as
   reasoning, in grey, in the sub-agent detail and in the chat; they are now shown
   as assistant text. A note without reasoning before it still looks like

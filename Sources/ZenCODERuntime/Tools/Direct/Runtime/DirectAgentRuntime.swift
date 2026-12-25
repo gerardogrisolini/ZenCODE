@@ -152,6 +152,12 @@ public struct DirectAgentToolResult: Sendable, Equatable {
     /// after it: the ones that run together are told together. As
     /// ``verification``, it lives in memory only.
     package private(set) var endedAfterCancellation: Bool?
+    /// The live chat messages that reached the caller while the call ran, as
+    /// the text its next request carries; `nil` when none did. They are not
+    /// output of the tool: a generation client sends them as a user message
+    /// after the results of the round, never inside one, because a model does
+    /// not follow what it reads in a tool result.
+    package private(set) var liveChatPrompt: String?
 
     public init(
         output: String,
@@ -186,7 +192,8 @@ public struct DirectAgentToolResult: Sendable, Equatable {
         elapsed: Duration? = nil,
         verification: FeatureInvocationVerification? = nil,
         execJobRecordID: String?,
-        endedAfterCancellation: Bool? = nil
+        endedAfterCancellation: Bool? = nil,
+        liveChatPrompt: String? = nil
     ) {
         self.output = output
         self.summary = summary
@@ -198,6 +205,7 @@ public struct DirectAgentToolResult: Sendable, Equatable {
         self.verification = verification
         self.execJobRecordID = execJobRecordID
         self.endedAfterCancellation = endedAfterCancellation
+        self.liveChatPrompt = liveChatPrompt?.nilIfBlank
     }
 
     /// The display metadata of this result, without the tool payload: its
@@ -241,7 +249,8 @@ public struct DirectAgentToolResult: Sendable, Equatable {
             elapsed: elapsed,
             verification: verification,
             execJobRecordID: id,
-            endedAfterCancellation: endedAfterCancellation
+            endedAfterCancellation: endedAfterCancellation,
+            liveChatPrompt: liveChatPrompt
         )
     }
 
@@ -250,6 +259,14 @@ public struct DirectAgentToolResult: Sendable, Equatable {
     package func ended(afterCancellation isAfter: Bool) -> DirectAgentToolResult {
         var result = self
         result.endedAfterCancellation = isAfter
+        return result
+    }
+
+    /// The same result delivering `prompt`, the live chat messages that
+    /// arrived during the call, beside its output.
+    package func delivering(liveChatPrompt prompt: String) -> DirectAgentToolResult {
+        var result = self
+        result.liveChatPrompt = prompt.nilIfBlank
         return result
     }
 
@@ -286,7 +303,8 @@ public struct DirectAgentToolResult: Sendable, Equatable {
             elapsed: elapsed,
             verification: verification,
             execJobRecordID: execJobRecordID,
-            endedAfterCancellation: endedAfterCancellation
+            endedAfterCancellation: endedAfterCancellation,
+            liveChatPrompt: liveChatPrompt
         )
     }
 

@@ -118,10 +118,13 @@ extension DirectToolExecutor {
         return result
     }
 
-    /// Injects live messages into the recipient's next model round while its
-    /// current turn is still running. Only model-facing output is extended;
-    /// visible tool output stays unchanged because the terminal `Chat` reader
-    /// and other observers render the same message from the transient room. `sharedChatSenderID` identifies a delegated agent;
+    /// Hands live messages to the recipient's next model round while its
+    /// current turn is still running. They travel beside the tool's output, in
+    /// ``DirectAgentToolResult/liveChatPrompt``, and reach the model as a user
+    /// message after the results of the round; the output, model-facing or
+    /// visible, stays the tool's own, and the terminal `Chat` reader and other
+    /// observers render the same message from the transient room.
+    /// `sharedChatSenderID` identifies a delegated agent;
     /// absence of that identity means the coordinator owns the tool execution.
     private func deliveringInlineSharedChatMessages(
         _ result: DirectAgentToolResult,
@@ -142,10 +145,8 @@ extension DirectToolExecutor {
         )
         let deliverable = messages.filter { $0.sender.id != participantID }
         guard !deliverable.isEmpty else { return result }
-        return result.replacing(
-            modelOutput: result.modelOutput
-                + "\n\n"
-                + DirectSubAgentRuntime.inlineSharedChatDeliveryBlock(deliverable)
+        return result.delivering(
+            liveChatPrompt: DirectSubAgentRuntime.inlineSharedChatDeliveryBlock(deliverable)
         )
     }
 

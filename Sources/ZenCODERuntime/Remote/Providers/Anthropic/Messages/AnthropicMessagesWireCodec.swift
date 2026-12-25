@@ -10,8 +10,15 @@ package enum AnthropicMessagesWireCodec {
     static func payload(from messages: [[String: Any]]) -> (system: String?, messages: [[String: Any]]) {
         var system: [String] = []
         var output: [[String: Any]] = []
+        // The live chat messages delivered during a round of tools: text after
+        // all its `tool_result` blocks, which the API wants first.
+        var pendingLiveChat: [[String: Any]] = []
         for message in messages {
             let role = RemoteGenerationClient.stringValue(message["role"])?.lowercased() ?? ""
+            if role != "tool", !pendingLiveChat.isEmpty {
+                appendUser(blocks: pendingLiveChat, to: &output)
+                pendingLiveChat.removeAll()
+            }
             if role == "system" {
                 if let text = RemoteGenerationClient.contentString(from: message["content"])?.nilIfBlank {
                     system.append(text)
@@ -23,6 +30,9 @@ package enum AnthropicMessagesWireCodec {
                 let blocks = assistantBlocks(from: message)
                 if !blocks.isEmpty { output.append(["role": "assistant", "content": blocks]) }
             case "tool":
+                if let text = RemoteGenerationClient.liveChatPrompt(in: message) {
+                    pendingLiveChat.append(["type": "text", "text": text])
+                }
                 guard let block = toolResultBlock(from: message) else { continue }
                 appendUser(blocks: [block], to: &output)
             default:
@@ -30,6 +40,7 @@ package enum AnthropicMessagesWireCodec {
                 if !blocks.isEmpty { appendUser(blocks: blocks, to: &output) }
             }
         }
+        if !pendingLiveChat.isEmpty { appendUser(blocks: pendingLiveChat, to: &output) }
         return (system.joined(separator: "\n\n").nilIfBlank, output)
     }
 

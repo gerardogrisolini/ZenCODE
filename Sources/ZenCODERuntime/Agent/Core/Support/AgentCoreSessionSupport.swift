@@ -81,7 +81,8 @@ actor AgentCorePromptTurnRecorder {
                     content: result.modelOutput,
                     attachments: result.attachments,
                     toolCallID: toolCall.id,
-                    toolName: toolCall.name
+                    toolName: toolCall.name,
+                    turnAddition: result.liveChatPrompt
                 )
             )
         case .status,

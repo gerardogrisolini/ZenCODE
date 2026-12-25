@@ -1356,8 +1356,8 @@ the same destinations (`direct`, `operator`, `coordinator`, `peers`, `all`);
 `operator` addresses only the human terminal operator. Every message is
 available in the terminal's transient `Chat` reader; it is not rendered as a
 message box in the main transcript. A coordinator or delegated agent already
-working receives the message in the model-facing result of its next tool call,
-replies immediately, and resumes its current work. If no further tool call
+working receives the message as a user message after the results of its current
+tool calls, replies immediately, and resumes its current work. If no further tool call
 occurs, a synthetic coordinator turn or queued agent prompt is the fallback. A
 direct turn started by the human operator normally replies with
 `agent.message(to: "operator")`; if a provider instead completes with ordinary

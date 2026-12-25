@@ -42,20 +42,29 @@ extension RealtimeGenerationClient {
     /// for a new one. Only the outgoing copy changes, not the recorded result.
     /// The share itself says whether `local` is the call that opened it: the
     /// executor recorded the tool there, from what the feature declares.
+    ///
+    /// The live chat messages that arrived during the call follow the result
+    /// as a user message. A provider on which any text input asks for a new
+    /// answer (Gemini Live) reads them at the end of the result instead.
     func sendExecutedToolResult(
         _ call: RealtimeToolCall, local: DirectAgentToolCall, result: DirectAgentToolResult,
         sessionID: String, live: LiveConnection
     ) async throws {
+        let liveChatMessage = result.liveChatPrompt.flatMap(dialect.userMessage)
+        let modelOutput = liveChatMessage == nil
+            ? [result.modelOutput, result.liveChatPrompt].compactMap(\.self).joined(separator: "\n\n")
+            : result.modelOutput
         guard let capture = screenShare.streamingCapture(for: screenFrameOwner(sessionID: sessionID))?.capture,
               capture.source.toolName == local.name, DirectToolExecutor.screenShareAction(of: local) == .start,
               result.status == .completed, DirectToolExecutor.screenShareIsStreaming(in: result.output) == true else {
-            try await sendToolResult(call, output: result.modelOutput, to: live.connection)
+            try await sendToolResult(call, output: modelOutput, to: live.connection)
+            if let liveChatMessage { try await live.connection.send(liveChatMessage) }
             return
         }
 
         // Don't wait for the next timer tick if the first frame is ready.
         await updateScreenFrame(sessionID: sessionID, live: live)
-        var output = result.modelOutput
+        var output = modelOutput
         if videoCapture(sessionID: sessionID) == capture, live.fingerprint.videoCaptureID != capture.id {
             let guidance = RemoteGenerationClient.screenGuidance(from: capture.source)
             if var reply = try? RealtimeWireJSON.decodeObject(output) {
@@ -68,6 +77,7 @@ extension RealtimeGenerationClient {
             resumptionHandles[sessionID] = nil
         }
         try await sendToolResult(call, output: output, to: live.connection)
+        if let liveChatMessage { try await live.connection.send(liveChatMessage) }
     }
 
     // MARK: - Timer

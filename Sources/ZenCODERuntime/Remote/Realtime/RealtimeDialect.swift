@@ -242,6 +242,9 @@ package protocol RealtimeDialect: Sendable {
 
     /// The messages that submit `text` as user input.
     func textInput(_ text: String) -> [[String: Any]]
+    /// The message that adds `text` to the conversation as user input without
+    /// asking for a response, or `nil` when the dialect has none.
+    func userMessage(_ text: String) -> [String: Any]?
     /// The message that carries one chunk of PCM16 microphone audio.
     func audioInput(pcm16: Data) -> [String: Any]
     /// The message that closes the audio stream, if the dialect has one.
@@ -279,6 +282,11 @@ package protocol RealtimeDialect: Sendable {
 extension RealtimeDialect {
     /// A dialect configures no thinking unless it says otherwise.
     package func thinkingLevel(for selection: AgentThinkingSelection?) -> String? {
+        nil
+    }
+
+    /// In a dialect any text input asks for a response unless it says otherwise.
+    package func userMessage(_ text: String) -> [String: Any]? {
         nil
     }
 

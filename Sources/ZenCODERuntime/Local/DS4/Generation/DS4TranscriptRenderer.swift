@@ -22,7 +22,9 @@
 //    `DS4MessageKeys.hintsNote` at that boundary (see `DS4HintsNote.swift`);
 //    tool results of one round as a single `tool` observation
 //    with `Tool result N (name):` headers (`agent_execute_tool_observation`,
-//    9515-9536);
+//    9515-9536), followed by a user message with the live chat messages that
+//    arrived during the round (`RemoteGenerationClient.liveChatPrompt(in:)`),
+//    if any;
 //  - images (only when `Context.imageFiles` is set, i.e. the model has a
 //    vision encoder): a user message with images becomes one multimodal
 //    `user` message (its text, then the images in order); a tool observation
@@ -121,6 +123,10 @@ enum DS4TranscriptRenderer {
                 }
                 let group = messages[index..<end]
                 operations.append(toolObservationOperation(for: group, context: context))
+                let liveChat = group.compactMap(RemoteGenerationClient.liveChatPrompt(in:))
+                if !liveChat.isEmpty {
+                    operations.append(.message(role: "user", content: liveChat.joined(separator: "\n\n")))
+                }
                 flagged = group.contains(where: isReminderFlagged)
                 lastMessageIndex = end - 1
                 index = end

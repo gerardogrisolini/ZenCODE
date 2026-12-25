@@ -126,16 +126,21 @@ package struct OpenAIRealtimeDialect: RealtimeDialect {
     }
 
     package func textInput(_ text: String) -> [[String: Any]] {
+        [Self.userMessageItem(text), ["type": "response.create"]]
+    }
+
+    package func userMessage(_ text: String) -> [String: Any]? {
+        Self.userMessageItem(text)
+    }
+
+    private static func userMessageItem(_ text: String) -> [String: Any] {
         [
-            [
-                "type": "conversation.item.create",
-                "item": [
-                    "type": "message",
-                    "role": "user",
-                    "content": [["type": "input_text", "text": text]]
-                ] as [String: Any]
-            ],
-            ["type": "response.create"]
+            "type": "conversation.item.create",
+            "item": [
+                "type": "message",
+                "role": "user",
+                "content": [["type": "input_text", "text": text]]
+            ] as [String: Any]
         ]
     }
 

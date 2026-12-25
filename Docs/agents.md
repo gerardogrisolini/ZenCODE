@@ -505,9 +505,15 @@ calling `agent.message`, the runtime delivers its final output once to
 duplicating an explicit chat reply.
 
 Delivery is priority-based for the coordinator and delegated agents alike. When
-a recipient is already working, its next tool result injects the message into
-model-facing content (not visible tool output), so it replies immediately
-through `agent.message` and then resumes its current work. Idle and standby
+a recipient is already working, the message reaches it as a user message right
+after the results of its current round of tool calls, so it replies immediately
+through `agent.message` and then resumes its current work. It is never part of a
+tool result, model-facing or visible, because a model takes what it reads there
+for output of the tool and does not follow it. In the history it travels beside
+the result it arrived with (`AgentRuntimeMessage.turnAddition`): it is not a
+prompt, so it starts no turn, and later requests send it again in the same
+place. The one exception is a Gemini Live model, where any text input asks for an
+answer of its own: there the message closes the tool result. Idle and standby
 agents still receive a normal serialized work-loop prompt. If an active turn
 ends without another tool call, the ordinary synthetic coordinator turn or
 queued agent prompt is the lossless fallback. A message is never lost or

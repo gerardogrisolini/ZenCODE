@@ -675,7 +675,10 @@ from the recorded text when the session is created from history.
 The private key is the in-memory form of the text. In history it travels as
 `AgentRuntimeMessage.turnAddition`, an optional field that holds the text the
 turn of a prompt appended when the prompt was sent (the block, then the turn
-instruction); `content` stays what the user typed, and the block never enters
+instruction); on a tool result, the same key and field hold the live chat
+messages that arrived during the call, which the wire builders send as a user
+message after the results of the round (see [agents.md](agents.md#messages)).
+`content` stays what the user typed, and the block never enters
 the message content. `RemoteGenerationClient.agentRuntimeMessages(from:)` reads
 the private key into that field, so session snapshots and conversation history
 carry it, and `RemoteGenerationClient.remoteMessage(from:)` writes it back under

@@ -83,7 +83,10 @@ public struct AgentRuntimeMessage: Codable, Equatable, Sendable {
     /// (``turnAddition(memoryBlock:instruction:)``). It is not part of
     /// `content`, which stays what the user wrote; a generation client sends
     /// the prompt with it again on every later request, also in a session
-    /// rebuilt from its history or loaded from a saved one. Optional so
+    /// rebuilt from its history or loaded from a saved one. On a tool result
+    /// it is the live chat messages that arrived during the call, which are
+    /// sent again as a user message after the results of that round
+    /// (``DirectAgentToolResult/liveChatPrompt``). Optional so
     /// snapshots written before this field was introduced continue to decode
     /// unchanged, and a message without it encodes no key.
     public let turnAddition: String?
