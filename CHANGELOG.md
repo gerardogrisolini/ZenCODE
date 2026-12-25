@@ -191,6 +191,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
   reasoning, in grey, in the sub-agent detail and in the chat; they are now shown
   as assistant text. A note without reasoning before it still looks like
   reasoning: the API does not tell the two apart.
+- The model often started a `local.exec` command with a needless `cd` to the
+  working directory. The description of the tool now says that every call is a new
+  shell that already starts there.
 - `local.applyPatch` on a symbolic link replaced the link with a file; it now
   changes the file the link leads to, as the other file tools do.
 - A permission request spells out the control characters of a path or an argument
