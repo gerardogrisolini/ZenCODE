@@ -42,6 +42,7 @@ struct DirectExecJobRegistryTests {
             #expect(jobs.map(\.command) == ["sleep 30", "sleep 31"])
             #expect(jobs.map(\.id) == [rootOutput.execJobRecordID, agentOutput.execJobRecordID])
             #expect(jobs.map(\.rootToolCallID) == ["call_1", nil])
+            #expect(jobs.map(\.agentID) == [nil, "agent_1"])
             #expect(jobs.allSatisfy { $0.workingDirectory == fixture.workspace.path && $0.exit == nil })
             // The ids of the model count per agent: they name two jobs here.
             #expect(jobs.map(\.jobID) == ["job-1", "job-1"])
@@ -292,7 +293,7 @@ private struct Fixture {
             environment: nil,
             // Only a safety net: the tests stop every job.
             timeout: 60,
-            owner: .init(rootSessionID: rootSessionID, rootToolCallID: nil)
+            owner: .init(rootSessionID: rootSessionID, rootToolCallID: nil, agentID: nil)
         )
     }
 

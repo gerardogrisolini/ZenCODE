@@ -15,8 +15,9 @@ import ZenCODERuntime
 /// A prompt joins in the first synchronous step of its request, so the order
 /// of the queue is the order of arrival. It leaves exactly once, and whoever
 /// takes it out answers its requests: the turn that inserts its message, the
-/// failure that prevents it, or the cancellation that drops it. No request is
-/// therefore answered twice, whichever of them comes first.
+/// failure that prevents it, the cancellation that drops it, or the delivery of
+/// a message for a sub-agent, which waits for no turn. No request is therefore
+/// answered twice, whichever of them comes first.
 ///
 /// The queue also keeps who waits for the foreground of a session, a queued
 /// prompt, a turn from Telegram, or the request that closes the session (see
@@ -39,6 +40,9 @@ struct ACPPromptQueue {
     }
 
     private var prompts: [Prompt] = []
+    /// The prompts that left the queue and are on their way to a sub-agent: no
+    /// cancellation reaches them, but a retry still joins them.
+    private var deliveries: [Prompt] = []
     private var foregroundWaiters: [CheckedContinuation<Void, Never>] = []
 
     // MARK: - Joining
@@ -50,12 +54,17 @@ struct ACPPromptQueue {
         idempotencyKey: String,
         session: ZenCODEACPBridge.SessionBinding
     ) -> Bool {
-        guard let index = prompts.firstIndex(where: {
-            $0.session == session && $0.idempotencyKey == idempotencyKey
-        }) else {
+        let requestIDs = requestID.map { [$0] } ?? []
+        func holdsKey(_ prompt: Prompt) -> Bool {
+            prompt.session == session && prompt.idempotencyKey == idempotencyKey
+        }
+        if let index = prompts.firstIndex(where: holdsKey) {
+            prompts[index].requestIDs += requestIDs
+        } else if let index = deliveries.firstIndex(where: holdsKey) {
+            deliveries[index].requestIDs += requestIDs
+        } else {
             return false
         }
-        prompts[index].requestIDs += requestID.map { [$0] } ?? []
         return true
     }
 
@@ -117,6 +126,21 @@ struct ACPPromptQueue {
         let taken = prompts.filter(condition)
         prompts.removeAll(where: condition)
         return taken
+    }
+
+    /// Takes the prompt `id` out to deliver it to a sub-agent. `false` when it
+    /// already left: whoever took it answers it, and nothing is delivered.
+    mutating func beginDelivery(_ id: UUID) -> Bool {
+        guard let prompt = take(id) else { return false }
+        deliveries.append(prompt)
+        return true
+    }
+
+    /// Ends the delivery of the prompt `id`, and returns it with every request
+    /// that waits for its outcome, the retries that came meanwhile included.
+    mutating func endDelivery(_ id: UUID) -> Prompt? {
+        guard let index = deliveries.firstIndex(where: { $0.id == id }) else { return nil }
+        return deliveries.remove(at: index)
     }
 
     // MARK: - Waiting

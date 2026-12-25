@@ -43,6 +43,7 @@ public actor AgentCoreBackend {
     private var borrowedSubAgentToolExecutor: AgentBorrowedToolExecutor?
     private var sharedChatMessageAvailableHandler: (@Sendable (String) -> Void)?
     private var subAgentToolEventHandler: DirectSubAgentToolEventHandler?
+    private var subAgentStreamEventHandler: DirectSubAgentStreamEventHandler?
     var toolProvidersBySessionID: [String: [AgentToolProvider]] = [:]
     /// The coordinator's response-language section per root session, read by
     /// delegated agents when they are created. It is kept beside the seeds
@@ -247,6 +248,13 @@ public actor AgentCoreBackend {
         await applySubAgentToolEventHandler(to: activeBackend)
     }
 
+    public func updateSubAgentStreamEventHandler(
+        _ handler: DirectSubAgentStreamEventHandler?
+    ) async {
+        subAgentStreamEventHandler = handler
+        await applySubAgentStreamEventHandler(to: activeBackend)
+    }
+
     public func updateToolProviders(
         _ providers: [AgentToolProvider],
         sessionID: String
@@ -410,6 +418,8 @@ public actor AgentCoreBackend {
         try verifyBackendGeneration(generation)
         await applySubAgentToolEventHandler(to: backend)
         try verifyBackendGeneration(generation)
+        await applySubAgentStreamEventHandler(to: backend)
+        try verifyBackendGeneration(generation)
         await backend.updateSubAgentResponseLanguageSectionProvider(
             subAgentResponseLanguageSectionProvider()
         )
@@ -477,6 +487,16 @@ public actor AgentCoreBackend {
         if let backend {
             await backend.updateSubAgentToolEventHandler(
                 subAgentToolEventHandler
+            )
+        }
+    }
+
+    private func applySubAgentStreamEventHandler(
+        to backend: (any AgentRuntimeBackend)?
+    ) async {
+        if let backend {
+            await backend.updateSubAgentStreamEventHandler(
+                subAgentStreamEventHandler
             )
         }
     }

@@ -45,6 +45,8 @@ public actor DirectExecJobRuntime {
         let rootSessionID: String
         /// The call that starts it, when the session's own agent makes it.
         let rootToolCallID: String?
+        /// The delegated agent that starts it; `nil` for the session's own.
+        let agentID: String?
     }
 
     struct JobLaunch: Sendable {
@@ -228,6 +230,7 @@ public actor DirectExecJobRuntime {
             let record = DirectExecJobRecord(
                 rootSessionID: owner.rootSessionID,
                 rootToolCallID: owner.rootToolCallID,
+                agentID: owner.agentID,
                 command: command,
                 workingDirectory: workingDirectory.path,
                 runtime: self,

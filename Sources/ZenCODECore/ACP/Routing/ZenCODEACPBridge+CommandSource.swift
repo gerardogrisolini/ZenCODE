@@ -39,6 +39,17 @@ extension ZenCODEACPBridge {
         return ACPPromptCommandSource(text: last.text, blockIndex: last.index, followsXcodeContext: texts.count > 1)
     }
 
+    /// The first text block of the operator in `blocks`, trimmed, and every
+    /// other block but the context Xcode sent, in order. Unlike
+    /// ``commandSource(from:)`` it is there also when the operator's text goes
+    /// on after a resource, in another block.
+    static func leadingOperatorText(in blocks: [Any]) -> (text: String, otherBlocks: [Any])? {
+        let texts = userTextBlocks(in: blocks)
+        guard let source = texts.first(where: { !isXcodeContextBlock($0.text) }) else { return nil }
+        let excluded = Set(texts.filter { isXcodeContextBlock($0.text) }.map(\.index)).union([source.index])
+        return (source.text, blocks.enumerated().filter { !excluded.contains($0.offset) }.map(\.element))
+    }
+
     /// The non-blank text blocks of `blocks` addressed to the user, in order:
     /// the text as the block carries it (`rawText`, which the rendered prompt
     /// holds) and trimmed (`text`), with the block's position.

@@ -75,8 +75,7 @@ package gains a test target, the script runs its tests too.
 
 `macos` is the only macOS job of a CI run, on purpose: GitHub cancels a macOS job
 that gets no runner within 15 minutes, so add a step to it rather than a second
-job. The workflow `rerun-unacquired.yml` runs a job that got no runner again, up
-to 20 attempts; a job that ran and failed is never run again. See
+job. If it got no runner, run it again by hand. See
 [Docs/release.md](Docs/release.md).
 
 `Scripts/test-all.sh` runs `swift test` for the root package, ZenCRON and

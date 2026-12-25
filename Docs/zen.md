@@ -2906,6 +2906,48 @@ must restart the agent; the `zencode-setup` flow does this by itself. If setup
 is cancelled, ZenCODE stays unconfigured and those requests keep returning
 `-32000`.
 
+### Sub-agents as Sessions
+
+A v1 client that declares `clientCapabilities.subagents` in `initialize`, as an
+object, reads each sub-agent as a child session, as a v2 client does (see
+**Sub-agents** in [ACP v2](#acp-v2)): a `subagent_update` of its parent announces it
+with its name, its profile and task, and its directory, and the messages it
+receives, its text and reasoning, its tool calls, its permission requests, its
+context use, and its model arrive with its own `sessionId`. The session keeps one
+tool-call row for each execution, with a link to the child and the final answer.
+For any other v1 client, also one that sends `null` or another value, nothing
+changes: sub-agents are rows of the session, and no message names a child. A
+repeated `initialize` changes this only while no session is open.
+
+ACP v1 says less than v2:
+
+- **State.** The `state` of the `subagent_update` is the only report: `running`,
+  `requires_action` while a permission leaves the sub-agent nothing else to do, and
+  `idle` with its `stopReason`, and the `error` when it failed. Nothing tells what
+  goes on in the background, so the processes a sub-agent starts are not shown.
+- **Tool calls.** A `tool_call` and then its `tool_call_update`, with diffs of the
+  whole old and new text. ACP v1 has no cancelled calls: one that was stopped is
+  `failed`.
+- **After the prompt.** Its response does not end the sub-agents: their updates and
+  their requests go on.
+- **Cancel.** `session/cancel` with the id of a child stops that sub-agent alone,
+  while its `capabilities` have `cancel`, with the same effects as in v2. ZenCODE
+  withdraws no request on v1: the client answers the ones of a sub-agent that was
+  cancelled or closed, and that answer permits nothing. Any other request with the
+  id of a child answers `-32602`, `session/load`, `session/resume`, and
+  `session/set_mode` included, and there is no way to write to a sub-agent.
+- **Files.** What a sub-agent reads and writes in the editor (`fs/read_text_file`
+  and `fs/write_text_file`) is asked with the `sessionId` of its child session.
+- **Load and resume.** The client forgets the children when it asks, and hears of
+  them again. Before the response of `session/load` come, with the history, only
+  their names, roles, and directories; after the response of either, for each
+  sub-agent that is not closed, what the client can send, its state, and its model.
+  A state that changes before the response of `session/load` is told after it. The
+  text a sub-agent wrote before is not replayed. One that was already closed is only
+  named, and a saved session has no child session.
+- **Close.** `session/close` ends the children with the session: the text they had
+  written arrives before the response, without a last state, and nothing after it.
+
 ### ACP v2
 
 A client gets ACP v2 only when it asks for it; nothing changes for a v1 client.
@@ -2931,12 +2973,27 @@ differs as follows.
   `session/load` and `session/set_mode` included, answers `-32601`. A
   `session/prompt` or `session/set_config_option` for a session that is not open
   on the connection, and a `session/resume` for one ZenCODE does not have,
-  answer `-32002`; `session/cancel` ignores such a session.
-- **Not offered.** There are no child sessions, cancellation of a single tool
-  call or terminal, `session/options`, `session/set_title`, or `auth/status`. A
-  sub-agent is still one tool-call row. There is no client file system: ZenCODE
-  reads and writes files on disk, and does not see what the editor has not
-  saved. Audio prompts are refused.
+  answer `-32002`; `session/cancel` ignores such a session. For the child session
+  of a sub-agent only `session/cancel` is accepted: any other request answers
+  `-32602`.
+- **Not offered.** There is no cancellation of a single tool call or terminal, no
+  `session/options`, `session/set_title`, or `auth/status`. There is no client
+  file system: ZenCODE reads and writes files on disk, and does not see what the
+  editor has not saved. Audio prompts are refused.
+- **Sub-agents.** Each sub-agent is a child session, which a `subagent_update` of
+  its parent announces with its name, its profile and task, and its directory.
+  The parent is the session, or the delegated coordinator that created the agent.
+  The child shows what the agent does as the session shows what the main agent
+  does: the messages it receives, its text and reasoning as they are written,
+  every tool call with its diffs, its permission requests, the processes it
+  starts, its context use, its model, and its state, which the parent repeats. A
+  sub-agent that gets more work goes on in the same child session. The client can
+  watch it and cancel what it does (see **Cancel and close**): a prompt with
+  `@handle` is the way to write to it. The session itself keeps one tool-call row
+  for each execution, with a link to the child and the final answer. While Telegram drives the session, the tool calls of the
+  sub-agents and their permission requests are in the chat, not in the child. A
+  sub-agent whose parent or directory ZenCODE cannot tell is only a row, as in
+  v1.
 - **Prompts wait their turn.** A prompt is never refused because the session is
   busy with another prompt, a turn from Telegram, or a reconfiguration: it
   waits, and prompts run in the order they arrived. `session/prompt` is
@@ -2945,33 +3002,56 @@ differs as follows.
   A prompt that cannot be prepared, such as one with content other than `text`,
   `resource_link`, `image`, or `resource`, answers a JSON-RPC error and adds no
   message. After the answer, a turn never ends with a JSON-RPC error: it ends
-  with an `idle` state.
+  with an `idle` state. Only a message to a sub-agent does not wait.
+- **Messages to a sub-agent.** A prompt that starts with the `@handle` of a
+  sub-agent that is active in the session, such as `@worker look at the lexer`,
+  goes to that agent in the [live chat](#live-agent-chat) at once, also while a
+  turn runs, which goes on undisturbed, and while Telegram drives the session.
+  The handle is the name of the agent in lower case, with dashes for spaces and
+  a number when the name was already taken (`@worker-2`); upper and lower case
+  are the same. An active agent comes before a profile with the same name. The
+  agent gets the rest of the text and the other blocks as text, without the
+  context Xcode adds; as of every message of the live chat, it reads 40 lines at
+  most and is told how many are left out. The prompt is answered with a
+  `messageId` and followed by its `user_message` once the chat has the message.
+  While a turn runs, the state does not change; otherwise `running` and `idle`
+  follow. The message also shows in the child session of the agent, as a
+  `session_message`; what the agent writes to the coordinator or to you is a
+  `session_message` of the session, and what the agents write to each other shows
+  only in the child that receives it. The conversation does not keep these
+  messages: a replay shows them only during the turn they were sent in, and not
+  when that turn is from Telegram. A message without text, with an image, or
+  longer than 12,000 characters, and one for an agent that has just left, answer
+  `-32602`; one the chat does not take answers `-32603`. None of them adds a
+  message. `@coordinator`, `@all`, and any other name are ordinary prompts, which
+  wait their turn.
 - **Retries.** An `idempotencyKey` (1 to 255 characters) makes a retry safe: the
   same key answers the same `messageId` and inserts nothing, and while the first
   request still waits, both are answered together. A key is recognized for as
   long as its message is kept in the conversation, after a restart too. For a
-  message the conversation does not keep (a command, or one a compaction
-  dropped), it is recognized while the session stays open. A prompt that
-  answered an error frees its key.
+  message the conversation does not keep (a command, a message to a sub-agent,
+  or one a compaction dropped), it is recognized while the session stays open. A
+  prompt that answered an error frees its key.
 - **Commands.** A command ZenCODE answers without the model, such as `/tasks` or
   `/skills`, is a prompt like the others: it waits for the running turn, gets a
   `messageId`, and reports `running` and `idle`. The conversation does not keep
   it, so a replay does not show it. While Telegram drives the session, a line
-  other than `/telegram` and `/telegram off` still gets the refusal text, after
-  a running turn from Telegram has ended.
-- **State.** `state_update` says what the session is doing: `running`;
-  `requires_action` while a permission request of the main agent leaves nothing
-  else to go on (a sub-agent's request does not change the state); and `idle`,
-  with the `stopReason` of the last turn, if there was one. A failed turn has
+  other than `/telegram`, `/telegram off`, and a message to a sub-agent still
+  gets the refusal text, after a running turn from Telegram has ended.
+- **State.** `state_update` says what a session is doing: `running`;
+  `requires_action` while a permission request of its agent leaves nothing else to
+  go on (the request of a sub-agent changes the state of its child session only);
+  and `idle`, with the `stopReason` of the last turn, if there was one. A failed turn has
   `stopReason: "error"` and an `error`. A turn from Telegram is reported too.
   Before `idle`, every tool call the turn left open gets a final status,
-  `cancelled` or `failed`. The `background` list names the tool calls that go on
-  without the turn, such as the rows of running sub-agents, except while the
-  turn waits for them with `agent.wait`, and the terminals of the processes
-  that run in the background.
+  `cancelled` or `failed`. The `background` list names what goes on without the
+  turn: the rows and the child sessions of the sub-agents it created that still
+  work, except while the turn waits for them with `agent.wait`, and the terminals
+  of the processes its agent left running. The list of a delegated coordinator
+  names the sub-agents that one created.
 - **Background processes.** A process that `local.exec` starts with
-  `background: true`, also from a sub-agent, is a terminal the client only
-  displays. The tool call that started it is `completed` and shows the terminal
+  `background: true` is a terminal the client only displays, in the session of the
+  agent that started it: that of a sub-agent is in its child session. The tool call that started it is `completed` and shows the terminal
   in its `content`. A `terminal_update` gives the `command` and the `cwd`,
   `terminal_output_chunk` the output as the process writes it, and a last
   `terminal_update` the `exitStatus`: the exit code, or the name of the signal.
@@ -2979,14 +3059,25 @@ differs as follows.
   can be sent, a `terminal_update` replaces what the client holds with the last
   256 KB. The sessions of a connection share one backend, and opening a session
   or running a turn with another model, agent, or working directory than the
-  last one replaces it: that stops every process that runs, whichever session
-  started it, and their end is reported.
+  last one replaces it: that stops every process and every sub-agent that runs,
+  whichever session started it, and their end is reported: a sub-agent is `idle`
+  with an `error`, "Interrupted."
 - **Cancel and close.** `session/cancel` answers `-32800` to the prompts still
   waiting and ends the running turn as `idle` with `cancelled`; sub-agents and
   background processes go on. `$/cancel_request` drops one waiting prompt.
+  `session/cancel` with the id of a child session stops that sub-agent alone,
+  while its `capabilities` have `cancel`: the session and the other sub-agents go
+  on. Its permission requests are withdrawn, the tool calls it was running end as
+  `cancelled`, the ones that had ended keep their status, and the child is `idle`
+  with `cancelled`. A sub-agent without a task then takes the next message in the
+  same child session. One that works on a task is closed, and its task becomes
+  `cancelled`; so is a delegated coordinator, with the sub-agents it created. The
+  `capabilities` of a sub-agent that is closed are `{}`. A cancellation that
+  arrives when the turn has already ended changes nothing.
   `session/close` also answers the waiting prompts with `-32800`, reports `idle`
-  with `cancelled` if a turn was running, stops the background processes of the
-  session, and then replies: nothing of the session follows.
+  with `cancelled` if a turn was running, withdraws the permission requests of the
+  sub-agents, stops them and the background processes of the session, and then
+  replies: nothing of the session or of its children follows.
 - **Setup.** `cwd` is required and absolute, and for an open session it must be
   its working directory. `mcpServers` and `additionalDirectories` are the
   complete lists: leaving one out asks for none. Each MCP server needs a `type`
@@ -2998,14 +3089,22 @@ differs as follows.
   one; there is no `session/load`. Only `replayFrom: {"type": "start"}` replays
   the history: each message and tool call whole (`user_message`,
   `agent_message`, `agent_thought`, `tool_call_update`), the plan, and then
-  `replay_complete`. The title, the background work (a terminal with its latest
-  output), and the current state follow, then the reply; without `replayFrom`
-  they come with no history. A user message keeps the id its prompt was answered
-  with. The agent messages and thoughts of an ended turn get ids that stay the
+  `replay_complete`. The title, the child sessions of the sub-agents that are not
+  closed, the background work (a terminal with its latest output), and the current
+  states follow, then the reply; without `replayFrom` they come with no history.
+  Before the history of the session come its child sessions: each is announced
+  again, with the turn its sub-agent is running, whole and with its live ids, and
+  its own `replay_complete`. The turns it ended are not kept, and a `notice` in the
+  child says so. A sub-agent that is closed has only its name and its role, for the
+  last 256; nothing says how it ended. What the client can cancel, and the states,
+  come after the history. A saved session has no child session. A user message
+  keeps the id its prompt was answered with. The agent messages and thoughts of an ended turn get ids that stay the
   same in every replay, also after a restart, while a turn still running is
   repeated with its live ids. A tool call that has no result and is not running
   is `cancelled`. What the session does meanwhile arrives after the replay. A
-  second replay while one is running answers `-32600`.
+  second replay before the first one is answered gets `-32600`. When the resume of
+  an open session fails, the states of its sub-agents, and what the client can
+  cancel, come again after the error.
 - **Limit of resume.** While a turn runs, a `session/resume` of the open session
   that changes its MCP servers, system prompt, or additional directories is
   refused with `-32602`. Leaving out `mcpServers` or `additionalDirectories` is
@@ -3014,8 +3113,8 @@ differs as follows.
   is accepted while a turn runs: that turn ends as it started, and the next one
   uses the new value. The reply carries all `configOptions`, and the choice is
   saved as the default, as in v1. There are no session modes.
-- **Permissions.** `session/request_permission` has a `title`, a `description`,
-  and a `subject`: the `command` and `cwd` of a shell command, or else the tool
+- **Permissions.** `session/request_permission` is of the session of the agent
+  that asks, and has a `title`, a `description`, and a `subject`: the `command` and `cwd` of a shell command, or else the tool
   call. The names of the two "always" options say what they cover, which is the
   same as in every channel: an approval is saved in `permissions.json` and holds
   in every folder, for each program of a command with any arguments, or else for

@@ -109,6 +109,9 @@ public actor DirectSubAgentRuntime {
     /// never enters task/session persistence, and forwards only tool lifecycles.
     var subAgentToolEventHandler: DirectSubAgentToolEventHandler?
     var subAgentToolEventHandlerRevision: UInt64 = 0
+    /// Presentation sink of the live turns of this runtime's agents; see
+    /// ``updateSubAgentStreamEventHandler(_:)``. Transient, as the tool one.
+    var subAgentStreamEventHandler: DirectSubAgentStreamEventHandler?
     /// Source of the coordinator's response-language section, read once per
     /// `agent.create` batch. Transient: it never enters persistence.
     var responseLanguageSectionProvider: DirectSubAgentResponseLanguageSectionProvider?

@@ -58,18 +58,12 @@ not be considered validated until those gates succeed.
 
 GitHub cancels a macOS job that does not get a runner within 15 minutes
 (actions/runner-images#15291), and the run fails although nothing failed; no
-workflow setting extends that wait. Two measures keep it from needing attention:
-
-- A CI run has a single macOS job, `macos`, which also tests and builds ZenCRON,
-  checks the standalone features one after the other, and builds ZenApp. A
-  Release run has one too, its macOS gate.
-- The workflow `rerun-unacquired.yml` follows a failed **CI** or **Release** run
-  and runs the jobs that got no runner again, up to 20 attempts (about 5 hours).
-  The run is red between one attempt and the next, and ends with the real
-  outcome; `publish-release` follows as soon as the macOS gate passes. A job that
-  got a runner and failed is never run again, and neither is a run superseded by
-  a newer one of the same branch. After the last attempt, use **Re-run failed
-  jobs** by hand.
+workflow setting extends that wait. To make it less likely, a CI run has a single
+macOS job, `macos`, which also tests and builds ZenCRON, checks the standalone
+features one after the other, and builds ZenApp. A Release run has one too, its
+macOS gate. When a job got no runner (it is cancelled and has no steps), use
+**Re-run failed jobs** by hand; in a Release run, `publish-release` follows as
+soon as the macOS gate passes.
 
 The feature matrix is generated on Linux.
 

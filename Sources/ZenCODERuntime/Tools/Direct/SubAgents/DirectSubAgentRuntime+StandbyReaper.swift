@@ -80,9 +80,10 @@ extension DirectSubAgentRuntime {
     ///
     /// The release conditions are re-evaluated here so a standby turn that was
     /// in flight while the graph completed, or that spent the last turn of the
-    /// budget, is closed instead of returning to `.standby`.
+    /// budget, is closed instead of returning to `.standby`. An agent that was
+    /// closed while its answer was being sent stays so.
     func recordStandbyTurnCompletion(agentID: String) async {
-        guard mutateAgent(agentID, { agent -> Void in
+        guard mutateAgent(agentID, where: { $0.status != .closed }, { agent -> Void in
             agent.standbyTurns += 1
             agent.standbySince = .now
             agent.status = agent.pendingPrompts.isEmpty ? .standby : .queued
@@ -90,6 +91,9 @@ extension DirectSubAgentRuntime {
         }) != nil else {
             return
         }
+        // The turn ended by itself: its end is told before the release below,
+        // which may close the agent and tells nothing.
+        await presentTurnEnded(.completed, agentID: agentID)
         await releaseStandbyAgentIfNoLongerEligible(agentID: agentID)
     }
 }

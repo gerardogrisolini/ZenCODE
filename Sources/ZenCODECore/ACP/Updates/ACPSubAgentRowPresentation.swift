@@ -15,6 +15,10 @@
 //  (`DirectSubAgentRuntime.AgentSnapshot`) say which executions exist and in
 //  which state they are, the tool events and the shared chat fill them.
 //
+//  An agent whose work the client reads in a child session (`ACPChildSessions`)
+//  has the same rows without the activity: a link to that session, and the
+//  result.
+//
 //  The projection only decides what the client is owed. The bridge writes it,
 //  one update at a time (see `ACPSubAgentObserver.swift`).
 //
@@ -27,14 +31,7 @@ import ZenCODERuntime
 /// with them: the delegated agents' own tool calls and the messages written on
 /// their own. Presentation state only: nothing of it is persisted.
 struct ACPSubAgentRowPresentation: Sendable {
-    enum Status: String, Sendable {
-        case pending
-        case inProgress = "in_progress"
-        case completed
-        case failed
-
-        var isFinal: Bool { self == .completed || self == .failed }
-    }
+    typealias Row = ACPSubAgentRow
 
     /// An update taken to be written (see ``takeUpdate()``).
     struct PendingUpdate: Sendable {
@@ -67,54 +64,6 @@ struct ACPSubAgentRowPresentation: Sendable {
         var fields: [String: JSONValue]
     }
 
-    private struct Row: Sendable {
-        let id: String
-        let agentID: String
-        let revision: UInt64
-        let title: String
-        var status: Status
-        var activity = ACPSubAgentActivity()
-        /// The final output or the error, once the execution is over.
-        var outcome: String?
-        /// Whether the client received the row's `tool_call`.
-        var isAnnounced = false
-        /// Whether the client is owed an update.
-        var hasChanges = true
-        /// Whether the final state was taken to be written: nothing is added
-        /// to the row any more.
-        var isSealed = false
-
-        /// The row's update: the whole content, because ACP replaces it, and
-        /// what never changes of the row when `describesRow`.
-        func update(describesRow: Bool) -> JSONValue {
-            var fields: [String: JSONValue] = [
-                "sessionUpdate": .string(isAnnounced ? "tool_call_update" : "tool_call"),
-                "toolCallId": .string(id),
-                "status": .string(status.rawValue),
-                "content": .array([activity.text, outcome].compactMap { $0?.nilIfBlank }.map { text in
-                    .object([
-                        "type": .string("content"),
-                        "content": .object(["type": .string("text"), "text": .string(text)])
-                    ])
-                })
-            ]
-            if describesRow {
-                fields["title"] = .string(title)
-                fields["kind"] = .string(ACPToolKind.other.rawValue)
-            }
-            return .object(fields)
-        }
-
-        /// Gives the row its final state. `false` when it already had one.
-        mutating func close(as status: Status, outcome: String?) -> Bool {
-            guard !self.status.isFinal else { return false }
-            self.status = status
-            self.outcome = outcome ?? (status == .failed ? "Interrupted." : nil)
-            hasChanges = true
-            return true
-        }
-    }
-
     private struct Agent: Sendable {
         /// The newest execution that has, or had, a row.
         var latestRevision: UInt64 = 0
@@ -126,8 +75,9 @@ struct ACPSubAgentRowPresentation: Sendable {
     /// executions open show it.
     private struct WaitingMessage: Sendable {
         let text: String
-        /// The message on its own, for when no row opens.
-        let update: JSONValue
+        /// The message on its own, for when no row opens; `nil` for one the
+        /// client already shows.
+        let update: JSONValue?
         var agentIDs: Set<String>
         var isShown: Bool
     }
@@ -178,10 +128,15 @@ struct ACPSubAgentRowPresentation: Sendable {
     /// already applied changes nothing. `isComplete` tells that `snapshots` is
     /// the next element of the runtime's ordered stream: only then a missing
     /// agent is gone, and an execution can be queued (one that is no longer
-    /// queued, and did not start, never ran).
+    /// queued, and did not start, never ran). `childSessionIDs` are the child
+    /// sessions the client was told of, by agent, and `runningRevisions` the
+    /// executions they show running: the row of one waits for its end there
+    /// (``endRow(ofAgent:revision:outcome:)``), so both are over at once.
     mutating func apply(
         _ snapshots: [DirectSubAgentRuntime.AgentSnapshot],
         taskTitles: [String: String] = [:],
+        childSessionIDs: [String: String] = [:],
+        runningRevisions: [String: UInt64] = [:],
         isComplete: Bool
     ) -> [String] {
         var interruptedAgentIDs: [String] = []
@@ -189,8 +144,8 @@ struct ACPSubAgentRowPresentation: Sendable {
             if agents[snapshot.id]?.taskTitle == nil, let title = snapshot.taskID.flatMap({ taskTitles[$0] }) {
                 agents[snapshot.id, default: Agent()].taskTitle = title
             }
-            openRows(of: snapshot, isComplete: isComplete)
-            if updateRows(of: snapshot, isComplete: isComplete) {
+            openRows(of: snapshot, childSessionID: childSessionIDs[snapshot.id], isComplete: isComplete)
+            if updateRows(of: snapshot, runningRevision: runningRevisions[snapshot.id], isComplete: isComplete) {
                 interruptedAgentIDs.append(snapshot.id)
             }
             if snapshot.status == .closed {
@@ -220,7 +175,11 @@ struct ACPSubAgentRowPresentation: Sendable {
         isComplete && snapshot.status == .queued ? snapshot.executionRevision + 1 : snapshot.executionRevision
     }
 
-    private mutating func openRows(of snapshot: DirectSubAgentRuntime.AgentSnapshot, isComplete: Bool) {
+    private mutating func openRows(
+        of snapshot: DirectSubAgentRuntime.AgentSnapshot,
+        childSessionID: String?,
+        isComplete: Bool
+    ) {
         let latestRevision = agents[snapshot.id]?.latestRevision ?? 0
         let newestRevision = Self.newestRevision(of: snapshot, isComplete: isComplete)
         guard newestRevision > latestRevision else { return }
@@ -239,6 +198,7 @@ struct ACPSubAgentRowPresentation: Sendable {
                 agentID: snapshot.id,
                 revision: revision,
                 title: title,
+                childSessionID: childSessionID,
                 status: revision > snapshot.executionRevision ? .pending : .inProgress
             )
             takeWaitingMessages(for: &row)
@@ -250,6 +210,7 @@ struct ACPSubAgentRowPresentation: Sendable {
     /// `true` when one of them failed.
     private mutating func updateRows(
         of snapshot: DirectSubAgentRuntime.AgentSnapshot,
+        runningRevision: UInt64?,
         isComplete: Bool
     ) -> Bool {
         let current = snapshot.executionRevision
@@ -262,6 +223,7 @@ struct ACPSubAgentRowPresentation: Sendable {
                 let output = snapshot.latestContentPreview ?? snapshot.latestOutput
                 _ = rows[index].close(as: .completed, outcome: revision == completed ? output : nil)
             } else if revision < current || revision == current && snapshot.status != .running {
+                guard revision != runningRevision else { continue }
                 let error = revision == current ? snapshot.latestError : nil
                 didFail = rows[index].close(as: .failed, outcome: error) || didFail
             } else if revision == current {
@@ -274,6 +236,25 @@ struct ACPSubAgentRowPresentation: Sendable {
             }
         }
         return didFail
+    }
+
+    /// Ends the row of the execution `revision` of the agent, whose child session
+    /// told `outcome`. The snapshots may have ended it, with the answer that only
+    /// they have.
+    mutating func endRow(
+        ofAgent agentID: String,
+        revision: UInt64,
+        outcome: DirectSubAgentStreamEvent.Outcome
+    ) {
+        guard let index = rows.firstIndex(where: { $0.agentID == agentID && $0.revision == revision }) else { return }
+        switch outcome {
+        case .completed:
+            _ = rows[index].close(as: .completed, outcome: nil)
+        case let .failed(message):
+            _ = rows[index].close(as: .failed, outcome: message.nilIfBlank)
+        case .cancelled:
+            _ = rows[index].close(as: .failed, outcome: DirectSubAgentRuntime.turnCancelledText)
+        }
     }
 
     // MARK: - Tools
@@ -310,24 +291,29 @@ struct ACPSubAgentRowPresentation: Sendable {
     /// content of a row closed. A message of the coordinator or of the operator
     /// goes into the rows of the agents that receive it (the next row of one
     /// that is not running), and is written on its own when the operator
-    /// receives it or when no row shows it. `agentIDs` are the agents that can
-    /// still run.
+    /// receives it or when no row shows it. One the client already shows, as the
+    /// `user_message` it sent, has no `update`: it only goes into the rows.
+    /// `agentIDs` are the agents that can still run, and `recipientIDs` the
+    /// recipients to place it for: all of them, unless some read it elsewhere.
     mutating func place(
         _ message: AgentSharedChat.Message,
         text: String,
-        update: JSONValue,
-        agentIDs: Set<String>
+        update: JSONValue?,
+        agentIDs: Set<String>,
+        recipientIDs: [String]? = nil
     ) {
         guard message.sender.kind != .agent else {
             enqueue(update)
             return
         }
-        var isShown = message.recipientIDs.contains(where: AgentSharedChat.isOperatorIdentifier)
-        if isShown {
+        let recipientIDs = recipientIDs ?? message.recipientIDs
+        var isShown = update == nil
+        if recipientIDs.contains(where: AgentSharedChat.isOperatorIdentifier) {
             enqueue(update)
+            isShown = true
         }
         var waitingAgentIDs = Set<String>()
-        for agentID in message.recipientIDs {
+        for agentID in recipientIDs {
             if let index = openRowIndex(of: agentID), !rows[index].status.isFinal {
                 rows[index].activity.addText(text)
                 rows[index].hasChanges = true
@@ -340,18 +326,23 @@ struct ACPSubAgentRowPresentation: Sendable {
             waitingMessages.append(
                 WaitingMessage(text: text, update: update, agentIDs: waitingAgentIDs, isShown: isShown)
             )
+            waitingAgentIDs.forEach { dropUnreadMessages(for: $0) }
         } else if !isShown {
             enqueue(update)
         }
     }
 
-    var hasWaitingMessages: Bool { !waitingMessages.isEmpty }
+    /// Whether a message waits for a row and is written on its own without one.
+    var hasWaitingMessages: Bool { waitingMessages.contains { $0.update != nil } }
 
     /// Stops waiting for a row of every agent but `agentIDs`: a message no
-    /// other row shows is written on its own.
+    /// other row shows is written on its own. One the client already shows goes
+    /// on waiting: it wakes the agent up, and only the row it opens is owed.
     mutating func releaseWaitingMessages(except agentIDs: Set<String>) {
-        let waitingAgentIDs = waitingMessages.reduce(into: Set<String>()) { $0.formUnion($1.agentIDs) }
-        releaseWaitingMessages(for: waitingAgentIDs.subtracting(agentIDs))
+        for index in waitingMessages.indices where waitingMessages[index].update != nil {
+            waitingMessages[index].agentIDs.formIntersection(agentIDs)
+        }
+        writeMessagesWithoutRow()
     }
 
     private mutating func releaseWaitingMessages(for agentIDs: Set<String>) {
@@ -359,8 +350,24 @@ struct ACPSubAgentRowPresentation: Sendable {
         for index in waitingMessages.indices {
             waitingMessages[index].agentIDs.subtract(agentIDs)
         }
+        writeMessagesWithoutRow()
+    }
+
+    private mutating func writeMessagesWithoutRow() {
         for message in waitingMessages where message.agentIDs.isEmpty && !message.isShown {
             enqueue(message.update)
+        }
+        waitingMessages.removeAll { $0.agentIDs.isEmpty }
+    }
+
+    /// Of the messages that only wait for the next row of the agent, keeps as
+    /// many as its mailbox does: it never reads the ones before them.
+    private mutating func dropUnreadMessages(for agentID: String) {
+        let indices = waitingMessages.indices.filter {
+            waitingMessages[$0].update == nil && waitingMessages[$0].agentIDs.contains(agentID)
+        }
+        for index in indices.dropLast(AgentSharedChat.maximumMailboxMessages) {
+            waitingMessages[index].agentIDs.remove(agentID)
         }
         waitingMessages.removeAll { $0.agentIDs.isEmpty }
     }
@@ -381,8 +388,9 @@ struct ACPSubAgentRowPresentation: Sendable {
     // MARK: - Writing
 
     /// Adds an update that is no row's: a message, or a tool call of the
-    /// delegated agent `agentID`.
-    mutating func enqueue(_ update: JSONValue, agentID: String? = nil) {
+    /// delegated agent `agentID`. Without an update there is nothing to add.
+    mutating func enqueue(_ update: JSONValue?, agentID: String? = nil) {
+        guard let update else { return }
         ownUpdates.append(OwnUpdate(update: update, agentID: agentID))
     }
 

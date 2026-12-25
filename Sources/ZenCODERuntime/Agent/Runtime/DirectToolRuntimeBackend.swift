@@ -26,6 +26,14 @@ extension DirectToolRuntimeBackend {
         await toolExecutor.closeSubAgent(id: id)
     }
 
+    public func closeSubAgentIfWorking(id: String, rootSessionID: String) async -> Bool {
+        await toolExecutor.closeSubAgentIfWorking(id: id, rootSessionID: rootSessionID)
+    }
+
+    public func cancelSubAgentTurn(id: String, rootSessionID: String) async -> Bool {
+        await toolExecutor.cancelSubAgentTurn(id: id, rootSessionID: rootSessionID)
+    }
+
     public func interruptSubAgents(rootSessionID: String) async -> Int {
         await toolExecutor.interruptSubAgents(rootSessionID: rootSessionID)
     }
@@ -104,6 +112,12 @@ extension DirectToolRuntimeBackend {
         _ handler: DirectSubAgentToolEventHandler?
     ) async {
         await toolExecutor.updateSubAgentToolEventHandler(handler)
+    }
+
+    public func updateSubAgentStreamEventHandler(
+        _ handler: DirectSubAgentStreamEventHandler?
+    ) async {
+        await toolExecutor.updateSubAgentStreamEventHandler(handler)
     }
 
     public func updateSubAgentResponseLanguageSectionProvider(

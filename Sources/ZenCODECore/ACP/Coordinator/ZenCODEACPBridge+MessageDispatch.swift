@@ -59,6 +59,9 @@ extension ZenCODEACPBridge {
 
         do {
             let params = jsonObjectParams(from: message).mapValues(\.jsonObject)
+            if exposesChildSessions {
+                try refuseChildSession(in: params, of: method)
+            }
             switch method {
             case "initialize":
                 try await initialize(id: id, params: params)
@@ -102,14 +105,18 @@ extension ZenCODEACPBridge {
 
     /// Answers the request `id` whose handler threw `error`.
     func answerFailure(_ error: Error, id: JSONValue?) async {
+        guard let failure = Self.failureAnswer(to: error) else {
+            return
+        }
+        await writer.sendErrorIfRequest(id: id, code: failure.code, message: failure.message, data: failure.data)
+    }
+
+    /// The error a request whose handler threw `error` is answered with; `nil`
+    /// when it gets no answer.
+    static func failureAnswer(to error: Error) -> ACPError? {
         switch error {
         case let error as ACPError:
-            await writer.sendErrorIfRequest(
-                id: id,
-                code: error.code,
-                message: error.message,
-                data: error.data
-            )
+            return error
         case is ACPShutdownFenceError:
             // Only a `shutdown()` ends here: the transport is closing, so
             // deliberately send nothing. `shutdown()` already failed every
@@ -119,21 +126,13 @@ extension ZenCODEACPBridge {
             // same id) ended is an `ACPError` instead
             // (`lifecycleOperationFenceError()`), answered above: the
             // transport is open and JSON-RPC requires a response.
-            break
+            return nil
         case is CancellationError:
             // A prompt answers cancellation inside its own drain token.
             // Cancellation of any other request is a JSON-RPC error.
-            await writer.sendErrorIfRequest(
-                id: id,
-                code: -32800,
-                message: "Request cancelled."
-            )
+            return ACPError(code: -32800, message: "Request cancelled.")
         default:
-            await writer.sendErrorIfRequest(
-                id: id,
-                code: -32603,
-                message: error.localizedDescription
-            )
+            return .internalError(error.localizedDescription)
         }
     }
 

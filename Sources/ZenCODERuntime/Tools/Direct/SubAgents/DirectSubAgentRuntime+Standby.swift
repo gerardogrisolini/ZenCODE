@@ -206,6 +206,9 @@ extension DirectSubAgentRuntime {
         // a newer attempt) wins over re-entering standby.
         if isStandbyResident(agent),
            agent.pendingRelease || agent.supersededByAttemptID != nil {
+            // Told before the release closes the agent, as in
+            // `recordStandbyTurnCompletion`.
+            await presentTurnEnded(.completed, agentID: agentID)
             await releaseStandbyAgentIfNoLongerEligible(agentID: agentID)
             return
         }
@@ -332,7 +335,6 @@ extension DirectSubAgentRuntime {
             { agent in
                 let runTask = cancellingWorkLoop ? agent.revokeWorkLoop() : nil
                 agent.pendingPrompts.removeAll()
-                agent.pendingOperatorReplyFlags.removeAll()
                 agent.pendingRelease = false
                 agent.status = .closed
                 agent.prepareForTerminalRetention()

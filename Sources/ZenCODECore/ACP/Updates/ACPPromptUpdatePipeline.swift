@@ -181,11 +181,14 @@ final class ACPPromptUpdatePipeline: Sendable {
     /// Whether an update of this kind, written between two text chunks, ends
     /// the message they would share: anything the client shows as something
     /// else after the text. A change of a row already shown does not, nor does
-    /// metadata the client does not show in the conversation.
+    /// metadata the client does not show in the conversation, nor what ACP v2
+    /// reports of other sessions, of a terminal, and of the state: the text goes
+    /// on behind it.
     private static func interruptsStreamedMessages(_ kind: String?) -> Bool {
         switch kind {
         case "agent_message_chunk", "agent_thought_chunk", "tool_call_update",
-             "usage_update", "available_commands_update", "config_option_update", "session_info_update":
+             "usage_update", "available_commands_update", "config_option_update", "session_info_update",
+             "subagent_update", "session_message", "terminal_update", "terminal_output_chunk", "state_update":
             return false
         default:
             return true

@@ -40,7 +40,7 @@ extension ZenCODEACPBridge {
     ///
     /// Before the answer the client receives, in this order: the history it
     /// asked for and `replay_complete`, what the session did meanwhile, its
-    /// title, its background work, and its current state.
+    /// title, its child sessions, its background work, and its current state.
     ///
     /// A session that is closing ends first, with the answer of its close: the
     /// resume then opens it again from what was saved.
@@ -86,11 +86,17 @@ extension ZenCODEACPBridge {
     ) async {
         let sessionID = session.id
         let epoch = session.epoch
+        var didBeginReplay = false
         var isReplaying = false
         var handlerToken: UUID?
         defer { handlerToken.map { leavePromptHandler(sessionID: sessionID, token: $0) } }
         let failedServerNames: [String]
         do {
+            if !request.replaysHistory {
+                // The client forgot the children of the session when it asked. A
+                // replay starts from there by itself.
+                await writer.forgetChildSessions(of: sessionID)
+            }
             try ensureWorkingDirectory(of: session, matches: request.setup)
             failedServerNames = try await reconcileLiveSession(
                 with: request.setup,
@@ -106,6 +112,7 @@ extension ZenCODEACPBridge {
                 guard await writer.beginReplay(sessionID: sessionID) else {
                     throw ACPError.invalidRequest(Self.replayInProgressMessage(sessionID))
                 }
+                didBeginReplay = true
                 isReplaying = true
                 try await replayHistoryV2(sessionID: sessionID, epoch: epoch, operation: operation)
                 await writer.endReplay(sessionID: sessionID)
@@ -114,7 +121,11 @@ extension ZenCODEACPBridge {
             await presentCurrentState(sessionID: sessionID, epoch: epoch)
             try ensureLifecycleOperationLive(operation)
         } catch {
-            await answerFailure(error, id: id)
+            if didBeginReplay {
+                await writer.failReplay(sessionID: sessionID, id: id, error: Self.failureAnswer(to: error))
+            } else {
+                await answerFailure(error, id: id)
+            }
             if isReplaying {
                 await writer.endReplay(sessionID: sessionID)
             }
@@ -125,12 +136,16 @@ extension ZenCODEACPBridge {
                 await publishConfigOptions(sessionID: sessionID, epoch: epoch)
             }
             await publishAvailableCommands(sessionID: sessionID, epoch: epoch)
+            // The client dropped what the children do and what it can send for
+            // them when it asked, and what it heard of that meanwhile.
+            updateChildSessions(sessionID: sessionID, epoch: epoch) { children in
+                children.repeatAnnouncements()
+                children.repeatStates()
+            }
+            await writeSubAgentPresentation(sessionID: sessionID, epoch: epoch)
             return
         }
-        await writer.sendResultIfRequest(
-            id: id,
-            result: sessionSetupResult(sessionID: sessionID, includeSessionID: false)
-        )
+        await answerResume(request, id: id, result: sessionSetupResult(sessionID: sessionID, includeSessionID: false))
         await presentUnavailableMCPServers(failedServerNames, sessionID: sessionID)
     }
 
@@ -179,7 +194,7 @@ extension ZenCODEACPBridge {
         let handlerToken = enterPromptHandler(sessionID: sessionID)
         defer { leavePromptHandler(sessionID: sessionID, token: handlerToken) }
         releaseSessionRestore(sessionID, operation: operation)
-        await writer.sendResultIfRequest(id: id, result: result)
+        await answerResume(request, id: id, result: result)
         guard isLifecycleOperationLive(operation) else {
             return
         }
@@ -188,8 +203,17 @@ extension ZenCODEACPBridge {
         await startTaskGraphObserverIfNeeded(sessionID: sessionID, epoch: restored.epoch)
     }
 
-    /// Gives the client the current title, background work, and state of a
-    /// session it resumes, all on the wire when it returns: another resume may
+    /// Answers a resume that succeeded, which ends its replay.
+    private func answerResume(_ request: ACPV2ResumeRequest, id: JSONValue?, result: JSONValue) async {
+        if request.replaysHistory {
+            await writer.answerReplay(sessionID: request.sessionID, id: id, result: result)
+        } else {
+            await writer.sendResultIfRequest(id: id, result: result)
+        }
+    }
+
+    /// Gives the client the current title, child sessions, background work, and
+    /// state of a session it resumes, all on the wire when it returns: another resume may
     /// be replaying the session, and hold them back until it ends.
     private func presentCurrentState(sessionID: String, epoch: UInt64) async {
         guard let session = liveSession(id: sessionID, epoch: epoch) else {

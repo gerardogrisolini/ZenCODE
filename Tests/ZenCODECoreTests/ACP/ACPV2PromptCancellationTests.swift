@@ -216,8 +216,8 @@ struct ACPV2PromptCancellationTests {
             let turn = try await session.played.nextRootTurn()
             let agent = try await session.played.startAgent("Worker")
             await turn.emit(.toolCallStarted(ACPV2PromptTestSession.toolCall("call_1")))
-            let row = session.played.rowID(of: agent)
-            await session.wait(for: "running [\(row)]")
+            let work = session.work(of: agent)
+            await session.wait(for: "running [\(work)]")
             turn.windDownByHand()
             let close = try await session.deliver(method, id: .number(9), params: [:])
             await session.settle()
@@ -232,7 +232,7 @@ struct ACPV2PromptCancellationTests {
             let trace = session.trace()
             #expect(trace.contains("error 3 -32800"))
             #expect(trace.filter { !$0.hasPrefix("error") }.suffix(3) == [
-                "tool call_1 cancelled", "idle cancelled [\(row)]", "ok 9",
+                "tool call_1 cancelled", "idle cancelled [\(work)]", "ok 9",
             ])
             #expect(trace.last == "ok 9")
         }

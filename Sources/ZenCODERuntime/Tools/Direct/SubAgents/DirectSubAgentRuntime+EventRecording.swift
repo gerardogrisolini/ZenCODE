@@ -33,12 +33,20 @@ extension DirectSubAgentRuntime {
         // that is gone or closed. `apply` reads nothing of the runtime, so the
         // record is mutated in place and the streamed buffers grow without
         // being copied first.
-        let recorded = mutateAgentInPlace(agentID, where: { $0.status != .closed }) {
-            Self.apply(event, to: &$0)
+        let recorded = mutateAgentInPlace(agentID, where: { $0.status != .closed }) { agent in
+            (toolEvent: Self.apply(event, to: &agent), streamEvent: agent.streamEvent(for: event))
         }
-        if let delegatedToolEvent = recorded ?? nil,
+        guard let recorded else { return }
+        // Both handlers are awaited here, and the backend awaits this call:
+        // the text, the reasoning, and the tools arrive in their real order,
+        // and a handler that is still writing holds the model back.
+        if let delegatedToolEvent = recorded.toolEvent,
            let subAgentToolEventHandler {
             await subAgentToolEventHandler(delegatedToolEvent)
+        }
+        if let streamEvent = recorded.streamEvent,
+           let subAgentStreamEventHandler {
+            await subAgentStreamEventHandler(streamEvent)
         }
     }
 
@@ -147,7 +155,9 @@ extension DirectSubAgentRuntime {
                 lifecycle: .completed(result),
                 rootSessionID: agent.rootSessionID,
                 taskID: agent.taskID,
-                taskGraphID: agent.taskGraphID
+                taskGraphID: agent.taskGraphID,
+                isCancelled: agent.turnCancellationRequested && result.isFailure
+                    && result.endedAfterCancellation != false
             )
         case let .sessionSnapshot(snapshot):
             agent.modelID = snapshot.modelID?.nilIfBlank ?? agent.modelID
@@ -376,6 +386,7 @@ extension DirectSubAgentRuntime {
             agent.latestOutput = trimmedOutput
             agent.latestOutputRevision &+= 1
             agent.completedExecutionRevision = agent.executionRevision
+            agent.endTurn()
             agent.latestError = nil
             agent.modelID = response.modelID.nilIfBlank ?? agent.modelID
             // The turn is over: drop the visible activity together with the private
@@ -430,8 +441,10 @@ extension DirectSubAgentRuntime {
         }
 
         // Re-read the agent under a distinct binding: the record was written
-        // above and the `.standby` branch may have changed it.
-        guard let completion = mutateAgent(agentID, { updatedAgent in
+        // above and the `.standby` branch may have changed it. One that was
+        // closed while its answer was being sent stays closed: whoever closed it
+        // settles its task attempt and its reservation.
+        guard let completion = mutateAgent(agentID, where: { $0.status != .closed }, { updatedAgent in
             updatedAgent.status = updatedAgent.pendingPrompts.isEmpty ? .idle : .queued
             let releasedReservation = updatedAgent.pendingPrompts.isEmpty
                 ? takeTasklessDelegationReservation(from: &updatedAgent)
@@ -473,6 +486,23 @@ extension DirectSubAgentRuntime {
                 )
             }
         }
-        await releaseTasklessDelegationReservation(releasedReservation)
+        await settleAgent(agentID, releasing: releasedReservation)
+    }
+
+    /// Releases the reservation that the write ending a turn took, and only
+    /// then ends the pending state that write kept for it: the agent is idle
+    /// before the end of the turn is told, unless a prompt arrived meanwhile.
+    /// Does nothing without a reservation: the write already gave the agent
+    /// its status.
+    func settleAgent(
+        _ agentID: String,
+        releasing reservation: (rootSessionID: String, reservationID: UUID)?
+    ) async {
+        guard let reservation else { return }
+        await releaseTasklessDelegationReservation(reservation)
+        mutateAgent(agentID, where: { $0.status == .running && $0.pendingPrompts.isEmpty }) { agent in
+            agent.status = .idle
+            agent.updatedAt = .now
+        }
     }
 }

@@ -7,9 +7,12 @@
 //  The delegated agents' tool calls on the ACP wire, and the writer of every
 //  update of a session that no prompt produced.
 //
-//  A delegated agent's tool call, with the comment written before it, is an
-//  entry of the agent's row (`ACPSubAgentRowPresentation.swift`). It also has a
-//  row of its own only when the client has something to do with it:
+//  An agent with a child session (`ACPChildSessions.swift`) shows every call
+//  there, as the session's own agent shows its calls in the root.
+//
+//  The call of any other delegated agent, with the comment written before it, is
+//  an entry of the agent's row (`ACPSubAgentRowPresentation.swift`). It also has
+//  a row of its own only when the client has something to do with it:
 //
 //  - it changes files of the project and names one (`ACPToolKind.changesFiles`),
 //    so the row opens when the call starts and its completion brings the diffs;
@@ -130,9 +133,9 @@ extension ZenCODEACPBridge {
 
     /// Presents the tool event of a delegated agent of `sessionID`, inside a
     /// prompt or outside one (the prompt's presenter and the session's own
-    /// both route the events here): in the agent's row, and in a row of its own
-    /// when the call has one. After a completed call the shared chat is read,
-    /// for the message the call may have sent.
+    /// both route the events here): in the agent's child session, or in its row,
+    /// and in a row of its own when the call has one. After a completed call the
+    /// shared chat is read, for the message the call may have sent.
     ///
     /// The row and the ledger are updated in one synchronous step, and one
     /// writer writes what they owe, so two events of one call never both write
@@ -140,6 +143,10 @@ extension ZenCODEACPBridge {
     func presentDelegatedToolEvent(_ event: DirectSubAgentToolEvent, sessionID: String) async {
         guard !isShutDown, let epoch = sessions[sessionID]?.epoch else { return }
         await ensureSubAgentObserver(sessionID: sessionID, epoch: epoch)
+        if await childSessionID(ofAgent: event.agentID, sessionID: sessionID, epoch: epoch) != nil {
+            await presentChildToolEvent(event, sessionID: sessionID, epoch: epoch)
+            return
+        }
         // The agent waits for this event, so the execution it belongs to is the
         // one a read finds now. A completion finds the entry of its call.
         let needsRow = switch event.lifecycle {
@@ -158,6 +165,70 @@ extension ZenCODEACPBridge {
         if case .completed = event.lifecycle {
             await presentSharedChatMessages(sessionID: sessionID, epoch: epoch)
         }
+    }
+
+    /// Presents `event` in the child session of its agent. The runtime tells of
+    /// the call while the agent's turn waits for it, so the turn is the one that
+    /// runs.
+    private func presentChildToolEvent(
+        _ event: DirectSubAgentToolEvent,
+        sessionID: String,
+        epoch: UInt64
+    ) async {
+        let toolCall = event.toolCall
+        let workspace = liveSession(id: sessionID, epoch: epoch)?.childSessions.workingDirectory(ofAgent: event.agentID)
+        func creation(id: String) -> JSONValue {
+            Self.toolCallUpdate(Self.toolCallCreateUpdate(for: toolCall, workingDirectory: workspace), id: id)
+        }
+        var awaitedAgentIDs: Set<String>?
+        if DirectSubAgentRuntime.canonicalSubAgentToolName(for: toolCall.name) == "agent.wait" {
+            // Read also when the wait ends, as for the session's own agent
+            // (`foregroundToolCallDidChange`). A delegated coordinator waits
+            // only for the agents it created.
+            let agents = await refreshSubAgentRows(sessionID: sessionID, epoch: epoch)
+            awaitedAgentIDs = Self.agentIDs(
+                awaitedBy: toolCall,
+                among: agents.filter { $0.parentAgentID == event.agentID }
+            )
+        }
+        switch event.lifecycle {
+        case .started:
+            updateChildSessions(sessionID: sessionID, epoch: epoch) { children in
+                children.startToolCall(
+                    toolCall.id, agentID: event.agentID, awaiting: awaitedAgentIDs, creation: creation
+                )
+            }
+            await writeSubAgentPresentation(sessionID: sessionID, epoch: epoch)
+        case let .completed(result):
+            var completion = Self.toolCallCompletionUpdate(
+                for: toolCall,
+                result: result,
+                workingDirectory: workspace,
+                protocolVersion: protocolVersion
+            )
+            if event.isCancelled, protocolVersion == .v2 {
+                // The client stopped it: that is no failure of the tool. ACP v1
+                // has no other word for it.
+                completion["status"] = "cancelled"
+            }
+            updateChildSessions(sessionID: sessionID, epoch: epoch) { children in
+                children.completeToolCall(
+                    toolCall.id, agentID: event.agentID, creation: creation,
+                    completion: { Self.toolCallUpdate(completion, id: $0) }
+                )
+            }
+            await writeSubAgentPresentation(sessionID: sessionID, epoch: epoch)
+            // A process the call started is in the background list from its end.
+            await writeTerminals(sessionID: sessionID, epoch: epoch)
+            await presentSharedChatMessages(sessionID: sessionID, epoch: epoch)
+        }
+    }
+
+    /// `update`, a `tool_call` or its completion, under the id `id`.
+    private static func toolCallUpdate(_ update: [String: Any], id: String) -> JSONValue {
+        var update = update
+        update["toolCallId"] = id
+        return JSONValue.acpValue(from: update)
     }
 
     /// Adds `event` to the row of its agent and, when the call has a row of its

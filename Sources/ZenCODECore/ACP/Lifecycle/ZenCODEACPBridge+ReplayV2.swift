@@ -21,7 +21,18 @@ extension ZenCODEACPBridge {
     /// messages keep their ids and its tool calls their state. A turn that
     /// starts or goes on while this runs is on the wire after the marker, among
     /// the messages held back, and nothing of that is repeated here.
+    ///
+    /// The child sessions come first, because the root names them: each is
+    /// announced with the turn it runs and its own marker
+    /// (``ACPChildAnnouncements/replay(unansweredIDs:)``). What they can do and what they are
+    /// doing now is no history, and follows the marker of the root
+    /// (``presentCurrentActivity(sessionID:epoch:)``).
     func replayHistoryV2(sessionID: String, epoch: UInt64, operation: UInt64) async throws {
+        try ensureLifecycleOperationLive(operation)
+        await writer.replayChildSessions(
+            of: sessionID,
+            unansweredIDs: liveSession(id: sessionID, epoch: epoch)?.childSessions.unansweredSessionIDs ?? []
+        )
         try ensureLifecycleOperationLive(operation)
         let snapshot = await sessionRunner.snapshotSession(id: sessionID)
         // Read after the history: a message the history holds has already

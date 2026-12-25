@@ -44,6 +44,7 @@ extension ZenCODEACPBridge {
         let elicitation = capabilities?["elicitation"] as? [String: Any]
         let authMethods = Self.authenticationMethodsV2(clientCapabilities: capabilities)
         protocolVersion = .v2
+        exposesChildSessions = true
         clientFileSystem = nil
         clientSupportsFormElicitation = elicitation?["form"] is [String: Any]
         advertisedAuthenticationMethodIDs = Set(
@@ -73,6 +74,9 @@ extension ZenCODEACPBridge {
             ]
         ]
         await writer.use(.v2)
+        // Before a session can create an agent: one is followed from its next
+        // turn on only.
+        await followSubAgentStreams()
         await writer.sendResultIfRequest(id: id, result: JSONValue.acpValue(from: result))
     }
 

@@ -70,7 +70,7 @@ struct ACPUserMessageLedger: Sendable {
     }
 
     private(set) var entries: [Entry] = []
-    /// The last inserted message, until its turn has ended.
+    /// The last message a turn inserted, until that turn has ended.
     private var inFlightMessageID: String?
     /// The user messages no entry accounted for when the last turn ended, such
     /// as another channel's: the message in flight is none of them.
@@ -111,6 +111,14 @@ struct ACPUserMessageLedger: Sendable {
     mutating func insert(messageID: String, idempotencyKey: String?) {
         entries.append(Entry(messageID: messageID, idempotencyKey: idempotencyKey))
         inFlightMessageID = messageID
+    }
+
+    /// Records the key of an inserted message that is no turn's, because it went
+    /// to a sub-agent: the history never holds it, and the message in flight,
+    /// that of the turn that may be running, stays the same.
+    mutating func insertOutsideTurns(messageID: String, idempotencyKey: String?) {
+        guard idempotencyKey != nil else { return }
+        entries.append(Entry(messageID: messageID, idempotencyKey: idempotencyKey))
     }
 
     /// Records the text the model receives for the message `messageID`, as it

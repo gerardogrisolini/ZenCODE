@@ -46,6 +46,17 @@ public protocol AgentRuntimeBackend: Actor {
 
     func closeSubAgent(id: String) async -> Bool
 
+    /// Closes a delegated agent only while a turn of it can still be
+    /// cancelled; see
+    /// ``DirectSubAgentRuntime/closeAgentIfWorking(id:rootSessionID:)``.
+    /// Backends without delegation may ignore it: `false` closes nothing.
+    func closeSubAgentIfWorking(id: String, rootSessionID: String) async -> Bool
+
+    /// Cancels the running turn of a delegated agent and leaves the agent open;
+    /// see ``DirectSubAgentRuntime/cancelAgentTurn(id:rootSessionID:)``.
+    /// Backends without delegation may ignore it: `false` cancels nothing.
+    func cancelSubAgentTurn(id: String, rootSessionID: String) async -> Bool
+
     func interruptSubAgents(rootSessionID: String) async -> Int
 
     /// Terminates every running `local.exec` background job owned by this
@@ -67,6 +78,13 @@ public protocol AgentRuntimeBackend: Actor {
     /// delegated descendants. Backends without delegation may ignore it.
     func updateSubAgentToolEventHandler(
         _ handler: DirectSubAgentToolEventHandler?
+    ) async
+
+    /// Installs the presentation-only sink of the delegated agents' live turns;
+    /// see ``DirectSubAgentRuntime/updateSubAgentStreamEventHandler(_:)``.
+    /// Backends without delegation may ignore it.
+    func updateSubAgentStreamEventHandler(
+        _ handler: DirectSubAgentStreamEventHandler?
     ) async
 
     /// Installs the source of the coordinator's response-language section,
@@ -208,6 +226,14 @@ extension AgentRuntimeBackend {
         false
     }
 
+    public func closeSubAgentIfWorking(id _: String, rootSessionID _: String) async -> Bool {
+        false
+    }
+
+    public func cancelSubAgentTurn(id _: String, rootSessionID _: String) async -> Bool {
+        false
+    }
+
     public func interruptSubAgents(rootSessionID: String) async -> Int {
         0
     }
@@ -226,6 +252,10 @@ extension AgentRuntimeBackend {
 
     public func updateSubAgentToolEventHandler(
         _ handler: DirectSubAgentToolEventHandler?
+    ) async {}
+
+    public func updateSubAgentStreamEventHandler(
+        _ handler: DirectSubAgentStreamEventHandler?
     ) async {}
 
     public func updateSubAgentResponseLanguageSectionProvider(

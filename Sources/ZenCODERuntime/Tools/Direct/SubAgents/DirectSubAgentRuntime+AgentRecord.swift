@@ -77,6 +77,17 @@ extension DirectSubAgentRuntime {
         }
     }
 
+    /// A prompt waiting for its agent's work loop, with everything its turn
+    /// needs to know about where it came from.
+    struct PendingPrompt {
+        let text: String
+        let origin: PromptOrigin
+        /// True when the turn was created by a direct human-operator message
+        /// and therefore needs a runtime fallback reply if the model does not
+        /// call `agent.message`.
+        let repliesToOperator: Bool
+    }
+
     struct AgentRecord {
         public let id: String
         public let sessionID: String
@@ -132,13 +143,21 @@ extension DirectSubAgentRuntime {
         public let createdAt: Date
         public var updatedAt: Date
         public var status: Status
-        public var pendingPrompts: [String]
-        /// Kept index-aligned with `pendingPrompts`. A true entry means the turn
-        /// was created by a direct human-operator message and therefore needs a
-        /// runtime fallback reply if the model does not call `agent.message`.
-        var pendingOperatorReplyFlags: [Bool] = []
+        var pendingPrompts: [PendingPrompt]
         var currentTurnRepliesToOperator = false
         var currentTurnSentOperatorMessage = false
+        /// Whether the turn the work loop took from `pendingPrompts` has no
+        /// outcome yet: from ``DirectSubAgentRuntime/nextWork(for:)`` to the
+        /// write that records how it ended.
+        var isTurnInFlight = false
+        /// Set by ``DirectSubAgentRuntime/cancelAgentTurn(id:rootSessionID:)``:
+        /// the turn in flight, or else the next one of the queue, ends as
+        /// cancelled unless its response is already there.
+        var turnCancellationRequested = false
+        /// The execution whose start the stream event handler was told of and
+        /// whose end it was not; see
+        /// ``DirectSubAgentRuntime/presentTurnStarted(_:agentID:)``.
+        var streamedExecutionRevision: UInt64?
         public var latestOutput: String?
         /// Monotonic identity of the latest completed response for transient
         /// presentation. Unlike `updatedAt`, this does not change when the agent
@@ -236,6 +255,12 @@ extension DirectSubAgentRuntime {
             status.isPending || !pendingPrompts.isEmpty
         }
 
+        /// Whether there is a turn to cancel: one that has no outcome yet, or
+        /// that a queued prompt is about to start.
+        var hasTurnToCancel: Bool {
+            status.isPending && (isTurnInFlight || !pendingPrompts.isEmpty)
+        }
+
         /// The part of the record that `agent.wait` and an `awaitReply` wait
         /// decide on. A write that changes it wakes those waits at once
         /// instead of at their next polling interval; see
@@ -279,8 +304,17 @@ extension DirectSubAgentRuntime {
             currentToolIsRunning = false
         }
 
+        /// Records that the turn in flight has its outcome: a cancellation
+        /// that comes later finds nothing left to cancel. Every write that
+        /// records an outcome calls it, except a close: nothing of a closed
+        /// agent can be cancelled.
+        mutating func endTurn() {
+            isTurnInFlight = false
+            turnCancellationRequested = false
+        }
+
         /// Hands the work-loop ownership token back from inside the loop; see
-        /// ``DirectSubAgentRuntime/releaseWorkLoopOwnership(agentID:)``.
+        /// ``DirectSubAgentRuntime/releaseWorkLoopOwnership(agentID:heldBy:)``.
         mutating func releaseWorkLoop() {
             runTask = nil
         }

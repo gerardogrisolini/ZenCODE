@@ -32,6 +32,10 @@ struct ACPV2LiveTurnTests {
         "messageId": .string("u1"), "content": .array([text("Hello")])
     ])
     private static let idle = update("state_update", ["state": .string("idle")])
+    private static let running = update("state_update", ["state": .string("running")])
+    private static let mention = update("user_message", [
+        "messageId": .string("m1"), "content": .array([text("@worker Hi")])
+    ])
 
     @Test
     mutating func chunksOfAMessageBecomeOneUnderItsID() {
@@ -103,6 +107,33 @@ struct ACPV2LiveTurnTests {
         #expect(turn.isEmpty)
     }
 
+    /// A message for a sub-agent, inserted while the session works, has its
+    /// place in the turn and does not become its message.
+    @Test
+    mutating func aMessageInsertedDuringATurnDoesNotOpenAnother() {
+        for update in [Self.prompt, Self.running, Self.mention] {
+            turn.record(update)
+        }
+        #expect(turn.messageID == "u1")
+        #expect(turn.updates == [Self.prompt, Self.mention])
+        turn.record(Self.idle)
+        #expect(turn.isEmpty)
+
+        // Nor does it stand for the message of a turn from another channel.
+        for update in [Self.running, Self.mention] {
+            turn.record(update)
+        }
+        #expect(turn.messageID == nil)
+        #expect(turn.updates.isEmpty)
+        #expect(!turn.isEmpty, "the turn runs")
+        turn.record(Self.idle)
+        #expect(turn.isEmpty)
+
+        // From idle it is a turn of its own.
+        turn.record(Self.mention)
+        #expect(turn.messageID == "m1")
+    }
+
     @Test
     mutating func whatIsNotTheConversationIsNotRecorded() {
         turn.record(Self.prompt)
@@ -113,5 +144,55 @@ struct ACPV2LiveTurnTests {
         turn.record(Self.update("state_update", ["state": .string("running")]))
         turn.record(.string("not an update"))
         #expect(turn.updates == [Self.prompt])
+    }
+
+    /// A message of an agent the client reads in a child session has its place in
+    /// the turn too, with who sent it.
+    @Test
+    mutating func aMessageOfAnotherSessionIsPartOfTheTurn() {
+        let message = Self.update("session_message", [
+            "messageId": .string("s1"), "senderSessionId": .string("child"), "recipientSessionId": .string("root"),
+            "content": .array([.object(["type": .string("text"), "text": .string("Done")])]),
+        ])
+        turn.record(message)
+        #expect(turn.updates.isEmpty, "no turn runs")
+        turn.record(Self.prompt)
+        turn.record(message)
+        #expect(turn.updates == [Self.prompt, message])
+    }
+
+    /// The turn of a child session is opened by what it answers, or by its state,
+    /// and ends with it: nothing of it stays.
+    @Test
+    func theTurnOfAChildLastsFromItsMessageToItsEnd() {
+        func message(_ id: String) -> JSONValue {
+            Self.update("session_message", ["messageId": .string(id), "content": .array([Self.text("Go")])])
+        }
+        var turn = ACPV2LiveTurn(of: .child)
+        #expect(turn.isEmpty)
+        turn.record(message("s1"))
+        // It is told again that the child rests, because a process of it ended.
+        turn.record(Self.idle)
+        #expect(turn.updates == [message("s1")])
+        #expect(!turn.hasEndedTurn)
+        turn.record(Self.running)
+        turn.record(Self.toolCall("t", "completed"))
+        for text in ["A", "B"] {
+            turn.record(Self.update("agent_message_chunk", ["messageId": .string("a"), "content": Self.text(text)]))
+        }
+        #expect(turn.updates == [
+            message("s1"), Self.toolCall("t", "completed"),
+            Self.update("agent_message", ["messageId": .string("a"), "content": .array([Self.text("AB")])]),
+        ])
+        #expect(turn.messageID == nil)
+        turn.record(Self.idle)
+        #expect(turn.updates.isEmpty)
+        #expect(turn.hasEndedTurn)
+
+        // A turn nobody wrote for is one too.
+        turn.record(Self.running)
+        turn.record(Self.toolCall("u", "pending"))
+        #expect(turn.updates == [Self.toolCall("u", "pending")])
+        #expect(turn.hasEndedTurn)
     }
 }

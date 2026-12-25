@@ -51,6 +51,7 @@ extension ZenCODEACPBridge {
     }
 
     private func routeV2(_ method: String, id: JSONValue?, params: [String: Any]) async throws {
+        try refuseChildSession(in: params, of: method)
         switch method {
         case "initialize":
             try await initialize(id: id, params: params)

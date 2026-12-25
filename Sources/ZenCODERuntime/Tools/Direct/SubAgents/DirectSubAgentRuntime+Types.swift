@@ -2,10 +2,21 @@ import Foundation
 import ToolCore
 
 extension DirectSubAgentRuntime {
+    /// Where a prompt queued for an agent comes from.
+    public enum PromptOrigin: Sendable {
+        /// The `prompt` of the `agent.create` item that created the agent.
+        case assignment
+        /// Live messages drained from the agent's shared-chat mailbox.
+        case sharedChat
+        /// A prompt queued directly on the runtime.
+        case direct
+    }
+
     public struct AgentWork {
         public let backend: any AgentRuntimeBackend
         public let sessionID: String
         public let prompt: String
+        public let origin: PromptOrigin
     }
 
     public struct AgentSnapshot: Sendable {
@@ -82,6 +93,9 @@ extension DirectSubAgentRuntime {
         public let latestError: String?
         public let createdAt: Date
         public let updatedAt: Date
+        /// The directory the agent's session was created with; `nil` only for
+        /// a snapshot built without one.
+        public let workingDirectory: URL?
 
         public init(
             id: String,
@@ -118,7 +132,8 @@ extension DirectSubAgentRuntime {
             latestOutputRevision: UInt64 = 0,
             latestError: String?,
             createdAt: Date,
-            updatedAt: Date
+            updatedAt: Date,
+            workingDirectory: URL? = nil
         ) {
             self.id = id
             self.rootSessionID = rootSessionID
@@ -155,6 +170,7 @@ extension DirectSubAgentRuntime {
             self.latestError = latestError
             self.createdAt = createdAt
             self.updatedAt = updatedAt
+            self.workingDirectory = workingDirectory
         }
     }
 

@@ -20,17 +20,27 @@
 //  own, so none is ever lost. The call that sends a message to the operator is
 //  not written (see `ACPPromptPresenter`), so the message shows once.
 //
+//  An agent with a child session (`ACPChildSessions`) reads and writes there: a
+//  message it receives is a `session_message` of that session, whether the agent
+//  runs or not, and one it sends to the coordinator or to the operator is a
+//  `session_message` of the root session. What it writes to another agent shows
+//  only where that agent reads it.
+//
 //  The bridge only reads the room's transcript
 //  (`AgentCoreSessionRunner.sharedChatTranscriptMessages(rootSessionID:)`): it
 //  never attaches an observation of the room's coordinator, so no mailbox is
 //  drained, no auto-trigger is offered, and delivery to the agents is exactly
 //  what it is without the presentation. The transcript is read where a message
 //  can have been sent: after a tool call of the session's agent or of a
-//  delegated agent completes, periodically while a prompt runs, and once more
-//  when the prompt ends. Each message is presented once per incarnation
+//  delegated agent completes, before and after each turn of an agent with a
+//  child session, periodically while a prompt runs, and once more when the
+//  prompt ends. Each message is presented once per incarnation
 //  (`SessionState.presentedSharedChatMessages`, claimed in the synchronous
 //  step after the read), and a message sent before the incarnation started is
-//  never presented.
+//  never presented. A message the operator sent to a sub-agent with an ACP v2
+//  prompt is presented by who sends it, and only in the session or in the row of
+//  that agent: the client shows it already (see
+//  `ZenCODEACPBridge+SharedChatMention.swift`).
 //
 
 import Foundation
@@ -94,19 +104,68 @@ extension ZenCODEACPBridge {
                     $0.value >= oldest
                 }
             }
-            for message in messages
-            where message.sentAt >= live.sharedChatPresentationStart
-                && live.presentedSharedChatMessages[message.id] == nil {
-                live.presentedSharedChatMessages[message.id] = message.sentAt
-                let text = Self.sharedChatMessageText(message, participantMap: participantMap)
-                live.subAgentRows.place(
-                    message,
-                    text: text,
-                    update: Self.sharedChatMessageUpdate(text),
-                    agentIDs: agentIDs
-                )
+            for message in messages {
+                Self.present(message, in: &live, participantMap: participantMap, agentIDs: agentIDs)
             }
         }
+    }
+
+    /// Claims `message`, unless it is older than the incarnation or was
+    /// presented already, and gives it its place, without suspending.
+    static func present(
+        _ message: AgentSharedChat.Message,
+        in live: inout SessionState,
+        participantMap: [String: AgentSharedChat.Participant],
+        agentIDs: Set<String>
+    ) {
+        guard message.sentAt >= live.sharedChatPresentationStart,
+              live.presentedSharedChatMessages[message.id] == nil else { return }
+        live.presentedSharedChatMessages[message.id] = message.sentAt
+        let text = sharedChatMessageText(message, participantMap: participantMap)
+        let recipientIDs = presentInChildSessions(message, text: text, children: &live.childSessions)
+        guard !recipientIDs.isEmpty || message.recipientIDs.isEmpty else { return }
+        live.subAgentRows.place(
+            message,
+            text: text,
+            update: live.promptedSharedChatMessageIDs.contains(message.id) ? nil : sharedChatMessageUpdate(text),
+            agentIDs: agentIDs,
+            recipientIDs: recipientIDs
+        )
+    }
+
+    /// Puts `message` in the child session of each agent that receives it, and in
+    /// the root session when an agent with a child session sends it there.
+    /// Returns the recipients the rows of the root session still show it for.
+    ///
+    /// The message comes from the root session when its coordinator or its
+    /// operator wrote it, and from the child session of an agent that has one; no
+    /// sender is named for any other.
+    private static func presentInChildSessions(
+        _ message: AgentSharedChat.Message,
+        text: String,
+        children: inout ACPChildSessions
+    ) -> [String] {
+        let id = message.id.uuidString.lowercased()
+        let sendingChildID = children.sessionID(ofAgent: message.sender.id)
+        let senderID = message.sender.kind == .agent ? sendingChildID : children.rootSessionID
+        var remainingIDs: [String] = []
+        for recipientID in message.recipientIDs {
+            if children.sessionID(ofAgent: recipientID) != nil {
+                children.receive(text, id: id, from: senderID, agentID: recipientID)
+            } else {
+                remainingIDs.append(recipientID)
+            }
+        }
+        guard sendingChildID != nil else { return remainingIDs }
+        // The coordinator and the operator both read the root session.
+        let rootIDs = remainingIDs.filter { recipientID in
+            AgentSharedChat.isOperatorIdentifier(recipientID)
+                || recipientID == AgentSharedChat.coordinatorID(for: children.rootSessionID)
+        }
+        if !rootIDs.isEmpty {
+            children.send(text, id: id, agentID: message.sender.id)
+        }
+        return remainingIDs.filter { !rootIDs.contains($0) }
     }
 
     /// The route label and the text of a live message.

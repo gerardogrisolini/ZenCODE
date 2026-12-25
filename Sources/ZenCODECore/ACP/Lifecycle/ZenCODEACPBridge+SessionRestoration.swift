@@ -47,51 +47,11 @@ extension ZenCODEACPBridge {
             // the MCP servers' reconfiguration, the Planner teardown, and the
             // subsequent replay/reply.
             bindLifecycleOperation(operation, sessionID: sessionID, epoch: session.epoch)
-            _ = try await reconcileLiveSession(
-                with: setup,
-                sessionID: sessionID,
-                epoch: session.epoch,
-                operation: operation
-            )
-            // ACP load/resume is a restore boundary even when the client reuses
-            // an already-live id. Never infer an unfinished Planner exchange
-            // from replayed chat history.
-            await clearACPPlanBrainstorming(sessionID: sessionID, epoch: session.epoch)
-            // The approval handshake is the controller's transient state: it
-            // is cleared under the controller's lock, inside the fenced step.
-            _ = updateLiveSession(id: sessionID, epoch: session.epoch) { live in
-                live.controller.commitCommandState(ifToken: nil) { $0.pendingPlanApprovalPlanID = nil }
+            try await restoringChildSessions(of: session, id: id, isLoad: replayHistory, operation: operation) {
+                try await restoreLiveSession(
+                    session, with: setup, id: id, replayHistory: replayHistory, operation: operation
+                )
             }
-            try ensureLifecycleOperationLive(operation)
-            // The remaining replay belongs to the same fenced incarnation.
-            if replayHistory,
-               let snapshot = await sessionRunner.snapshotSession(id: sessionID) {
-                try ensureLifecycleOperationLive(operation)
-                await replaySessionHistory(snapshot)
-            }
-            try ensureLifecycleOperationLive(operation)
-            await writer.sendResultIfRequest(
-                id: id,
-                result: JSONValue.acpValue(from: sessionLifecycleResult(
-                    sessionID: sessionID,
-                    includeSessionID: false
-                ))
-            )
-            // The reply is written, so a close or shutdown that lands now owes
-            // it nothing: a second response for the same id is never written,
-            // and neither is an update for a session that is gone.
-            guard isLifecycleOperationLive(operation) else {
-                return
-            }
-            // The title the session already has, once more for this restore;
-            // a session without one is titled by its next prompt.
-            if let title = liveSession(id: sessionID, epoch: session.epoch)?.sessionTitle {
-                await sendSessionInfoUpdate(sessionID: sessionID, title: title)
-            }
-            // A restore of a live id is a new presentation boundary: the plan
-            // the client shows again is the graph's, whatever this incarnation
-            // had presented before.
-            await publishTaskGraphPlan(sessionID: sessionID, epoch: session.epoch, force: true)
             return
         }
 

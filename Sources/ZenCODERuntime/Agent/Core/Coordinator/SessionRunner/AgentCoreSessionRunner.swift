@@ -91,6 +91,8 @@ public actor AgentCoreSessionRunner {
     /// Presentation-only tool lifecycle sink retained across backend rebuilds so
     /// delegated work that outlives its spawning turn keeps the same renderer.
     var subAgentToolEventHandler: DirectSubAgentToolEventHandler?
+    /// The sink of the delegated agents' live turns, retained the same way.
+    var subAgentStreamEventHandler: DirectSubAgentStreamEventHandler?
     var authorizationRouter = AgentCoreAuthorizationRouter()
     /// Session-scoped copy of the same handler, kept alive across turns.
     ///

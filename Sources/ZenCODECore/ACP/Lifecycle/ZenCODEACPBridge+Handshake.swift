@@ -60,12 +60,17 @@ extension ZenCODEACPBridge {
     }
 
     private func initializeV1(id: JSONValue?, params: [String: Any]) async {
-        let previousVersion = protocolVersion
+        let previous = (version: protocolVersion, exposesChildSessions: exposesChildSessions)
         protocolVersion = .v1
         clientFileSystem = ACPClientFileSystem.negotiated(writer: writer, params: params)
         let capabilities = params["clientCapabilities"] as? [String: Any]
         let elicitation = capabilities?["elicitation"] as? [String: Any]
         clientSupportsFormElicitation = elicitation?["form"] as? [String: Any] != nil
+        // The agents of an open session are told of in one way as long as it
+        // lives: a repeated `initialize` changes it only while none is open.
+        if sessions.isEmpty {
+            exposesChildSessions = capabilities?["subagents"] is [String: Any]
+        }
         let authMethods = Self.authenticationMethods(from: params)
         advertisedAuthenticationMethodIDs = Set(
             authMethods.compactMap { $0["id"] as? String }
@@ -99,9 +104,10 @@ extension ZenCODEACPBridge {
                 "models": modelState(for: defaultModelID)
             ]
         ]
-        // Only a repeated `initialize` finds another version.
-        if previousVersion != .v1 {
-            await writer.use(.v1)
+        if previous != (.v1, exposesChildSessions) {
+            await writer.use(.v1, exposesChildSessions: exposesChildSessions)
+            // Before a session can create an agent, as on ACP v2.
+            await followSubAgentStreams()
         }
         await writer.sendResultIfRequest(id: id, result: JSONValue.acpValue(from: result))
     }

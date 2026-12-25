@@ -107,13 +107,13 @@ extension DirectSubAgentRuntime {
         ) { agent in
             if discardingPendingPrompts {
                 agent.pendingPrompts.removeAll()
-                agent.pendingOperatorReplyFlags.removeAll()
             }
             // `runTask` is deliberately left untouched: the work loop owns it and
             // clears it when it exits. Clearing it here while the loop is still in
             // flight would let a concurrent `queuePrompt` pass the
             // `startAgentIfNeeded` guard and start a second parallel loop.
             agent.status = .idle
+            agent.endTurn()
             agent.resetActivityState()
             if error != nil {
                 agent.latestContentPreview = nil
@@ -227,21 +227,6 @@ extension DirectSubAgentRuntime {
 
     static let liveChatMessagesWaitingNotice =
         "Live chat messages are waiting for you; reply with agent.message, then call agent.wait again."
-
-    @discardableResult
-    public func closeAgent(id: String) async -> Bool {
-        guard agents[id] != nil else { return false }
-        do {
-            _ = try await closeAgent(arguments: ["id": .string(id)])
-            return true
-        } catch {
-            mutateAgent(id) { agent in
-                agent.latestError = "Unable to close delegated task attempt: \(error.localizedDescription)"
-                agent.updatedAt = .now
-            }
-            return false
-        }
-    }
 
     @discardableResult
     public func closeAgentAssigned(
@@ -364,7 +349,6 @@ extension DirectSubAgentRuntime {
                 let isStandby = isStandbyResident(agent)
                 let runTask = agent.revokeWorkLoop()
                 agent.pendingPrompts.removeAll()
-                agent.pendingOperatorReplyFlags.removeAll()
                 agent.pendingRelease = false
                 agent.status = .closed
                 agent.latestError = "Delegated execution interrupted with its root session."

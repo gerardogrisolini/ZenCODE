@@ -15,6 +15,11 @@ extension ZenCODEACPBridge {
         // empty; without this fence the handler would answer "unknown session"
         // on a transport that is closing.
         try ensureNotShutDown()
+        if exposesChildSessions, let child = Self.sessionID(from: params).flatMap(ACPChildSessionID.parse) {
+            await cancelChildSession(ofAgent: child.agentID, rootSessionID: child.rootSessionID)
+            await writer.sendResultIfRequest(id: id, result: .object([:]))
+            return
+        }
         guard let sessionID = Self.sessionID(from: params),
               let session = sessions[sessionID] else {
             throw ACPError.invalidParams("Unknown or missing sessionId.")
@@ -153,6 +158,17 @@ extension ZenCODEACPBridge {
         await closedSession?.subAgentWriter?.value
         await closedSession?.taskGraphObserver?.value
         await closedSession?.promptUpdatePipeline?.drain()
+        for (childID, pipeline) in closedSession?.childPipelines ?? [:] {
+            await pipeline.drain()
+            // The text it had accepted, which nothing else writes once the
+            // session is gone.
+            for update in pipeline.buffer.flushAll() {
+                await writer.sendSessionUpdate(sessionID: childID, update: update)
+            }
+        }
+        if let childIDs = closedSession?.childSessions.sessionIDs.values, !childIDs.isEmpty {
+            await writer.endChildSessions(Set(childIDs), of: sessionID)
+        }
         closedSession?.activePromptTask?.cancel()
         if let closedEpoch = closedSession?.epoch {
             // Invalidate the lifecycle work bound to the incarnation we are

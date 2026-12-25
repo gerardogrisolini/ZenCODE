@@ -20,7 +20,21 @@ import ToolCore
 /// `user_message` of a prompt opens the turn and the idle `state_update` closes
 /// it: from then on the history holds it, and only the tool calls still open
 /// stay, because they go on behind the next turns.
+///
+/// A `user_message` that comes while the session works is one for a sub-agent.
+/// It has its place in the turn that runs and never opens one, also when that
+/// turn is of another channel, which has no message here.
+///
+/// The turn of a child session has no message of the user (``Owner/child``): the
+/// `session_message` it answers, or an active state, opens it, and the idle
+/// state that follows an active one closes it. No history holds it after that.
 struct ACPV2LiveTurn: Sendable {
+    /// The kind of session the turn is of.
+    enum Owner: Sendable {
+        case root
+        case child
+    }
+
     /// What an update belongs to: its kind and its id.
     private enum EntityID: Hashable {
         case message(kind: String, id: String)
@@ -59,14 +73,29 @@ struct ACPV2LiveTurn: Sendable {
         var blocks: [Block] = []
     }
 
+    private let owner: Owner
     /// The id of the user message that opened the turn; `nil` when no prompt
-    /// of the client is running.
+    /// of the client is running, and in a child session.
     private(set) var messageID: String?
+    /// Whether a turn of a child session ended: what it showed is recorded
+    /// nowhere.
+    private(set) var hasEndedTurn = false
+    /// Whether the last state the client was told is an active one.
+    private(set) var isActive = false
     private var entities: [EntityID: Entity] = [:]
     /// The entities in the order the client met them.
     private var order: [EntityID] = []
 
-    var isEmpty: Bool { messageID == nil && order.isEmpty }
+    init(of owner: Owner = .root) {
+        self.owner = owner
+    }
+
+    /// Whether a message belongs to the turn. In a child session every one does:
+    /// before the first active state it is what the turn answers.
+    private var takesMessages: Bool { owner == .child || messageID != nil }
+
+    /// Whether there is nothing to remember.
+    var isEmpty: Bool { messageID == nil && order.isEmpty && !isActive }
 
     /// Records an update the client was written.
     mutating func record(_ update: JSONValue) {
@@ -75,20 +104,27 @@ struct ACPV2LiveTurn: Sendable {
         }
         switch kind {
         case "user_message":
-            messageID = fields["messageId"]?.stringValue ?? messageID
+            if !isActive {
+                messageID = fields["messageId"]?.stringValue ?? messageID
+            }
             replaceMessage(kind: kind, with: fields)
-        case "agent_message", "agent_thought":
+        case "agent_message", "agent_thought", "session_message":
             replaceMessage(kind: kind, with: fields)
         case "user_message_chunk", "agent_message_chunk", "agent_thought_chunk":
             append(fields, toMessageOfKind: String(kind.dropLast("_chunk".count)))
         case "tool_call_update":
             guard let id = fields["toolCallId"]?.stringValue else { return }
             patch(.toolCall(id), with: fields)
-            if messageID == nil, isFinal(.toolCall(id)) {
+            if !takesMessages, isFinal(.toolCall(id)) {
                 remove(.toolCall(id))
             }
         case "state_update":
-            if fields["state"]?.stringValue == "idle" {
+            let wasActive = isActive
+            isActive = fields["state"]?.stringValue != "idle"
+            // The idle state of a child can be told again, for its background,
+            // after a message that opens the next turn.
+            if !isActive, owner == .root || wasActive {
+                hasEndedTurn = owner == .child
                 close()
             }
         default:
@@ -125,7 +161,7 @@ struct ACPV2LiveTurn: Sendable {
     /// A message update: `content` replaces the whole content, and the fields
     /// it omits stay.
     private mutating func replaceMessage(kind: String, with fields: [String: JSONValue]) {
-        guard messageID != nil, let messageID = fields["messageId"]?.stringValue else { return }
+        guard takesMessages, let messageID = fields["messageId"]?.stringValue else { return }
         let id = EntityID.message(kind: kind, id: messageID)
         var fields = fields
         let content = fields.removeValue(forKey: "content")
@@ -141,7 +177,7 @@ struct ACPV2LiveTurn: Sendable {
     }
 
     private mutating func append(_ fields: [String: JSONValue], toMessageOfKind kind: String) {
-        guard self.messageID != nil, let messageID = fields["messageId"]?.stringValue,
+        guard takesMessages, let messageID = fields["messageId"]?.stringValue,
               let content = fields["content"] else { return }
         let id = EntityID.message(kind: kind, id: messageID)
         if entities[id] == nil {

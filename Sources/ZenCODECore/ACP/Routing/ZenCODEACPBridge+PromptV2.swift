@@ -11,7 +11,8 @@
 //  queue (`ACPPromptQueue`) until every earlier prompt has ended and its own
 //  turn is prepared. Then its message is inserted, its request answered, and
 //  the turn runs as in v1 (`ACPTurnReply`), reported by the state of the
-//  session (`ZenCODEACPBridge+SessionActivity.swift`).
+//  session (`ZenCODEACPBridge+SessionActivity.swift`). Only a message for an
+//  active sub-agent does not wait (`ZenCODEACPBridge+SharedChatMention.swift`).
 //
 
 import Foundation
@@ -60,6 +61,12 @@ extension ZenCODEACPBridge {
         let promptHandlerToken = enterPromptHandler(sessionID: session.id)
         defer { leavePromptHandler(sessionID: session.id, token: promptHandlerToken) }
 
+        if let mention = ACPSharedChatMention(promptBlocks: promptBlocks(from: params)),
+           await deliverSharedChatMention(mention, of: prompt) {
+            return
+        }
+        // Dropped while the mention was looked up, and answered.
+        guard promptQueue.contains(prompt.id) else { return }
         let admission = Task(name: "ZenCODE.ACP.prompt-admission") {
             try await admitQueuedPrompt(prompt.id, of: session)
         }
@@ -123,9 +130,15 @@ extension ZenCODEACPBridge {
     /// which are answered with `-32800`, and the foreground work that runs now,
     /// which ends by itself with an idle state (``endForegroundWork(_:sessionID:epoch:stop:toolCalls:)``).
     /// A prompt that arrives later waits for that end. The work in the
-    /// background goes on. A session that is unknown has nothing to cancel.
+    /// background goes on. A session that is unknown has nothing to cancel. The
+    /// one of a delegated agent has a cancellation of its own
+    /// (``cancelChildSession(ofAgent:rootSessionID:)``).
     func cancelV2(params: [String: Any]) async throws {
         try ensureNotShutDown()
+        if let child = Self.sessionID(from: params).flatMap(ACPChildSessionID.parse) {
+            await cancelChildSession(ofAgent: child.agentID, rootSessionID: child.rootSessionID)
+            return
+        }
         guard let session = try? activeSessionV2(from: params) else { return }
         let work = takeCancelledWork(of: session)
         // The prompts that waited for the startup offer are gone, so nobody

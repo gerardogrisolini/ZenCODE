@@ -106,6 +106,9 @@ extension AgentCoreSessionRunner {
         await backend.updateSubAgentToolEventHandler(
             subAgentToolEventHandler
         )
+        await backend.updateSubAgentStreamEventHandler(
+            subAgentStreamEventHandler
+        )
         guard isCurrentBackendGeneration(generation) else {
             // Reset or shutdown ran while this backend was being prepared:
             // discard the orphan instead of installing stale state.

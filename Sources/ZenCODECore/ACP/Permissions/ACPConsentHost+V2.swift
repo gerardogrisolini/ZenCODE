@@ -33,7 +33,8 @@ extension ACPConsentHost {
     /// cancelled, by the client or by the agent, or gets no answer.
     func askClientV2(
         _ request: AgentToolAuthorizationRequest,
-        clientKnowsCall: Bool
+        clientKnowsCall: Bool,
+        target: ACPPermissionTarget
     ) async -> ChatConsentDecision? {
         let result: JSONValue?
         do {
@@ -41,7 +42,8 @@ extension ACPConsentHost {
                 method: "session/request_permission",
                 params: JSONValue.acpValue(from: Self.permissionParamsV2(
                     for: request,
-                    clientKnowsCall: clientKnowsCall
+                    clientKnowsCall: clientKnowsCall,
+                    target: target
                 ))
             )
         } catch {
@@ -53,16 +55,20 @@ extension ACPConsentHost {
         return Self.permissionDecisionV2(from: result, offered: Self.permissionOptionsV2(for: request))
     }
 
-    /// The `session/request_permission` params of a v2 connection.
+    /// The `session/request_permission` params of a v2 connection, for the
+    /// session and the call of `target`: the root session's, unless the agent
+    /// that asks has a child session of its own.
     static func permissionParamsV2(
         for request: AgentToolAuthorizationRequest,
-        clientKnowsCall: Bool
+        clientKnowsCall: Bool,
+        target: ACPPermissionTarget? = nil
     ) -> [String: Any] {
-        [
-            "sessionId": request.delegatedIdentity?.rootSessionID ?? request.sessionID ?? "",
-            "title": permissionPromptTitle(for: request),
-            "description": permissionDescription(for: request),
-            "subject": permissionSubject(for: request, clientKnowsCall: clientKnowsCall),
+        let target = target ?? ACPPermissionTarget(root: request)
+        return [
+            "sessionId": target.sessionID,
+            "title": permissionPromptTitle(for: request, namesAgent: target.namesAgent),
+            "description": permissionDescription(for: request, namesAgent: target.namesAgent),
+            "subject": permissionSubject(for: request, clientKnowsCall: clientKnowsCall, target: target),
             "options": permissionOptionsV2(for: request).map { option in
                 ["optionId": option.id, "name": option.name, "kind": option.id]
             }
@@ -122,14 +128,17 @@ extension ACPConsentHost {
     }
 
     /// The `title`: the request's own readable title on one line, after the
-    /// delegated agent that asks, when one does.
-    private static func permissionPromptTitle(for request: AgentToolAuthorizationRequest) -> String {
+    /// delegated agent that asks, when one does and its session does not say it.
+    private static func permissionPromptTitle(
+        for request: AgentToolAuthorizationRequest,
+        namesAgent: Bool
+    ) -> String {
         let title = (request.titleWithoutDelegatedAgent.nilIfBlank
             ?? request.toolName.nilIfBlank
             ?? "Permission required")
             .split(whereSeparator: \.isNewline)
             .joined(separator: " ")
-        guard let identity = request.delegatedIdentity else { return title }
+        guard namesAgent, let identity = request.delegatedIdentity else { return title }
         return ACPToolCallPresentation.delegatedTitle(
             agentName: request.delegatedAgentName?.nilIfBlank ?? identity.agentID,
             title: title
@@ -138,8 +147,11 @@ extension ACPConsentHost {
 
     /// The `description`, which is Markdown: the text of the consent as it is,
     /// in a code block whose fence no run of backticks of the text closes.
-    private static func permissionDescription(for request: AgentToolAuthorizationRequest) -> String {
-        let text = permissionText(for: request)
+    private static func permissionDescription(
+        for request: AgentToolAuthorizationRequest,
+        namesAgent: Bool
+    ) -> String {
+        let text = permissionText(for: request, namesAgent: namesAgent)
         var longestRun = 0
         var run = 0
         for character in text {
@@ -156,7 +168,8 @@ extension ACPConsentHost {
     /// describes it when it does not.
     private static func permissionSubject(
         for request: AgentToolAuthorizationRequest,
-        clientKnowsCall: Bool
+        clientKnowsCall: Bool,
+        target: ACPPermissionTarget
     ) -> [String: Any] {
         if isShellCommand(request), (request.workingDirectory as NSString).isAbsolutePath {
             var subject: [String: Any] = [
@@ -164,12 +177,12 @@ extension ACPConsentHost {
                 "command": request.command,
                 "cwd": request.workingDirectory
             ]
-            subject["toolCallId"] = toolCallID(for: request).nilIfBlank
+            subject["toolCallId"] = target.toolCallID.nilIfBlank
             return subject
         }
         var toolCall = clientKnowsCall
-            ? consentOnlyToolCallFields(for: request)
-            : selfDescribingToolCallFields(for: request)
+            ? consentOnlyToolCallFields(for: request, target: target)
+            : selfDescribingToolCallFields(for: request, target: target)
         toolCall["status"] = "pending"
         return ["type": "tool_call", "toolCall": toolCall]
     }

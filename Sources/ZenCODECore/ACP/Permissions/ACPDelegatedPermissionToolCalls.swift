@@ -13,6 +13,10 @@
 //  here would stay for good). Only a call the client does not know is
 //  described by the permission itself (see `ACPConsentHost`).
 //
+//  An agent with a child session (`ACPChildSessions.swift`) asks there, about the
+//  call that session shows, and it is the turn of the agent that waits for the
+//  user. What follows is for every other delegated agent.
+//
 //  A delegated agent's tool call is an entry of the agent's row in the session
 //  that owns the agent, and has a row of its own only when it needs one (see
 //  `ACPDelegatedToolPresentation.swift`). A call that asks the operator's
@@ -49,14 +53,40 @@ import Foundation
 import ToolCore
 import ZenCODERuntime
 
+/// The session a permission is asked in, and the tool call it is about.
+struct ACPPermissionTarget: Equatable, Sendable {
+    let sessionID: String
+    let toolCallID: String
+    /// Whether the texts name the delegated agent that asks: its own child
+    /// session says it already.
+    let namesAgent: Bool
+}
+
+extension ACPPermissionTarget {
+    /// The session that owns the agent that asks, which is where every agent
+    /// without a child session does.
+    init(root request: AgentToolAuthorizationRequest) {
+        self.init(
+            sessionID: request.delegatedIdentity?.rootSessionID ?? request.sessionID ?? "",
+            toolCallID: ACPConsentHost.toolCallID(for: request),
+            namesAgent: true
+        )
+    }
+}
+
 /// What the consent host of an ACP session does around the permission request
 /// of a tool call (see ``ACPConsentHost``).
 struct ACPPermissionPresentation: Sendable {
     /// Announces the call with a `tool_call`, before the request is written,
     /// when the client does not know it yet. On an ACP v2 connection it also
-    /// reports `requires_action` when the request of the session's own agent
-    /// blocks its foreground work, until ``settle`` runs.
+    /// reports `requires_action` when the request blocks the foreground work of
+    /// the session it is asked in, until ``settle`` runs.
     let announce: @Sendable (AgentToolAuthorizationRequest) async -> Void
+    /// Where the request goes, once it is announced; `nil` when the agent that
+    /// asks is gone, and the client is not asked.
+    var route: @Sendable (AgentToolAuthorizationRequest) async -> ACPPermissionTarget? = {
+        ACPPermissionTarget(root: $0)
+    }
     /// `true` when the client already shows the call of the request: the
     /// permission then carries the consent alone and changes nothing of the
     /// row.
@@ -76,6 +106,9 @@ extension ZenCODEACPBridge {
                 await self?.announceDelegatedPermissionToolCall(request)
                 await self?.foregroundWillAskPermission(request)
             },
+            route: { [weak self] request in
+                await self?.permissionTarget(of: request)
+            },
             knowsToolCall: { [weak self] request in
                 await self?.clientKnowsPermissionToolCall(request) ?? false
             },
@@ -89,7 +122,10 @@ extension ZenCODEACPBridge {
     /// Whether the client already shows the tool call `request` asks a
     /// permission for, and so must not be described again by the permission.
     ///
-    /// A delegated call is known when the ledger of the live root session has
+    /// A call of an agent with a child session is known while that session shows
+    /// it.
+    ///
+    /// Any other delegated call is known when the ledger of the live root session has
     /// it open (`acp:tool:<agent>:<call>`): the announcement of the agent's
     /// tool event, or the one the consent host wrote before an earlier
     /// request, put it there. A session that is not live announced nothing, so
@@ -107,8 +143,68 @@ extension ZenCODEACPBridge {
             let registry = sessions[request.sessionID ?? ""]?.promptPresentedToolCalls
             return registry?.contains(request.toolCallID) == true
         }
+        if let children = childSessions(showing: identity) {
+            return children.openToolCallID(of: request.toolCallID, agentID: identity.agentID) != nil
+        }
         let id = Self.delegatedToolCallID(agentID: identity.agentID, toolCallID: request.toolCallID)
         return sessions[identity.rootSessionID]?.delegatedToolCalls.isOpen(id) == true
+    }
+
+    /// Where `request` is asked: in the child session of the agent, if it has
+    /// one, and in the root session otherwise. `nil` when nobody waits for an
+    /// answer any more: the agent of a client that reads child sessions is over,
+    /// or its root session is.
+    private func permissionTarget(of request: AgentToolAuthorizationRequest) -> ACPPermissionTarget? {
+        guard exposesChildSessions, let identity = request.delegatedIdentity else {
+            return ACPPermissionTarget(root: request)
+        }
+        guard let children = sessions[identity.rootSessionID]?.childSessions,
+              !children.isClosed(agentID: identity.agentID) else { return nil }
+        guard let childID = children.sessionID(ofAgent: identity.agentID) else {
+            return ACPPermissionTarget(root: request)
+        }
+        return ACPPermissionTarget(
+            sessionID: childID,
+            toolCallID: children.openToolCallID(of: request.toolCallID, agentID: identity.agentID)
+                ?? request.toolCallID,
+            namesAgent: false
+        )
+    }
+
+    /// The child sessions of the root of `identity`, when its agent has one.
+    private func childSessions(
+        showing identity: AgentToolAuthorizationRequest.DelegatedIdentity
+    ) -> ACPChildSessions? {
+        guard let children = sessions[identity.rootSessionID]?.childSessions,
+              children.sessionID(ofAgent: identity.agentID) != nil else { return nil }
+        return children
+    }
+
+    /// Prepares the child session of the agent that asks `request`, when it has
+    /// one: the call is there, and the state says that the turn waits when
+    /// nothing else can go on. `false` when the root session announces the call.
+    private func announceChildPermission(
+        _ request: AgentToolAuthorizationRequest,
+        by identity: AgentToolAuthorizationRequest.DelegatedIdentity,
+        epoch: UInt64
+    ) async -> Bool {
+        let sessionID = identity.rootSessionID
+        guard let childID = await childSessionID(
+            ofAgent: identity.agentID, sessionID: sessionID, epoch: epoch
+        ) else {
+            // One that is over is not asked for: see `permissionTarget(of:)`.
+            return sessions[sessionID]?.childSessions.isClosed(agentID: identity.agentID) ?? true
+        }
+        updateChildSessions(sessionID: sessionID, epoch: epoch) { children in
+            children.willAskPermission(for: request.toolCallID, agentID: identity.agentID) { id in
+                JSONValue.acpValue(from: ACPConsentHost.delegatedToolCallAnnouncement(
+                    for: request,
+                    target: ACPPermissionTarget(sessionID: childID, toolCallID: id, namesAgent: false)
+                ))
+            }
+        }
+        await writeSubAgentPresentation(sessionID: sessionID, epoch: epoch)
+        return true
     }
 
     /// Writes the `tool_call` of the delegated call `request` is about to the
@@ -121,6 +217,8 @@ extension ZenCODEACPBridge {
         let sessionID = identity.rootSessionID
         let id = Self.delegatedToolCallID(agentID: identity.agentID, toolCallID: request.toolCallID)
         guard let epoch = sessions[sessionID]?.epoch,
+              await !announceChildPermission(request, by: identity, epoch: epoch),
+              liveSession(id: sessionID, epoch: epoch) != nil,
               sessions[sessionID]?.delegatedToolCalls.open(id) == true else { return }
         sessions[sessionID]?.subAgentRows.enqueue(
             JSONValue.acpValue(from: ACPConsentHost.delegatedToolCallAnnouncement(for: request)),
@@ -140,6 +238,16 @@ extension ZenCODEACPBridge {
     ) async {
         guard let identity = request.delegatedIdentity else { return }
         let sessionID = identity.rootSessionID
+        if childSessions(showing: identity) != nil, let epoch = sessions[sessionID]?.epoch {
+            updateChildSessions(sessionID: sessionID, epoch: epoch) { children in
+                children.didAskPermission(
+                    for: request.toolCallID, agentID: identity.agentID,
+                    isAllowed: decision == .allowOnce || decision == .allowAlways
+                )
+            }
+            await writeSubAgentPresentation(sessionID: sessionID, epoch: epoch)
+            return
+        }
         let id = Self.delegatedToolCallID(agentID: identity.agentID, toolCallID: request.toolCallID)
         guard let epoch = sessions[sessionID]?.epoch,
               sessions[sessionID]?.delegatedToolCalls.isOpen(id) == true else { return }

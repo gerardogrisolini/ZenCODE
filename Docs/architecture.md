@@ -3149,6 +3149,67 @@ nested, and delegated-coordinator agents record in the root's history without
 which needs no backend and starts no discovery. The history is never part of a
 snapshot, a checkpoint, the ACP wire, or the public API.
 
+## Delegated Turn Events and Cancellation
+
+`DirectSubAgentRuntime` tells the live turns of the delegated agents to one
+presentation handler (`DirectSubAgentStreamEventHandler`), and can cancel one
+turn without closing its agent. Only ACP uses either, for a client that reads
+[child sessions](#acp-protocol-versions): the terminal, Telegram, the macOS app,
+and any other ACP client get the snapshots and the tool events.
+
+**Events.** A turn is a `turnStarted`, with what it answers (`TurnPrompt`: the
+prompt of `agent.create`, live messages, or any other queued prompt), then its
+`thought`, `content`, and `contextWindow`, then a `turnEnded` with its outcome.
+All of them carry the `executionRevision` of the agent's snapshot. The tool
+calls keep their own handler (`DirectSubAgentToolEventHandler`).
+
+- The work loop awaits both handlers for every event, so text, reasoning, and
+  tools arrive in their real order, nothing queues up, and a slow handler holds
+  the agent back.
+- Start and end come in pairs, whatever happens in between (a retry of the
+  provider belongs to the same turn), and the end is told before the next turn
+  starts, but for a task attempt that fails: that agent can start another turn
+  while the end is told, so a reader compares the `executionRevision`. A turn
+  whose task attempt is over is refused before it starts, and is not told.
+- When the end is told, the snapshot already has the final state of the turn.
+- A close tells nothing, and nothing follows it: the snapshot reports it. A
+  standby agent that its last turn releases is told the end of that turn first.
+- A handler installed during a turn hears of that agent from its next turn on.
+
+**Installation.** `AgentCoreSessionRunner.updateSubAgentStreamEventHandler(_:)`
+(`package`) keeps the handler and gives it to every backend it builds, before
+every prompt, and when a live voice is attached, as it does the tool one. Unlike
+that one it is not given to the agents' own backends, which create no agent.
+Without a handler (`nil`, the default) the runtime does nothing more per event.
+
+**Cancelling a turn.** `cancelSubAgentTurn(id:rootSessionID:)` stops the turn of
+an agent without a task and drops the prompts queued behind it. It returns
+`false`, and changes nothing, for an agent that does not work, belongs to
+another root session, works on a task, or is a delegated coordinator: the last
+two are closed instead, with `closeSubAgentIfWorking(id:rootSessionID:)`, which
+reads in the step that closes the agent whether there is a turn to cancel, and
+otherwise returns `false` and closes nothing. The agent ends as after a completed turn: `idle`, with
+the error `Turn cancelled by the operator.`, its backend and its session kept,
+and its taskless reservation released, so the root session can activate a task
+graph. A live message left in its mailbox, or a prompt that comes after the
+cancellation, starts a new turn; the reservation then lasts until that turn
+ends. A turn has one outcome: a response that is already there wins over the
+cancellation, and any error thrown after it counts as the cancellation. A queued
+agent, or one whose turn has not reached the model yet, ends that turn without
+calling the model.
+
+A tool call that fails because of the cancellation says so
+(`DirectSubAgentToolEvent.isCancelled`). The end of a call can be told long after
+it, because read-only calls that run together are told together, so its result
+records whether the turn was already cancelled when it ended
+(`DirectAgentToolResult.endedAfterCancellation`, in memory only).
+
+**Identity.** `AgentSnapshot.workingDirectory` is the directory the agent's
+session was created with, `DirectExecJobRecord.agentID` the delegated agent that
+started a background job, and `DelegatedAgentContext.agentID` (a task-local, in
+`package`) the agent whose turn is running, for the code its tools reach without
+a parameter that names it.
+
 ## Telegram Single-Owner Routing and Persistence
 
 Telegram routing is an authorization boundary, not presentation state. Schema 2
@@ -3372,11 +3433,36 @@ decided at the edges:
 - `ACPPromptQueue` holds the prompts whose message is not inserted yet. A prompt
   joins it in the first synchronous step of its request and leaves it once;
   whoever takes it out answers its requests. The wait for a busy host is
-  `ChatSessionHost.reservePromptWhenAvailable(in:)`, without polling.
+  `ChatSessionHost.reservePromptWhenAvailable(in:)`, without polling. A prompt
+  for an active sub-agent leaves it for its delivery
+  (`ZenCODEACPBridge+SharedChatMention.swift`): its handle is looked up while it
+  is in the queue. Once it left, no cancellation reaches it, and a retry with its
+  key still joins it.
 - `ACPSessionActivity` (`SessionState.activity`) is the source of every
   `state_update`: the foreground work, the wait for the user, the last stop, and
-  the background tool calls and terminals. It is a value that writes nothing;
-  `presentActivity` writes it.
+  the background tool calls, child sessions, and terminals. It is a value that
+  writes nothing; `presentActivity` writes it. Each child session has one too.
+- `ACPChildSessions` (`SessionState.childSessions`) holds the delegated agents as
+  child sessions: where each is shown, what its parent said of it, its activity,
+  and the ids of its tool calls (`ACPChildSession`, `ACPChildToolCalls`). It is
+  the one way in for everything that is told of them: the turns and the text the
+  runtime streams (`DirectSubAgentStreamEvent`, followed only on a connection
+  that `exposesChildSessions`), the tool events, the permission requests, the
+  terminals, the shared chat, and the snapshots. It writes nothing: each change
+  adds messages to one queue, whose order is the order on the wire. Where an agent
+  is shown is decided by the first snapshot that has it and never changes; one
+  whose parent or absolute directory is not known, or that is already closed,
+  stays in the rows, as on v1. An agent that disappears from the snapshots without
+  having been closed was interrupted: its backend shut down, as when another
+  session replaces it. Beyond 256 agents that are gone it forgets the oldest, but
+  not one whose processes still run or that created an agent it keeps. The writer
+  forgets the same ones, during a replay only once it has written the last messages
+  it holds of them.
+  `ACPChildSessionID` is the one place that knows the form of a child id:
+  `<root session>#<agent id>`.
+- `SessionState.childPipelines` holds an `ACPPromptUpdatePipeline` for each child,
+  which joins the streamed text and gives each message its id, as the one of a
+  prompt does for the root.
 - `ACPSessionTerminals` (`SessionState.terminals`) holds the background processes
   the client knows, and how much of each one's output it has. It holds no output:
   the runtime keeps the last 2 MB of each process, and an update is built from it
@@ -3388,20 +3474,53 @@ decided at the edges:
   idempotency keys. The runtime history knows neither, so the ledger pairs them
   with it by the text the model received, from the last message backwards,
   because a compaction drops the oldest. A message it is not sure of gets no
-  id. It settles when a turn ends, never while one runs.
+  id. It settles when a turn ends, never while one runs. Of a message to a
+  sub-agent, which the history never holds, it keeps only the key, and the
+  message in flight stays that of the turn that runs.
+- `SessionState.promptedSharedChatMessageIDs` names the messages to sub-agents
+  that are being sent. The client shows them as `user_message`, so whoever reads
+  the room first puts them only in the row of the agent. The sender does it as
+  soon as the room has the message, because nothing reads the room while no
+  prompt runs, and drops the id in the same step. It matters only for an agent
+  without a child session: any other gets a `session_message` in its own.
 
 **Order on the wire.** A change must keep these.
 
 - Prompts are inserted in the order their lines arrived: the v2 dispatch does
-  not suspend before the handler runs.
+  not suspend before the handler runs. A message to an active sub-agent overtakes
+  the prompts that wait for a turn, and never another such message.
 - Insertion writes the response with `messageId`, then `user_message`, then
   `running`. No JSON-RPC error follows it.
+- A message to a sub-agent is inserted after the room took it. While foreground
+  work runs, a turn that is ending included, no state is written with it, so
+  this is the only `user_message` that comes between `running` and `idle`.
+  Otherwise it is a whole interval, `running` and `idle` with `end_turn`. Which
+  of the two, and its place in `writeInActivityOrder`, is one synchronous step.
 - Before `idle`, a turn writes its plan, its sub-agent rows, and a final status
   for each tool call of the main agent left open. That `idle` precedes the next
   turn's message.
 - States are written in the order the activity changed (`writeInActivityOrder`).
   The final update of a row precedes the `state_update` that drops it from
-  `background`.
+  `background`. The writer of the sub-agents (`writeSubAgentPresentation`) takes
+  what they owe, its place among the states, and the place of the state that
+  follows from it, in one synchronous step: no state names a row or a child that
+  is over.
+- A child session is announced, after its parent, before anything that names it:
+  its updates and requests, a row that links to it, a `session_message`, a
+  `background` list.
+- In a child, what a turn answers precedes `running`; its text, its calls, each
+  with a final status, and the end of its permission requests precede `idle`.
+  Every state of a child is followed by its mirror in the parent
+  (`subagent_update.state`), and by the state of the parent when its background
+  changed, before the next one. Two executions always have an `idle` between
+  them.
+- The end of a child's turn, its mirror, and the final row of the execution are
+  written together, and then the state of the root that names neither. Whoever
+  tells the end first, a snapshot or `turnEnded`, ends both in one synchronous
+  step (`applySubAgentSnapshots`): a row whose execution the child still shows
+  running waits for it.
+- `capabilities` is `{"cancel": {}}` from the announcement of a child until its
+  agent is closed, and then `{}`, after its last `idle`.
 - A `terminal_update` precedes the first `state_update` that lists its terminal,
   and the one with `exitStatus`, after all of the output, the first that does not
   (`writeTerminals`). A turn looks at the processes before its `idle`, so that
@@ -3410,19 +3529,103 @@ decided at the edges:
   and the end of the background processes it stops (`stopBackgroundProcesses`),
   before its reply, and nothing of the session after it.
 
+**What a client sends for a child.** Only `session/cancel`
+(`ZenCODEACPBridge+ChildSessionRequests.swift`). The dispatch refuses any other
+request with the form of a child id with `-32602`, before its handler runs.
+
+- An agent without a task ends its turn alone (`cancelSubAgentTurn`) and takes the
+  next message in the same child session.
+- An agent on a task, and a delegated coordinator, end with their turn, so they
+  are closed (`closeSubAgentIfWorking`). The runtime decides in the step that closes
+  them whether there is a turn to cancel: one that ended by itself meanwhile closes
+  nothing. The task attempt becomes `cancelled`, or the agents of the coordinator
+  are closed too.
+- The bridge tells nothing by itself: the outcome of the turn is the one the
+  runtime tells, so a cancellation that comes after the end changes nothing. A
+  call that the cancellation stopped is `cancelled`, also when the runtime
+  reports it as failed; one that ended before keeps its status.
+- A cancellation of the root leaves the agents running, also the ones its turn
+  waits for.
+
+**Child sessions on v1.** `exposesChildSessions` is decided by `initialize`: always
+on v2, and on v1 when `clientCapabilities.subagents` is an object. A repeated
+`initialize` changes it only while no session is open, so the agents of a session
+are told in one way. Where it is `false`, nothing of the above runs: the stream
+handler is not installed, `childSessions` stays empty, and the writer keeps nothing
+of a child, so the form of an id, which it reads for every request, changes
+nothing. The wire is the one of before child sessions, which
+`ACPV1WireIdentityTests` compares with a recorded one. Where it is `true` on v1, the
+same code runs, and these are the only differences:
+
+- `ACPChildSessions` writes no `state_update`: the mirror in the parent is the state,
+  without `background`, and `ACPSessionActivity` counts nothing behind the
+  foreground. A call that does not end by itself is `failed`.
+- The writer holds nothing back and withdraws nothing. `cancelRequests` still ends the
+  requests on this side, so a late answer finds nobody, and `ACPConsentHost` ignores
+  the one that meets the cancellation. A request of a child that was never announced,
+  or whose root closed (`endChildSessions`), is refused before it is written.
+- `restoringChildSessions` surrounds the `session/load` and `session/resume` of a live
+  session. It has the writer forget the children, so each is announced again, after
+  its parent, before anything that names it, and once the request is answered, or
+  failed, it announces them as they are (`repeatCurrent`). What arrives before the
+  response of a load is history for the client, so until then the writer leaves
+  `state` and `capabilities` out of every announcement (`beginLoad`, `answerLoad`);
+  an agent that ended meanwhile is therefore told after the response too. Two loads
+  can overlap: each has its own mark.
+- `ACPClientFileSystem` asks in the child session of the agent whose tool runs, which
+  `DelegatedAgentContext.agentID` names, once the client knows it.
+
+**The runtime waits.** The runtime awaits what it tells of a delegated agent, and
+the agent with it, so an agent streams as fast as the client is told and no queue
+grows. The same holds for every write that takes a place in the order above.
+Nothing in these paths may wait for the turn of an agent, for an answer of the
+client, or for the end of the session: a permission request is written after
+them, by the tool that asks.
+
 **The writer and replay.** `ACPWriter` owns what only the output order can
 decide.
 
+- A session and its children are one tree: what it holds, drops, or ends is kept
+  by the id of the root, so the messages of all of them keep one order.
 - Between `beginReplay` and `endReplay` it holds the live updates, `_zencode/*`
-  notifications, and requests of the session, then writes them in arrival order.
+  notifications, and requests of the tree, then writes them in arrival order.
   `sendReplayUpdate` writes past the hold.
+- It remembers how each child was announced, and the turn it runs
+  (`ACPChildAnnouncements`). A client that resumes the root forgets its children,
+  and what was already on its way to the writer cannot know it: the writer puts the
+  announcement of a child, its parent's first, before the next message that names
+  it, without `capabilities` and `state`, which only `presentCurrentActivity`
+  reports as current.
+- A replay begins with the children, in one step (`replayChildSessions`): every
+  announcement, because a message can name any child, and then, for each, the turn
+  it runs, its `replay_complete`, and a `notice` when it ended turns, which are
+  recorded nowhere. An agent that is closed has only its title and description. A
+  child announced for the first time between `beginReplay` and the answer of the
+  resume (`answerReplay`, `failReplay`) has its marker right after that. As long as
+  that lasts, and not only while messages are held, `beginReplay` refuses another
+  replay of the session.
+- Messages that no turn will answer are not repeated, and the `notice` covers them:
+  those of an agent that is closed, that failed for good (its task attempt or its
+  role ended with it), or that was refused the turn they asked for
+  (`ACPChildSession.leavesMessagesUnanswered`).
+- `capabilities` and `state` follow the marker of the parent: they are written
+  after `endReplay`. The current announcement has `cwd: null` when the directory of
+  the agent is gone, and the first snapshot that finds it back reports it again.
+- When the resume of an open session fails, the client has dropped the state and the
+  `capabilities` of the children: they are written again, after the error and what
+  was held.
+- An agent that is closed asks nothing more: its pending requests are withdrawn
+  before its `idle`, and later ones are refused (`cancelRequests(sessionID:forGood:)`).
 - When a session closes, or the resume of one that was not open fails,
   `endSession` drops what is held, withdraws the requests, and writes nothing of
   the session until a resume opens it again (`openSession`).
 - It records what it wrote of the running turn (`ACPV2LiveTurn`). The runtime
   history holds no streaming text, running tool call, or live id, so the replay
   takes the ended turns from the history and repeats the running one from this
-  record.
+  record. A `user_message` opens a turn only when the last state is `idle`: one
+  for a sub-agent, sent meanwhile, has its place in the turn and its own id. A
+  child has a record of its own, which a `session_message` or an active state
+  opens, and `idle` empties.
 - A close waits for the replay in progress (`waitForReplayEnd`).
 - When the task waiting on a request is cancelled, it withdraws the request with
   `$/cancel_request` (v2 only).
@@ -3484,7 +3687,8 @@ not inferred per-operation patches. See `Docs/xcode.md` for host-rendering limit
 When `initialize.clientCapabilities.fs` advertises boolean `readTextFile` and/or
 `writeTextFile`, ACP injects a transient `ClientTextFileSystem` from ToolCore into
 the prompt task. Child tasks inherit the root session's access and epoch fence;
-no ACP types enter the neutral runtime and no new model, feature-process or
+for a client that reads child sessions, the request of a delegated agent names its
+own; no ACP types enter the neutral runtime and no new model, feature-process or
 persisted DTO is introduced. DirectToolExecutor still enforces the existing tool
 grants. Read capability routes `local.read` and `local.multiRead`; write
 capability routes `local.write`; both are required to route `local.edit`,

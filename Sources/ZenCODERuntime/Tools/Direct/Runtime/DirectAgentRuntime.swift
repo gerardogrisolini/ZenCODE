@@ -147,6 +147,11 @@ public struct DirectAgentToolResult: Sendable, Equatable {
     /// surface that shows the job with its call. As ``verification``, it lives
     /// in memory only.
     package let execJobRecordID: String?
+    /// Whether the turn was already cancelled when the call ended; `nil` for a
+    /// result the executor did not produce. The end of a call can be told long
+    /// after it: the ones that run together are told together. As
+    /// ``verification``, it lives in memory only.
+    package private(set) var endedAfterCancellation: Bool?
 
     public init(
         output: String,
@@ -180,7 +185,8 @@ public struct DirectAgentToolResult: Sendable, Equatable {
         fileChanges: [OperationFileChange] = [],
         elapsed: Duration? = nil,
         verification: FeatureInvocationVerification? = nil,
-        execJobRecordID: String?
+        execJobRecordID: String?,
+        endedAfterCancellation: Bool? = nil
     ) {
         self.output = output
         self.summary = summary
@@ -191,6 +197,7 @@ public struct DirectAgentToolResult: Sendable, Equatable {
         self.elapsed = elapsed
         self.verification = verification
         self.execJobRecordID = execJobRecordID
+        self.endedAfterCancellation = endedAfterCancellation
     }
 
     /// The display metadata of this result, without the tool payload: its
@@ -233,8 +240,17 @@ public struct DirectAgentToolResult: Sendable, Equatable {
             fileChanges: fileChanges,
             elapsed: elapsed,
             verification: verification,
-            execJobRecordID: id
+            execJobRecordID: id,
+            endedAfterCancellation: endedAfterCancellation
         )
+    }
+
+    /// The same result saying whether the turn was already cancelled when the
+    /// call ended.
+    package func ended(afterCancellation isAfter: Bool) -> DirectAgentToolResult {
+        var result = self
+        result.endedAfterCancellation = isAfter
+        return result
     }
 
     /// The same result with `modelOutput` and `fileChanges` replaced; a `nil`
@@ -269,7 +285,8 @@ public struct DirectAgentToolResult: Sendable, Equatable {
             fileChanges: fileChanges,
             elapsed: elapsed,
             verification: verification,
-            execJobRecordID: execJobRecordID
+            execJobRecordID: execJobRecordID,
+            endedAfterCancellation: endedAfterCancellation
         )
     }
 
@@ -542,6 +559,10 @@ public struct DirectSubAgentToolEvent: Sendable {
     /// The task graph of ``taskID``; `nil` without a claimed task. Runtime
     /// only: the same task ID in two graphs of one session is not one task.
     public let taskGraphID: String?
+    /// Whether the call failed because its turn was cancelled
+    /// (``DirectSubAgentRuntime/cancelAgentTurn(id:rootSessionID:)``): one that
+    /// failed before that, and is only told now, did not.
+    public let isCancelled: Bool
 
     public init(
         agentID: String,
@@ -551,7 +572,8 @@ public struct DirectSubAgentToolEvent: Sendable {
         rootSessionID: String? = nil,
         commentary: String? = nil,
         taskID: String? = nil,
-        taskGraphID: String? = nil
+        taskGraphID: String? = nil,
+        isCancelled: Bool = false
     ) {
         self.agentID = agentID
         self.agentName = agentName
@@ -561,7 +583,68 @@ public struct DirectSubAgentToolEvent: Sendable {
         self.commentary = commentary
         self.taskID = taskID
         self.taskGraphID = taskGraphID
+        self.isCancelled = isCancelled
     }
 }
 
 public typealias DirectSubAgentToolEventHandler = @Sendable (DirectSubAgentToolEvent) async -> Void
+
+/// One step of a delegated agent's live turn: its start, the text and the
+/// reasoning as the model streams them, and its end. The tool calls between
+/// them arrive as ``DirectSubAgentToolEvent``.
+///
+/// Every `thought`, `content`, and `contextWindow` lies between the
+/// `turnStarted` and the `turnEnded` of its ``executionRevision``. The two
+/// always come in pairs, except when the agent is closed: nothing follows a
+/// close, which the agent's snapshot reports.
+public struct DirectSubAgentStreamEvent: Sendable {
+    /// What the turn answers.
+    public enum TurnPrompt: Sendable, Equatable {
+        /// The prompt the agent was created with.
+        case assignment(String)
+        /// Live messages delivered to the agent, which the shared chat holds.
+        case sharedChat
+        /// Any other prompt queued for the agent.
+        case direct(String)
+    }
+
+    public enum Outcome: Sendable, Equatable {
+        case completed
+        /// The turn failed, with the description of its error.
+        case failed(String)
+        /// The turn alone was cancelled; the agent is still open.
+        case cancelled
+    }
+
+    public enum Kind: Sendable, Equatable {
+        case turnStarted(TurnPrompt)
+        /// A reasoning delta, as the model streamed it.
+        case thought(String)
+        /// A text delta, as the model streamed it.
+        case content(String)
+        case contextWindow(DirectAgentContextWindowStatus)
+        case turnEnded(Outcome)
+    }
+
+    public let agentID: String
+    /// The coordinator session the agent belongs to.
+    public let rootSessionID: String
+    /// The execution of the agent the event belongs to
+    /// (``DirectSubAgentRuntime/AgentSnapshot/executionRevision``).
+    public let executionRevision: UInt64
+    public let kind: Kind
+
+    public init(
+        agentID: String,
+        rootSessionID: String,
+        executionRevision: UInt64,
+        kind: Kind
+    ) {
+        self.agentID = agentID
+        self.rootSessionID = rootSessionID
+        self.executionRevision = executionRevision
+        self.kind = kind
+    }
+}
+
+public typealias DirectSubAgentStreamEventHandler = @Sendable (DirectSubAgentStreamEvent) async -> Void

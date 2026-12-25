@@ -286,7 +286,8 @@ extension DirectSubAgentRuntime {
             latestOutputRevision: agent.latestOutputRevision,
             latestError: agent.latestError,
             createdAt: agent.createdAt,
-            updatedAt: agent.updatedAt
+            updatedAt: agent.updatedAt,
+            workingDirectory: agent.workingDirectory
         )
     }
 }

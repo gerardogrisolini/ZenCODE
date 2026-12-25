@@ -57,6 +57,8 @@ package final class DirectExecJobRecord: Sendable {
     /// The call of the session's own agent that started the job; `nil` for a
     /// delegated agent's.
     package let rootToolCallID: String?
+    /// The delegated agent that started the job; `nil` for the session's own.
+    package let agentID: String?
     package let command: String
     /// The absolute path of the directory the job started in.
     package let workingDirectory: String
@@ -70,6 +72,7 @@ package final class DirectExecJobRecord: Sendable {
     init(
         rootSessionID: String,
         rootToolCallID: String?,
+        agentID: String?,
         command: String,
         workingDirectory: String,
         runtime: DirectExecJobRuntime,
@@ -78,6 +81,7 @@ package final class DirectExecJobRecord: Sendable {
     ) {
         self.rootSessionID = rootSessionID
         self.rootToolCallID = rootToolCallID
+        self.agentID = agentID
         self.command = command
         self.workingDirectory = workingDirectory
         self.runtime = runtime

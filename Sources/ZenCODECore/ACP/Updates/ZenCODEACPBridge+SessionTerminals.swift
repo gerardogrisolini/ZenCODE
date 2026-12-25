@@ -16,6 +16,9 @@
 //  reported before the first list that names it, and its end, after all of its
 //  output, before the list that drops it.
 //
+//  The process of an agent with a child session (`ACPChildSessions`) is a
+//  terminal of that session, and in the background of that one alone.
+//
 
 import Foundation
 import ToolCore
@@ -68,21 +71,48 @@ extension ZenCODEACPBridge {
 
     /// The body of the incarnation's writer: only one runs at a time.
     private func writePendingTerminalUpdates(sessionID: String, epoch: UInt64) async -> Bool {
-        guard liveSession(id: sessionID, epoch: epoch) != nil else { return false }
+        for job in liveSession(id: sessionID, epoch: epoch)?.terminals.takeNewJobs() ?? [] {
+            var agentID: String?
+            if let jobAgentID = job.agentID,
+               await childSessionID(ofAgent: jobAgentID, sessionID: sessionID, epoch: epoch) != nil {
+                agentID = jobAgentID
+            }
+            updateLiveSession(id: sessionID, epoch: epoch) { $0.terminals.add(job, agentID: agentID) }
+        }
         var didWriteOutput = false
-        for jobID in sessions[sessionID]?.terminals.jobIDsToWrite() ?? [] {
+        for jobID in liveSession(id: sessionID, epoch: epoch)?.terminals.jobIDs ?? [] {
             while liveSession(id: sessionID, epoch: epoch) != nil,
                   let update = sessions[sessionID]?.terminals.takeUpdate(ofJob: jobID) {
-                await writer.sendSessionUpdate(sessionID: sessionID, update: update.json)
+                if let agentID = update.agentID {
+                    await presentTerminal(update.json, ofAgent: agentID, sessionID: sessionID, epoch: epoch)
+                } else {
+                    await writer.sendSessionUpdate(sessionID: sessionID, update: update.json)
+                }
                 didWriteOutput = didWriteOutput || update.carriesOutput
                 guard update.isFollowed else { break }
             }
         }
         guard let session = liveSession(id: sessionID, epoch: epoch) else { return false }
         await presentActivity(sessionID: sessionID, epoch: epoch) {
-            $0.setBackgroundTerminalIDs(session.terminals.liveIDs)
+            $0.setBackgroundTerminalIDs(session.terminals.liveIDs())
         }
         return didWriteOutput
+    }
+
+    /// Writes `update` of a terminal in the child session of the agent `agentID`,
+    /// then the background list of that session if it changed with it.
+    private func presentTerminal(
+        _ update: JSONValue,
+        ofAgent agentID: String,
+        sessionID: String,
+        epoch: UInt64
+    ) async {
+        let liveIDs = sessions[sessionID]?.terminals.liveIDs(ofAgent: agentID) ?? []
+        updateChildSessions(sessionID: sessionID, epoch: epoch) { children in
+            children.presentTerminal(update, agentID: agentID)
+            children.setBackgroundTerminalIDs(liveIDs, agentID: agentID)
+        }
+        await writeSubAgentPresentation(sessionID: sessionID, epoch: epoch)
     }
 
     /// Stops the background processes of the live incarnation `epoch` of

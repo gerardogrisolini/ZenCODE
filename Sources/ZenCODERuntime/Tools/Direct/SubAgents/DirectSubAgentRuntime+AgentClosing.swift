@@ -11,28 +11,67 @@ import ToolCore
 extension DirectSubAgentRuntime {
     public func closeAgent(arguments: [String: JSONValue]) async throws -> String {
         guard let id = try resolveCloseTargetID(arguments: arguments),
-              let closing = mutateAgent(id, { agent in
-                  let task = agent.revokeWorkLoop()
-                  agent.pendingPrompts.removeAll()
-                  agent.pendingOperatorReplyFlags.removeAll()
-                  agent.pendingRelease = false
-                  agent.status = .closed
-                  agent.latestError = nil
-                  agent.prepareForTerminalRetention()
-                  agent.updatedAt = .now
-                  // Decided once, with the status change: whether this close
-                  // ends the role of a delegated coordinator, or another exit
-                  // (its failure or cancellation) already took that end over.
-                  let endsCoordination = takeOverCoordinationEnd(of: &agent)
-                  let releasedReservation = takeTasklessDelegationReservation(from: &agent)
-                  return (
-                      agent: agent,
-                      task: task,
-                      releasedReservation: releasedReservation,
-                      endsCoordination: endsCoordination
-                  )
-              }) else {
+              let output = try await closeRecord(id, where: { _ in true }) else {
             throw DirectSubAgentRuntimeError.missingArgument("id")
+        }
+        return output
+    }
+
+    @discardableResult
+    public func closeAgent(id: String) async -> Bool {
+        await closeAgent(id: id, where: { _ in true })
+    }
+
+    /// Closes the agent `id` of `rootSessionID` if there is a turn of it to
+    /// cancel, as ``cancelAgentTurn(id:rootSessionID:)`` reads it: for an agent
+    /// that ends with its turn, because it works on a task or is a delegated
+    /// coordinator.
+    ///
+    /// Returns `false`, changing nothing, for one that rests. That is decided
+    /// in the step that closes it, so a turn that ends meanwhile keeps its own
+    /// end: closing the agent then would undo what it did, and close the
+    /// sub-agents of a coordinator that no turn is waiting for.
+    public func closeAgentIfWorking(id: String, rootSessionID: String) async -> Bool {
+        await closeAgent(id: id, where: { $0.rootSessionID == rootSessionID && $0.hasTurnToCancel })
+    }
+
+    private func closeAgent(id: String, where predicate: (AgentRecord) -> Bool) async -> Bool {
+        do {
+            return try await closeRecord(id, where: predicate) != nil
+        } catch {
+            mutateAgent(id) { agent in
+                agent.latestError = "Unable to close delegated task attempt: \(error.localizedDescription)"
+                agent.updatedAt = .now
+            }
+            return false
+        }
+    }
+
+    /// Closes the agent `id` and returns what `agent.close` reports; `nil`,
+    /// changing nothing, when there is none or `predicate` rejects its record,
+    /// read in the same step that closes it.
+    private func closeRecord(_ id: String, where predicate: (AgentRecord) -> Bool) async throws -> String? {
+        guard let closing = mutateAgent(id, where: predicate, { agent in
+            let task = agent.revokeWorkLoop()
+            agent.pendingPrompts.removeAll()
+            agent.pendingRelease = false
+            agent.status = .closed
+            agent.latestError = nil
+            agent.prepareForTerminalRetention()
+            agent.updatedAt = .now
+            // Decided once, with the status change: whether this close
+            // ends the role of a delegated coordinator, or another exit
+            // (its failure or cancellation) already took that end over.
+            let endsCoordination = takeOverCoordinationEnd(of: &agent)
+            let releasedReservation = takeTasklessDelegationReservation(from: &agent)
+            return (
+                agent: agent,
+                task: task,
+                releasedReservation: releasedReservation,
+                endsCoordination: endsCoordination
+            )
+        }) else {
+            return nil
         }
         defer { pruneTerminalAgentRecords() }
 

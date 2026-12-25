@@ -31,13 +31,24 @@ extension ZenCODEACPBridge {
         _ change: (inout ACPSessionActivity) -> Bool
     ) async {
         observeTerminalsIfNeeded(sessionID: sessionID, epoch: epoch)
-        guard protocolVersion == .v2, let session = liveSession(id: sessionID, epoch: epoch) else { return }
+        await changeActivity(sessionID: sessionID, epoch: epoch, change)?.value
+    }
+
+    /// ``presentActivity(sessionID:epoch:_:)`` without waiting: the task that
+    /// writes the new state, whose place among the states is taken when this
+    /// returns; `nil` when the client is owed none.
+    func changeActivity(
+        sessionID: String,
+        epoch: UInt64,
+        _ change: (inout ACPSessionActivity) -> Bool
+    ) -> Task<Void, Never>? {
+        guard protocolVersion == .v2, let session = liveSession(id: sessionID, epoch: epoch) else { return nil }
         var activity = session.activity
         let isOwed = change(&activity)
         sessions[sessionID]?.activity = activity
-        guard isOwed else { return }
+        guard isOwed else { return nil }
         let update = activity.update
-        await writeInActivityOrder(sessionID: sessionID, epoch: epoch) { writer in
+        return enqueueInActivityOrder(sessionID: sessionID, epoch: epoch) { writer in
             await writer.sendSessionUpdate(sessionID: sessionID, update: update)
         }
     }
@@ -49,30 +60,51 @@ extension ZenCODEACPBridge {
         epoch: UInt64,
         _ write: @escaping @Sendable (ACPWriter) async -> Void
     ) async {
-        guard let session = liveSession(id: sessionID, epoch: epoch) else { return }
+        await enqueueInActivityOrder(sessionID: sessionID, epoch: epoch, write)?.value
+    }
+
+    /// ``writeInActivityOrder(sessionID:epoch:_:)`` without waiting for `write`,
+    /// whose place is taken when this returns. `nil` when the incarnation is no
+    /// longer the live one, and nothing is written.
+    ///
+    /// Every write waits for the one before it, and a delegated agent waits for
+    /// some of them: `write` must not wait for a turn, for an answer of the
+    /// client, or for the end of the session.
+    func enqueueInActivityOrder(
+        sessionID: String,
+        epoch: UInt64,
+        _ write: @escaping @Sendable (ACPWriter) async -> Void
+    ) -> Task<Void, Never>? {
+        guard let session = liveSession(id: sessionID, epoch: epoch) else { return nil }
         let previous = session.activityWriter
         let task = Task(name: "ZenCODE.ACP.activity-writer") { [writer] in
             await previous?.value
             await write(writer)
         }
         sessions[sessionID]?.activityWriter = task
-        await task.value
+        return task
     }
 
-    /// Reports what the session is doing now, whether or not it changed: the
-    /// current state of every row and of every terminal in the background, then
-    /// the state. For a client that resumes the session.
+    /// Reports what the session is doing now, whether or not it changed: every
+    /// child session and every row, then every terminal in the background, then
+    /// the state of the children, and the session's own last: a state names only
+    /// what was reported before it. For a client that resumes the session.
     ///
     /// The rows go through the one writer of the session's rows, so a row that
     /// reached its final state meanwhile is not reported as running again.
     func presentCurrentActivity(sessionID: String, epoch: UInt64) async {
         guard protocolVersion == .v2, liveSession(id: sessionID, epoch: epoch) != nil else { return }
+        sessions[sessionID]?.childSessions.repeatAnnouncements()
         sessions[sessionID]?.subAgentRows.repeatDetachedToolCalls()
         await writeSubAgentPresentation(sessionID: sessionID, epoch: epoch)
         if liveSession(id: sessionID, epoch: epoch) != nil {
             sessions[sessionID]?.terminals.repeatAll()
         }
         await writeTerminals(sessionID: sessionID, epoch: epoch)
+        if liveSession(id: sessionID, epoch: epoch) != nil {
+            sessions[sessionID]?.childSessions.repeatStates()
+        }
+        await writeSubAgentPresentation(sessionID: sessionID, epoch: epoch)
         await presentActivity(sessionID: sessionID, epoch: epoch) { _ in true }
     }
 
@@ -167,7 +199,8 @@ extension ZenCODEACPBridge {
     }
 
     /// Follows a permission request of the session's own agent that is about to
-    /// be written. One of a delegated agent does not block the foreground.
+    /// be written. One of a delegated agent does not block the foreground: it is
+    /// the turn of that agent that waits.
     func foregroundWillAskPermission(_ request: AgentToolAuthorizationRequest) async {
         guard protocolVersion == .v2, request.delegatedIdentity == nil,
               let sessionID = request.sessionID,
@@ -213,7 +246,7 @@ extension ZenCODEACPBridge {
 
     /// The agents of `agents` that `toolCall`, an `agent.wait`, waits for: the
     /// ones it names, or every one with work to do.
-    private static func agentIDs(
+    static func agentIDs(
         awaitedBy toolCall: DirectAgentToolCall,
         among agents: [DirectSubAgentRuntime.AgentSnapshot]
     ) -> Set<String> {
@@ -226,18 +259,5 @@ extension ZenCODEACPBridge {
                 : [agent.id, agent.name, agent.taskID].compactMap { $0?.lowercased() }.contains(where: identifiers.contains)
         }
         return Set(awaited.map(\.id))
-    }
-
-    // MARK: - Background
-
-    /// Brings the background list to what the client was told of the session's
-    /// sub-agents. Called once their updates are written: the client knows
-    /// every call the list names, and the final state of every call that left
-    /// it.
-    func presentBackgroundWork(sessionID: String, epoch: UInt64) async {
-        guard let session = liveSession(id: sessionID, epoch: epoch) else { return }
-        await presentActivity(sessionID: sessionID, epoch: epoch) {
-            $0.setDetachedToolCalls(session.subAgentRows.detachedToolCalls)
-        }
     }
 }

@@ -14,6 +14,23 @@ extension AgentCoreSessionRunner {
         return await backend.closeSubAgent(id: id)
     }
 
+    /// Closes a delegated agent whose turn can still be cancelled; `false`, when
+    /// there was nothing to cancel, leaves it as it is (see
+    /// ``DirectSubAgentRuntime/closeAgentIfWorking(id:rootSessionID:)``).
+    package func closeSubAgentIfWorking(id: String, rootSessionID: String) async -> Bool {
+        guard let backend else { return false }
+        return await backend.closeSubAgentIfWorking(id: id, rootSessionID: rootSessionID)
+    }
+
+    /// Cancels the running turn of a delegated agent without a task and leaves
+    /// the agent open; `false` when there was nothing to cancel, or when the
+    /// agent must be closed instead (see
+    /// ``DirectSubAgentRuntime/cancelAgentTurn(id:rootSessionID:)``).
+    package func cancelSubAgentTurn(id: String, rootSessionID: String) async -> Bool {
+        guard let backend else { return false }
+        return await backend.cancelSubAgentTurn(id: id, rootSessionID: rootSessionID)
+    }
+
     public func interruptSubAgents(rootSessionID: String) async -> Int {
         guard let backend else { return 0 }
         return await backend.interruptSubAgents(rootSessionID: rootSessionID)
@@ -51,6 +68,18 @@ extension AgentCoreSessionRunner {
     ) async {
         subAgentToolEventHandler = handler
         await backend?.updateSubAgentToolEventHandler(handler)
+    }
+
+    /// Sets the handler the backend calls, and awaits, for every step of a
+    /// delegated agent's live turn (``DirectSubAgentStreamEvent``); the runner
+    /// hands it on as it does the tool one. Without it (`nil`, the default)
+    /// the delegated turns stream nothing. It holds the agents back until it
+    /// returns, so only a surface that shows their text installs it.
+    package func updateSubAgentStreamEventHandler(
+        _ handler: DirectSubAgentStreamEventHandler?
+    ) async {
+        subAgentStreamEventHandler = handler
+        await backend?.updateSubAgentStreamEventHandler(handler)
     }
 
     public func sharedChatParticipants(

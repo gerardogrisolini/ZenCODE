@@ -134,6 +134,9 @@ extension ZenCODEACPBridge {
             epoch: incarnation.epoch,
             slotID: incarnation.slotID,
             selectedAgent: selectedAgent,
+            childSessions: ACPChildSessions(
+                rootSessionID: configuration.sessionID, protocolVersion: protocolVersion
+            ),
             controller: incarnation.controller
         )
         session.baseAllowedToolNames = baseAllowedToolNames
@@ -169,6 +172,8 @@ extension ZenCODEACPBridge {
             presentedSharedChatMessages: live.presentedSharedChatMessages,
             sharedChatPresentationStart: live.sharedChatPresentationStart,
             subAgentRows: live.subAgentRows,
+            childSessions: live.childSessions,
+            childPipelines: live.childPipelines,
             subAgentObserver: live.subAgentObserver,
             subAgentWriter: live.subAgentWriter,
             taskGraphObserver: live.taskGraphObserver,
@@ -190,8 +195,10 @@ extension ZenCODEACPBridge {
         session.clientSystemPrompt = live.clientSystemPrompt
         // And the workspace roots the client added: the incarnation's too.
         session.additionalDirectories = live.additionalDirectories
-        // And what an ACP v2 client knows of the incarnation: its activity and
-        // the messages it inserted.
+        // And what an ACP v2 client knows of the incarnation: its activity, the
+        // messages it inserted, and the ones on their way to a sub-agent.
+        session.promptedSharedChatMessageIDs = live.promptedSharedChatMessageIDs
+        session.sharedChatMentionDelivery = live.sharedChatMentionDelivery
         session.activity = live.activity
         session.activityWriter = live.activityWriter
         session.terminals = live.terminals

@@ -174,11 +174,98 @@ struct ACPSubAgentRowPresentationTests {
         #expect(Self.drain(&rows) == ["agent_message_chunk"])
     }
 
+    /// A message the client already shows has no form of its own: it goes on
+    /// waiting for the next row, and only the end of the agent drops it.
+    @Test
+    func aMessageTheClientShowsGoesOnlyIntoARow() {
+        func message(_ text: String) -> AgentSharedChat.Message {
+            AgentSharedChat.Message(
+                roomID: "s", sender: .init(id: "operator", name: "operator", kind: .operator), recipientIDs: ["w"], text: text
+            )
+        }
+        let idle = Self.snapshot(.idle, execution: 1, completed: 1, output: "Done")
+        for end in [Self.snapshot(.closed, execution: 1, completed: 1), Self.snapshot(.queued, execution: 1, completed: 1)] {
+            var rows = ACPSubAgentRowPresentation()
+            _ = rows.apply([idle], isComplete: true)
+            _ = Self.drain(&rows)
+            for index in 0...AgentSharedChat.maximumMailboxMessages {
+                rows.place(message("\(index)"), text: "M\(index)", update: nil, agentIDs: ["w"])
+            }
+            #expect(!rows.hasWaitingMessages, "none of them is to be written on its own")
+            rows.releaseWaitingMessages(except: [])
+            #expect(!rows.hasPendingUpdates)
+            _ = rows.apply([end], isComplete: true)
+            // As many as the mailbox of the agent holds: the first is gone.
+            let texts = (1...AgentSharedChat.maximumMailboxMessages).map { "M\($0)" }.joined(separator: "\n\n")
+            #expect(Self.drain(&rows) == (end.status == .closed ? [] : ["tool_call acp:work:w:2 pending \(texts)"]))
+        }
+
+        // An agent that cannot run any more has no next row.
+        var rows = ACPSubAgentRowPresentation()
+        rows.place(message("Hi"), text: "Hi", update: nil, agentIDs: [])
+        #expect(!rows.hasPendingUpdates)
+    }
+
     @Test
     func anExecutionThatEndedBeforeTheIncarnationHasNoRow() {
         var rows = ACPSubAgentRowPresentation(startedAt: Date())
         let old = Date(timeIntervalSinceNow: -60)
         _ = rows.apply([Self.snapshot(.closed, execution: 3, completed: 3, output: "Old", updatedAt: old)], isComplete: true)
         #expect(!rows.hasPendingUpdates)
+    }
+
+    // MARK: - Child sessions
+
+    /// The row of an agent with a child session links to it in every update, and
+    /// says how the execution ended; the rest is read there.
+    @Test
+    func aRowOfAChildSessionIsItsLinkAndItsAnswer() {
+        var rows = ACPSubAgentRowPresentation()
+        var contents: [JSONValue?] = []
+        func drain() {
+            while let pending = rows.takeUpdate() {
+                rows.didWrite(pending, delivered: true)
+                contents.append(pending.update.objectValue?["content"])
+            }
+        }
+        _ = rows.apply([Self.snapshot(.running, execution: 1)], childSessionIDs: ["w": "s#w"], isComplete: true)
+        drain()
+        _ = rows.apply([Self.snapshot(.idle, execution: 1, completed: 1, output: "Built")], isComplete: true)
+        drain()
+        let link = JSONValue.object(["type": .string("session"), "sessionId": .string("s#w")])
+        #expect(contents == [
+            .array([link]),
+            .array([link, .object([
+                "type": .string("content"),
+                "content": .object(["type": .string("text"), "text": .string("Built")]),
+            ])]),
+        ])
+    }
+
+    /// While the child session shows the execution running, no snapshot ends its
+    /// row, but for its answer: the end is told by the child, with its reason.
+    @Test(arguments: [
+        (DirectSubAgentStreamEvent.Outcome.cancelled, "failed Turn cancelled by the operator."),
+        (.failed("The model is gone."), "failed The model is gone."),
+        (.failed(""), "failed Interrupted."),
+        (.completed, "completed"),
+    ])
+    func aRowEndsWithTheChildItLinksTo(outcome: DirectSubAgentStreamEvent.Outcome, end: String) {
+        var rows = ACPSubAgentRowPresentation()
+        _ = rows.apply([Self.snapshot(.running, execution: 1)], isComplete: true)
+        _ = Self.drain(&rows)
+        // Its turn is over, and more work waits already.
+        let ended = [Self.snapshot(.queued, execution: 1)]
+        #expect(rows.apply(ended, runningRevisions: ["w": 1], isComplete: true).isEmpty)
+        #expect(Self.drain(&rows) == ["tool_call acp:work:w:2 pending"])
+        rows.endRow(ofAgent: "w", revision: 1, outcome: outcome)
+        rows.endRow(ofAgent: "w", revision: 1, outcome: .completed)
+        rows.endRow(ofAgent: "other", revision: 1, outcome: .completed)
+        #expect(Self.drain(&rows) == ["tool_call_update acp:work:w:1 \(end)"])
+
+        // The answer is only in the snapshot, which ends both.
+        let answered = Self.snapshot(.idle, execution: 2, completed: 2, output: "Built")
+        _ = rows.apply([answered], runningRevisions: ["w": 1], isComplete: true)
+        #expect(Self.drain(&rows) == ["tool_call_update acp:work:w:2 completed Built"])
     }
 }

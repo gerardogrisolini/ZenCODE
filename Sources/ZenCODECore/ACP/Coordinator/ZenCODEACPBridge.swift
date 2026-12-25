@@ -106,6 +106,13 @@ public actor ZenCODEACPBridge {
         /// `ACPSharedChatPresentation.swift`). Presentation only: the room's
         /// mailboxes are never drained for it.
         var presentedSharedChatMessages: [UUID: Date] = [:]
+        /// The messages an ACP v2 prompt is sending to a sub-agent, by id: the
+        /// client shows them already. Recorded before the room has the message,
+        /// which a reader can meet at once, and only until it has its place.
+        var promptedSharedChatMessageIDs: Set<UUID> = []
+        /// The delivery of the latest of those prompts: the next one waits for
+        /// it, so the messages keep the order the prompts arrived in.
+        var sharedChatMentionDelivery: Task<Bool, Never>?
         /// The instant the incarnation started presenting the room: an older
         /// message (one a previous incarnation of the same session id may have
         /// seen) is never presented.
@@ -114,10 +121,17 @@ public actor ZenCODEACPBridge {
         /// they owe the client (see `ACPSubAgentRowPresentation.swift`). The
         /// incarnation's, like the observer and the writer below.
         var subAgentRows = ACPSubAgentRowPresentation()
+        /// The child sessions that show those sub-agents to a client that reads
+        /// them, and what they owe it (see `ZenCODEACPBridge+ChildSessions.swift`).
+        /// The incarnation's; empty while the client is not told of any.
+        var childSessions: ACPChildSessions
+        /// The one way out of each child session, by its id.
+        var childPipelines: [String: ACPPromptUpdatePipeline] = [:]
         /// Follows the sub-agent snapshots of the current backend, inside a
         /// prompt and outside one (see `ACPSubAgentObserver.swift`).
         var subAgentObserver: ACPSubAgentObserver?
-        /// The latest write of ``subAgentRows``: the next one waits for it.
+        /// The latest write of ``subAgentRows`` and ``childSessions``: the next
+        /// one waits for it.
         var subAgentWriter: Task<Void, Never>?
         /// The incarnation's observer of the session's task-graph events: it
         /// publishes the plan of a graph that changes while no prompt owns the
@@ -151,8 +165,9 @@ public actor ZenCODEACPBridge {
         /// (`state_update`). The incarnation's: a same-epoch reconstruction
         /// keeps it. Nothing of it is written on a v1 connection.
         var activity = ACPSessionActivity()
-        /// The latest write of ``activity``: the next one waits for it, so the
-        /// client receives the states in the order they changed.
+        /// The latest write of ``activity``, or of something a state can name:
+        /// the next one waits for it, so the client receives the states in the
+        /// order they changed.
         var activityWriter: Task<Void, Never>?
         /// The background processes of the session an ACP v2 client is told of
         /// (see `ZenCODEACPBridge+SessionTerminals.swift`). The incarnation's.
@@ -206,6 +221,11 @@ public actor ZenCODEACPBridge {
     var clientFileSystem: ACPClientFileSystem?
     /// The ACP version `initialize` selected for the connection.
     var protocolVersion = ACPProtocolVersion.v1
+    /// Whether the client reads the work of the delegated agents in child
+    /// sessions (``ACPChildSessions``): on ACP v2 always, and on v1 when it
+    /// declared `clientCapabilities.subagents`. Any other v1 client is told of
+    /// them in the rows of the session alone.
+    var exposesChildSessions = false
     /// Whether the client sent a request other than `initialize`: from then on
     /// the connection neither selects nor leaves ACP v2.
     var didReceiveOtherRequest = false

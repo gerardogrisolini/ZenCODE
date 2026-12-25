@@ -16,10 +16,22 @@ Release tags follow the strict `vX.Y.Z` contract described in
   editor nothing changes. Over v2, a prompt sent while a turn runs waits for its
   turn instead of being refused, the editor is told what the session is doing and
   which sub-agents and background processes still run, with the output of the
-  processes, and file diffs carry a Git patch where one can be built. Closing a
-  session stops its background processes. v2 has no client file system: ZenCODE
-  does not see what the editor has not saved. See the ACP v2 section of
-  `Docs/zen.md`.
+  processes, and file diffs carry a Git patch where one can be built. Each
+  sub-agent is a session of its own under the one that created it, with its
+  messages, text, reasoning, tool calls and diffs, permission requests, processes,
+  context use, and state as they happen; the main session keeps one row for each
+  execution, with a link to it and the final answer. The editor can stop one
+  sub-agent without stopping the others or the turn, and an editor that reopens
+  the session gets the turn each sub-agent is running. A prompt that starts with
+  the `@handle` of an active sub-agent goes to that agent at once, also while a
+  turn runs. Closing a session stops its background processes. v2 has no client file
+  system: ZenCODE does not see what the editor has not saved. See the ACP v2
+  section of `Docs/zen.md`.
+- **ACP:** a v1 editor that declares `clientCapabilities.subagents` also reads each
+  sub-agent as a session of its own, with its messages, text, tool calls, diffs,
+  permission requests, and state, and can stop one alone; what a sub-agent reads
+  and writes in the editor is asked in that session. Any other v1 editor receives
+  exactly what it did before. See "Sub-agents as Sessions" in `Docs/zen.md`.
 - **Feature authors:** a tool declares in `hostContract` what its host needs to
   know: whether to ask a preflight before each call, whether the call only reads
   or verifies the workspace, which files it edits, and whether it shares live
@@ -137,12 +149,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `preflight`.
 - **Integrators:** a `FeaturePersistentProcess` request with a timeout waits at
   most that long behind a request without one, then fails with `.timedOut`.
-- The CI now runs a single macOS job per run instead of 2, and runs it again by
-  itself when GitHub finds no runner for it within 15 minutes
-  (actions/runner-images#15291), up to 20 attempts; the same holds for the macOS
-  gate of a release. The `macos` job also checks the standalone features, and the
-  `standalone-features-macos` job no longer exists. The new workflow
-  `rerun-unacquired.yml` never runs a job again that ran and failed.
+- The CI now runs a single macOS job per run instead of 2, because GitHub cancels
+  a macOS job that finds no runner within 15 minutes
+  (actions/runner-images#15291). The `macos` job also checks the standalone
+  features, and the `standalone-features-macos` job no longer exists.
 
 ### Security
 
@@ -181,6 +191,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
   checkout's catalog already holds.
 - **Clean support directory** splits paths byte by byte, so a symbolic link
   before a name that starts with a combining mark is found and left in place.
+- A sub-agent that was closed while its answer to you was on its way stays closed:
+  it came back as idle or in standby. And a message sent to a sub-agent at the
+  moment it failed could make it run two turns at once.
 - **Xcode tools:** Xcode no longer asks again to allow the connection after you
   stop a call or after an ordinary error of a tool: ZenCODE used to close the
   connection it had. A `zen` that is terminated no longer leaves one open. Update

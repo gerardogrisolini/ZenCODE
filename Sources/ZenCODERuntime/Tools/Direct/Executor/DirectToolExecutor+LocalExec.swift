@@ -51,7 +51,8 @@ extension DirectToolExecutor {
             let owner = ToolCallHistory.owner(sessionID: sessionID, rootSessionID: sharedChatRootSessionID).map {
                 DirectExecJobRuntime.JobOwner(
                     rootSessionID: $0,
-                    rootToolCallID: $0 == sessionID ? toolCall.id : nil
+                    rootToolCallID: $0 == sessionID ? toolCall.id : nil,
+                    agentID: sharedChatSenderID
                 )
             }
             let launch = try await execJobRuntime.launchBackgroundJob(

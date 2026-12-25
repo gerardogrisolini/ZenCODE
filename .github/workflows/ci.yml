@@ -84,7 +84,6 @@ jobs:
   # that does not get one within 15 minutes, whatever `timeout-minutes` says
   # (actions/runner-images#15291), so every macOS job is one more chance that a
   # run fails without having run. Do not split it: add a step instead.
-  # rerun-unacquired.yml runs it again when no runner took it.
   macos:
     name: macOS (Xcode 27, Swift 6.4)
     # xcode-27 is GitHub's arm64 image with Xcode 27; see Docs/release.md.

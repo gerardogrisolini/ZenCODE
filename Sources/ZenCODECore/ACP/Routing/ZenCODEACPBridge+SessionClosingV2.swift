@@ -161,20 +161,24 @@ extension ZenCODEACPBridge {
     private func endWork(_ work: ClosingWork) async {
         let (sessionID, epoch) = (work.sessionID, work.epoch)
         await cancelWork(work.cancelled)
-        await writer.cancelRequests(sessionID: sessionID)
+        // Of its child sessions too: the answer of the close comes after the end
+        // of every request of the tree (`ACPWriter.endSession(_:)` ends the ones
+        // the agents make from here on).
+        await writer.cancelRequests(tree: sessionID)
         await sessionRunner.releaseSessionMCPOwnership(sessionID: sessionID, epoch: epoch)
         await work.taskGraphOffer?.value
         await waitForForeground { isForegroundFree(sessionID) }
         guard !isShutDown else { return }
         await waitForPromptHandlersToDrain(sessionID: sessionID, tokens: work.handlers)
         guard let session = liveSession(id: sessionID, epoch: epoch) else { return }
-        // The rows of the sub-agents end with the session, which the client
-        // knows: they get no state of their own.
+        // The rows and the child sessions of the sub-agents end with the session,
+        // which the client knows: they get no state of their own.
         session.subAgentObserver?.task.cancel()
         await session.subAgentObserver?.task.value
         _ = await sessionRunner.interruptSubAgents(rootSessionID: sessionID)
         // Nobody is left to start another process.
         await stopBackgroundProcesses(sessionID: sessionID, epoch: epoch)
+        await flushChildSessions(sessionID: sessionID, epoch: epoch)
         // A replay the close interrupted ends with its own request, and what it
         // held back belongs before the answer of the close.
         await writer.waitForReplayEnd(sessionID: sessionID)

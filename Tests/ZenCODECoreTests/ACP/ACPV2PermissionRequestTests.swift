@@ -59,11 +59,13 @@ private func delegated(_ request: AgentToolAuthorizationRequest) -> AgentToolAut
 
 private func params(
     _ request: AgentToolAuthorizationRequest,
-    clientKnowsCall: Bool = true
+    clientKnowsCall: Bool = true,
+    target: ACPPermissionTarget? = nil
 ) -> [String: JSONValue] {
     JSONValue.acpValue(from: ACPConsentHost.permissionParamsV2(
         for: request,
-        clientKnowsCall: clientKnowsCall
+        clientKnowsCall: clientKnowsCall,
+        target: target
     )).objectValue ?? [:]
 }
 
@@ -151,6 +153,25 @@ struct ACPV2PermissionRequestTests {
         #expect(params["title"] == text("[agent Worker] Run git"))
         #expect(params["description"]?.acpStringValue?.hasPrefix("```text\nRequested by Worker\n\n") == true)
         #expect(params["subject"]?.objectValue?["toolCallId"] == text("acp:tool:agent-1:call_1"))
+    }
+
+    /// In the child session of the agent the request names no agent: the session
+    /// does. The scope of a remembered refusal is still the agent.
+    @Test
+    func aDelegatedRequestOfAChildSessionIsItsOwn() throws {
+        let target = ACPPermissionTarget(sessionID: "child", toolCallID: "call_1#2", namesAgent: false)
+        let command = params(delegated(shellRequest()), target: target)
+        #expect(command["sessionId"] == text("child"))
+        #expect(command["title"] == text("Run git"))
+        #expect(command["description"]?.acpStringValue?.hasPrefix("```text\nDirectory:\n") == true)
+        #expect(command["subject"]?.objectValue?["toolCallId"] == text("call_1#2"))
+        let names = (command["options"]?.arrayValue ?? []).compactMap { $0.objectValue?["name"]?.stringValue }
+        #expect(names.last == "Reject the same program for this agent, folder and session")
+
+        let unknown = params(delegated(deleteRequest()), clientKnowsCall: false, target: target)
+        let toolCall = try #require(unknown["subject"]?.objectValue?["toolCall"]?.objectValue)
+        #expect(toolCall["toolCallId"] == text("call_1#2"))
+        #expect(toolCall["title"]?.stringValue?.contains("Worker") == false)
     }
 
     @Test

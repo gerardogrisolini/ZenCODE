@@ -54,6 +54,7 @@ extension ACPPromptQueue {
 
 struct ACPV2PromptTestSession: Sendable {
     let played: ACPSubAgentTestSession
+    var version = ACPProtocolVersion.v2
 
     var bridge: ZenCODEACPBridge { played.bridge }
     var transport: ACPWireRecordingTransport { played.transport }
@@ -61,8 +62,11 @@ struct ACPV2PromptTestSession: Sendable {
 
     /// Runs `body` with an open session, then checks that the whole wire keeps
     /// the rules of the protocol.
-    static func run(_ body: (ACPV2PromptTestSession) async throws -> Void) async throws {
-        try await ACPSubAgentTestSession.run(version: .v2) { played in
+    static func run(
+        isAssistant: Bool = false,
+        _ body: (ACPV2PromptTestSession) async throws -> Void
+    ) async throws {
+        try await ACPSubAgentTestSession.run(version: .v2, isAssistant: isAssistant) { played in
             let session = ACPV2PromptTestSession(played: played)
             // An event that never comes fails the test at its time limit: the
             // handlers it waits for end with the bridge.
@@ -74,14 +78,17 @@ struct ACPV2PromptTestSession: Sendable {
             try Task.checkCancellation()
             await session.settle()
             // A shutdown closes the transport: it ends nothing on the wire.
-            session.expectProtocolRules(endsIdle: await !session.bridge.isShutDown)
+            try session.expectProtocolRules(endsIdle: await !session.bridge.isShutDown)
         }
     }
 
     // MARK: - Sending
 
     func deliver(_ method: String, id: JSONValue? = nil, params: [String: JSONValue]) async throws -> Task<Void, Never> {
-        try await bridge.deliver(message(method, id: id, params: params))
+        let replays = params["replayFrom"].map { $0 != .null } ?? false
+        let childID = params["sessionId"]?.stringValue.flatMap { ACPChildSessionID.parse($0) == nil ? nil : $0 }
+        played.willSend(method, id: id?.numberValue.map(Int.init), replays: replays, childID: childID)
+        return try await bridge.deliver(message(method, id: id, params: params))
     }
 
     func message(_ method: String, id: JSONValue? = nil, params: [String: JSONValue] = [:]) -> [String: JSONValue] {
@@ -103,9 +110,17 @@ struct ACPV2PromptTestSession: Sendable {
         return try await deliver("session/prompt", id: .number(Double(id)), params: params)
     }
 
+    /// Sends a prompt with the content `blocks`, given as JSON.
     @discardableResult
-    func cancel() async throws -> Task<Void, Never> {
-        try await deliver("session/cancel", params: [:])
+    func prompt(blocks: String, id: Int) async throws -> Task<Void, Never> {
+        let content = try JSONDecoder().decode(JSONValue.self, from: Data(blocks.utf8))
+        return try await deliver("session/prompt", id: .number(Double(id)), params: ["prompt": content])
+    }
+
+    /// Cancels the turn of the session, or of its child session `childID`.
+    @discardableResult
+    func cancel(_ childID: String? = nil) async throws -> Task<Void, Never> {
+        try await deliver("session/cancel", params: childID.map { ["sessionId": .string($0)] } ?? [:])
     }
 
     @discardableResult
@@ -115,6 +130,7 @@ struct ACPV2PromptTestSession: Sendable {
 
     /// Answers the permission request `id` of the agent.
     func answerPermission(_ id: Int, _ optionID: String) async throws {
+        played.willSend(nil, id: id)
         try await bridge.deliver([
             "jsonrpc": .string("2.0"),
             "id": .number(Double(id)),
@@ -182,8 +198,9 @@ struct ACPV2PromptTestSession: Sendable {
         await transport.wait { trace(from: index).contains(line) }
     }
 
-    /// What the client received, one line per message, from the message at
-    /// `index` on:
+    /// What the client received of the session, one line per message, from the
+    /// message at `index` on, without what is told of its child sessions (see
+    /// ``tree(from:)``):
     ///
     /// - `inserted <id>`, `ok <id>`, `error <id> <code>`: a response;
     /// - `user <text>`, `text <text>`, `tool <id> <status>`: an update;
@@ -191,7 +208,12 @@ struct ACPV2PromptTestSession: Sendable {
     ///   list, when there is one, as ` [<id>, …]`: a state;
     /// - `ask <id>`: a permission request; `withdraw <id>`: its cancellation.
     func trace(from index: Int = 0) -> [String] {
-        transport.decodedMessages.dropFirst(index).compactMap(Self.line(of:))
+        transport.decodedMessages.dropFirst(index).filter { !isOfChild($0) }.compactMap(Self.line(of:))
+    }
+
+    private func isOfChild(_ message: [String: Any]) -> Bool {
+        guard let id = (message["params"] as? [String: Any])?["sessionId"] as? String else { return false }
+        return ACPChildSessionID.parse(id) != nil
     }
 
     /// The trace without what the turns show besides.
@@ -219,13 +241,13 @@ struct ACPV2PromptTestSession: Sendable {
         }
     }
 
-    private static func line(ofUpdate update: [String: Any]) -> String? {
+    static func line(ofUpdate update: [String: Any]) -> String? {
         switch update["sessionUpdate"] as? String {
         case "user_message":
             return "user \((update["content"] as? [[String: Any]])?.first?["text"] ?? "")"
         case "agent_message_chunk":
             return "text \((update["content"] as? [String: Any])?["text"] ?? "")"
-        case "tool_call_update":
+        case "tool_call", "tool_call_update":
             return "tool \(update["toolCallId"] ?? "") \(update["status"] ?? "")"
         case "state_update":
             let state = [update["state"], update["stopReason"]].compactMap { $0 as? String }.joined(separator: " ")
@@ -236,8 +258,11 @@ struct ACPV2PromptTestSession: Sendable {
         }
     }
 
-    private static func backgroundIDs(of update: [String: Any]) -> [String] {
-        (update["background"] as? [[String: Any]] ?? []).compactMap { $0["toolCallId"] as? String }
+    /// The rows and the child sessions of the background list.
+    static func backgroundIDs(of update: [String: Any]) -> [String] {
+        (update["background"] as? [[String: Any]] ?? []).compactMap { item in
+            (item["type"] as? String == "subagent" ? item["sessionId"] : item["toolCallId"]) as? String
+        }
     }
 
     /// The id the prompt `id` was answered with.
@@ -245,37 +270,52 @@ struct ACPV2PromptTestSession: Sendable {
         (transport.response(id: id)?["result"] as? [String: Any])?["messageId"] as? String
     }
 
-    func updates(_ kind: String) -> [[String: Any]] {
-        transport.sessionUpdates().filter { $0["sessionUpdate"] as? String == kind }
+    /// The updates of one kind of the session, or of its child `childID`.
+    func updates(_ kind: String, of childID: String? = nil) -> [[String: Any]] {
+        transport.sessionUpdates(of: childID ?? sessionID).filter { $0["sessionUpdate"] as? String == kind }
     }
 
     // MARK: - The rules
 
     /// Checks the rules every trace keeps, whatever happened: a request has one
     /// answer, an inserted message is reported once and with the id of its
-    /// answer, foreground intervals never overlap, a call does not change once
-    /// it is final, no call of a turn outlives it, and the background list names
-    /// only calls that are known and not final.
-    func expectProtocolRules(endsIdle: Bool) {
+    /// answer, it starts a turn unless it is for a sub-agent and a turn runs,
+    /// foreground intervals never overlap, a call does not change once it is
+    /// final, no call of a turn outlives it, and the background list names only
+    /// calls that are known and not final. The rules of the child sessions are
+    /// in ``ACPV2WireRules``.
+    func expectProtocolRules(endsIdle: Bool) throws {
+        try expectChildSessionRules(isWhole: endsIdle)
         var answered = Set<String>()
         var insertedIDs: [String] = []
         var reportedIDs: [String] = []
         var statuses: [String: String] = [:]
         var isActive = false
+        var startsTurn = false
         func isFinal(_ status: String?) -> Bool {
             ["completed", "failed", "cancelled"].contains(status)
         }
-        for message in transport.decodedMessages {
+        for message in transport.decodedMessages where !isOfChild(message) {
             if message["method"] == nil, let id = message["id"] {
                 #expect(answered.insert("\(id)").inserted, "\(id) is answered once")
                 if let messageID = (message["result"] as? [String: Any])?["messageId"] as? String {
                     insertedIDs.append(messageID)
                 }
             }
-            guard let update = (message["params"] as? [String: Any])?["update"] as? [String: Any] else { continue }
+            guard let params = message["params"] as? [String: Any],
+                  let update = params["update"] as? [String: Any] else { continue }
+            // Another session of the client has turns of its own.
+            guard params["sessionId"] as? String == sessionID else {
+                if update["sessionUpdate"] as? String == "user_message" {
+                    reportedIDs.append(update["messageId"] as? String ?? "")
+                }
+                continue
+            }
             switch update["sessionUpdate"] as? String {
             case "user_message":
-                #expect(!isActive, "a message is inserted between two turns")
+                #expect(!isActive || Self.isForSubAgent(update), "a prompt is inserted between two turns")
+                #expect(!startsTurn, "every message has a turn")
+                startsTurn = !isActive
                 reportedIDs.append(update["messageId"] as? String ?? "")
             case "tool_call_update":
                 let id = update["toolCallId"] as? String ?? ""
@@ -283,10 +323,12 @@ struct ACPV2PromptTestSession: Sendable {
                 statuses[id] = update["status"] as? String ?? statuses[id]
             case "state_update":
                 #expect(update["background"] != nil, "every state reports the background")
-                for id in Self.backgroundIDs(of: update) {
+                for id in Self.backgroundIDs(of: update) where ACPChildSessionID.parse(id) == nil {
                     #expect(["pending", "in_progress"].contains(statuses[id]), "\(id) is known and not final")
                 }
                 isActive = update["state"] as? String != "idle"
+                #expect(isActive || !startsTurn, "a message inserted while idle starts a turn")
+                startsTurn = false
                 let openIDs = statuses.filter { !$0.key.hasPrefix("acp:") && !isFinal($0.value) }.keys.sorted()
                 #expect(isActive || openIDs.isEmpty, "a turn ends the calls it started")
             default:
@@ -296,6 +338,16 @@ struct ACPV2PromptTestSession: Sendable {
         #expect(!isActive || !endsIdle, "the session ends idle")
         #expect(Set(reportedIDs).count == reportedIDs.count)
         #expect(Set(reportedIDs) == Set(insertedIDs))
+    }
+
+    /// Whether the `user_message` `update` starts with a mention that can name
+    /// a sub-agent.
+    private static func isForSubAgent(_ update: [String: Any]) -> Bool {
+        let texts = (update["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }
+        guard let mention = texts.first(where: { $0.hasPrefix("@") })?.split(whereSeparator: \.isWhitespace).first else {
+            return false
+        }
+        return !["@coordinator", "@all"].contains(mention.lowercased())
     }
 }
 

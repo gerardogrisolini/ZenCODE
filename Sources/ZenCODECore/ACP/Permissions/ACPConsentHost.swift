@@ -62,19 +62,26 @@ struct ACPConsentHost: ChatInteractionHost {
         // there is no call to announce either.
         guard !Task.isCancelled else { return nil }
         await presentation?.announce(request)
+        var target = ACPPermissionTarget(root: request)
+        if let presentation {
+            // An agent that is gone asks nothing.
+            guard let route = await presentation.route(request) else { return nil }
+            target = route
+        }
         let clientKnowsCall = await presentation?.knowsToolCall(request) ?? false
-        let decision = await askClient(request, clientKnowsCall: clientKnowsCall)
+        let decision = await askClient(request, clientKnowsCall: clientKnowsCall, target: target)
         await presentation?.settle(request, decision)
         return decision
     }
 
     private func askClient(
         _ request: AgentToolAuthorizationRequest,
-        clientKnowsCall: Bool
+        clientKnowsCall: Bool,
+        target: ACPPermissionTarget
     ) async -> ChatConsentDecision? {
         // The version is read now: the host can be older than `initialize`.
         guard await writer.protocolVersion == .v1 else {
-            return await askClientV2(request, clientKnowsCall: clientKnowsCall)
+            return await askClientV2(request, clientKnowsCall: clientKnowsCall, target: target)
         }
         let result: JSONValue?
         do {
@@ -82,12 +89,16 @@ struct ACPConsentHost: ChatInteractionHost {
                 method: "session/request_permission",
                 params: JSONValue.acpValue(from: Self.permissionParams(
                     for: request,
-                    clientKnowsCall: clientKnowsCall
+                    clientKnowsCall: clientKnowsCall,
+                    target: target
                 ))
             )
         } catch {
             return nil
         }
+        // The client answers what a child session asked also after its work was
+        // cancelled, and that answer permits nothing any more.
+        guard target.namesAgent || !Task.isCancelled else { return nil }
 
         switch Self.permissionOutcome(from: result) {
         case let .option(optionID):
@@ -122,26 +133,30 @@ struct ACPConsentHost: ChatInteractionHost {
     /// describes the call on its own
     /// (``selfDescribingToolCallFields(for:)``), the way the `tool_call` that
     /// announces a delegated call does.
+    ///
+    /// The session and the call are the ones of `target`: the root session's,
+    /// unless the agent that asks has a child session of its own.
     static func permissionParams(
         for request: AgentToolAuthorizationRequest,
-        clientKnowsCall: Bool
+        clientKnowsCall: Bool,
+        target: ACPPermissionTarget? = nil
     ) -> [String: Any] {
-        let sessionID = request.delegatedIdentity?.rootSessionID ?? request.sessionID ?? ""
+        let target = target ?? ACPPermissionTarget(root: request)
         var toolCall = clientKnowsCall
-            ? consentOnlyToolCallFields(for: request)
-            : selfDescribingToolCallFields(for: request)
+            ? consentOnlyToolCallFields(for: request, target: target)
+            : selfDescribingToolCallFields(for: request, target: target)
         toolCall["status"] = "pending"
         toolCall["content"] = [
             [
                 "type": "content",
                 "content": [
                     "type": "text",
-                    "text": permissionText(for: request)
+                    "text": permissionText(for: request, namesAgent: target.namesAgent)
                 ]
             ]
         ]
         return [
-            "sessionId": sessionID,
+            "sessionId": target.sessionID,
             "options": [
                 [
                     "optionId": "allow_once",
@@ -182,10 +197,14 @@ struct ACPConsentHost: ChatInteractionHost {
     /// For a destructive request, the consent host knows the working directory
     /// but not a target file either, so it announces `other` without locations
     /// rather than presenting (for example) a push as deleting the workspace.
+    ///
+    /// `target` is where the request goes: the root session, unless the agent
+    /// has a child session of its own.
     static func delegatedToolCallAnnouncement(
-        for request: AgentToolAuthorizationRequest
+        for request: AgentToolAuthorizationRequest,
+        target: ACPPermissionTarget? = nil
     ) -> [String: Any] {
-        var update = selfDescribingToolCallFields(for: request)
+        var update = selfDescribingToolCallFields(for: request, target: target)
         update["sessionUpdate"] = "tool_call"
         update["name"] = request.toolName
         let kind: ACPToolKind = request.kind == "execute" ? .execute : .other
@@ -213,10 +232,11 @@ struct ACPConsentHost: ChatInteractionHost {
     /// id alone, so the request reaches the row without changing any of its
     /// fields.
     static func consentOnlyToolCallFields(
-        for request: AgentToolAuthorizationRequest
+        for request: AgentToolAuthorizationRequest,
+        target: ACPPermissionTarget? = nil
     ) -> [String: Any] {
         [
-            "toolCallId": toolCallID(for: request)
+            "toolCallId": target?.toolCallID ?? toolCallID(for: request)
         ]
     }
 
@@ -226,11 +246,12 @@ struct ACPConsentHost: ChatInteractionHost {
     /// not know and the `tool_call` that announces it share them. No `kind`:
     /// the call keeps the one it was announced with.
     static func selfDescribingToolCallFields(
-        for request: AgentToolAuthorizationRequest
+        for request: AgentToolAuthorizationRequest,
+        target: ACPPermissionTarget? = nil
     ) -> [String: Any] {
         [
-            "toolCallId": toolCallID(for: request),
-            "title": permissionTitle(for: request),
+            "toolCallId": target?.toolCallID ?? toolCallID(for: request),
+            "title": permissionTitle(for: request, namesAgent: target?.namesAgent ?? true),
             "locations": [
                 [
                     "path": request.workingDirectory
@@ -276,8 +297,9 @@ struct ACPConsentHost: ChatInteractionHost {
     /// request's own readable title otherwise (`local.delete: Delete /x`), the
     /// title alone when it already starts with the tool's name, and, for a
     /// delegated agent's request, the agent first, as its tool calls are
-    /// titled (`[agent Worker] local.exec swift build`).
-    private static func permissionTitle(for request: AgentToolAuthorizationRequest) -> String {
+    /// titled (`[agent Worker] local.exec swift build`), unless its own session
+    /// asks (`namesAgent`).
+    private static func permissionTitle(for request: AgentToolAuthorizationRequest, namesAgent: Bool) -> String {
         let isShellCommand = isShellCommand(request)
         let operation = isShellCommand ? request.command : request.titleWithoutDelegatedAgent
         let title: String
@@ -286,16 +308,17 @@ struct ACPConsentHost: ChatInteractionHost {
         } else {
             title = operation
         }
-        guard let identity = request.delegatedIdentity else { return title }
+        guard namesAgent, let identity = request.delegatedIdentity else { return title }
         return ACPToolCallPresentation.delegatedTitle(
             agentName: request.delegatedAgentName?.nilIfBlank ?? identity.agentID,
             title: title
         )
     }
 
-    /// The text of the request: the delegated agent that asks, when one does,
-    /// then the directory and the command.
-    static func permissionText(for request: AgentToolAuthorizationRequest) -> String {
+    /// The text of the request: the delegated agent that asks, when one does and
+    /// the session does not say it (`namesAgent`), then the directory and the
+    /// command.
+    static func permissionText(for request: AgentToolAuthorizationRequest, namesAgent: Bool = true) -> String {
         let operation = """
         Directory:
         \(request.workingDirectory)
@@ -303,7 +326,7 @@ struct ACPConsentHost: ChatInteractionHost {
         Command:
         \(request.command)
         """
-        guard let identity = request.delegatedIdentity else { return operation }
+        guard namesAgent, let identity = request.delegatedIdentity else { return operation }
         let agent = request.delegatedAgentName?.nilIfBlank ?? identity.agentID
         return "Requested by \(agent)\n\n" + operation
     }

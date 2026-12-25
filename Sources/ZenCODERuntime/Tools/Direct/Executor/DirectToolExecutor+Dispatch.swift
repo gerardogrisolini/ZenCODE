@@ -91,7 +91,9 @@ extension DirectToolExecutor {
                 )
             }
         }
-        let evidencedResult = baseResult.replacing(fileChanges: recorder.changes)
+        let evidencedResult = baseResult
+            .replacing(fileChanges: recorder.changes)
+            .ended(afterCancellation: Task.isCancelled)
         let deliveredResult = await deliveringInlineSharedChatMessages(
             evidencedResult,
             sessionID: sessionID

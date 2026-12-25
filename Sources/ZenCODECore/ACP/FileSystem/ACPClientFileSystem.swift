@@ -34,14 +34,20 @@ final class ACPClientFileSystem: Sendable {
         return .init(writer: writer, canRead: read, canWrite: write)
     }
 
+    /// The operations of the session `sessionID`. `requester`, when there is one,
+    /// names the session of whoever starts an operation, in its task: a delegated
+    /// agent uses the files of the session that created it.
     func access(
-        sessionID: String,
+        sessionID rootSessionID: String,
+        requester: (@Sendable () async -> String)? = nil,
         isValid: @escaping @Sendable () async -> Bool
     ) -> ClientTextFileSystem {
         let read: ClientTextFileSystem.Read = { path in
-            try await self.read(path, sessionID: sessionID, isValid: isValid)
+            let sessionID = await requester?() ?? rootSessionID
+            return try await self.read(path, sessionID: sessionID, isValid: isValid)
         }
         let write: ClientTextFileSystem.Write = { path, contents in
+            let sessionID = await requester?() ?? rootSessionID
             try await self.fileLeases.withLease(sessionID: path.standardizedFileURL.path) {
                 var before: String?
                 var fileIsNew = false
@@ -67,7 +73,8 @@ final class ACPClientFileSystem: Sendable {
             }
         }
         let edit: ClientTextFileSystem.Edit = { path, transform in
-            try await self.fileLeases.withLease(sessionID: path.standardizedFileURL.path) {
+            let sessionID = await requester?() ?? rootSessionID
+            return try await self.fileLeases.withLease(sessionID: path.standardizedFileURL.path) {
                 let before = try await self.read(path, sessionID: sessionID, isValid: isValid)
                 let after = try transform(before)
                 try await self.commit(
@@ -204,9 +211,30 @@ extension ZenCODEACPBridge {
     /// (`ClientTextFileSystem.$current`), so their writes reach the editor's
     /// buffers instead of the disk, and a request made after the session
     /// closed is cancelled.
+    ///
+    /// The delegated agents those turns create use it too. What one with a child
+    /// session asks is a request of that session.
     func clientTextFileSystem(sessionID: String, epoch: UInt64) -> ClientTextFileSystem? {
-        clientFileSystem?.access(sessionID: sessionID) { [weak self] in
+        var requester: (@Sendable () async -> String)?
+        if exposesChildSessions {
+            requester = { [weak self] in
+                await self?.fileRequestSessionID(sessionID: sessionID, epoch: epoch) ?? sessionID
+            }
+        }
+        return clientFileSystem?.access(sessionID: sessionID, requester: requester) { [weak self] in
             await self?.canUseClientFileSystem(sessionID: sessionID, epoch: epoch) == true
         }
+    }
+
+    /// The session whose tool asks for a file in this task: the child session of
+    /// the delegated agent whose turn runs it, announced when this returns, or
+    /// `sessionID` for the session's own agent and for an agent without one.
+    private func fileRequestSessionID(sessionID: String, epoch: UInt64) async -> String {
+        guard let agentID = DelegatedAgentContext.agentID,
+              let childID = await childSessionID(ofAgent: agentID, sessionID: sessionID, epoch: epoch) else {
+            return sessionID
+        }
+        await writeSubAgentPresentation(sessionID: sessionID, epoch: epoch)
+        return childID
     }
 }

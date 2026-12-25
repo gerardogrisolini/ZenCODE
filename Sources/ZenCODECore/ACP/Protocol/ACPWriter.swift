@@ -16,7 +16,7 @@ public actor ACPWriter {
     public typealias Sink = @Sendable (Data) -> Void
 
     /// A request the client has not answered.
-    private struct PendingRequest {
+    struct PendingRequest {
         let continuation: CheckedContinuation<JSONValue?, Error>
         /// The session the request is about, if any.
         let sessionID: String?
@@ -26,36 +26,52 @@ public actor ACPWriter {
         var isWritten: Bool
     }
 
-    /// A message the replay of its session holds back.
-    private enum HeldMessage {
-        /// A `session/update`, already in the shape of the connection.
-        case update(JSONValue)
+    /// A message a replay holds back.
+    enum HeldMessage {
+        /// A `session/update` of the session `sessionID`, already in the shape
+        /// of the connection.
+        case update(JSONValue, sessionID: String)
         case notification(JSONValue)
         case request(key: String, payload: Data)
+        /// Nothing more is told of this child session: what comes before is.
+        case removal(childID: String)
     }
 
+    // For a client that reads child sessions, a session and its children are one
+    // tree (`ACPChildSessionID`): what follows is kept by the id of the root, the
+    // session the client opened, so what is held back, or ended, is so for all
+    // of it, and the messages of the tree keep one order.
+
     private var nextRequestID = 1
-    private var pendingRequests: [String: PendingRequest] = [:]
+    var pendingRequests: [String: PendingRequest] = [:]
     /// The version of the connection. Nothing below changes what a v1
-    /// connection writes.
-    private var version = ACPProtocolVersion.v1
-    /// The messages held back, in arrival order, by session id. A session has
+    /// connection writes, but for the child sessions.
+    private(set) var version = ACPProtocolVersion.v1
+    /// Whether the client reads the child sessions of a root: on ACP v2 always,
+    /// on v1 when it declared it. No child is ever named to any other client.
+    private(set) var writesChildSessions = false
+    /// The messages held back, in arrival order, by root session. A session has
     /// an entry exactly while its history is being replayed on a v2
     /// connection.
-    private var heldMessages: [String: [HeldMessage]] = [:]
-    private var replayEndWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
-    /// What the client was told of the turn each session is running, by session
-    /// id: only on a v2 connection, and only while there is something of it.
-    private var liveTurns: [String: ACPV2LiveTurn] = [:]
-    /// The sessions of a v2 connection that ended: nothing of them is written
-    /// until ``openSession(_:)``.
-    private var endedSessionIDs: Set<String> = []
+    var heldMessages: [String: [HeldMessage]] = [:]
+    var replayEndWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
+    /// What the client was told of the turn each root session is running: only
+    /// on a v2 connection, and only while there is something of it.
+    var liveTurns: [String: ACPV2LiveTurn] = [:]
+    /// The child sessions the client was told of, by root session.
+    var childAnnouncements: [String: ACPChildAnnouncements] = [:]
+    /// The root sessions of a v2 connection that ended: nothing of them, or of
+    /// their children, is written until ``openSession(_:)``.
+    var endedSessionIDs: Set<String> = []
+    /// The child sessions that can ask the client nothing more: their agents
+    /// are gone.
+    var silentSessionIDs: Set<String> = []
     private let sink: Sink
     /// Latches on `close()`. Once set nothing is ever written again: late
     /// prompt results, buffered session updates, tool-call events and error
     /// responses are dropped instead of reaching a transport the host already
     /// considers closed.
-    private var isClosed = false
+    private(set) var isClosed = false
 
     public init(sink: Sink? = nil) {
         self.sink = sink ?? { data in
@@ -82,9 +98,11 @@ public actor ACPWriter {
         }
     }
 
-    /// Selects the version the connection speaks; `initialize` does.
-    func use(_ version: ACPProtocolVersion) {
+    /// Selects the version the connection speaks, and, on ACP v1, whether its
+    /// client reads child sessions; `initialize` does.
+    func use(_ version: ACPProtocolVersion, exposesChildSessions: Bool = false) {
         self.version = version
+        writesChildSessions = version == .v2 || exposesChildSessions
     }
 
     /// The version of the connection. A request whose params differ between the
@@ -121,7 +139,15 @@ public actor ACPWriter {
         // written to the host.
         let payload = try JSONEncoder().encode(requestObject)
         let sessionID = params.objectValue?["sessionId"]?.acpStringValue
-        if let sessionID, endedSessionIDs.contains(sessionID) {
+        let rootSessionID = sessionID.map(ACPChildSessionID.rootSessionID(of:))
+        if let sessionID, let rootSessionID,
+           endedSessionIDs.contains(rootSessionID) || silentSessionIDs.contains(sessionID) {
+            throw ACPError.sessionNotFound(sessionID)
+        }
+        // On ACP v1 the end of a root takes its children away
+        // (``endChildSessions(_:of:)``), and nothing else.
+        if version == .v1, writesChildSessions, let sessionID, let rootSessionID, sessionID != rootSessionID,
+           childAnnouncements[rootSessionID]?.contains(sessionID) != true {
             throw ACPError.sessionNotFound(sessionID)
         }
         return try await withTaskCancellationHandler {
@@ -130,12 +156,12 @@ public actor ACPWriter {
                     continuation.resume(throwing: CancellationError())
                     return
                 }
-                if let sessionID, heldMessages[sessionID] != nil {
+                if let rootSessionID, heldMessages[rootSessionID] != nil {
                     pendingRequests[key] = PendingRequest(continuation: continuation, sessionID: sessionID, isWritten: false)
-                    heldMessages[sessionID]?.append(.request(key: key, payload: payload))
+                    heldMessages[rootSessionID]?.append(.request(key: key, payload: payload))
                 } else {
                     pendingRequests[key] = PendingRequest(continuation: continuation, sessionID: sessionID, isWritten: true)
-                    write(payload)
+                    writeRequest(payload, sessionID: sessionID)
                 }
             }
         } onCancel: {
@@ -193,15 +219,33 @@ public actor ACPWriter {
     }
 
     /// Cancels every request of `sessionID` the client has not answered, for a
-    /// v2 session that closes: `$/cancel_request` is on the wire when this
-    /// returns, also for a request whose task is not known to be cancelled yet.
-    /// One a replay still holds back never reached the client, so nothing is
-    /// written for it.
-    func cancelRequests(sessionID: String) {
+    /// child session whose work ended: `$/cancel_request` is on the wire when
+    /// this returns, also for a request whose task is not known to be cancelled
+    /// yet. One a replay still holds back never reached the client, so nothing
+    /// is written for it, and nothing is on ACP v1: its client answers by itself,
+    /// and finds nobody. `forGood` refuses the ones that come later too.
+    func cancelRequests(sessionID: String, forGood: Bool = false) {
+        guard writesChildSessions else {
+            return
+        }
+        if forGood {
+            silentSessionIDs.insert(sessionID)
+        }
+        cancelRequests { $0 == sessionID }
+    }
+
+    /// ``cancelRequests(sessionID:forGood:)`` for `rootSessionID`, which closes,
+    /// and all of its child sessions.
+    func cancelRequests(tree rootSessionID: String) {
         guard version == .v2 else {
             return
         }
-        for id in pendingRequests.filter({ $0.value.sessionID == sessionID }).keys.compactMap(Int.init).sorted() {
+        cancelRequests { ACPChildSessionID.rootSessionID(of: $0) == rootSessionID }
+    }
+
+    private func cancelRequests(where isIncluded: (_ sessionID: String) -> Bool) {
+        let requests = pendingRequests.filter { $0.value.sessionID.map(isIncluded) ?? false }
+        for id in requests.keys.compactMap(Int.init).sorted() {
             cancelRequest(id)
         }
     }
@@ -235,6 +279,7 @@ public actor ACPWriter {
         isClosed = true
         heldMessages.removeAll()
         liveTurns.removeAll()
+        childAnnouncements.removeAll()
         failAllPending(error)
         for sessionID in Array(replayEndWaiters.keys) {
             resumeReplayEndWaiters(sessionID: sessionID)
@@ -277,42 +322,101 @@ public actor ACPWriter {
     }
 
     /// Sends a `session/update`, given in the v1 shape and written in the shape
-    /// of the connection's version. While the history of the session is being
-    /// replayed the update waits for the end of the replay.
+    /// of the connection's version. While the history of the session, or of the
+    /// root of a child session, is being replayed the update waits for the end
+    /// of the replay.
     public func sendSessionUpdate(sessionID: String, update: JSONValue) {
-        guard !isClosed, !endedSessionIDs.contains(sessionID), let update = encoded(update) else {
+        guard !isClosed, let update = encoded(update) else {
             return
         }
-        if heldMessages[sessionID] != nil {
-            heldMessages[sessionID]?.append(.update(update))
+        guard version == .v2 else {
+            if writesChildSessions {
+                writeAnnounced(update, sessionID: sessionID)
+            } else {
+                sendSessionUpdateNotification(update, sessionID: sessionID)
+            }
+            return
+        }
+        let rootSessionID = ACPChildSessionID.rootSessionID(of: sessionID)
+        guard !endedSessionIDs.contains(rootSessionID) else {
+            return
+        }
+        if heldMessages[rootSessionID] != nil {
+            heldMessages[rootSessionID]?.append(.update(update, sessionID: sessionID))
         } else {
             writeLive(update, sessionID: sessionID)
         }
     }
 
     /// Writes an update that is not part of a replay, and remembers what it
-    /// tells of the running turn.
-    private func writeLive(_ update: JSONValue, sessionID: String) {
-        if version == .v2 {
+    /// tells of the turn its session runs.
+    func writeLive(_ update: JSONValue, sessionID: String) {
+        if let child = ACPChildSessionID.parse(sessionID) {
+            childAnnouncements[child.rootSessionID]?.recordTurn(update, of: sessionID)
+        } else {
             liveTurns[sessionID, default: ACPV2LiveTurn()].record(update)
             if liveTurns[sessionID]?.isEmpty == true {
                 liveTurns[sessionID] = nil
             }
         }
-        send(sessionUpdateNotification(sessionID: sessionID, update: update))
+        writeAnnounced(update, sessionID: sessionID)
     }
 
-    /// Ends `sessionID` on a v2 connection: it closed, or its resume failed.
-    /// Its requests are cancelled, and whatever is late, a write of a task that
-    /// is still winding down included, is dropped instead of reaching a client
-    /// that was told the session ended.
+    /// Writes an update after the announcement of every child session it names
+    /// that the client does not know: a first announcement comes from
+    /// ``ACPChildSessions``, and is repeated here for a client that resumed the
+    /// root since.
+    func writeAnnounced(_ update: JSONValue, sessionID: String) {
+        let rootSessionID = ACPChildSessionID.rootSessionID(of: sessionID)
+        for message in childAnnouncements[rootSessionID, default: ACPChildAnnouncements()].messages(
+            for: update, of: sessionID
+        ) {
+            sendSessionUpdateNotification(message.update, sessionID: message.sessionID)
+        }
+    }
+
+    /// Writes a request, after the announcement of the child session it is
+    /// about.
+    func writeRequest(_ payload: Data, sessionID: String?) {
+        if writesChildSessions, let sessionID {
+            let rootSessionID = ACPChildSessionID.rootSessionID(of: sessionID)
+            for message in childAnnouncements[rootSessionID]?.announcement(of: sessionID) ?? [] {
+                sendSessionUpdateNotification(message.update, sessionID: message.sessionID)
+            }
+        }
+        write(payload)
+    }
+
+    /// Ends `sessionID` and its child sessions on a v2 connection: it closed, or
+    /// its resume failed. Their requests are cancelled, and whatever is late, a
+    /// write of a task that is still winding down included, is dropped instead
+    /// of reaching a client that was told the session ended.
     func endSession(_ sessionID: String) {
         guard version == .v2 else {
             return
         }
         endedSessionIDs.insert(sessionID)
-        cancelRequests(sessionID: sessionID)
+        cancelRequests(tree: sessionID)
         discardReplay(sessionID: sessionID)
+        childAnnouncements[sessionID] = nil
+        silentSessionIDs = silentSessionIDs.filter { ACPChildSessionID.rootSessionID(of: $0) != sessionID }
+    }
+
+    /// Ends `childIDs`, the child sessions of a root that closes on a v1
+    /// connection: nobody waits for what they asked, and they ask nothing more.
+    /// The root itself ends as it always did, and its id can be in use again.
+    func endChildSessions(_ childIDs: Set<String>, of sessionID: String) {
+        guard version == .v1, writesChildSessions else {
+            return
+        }
+        cancelRequests { childIDs.contains($0) }
+        silentSessionIDs.subtract(childIDs)
+        for childID in childIDs {
+            childAnnouncements[sessionID]?.remove(childID)
+        }
+        if childAnnouncements[sessionID]?.isEmpty == true {
+            childAnnouncements[sessionID] = nil
+        }
     }
 
     /// Writes for `sessionID` again: a `session/resume` starts to open it.
@@ -320,116 +424,23 @@ public actor ACPWriter {
         endedSessionIDs.remove(sessionID)
     }
 
-    // MARK: - Replay
-
-    /// Starts the replay of the history of `sessionID`: on a v2 connection,
-    /// every live message of the session is held back until
-    /// ``endReplay(sessionID:)`` or ``discardReplay(sessionID:)``, and only
-    /// ``sendReplayUpdate(sessionID:update:)`` writes to it. `false` when a
-    /// replay of the session is already in progress. A v1 connection holds
-    /// nothing back.
-    func beginReplay(sessionID: String) -> Bool {
-        guard version == .v2, !isClosed else {
-            return true
-        }
-        guard heldMessages[sessionID] == nil else {
-            return false
-        }
-        heldMessages[sessionID] = []
-        return true
-    }
-
-    /// Writes an update of the replay itself, without holding it back.
-    func sendReplayUpdate(sessionID: String, update: JSONValue) {
-        guard !isClosed, !endedSessionIDs.contains(sessionID), let update = encoded(update) else {
-            return
-        }
-        send(sessionUpdateNotification(sessionID: sessionID, update: update))
-    }
-
-    /// What the replay of `sessionID` in progress has to repeat of the turn the
-    /// session is running, as it was when the replay started, and the ids of
-    /// the user messages held back since then. A turn the client meets among
-    /// the messages held back is no part of the replay.
-    func replayedTurn(sessionID: String) -> (turn: ACPV2LiveTurn, laterMessageIDs: Set<String>) {
-        let laterMessageIDs = (heldMessages[sessionID] ?? []).compactMap { message -> String? in
-            guard case let .update(update) = message, let fields = update.objectValue,
-                  fields["sessionUpdate"]?.stringValue == "user_message" else {
-                return nil
-            }
-            return fields["messageId"]?.stringValue
-        }
-        return (liveTurns[sessionID] ?? ACPV2LiveTurn(), Set(laterMessageIDs))
-    }
-
-    /// Ends the replay of `sessionID` and writes what it held back, in arrival
-    /// order: the updates, and the requests still waited for.
-    func endReplay(sessionID: String) {
-        for message in heldMessages.removeValue(forKey: sessionID) ?? [] {
-            switch message {
-            case let .update(update):
-                writeLive(update, sessionID: sessionID)
-            case let .notification(notification):
-                send(notification)
-            case let .request(key, payload):
-                guard pendingRequests[key] != nil else {
-                    continue
-                }
-                pendingRequests[key]?.isWritten = true
-                write(payload)
-            }
-        }
-        resumeReplayEndWaiters(sessionID: sessionID)
-    }
-
-    /// Ends the replay of `sessionID` and drops what it held back: the resume
-    /// of a session that was not active failed, so the client must hear
-    /// nothing more of it. The requests held back fail.
-    func discardReplay(sessionID: String) {
-        liveTurns[sessionID] = nil
-        for case let .request(key, _) in heldMessages.removeValue(forKey: sessionID) ?? [] {
-            pendingRequests.removeValue(forKey: key)?
-                .continuation.resume(throwing: ACPError.sessionNotFound(sessionID))
-        }
-        resumeReplayEndWaiters(sessionID: sessionID)
-    }
-
-    /// Waits until no replay of `sessionID` is in progress. The request that
-    /// closes a session waits for it before it answers: the replay the close
-    /// interrupts ends with its own request, and what it held back belongs on
-    /// the wire before the answer of the close.
-    func waitForReplayEnd(sessionID: String) async {
-        guard heldMessages[sessionID] != nil else {
-            return
-        }
-        await withCheckedContinuation { continuation in
-            replayEndWaiters[sessionID, default: []].append(continuation)
-        }
-    }
-
-    private func resumeReplayEndWaiters(sessionID: String) {
-        for waiter in replayEndWaiters.removeValue(forKey: sessionID) ?? [] {
-            waiter.resume()
-        }
-    }
-
     /// `update` in the shape of the connection's version; `nil` when that
     /// version does not write it.
-    private func encoded(_ update: JSONValue) -> JSONValue? {
+    func encoded(_ update: JSONValue) -> JSONValue? {
         version == .v1 ? update : ACPV2SessionUpdateEncoder.encode(update)
     }
 
-    /// The `session/update` that carries `update`, already in the shape of the
-    /// connection's version.
-    private func sessionUpdateNotification(sessionID: String, update: JSONValue) -> JSONValue {
-        .object([
+    /// Writes the `session/update` that carries `update`, already in the shape of
+    /// the connection's version.
+    func sendSessionUpdateNotification(_ update: JSONValue, sessionID: String) {
+        send(.object([
             "jsonrpc": .string("2.0"),
             "method": .string("session/update"),
             "params": .object([
                 "sessionId": .string(sessionID),
                 "update": update
             ])
-        ])
+        ]))
     }
 
     /// Writes a live notification, or holds it back when the history of its
@@ -439,11 +450,12 @@ public actor ACPWriter {
             send(notification)
             return
         }
-        guard !endedSessionIDs.contains(sessionID) else {
+        let rootSessionID = version == .v1 ? sessionID : ACPChildSessionID.rootSessionID(of: sessionID)
+        guard !endedSessionIDs.contains(rootSessionID) else {
             return
         }
-        if heldMessages[sessionID] != nil {
-            heldMessages[sessionID]?.append(.notification(notification))
+        if heldMessages[rootSessionID] != nil {
+            heldMessages[rootSessionID]?.append(.notification(notification))
         } else {
             send(notification)
         }
@@ -484,7 +496,7 @@ public actor ACPWriter {
         }
     }
 
-    private func send(_ object: JSONValue) {
+    func send(_ object: JSONValue) {
         guard !isClosed else {
             return
         }

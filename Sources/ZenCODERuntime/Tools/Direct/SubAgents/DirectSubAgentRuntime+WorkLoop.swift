@@ -19,10 +19,14 @@ extension DirectSubAgentRuntime {
         case denied
     }
 
+    /// Queues `prompt` for the agent, whose work loop starts if it is not
+    /// running. `origin` only tells the stream event handler what the turn
+    /// answers (``DirectSubAgentStreamEvent/TurnPrompt``).
     public func queuePrompt(
         _ prompt: String,
         for agentID: String,
-        repliesToOperator: Bool = false
+        repliesToOperator: Bool = false,
+        origin: PromptOrigin = .direct
     ) throws {
         guard let agent = agents[agentID] else {
             throw DirectSubAgentRuntimeError.agentNotFound(agentID)
@@ -36,8 +40,11 @@ extension DirectSubAgentRuntime {
         }
 
         mutateAgent(agentID) { agent in
-            agent.pendingPrompts.append(prompt)
-            agent.pendingOperatorReplyFlags.append(repliesToOperator)
+            agent.pendingPrompts.append(PendingPrompt(
+                text: prompt,
+                origin: origin,
+                repliesToOperator: repliesToOperator
+            ))
             agent.latestError = nil
             if agent.status != .running {
                 agent.status = .queued
@@ -77,8 +84,20 @@ extension DirectSubAgentRuntime {
     /// queue. The loop's own exits release it through
     /// ``AgentRecord/releaseWorkLoop()``; closing an agent revokes it together
     /// with the cancellation of the loop through ``AgentRecord/revokeWorkLoop()``.
-    func releaseWorkLoopOwnership(agentID: String) {
-        mutateAgent(agentID, where: { $0.runTask != nil }) { $0.releaseWorkLoop() }
+    ///
+    /// `workLoop` is the token the exiting loop held: a failed task-bound agent
+    /// releases it before its loop exits, and another loop may hold it by then.
+    ///
+    /// A prompt queued while the exiting loop was still ending its last turn
+    /// found the token taken. It starts here, on a new loop: the task of the
+    /// old one may be cancelled.
+    func releaseWorkLoopOwnership(agentID: String, heldBy workLoop: Task<Void, Never>?) {
+        mutateAgent(agentID, where: { $0.runTask != nil && $0.runTask == workLoop }) {
+            $0.releaseWorkLoop()
+        }
+        if agents[agentID]?.pendingPrompts.isEmpty == false {
+            startAgentIfNeeded(agentID: agentID)
+        }
     }
 
     public func runAgentLoop(agentID: String) async {
@@ -91,8 +110,9 @@ extension DirectSubAgentRuntime {
         // left in the mailbox for inline delivery must now become a queued
         // prompt. `nextWork(for:)` covers the empty-queue exit; this covers
         // every other exit (denied authorization, failure, cancellation).
+        let workLoop = agents[agentID]?.runTask
         defer {
-            releaseWorkLoopOwnership(agentID: agentID)
+            releaseWorkLoopOwnership(agentID: agentID, heldBy: workLoop)
             rearmSharedChatDrain(for: agentID)
         }
         while true {
@@ -107,7 +127,9 @@ extension DirectSubAgentRuntime {
                 discardInactiveTaskAttemptWork(for: agentID)
                 return
             }
+            await presentTurnStarted(work, agentID: agentID)
             do {
+                try requireTurnNotCancelled(agentID: agentID)
                 // In a `defer`, as in `AgentCoreBackend.sendPrompt`, which sub-agent
                 // backends do not go through.
                 defer { UsageStatisticsRecorder.current.scheduleFlush() }
@@ -135,29 +157,46 @@ extension DirectSubAgentRuntime {
                     // turn simply runs without a block.
                     memoryBlock = nil
                 }
+                try requireTurnNotCancelled(agentID: agentID)
                 // A delegated turn is not the operator's turn: the Task that
                 // runs it inherits task-locals from whoever created the agent,
-                // so the per-turn instruction is reset explicitly.
+                // so the per-turn instruction is reset explicitly, and the
+                // agent's own identity replaces that of its creator.
                 let response = try await AgentTurnInstructionContext.$currentTurnInstruction
                     .withValue(nil) {
                         try await MemoryTurnContext.$currentTurnMemoryBlock
                             .withValue(memoryBlock) {
-                                try await work.backend.sendPrompt(
-                                    sessionID: work.sessionID,
-                                    prompt: work.prompt,
-                                    attachments: [],
-                                    onEvent: { event in
-                                        await self.recordEvent(event, agentID: agentID)
+                                try await DelegatedAgentContext.$agentID
+                                    .withValue(agentID) {
+                                        try await work.backend.sendPrompt(
+                                            sessionID: work.sessionID,
+                                            prompt: work.prompt,
+                                            attachments: [],
+                                            onEvent: { event in
+                                                await self.recordEvent(event, agentID: agentID)
+                                            }
+                                        )
                                     }
-                                )
                             }
                     }
                 await recordCompletion(response, agentID: agentID, authorization: authorization)
-            } catch is CancellationError {
-                await recordCancellation(agentID: agentID)
-                return
+                await presentTurnEnded(.completed, agentID: agentID)
+                // The response won the race with a cancellation of its turn.
+                // The task of this loop is cancelled all the same and can run
+                // no other turn: the next one starts on a new loop.
+                guard !Task.isCancelled else { return }
             } catch {
-                await recordFailure(error, agentID: agentID)
+                // Whatever a backend throws once its turn is cancelled, the
+                // turn has one outcome: cancelled.
+                if agents[agentID]?.turnCancellationRequested == true {
+                    await recordTurnCancellation(agentID: agentID)
+                    await presentTurnEnded(.cancelled, agentID: agentID)
+                } else if error is CancellationError {
+                    await recordCancellation(agentID: agentID)
+                } else {
+                    await recordFailure(error, agentID: agentID)
+                    await presentTurnEnded(.failed(error.localizedDescription), agentID: agentID)
+                }
                 return
             }
         }
@@ -190,10 +229,8 @@ extension DirectSubAgentRuntime {
 
         return mutateAgent(agentID) { agent in
             let prompt = agent.pendingPrompts.removeFirst()
-            let repliesToOperator = agent.pendingOperatorReplyFlags.isEmpty
-                ? false
-                : agent.pendingOperatorReplyFlags.removeFirst()
-            agent.currentTurnRepliesToOperator = repliesToOperator
+            agent.isTurnInFlight = true
+            agent.currentTurnRepliesToOperator = prompt.repliesToOperator
             agent.currentTurnSentOperatorMessage = false
             agent.status = .running
             agent.executionRevision &+= 1
@@ -206,7 +243,8 @@ extension DirectSubAgentRuntime {
             return AgentWork(
                 backend: agent.backend,
                 sessionID: agent.sessionID,
-                prompt: prompt
+                prompt: prompt.text,
+                origin: prompt.origin
             )
         }
     }
@@ -276,17 +314,19 @@ extension DirectSubAgentRuntime {
     ) async {
         guard let failure = mutateAgent(agentID, { agent -> StoppedAgent in
             agent.pendingPrompts.removeAll()
-            agent.pendingOperatorReplyFlags.removeAll()
-            agent.releaseWorkLoop()
+            agent.endTurn()
             let wasOpen = agent.status != .closed
             if wasOpen {
                 agent.status = .failed
                 agent.latestError = error.localizedDescription
                 if agent.taskID == nil && !agent.isDelegatedCoordinator {
                     // Taskless conversational agents are intentionally retryable via
-                    // `agent.message`; keep their backend session available.
+                    // `agent.message`; keep their backend session available. The
+                    // loop keeps its token until it exits, so a retry queued
+                    // meanwhile starts only once the end of this turn is told.
                     agent.resetActivityState()
                 } else {
+                    agent.releaseWorkLoop()
                     agent.prepareForTerminalRetention()
                 }
             }
@@ -350,7 +390,6 @@ extension DirectSubAgentRuntime {
     public func recordCancellation(agentID: String) async {
         let stopped = mutateAgent(agentID) { agent -> StoppedAgent? in
             agent.pendingPrompts.removeAll()
-            agent.pendingOperatorReplyFlags.removeAll()
             agent.releaseWorkLoop()
             agent.updatedAt = .now
             // An agent closed meanwhile was stopped by the exit that closed it

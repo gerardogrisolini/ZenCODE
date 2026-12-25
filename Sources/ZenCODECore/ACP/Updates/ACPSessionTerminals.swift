@@ -11,7 +11,8 @@ import ZenCODERuntime
 
 /// The background processes of a session incarnation (`local.exec` with
 /// `background: true`, whichever of its agents started them) as an ACP v2
-/// client knows them: display-only terminals.
+/// client knows them: display-only terminals, each of the session that shows
+/// the agent.
 ///
 /// It holds no output. Each terminal remembers how much of its process's output
 /// the client has, and an update is built from the process when its turn to be
@@ -27,6 +28,10 @@ struct ACPSessionTerminals: Sendable {
 
     private struct Terminal: Sendable {
         let job: DirectExecJobRecord
+        /// The delegated agent whose child session shows the terminal; `nil`
+        /// for the root session. Decided once: nothing the client was told moves
+        /// to another session.
+        let agentID: String?
         var isAnnounced = false
         /// Whether the client needs the whole state of the terminal again.
         var needsSnapshot = false
@@ -36,6 +41,9 @@ struct ACPSessionTerminals: Sendable {
 
     struct Update: Sendable {
         let json: JSONValue
+        /// The delegated agent whose child session it is for; `nil` for the
+        /// root session.
+        let agentID: String?
         let carriesOutput: Bool
         /// Whether the terminal owes something more right after it. Otherwise it
         /// ended, or the rest waits for the next look at it.
@@ -71,10 +79,11 @@ struct ACPSessionTerminals: Sendable {
 
     // MARK: - Terminals
 
-    /// The terminals the client was told of and that have not reported their
-    /// end, in the order their processes started.
-    var liveIDs: [String] {
-        terminals.filter(\.isAnnounced).map { Self.terminalID(ofJob: $0.job.id) }
+    /// The terminals of one session the client was told of and that have not
+    /// reported their end, in the order their processes started: of the root, or
+    /// of the child session that shows the agent `agentID`.
+    func liveIDs(ofAgent agentID: String? = nil) -> [String] {
+        terminals.filter { $0.isAnnounced && $0.agentID == agentID }.map { Self.terminalID(ofJob: $0.job.id) }
     }
 
     /// The live processes the session's own agent started, by its tool call.
@@ -84,11 +93,20 @@ struct ACPSessionTerminals: Sendable {
         }, uniquingKeysWith: { $1 })
     }
 
-    /// The processes to look at now, the ones that started meanwhile included.
-    mutating func jobIDsToWrite() -> [String] {
-        terminals += (observation?.takeNewJobs() ?? []).map { Terminal(job: $0) }
-        return terminals.map(\.job.id)
+    /// The processes that started since the last call: ``add(_:agentID:)`` says
+    /// where each is shown.
+    func takeNewJobs() -> [DirectExecJobRecord] {
+        observation?.takeNewJobs() ?? []
     }
+
+    /// Follows the process `job`, which the root session shows, or the child
+    /// session of the agent `agentID`.
+    mutating func add(_ job: DirectExecJobRecord, agentID: String?) {
+        terminals.append(Terminal(job: job, agentID: agentID))
+    }
+
+    /// The processes to look at now.
+    var jobIDs: [String] { terminals.map(\.job.id) }
 
     /// Makes every terminal owe its whole state again, for a client that
     /// resumes the session.
@@ -111,7 +129,9 @@ struct ACPSessionTerminals: Sendable {
         }
         guard terminals[index].isAnnounced else {
             terminals[index].isAnnounced = true
-            return Update(json: Self.update(ofJob: job), carriesOutput: false, isFollowed: true)
+            return Update(
+                json: Self.update(ofJob: job), agentID: terminals[index].agentID, carriesOutput: false, isFollowed: true
+            )
         }
         let output = job.output(from: terminals[index].nextOffset, maximumBytes: Self.maximumChunkBytes)
         guard output.offset == terminals[index].nextOffset else {
@@ -127,18 +147,20 @@ struct ACPSessionTerminals: Sendable {
                     "terminalId": .string(Self.terminalID(ofJob: job.id)),
                     "data": .string(output.data.base64EncodedString()),
                 ]),
+                agentID: terminals[index].agentID,
                 carriesOutput: true,
                 isFollowed: exit != nil
             )
         }
         guard let exit else { return nil }
-        terminals.remove(at: index)
+        let agentID = terminals.remove(at: index).agentID
         return Update(
             json: .object([
                 "sessionUpdate": .string("terminal_update"),
                 "terminalId": .string(Self.terminalID(ofJob: job.id)),
                 "exitStatus": Self.exitStatus(exit),
             ]),
+            agentID: agentID,
             carriesOutput: false,
             isFollowed: false
         )
@@ -152,6 +174,7 @@ struct ACPSessionTerminals: Sendable {
         terminals[index].nextOffset = output.offset + output.data.count
         return Update(
             json: Self.update(ofJob: job, output: output.data),
+            agentID: terminals[index].agentID,
             carriesOutput: true,
             isFollowed: isFollowed
         )

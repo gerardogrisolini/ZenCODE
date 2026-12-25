@@ -185,9 +185,10 @@ struct ACPV2ShellSession {
         (value as? String).flatMap { Data(base64Encoded: $0) } ?? Data("not base64".utf8)
     }
 
-    /// The states, each with its background list, as `idle end_turn [<id>, …]`.
-    func states() -> [String] {
-        session.updates("state_update").map { update in
+    /// The states of the session, or of its child `childID`, each with its
+    /// background list, as `idle end_turn [<id>, …]`.
+    func states(of childID: String? = nil) -> [String] {
+        session.updates("state_update", of: childID).map { update in
             let state = [update["state"], update["stopReason"]].compactMap { $0 as? String }.joined(separator: " ")
             let ids = Self.backgroundIDs(of: update)
             return ids.isEmpty ? state : "\(state) [\(ids.joined(separator: ", "))]"
@@ -196,7 +197,7 @@ struct ACPV2ShellSession {
 
     private static func backgroundIDs(of update: [String: Any]) -> [String] {
         (update["background"] as? [[String: Any]] ?? []).compactMap { item in
-            (item["type"] as? String == "terminal" ? item["terminalId"] : item["toolCallId"]) as? String
+            (item["terminalId"] ?? item["toolCallId"] ?? item["sessionId"]) as? String
         }
     }
 

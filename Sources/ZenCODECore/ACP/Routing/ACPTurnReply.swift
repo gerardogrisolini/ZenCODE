@@ -57,17 +57,26 @@ extension ZenCODEACPBridge {
             messageID: prompt.messageID,
             idempotencyKey: prompt.idempotencyKey
         )
-        let running = activity.update
-        await writeInActivityOrder(sessionID: turn.sessionID, epoch: turn.epoch) { writer in
+        await writeInsertion(of: prompt, states: [activity.update])
+    }
+
+    /// Writes the insertion of `prompt`, in its place among the states of the
+    /// session: the answer of its requests, the message, and then `states`. The
+    /// place is taken before the first suspension.
+    func writeInsertion(of prompt: ACPPromptQueue.Prompt, states: [JSONValue]) async {
+        let sessionID = prompt.session.sessionID
+        await writeInActivityOrder(sessionID: sessionID, epoch: prompt.session.epoch) { writer in
             for requestID in prompt.requestIDs {
                 await writer.sendResultIfRequest(id: requestID, result: Self.promptResult(messageID: prompt.messageID))
             }
-            await writer.sendSessionUpdate(sessionID: turn.sessionID, update: .object([
+            await writer.sendSessionUpdate(sessionID: sessionID, update: .object([
                 "sessionUpdate": .string("user_message"),
                 "messageId": .string(prompt.messageID),
                 "content": prompt.content,
             ]))
-            await writer.sendSessionUpdate(sessionID: turn.sessionID, update: running)
+            for state in states {
+                await writer.sendSessionUpdate(sessionID: sessionID, update: state)
+            }
         }
     }
 

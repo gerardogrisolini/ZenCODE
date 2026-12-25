@@ -279,6 +279,26 @@ struct ACPV2ProtocolTests {
         #expect(transport.messageCount == count)
     }
 
+    /// The client can only watch a child session, and cancel what it does. The form
+    /// of its id is enough: also of an agent that is gone, or never was.
+    @Test(arguments: [
+        "session/prompt", "session/resume", "session/close", "session/delete", "session/set_config_option",
+        "_zencode/session/set_model", "session/load", "tool_call/cancel", "_example/unknown",
+    ])
+    func aChildSessionTakesNoRequest(method: String) async throws {
+        let bridge = try makeV2Bridge(transport: transport)
+        await bridge.initialize(1)
+        let id = "none#agent_00000000-0000-0000-0000-00000000000a"
+        await bridge.call(2, method, params: #"{"sessionId":"\#(id)","cwd":"/","prompt":[{"type":"text","text":"Hi"}]}"#)
+        #expect(transport.errorCode(id: 2) == -32602)
+        // A notification has no answer, and a cancellation of nothing no effect.
+        await bridge.handleLine(#"{"jsonrpc":"2.0","method":"\#(method)","params":{"sessionId":"\#(id)"}}"#)
+        await bridge.handleLine(#"{"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"\#(id)"}}"#)
+        #expect(transport.messageCount == 2)
+        await bridge.call(3, "session/cancel", params: #"{"sessionId":"\#(id)"}"#)
+        #expect(transport.result(id: 3)?.isEmpty == true)
+    }
+
     @Test(arguments: ["null", "1.5", "9007199254740992", "-9007199254740992", "true", "{}", "[1]"])
     func invalidRequestIDIsAnsweredWithNull(id: String) async throws {
         let bridge = try makeV2Bridge(transport: transport)

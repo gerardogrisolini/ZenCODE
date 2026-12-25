@@ -198,10 +198,11 @@ struct ACPV2SessionTerminalTests {
 
     // MARK: - Sub-agents
 
-    /// The process is the session's, and its terminal shows in the call of the
-    /// agent that started it.
-    @Test
-    func aProcessOfASubAgentBelongsToTheSession() async throws {
+    /// Its terminal is in the session of the agent that started it, and in the
+    /// background of that one alone. It goes on when the turn of the agent is
+    /// over, also when the client cancelled it.
+    @Test(arguments: [false, true])
+    func aProcessOfASubAgentBelongsToItsSession(isCancelled: Bool) async throws {
         try await ACPV2ShellSession.run { shell in
             let session = shell.session
             let handler = try await session.prompt("Go", id: 2)
@@ -209,7 +210,7 @@ struct ACPV2SessionTerminalTests {
             await turn.emit(.toolCallStarted(Session.toolCall("create", "agent.create")))
             let agent = try await session.played.startAgent("Worker")
             await turn.emit(.toolCallCompleted(Session.toolCall("create", "agent.create"), Session.toolResult))
-            let row = session.played.rowID(of: agent)
+            let child = session.childID(of: agent)
             let agentID = try #require(agent.agentID)
             let executor = shell.executor(agentID: agentID)
             let call = shell.call("sleep 60")
@@ -217,20 +218,65 @@ struct ACPV2SessionTerminalTests {
             let result = try await shell.run(call, sessionID: "\(agentID)_session", on: executor)
             await agent.emit(.toolCallCompleted(call, result))
             let id = try #require(shell.terminalID(of: result))
-            await shell.waitForState("running [\(row), \(id)]")
-            let update = try #require(session.updates("tool_call_update").last {
-                $0["toolCallId"] as? String == ZenCODEACPBridge.delegatedToolCallID(agentID: agentID, toolCallID: call.id)
-            })
+            #expect(shell.states(of: child).last == "running [\(id)]")
+            #expect(shell.states().last == "running [\(session.work(of: agent))]")
+            let update = try #require(session.updates("tool_call_update", of: child).last)
+            #expect(update["toolCallId"] as? String == call.id)
             #expect(update["status"] as? String == "completed")
             #expect((update["content"] as? [[String: Any]])?.last?["terminalId"] as? String == id)
+            #expect(session.updates("terminal_update").isEmpty)
 
-            // The agent ends its work, and its process goes on until it closes.
+            // The agent ends its work, and its process goes on until it closes:
+            // the session of the agent is not quiet before.
             turn.finish("Done")
             await handler.value
-            agent.finish("Built")
-            await shell.waitForState("idle end_turn [\(id)]")
+            if isCancelled {
+                try await session.cancel(child).value
+            } else {
+                agent.finish("Built")
+            }
+            await shell.waitForState("idle end_turn [\(child)]")
+            let end = isCancelled ? "idle cancelled" : "idle end_turn"
+            #expect(shell.states(of: child).last == "\(end) [\(id)]")
             await executor.shutdown()
             await shell.waitForState("idle end_turn")
+            #expect(shell.states(of: child).last == end)
+        }
+    }
+
+    /// The agent is closed while its process runs. The process ends with it, in
+    /// the session of the agent, which is in the background until then.
+    @Test
+    func aProcessThatOutlivesItsAgentIsReportedInItsSession() async throws {
+        try await ACPV2ShellSession.run { shell in
+            let session = shell.session
+            let handler = try await session.prompt("Go", id: 2)
+            let turn = try await session.played.nextRootTurn()
+            let agent = try await session.played.startAgent("Worker")
+            turn.finish("Done")
+            await handler.value
+            let child = session.childID(of: agent)
+            let agentID = try #require(agent.agentID)
+            let executor = shell.executor(agentID: agentID)
+            let call = shell.call("sleep 60")
+            await agent.emit(.toolCallStarted(call))
+            let result = try await shell.run(call, sessionID: "\(agentID)_session", on: executor)
+            await agent.emit(.toolCallCompleted(call, result))
+            let id = try #require(shell.terminalID(of: result))
+
+            _ = try await session.played.runtime.closeAgent(id: agentID)
+            await shell.waitForState("idle end_turn [\(child)]")
+            #expect(shell.states(of: child).last == "idle cancelled [\(id)]")
+            // The resume tells of a child that is over but not quiet.
+            let start = session.transport.messageCount
+            try await session.deliver("session/resume", id: .number(9), params: [
+                "cwd": .string(session.played.workspace.path),
+            ]).value
+            #expect(session.tree(from: start).contains("root: update Worker"))
+            #expect(shell.states().last == "idle end_turn [\(child)]")
+            await executor.shutdown()
+            await shell.waitForState("idle end_turn")
+            #expect(shell.states(of: child).last == "idle cancelled")
         }
     }
 

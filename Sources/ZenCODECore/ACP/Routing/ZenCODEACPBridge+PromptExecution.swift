@@ -193,18 +193,23 @@ extension ZenCODEACPBridge {
         _ turn: ACPPromptTurn,
         modelID: String?
     ) -> ACPPromptUpdatePipeline {
-        let normalizesChatGPTThoughts = AgentSettingsStore.defaultSelection(
-            explicitModelID: modelID
-        )?.remoteProvider?.isChatGPTSubscriptionProvider == true
-        return ACPPromptUpdatePipeline(
+        ACPPromptUpdatePipeline(
             sessionID: turn.sessionID,
             writer: writer,
             buffer: ACPPromptUpdateBuffer(),
             buffersUpdates: configuration.appMode,
-            normalizesChatGPTThoughts: normalizesChatGPTThoughts,
+            normalizesChatGPTThoughts: Self.streamsChatGPTThoughts(modelID: modelID),
             isValid: { await self.isCurrentPresentation(sessionID: turn.sessionID, epoch: turn.epoch, promptID: turn.promptID) },
             canDeliver: { await self.canDeliverPresentation(sessionID: turn.sessionID, epoch: turn.epoch, promptID: turn.promptID) }
         )
+    }
+
+    /// Whether the reasoning of the model `modelID` arrives as the ChatGPT
+    /// subscription sends it (``ACPChatGPTThoughtNormalizer``).
+    static func streamsChatGPTThoughts(modelID: String?) -> Bool {
+        AgentSettingsStore.defaultSelection(
+            explicitModelID: modelID
+        )?.remoteProvider?.isChatGPTSubscriptionProvider == true
     }
 
     /// Writes `update` through the turn's `pipeline`. Awaiting the unit's

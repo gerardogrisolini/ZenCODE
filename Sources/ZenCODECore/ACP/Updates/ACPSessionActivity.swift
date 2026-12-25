@@ -13,9 +13,10 @@ import ZenCODERuntime
 /// the last one ended, and the work that goes on in the background. It is the
 /// content of the `state_update` notifications, which ACP v1 does not have.
 ///
-/// A value of the session incarnation. It holds no task and writes nothing:
-/// every change says whether the client is owed a new snapshot, and the caller
-/// writes ``update`` (see `ZenCODEACPBridge+SessionActivity.swift`).
+/// A value of the session incarnation, and of each of its child sessions
+/// (``ACPChildSessions``). It holds no task and writes nothing: every change
+/// says whether the client is owed a new snapshot, and the caller writes
+/// ``update`` (see `ZenCODEACPBridge+SessionActivity.swift`).
 struct ACPSessionActivity: Sendable {
     /// Why foreground work ended.
     enum Stop: Equatable, Sendable {
@@ -32,6 +33,13 @@ struct ACPSessionActivity: Sendable {
     struct DetachedToolCall: Equatable, Sendable {
         let id: String
         /// The agent that does the work.
+        let agentID: String
+    }
+
+    /// A child session the client was told of and that is not quiet.
+    struct BackgroundSession: Equatable, Sendable {
+        let id: String
+        /// The agent it shows.
         let agentID: String
     }
 
@@ -53,6 +61,7 @@ struct ACPSessionActivity: Sendable {
     /// The agents each tool call of the foreground work waits for.
     private var awaitedAgentIDs: [String: Set<String>] = [:]
     private var detachedToolCalls: [DetachedToolCall] = []
+    private var backgroundSessions: [BackgroundSession] = []
     /// The terminals of the processes that run in the background, all of them
     /// already reported to the client. No foreground work ever waits for one:
     /// `exec.job` reads or stops a process and returns at once.
@@ -62,8 +71,26 @@ struct ACPSessionActivity: Sendable {
     /// already reported to the client. One the foreground waits for is not in
     /// the background meanwhile.
     var backgroundToolCallIDs: [String] {
-        let awaited = awaitedAgentIDs.values.reduce(into: Set<String>()) { $0.formUnion($1) }
+        let awaited = allAwaitedAgentIDs
         return detachedToolCalls.filter { !awaited.contains($0.agentID) }.map(\.id)
+    }
+
+    /// The ids of the child sessions that run in the background, by the same
+    /// rule.
+    var backgroundSessionIDs: [String] {
+        let awaited = allAwaitedAgentIDs
+        return backgroundSessions.filter { !awaited.contains($0.agentID) }.map(\.id)
+    }
+
+    private var allAwaitedAgentIDs: Set<String> {
+        awaitedAgentIDs.values.reduce(into: Set<String>()) { $0.formUnion($1) }
+    }
+
+    /// Whether nothing runs, in the foreground or behind it: the session of an
+    /// agent that is quiet is not in the background of its parent.
+    var isQuiet: Bool {
+        foregroundWork == nil && detachedToolCalls.isEmpty && backgroundSessions.isEmpty
+            && backgroundTerminalIDs.isEmpty
     }
 
     // MARK: - Foreground
@@ -97,6 +124,18 @@ struct ACPSessionActivity: Sendable {
         refusedCalls.removeAll()
         awaitedAgentIDs.removeAll()
         return true
+    }
+
+    /// Handles something that is over at once, such as a message for a
+    /// sub-agent, and returns the snapshots the client is owed for it: a whole
+    /// interval, `running` and then `idle`, or none while foreground work runs,
+    /// which it is then part of.
+    mutating func handleAtOnce() -> [JSONValue] {
+        let work = UUID()
+        guard begin(work) else { return [] }
+        let running = update
+        _ = end(work, .reason("end_turn"))
+        return [running, update]
     }
 
     // MARK: - Waiting for the user
@@ -141,6 +180,12 @@ struct ACPSessionActivity: Sendable {
         updatingBackground { $0.detachedToolCalls = toolCalls }
     }
 
+    /// Replaces the child sessions that are not quiet. `false` when the
+    /// background list stays the same.
+    mutating func setBackgroundSessions(_ sessions: [BackgroundSession]) -> Bool {
+        updatingBackground { $0.backgroundSessions = sessions }
+    }
+
     /// Records the agents the call `toolCallID` of the foreground work waits
     /// for; `nil` when it does not wait any more. `false` when the background
     /// list stays the same.
@@ -158,9 +203,9 @@ struct ACPSessionActivity: Sendable {
     }
 
     private mutating func updatingBackground(_ change: (inout Self) -> Void) -> Bool {
-        let previousIDs = backgroundToolCallIDs
+        let previousIDs = (backgroundToolCallIDs, backgroundSessionIDs)
         change(&self)
-        return backgroundToolCallIDs != previousIDs
+        return (backgroundToolCallIDs, backgroundSessionIDs) != previousIDs
     }
 
     // MARK: - Snapshot
@@ -168,19 +213,27 @@ struct ACPSessionActivity: Sendable {
     /// The `state_update` of the activity as it is now. It always carries the
     /// `background` list: an agent that reports background work must.
     var update: JSONValue {
+        .object(snapshot.merging(
+            ["sessionUpdate": .string("state_update")]
+        ) { $1 })
+    }
+
+    /// The same snapshot as a value of its own: what the `subagent_update` of a
+    /// parent mirrors.
+    var snapshot: [String: JSONValue] {
         let toolCalls: [JSONValue] = backgroundToolCallIDs.map { id in
             .object(["type": .string("tool_call"), "toolCallId": .string(id)])
+        }
+        let sessions: [JSONValue] = backgroundSessionIDs.map { id in
+            .object(["type": .string("subagent"), "sessionId": .string(id)])
         }
         let terminals: [JSONValue] = backgroundTerminalIDs.map { id in
             .object(["type": .string("terminal"), "terminalId": .string(id)])
         }
-        var fields: [String: JSONValue] = [
-            "sessionUpdate": .string("state_update"),
-            "background": .array(toolCalls + terminals)
-        ]
+        var fields: [String: JSONValue] = ["background": .array(toolCalls + sessions + terminals)]
         if foregroundWork != nil {
             fields["state"] = .string(isBlockedOnUser ? "requires_action" : "running")
-            return .object(fields)
+            return fields
         }
         fields["state"] = .string("idle")
         switch lastStop {
@@ -197,6 +250,6 @@ struct ACPSessionActivity: Sendable {
         case nil:
             break
         }
-        return .object(fields)
+        return fields
     }
 }

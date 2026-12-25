@@ -285,6 +285,12 @@ public actor DirectToolExecutor {
         await subAgentRuntime.updateSubAgentToolEventHandler(handler)
     }
 
+    public func updateSubAgentStreamEventHandler(
+        _ handler: DirectSubAgentStreamEventHandler?
+    ) async {
+        await subAgentRuntime.updateSubAgentStreamEventHandler(handler)
+    }
+
     public func updateSubAgentResponseLanguageSectionProvider(
         _ provider: DirectSubAgentResponseLanguageSectionProvider?
     ) async {
@@ -331,6 +337,14 @@ public actor DirectToolExecutor {
 
     public func closeSubAgent(id: String) async -> Bool {
         await subAgentRuntime.closeAgent(id: id)
+    }
+
+    public func closeSubAgentIfWorking(id: String, rootSessionID: String) async -> Bool {
+        await subAgentRuntime.closeAgentIfWorking(id: id, rootSessionID: rootSessionID)
+    }
+
+    public func cancelSubAgentTurn(id: String, rootSessionID: String) async -> Bool {
+        await subAgentRuntime.cancelAgentTurn(id: id, rootSessionID: rootSessionID)
     }
 
     public func interruptSubAgents(rootSessionID: String) async -> Int {

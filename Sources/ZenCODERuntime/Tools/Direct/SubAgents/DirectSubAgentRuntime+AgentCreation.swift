@@ -251,7 +251,7 @@ extension DirectSubAgentRuntime {
         try await registerSharedChatAgent(record)
 
         if let prompt = item.payload.prompt {
-            try queuePrompt(prompt, for: item.id)
+            try queuePrompt(prompt, for: item.id, origin: .assignment)
         }
     }
 

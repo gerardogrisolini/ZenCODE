@@ -293,8 +293,9 @@ struct ACPV2SessionReplayTests {
         }
     }
 
-    /// A sub-agent that works in the background is in the replay, and again
-    /// before the state that lists it, whole both times.
+    /// A sub-agent that works in the background has its row in the replay, and
+    /// again before the state that lists it, whole both times. Its session is
+    /// announced again before anything that names it.
     @Test
     func aBackgroundRowComesBeforeTheStateThatListsIt() async throws {
         try await ACPSubAgentTestSession.run(version: .v2) { session in
@@ -304,6 +305,7 @@ struct ACPV2SessionReplayTests {
             root.finish("")
             await request.value
             let rowID = session.rowID(of: worker)
+            let childID = ACPChildSessionID.make(rootSessionID: session.sessionID, agentID: worker.agentID ?? "")
 
             for replays in [true, false] {
                 let index = session.transport.messageCount
@@ -316,9 +318,10 @@ struct ACPV2SessionReplayTests {
                 let request = try JSONSerialization.data(withJSONObject: [
                     "jsonrpc": "2.0", "id": 500 + index, "method": "session/resume", "params": params
                 ] as [String: Any])
+                session.willSend("session/resume", id: 500 + index, replays: replays)
                 await session.bridge.handleLine(String(decoding: request, as: UTF8.self))
                 #expect(session.transport.response(id: 500 + index)?["result"] != nil)
-                let updates = session.transport.sessionUpdates(from: index)
+                let updates = session.transport.sessionUpdates(from: index, of: session.sessionID)
                 let kinds = updates.map { $0["sessionUpdate"] as? String }
                 let marker = kinds.firstIndex(of: "replay_complete")
                 #expect((marker != nil) == replays)
@@ -327,12 +330,21 @@ struct ACPV2SessionReplayTests {
                 for index in rows {
                     #expect(updates[index]["title"] as? String == "Worker")
                     #expect(updates[index]["status"] as? String == "in_progress")
-                    #expect("\(updates[index]["content"] ?? "")".contains("local.read App.swift"))
+                    let content = updates[index]["content"] as? [[String: Any]]
+                    #expect(content?.map { $0["sessionId"] as? String } == [childID])
                 }
+                let announcement = try #require(kinds.firstIndex(of: "subagent_update"))
+                #expect(updates[announcement]["title"] as? String == "Worker")
+                #expect(announcement < rows[0])
+                let childKinds = session.transport.sessionUpdates(from: index, of: childID)
+                    .map { $0["sessionUpdate"] as? String }
+                #expect(childKinds == (replays ? ["session_message", "tool_call_update", "replay_complete"] : [])
+                    + ["state_update"])
                 let state = try #require(updates.last)
                 #expect(state["state"] as? String == "idle")
                 let background = state["background"] as? [[String: Any]]
-                #expect(background?.map { $0["toolCallId"] as? String } == [rowID])
+                #expect(background?.compactMap { $0["toolCallId"] as? String } == [rowID])
+                #expect(background?.compactMap { $0["sessionId"] as? String } == [childID])
                 #expect(try #require(rows.last) > marker ?? -1)
             }
             worker.finish("Done.")

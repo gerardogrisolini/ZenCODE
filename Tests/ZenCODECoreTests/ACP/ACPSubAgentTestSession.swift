@@ -25,7 +25,12 @@ final class PlayedTurn: Sendable {
     private let results: AsyncThrowingStream<String, Error>
     private let result: AsyncThrowingStream<String, Error>.Continuation
     private let tools = Mutex<[Task<Void, Never>]>([])
+    private let isCancelled = Mutex(false)
     private let windsDownByHand = Mutex(false)
+    /// What the tools of the turn find around them: the files of the client, and
+    /// the delegated agent that runs them.
+    private let clientFiles = ClientTextFileSystem.current
+    private let delegatedAgentID = DelegatedAgentContext.agentID
 
     init(agentID: String?, prompt: String, onEvent: @escaping @Sendable (DirectAgentEvent) async -> Void) {
         self.agentID = agentID
@@ -42,6 +47,13 @@ final class PlayedTurn: Sendable {
     func run(_ toolCall: DirectAgentToolCall, result: DirectAgentToolResult) async {
         await emit(.toolCallStarted(toolCall))
         await emit(.toolCallCompleted(toolCall, result))
+    }
+
+    /// Runs `body` where a tool of the turn runs.
+    func inTurn<Value>(_ body: () async throws -> Value) async rethrows -> Value {
+        try await ClientTextFileSystem.$current.withValue(clientFiles) {
+            try await DelegatedAgentContext.$agentID.withValue(delegatedAgentID) { try await body() }
+        }
     }
 
     func finish(_ text: String) {
@@ -62,8 +74,13 @@ final class PlayedTurn: Sendable {
                 await withTaskCancellationHandler { _ = await tool.value } onCancel: { tool.cancel() }
             })
         }
+        // The turn was cancelled before it got here.
+        if isCancelled.withLock(\.self) { tool.cancel() }
         return tool
     }
+
+    /// Whether the turn was cancelled, and with it the tools it runs.
+    var wasCancelled: Bool { isCancelled.withLock(\.self) }
 
     /// Keeps the turn open when it is cancelled, until ``finish(_:)`` or
     /// ``fail(_:)``: a turn that winds down slowly.
@@ -82,16 +99,23 @@ final class PlayedTurn: Sendable {
             return try await withTaskCancellationHandler {
                 try await response.value
             } onCancel: {
+                cancelTools()
                 if !windsDownByHand.withLock(\.self) {
                     response.cancel()
                 }
             }
         } catch {
-            let tools = tools.withLock(\.self)
-            tools.forEach { $0.cancel() }
-            for tool in tools { await tool.value }
+            for tool in cancelTools() { await tool.value }
             throw error
         }
+    }
+
+    @discardableResult
+    private func cancelTools() -> [Task<Void, Never>] {
+        isCancelled.withLock { $0 = true }
+        let tools = tools.withLock(\.self)
+        tools.forEach { $0.cancel() }
+        return tools
     }
 }
 
@@ -140,15 +164,53 @@ private actor PlayedSubAgentBackend: InertAgentBackend {
     }
 }
 
+/// What a test does at a step of the session's room, once: before the next read
+/// of its participants, before the next message of the operator is published,
+/// before the sender is told that it was, and before the session closes one of
+/// the agents.
+final class PlayedRoom: Sendable {
+    typealias Step = @Sendable () async throws -> Void
+
+    enum Moment: Hashable { case read, send, sent, close }
+
+    private let steps = Mutex<[Moment: Step]>([:])
+    private let sends = Mutex(0)
+
+    /// How many messages of the operator the room was asked to publish.
+    var sendCount: Int { sends.withLock(\.self) }
+
+    func onNext(_ moment: Moment, _ step: @escaping Step) {
+        steps.withLock { $0[moment] = step }
+    }
+
+    /// Holds the next step of `moment` until `release` opens, and opens
+    /// `reached` when it comes.
+    func holdNext(_ moment: Moment, reached: Gate, until release: Gate) {
+        onNext(moment) {
+            await reached.open()
+            await release.pass()
+        }
+    }
+
+    fileprivate func pass(_ moment: Moment) async throws {
+        if moment == .send {
+            sends.withLock { $0 += 1 }
+        }
+        try await steps.withLock { $0.removeValue(forKey: moment) }?()
+    }
+}
+
 /// The backend of the root session: its turns are played too, and its
 /// sub-agents run in a real `DirectSubAgentRuntime`.
 private actor PlayedRootBackend: InertAgentBackend {
     private let turns: PlayedTurns
     private let runtime: DirectSubAgentRuntime
+    private let room: PlayedRoom
 
-    init(turns: PlayedTurns, runtime: DirectSubAgentRuntime) {
+    init(turns: PlayedTurns, runtime: DirectSubAgentRuntime, room: PlayedRoom) {
         self.turns = turns
         self.runtime = runtime
+        self.room = room
     }
 
     func sendPrompt(
@@ -168,6 +230,14 @@ private actor PlayedRootBackend: InertAgentBackend {
         await runtime.updateSubAgentToolEventHandler(handler)
     }
 
+    func updateSubAgentStreamEventHandler(_ handler: DirectSubAgentStreamEventHandler?) async {
+        await runtime.updateSubAgentStreamEventHandler(handler)
+    }
+
+    func cancelSubAgentTurn(id: String, rootSessionID: String) async -> Bool {
+        await runtime.cancelAgentTurn(id: id, rootSessionID: rootSessionID)
+    }
+
     func subAgentSnapshots() async -> [DirectSubAgentRuntime.AgentSnapshot] {
         await runtime.snapshots()
     }
@@ -177,7 +247,13 @@ private actor PlayedRootBackend: InertAgentBackend {
     }
 
     func closeSubAgent(id: String) async -> Bool {
-        await runtime.closeAgent(id: id)
+        try? await room.pass(.close)
+        return await runtime.closeAgent(id: id)
+    }
+
+    func closeSubAgentIfWorking(id: String, rootSessionID: String) async -> Bool {
+        try? await room.pass(.close)
+        return await runtime.closeAgentIfWorking(id: id, rootSessionID: rootSessionID)
     }
 
     func interruptSubAgents(rootSessionID: String) async -> Int {
@@ -185,7 +261,25 @@ private actor PlayedRootBackend: InertAgentBackend {
     }
 
     func sharedChatParticipants(rootSessionID: String) async -> [AgentSharedChat.Participant] {
-        await runtime.sharedChatParticipants(rootSessionID: rootSessionID)
+        try? await room.pass(.read)
+        return await runtime.sharedChatParticipants(rootSessionID: rootSessionID)
+    }
+
+    func sendSharedChatMessage(
+        text: String,
+        destination: AgentSharedChat.Destination,
+        rootSessionID: String,
+        messageID: UUID
+    ) async throws -> AgentSharedChat.Delivery {
+        try await room.pass(.send)
+        let delivery = try await runtime.sendSharedChatMessage(
+            text: text,
+            destination: destination,
+            rootSessionID: rootSessionID,
+            messageID: messageID
+        )
+        try await room.pass(.sent)
+        return delivery
     }
 
     func sharedChatTranscriptMessages(rootSessionID: String) async -> [AgentSharedChat.Message] {
@@ -197,9 +291,15 @@ private actor PlayedRootBackend: InertAgentBackend {
     }
 }
 
-/// The sub-agent runtimes of the backends built so far, one each.
+/// The sub-agent runtimes of the backends built so far, one each. Their root
+/// agent can create a delegated coordinator when it is the Assistant.
 private final class PlayedRuntimes: Sendable {
     private let runtimes = Mutex<[DirectSubAgentRuntime]>([])
+    private let isAssistant: Bool
+
+    init(isAssistant: Bool) {
+        self.isAssistant = isAssistant
+    }
 
     var latest: DirectSubAgentRuntime? { runtimes.withLock { $0.last } }
 
@@ -213,8 +313,8 @@ private final class PlayedRuntimes: Sendable {
             modelCatalogProvider: { .available(models: []) },
             profileCatalogProvider: { [developer] },
             coordinatesLiveManifestReads: false,
-            parentProfileID: developer.id,
-            parentProfileRole: developer.role
+            parentProfileID: isAssistant ? AgentProfileRole.generic.rawValue : developer.id,
+            parentProfileRole: isAssistant ? .generic : developer.role
         )
         runtimes.withLock { $0.append(runtime) }
         return runtime
@@ -248,9 +348,23 @@ final class ACPSubAgentTestSession: Sendable {
     let transport: ACPWireRecordingTransport
     let sessionID: String
     let workspace: URL
+    let room: PlayedRoom
     private let runtimes: PlayedRuntimes
     private let rootTurns: PlayedTurns
     private let agentTurns: PlayedTurns
+    private let sent = Mutex<[ACPV2ClientMessage]>([])
+
+    /// What the client sent, for the rules of the wire (`ACPV2WireRules`).
+    var sentMessages: [ACPV2ClientMessage] { sent.withLock(\.self) }
+
+    /// Records that the client sends a message now, about the child session
+    /// `childID` if any.
+    func willSend(_ method: String?, id: Int?, replays: Bool = false, childID: String? = nil) {
+        let message = ACPV2ClientMessage(
+            index: transport.messageCount, method: method, id: id, replays: replays, childID: childID
+        )
+        sent.withLock { $0.append(message) }
+    }
 
     // MARK: - The agent side
 
@@ -265,9 +379,9 @@ final class ACPSubAgentTestSession: Sendable {
     func nextRootTurn() async throws -> PlayedTurn { try await rootTurns.next() }
 
     /// Creates a sub-agent that starts to work, and returns its first turn.
-    func startAgent(_ name: String, taskID: String? = nil) async throws -> PlayedTurn {
+    func startAgent(_ name: String, taskID: String? = nil, prompt: String = "Do the work.") async throws -> PlayedTurn {
         var item: [String: JSONValue] = [
-            "name": .string(name), "profile": .string("Developer"), "prompt": .string("Do the work."),
+            "name": .string(name), "profile": .string("Developer"), "prompt": .string(prompt),
         ]
         item["taskID"] = taskID.map(JSONValue.string)
         _ = try await runtime.createAgents(
@@ -275,6 +389,34 @@ final class ACPSubAgentTestSession: Sendable {
             workingDirectory: workspace,
             parentAllowedToolNames: nil,
             rootSessionID: sessionID
+        )
+        return try await nextAgentTurn()
+    }
+
+    /// Creates a delegated coordinator that starts to work, and returns its first
+    /// turn. The session must be the Assistant's.
+    func startCoordinator(_ name: String) async throws -> PlayedTurn {
+        _ = try await runtime.createAgents(
+            arguments: ["agents": .array([.object([
+                "name": .string(name), "coordinator": .bool(true), "profileRole": .string("developer"),
+                "prompt": .string("Coordinate."),
+            ])])],
+            workingDirectory: workspace,
+            parentAllowedToolNames: nil,
+            rootSessionID: sessionID
+        )
+        return try await nextAgentTurn()
+    }
+
+    /// Creates a sub-agent of the delegated coordinator that plays `coordinator`.
+    func startAgent(_ name: String, by coordinator: PlayedTurn) async throws -> PlayedTurn {
+        let runtime = try runtime
+        let record = try #require(await runtime.agents[coordinator.agentID ?? ""])
+        _ = try await runtime.createAgents(
+            arguments: ["agents": .array([.object([
+                "name": .string(name), "profile": .string("Developer"), "prompt": .string("Do the work."),
+            ])])],
+            actingCoordinator: record
         )
         return try await nextAgentTurn()
     }
@@ -351,7 +493,7 @@ final class ACPSubAgentTestSession: Sendable {
     /// before it was created, or written after its final state.
     func rows() -> [String: ACPClientRow] {
         var rows: [String: ACPClientRow] = [:]
-        for update in transport.sessionUpdates() {
+        for update in transport.sessionUpdates(of: sessionID) {
             guard let id = update["toolCallId"] as? String, id.hasPrefix("acp:") else { continue }
             let isCreation = update["sessionUpdate"] as? String == "tool_call"
             #expect((rows[id] == nil) == isCreation, "\(id) must be created once, and first")
@@ -376,9 +518,9 @@ final class ACPSubAgentTestSession: Sendable {
         "acp:work:\(turn.agentID ?? ""):\(execution)"
     }
 
-    /// The text of every `agent_message_chunk`, in order.
+    /// The text of every `agent_message_chunk` of the session, in order.
     func messages() -> [String] {
-        transport.sessionUpdates()
+        transport.sessionUpdates(of: sessionID)
             .filter { $0["sessionUpdate"] as? String == "agent_message_chunk" }
             .compactMap { ($0["content"] as? [String: Any])?["text"] as? String }
     }
@@ -393,9 +535,12 @@ final class ACPSubAgentTestSession: Sendable {
         await bridge.shutdown()
     }
 
-    /// Runs `body` with a session open on a connection that speaks `version`.
+    /// Runs `body` with a session open on a connection that speaks `version`. On
+    /// ACP v1 the client initializes it only when it declares `capabilities`.
     static func run(
         version: ACPProtocolVersion = .v1,
+        isAssistant: Bool = false,
+        capabilities: [String: JSONValue]? = nil,
         _ body: (ACPSubAgentTestSession) async throws -> Void
     ) async throws {
         let root = FileManager.default.temporaryDirectory
@@ -404,17 +549,31 @@ final class ACPSubAgentTestSession: Sendable {
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         try await AppStorageDirectory.withSupportDirectoryURL(root) {
-            let session = try await ACPSubAgentTestSession(workspace: workspace, version: version)
+            let session = try await ACPSubAgentTestSession(
+                workspace: workspace, version: version, isAssistant: isAssistant, capabilities: capabilities
+            )
             try await body(session)
+            if version == .v2 || capabilities?["subagents"]?.objectValue != nil {
+                try ACPV2WireRules.check(
+                    session.transport.rawMessages, sent: session.sentMessages, rootID: session.sessionID,
+                    version: version, isWhole: false
+                )
+            }
             await session.bridge.shutdown()
         }
     }
 
-    private init(workspace: URL, version: ACPProtocolVersion) async throws {
+    private init(
+        workspace: URL,
+        version: ACPProtocolVersion,
+        isAssistant: Bool,
+        capabilities: [String: JSONValue]?
+    ) async throws {
         let transport = ACPWireRecordingTransport()
         let rootTurns = PlayedTurns()
         let agentTurns = PlayedTurns()
-        let runtimes = PlayedRuntimes()
+        let runtimes = PlayedRuntimes(isAssistant: isAssistant)
+        let room = PlayedRoom()
         let bridge = ZenCODEACPBridge(
             configuration: try AgentConfiguration(
                 hostedModelID: "test-model",
@@ -426,7 +585,7 @@ final class ACPSubAgentTestSession: Sendable {
             ),
             writer: ACPWriter(sink: transport.sink),
             backendFactory: { _, _ in
-                PlayedRootBackend(turns: rootTurns, runtime: runtimes.make(agentTurns: agentTurns))
+                PlayedRootBackend(turns: rootTurns, runtime: runtimes.make(agentTurns: agentTurns), room: room)
             }
         )
         if version == .v2 {
@@ -434,6 +593,14 @@ final class ACPSubAgentTestSession: Sendable {
                 "jsonrpc": "2.0", "id": "initialize", "method": "initialize",
                 "params": [
                     "protocolVersion": 2, "info": ["name": "client", "version": "1"], "capabilities": [String: Any](),
+                ] as [String: Any],
+            ])
+        }
+        if version == .v1, let capabilities {
+            await bridge.handleMessage([
+                "jsonrpc": "2.0", "id": "initialize", "method": "initialize",
+                "params": [
+                    "protocolVersion": 1, "clientCapabilities": capabilities.mapValues(\.jsonObject),
                 ] as [String: Any],
             ])
         }
@@ -448,6 +615,7 @@ final class ACPSubAgentTestSession: Sendable {
         self.bridge = bridge
         self.transport = transport
         self.workspace = workspace
+        self.room = room
         self.runtimes = runtimes
         self.rootTurns = rootTurns
         self.agentTurns = agentTurns

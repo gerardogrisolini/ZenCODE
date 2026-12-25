@@ -47,6 +47,10 @@ extension AgentCoreSessionRunner {
             subAgentToolEventHandler
         )
         try verifyBackendGeneration(generation)
+        await backend.updateSubAgentStreamEventHandler(
+            subAgentStreamEventHandler
+        )
+        try verifyBackendGeneration(generation)
         // Voice tools resolve against the session's own providers: a live turn
         // has no per-turn providers to pass, so the skill provider is all the
         // session contributes.

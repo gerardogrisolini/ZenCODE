@@ -116,6 +116,10 @@ extension AgentCoreSessionRunner {
             subAgentToolEventHandler
         )
         try verifyBackendGeneration(generation)
+        await backend.updateSubAgentStreamEventHandler(
+            subAgentStreamEventHandler
+        )
+        try verifyBackendGeneration(generation)
         let ownedSkillProvider = promptSkillProvidersBySessionID[configuration.sessionID]?.asToolProvider()
         let nonSkillProviders = toolProviders.filter { provider in
             !provider.tools.contains { PromptSkillToolProvider.toolNames.contains($0.name) }

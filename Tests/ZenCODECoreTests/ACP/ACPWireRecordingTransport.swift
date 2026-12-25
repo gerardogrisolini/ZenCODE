@@ -79,6 +79,11 @@ final class ACPWireRecordingTransport: Sendable {
         }
     }
 
+    /// The messages as they were written.
+    var rawMessages: [Data] {
+        wire.withLock { $0.messages }
+    }
+
     var decodedMessages: [[String: Any]] {
         wire.withLock { wire in
             wire.messages.compactMap { data in
@@ -106,11 +111,12 @@ final class ACPWireRecordingTransport: Sendable {
     }
 
     /// Payloads of the `session/update` notifications, in wire order, from
-    /// the message at `index` on.
-    func sessionUpdates(from index: Int = 0) -> [[String: Any]] {
+    /// the message at `index` on: of every session, or of `sessionID` alone.
+    func sessionUpdates(from index: Int = 0, of sessionID: String? = nil) -> [[String: Any]] {
         decodedMessages.dropFirst(index).compactMap { message in
             guard message["method"] as? String == "session/update",
-                  let params = message["params"] as? [String: Any] else {
+                  let params = message["params"] as? [String: Any],
+                  sessionID == nil || params["sessionId"] as? String == sessionID else {
                 return nil
             }
             return params["update"] as? [String: Any]

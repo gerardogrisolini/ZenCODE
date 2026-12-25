@@ -127,7 +127,12 @@ struct ACPV2SessionActivityTests {
                 "call_1", in: agent,
                 delegatedIdentity: .init(agentID: agentID, rootSessionID: session.sessionID)
             )
-            await session.wait(for: "ask 1")
+            // Its own session says that it waits, and the parent repeats it.
+            await session.waitForChild(session.childID(of: agent), line: "ask 1")
+            #expect(session.tree().suffix(4) == [
+                "Worker: tool call_1 pending", "Worker: requires_action", "root: mirror Worker requires_action",
+                "Worker: ask 1",
+            ])
             turn.finish("Done")
             await handler.value
             try await session.answerPermission(1, "allow_once")
@@ -151,14 +156,14 @@ struct ACPV2SessionActivityTests {
             turn.finish("Done")
             await handler.value
             // The work goes on, and the list says so when the turn ends.
-            #expect(session.lifecycle().last == "idle end_turn [\(row)]")
+            #expect(session.lifecycle().last == "idle end_turn [\(session.work(of: agent))]")
 
             agent.finish("Built")
             await session.wait(for: "idle end_turn")
             let trace = session.trace()
             #expect(trace.suffix(2) == ["tool \(row) completed", "idle end_turn"])
             #expect(trace.firstIndex { $0.contains("tool \(row)") } ?? .max
-                < trace.firstIndex { $0.contains("[\(row)]") } ?? .max)
+                < trace.firstIndex { $0.contains("[\(session.work(of: agent))]") } ?? .max)
         }
     }
 
@@ -171,15 +176,15 @@ struct ACPV2SessionActivityTests {
             await turn.emit(.toolCallStarted(Session.toolCall("create", "agent.create")))
             let agent = try await session.played.startAgent("Worker")
             await turn.emit(.toolCallCompleted(Session.toolCall("create", "agent.create"), Session.toolResult))
-            let row = session.played.rowID(of: agent)
-            await session.wait(for: "running [\(row)]")
+            let (row, work) = (session.played.rowID(of: agent), session.work(of: agent))
+            await session.wait(for: "running [\(work)]")
             if isAwaited {
                 await turn.emit(.toolCallStarted(Session.toolCall("wait", "agent.wait")))
                 #expect(session.lifecycle().last == "running")
             }
             try await session.cancel()
             await handler.value
-            #expect(session.lifecycle().last == "idle cancelled [\(row)]")
+            #expect(session.lifecycle().last == "idle cancelled [\(work)]")
             agent.finish("Built")
             await session.wait(for: "idle cancelled")
             #expect(session.trace().suffix(2) == ["tool \(row) completed", "idle cancelled"])
@@ -200,14 +205,15 @@ struct ACPV2SessionActivityTests {
             let first = try await session.played.startAgent("First", taskID: "a")
             let second = try await session.played.startAgent("Second", taskID: "b")
             await turn.emit(.toolCallCompleted(Session.toolCall("create", "agent.create"), Session.toolResult))
-            let (firstRow, secondRow) = (session.played.rowID(of: first), session.played.rowID(of: second))
-            await session.wait(for: "running [\(firstRow), \(secondRow)]")
+            let (firstWork, secondWork) = (session.work(of: first), session.work(of: second))
+            await session.wait(for: "running [\(session.work(of: first, second))]")
+            let start = session.transport.messageCount
 
             let wait = DirectAgentToolCall(
                 id: "wait", name: "agent.wait", argumentsObject: ["name": "first"], argumentsJSON: "{}"
             )
             await turn.emit(.toolCallStarted(wait))
-            #expect(session.lifecycle().last == "running [\(secondRow)]")
+            #expect(session.lifecycle().last == "running [\(secondWork)]")
             first.finish("Built")
             _ = try await finalStatus(of: first, in: session)
             await turn.emit(.toolCallCompleted(wait, Session.toolResult))
@@ -216,18 +222,20 @@ struct ACPV2SessionActivityTests {
             await turn.emit(.toolCallStarted(waitForAll))
             #expect(session.lifecycle().last == "running")
             await turn.emit(.toolCallCompleted(waitForAll, Session.toolResult))
-            #expect(session.lifecycle().last == "running [\(secondRow)]")
+            #expect(session.lifecycle().last == "running [\(secondWork)]")
             turn.finish("Done")
             await handler.value
-            #expect(session.lifecycle().last == "idle end_turn [\(secondRow)]")
-            #expect(!session.lifecycle().dropFirst(5).contains { $0.contains(firstRow) })
+            #expect(session.lifecycle().last == "idle end_turn [\(secondWork)]")
+            #expect(!session.lifecycle(from: start).contains { state in
+                firstWork.components(separatedBy: ", ").contains { state.contains($0) }
+            })
             second.finish("Built")
             await session.wait(for: "idle end_turn")
         }
     }
 
     @Test
-    func aToolCallOfASubAgentIsListedWhileItIsOpen() async throws {
+    func aToolCallOfASubAgentIsNotInTheBackgroundOfTheSession() async throws {
         try await Session.run { session in
             try await session.prompt("/tasks", id: 2).value
             let warmUp = try await session.prompt("Go", id: 3)
@@ -235,22 +243,25 @@ struct ACPV2SessionActivityTests {
             let agent = try await session.played.startAgent("Worker")
             turn.finish("Done")
             await warmUp.value
-            let row = session.played.rowID(of: agent)
+            let (row, child) = (session.played.rowID(of: agent), session.childID(of: agent))
             let edit = DirectAgentToolCall(
                 id: "edit", name: "local.edit", argumentsObject: ["path": "App.swift"], argumentsJSON: "{}"
             )
-            let call = "acp:tool:\(agent.agentID ?? ""):edit"
+            var start = session.transport.messageCount
             await agent.emit(.toolCallStarted(edit))
-            #expect(session.trace().last == "idle end_turn [\(row), \(call)]")
             await agent.emit(.toolCallCompleted(edit, Session.toolResult))
-            #expect(session.trace().suffix(2) == ["tool \(call) completed", "idle end_turn [\(row)]"])
+            #expect(session.trace(of: child, from: start) == ["tool edit pending", "tool edit completed"])
+            #expect(session.trace(from: start).isEmpty)
 
-            // A client that resumes hears of the row again, whole, and then of
-            // the state.
-            let start = session.transport.messageCount
+            // A client that resumes hears of the child and of the row again,
+            // whole, and then of the states.
+            start = session.transport.messageCount
             let epoch = await session.bridge.sessionEpochForTesting(sessionID: session.sessionID)
             await session.bridge.presentCurrentActivity(sessionID: session.sessionID, epoch: epoch)
-            #expect(session.trace(from: start) == ["tool \(row) in_progress", "idle end_turn [\(row)]"])
+            #expect(session.tree(from: start) == [
+                "root: update Worker", "root: tool \(row) in_progress", "Worker: running",
+                "root: mirror Worker running", "root: idle end_turn [\(row), \(child)]",
+            ])
             #expect(session.updates("tool_call_update").last?["title"] as? String == "Worker")
             agent.finish("Built")
             await session.wait(for: "idle end_turn", from: start)
@@ -308,7 +319,7 @@ struct ACPV2SessionActivityTests {
             let warmUp = try await session.prompt("Go", id: 2)
             let first = try await session.played.nextRootTurn()
             let agent = try await session.played.startAgent("Worker")
-            let row = session.played.rowID(of: agent)
+            let work = session.work(of: agent)
             first.finish("Done")
             await warmUp.value
 
@@ -322,7 +333,7 @@ struct ACPV2SessionActivityTests {
             try await session.cancel().value
             await task.value
             #expect(await tool.value, "the tool of the turn was cancelled")
-            #expect(session.lifecycle().last == "idle cancelled [\(row)]")
+            #expect(session.lifecycle().last == "idle cancelled [\(work)]")
 
             agent.finish("Built")
             #expect(try await finalStatus(of: agent, in: session) == "completed")
@@ -433,12 +444,12 @@ struct ACPV2SessionActivityTests {
     }
 
     /// Runs turns as the linked chat does, on a slot it drives without a link.
-    private struct TelegramTurns {
+    struct TelegramTurns {
         let host: ChatSessionHost
         let slotID: ChatSlotID
         let channel: TelegramChannel
 
-        init(_ session: Session) async throws {
+        init(_ session: ACPV2PromptTestSession) async throws {
             host = await session.bridge.host
             slotID = try #require(await session.bridge.slotIDForTesting(sessionID: session.sessionID))
             channel = try #require(await host.telegramChannelCreatingIfNeeded(in: slotID))

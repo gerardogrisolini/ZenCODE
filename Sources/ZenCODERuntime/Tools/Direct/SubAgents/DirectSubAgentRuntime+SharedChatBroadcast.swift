@@ -149,7 +149,8 @@ extension DirectSubAgentRuntime {
                 try queuePrompt(
                     Self.sharedChatPrompt(deliverable),
                     for: agentID,
-                    repliesToOperator: deliverable.contains { $0.sender.kind == .operator }
+                    repliesToOperator: deliverable.contains { $0.sender.kind == .operator },
+                    origin: .sharedChat
                 )
             } catch {
                 // An agent stopped during the drain keeps the error it

@@ -281,6 +281,29 @@ struct ACPUserMessageLedgerTests {
         #expect(ledger.messageID(forIdempotencyKey: "k1") == "command")
     }
 
+    /// A message for a sub-agent, inserted while a turn runs, is no turn's: the
+    /// message in flight keeps its own, and only the key is remembered.
+    @Test
+    func aMessageOutsideTheTurnsLeavesTheOneInFlight() {
+        var ledger = ACPUserMessageLedger()
+        var history: [AgentRuntimeMessage] = []
+        turn(&ledger, &history, id: "one", prompt: "continue", reply: "r1")
+        begin(&ledger, id: "two", prompt: "continue")
+        ledger.insertOutsideTurns(messageID: "mention", idempotencyKey: "k")
+        ledger.insertOutsideTurns(messageID: "keyless", idempotencyKey: nil)
+
+        // The turn's message is not in the history yet: it takes no other's.
+        #expect(ledger.messageIDsByUserPosition(in: history) == [0: "one"])
+        history += [user("continue"), reply("r2")]
+        #expect(ledger.messageIDsByUserPosition(in: history) == [0: "one", 1: "two"])
+        for _ in 0..<2 {
+            ledger.dropUnretained(from: history)
+            #expect(ledger.entries.map(\.messageID) == ["one", "two", "mention"])
+            #expect(ledger.messageID(forIdempotencyKey: "k") == "mention")
+        }
+        #expect(ledger.savedRecords(for: history)?.map(\.messageID) == ["one", "two"])
+    }
+
     @Test
     func restoringDropsTheRecordsThatDoNotPointAtOneUserMessage() {
         let history = [
