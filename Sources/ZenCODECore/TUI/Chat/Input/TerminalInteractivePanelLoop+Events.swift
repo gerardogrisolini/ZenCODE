@@ -228,13 +228,7 @@ extension TerminalInteractivePanelLoop {
                 return false
             }
         case .cancelRequested:
-            generationTask?.cancel()
-            // A turn adopted from Telegram runs without a task of
-            // this loop: the slot's channel stops it.
-            if isGenerating, generationTask == nil {
-                await chat.stopAdoptedTurn()
-            }
-            await chat.interruptVoicePlayback()
+            await handleCancelRequest()
         case .toggleAccessModeRequested:
             // The session Telegram drives keeps its access mode.
             guard await chat.admitTerminalInput() else { return true }
@@ -321,6 +315,43 @@ extension TerminalInteractivePanelLoop {
             return false
         }
         return true
+    }
+
+    /// `Esc` on the draft: the voice stops at once, then the turn in progress,
+    /// as ``TerminalChat/resolveStopRequest(sessionID:stop:)`` decides.
+    ///
+    /// It runs inline, so while the card is open the turn goes on but this loop
+    /// consumes nothing: a turn that ends meanwhile is closed, and the next
+    /// queued prompt starts, only after the answer and what it stops.
+    private func handleCancelRequest() async {
+        await chat.interruptVoicePlayback()
+        guard isGenerating else { return }
+        // The turn the key was pressed for, named before any question: nothing
+        // that starts later can be the one cancelled.
+        let ownTurn = generationTask
+        // A turn adopted from Telegram runs without a task of this loop: the
+        // slot's channel stops it.
+        let adoptedPromptID = ownTurn == nil
+            ? chat.sessionHost.activePromptID(in: chat.terminalSlotID)
+            : nil
+        let sessionID = chat.sessionID
+        await chat.resolveStopRequest(sessionID: sessionID) { decision in
+            if decision != .withoutAsking {
+                eventQueue.discardPendingCancelRequests()
+            }
+            guard decision != .continueTurn else { return }
+            ownTurn?.cancel()
+            if let adoptedPromptID {
+                await chat.stopAdoptedTurn(
+                    adoptedPromptID,
+                    keepingBackgroundWork: decision == .coordinatorOnly
+                )
+            }
+            if decision == .includingSubAgents {
+                // Also when the turn ended by itself before the answer.
+                _ = await chat.sessionRunner.interruptSubAgents(rootSessionID: sessionID)
+            }
+        }
     }
 
     private func sharedChatReaderDidCollapse(_ observationID: UUID?) async {

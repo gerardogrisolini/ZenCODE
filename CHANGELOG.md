@@ -56,6 +56,12 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- `Esc` during a turn asks what to stop when sub-agents are working: only the
+  coordinator, the sub-agents too, or nothing. The turn goes on until you choose.
+  Without a sub-agent at work it stops the turn at once, as before. In the
+  line-by-line fallback, and for a turn taken back from Telegram, stopping only the
+  coordinator now also keeps the background processes. See "Stopping a Turn" in
+  `Docs/zen.md`.
 - **ACP:** every tool call now reports its real `kind` (`read`, `search`,
   `execute`, `fetch`, `edit`, `delete`, `move`, or `other`), the same for every
   client; before, it was only `edit` or `other`. In Xcode, rows other than

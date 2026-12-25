@@ -31,7 +31,13 @@ public actor LocalExecPermissionAuthorizer {
     nonisolated let terminalHost: TerminalConsentHost
 
     public init() {
-        let terminalHost = TerminalConsentHost()
+        self.init(inputOwnership: .shared)
+    }
+
+    /// `inputOwnership` arbitrates the terminal between this authorizer's cards
+    /// and the other readers; tests give one of their own.
+    init(inputOwnership: TerminalConsentInputOwnership) {
+        let terminalHost = TerminalConsentHost(inputOwnership: inputOwnership)
         self.terminalHost = terminalHost
         self.consentAuthorizer = ChatToolConsentAuthorizer(host: terminalHost)
     }

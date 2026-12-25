@@ -17,7 +17,7 @@ import ZenCODERuntime
 
 private struct TerminalPromptExecutionTasks {
     var promptTask: Task<TerminalChatGenerationSuccess, Error>?
-    var stopMonitor: Task<Void, Never>?
+    var stopMonitor: TerminalEscapeStopMonitor.TurnWatch?
 
     mutating func cancel() {
         promptTask?.cancel()
@@ -150,7 +150,19 @@ extension TerminalChat {
         )
     }
 
-    func runPromptBlocking(_ attempt: TerminalPromptAttempt) async {
+    /// Runs one turn of the line-by-line loop. `Esc` stops it, with its
+    /// sub-agents and background processes unless the operator keeps them
+    /// (``resolveStopRequest(sessionID:stop:)``). The turn is not closed before
+    /// an open card is answered and what it stops has stopped, even when the
+    /// response ends first.
+    ///
+    /// - Parameter escapes: Where the `Esc` presses come from; the terminal's by
+    ///   default, none when stdin is not one.
+    func runPromptBlocking(
+        _ attempt: TerminalPromptAttempt,
+        escapes: TerminalEscapeStopMonitor.EscapeSource? = nil
+    ) async {
+        let escapes = escapes ?? (stdinIsTerminal ? TerminalEscapeStopMonitor.terminalEscapes : nil)
         do {
             // The blocking loop also accepts hidden shared-chat and planner
             // turns, which bypass `writeSubmittedPrompt`. Reopen the terminal
@@ -170,12 +182,10 @@ extension TerminalChat {
                     }
 
                     let turnSessionID = self.sessionID
-                    let sessionRunner = self.sessionRunner
-                    let stopMonitor = TerminalEscapeStopMonitor.startIfNeeded(
-                        isEnabled: self.stdinIsTerminal
-                    ) {
-                        promptTask.cancel()
-                        await sessionRunner.cancelPrompt(sessionID: turnSessionID)
+                    let stopMonitor = escapes.map { escapes in
+                        TerminalEscapeStopMonitor.watchTurn(escapes: escapes) {
+                            await self.stopBlockingTurn(promptTask, sessionID: turnSessionID)
+                        }
                     }
                     tasks.withLock { tasks in
                         tasks.stopMonitor = stopMonitor
@@ -190,13 +200,10 @@ extension TerminalChat {
                     }
 
                     let result = await promptTask.result
-                    if let stopMonitor = tasks.withLock({ tasks -> Task<Void, Never>? in
-                        let stopMonitor = tasks.stopMonitor
-                        tasks.stopMonitor = nil
-                        return stopMonitor
-                    }) {
-                        stopMonitor.cancel()
-                        await stopMonitor.value
+                    if let stopMonitor = tasks.withLock({ $0.stopMonitor }) {
+                        // Kept in `tasks` meanwhile: a cancelled attempt still
+                        // withdraws a card nobody has answered.
+                        await stopMonitor.finish()
                     }
                     return try result.get()
                 },
@@ -216,5 +223,23 @@ extension TerminalChat {
         }
         refreshStatusBarGitStatusSummary()
         await statusBar.setProcessing(false)
+    }
+
+    /// One `Esc` during the turn `promptTask` runs, and whether the next one is
+    /// still worth listening for.
+    private func stopBlockingTurn(
+        _ promptTask: Task<TerminalChatGenerationSuccess, Error>,
+        sessionID: String
+    ) async -> TerminalEscapeStopMonitor.EscapeOutcome {
+        var outcome = TerminalEscapeStopMonitor.EscapeOutcome.keepWatching
+        await resolveStopRequest(sessionID: sessionID) { decision in
+            guard decision != .continueTurn else { return }
+            outcome = .stopWatching
+            promptTask.cancel()
+            if decision != .coordinatorOnly {
+                await sessionRunner.cancelPrompt(sessionID: sessionID)
+            }
+        }
+        return outcome
     }
 }

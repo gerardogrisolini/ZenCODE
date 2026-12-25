@@ -162,14 +162,20 @@ extension TerminalChat {
         return true
     }
 
-    /// Stops the turn the terminal adopted from Telegram (Esc), which runs
-    /// without a task of the loop: the slot's channel cancels it while its
-    /// reservation is still the session's
-    /// (``ChatSessionHost/stopTelegramTurnIfReserved(_:in:)``), and the
-    /// cancelled ending reaches the loop as a generation completion.
-    func stopAdoptedTurn() async {
-        guard let promptID = sessionHost.activePromptID(in: terminalSlotID) else { return }
-        await sessionHost.stopTelegramTurnIfReserved(promptID, in: terminalSlotID)
+    /// Stops the turn `promptID` the terminal adopted from Telegram (Esc),
+    /// which runs without a task of the loop: the slot's channel cancels it
+    /// while its reservation is still the session's
+    /// (``ChatSessionHost/stopTelegramTurnIfReserved(_:in:keepingBackgroundWork:)``),
+    /// and the cancelled ending reaches the loop as a generation completion.
+    /// A turn that ended meanwhile is left alone, and so is the one after it.
+    /// With `keepingBackgroundWork` the sub-agents and the background processes
+    /// of the session go on.
+    func stopAdoptedTurn(_ promptID: UUID, keepingBackgroundWork: Bool = false) async {
+        await sessionHost.stopTelegramTurnIfReserved(
+            promptID,
+            in: terminalSlotID,
+            keepingBackgroundWork: keepingBackgroundWork
+        )
     }
 
     /// Whether a turn started from Telegram is running when the terminal

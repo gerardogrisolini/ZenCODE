@@ -59,11 +59,13 @@ private actor TerminalBlockingPromptGate {
 extension TerminalChat {
     static func readConsentKeyOffActor(
         reader: TerminalInteractiveLineReader,
-        prompt: String
+        prompt: String,
+        answersEscape: Bool = false
     ) async -> String? {
         await TerminalBlockingRead.run { token in
             reader.readSingleKey(
                 prompt: prompt,
+                answersEscape: answersEscape,
                 shouldCancel: token.isCancelled
             )
         }

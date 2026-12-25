@@ -162,6 +162,10 @@ public final class TerminalChat {
     /// until the loop adopted that turn (see
     /// ``takeAdoptedTurnIfNeeded()``).
     var hasAdoptedTelegramTurn = false
+    /// Reads the keys of the card `Esc` opens during a turn. Installed by the
+    /// interactive panel loop, which suspends its panel around each read; `nil`
+    /// in the line-by-line loop, whose card reads the terminal itself.
+    var stopConfirmationReader: ConsentKeyReader?
     /// The panel open now, the `/subagent` detail or the `/artifacts` panel,
     /// modal over the whole screen, from its opening to its teardown
     /// (``closeDetailPanel(reason:keepsFooterHidden:)``); `nil` while none is

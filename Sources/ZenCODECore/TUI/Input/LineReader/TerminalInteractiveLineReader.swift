@@ -189,15 +189,23 @@ public final class TerminalInteractiveLineReader: Sendable {
     }
 
     public func readSingleKey(prompt: String) -> String? {
-        readSingleKeyInternal(prompt: prompt, shouldCancel: nil)
+        readSingleKeyInternal(prompt: prompt, answersEscape: false, shouldCancel: nil)
     }
 
-    func readSingleKey(prompt: String, shouldCancel: @escaping @Sendable () -> Bool) -> String? {
-        readSingleKeyInternal(prompt: prompt, shouldCancel: shouldCancel)
+    /// With `answersEscape` a bare `Esc` returns
+    /// ``TerminalStopConfirmation/escapeAnswer``; otherwise it is ignored, as
+    /// every key that types nothing.
+    func readSingleKey(
+        prompt: String,
+        answersEscape: Bool = false,
+        shouldCancel: @escaping @Sendable () -> Bool
+    ) -> String? {
+        readSingleKeyInternal(prompt: prompt, answersEscape: answersEscape, shouldCancel: shouldCancel)
     }
 
     private func readSingleKeyInternal(
         prompt: String,
+        answersEscape: Bool,
         shouldCancel: (@Sendable () -> Bool)?
     ) -> String? {
         let modal = TerminalPrimaryScreen.active.map { TerminalModalSession(screen: $0) }
@@ -264,6 +272,11 @@ public final class TerminalInteractiveLineReader: Sendable {
                 echo("\n")
                 if let modal { return modal.accepted("") }
                 return ""
+            case .cancel where answersEscape:
+                echo("\n")
+                let answer = TerminalStopConfirmation.escapeAnswer
+                if let modal { return modal.accepted(answer) }
+                return answer
             case .endOfInput:
                 echo("\n")
                 return nil
@@ -329,8 +342,16 @@ public final class TerminalInteractiveLineReader: Sendable {
                     AgentOutput.standardError.writeString("\n")
                     return nil
                 }
+                // A turn started by a shared-chat message runs while this read
+                // waits for the next line: a card it opens takes the keys.
+                guard let result = consentInputOwnership.withBackgroundRead({
+                    readKeyResult(pollTimeoutMilliseconds: Self.cancellationPollTimeout)
+                }) else {
+                    Thread.sleep(forTimeInterval: Self.consentBackoffSeconds)
+                    continue
+                }
                 let key: Key
-                switch readKeyResult(pollTimeoutMilliseconds: Self.cancellationPollTimeout) {
+                switch result {
                 case let .key(value):
                     key = value
                 case .pickerEscape:

@@ -1229,6 +1229,28 @@ letters may be briefly visible before detection is confirmed. If key repeat is
 disabled, the stream contains too little information to open the picker. Network
 latency in SSH or tmux sessions can also prevent the timing pattern from matching.
 
+### Stopping a Turn
+
+`Esc` while a turn runs stops the spoken answer, if any, and the turn. When
+sub-agents of the session are working (queued or running, the delegated
+coordinator included), a card says how many and asks what to stop:
+
+| Key | What stops |
+| --- | --- |
+| `O` | Only the coordinator: the turn stops, the sub-agents and the background processes go on |
+| `S` | The sub-agents too: the turn and every sub-agent of the session |
+| `C`, `Esc`, or `Ctrl+D` | Nothing: the turn goes on |
+
+Any other key, `Enter` included, asks again. The turn goes on while the card is
+open, and the draft stays as you left it. The answer is only about that turn: if it
+ends first, `S` still stops the sub-agents, and a queued prompt starts after the
+answer and is never stopped by it. A tool's consent request and this card are shown
+one at a time, in the order they arrive.
+
+The background processes the coordinator started go on, unless the turn came from
+Telegram or runs in the line-by-line fallback: there they stop with `S`, and with
+`Esc` when no sub-agent is working.
+
 ## Terminal TUI Commands
 
 Commands start with `/`:
@@ -1606,6 +1628,7 @@ status, duration, and error.
 
 **Interactive shortcuts:**
 - `Ctrl+G` — toggle default/full access mode (temporary, never persisted).
+- `Esc` — while a turn runs, stop it (see [Stopping a Turn](#stopping-a-turn)).
 
 **Prompt editing shortcuts:**
 

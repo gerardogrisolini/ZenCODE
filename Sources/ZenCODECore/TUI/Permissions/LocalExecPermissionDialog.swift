@@ -40,6 +40,13 @@ final class TerminalConsentHost: ChatInteractionHost {
     /// Injected single-key reader for consent prompts. When nil, the default
     /// terminal reader is used.
     private let reader = Mutex<ConsentKeyReader?>(nil)
+    /// Who may read the terminal: the card `Esc` opens during a turn claims it
+    /// here too, so the two never read it together.
+    let inputOwnership: TerminalConsentInputOwnership
+
+    init(inputOwnership: TerminalConsentInputOwnership = .shared) {
+        self.inputOwnership = inputOwnership
+    }
 
     var capabilities: ChatChannelCapabilities {
         [.toolConsent, .serialConsentDialogs]
@@ -91,8 +98,12 @@ final class TerminalConsentHost: ChatInteractionHost {
         // concurrent reader on the same TTY (the Esc-to-stop monitor polls it
         // during generation) can win the `read` and silently drop the operator's
         // `r`/`a`/`c`, leaving the card waiting for a key that was consumed.
-        await TerminalConsentInputOwnership.beginConsent()
-        defer { TerminalConsentInputOwnership.endConsent() }
+        // Another card that is open keeps it until it is answered; a request
+        // cancelled meanwhile is never drawn.
+        guard await inputOwnership.beginConsent() else {
+            return nil
+        }
+        defer { inputOwnership.endConsent() }
 
         var firstAttempt = true
         while true {
@@ -116,8 +127,9 @@ final class TerminalConsentHost: ChatInteractionHost {
 extension LocalExecPermissionAuthorizer {
     /// Reads a single key from the terminal on a non-cooperative thread, so the
     /// authorizer actor (and its cooperative executor) is not blocked while the
-    /// operator decides.
-    static func readTerminalKey(prompt: String) async -> String? {
+    /// operator decides. With `answersEscape` a bare `Esc` is an answer
+    /// (``TerminalStopConfirmation/escapeAnswer``) instead of a key to ignore.
+    static func readTerminalKey(prompt: String, answersEscape: Bool = false) async -> String? {
         guard TerminalRawInput.supportsInteractiveInput() else {
             return nil
         }
@@ -128,6 +140,7 @@ extension LocalExecPermissionAuthorizer {
                     continuation.resume(
                         returning: TerminalInteractiveLineReader().readSingleKey(
                             prompt: prompt,
+                            answersEscape: answersEscape,
                             shouldCancel: cancellation.isCancelled
                         )
                     )
@@ -219,7 +232,7 @@ extension LocalExecPermissionAuthorizer {
     /// panel, regardless of content length, then explicitly reflows its content.
     /// The primary-screen compositor disables autowrap while painting dialog
     /// rows, just as it does for the prompt and docked Chat surfaces.
-    private static func renderConsentBox(
+    static func renderConsentBox(
         title: String,
         innerLines: [String],
         footer: String?,

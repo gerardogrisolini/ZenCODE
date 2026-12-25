@@ -95,6 +95,15 @@ final class TerminalChatEventQueue: Sendable {
         return false
     }
 
+    /// Drops the `Esc` presses still waiting to be consumed: those typed before
+    /// the question the first one opened took the keys. Its answer covers them
+    /// all, so none of them asks again.
+    func discardPendingCancelRequests() {
+        storage.removeAll { event in
+            if case .input(.cancelRequested) = event { true } else { false }
+        }
+    }
+
     /// Terminates the stream. Idempotent and safe while producers are stopping.
     func finish() {
         storage.finish()
@@ -163,6 +172,10 @@ private final class Storage: Sendable {
             continuation.resume(returning: event)
             return .accepted
         }
+    }
+
+    func removeAll(where shouldRemove: (TerminalChatRuntimeEvent) -> Bool) {
+        state.withLock { $0.buffer.removeAll(where: shouldRemove) }
     }
 
     func next() async -> TerminalChatRuntimeEvent? {
