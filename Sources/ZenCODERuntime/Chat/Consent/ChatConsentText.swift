@@ -12,14 +12,25 @@
 /// The texts of a tool-consent request shared by the terminal card
 /// (`LocalExecPermissionAuthorizer`) and the macOS app's consent sheet.
 public enum ChatConsentText {
-    /// The one-line scope of "Always" a consent card shows. It is saved for
-    /// every session and folder: for `local.exec` it covers the executables,
-    /// for any other gated tool the exact request.
-    public static func alwaysScopeText(forToolName toolName: String) -> String {
-        toolName == "local.exec"
-            ? "always · remembered across sessions"
-            : "always · this exact request, across sessions"
+    /// The one-line scope of "Always" a consent card shows for `request`. It is
+    /// saved for every session and folder: for `local.exec` it covers the
+    /// executables, or the exact command when they cannot all be told with what
+    /// they are given; for any other gated tool, the exact request.
+    public static func alwaysScopeText(for request: AgentToolAuthorizationRequest) -> String {
+        switch LocalExecPermissionPolicy.alwaysGrant(for: request) {
+        case .executables: executablesScopeText
+        case .operation: exactRequestScopeText
+        }
     }
+
+    /// The scope of "Always" by tool name only. For a `local.exec` command that
+    /// is approved as a whole, ``alwaysScopeText(for:)`` says so.
+    public static func alwaysScopeText(forToolName toolName: String) -> String {
+        toolName == "local.exec" ? executablesScopeText : exactRequestScopeText
+    }
+
+    private static let executablesScopeText = "always · remembered across sessions"
+    private static let exactRequestScopeText = "always · this exact request, across sessions"
 
     /// Collapses newlines, tabs, and repeated whitespace into single spaces,
     /// so an untrusted field becomes one logical line.

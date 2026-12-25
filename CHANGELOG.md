@@ -80,8 +80,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `--config-env`, and `--exec-path` of `git`, are part of what is approved:
   `TMPDIR=/x swift test` asks once for `TMPDIR=/x swift`, also when `swift` is
   approved. Language, time zone, color, and terminal-size variables do not count.
-  A command with an executable that is not a fixed text (`$BIN --version`) is
-  approved as a whole.
+  A command with an executable that is not a fixed text (`$BIN --version`), or
+  with an assignment that is not (`DIR=$(mktemp -d) swift test`), is approved as a
+  whole, and the request says so: `always · this exact request, across sessions`.
 - A read-only profile (`Reviewer`, `Reporter`, `Planner`, or your own) no longer
   gets the tools of `git-tools`, `swift-tools`, and `xcode-tools` that change
   something: `git.add`, `git.commit`,

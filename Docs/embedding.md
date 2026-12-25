@@ -323,10 +323,12 @@ gives it on one line, sanitized as on the terminal card, split into runs whose
 `isExecutable` marks every occurrence of every executable the consent covers
 (for `local.exec` the identities the consent remembers, for another tool its
 first word), so the host can emphasize them as the terminal and the macOS app
-do. `ChatConsentText` gives the texts that the terminal card and the macOS app's
-consent sheet write the same way: the one-line scope of "Always"
-(`alwaysScopeText(forToolName:)`) and an untrusted request field as one
-sanitized line (`oneLine(_:)`).
+do. A shell command that is approved as a whole has its executables marked too
+when they are all known, otherwise nothing. `ChatConsentText` gives the texts
+that the terminal card and the macOS app's consent sheet write the same way: the
+one-line scope of "Always" (`alwaysScopeText(for:)`, which tells the executables
+from the exact request; `alwaysScopeText(forToolName:)` knows only the tool) and
+an untrusted request field as one sanitized line (`oneLine(_:)`).
 
 ### Channel hooks
 

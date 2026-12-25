@@ -228,16 +228,26 @@ extension LocalExecCommandParser.Reader {
             return
         }
 
-        var parts = try environmentParts(invocation.environment, of: name)
-        parts.append((try self.name(of: word), word.origins))
-        parts += try gitOptionParts(name: name, arguments: arguments)
+        let text = string(command.start..<command.end)
+        var parts: [IdentityPart]
+        do {
+            parts = try environmentParts(invocation.environment, of: name)
+            parts.append((try self.name(of: word), word.origins))
+            parts += try gitOptionParts(name: name, arguments: arguments)
+        } catch where inventory.acceptsUnfixedValues
+            // The shell can split what `env` gets, and run another executable.
+            && invocation.environment.dropFirst(command.assignments.count).allSatisfy(\.isStatic) {
+            _ = try authorizeShellProgram(name: name, arguments: arguments)
+            try inventory.add(self.name(of: word), invocation: text, positions: word.origins)
+            return
+        }
 
         if try authorizeShellProgram(name: name, arguments: arguments), parts.count == 1 {
             return
         }
         try inventory.add(
             parts.map(\.text).joined(separator: " "),
-            invocation: string(command.start..<command.end),
+            invocation: text,
             positions: parts.flatMap(\.positions)
         )
     }
