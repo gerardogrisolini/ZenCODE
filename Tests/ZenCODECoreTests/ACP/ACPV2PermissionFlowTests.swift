@@ -25,15 +25,19 @@ private extension ACPWriter {
     }
 }
 
-private func request() -> AgentToolAuthorizationRequest {
+private func request(
+    session: String = "session",
+    agent: AgentToolAuthorizationRequest.DelegatedIdentity? = nil
+) -> AgentToolAuthorizationRequest {
     AgentToolAuthorizationRequest(
-        sessionID: "session",
+        sessionID: session,
         toolCallID: "call_1",
         toolName: "local.exec",
         title: "Run git",
         kind: "execute",
         command: "git push",
-        workingDirectory: "/work/project"
+        workingDirectory: "/work/project",
+        delegatedIdentity: agent
     )
 }
 
@@ -90,17 +94,54 @@ struct ACPV2PermissionFlowTests {
         }
     }
 
+    /// The client owns the approvals: an "always" it answers is not asked again
+    /// in that session, by a sub-agent neither, and leaves no trace outside it.
     @Test
-    func anAlwaysIsSavedAndNotAskedAgain() async throws {
+    func anAlwaysHoldsForTheSessionAndIsNotSaved() async throws {
         try await withIsolatedSupportDirectory {
             let broker = ACPPermissionBroker(writer: await makeWriter())
             async let approved = broker.authorize(request())
-            let sent = try await message(0)
-            await broker.handleResponse(selected(try #require(sent["id"]), "allow_always"))
+            await broker.handleResponse(selected(try #require(try await message(0)["id"]), "allow_always"))
             #expect(await approved)
 
             #expect(await broker.authorize(request()))
+            #expect(await broker.authorize(request(
+                session: "child", agent: .init(agentID: "agent", rootSessionID: "session")
+            )))
             #expect(transport.messageCount == 1)
+            #expect(!FileManager.default.fileExists(atPath: AgentPermissionsManifestStore.permissionsURL().path))
+
+            async let other = broker.authorize(request(session: "other"))
+            await broker.handleResponse(selected(try #require(try await message(1)["id"]), "reject_once"))
+            #expect(await !other)
+
+            await broker.removeCachedDecisions(sessionID: "session")
+            async let again = broker.authorize(request())
+            await broker.handleResponse(selected(try #require(try await message(2)["id"]), "reject_once"))
+            #expect(await !again)
+        }
+    }
+
+    /// What `permissions.json` approves is for the channels of ZenCODE: the
+    /// client is asked all the same, and its refusal counts. While another
+    /// channel (Telegram) drives the session, the file counts again.
+    @Test
+    func theClientIsAskedWhateverIsSaved() async throws {
+        try await withIsolatedSupportDirectory {
+            try LocalExecPermissionPolicy.saveAlwaysAllowed(request())
+            let saved = try AgentPermissionsManifestStore.loadRequired()
+            let broker = ACPPermissionBroker(writer: await makeWriter())
+            #expect(await !broker.consentAuthorizer.isAlreadyAuthorized(request()))
+
+            async let approved = broker.authorize(request())
+            await broker.handleResponse(selected(try #require(try await message(0)["id"]), "reject_once"))
+            #expect(await !approved)
+
+            let chat = AnsweringConsentHost(.denyOnce)
+            broker.consentAuthorizer.setConsentHostResolver { _ in chat }
+            #expect(await broker.authorize(request()))
+            #expect(chat.requests.isEmpty && transport.messageCount == 1)
+            #expect(try AgentPermissionsManifestStore.loadRequired() == saved)
         }
     }
 

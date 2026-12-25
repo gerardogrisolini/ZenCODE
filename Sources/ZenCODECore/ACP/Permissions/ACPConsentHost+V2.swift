@@ -78,21 +78,21 @@ extension ACPConsentHost {
     /// The options of a v2 request, in display order. The name of an "always"
     /// says what the choice will cover, which is not the same for the two
     /// (``LocalExecPermissionPolicy/alwaysGrant(for:)`` and the rejection key
-    /// of `ChatToolConsentAuthorizer`). An approval is saved and covers each
-    /// program of the command, or the exact operation, in every folder. A
-    /// rejection lasts as long as the session, in the folder and for the agent
-    /// that asked, and covers a command that runs the same programs, or the
-    /// exact operation.
+    /// of `ChatToolConsentAuthorizer`). Both last as long as the session. An
+    /// approval covers each program of the command, or the exact operation, in
+    /// every folder and for every agent. A rejection holds in the folder and for
+    /// the agent that asked, and covers a command that runs the same programs,
+    /// or the exact operation.
     static func permissionOptionsV2(for request: AgentToolAuthorizationRequest) -> [PermissionOptionV2] {
         let allowed: String
         let rejected: String
         switch LocalExecPermissionPolicy.alwaysGrant(for: request) {
         case let .executables(identities):
             let programs = identities.count == 1 ? "program" : "programs"
-            allowed = "\(identities.count == 1 ? "this" : "these") \(programs), any arguments, any folder"
+            allowed = "\(identities.count == 1 ? "this" : "these") \(programs), any arguments, any folder, for this session"
             rejected = "the same \(programs)"
         case .operation:
-            allowed = "this exact operation in any folder"
+            allowed = "this exact operation in any folder, for this session"
             rejected = "this exact operation"
         }
         let rejectionScope = request.delegatedIdentity == nil ? "folder and session" : "agent, folder and session"

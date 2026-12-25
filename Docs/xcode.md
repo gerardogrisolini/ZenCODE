@@ -360,9 +360,13 @@ Unrelated external writers are outside the in-process attribution guarantee.
 Permission dialogs use the root ACP session for delegated requests. Only offered
 `allow_once`/`allow_always` choices authorize; cancellation takes precedence over
 contradictory selection fields. Legacy response envelopes are still decoded, but
-an invented `allow_*` option is not authorization. `allow_always` is saved in
-`permissions.json` and holds in every session, folder, and agent; to withdraw
-it, remove it from that file. The paragraph that begins with **Always** in
+an invented `allow_*` option is not authorization. The client owns the approvals:
+`permissions.json` is neither read nor written for its requests, so every call
+that needs consent is sent to it, also one approved in the terminal, and it
+answers from its own list (in Xcode, Settings > Intelligence > Permissions) or
+by asking. An `allow_always` it answers stays in memory until the root session is
+closed, in every folder and for every agent of that session; the paragraph that
+begins with **Always** in
 [Terminal TUI Commands](zen.md#terminal-tui-commands) says what it covers.
 `reject_always` is not saved: it stays in memory until the root session is
 closed, for that request in its session and folder and, when a delegated agent

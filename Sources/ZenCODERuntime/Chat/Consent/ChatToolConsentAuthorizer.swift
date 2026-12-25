@@ -19,6 +19,11 @@ import ToolCore
 /// delegated to a ``ChatInteractionHost`` (terminal card, ACP `session/request_permission`, a
 /// headless host that offers none).
 ///
+/// A host with ``ChatChannelCapabilities/clientOwnedApprovals`` (ACP) decides
+/// the approvals itself: the manifest is neither read nor written for its
+/// requests, and an "always" it answers is kept in memory for the owning
+/// session.
+///
 /// It does not decide which tools are gated: a request exists only because the
 /// gate of the tool executor found that the call needs consent, so every request
 /// is asked, whatever tool it names, unless an earlier decision covers it.
@@ -59,6 +64,8 @@ public actor ChatToolConsentAuthorizer {
     /// authorizer. The saved ones are read from the permissions manifest at every
     /// request, so an approval removed from the file is asked again.
     private var unsavedApprovals = AgentPermissionsManifest()
+    /// The "always" approvals of the hosts that own them, by owning session.
+    private var approvalsBySessionID: [String: AgentPermissionsManifest] = [:]
     private var alwaysRejectedKeys = Set<String>()
     private var rejectedKeysBySessionID: [String: Set<String>] = [:]
     private var sessionGenerations: [String: UInt64] = [:]
@@ -107,14 +114,14 @@ public actor ChatToolConsentAuthorizer {
         let ownerSessionID = Self.ownerSessionID(for: request)
         let sessionGeneration = sessionGenerations[ownerSessionID, default: 0]
         let currentGeneration = generation
-        if let remembered = rememberedOutcome(for: request) {
-            return remembered
-        }
-
         // The host is resolved once, so the host whose capabilities are
         // checked here is the one that asks below.
         let askingHost = consentHost(for: request)
         let capabilities = askingHost.capabilities
+        if let remembered = rememberedOutcome(for: request, askedWith: capabilities) {
+            return remembered
+        }
+
         guard capabilities.contains(.toolConsent) else {
             // A host that cannot ask the operator never receives a request:
             // the gated call is refused with an actionable diagnostic.
@@ -155,7 +162,7 @@ public actor ChatToolConsentAuthorizer {
             }
             // A request ahead of us may have chosen Always while this request
             // was queued, so avoid presenting a now-redundant dialog.
-            if let remembered = rememberedOutcome(for: request) {
+            if let remembered = rememberedOutcome(for: request, askedWith: capabilities) {
                 return remembered
             }
         }
@@ -183,6 +190,17 @@ public actor ChatToolConsentAuthorizer {
         case .allowOnce:
             return .allowedOnce
         case .allowAlways:
+            // The capabilities are read again: a request that moved to another
+            // channel while it waited is saved only when neither owns it.
+            if capabilities.union(askingHost.capabilities).contains(.clientOwnedApprovals) {
+                if let sessionID = ownerSessionID.nilIfBlank {
+                    approvalsBySessionID[sessionID] = LocalExecPermissionPolicy.adding(
+                        request,
+                        to: approvalsBySessionID[sessionID] ?? AgentPermissionsManifest()
+                    )
+                }
+                return .allowedAlways
+            }
             do {
                 try LocalExecPermissionPolicy.saveAlwaysAllowed(request)
             } catch {
@@ -212,7 +230,7 @@ public actor ChatToolConsentAuthorizer {
     public func nonInteractiveOutcome(
         for request: AgentToolAuthorizationRequest
     ) -> AuthorizationOutcome {
-        if let remembered = rememberedOutcome(for: request) {
+        if let remembered = rememberedOutcome(for: request, askedWith: consentHost(for: request).capabilities) {
             return remembered
         }
         AgentOutput.standardError.writeString(
@@ -228,15 +246,17 @@ public actor ChatToolConsentAuthorizer {
     /// avoid announcing a consent step that will never be presented. A remembered
     /// rejection is deliberately not "already authorized".
     public func isAlreadyAuthorized(_ request: AgentToolAuthorizationRequest) -> Bool {
-        rememberedOutcome(for: request)?.isApproved == true
+        rememberedOutcome(for: request, askedWith: consentHost(for: request).capabilities)?.isApproved == true
     }
 
     // MARK: - Lifecycle
 
-    /// Drops the "always" rejections of one session and invalidates its dialogs
-    /// that are still awaiting an answer. The approvals belong to no session.
+    /// Drops the "always" decisions of one session and invalidates its dialogs
+    /// that are still awaiting an answer. The saved approvals belong to no
+    /// session.
     public func removeCachedDecisions(sessionID: String) {
         sessionGenerations[sessionID, default: 0] &+= 1
+        approvalsBySessionID.removeValue(forKey: sessionID)
         guard let keys = rejectedKeysBySessionID.removeValue(forKey: sessionID) else {
             return
         }
@@ -249,6 +269,7 @@ public actor ChatToolConsentAuthorizer {
         generation &+= 1
         sessionGenerations.removeAll()
         unsavedApprovals = AgentPermissionsManifest()
+        approvalsBySessionID.removeAll()
         alwaysRejectedKeys.removeAll()
         rejectedKeysBySessionID.removeAll()
     }
@@ -256,12 +277,24 @@ public actor ChatToolConsentAuthorizer {
     // MARK: - Remembered decisions
 
     /// The decision an earlier "always" already gives, or `nil` when the
-    /// operator must be asked.
-    private func rememberedOutcome(for request: AgentToolAuthorizationRequest) -> AuthorizationOutcome? {
+    /// operator must be asked. `capabilities` are those of the host that would
+    /// ask: when it owns the approvals, only the ones it gave to the session
+    /// count.
+    private func rememberedOutcome(
+        for request: AgentToolAuthorizationRequest,
+        askedWith capabilities: ChatChannelCapabilities
+    ) -> AuthorizationOutcome? {
         if alwaysRejectedKeys.contains(Self.rejectionKey(for: request)) {
             return .denied
         }
-        return LocalExecPermissionPolicy.isAlwaysAllowed(request, unsaved: unsavedApprovals) ? .allowedAlways : nil
+        let isAllowed = if capabilities.contains(.clientOwnedApprovals) {
+            approvalsBySessionID[Self.ownerSessionID(for: request)].map {
+                LocalExecPermissionPolicy.isCovered(request, by: [$0])
+            } ?? false
+        } else {
+            LocalExecPermissionPolicy.isAlwaysAllowed(request, unsaved: unsavedApprovals)
+        }
+        return isAllowed ? .allowedAlways : nil
     }
 
     /// What an "always" rejection covers: the request in its session, folder,

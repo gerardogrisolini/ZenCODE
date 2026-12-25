@@ -11,8 +11,9 @@ import ZenCODERuntime
 
 /// Channel adapter of ACP over the channel-neutral ``ChatToolConsentAuthorizer``.
 ///
-/// The consent policy (cache, persistence, teardown invalidation) lives in the
-/// shared authorizer. This adapter connects it to ACP: it wires an
+/// The consent policy (cache, teardown invalidation) lives in the shared
+/// authorizer; the approvals are the client's, so none is read from or saved in
+/// the permissions manifest. This adapter connects it to ACP: it wires an
 /// ``ACPConsentHost`` that asks the client with `session/request_permission`,
 /// and it keeps the ACP API used by the bridge. It is not a deprecated name: a
 /// host app that is not an ACP client builds its own

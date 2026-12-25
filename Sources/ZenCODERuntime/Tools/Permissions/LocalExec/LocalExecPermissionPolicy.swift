@@ -54,7 +54,14 @@ package enum LocalExecPermissionPolicy {
         _ request: AgentToolAuthorizationRequest,
         unsaved: AgentPermissionsManifest = AgentPermissionsManifest()
     ) -> Bool {
-        let manifests = [persistedPermissions(), unsaved].compactMap(\.self)
+        isCovered(request, by: [persistedPermissions(), unsaved].compactMap(\.self))
+    }
+
+    /// Whether the approvals of `manifests` together cover `request`.
+    static func isCovered(
+        _ request: AgentToolAuthorizationRequest,
+        by manifests: [AgentPermissionsManifest]
+    ) -> Bool {
         switch alwaysGrant(for: request) {
         case let .executables(identities):
             return identities.allSatisfy { identity in

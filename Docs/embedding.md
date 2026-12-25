@@ -1135,8 +1135,10 @@ What happens at the handover:
 - The link belongs to the slot: a new or loaded session keeps the channel and
   the handover, and `rebind(sessionID:displayName:)` moves the session's
   topic to it. `closeSlot(_:)` and `shutdown()` shut the channel down.
-- An *Always* given in the chat is saved in `permissions.json`, like one given on
-  any other channel.
+- An *Always* given in the chat is saved in `permissions.json`, like one given in
+  the terminal or in an app, unless the host that asks declares
+  `ChatChannelCapabilities.clientOwnedApprovals`: its *Always* holds in memory for
+  the session, and the file does not count for its requests.
 
 ## Voice Mode
 

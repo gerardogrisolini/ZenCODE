@@ -296,7 +296,7 @@ and paired beforehand with `zen --setup` (**Telegram** section). See
 Creates files under `~/.zencode/`:
 
 - `settings.json` — provider/model configuration, the names of the subscription accounts and the tokens of the further ones (`subscriptionAccounts`, see [Subscription Accounts](#subscription-accounts)), selected model, optional Telegram, voice (the switch of Telegram voice-message transcription), memory-embedding settings (endpoint, optional model), and the optional `usageStatisticsEnabled` and `diagnosticLogLevel` keys (see [Usage Statistics](#usage-statistics) and [Diagnostics](#diagnostics)).
-- `permissions.json` — what you approved with **Always**: the executables of `local.exec` (`localExecAllowedCommands`) and the exact operations of the other tools (`allowedOperations`). Remove an entry to be asked again, from the next request on.
+- `permissions.json` — what you approved with **Always** outside an ACP editor: the executables of `local.exec` (`localExecAllowedCommands`) and the exact operations of the other tools (`allowedOperations`). Remove an entry to be asked again, from the next request on.
 - `agents.json` — agent profiles, authorized model bindings, tools, and instructions.
 - `agents.json.invalid` — the copy setup keeps of an `agents.json` it could not read, when you choose to rewrite it. Only the latest one is kept, and **Reset configuration** removes it.
 - `settings.json.invalid` — the copy setup keeps of a `settings.json` it could not read, when you choose to rewrite it. It may hold keys and tokens and is readable only by you. Only the latest one is kept, and **Reset configuration** removes it.
@@ -1661,7 +1661,7 @@ What can make an approved executable run something else is part of what you appr
 When ZenCODE cannot tell every command that would run, it does not guess: the request is for the exact command, and so is its **Always**. This is the case for an executable or an assignment that is not a fixed text (`$BIN --version`, `PATH=$x:$PATH git status`), the other options of `env` (`-i`, `-u`, `-S`, …), and constructs that shells read differently or that are nested too deeply. The request then reads `always · this exact request, across sessions`; its executables are still in bold when they are all known, as in `DIR=$(mktemp -d) swift test`, and nothing is when they are not. A shell `-c` with a payload that is not a fixed text asks for the shell too. An interpreter you approved (`sh`, `python3`, `find`, `xargs`, …) can still run anything. Each `local.exec` tool call presents one authorization request containing the full command; all its executables take part in the check.
 
 **Always** is saved in `permissions.json` and is not asked again: it holds in
-every session, folder, and channel (terminal, macOS app, ACP, and Telegram), for
+every session, folder, and channel (terminal, macOS app, and Telegram), for
 sub-agents, and in runs without an operator, such as headless and scheduled ones.
 For `local.exec` it covers each parsed executable identity independently:
 arguments, order, and combinations can change, but every executable in the new
@@ -1670,6 +1670,12 @@ executables cannot all be told, it covers that exact operation of that tool. The
 folder does not count, so a command that names no absolute path, such as `git
 restore --worktree -- .`, is approved in every project. Use **Run once** when you
 do not want that. To withdraw an approval, remove it from `permissions.json`.
+
+In an ACP editor, such as Xcode, the editor decides: `permissions.json` is neither
+read nor changed, and every call that needs consent is sent to the editor, which
+answers from its own list or asks you. An "always" the editor sends back to
+ZenCODE holds for that session only. While Telegram drives the session, the
+requests are asked in the chat and the file counts again.
 
 The tools that change files (`local.write`, `local.append`, `local.replace`,
 `local.edit`, `local.multiEdit`, `local.applyPatch`, `local.mkdir`, `local.move`,
@@ -3146,10 +3152,10 @@ differs as follows.
   saved as the default, as in v1. There are no session modes.
 - **Permissions.** `session/request_permission` is of the session of the agent
   that asks, and has a `title`, a `description`, and a `subject`: the `command` and `cwd` of a shell command, or else the tool
-  call. The names of the two "always" options say what they cover, which is the
-  same as in every channel: an approval is saved in `permissions.json` and holds
-  in every folder, for each program of a command with any arguments, or else for
-  the exact operation; a rejection lasts for the session, in the folder, and for
+  call. The names of the two "always" options say what they cover. An approval
+  holds for the session, in every folder, for each program of a command with any
+  arguments, or else for the exact operation; `permissions.json` has no part in
+  it. A rejection lasts for the session, in the folder, and for
   the sub-agent, that asked. A request ZenCODE no longer waits for is withdrawn
   with `$/cancel_request`.
 - **Diffs and plan.** A file change is a `diff` with the absolute `path` and the

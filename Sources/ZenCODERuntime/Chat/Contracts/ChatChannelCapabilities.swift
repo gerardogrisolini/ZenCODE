@@ -39,4 +39,9 @@ public struct ChatChannelCapabilities: OptionSet, Sendable, Hashable {
     /// The host can let the operator browse for an image or video file and
     /// choose it as an attachment.
     public static let attachmentPicker = ChatChannelCapabilities(rawValue: 1 << 8)
+    /// The client behind the host decides the approvals, with a list of its own
+    /// if it keeps one: it is asked every gated tool call, whatever the
+    /// permissions manifest approves, and nothing it answers is saved there. An
+    /// "always" it answers holds for the session.
+    public static let clientOwnedApprovals = ChatChannelCapabilities(rawValue: 1 << 9)
 }

@@ -194,28 +194,28 @@ struct ACPV2PermissionRequestTests {
     static let alwaysNames: [(AgentToolAuthorizationRequest, String, String)] = [
         (
             shellRequest("git push"),
-            "Always allow this program, any arguments, any folder",
+            "Always allow this program, any arguments, any folder, for this session",
             "Reject the same program for this folder and session"
         ),
         (
             shellRequest("git push && rm -rf build"),
-            "Always allow these programs, any arguments, any folder",
+            "Always allow these programs, any arguments, any folder, for this session",
             "Reject the same programs for this folder and session"
         ),
         (
             // Its program cannot be told: the whole command is remembered.
             shellRequest("\"$TOOL\" --version"),
-            "Always allow this exact operation in any folder",
+            "Always allow this exact operation in any folder, for this session",
             "Reject this exact operation for this folder and session"
         ),
         (
             deleteRequest(),
-            "Always allow this exact operation in any folder",
+            "Always allow this exact operation in any folder, for this session",
             "Reject this exact operation for this folder and session"
         ),
         (
             delegated(shellRequest("git push")),
-            "Always allow this program, any arguments, any folder",
+            "Always allow this program, any arguments, any folder, for this session",
             "Reject the same program for this agent, folder and session"
         )
     ]

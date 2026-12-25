@@ -12,8 +12,11 @@ import ZenCODERuntime
 /// ACP implementation of the consent host: asks the client with a
 /// `session/request_permission` request and maps the selected option.
 ///
-/// The client renders its own UI, so dialogs are not serialized here and the
-/// host only declares ``ChatChannelCapabilities/toolConsent``.
+/// The client renders its own UI, so dialogs are not serialized here. The client
+/// also decides the approvals (``ChatChannelCapabilities/clientOwnedApprovals``):
+/// it is asked every gated call and answers from its own list, when it keeps one
+/// as Xcode does, or by asking the operator. `permissions.json` has no part in
+/// it.
 ///
 /// A permission never changes the description of a tool call the client
 /// already shows: its `toolCall` is a `ToolCallUpdate` the client merges into
@@ -52,7 +55,7 @@ struct ACPConsentHost: ChatInteractionHost {
     }
 
     var capabilities: ChatChannelCapabilities {
-        [.toolConsent]
+        [.toolConsent, .clientOwnedApprovals]
     }
 
     func requestToolConsent(

@@ -96,7 +96,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - The model always has a Builder create, change, or delete a feature: its
   instructions now say that `~/.zencode/features` is read-only for every other
   agent. A delegated Builder can also delete a feature, when you ask for it.
-- **Always** is now really always, for every tool and on every channel: it is
+- **ACP:** the editor now decides the permissions. ZenCODE no longer applies
+  `permissions.json` in Xcode or in another ACP editor: every call that needs
+  consent is sent to the editor, which answers from its own list or asks you, and
+  nothing is saved in the file. If the editor answers "always", ZenCODE remembers
+  it until the session is closed, so an editor without a list of its own asks
+  again in a new session. **Integrators:** a `ChatInteractionHost` gets the same
+  rule with the new `ChatChannelCapabilities.clientOwnedApprovals`.
+- **Always** is now really always, for every tool and on every channel but ACP: it is
   saved in `permissions.json`, holds in every session and folder, and is not
   asked again. Until now only `local.exec` was saved; `git.push`, `git.restore`,
   `local.delete`, `macos.run`, and the access to the workspace folder from
