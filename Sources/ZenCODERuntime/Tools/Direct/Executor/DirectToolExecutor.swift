@@ -75,7 +75,7 @@ public actor DirectToolExecutor {
     }
     public let todoRuntime = DirectTodoRuntime()
     public let taskToolAdapter = DirectTaskToolAdapter()
-    public let execJobRuntime = DirectExecJobRuntime()
+    public let execJobRuntime: DirectExecJobRuntime
     public let preferredWorkspaceRootURL: URL?
     public let toolExecutionContext: ToolExecutionContext
     /// The agent-runtime executor a sub-agent session borrows from its parent.
@@ -135,7 +135,8 @@ public actor DirectToolExecutor {
     }
 
     /// The executor of the initializer above that records its calls in
-    /// `toolCallHistory` (``toolCallHistory``); `nil` records nothing.
+    /// `toolCallHistory` (``toolCallHistory``), and its background jobs in
+    /// `execJobRegistry`; `nil` records nothing.
     init(
         outputLimit: Int = 48_000,
         authorizationHandler: AgentToolAuthorizationHandler? = nil,
@@ -147,6 +148,7 @@ public actor DirectToolExecutor {
         sharedChatSenderID: String? = nil,
         sharedChatRootSessionID: String? = nil,
         toolCallHistory: ToolCallHistory?,
+        execJobRegistry: DirectExecJobRegistry? = nil,
         toolExecutionContext: ToolExecutionContext = ToolExecutionContext(),
         subAgentContextualBackendFactory: @escaping DirectSubAgentContextualBackendFactory
     ) {
@@ -164,6 +166,7 @@ public actor DirectToolExecutor {
             sharedChatSenderID: sharedChatSenderID,
             sharedChatRootSessionID: sharedChatRootSessionID,
             toolCallHistory: toolCallHistory,
+            execJobRegistry: execJobRegistry,
             toolExecutionContext: toolExecutionContext
         )
     }
@@ -216,6 +219,7 @@ public actor DirectToolExecutor {
         sharedChatSenderID: String? = nil,
         sharedChatRootSessionID: String? = nil,
         toolCallHistory: ToolCallHistory? = nil,
+        execJobRegistry: DirectExecJobRegistry? = nil,
         toolExecutionContext: ToolExecutionContext
     ) {
         self.outputLimit = outputLimit
@@ -226,6 +230,7 @@ public actor DirectToolExecutor {
         self.sharedChatSenderID = sharedChatSenderID?.nilIfBlank
         self.sharedChatRootSessionID = sharedChatRootSessionID?.nilIfBlank
         self.toolCallHistory = toolCallHistory
+        self.execJobRuntime = DirectExecJobRuntime(registry: execJobRegistry)
         self.toolExecutionContext = toolExecutionContext.resolved(
             fallbackAgentID: self.sharedChatSenderID
         )

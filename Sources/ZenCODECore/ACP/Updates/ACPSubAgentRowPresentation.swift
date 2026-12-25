@@ -38,9 +38,33 @@ struct ACPSubAgentRowPresentation: Sendable {
 
     /// An update taken to be written (see ``takeUpdate()``).
     struct PendingUpdate: Sendable {
+        fileprivate enum Source {
+            /// The row with this id.
+            case row(String)
+            /// The first of the updates that are no row's; `agentID` is the
+            /// agent whose tool call it describes.
+            case own(agentID: String?)
+            /// A call the client already has, reported again.
+            case repeated
+        }
+
         let update: JSONValue
-        /// The row the update belongs to; `nil` for an update of its own.
-        fileprivate let rowID: String?
+        fileprivate let source: Source
+    }
+
+    /// An update that is no row's.
+    private struct OwnUpdate: Sendable {
+        let update: JSONValue
+        /// The agent whose tool call it describes, if it is one.
+        let agentID: String?
+    }
+
+    /// A delegated agent's own tool call the client received and that is not
+    /// final, as it was last described.
+    private struct OpenCall: Sendable {
+        let id: String
+        let agentID: String
+        var fields: [String: JSONValue]
     }
 
     private struct Row: Sendable {
@@ -60,8 +84,9 @@ struct ACPSubAgentRowPresentation: Sendable {
         /// to the row any more.
         var isSealed = false
 
-        /// The row's update: the whole content, because ACP replaces it.
-        var update: JSONValue {
+        /// The row's update: the whole content, because ACP replaces it, and
+        /// what never changes of the row when `describesRow`.
+        func update(describesRow: Bool) -> JSONValue {
             var fields: [String: JSONValue] = [
                 "sessionUpdate": .string(isAnnounced ? "tool_call_update" : "tool_call"),
                 "toolCallId": .string(id),
@@ -73,7 +98,7 @@ struct ACPSubAgentRowPresentation: Sendable {
                     ])
                 })
             ]
-            if !isAnnounced {
+            if describesRow {
                 fields["title"] = .string(title)
                 fields["kind"] = .string(ACPToolKind.other.rawValue)
             }
@@ -119,7 +144,10 @@ struct ACPSubAgentRowPresentation: Sendable {
     private var observedAgentIDs = Set<String>()
     private var waitingMessages: [WaitingMessage] = []
     /// The updates that are no row's, in order.
-    private var ownUpdates: [JSONValue] = []
+    private var ownUpdates: [OwnUpdate] = []
+    private var openCalls: [OpenCall] = []
+    /// The rows and the calls to report again as they are.
+    private var repeatedIDs: [String] = []
 
     init(startedAt: Date = Date()) {
         self.startedAt = startedAt
@@ -290,7 +318,7 @@ struct ACPSubAgentRowPresentation: Sendable {
     ) {
         var isShown = message.recipientIDs.contains(where: AgentSharedChat.isOperatorIdentifier)
         if isShown {
-            ownUpdates.append(update)
+            enqueue(update)
         }
         var waitingAgentIDs = Set<String>()
         if message.sender.kind == .agent {
@@ -313,7 +341,7 @@ struct ACPSubAgentRowPresentation: Sendable {
                 WaitingMessage(text: text, update: update, agentIDs: waitingAgentIDs, isShown: isShown)
             )
         } else if !isShown {
-            ownUpdates.append(update)
+            enqueue(update)
         }
     }
 
@@ -332,7 +360,7 @@ struct ACPSubAgentRowPresentation: Sendable {
             waitingMessages[index].agentIDs.subtract(agentIDs)
         }
         for message in waitingMessages where message.agentIDs.isEmpty && !message.isShown {
-            ownUpdates.append(message.update)
+            enqueue(message.update)
         }
         waitingMessages.removeAll { $0.agentIDs.isEmpty }
     }
@@ -357,13 +385,14 @@ struct ACPSubAgentRowPresentation: Sendable {
 
     // MARK: - Writing
 
-    /// Adds an update that is no row's: a delegated agent's own tool call.
-    mutating func enqueue(_ update: JSONValue) {
-        ownUpdates.append(update)
+    /// Adds an update that is no row's: a message, or a tool call of the
+    /// delegated agent `agentID`.
+    mutating func enqueue(_ update: JSONValue, agentID: String? = nil) {
+        ownUpdates.append(OwnUpdate(update: update, agentID: agentID))
     }
 
     var hasPendingUpdates: Bool {
-        !ownUpdates.isEmpty || rows.contains(where: \.hasChanges)
+        !repeatedIDs.isEmpty || !ownUpdates.isEmpty || rows.contains(where: \.hasChanges)
     }
 
     /// Takes the next update to write, built from the state as it is now: the
@@ -371,28 +400,94 @@ struct ACPSubAgentRowPresentation: Sendable {
     /// with it. The caller writes one update at a time and then calls
     /// ``didWrite(_:delivered:)``.
     mutating func takeUpdate() -> PendingUpdate? {
-        if let index = rows.firstIndex(where: \.hasChanges) {
-            rows[index].hasChanges = false
-            rows[index].isSealed = rows[index].status.isFinal
-            return PendingUpdate(update: rows[index].update, rowID: rows[index].id)
+        if let update = takeRepeatedUpdate() {
+            return update
         }
-        return ownUpdates.first.map { PendingUpdate(update: $0, rowID: nil) }
+        if let index = rows.firstIndex(where: \.hasChanges) {
+            return takeRowUpdate(at: index, describesRow: !rows[index].isAnnounced)
+        }
+        return ownUpdates.first.map { PendingUpdate(update: $0.update, source: .own(agentID: $0.agentID)) }
+    }
+
+    private mutating func takeRowUpdate(at index: Int, describesRow: Bool) -> PendingUpdate {
+        rows[index].hasChanges = false
+        rows[index].isSealed = rows[index].status.isFinal
+        return PendingUpdate(
+            update: rows[index].update(describesRow: describesRow),
+            source: .row(rows[index].id)
+        )
     }
 
     /// Records that `pending` reached the client, or that it is still owed.
     /// The row of a final state is over: its activity is released.
     mutating func didWrite(_ pending: PendingUpdate, delivered: Bool) {
-        guard let rowID = pending.rowID else {
-            if delivered { ownUpdates.removeFirst() }
-            return
+        switch pending.source {
+        case let .own(agentID):
+            guard delivered else { return }
+            ownUpdates.removeFirst()
+            if let agentID {
+                recordCall(of: agentID, writtenAs: pending.update)
+            }
+        case let .row(rowID):
+            guard let index = rows.firstIndex(where: { $0.id == rowID }) else { return }
+            if !delivered {
+                rows[index].hasChanges = true
+            } else if rows[index].isSealed {
+                rows.remove(at: index)
+            } else {
+                rows[index].isAnnounced = true
+            }
+        case .repeated:
+            break
         }
-        guard let index = rows.firstIndex(where: { $0.id == rowID }) else { return }
-        if !delivered {
-            rows[index].hasChanges = true
-        } else if rows[index].isSealed {
-            rows.remove(at: index)
-        } else {
-            rows[index].isAnnounced = true
+    }
+
+    // MARK: - What the client knows
+
+    /// The rows and the calls the client received and whose final state it
+    /// waits for.
+    var detachedToolCalls: [ACPSessionActivity.DetachedToolCall] {
+        rows.filter(\.isAnnounced).map { .init(id: $0.id, agentID: $0.agentID) }
+            + openCalls.map { .init(id: $0.id, agentID: $0.agentID) }
+    }
+
+    /// Reports ``detachedToolCalls`` again, each as it is when its turn to be
+    /// written comes and with everything that describes it: one that is final
+    /// by then is left out.
+    mutating func repeatDetachedToolCalls() {
+        repeatedIDs = detachedToolCalls.map(\.id)
+    }
+
+    private mutating func takeRepeatedUpdate() -> PendingUpdate? {
+        while !repeatedIDs.isEmpty {
+            let id = repeatedIDs.removeFirst()
+            if let index = rows.firstIndex(where: { $0.id == id && $0.isAnnounced }) {
+                return takeRowUpdate(at: index, describesRow: true)
+            }
+            if let call = openCalls.first(where: { $0.id == id }) {
+                return PendingUpdate(update: .object(call.fields), source: .repeated)
+            }
+        }
+        return nil
+    }
+
+    private mutating func recordCall(of agentID: String, writtenAs update: JSONValue) {
+        guard let fields = update.objectValue, let id = fields["toolCallId"]?.acpStringValue else { return }
+        let index = openCalls.firstIndex { $0.id == id }
+        switch fields["status"]?.acpStringValue {
+        case "completed", "failed", "cancelled":
+            if let index {
+                openCalls.remove(at: index)
+            }
+        default:
+            var call = index.map { openCalls[$0] } ?? OpenCall(id: id, agentID: agentID, fields: [:])
+            call.fields.merge(fields) { $1 }
+            call.fields["sessionUpdate"] = .string("tool_call_update")
+            if let index {
+                openCalls[index] = call
+            } else {
+                openCalls.append(call)
+            }
         }
     }
 }

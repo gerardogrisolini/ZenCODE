@@ -9,6 +9,7 @@
 //
 
 import Foundation
+import ToolCore
 import ZenCODERuntime
 
 /// What the MCP servers an ACP client provides to a session contribute to its
@@ -28,6 +29,9 @@ struct ACPProvidedMCPServers {
     /// what a live session keeps when its list changes (see
     /// `ZenCODEACPBridge+LiveSessionMCPServers.swift`).
     var installedServerIDs: Set<String> = []
+    /// The names of the servers that could not be started or connected: the
+    /// session goes on without them.
+    var failedServerNames: [String] = []
 }
 
 extension ZenCODEACPBridge {
@@ -110,6 +114,7 @@ extension ZenCODEACPBridge {
 
         var descriptors: [DirectToolDescriptor] = []
         var installedServerIDs: Set<String> = []
+        var failedServerNames: [String] = []
         for definition in definitions {
             // Re-check per iteration, not only after the whole loop: each
             // install suspends, so a shutdown landing inside one must stop the
@@ -143,6 +148,7 @@ extension ZenCODEACPBridge {
                 descriptors.append(contentsOf: installedDescriptors)
                 installedServerIDs.insert(DirectMCPToolRuntime.externalServerID(for: definition.name))
             } catch {
+                failedServerNames.append(definition.name)
                 ZenLogger.warning(
                     .viewModelRuntime,
                     "failed to install ACP MCP server '\(definition.name)': \(error.localizedDescription)"
@@ -152,8 +158,23 @@ extension ZenCODEACPBridge {
         return ACPProvidedMCPServers(
             descriptors: DirectToolExecutor.canonicalized(descriptors),
             replacingFeatureToolNames: replacingFeatures.toolNames,
-            installedServerIDs: installedServerIDs
+            installedServerIDs: installedServerIDs,
+            failedServerNames: failedServerNames
         )
+    }
+
+    /// Tells an ACP v2 client which of its MCP servers the session goes on
+    /// without. v1 has no such notice: only the log says it.
+    func presentUnavailableMCPServers(_ names: [String], sessionID: String) async {
+        guard protocolVersion == .v2, !names.isEmpty, sessions[sessionID] != nil else {
+            return
+        }
+        await writer.sendSessionUpdate(sessionID: sessionID, update: .object([
+            "sessionUpdate": .string("notice"),
+            "severity": .string("warning"),
+            "title": .string("MCP server unavailable"),
+            "description": .string("The session continues without \(names.joined(separator: ", ")).")
+        ]))
     }
 
     /// Installs the MCP servers `params` provide and returns their tools: the

@@ -16,16 +16,39 @@ import Glibc
 public final class FeatureProcessExitMonitor: Sendable {
     public typealias Completion = @Sendable (_ exitCode: Int32) -> Void
 
+    /// How a process ended, as far as the platform tells.
+    package enum Exit: Equatable, Sendable {
+        case exited(code: Int32)
+        /// Terminated by the signal with this number.
+        case signaled(Int32)
+        case unknown
+
+        /// The one number ``Completion`` receives: the exit code, or the number
+        /// of the signal, or -1.
+        package var status: Int32 {
+            switch self {
+            case let .exited(code): code
+            case let .signaled(signal): signal
+            case .unknown: -1
+            }
+        }
+    }
+
     private struct State: Sendable {
-        var exitCode: Int32?
+        var exit: Exit?
         var didStart = false
         var didDeliver = false
     }
 
     private let state = Mutex(State())
-    private let completion: Completion
+    private let completion: @Sendable (Exit) -> Void
 
     public init(completion: @escaping Completion) {
+        self.completion = { completion($0.status) }
+    }
+
+    /// A monitor whose completion tells an exit code from a signal.
+    package init(onExit completion: @escaping @Sendable (Exit) -> Void) {
         self.completion = completion
     }
 
@@ -33,7 +56,8 @@ public final class FeatureProcessExitMonitor: Sendable {
     /// `Process.run()` so a very short-lived child cannot finish unobserved.
     public func install(on process: Process) {
         process.terminationHandler = { [self] process in
-            complete(exitCode: process.terminationStatus)
+            let status = process.terminationStatus
+            complete(process.terminationReason == .uncaughtSignal ? .signaled(status) : .exited(code: status))
         }
     }
 
@@ -41,20 +65,20 @@ public final class FeatureProcessExitMonitor: Sendable {
     /// with the launched process. A result received between `run()` and this
     /// call is retained and delivered here rather than being lost.
     public func startMonitoring(processID: Int32) {
-        let action = state.withLock { state -> (exitCode: Int32?, shouldMonitor: Bool) in
+        let action = state.withLock { state -> (exit: Exit?, shouldMonitor: Bool) in
             guard !state.didStart else {
                 return (nil, false)
             }
             state.didStart = true
-            if let exitCode = state.exitCode {
+            if let exit = state.exit {
                 state.didDeliver = true
-                return (exitCode, false)
+                return (exit, false)
             }
             return (nil, true)
         }
 
-        if let exitCode = action.exitCode {
-            completion(exitCode)
+        if let exit = action.exit {
+            completion(exit)
             return
         }
 
@@ -70,12 +94,12 @@ public final class FeatureProcessExitMonitor: Sendable {
         #endif
     }
 
-    private func complete(exitCode: Int32) {
+    private func complete(_ exit: Exit) {
         let shouldDeliver = state.withLock { state -> Bool in
-            guard state.exitCode == nil else {
+            guard state.exit == nil else {
                 return false
             }
-            state.exitCode = exitCode
+            state.exit = exit
             guard state.didStart, !state.didDeliver else {
                 return false
             }
@@ -83,18 +107,18 @@ public final class FeatureProcessExitMonitor: Sendable {
             return true
         }
         if shouldDeliver {
-            completion(exitCode)
+            completion(exit)
         }
     }
 
     #if os(Linux)
     private func monitorLinuxProcess(_ processID: Int32) async {
-        while state.withLock({ $0.exitCode == nil }) {
+        while state.withLock({ $0.exit == nil }) {
             var status: Int32 = 0
             let result = waitpid(processID, &status, WNOHANG)
 
             if result == processID {
-                complete(exitCode: Self.exitCode(fromWaitStatus: status))
+                complete(Self.exit(fromWaitStatus: status))
                 return
             }
 
@@ -109,14 +133,14 @@ public final class FeatureProcessExitMonitor: Sendable {
                     // bounded window to publish the exact exit code.
                     let deadline = ContinuousClock.now.advanced(by: .seconds(1))
                     while ContinuousClock.now < deadline,
-                          state.withLock({ $0.exitCode == nil }) {
+                          state.withLock({ $0.exit == nil }) {
                         try? await Task.sleep(for: .milliseconds(5))
                     }
-                    if state.withLock({ $0.exitCode == nil }) {
-                        complete(exitCode: -1)
+                    if state.withLock({ $0.exit == nil }) {
+                        complete(.unknown)
                     }
                 } else {
-                    complete(exitCode: -1)
+                    complete(.unknown)
                 }
                 return
             }
@@ -125,15 +149,15 @@ public final class FeatureProcessExitMonitor: Sendable {
         }
     }
 
-    private static func exitCode(fromWaitStatus status: Int32) -> Int32 {
+    private static func exit(fromWaitStatus status: Int32) -> Exit {
         let lowBits = status & 0x7f
         if lowBits == 0 {
-            return (status >> 8) & 0xff
+            return .exited(code: (status >> 8) & 0xff)
         }
         if lowBits != 0x7f {
-            return lowBits
+            return .signaled(lowBits)
         }
-        return -1
+        return .unknown
     }
     #endif
 }

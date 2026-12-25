@@ -9,14 +9,18 @@ import Foundation
 import ToolCore
 import ZenCODERuntime
 
-/// The identity of one `session/prompt` turn: the request it answers, the
-/// session incarnation it runs on, and the prompt reservation it holds
+/// The identity of one `session/prompt` turn: how its client is told of it,
+/// the session incarnation it runs on, and the prompt reservation it holds
 /// there.
 struct ACPPromptTurn: Sendable {
-    let requestID: JSONValue?
+    let reply: ACPTurnReply
     let sessionID: String
-    let epoch: UInt64
-    let promptID: UUID
+    let reservation: ChatPromptReservation
+    /// The tool calls the turn shows the client.
+    let presentedToolCalls = ACPPresentedToolCalls()
+
+    var epoch: UInt64 { reservation.epoch }
+    var promptID: UUID { reservation.promptID }
 }
 
 /// The request of a prompt turn, parsed.
@@ -52,11 +56,12 @@ private enum ACPPromptTurnRoute {
     case generate(prompt: String, purpose: ACPCommandPromptPurpose, session: ZenCODEACPBridge.SessionState)
 }
 
-/// How a prompt turn whose task ran ends.
+/// How an accepted prompt turn ends.
 enum ACPPromptTurnOutcome {
-    /// The turn answers `stopReason`.
+    /// The turn ended for `stopReason`.
     case stopped(stopReason: String)
-    /// The turn fails: the error is the request's answer.
+    /// The turn failed, or was cancelled before it reached the model (a
+    /// `CancellationError`).
     case failed(Error)
 }
 
@@ -132,61 +137,13 @@ extension ZenCODEACPBridge {
             }
             throw response
         }
-        let promptID = reservation.promptID
-        let epoch = reservation.epoch
-        // The hop to the host is the first suspension: a close or a shutdown
-        // that landed after the host reserved removed the entry. The
-        // reservation it left in the host is released again, and the prompt
-        // ends as the close ends a prompt already running, `cancelled`
-        // (silently after a shutdown).
-        guard let session = liveSession(id: sessionID, epoch: epoch) else {
-            await host.releasePrompt(reservation)
-            throw CancellationError()
-        }
-        var didReleaseReservation = false
-        /// Releases the reservation only when it is still ours and the session
-        /// is still the same incarnation: the bridge's own prompt state first,
-        /// so no reconfiguration finds the host idle while the prompt task is
-        /// still registered, then the host's reservation.
-        func releaseReservation() async {
-            guard !didReleaseReservation else {
-                return
-            }
-            didReleaseReservation = true
-            updateLiveSession(id: sessionID, epoch: epoch) { session in
-                if session.activePromptTaskID == promptID {
-                    session.activePromptTask = nil
-                    session.activePromptTaskID = nil
-                }
-                if session.activeWorkflowPromptID == promptID {
-                    session.activeWorkflowPromptID = nil
-                }
-            }
-            await host.releasePrompt(reservation)
-        }
-
-        do {
-            try await runPrompt(
-                id: id,
-                params: params,
-                sessionID: sessionID,
-                session: session,
-                promptID: promptID,
-                epoch: epoch,
-                releaseReservation: releaseReservation
-            )
-        } catch {
-            await releaseReservation()
-            // A turn that ends by cancellation has no final publication: the
-            // graph it changed still reaches the client, now that no prompt
-            // owns the presentation.
-            await publishTaskGraphPlan(sessionID: sessionID, epoch: epoch)
-            throw error
-        }
-        await releaseReservation()
+        try await runPromptTurn(
+            ACPPromptTurn(reply: .completion(requestID: id), sessionID: sessionID, reservation: reservation),
+            params: params
+        )
     }
 
-    private func sendStopReason(id: JSONValue?, _ reason: String) async {
+    func sendStopReason(id: JSONValue?, _ reason: String) async {
         guard !isShutDown else { return }
         await writer.sendResultIfRequest(id: id, result: JSONValue.acpValue(from: ["stopReason": reason]))
     }
@@ -196,52 +153,77 @@ extension ZenCODEACPBridge {
     /// (the title of the session and the command the prompt carries), execute (the
     /// turn's task on the model and its presentation), and settle.
     ///
-    /// A completed turn answers before releasing its reservation. An error or
-    /// an early cancellation unwinds through `handlePrompt` first, releasing
-    /// the reservation. Either kind of cancellation answers in `prompt`,
-    /// before its drain token is released.
-    private func runPrompt(
-        id: JSONValue?,
-        params: [String: Any],
-        sessionID: String,
-        session: SessionState,
-        promptID: UUID,
-        epoch: UInt64,
-        releaseReservation: () async -> Void
-    ) async throws {
-        let turn = ACPPromptTurn(requestID: id, sessionID: sessionID, epoch: epoch, promptID: promptID)
-        func finish(stopReason: String) async {
-            // Whatever the turn changed of the session's graph reaches the
-            // client before its reply: an update the client receives after the
-            // stop reason, or after a `cancelled` one, is one ACP expects the
-            // agent to have sent before answering.
-            await publishTaskGraphPlan(sessionID: turn.sessionID, epoch: turn.epoch)
-            await sendStopReason(id: turn.requestID, stopReason)
-            await releaseReservation()
+    /// What the client is told, and when, is the turn's ``ACPTurnReply``: the
+    /// phases are the same for both versions of the protocol. Throws only the
+    /// failures the caller answers the request with.
+    func runPromptTurn(_ turn: ACPPromptTurn, params: [String: Any]) async throws {
+        // The hop to the host is the first suspension: a close or a shutdown
+        // that landed after the host reserved removed the entry. The
+        // reservation it left in the host is released again, and the prompt
+        // ends as the close ends a prompt already running, `cancelled`
+        // (silently after a shutdown).
+        guard let session = liveSession(id: turn.sessionID, epoch: turn.epoch) else {
+            await host.releasePrompt(turn.reservation)
+            throw CancellationError()
         }
+        let prepared: ACPPreparedPrompt
+        do {
+            prepared = try await preparePromptTurn(params: params, session: session)
+            try await acceptPromptTurn(turn)
+        } catch {
+            await abandonPromptTurn(turn)
+            throw error
+        }
+        let outcome: ACPPromptTurnOutcome
+        do {
+            outcome = try await performPromptTurn(turn, prepared)
+        } catch {
+            outcome = .failed(error)
+        }
+        try await endPromptTurn(turn, outcome)
+    }
 
-        let prepared = try await preparePromptTurn(
-            params: params,
-            session: session
-        )
+    /// Releases the reservation of a turn that ends without an ending of its
+    /// own. Such a turn has no final publication: the graph it changed still
+    /// reaches the client, now that no prompt owns the presentation.
+    func abandonPromptTurn(_ turn: ACPPromptTurn) async {
+        await releasePromptTurn(turn)
+        await publishTaskGraphPlan(sessionID: turn.sessionID, epoch: turn.epoch)
+    }
+
+    /// Releases the reservation only when it is still the turn's and the
+    /// session is still the same incarnation: the bridge's own prompt state
+    /// first, so no reconfiguration finds the host idle while the prompt task is
+    /// still registered, then the host's reservation.
+    func releasePromptTurn(_ turn: ACPPromptTurn) async {
+        updateLiveSession(id: turn.sessionID, epoch: turn.epoch) { session in
+            if session.activePromptTaskID == turn.promptID {
+                session.activePromptTask = nil
+                session.activePromptTaskID = nil
+            }
+            if session.activeWorkflowPromptID == turn.promptID {
+                session.activeWorkflowPromptID = nil
+            }
+        }
+        await host.releasePrompt(turn.reservation)
+    }
+
+    /// Routes the prepared turn and generates its answer, if it has one.
+    private func performPromptTurn(
+        _ turn: ACPPromptTurn,
+        _ prepared: ACPPreparedPrompt
+    ) async throws -> ACPPromptTurnOutcome {
         switch try await routePromptTurn(turn, prepared) {
         case let .finished(stopReason):
-            await finish(stopReason: stopReason)
+            return .stopped(stopReason: stopReason)
         case let .generate(prompt, purpose, routedSession):
-            let outcome = try await executePromptTurn(
+            return try await executePromptTurn(
                 turn,
                 prompt: prompt,
                 purpose: purpose,
                 attachments: prepared.attachments,
                 session: routedSession
             )
-            switch outcome {
-            case let .stopped(stopReason):
-                await finish(stopReason: stopReason)
-            case let .failed(error):
-                await releaseReservation()
-                throw error
-            }
         }
     }
 
@@ -389,6 +371,7 @@ extension ZenCODEACPBridge {
                 if let displayText {
                     live.promptDisplayTexts[modelPrompt.trimmingCharacters(in: .whitespacesAndNewlines)] = displayText
                 }
+                turn.reply.recordModelPrompt(modelPrompt, in: &live.userMessages)
             }
             if let prelude {
                 await writer.sendSessionUpdate(

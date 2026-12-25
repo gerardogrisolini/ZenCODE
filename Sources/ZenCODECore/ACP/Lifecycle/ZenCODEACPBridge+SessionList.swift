@@ -189,8 +189,9 @@ struct ACPSessionList: Equatable, Sendable {
 }
 
 extension ZenCODEACPBridge {
-    /// `session/list` (ACP v1): one page of the sessions a client can reopen
-    /// with `session/load` or `session/resume` (``ACPSessionList``), as
+    /// `session/list` of both versions of ACP: one page of the sessions a client
+    /// can reopen with `session/load` (v1) or `session/resume`
+    /// (``ACPSessionList``), as
     /// `{ sessions, nextCursor? }`, each session with its `sessionId`, `cwd`,
     /// `title` (the name of its saved session), and `updatedAt` (when it was
     /// last saved, ISO 8601). With a `cwd`, only the sessions saved in that

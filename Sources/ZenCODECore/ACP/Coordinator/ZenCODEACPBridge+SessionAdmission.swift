@@ -29,6 +29,8 @@ extension ZenCODEACPBridge {
             return
         }
         sessionRestores.removeValue(forKey: sessionID)
+        // An ACP v2 close that interrupted it waits for its end.
+        foregroundDidChange()
     }
 
     /// Fences the restore of `sessionID` that is opening right now, if any: it

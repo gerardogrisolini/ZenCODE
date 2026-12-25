@@ -39,7 +39,7 @@ extension Data {
         return Data(bytes).base64URLEncodedString()
     }
 
-    func sha256Hex() -> String {
+    package func sha256Hex() -> String {
         SHA256.hash(data: self)
             .map { String(format: "%02x", $0) }
             .joined()

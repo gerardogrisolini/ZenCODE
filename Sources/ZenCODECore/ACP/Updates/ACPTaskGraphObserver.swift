@@ -98,7 +98,21 @@ extension ZenCODEACPBridge {
         guard !Task.isCancelled,
               let live = liveSession(id: sessionID, epoch: epoch),
               live.promptUpdatePipeline == nil,
-              let plan = await live.taskPresentation.planToPresent(for: graph, force: force) else {
+              let plan = await live.taskPresentation.planToPresent(
+                  for: graph, force: force, protocolVersion: protocolVersion
+              ) else {
+            return
+        }
+        guard protocolVersion == .v1 else {
+            // The end of a turn publishes the graph too, and its idle state must
+            // be the last the client hears of the turn. The plan takes its place
+            // among the states, and one written meanwhile is not written again.
+            let presentation = live.taskPresentation
+            await writeInActivityOrder(sessionID: sessionID, epoch: epoch) { writer in
+                guard await presentation.isOwed(plan, for: graph, force: force) else { return }
+                await writer.sendSessionUpdate(sessionID: sessionID, update: plan)
+                await presentation.acknowledge(plan)
+            }
             return
         }
         // The last check before the write: the plan of a session that closed

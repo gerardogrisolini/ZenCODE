@@ -24,6 +24,8 @@ final class PlayedTurn: Sendable {
     private let onEvent: @Sendable (DirectAgentEvent) async -> Void
     private let results: AsyncThrowingStream<String, Error>
     private let result: AsyncThrowingStream<String, Error>.Continuation
+    private let tools = Mutex<[Task<Void, Never>]>([])
+    private let windsDownByHand = Mutex(false)
 
     init(agentID: String?, prompt: String, onEvent: @escaping @Sendable (DirectAgentEvent) async -> Void) {
         self.agentID = agentID
@@ -51,23 +53,59 @@ final class PlayedTurn: Sendable {
         result.finish(throwing: error)
     }
 
-    fileprivate func response() async throws -> DirectAgentResponse {
-        for try await text in results {
-            return DirectAgentResponse(text: text, stopReason: "end_turn", modelID: "test-model")
+    /// Runs `body` as the runtime runs a tool: a cancelled turn cancels it, and
+    /// waits for it to return before it ends.
+    func runTool<Value: Sendable>(_ body: @escaping @Sendable () async -> Value) -> Task<Value, Never> {
+        let tool = Task { await body() }
+        tools.withLock { tools in
+            tools.append(Task {
+                await withTaskCancellationHandler { _ = await tool.value } onCancel: { tool.cancel() }
+            })
         }
-        throw CancellationError()
+        return tool
+    }
+
+    /// Keeps the turn open when it is cancelled, until ``finish(_:)`` or
+    /// ``fail(_:)``: a turn that winds down slowly.
+    func windDownByHand() {
+        windsDownByHand.withLock { $0 = true }
+    }
+
+    fileprivate func response() async throws -> DirectAgentResponse {
+        let response = Task {
+            for try await text in results {
+                return DirectAgentResponse(text: text, stopReason: "end_turn", modelID: "test-model")
+            }
+            throw CancellationError()
+        }
+        do {
+            return try await withTaskCancellationHandler {
+                try await response.value
+            } onCancel: {
+                if !windsDownByHand.withLock(\.self) {
+                    response.cancel()
+                }
+            }
+        } catch {
+            let tools = tools.withLock(\.self)
+            tools.forEach { $0.cancel() }
+            for tool in tools { await tool.value }
+            throw error
+        }
     }
 }
 
 private final class PlayedTurns: Sendable {
     private let stream: AsyncStream<PlayedTurn>
     private let sink: AsyncStream<PlayedTurn>.Continuation
+    private let turns = Mutex<[PlayedTurn]>([])
 
     init() {
         (stream, sink) = AsyncStream.makeStream()
     }
 
     func play(_ turn: PlayedTurn) async throws -> DirectAgentResponse {
+        turns.withLock { $0.append(turn) }
         sink.yield(turn)
         return try await turn.response()
     }
@@ -75,6 +113,11 @@ private final class PlayedTurns: Sendable {
     func next() async throws -> PlayedTurn {
         for await turn in stream { return turn }
         throw CancellationError()
+    }
+
+    /// Ends every turn that still runs.
+    func failAll() {
+        turns.withLock(\.self).forEach { $0.fail(CancellationError()) }
     }
 }
 
@@ -218,6 +261,9 @@ final class ACPSubAgentTestSession: Sendable {
 
     func nextAgentTurn() async throws -> PlayedTurn { try await agentTurns.next() }
 
+    /// The next turn of the session's own agent.
+    func nextRootTurn() async throws -> PlayedTurn { try await rootTurns.next() }
+
     /// Creates a sub-agent that starts to work, and returns its first turn.
     func startAgent(_ name: String, taskID: String? = nil) async throws -> PlayedTurn {
         var item: [String: JSONValue] = [
@@ -336,20 +382,32 @@ final class ACPSubAgentTestSession: Sendable {
 
     // MARK: - Setup
 
-    static func run(_ body: (ACPSubAgentTestSession) async throws -> Void) async throws {
+    /// Ends every turn and shuts the bridge down, so nothing waits any more:
+    /// for a test that ran out of time.
+    func abandon() async {
+        rootTurns.failAll()
+        agentTurns.failAll()
+        await bridge.shutdown()
+    }
+
+    /// Runs `body` with a session open on a connection that speaks `version`.
+    static func run(
+        version: ACPProtocolVersion = .v1,
+        _ body: (ACPSubAgentTestSession) async throws -> Void
+    ) async throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("acp-sub-agents-\(UUID().uuidString)", isDirectory: true)
         let workspace = root.appendingPathComponent("workspace", isDirectory: true)
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         try await AppStorageDirectory.withSupportDirectoryURL(root) {
-            let session = try await ACPSubAgentTestSession(workspace: workspace)
+            let session = try await ACPSubAgentTestSession(workspace: workspace, version: version)
             try await body(session)
             await session.bridge.shutdown()
         }
     }
 
-    private init(workspace: URL) async throws {
+    private init(workspace: URL, version: ACPProtocolVersion) async throws {
         let transport = ACPWireRecordingTransport()
         let rootTurns = PlayedTurns()
         let agentTurns = PlayedTurns()
@@ -368,9 +426,19 @@ final class ACPSubAgentTestSession: Sendable {
                 PlayedRootBackend(turns: rootTurns, runtime: runtimes.make(agentTurns: agentTurns))
             }
         )
+        if version == .v2 {
+            await bridge.handleMessage([
+                "jsonrpc": "2.0", "id": "initialize", "method": "initialize",
+                "params": [
+                    "protocolVersion": 2, "info": ["name": "client", "version": "1"], "capabilities": [String: Any](),
+                ] as [String: Any],
+            ])
+        }
         await bridge.handleMessage([
             "jsonrpc": "2.0", "id": 1, "method": "session/new",
-            "params": acpSessionRequest(workspace: workspace, sessionID: nil, withHistory: false, extra: [:]),
+            "params": version == .v1
+                ? acpSessionRequest(workspace: workspace, sessionID: nil, withHistory: false, extra: [:])
+                : ["cwd": workspace.path] as [String: Any],
         ])
         let result = try #require(transport.response(id: 1)?["result"] as? [String: Any])
         self.sessionID = try #require(result["sessionId"] as? String)

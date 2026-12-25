@@ -38,8 +38,12 @@ import ZenCODERuntime
 /// that shows them (``ZenCODEACPBridge/clientKnowsPermissionToolCall(_:)``).
 /// The broker's own host, which asks only for a session no slot runs, has no
 /// presentation and always describes the call on its own.
+///
+/// The above is the request of an ACP v1 connection. A v2 request has a shape
+/// of its own (see `ACPConsentHost+V2.swift`); what it asks, what it remembers,
+/// and what surrounds it are the same.
 struct ACPConsentHost: ChatInteractionHost {
-    private let writer: ACPWriter
+    let writer: ACPWriter
     private let presentation: ACPPermissionPresentation?
 
     init(writer: ACPWriter, presentation: ACPPermissionPresentation? = nil) {
@@ -68,6 +72,10 @@ struct ACPConsentHost: ChatInteractionHost {
         _ request: AgentToolAuthorizationRequest,
         clientKnowsCall: Bool
     ) async -> ChatConsentDecision? {
+        // The version is read now: the host can be older than `initialize`.
+        guard await writer.protocolVersion == .v1 else {
+            return await askClientV2(request, clientKnowsCall: clientKnowsCall)
+        }
         let result: JSONValue?
         do {
             result = try await writer.request(
@@ -204,7 +212,7 @@ struct ACPConsentHost: ChatInteractionHost {
     /// The `toolCall` of a permission for a call the client already shows: the
     /// id alone, so the request reaches the row without changing any of its
     /// fields.
-    private static func consentOnlyToolCallFields(
+    static func consentOnlyToolCallFields(
         for request: AgentToolAuthorizationRequest
     ) -> [String: Any] {
         [
@@ -217,7 +225,7 @@ struct ACPConsentHost: ChatInteractionHost {
     /// runtime described for consent. The permission of a call the client does
     /// not know and the `tool_call` that announces it share them. No `kind`:
     /// the call keeps the one it was announced with.
-    private static func selfDescribingToolCallFields(
+    static func selfDescribingToolCallFields(
         for request: AgentToolAuthorizationRequest
     ) -> [String: Any] {
         [
@@ -258,7 +266,7 @@ struct ACPConsentHost: ChatInteractionHost {
 
     /// The requests whose operation is the shell command they carry, which
     /// the title and the `description` of the `rawInput` show as such.
-    private static func isShellCommand(_ request: AgentToolAuthorizationRequest) -> Bool {
+    static func isShellCommand(_ request: AgentToolAuthorizationRequest) -> Bool {
         request.kind == "execute" && request.command.nilIfBlank != nil
     }
 
@@ -287,7 +295,7 @@ struct ACPConsentHost: ChatInteractionHost {
 
     /// The text of the request: the delegated agent that asks, when one does,
     /// then the directory and the command.
-    private static func permissionText(for request: AgentToolAuthorizationRequest) -> String {
+    static func permissionText(for request: AgentToolAuthorizationRequest) -> String {
         let operation = """
         Directory:
         \(request.workingDirectory)

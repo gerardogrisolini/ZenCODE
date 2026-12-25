@@ -15,6 +15,8 @@
 //    so the row opens when the call starts and its completion brings the diffs;
 //  - it changed files without saying so (a shell command), so its `tool_call`
 //    and its completion are written together;
+//  - on ACP v2, it started a background process, whose terminal it shows (see
+//    `ACPSessionTerminals.swift`): written together too;
 //  - it asks a permission, which refers to it (see
 //    `ACPDelegatedPermissionToolCalls.swift`).
 //
@@ -178,7 +180,7 @@ extension ZenCODEACPBridge {
                 id: id,
                 agentName: agentName,
                 workingDirectory: workspace
-            ))
+            ), agentID: event.agentID)
         }
         switch event.lifecycle {
         case .started:
@@ -199,7 +201,8 @@ extension ZenCODEACPBridge {
                 agentID: event.agentID
             )
             let isOpen = sessions[sessionID]?.delegatedToolCalls.isOpen(id) == true
-            guard isOpen || changesFiles || !result.fileChanges.isEmpty else { return }
+            let showsTerminal = protocolVersion == .v2 && result.execJobRecordID != nil
+            guard isOpen || changesFiles || !result.fileChanges.isEmpty || showsTerminal else { return }
             let completion = sessions[sessionID]?.delegatedToolCalls.finish(id) ?? .finished
             guard completion != .finished else { return }
             if completion == .unknown {
@@ -209,10 +212,11 @@ extension ZenCODEACPBridge {
                 for: toolCall,
                 result: result,
                 workingDirectory: workspace,
-                delegatedAgentName: agentName
+                delegatedAgentName: agentName,
+                protocolVersion: protocolVersion
             )
             update["toolCallId"] = id
-            sessions[sessionID]?.subAgentRows.enqueue(JSONValue.acpValue(from: update))
+            sessions[sessionID]?.subAgentRows.enqueue(JSONValue.acpValue(from: update), agentID: event.agentID)
         }
     }
 

@@ -38,11 +38,6 @@ extension ZenCODEACPBridge {
             controller.additionalToolNames(for: chatPurpose)
         )
         let updatePipeline = makePromptUpdatePipeline(turn, modelID: promptConfiguration.modelID)
-        // The calls the turn's presenter shows the client, so a permission
-        // request that arrives while it runs knows whether the client already
-        // has the call of the root session
-        // (`clientKnowsPermissionToolCall(_:)`).
-        let presentedToolCalls = ACPPresentedToolCalls()
         // ACP locations must be absolute. Relative tool arguments are resolved
         // by the tools against the session workspace, not against the agent
         // process directory chosen by the launching client.
@@ -57,8 +52,7 @@ extension ZenCODEACPBridge {
         let presentation = await startPromptTurnPresentation(
             turn,
             session: session,
-            pipeline: updatePipeline,
-            presentedToolCalls: presentedToolCalls
+            pipeline: updatePipeline
         )
         let clientFiles = clientTextFileSystem(sessionID: turn.sessionID, epoch: turn.epoch)
         // The workspace roots the client added, for the tool layer while the
@@ -78,7 +72,16 @@ extension ZenCODEACPBridge {
             presentSharedChatMessages: { [weak self] in
                 await self?.presentSharedChatMessages(sessionID: turn.sessionID, epoch: turn.epoch)
             },
-            presentedToolCalls: presentedToolCalls
+            presentedToolCalls: turn.presentedToolCalls,
+            toolCallDidChange: { [weak self] toolCall, isRunning in
+                await self?.foregroundToolCallDidChange(
+                    toolCall,
+                    isRunning: isRunning,
+                    sessionID: turn.sessionID,
+                    epoch: turn.epoch
+                )
+            },
+            protocolVersion: protocolVersion
         )
         let activePromptTask = Task(name: "ZenCODEACPBridge.prompt") {
             try await Self.withTurnScope(clientFiles: clientFiles, workspaceRoots: workspaceRoots) {
@@ -150,20 +153,7 @@ extension ZenCODEACPBridge {
                 await clearACPPlanBrainstorming(sessionID: turn.sessionID, epoch: turn.epoch, expectedCollectionID: collectionID)
             }
             fileChangeSummary = (error as? ChatTurnFailure)?.fileChangeSummary
-            let underlying = (error as? ChatTurnFailure)?.underlying ?? error
-            if underlying is CancellationError {
-                outcome = .stopped(stopReason: "cancelled")
-            } else if AgentToolRoundPolicy.isToolRoundLimit(underlying) {
-                // The model asked for tools for the session's maximum number of
-                // rounds. That is how the turn ended, not a failed request: the
-                // client reads it as the ACP stop reason for a turn the model
-                // did not finish, as the terminal shows it.
-                outcome = .stopped(
-                    stopReason: Self.acpStopReason("too_many_tool_rounds")
-                )
-            } else {
-                outcome = .failed(Self.acpPromptError(for: underlying))
-            }
+            outcome = Self.turnOutcome(for: error)
         }
         // Settled once the outcome is known, after the planning text or the
         // brainstorming cleanup it may owe: the order the turn always had.
@@ -174,6 +164,22 @@ extension ZenCODEACPBridge {
             preservingAllowedToolNames: session.allowedToolNames
         )
         return outcome
+    }
+
+    /// How a turn that threw `error` ended.
+    static func turnOutcome(for error: any Error) -> ACPPromptTurnOutcome {
+        let underlying = (error as? ChatTurnFailure)?.underlying ?? error
+        if underlying is CancellationError {
+            return .stopped(stopReason: "cancelled")
+        }
+        if AgentToolRoundPolicy.isToolRoundLimit(underlying) {
+            // The model asked for tools for the session's maximum number of
+            // rounds. That is how the turn ended, not a failed request: the
+            // client reads it as the ACP stop reason for a turn the model
+            // did not finish, as the terminal shows it.
+            return .stopped(stopReason: acpStopReason("too_many_tool_rounds"))
+        }
+        return .failed(acpPromptError(for: underlying))
     }
 
     /// The update pipeline of one turn: the single serialized exit for
@@ -217,15 +223,18 @@ extension ZenCODEACPBridge {
     /// Gives the live incarnation the turn's update `pipeline`, the registry
     /// of the calls its presenter shows, and starts presenting the task graph
     /// through it. The sub-agents' rows go through it too while it is there.
+    ///
+    /// A permission request that arrives while the turn runs reads in the
+    /// registry whether the client already has the call of the root session
+    /// (``clientKnowsPermissionToolCall(_:)``).
     private func startPromptTurnPresentation(
         _ turn: ACPPromptTurn,
         session: SessionState,
-        pipeline: ACPPromptUpdatePipeline,
-        presentedToolCalls: ACPPresentedToolCalls
+        pipeline: ACPPromptUpdatePipeline
     ) async -> ACPPromptTurnPresentation {
         updateLiveSession(id: turn.sessionID, epoch: turn.epoch) { live in
             live.promptUpdatePipeline = pipeline
-            live.promptPresentedToolCalls = presentedToolCalls
+            live.promptPresentedToolCalls = turn.presentedToolCalls
         }
         // Sub-agents may run during a text-only follow-up.
         await ensureSubAgentObserver(sessionID: turn.sessionID, epoch: turn.epoch)
@@ -308,7 +317,7 @@ extension ZenCODEACPBridge {
             session.activePromptTaskID = turn.promptID
             didRegisterPromptTask = true
         }
-        guard didRegisterPromptTask, await host.holdsPrompt(session.promptReservation(turn.promptID)) else {
+        guard didRegisterPromptTask, await host.holdsPrompt(turn.reservation) else {
             activePromptTask.cancel()
             updateLiveSession(id: turn.sessionID, epoch: turn.epoch) { session in
                 if session.activePromptTaskID == turn.promptID {

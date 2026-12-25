@@ -28,7 +28,7 @@ package enum LocalExecPermissionPolicy {
 
     /// What an "Always" given to a request covers, whatever the session, the
     /// folder, the agent, or the channel.
-    enum AlwaysGrant: Equatable {
+    package enum AlwaysGrant: Equatable {
         /// Every executable of a `local.exec` command, with any arguments, but
         /// only in the environment and with the options its identity names.
         case executables([String])
@@ -38,7 +38,7 @@ package enum LocalExecPermissionPolicy {
         case operation(AgentPermissionsManifest.AllowedOperation)
     }
 
-    static func alwaysGrant(for request: AgentToolAuthorizationRequest) -> AlwaysGrant {
+    package static func alwaysGrant(for request: AgentToolAuthorizationRequest) -> AlwaysGrant {
         if request.toolName == "local.exec" {
             let identities = persistedCommandPermissionIdentities(for: request.command)
             if !identities.isEmpty, !identities.contains(where: LocalExecCommandParser.isNonPersistableIdentity) {

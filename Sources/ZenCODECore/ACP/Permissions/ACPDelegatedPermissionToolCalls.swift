@@ -53,13 +53,17 @@ import ZenCODERuntime
 /// of a tool call (see ``ACPConsentHost``).
 struct ACPPermissionPresentation: Sendable {
     /// Announces the call with a `tool_call`, before the request is written,
-    /// when the client does not know it yet.
+    /// when the client does not know it yet. On an ACP v2 connection it also
+    /// reports `requires_action` when the request of the session's own agent
+    /// blocks its foreground work, until ``settle`` runs.
     let announce: @Sendable (AgentToolAuthorizationRequest) async -> Void
     /// `true` when the client already shows the call of the request: the
     /// permission then carries the consent alone and changes nothing of the
     /// row.
     let knowsToolCall: @Sendable (AgentToolAuthorizationRequest) async -> Bool
-    /// Gives the announced call the state the operator's answer implies.
+    /// Gives the announced call the state the operator's answer implies. On an
+    /// ACP v2 connection the call of the session's own agent gets it too when it
+    /// was allowed; one that was not is finished by its own completion.
     let settle: @Sendable (AgentToolAuthorizationRequest, ChatConsentDecision?) async -> Void
 }
 
@@ -70,12 +74,14 @@ extension ZenCODEACPBridge {
         ACPPermissionPresentation(
             announce: { [weak self] request in
                 await self?.announceDelegatedPermissionToolCall(request)
+                await self?.foregroundWillAskPermission(request)
             },
             knowsToolCall: { [weak self] request in
                 await self?.clientKnowsPermissionToolCall(request) ?? false
             },
             settle: { [weak self] request, decision in
                 await self?.settleDelegatedPermissionToolCall(request, decision: decision)
+                await self?.foregroundDidAskPermission(request, decision: decision)
             }
         )
     }
@@ -117,7 +123,8 @@ extension ZenCODEACPBridge {
         guard let epoch = sessions[sessionID]?.epoch,
               sessions[sessionID]?.delegatedToolCalls.open(id) == true else { return }
         sessions[sessionID]?.subAgentRows.enqueue(
-            JSONValue.acpValue(from: ACPConsentHost.delegatedToolCallAnnouncement(for: request))
+            JSONValue.acpValue(from: ACPConsentHost.delegatedToolCallAnnouncement(for: request)),
+            agentID: identity.agentID
         )
         await writeSubAgentPresentation(sessionID: sessionID, epoch: epoch)
     }
@@ -149,7 +156,7 @@ extension ZenCODEACPBridge {
             "sessionUpdate": .string("tool_call_update"),
             "toolCallId": .string(id),
             "status": .string(isAllowed ? "in_progress" : "failed"),
-        ]))
+        ]), agentID: identity.agentID)
         await writeSubAgentPresentation(sessionID: sessionID, epoch: epoch)
     }
 }

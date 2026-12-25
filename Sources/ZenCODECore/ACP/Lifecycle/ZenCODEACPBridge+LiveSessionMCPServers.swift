@@ -120,20 +120,23 @@ extension ZenCODEACPBridge {
     /// meanwhile fences it: the servers the incarnation still owns are
     /// released, those it installed meanwhile included, and the request fails
     /// with `lifecycleOperationFenceError()`.
+    ///
+    /// Returns the names of the servers of the list that could not be started
+    /// or connected.
     func reconcileLiveSessionMCPServers(
         from params: [String: Any],
         sessionID: String,
         epoch: UInt64,
         operation: UInt64
-    ) async throws {
+    ) async throws -> [String] {
         guard Self.providesMCPServerList(params),
               let session = liveSession(id: sessionID, epoch: epoch) else {
-            return
+            return []
         }
         let composition = mcpComposition(of: session)
         let requestedServers = Self.requestedMCPServers(from: params)
         guard requestedServers != composition.requestedServers else {
-            return
+            return []
         }
         let (reservation, _) = try await reserveReconfiguration(
             of: session,
@@ -214,6 +217,7 @@ extension ZenCODEACPBridge {
             guard await host.releaseReconfiguration(reservation) else {
                 throw lifecycleOperationFenceError()
             }
+            return servers.failedServerNames
         } catch {
             await host.releaseReconfiguration(reservation)
             // A fenced incarnation is gone: what it still owns, a server

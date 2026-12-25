@@ -39,12 +39,23 @@ actor ACPTaskPresentation {
     /// already the one presented (`force` presents it anyway) or when a newer
     /// graph was already prepared. It reserves `graph` as the newest prepared
     /// one; the caller writes the plan and then calls ``acknowledge(_:)``.
-    func planToPresent(for graph: TaskGraphSnapshot?, force: Bool = false) -> JSONValue? {
-        let plan = Self.planUpdate(for: graph)
+    func planToPresent(
+        for graph: TaskGraphSnapshot?,
+        force: Bool = false,
+        protocolVersion: ACPProtocolVersion = .v1
+    ) -> JSONValue? {
+        let plan = Self.planUpdate(for: graph, protocolVersion: protocolVersion)
         guard isNotOlder(graph) else { return nil }
         newestGraphID = graph?.id
         newestGraphRevision = graph?.revision
         return force || lastPlan != plan ? plan : nil
+    }
+
+    /// Whether `plan`, prepared for `graph`, is still to be written when its
+    /// turn comes: neither it nor the plan of a newer graph was written
+    /// meanwhile.
+    func isOwed(_ plan: JSONValue, for graph: TaskGraphSnapshot?, force: Bool) -> Bool {
+        force || (lastPlan != plan && isNotOlder(graph))
     }
 
     /// Whether `graph` is not older than the newest graph a plan was prepared
@@ -60,11 +71,18 @@ actor ACPTaskPresentation {
     }
 
     /// The `plan` update of `graph`: the Tasks section of the ACP client, with
-    /// one entry per task of the graph.
-    static func planUpdate(for graph: TaskGraphSnapshot?) -> JSONValue {
+    /// one entry per task of the graph. It has the v1 shape in both versions
+    /// (``ACPV2SessionUpdateEncoder`` makes it a `plan_update`); the version
+    /// decides the statuses an entry can have.
+    static func planUpdate(
+        for graph: TaskGraphSnapshot?,
+        protocolVersion: ACPProtocolVersion = .v1
+    ) -> JSONValue {
         .object([
             "sessionUpdate": .string("plan"),
-            "entries": .array(orderedTasks(graph).map(entry))
+            "entries": .array(orderedTasks(graph).map {
+                entry($0, protocolVersion: protocolVersion)
+            })
         ])
     }
 
@@ -78,8 +96,11 @@ actor ACPTaskPresentation {
 
     /// One plan entry. ACP's status enum has no failure values, so a task that
     /// needs the operator's attention keeps a `pending` status and says which
-    /// state it is in.
-    static func entry(_ task: TaskRecord) -> JSONValue {
+    /// state it is in. Only v2 has a `cancelled` status.
+    static func entry(
+        _ task: TaskRecord,
+        protocolVersion: ACPProtocolVersion = .v1
+    ) -> JSONValue {
         let status: String
         let label: String
         switch task.status {
@@ -91,6 +112,8 @@ actor ACPTaskPresentation {
             (status, label) = ("in_progress", "[\(task.status.rawValue)] ")
         case .completed:
             (status, label) = ("completed", "")
+        case .cancelled where protocolVersion == .v2:
+            (status, label) = ("cancelled", "")
         case .blocked, .failed, .cancelled:
             (status, label) = ("pending", "[\(task.status.rawValue)] ")
         }
@@ -129,7 +152,9 @@ extension ZenCODEACPBridge {
         catch { return } // An unavailable snapshot is not an authoritative clear.
         guard !Task.isCancelled,
               await isCurrentPresentation(sessionID: sessionID, epoch: epoch, promptID: promptID),
-              let plan = await presentation.planToPresent(for: graph) else { return }
+              let plan = await presentation.planToPresent(
+                  for: graph, protocolVersion: protocolVersion
+              ) else { return }
         guard !Task.isCancelled,
               await isCurrentPresentation(sessionID: sessionID, epoch: epoch, promptID: promptID) else { return }
         await pipeline.enqueue(.init(kind: .consume(plan)), onAccepted: {

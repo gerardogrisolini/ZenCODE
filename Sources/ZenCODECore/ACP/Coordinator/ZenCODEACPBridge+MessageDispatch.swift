@@ -5,7 +5,8 @@
 //  Created by Gerardo Grisolini on 12/12/26.
 //
 //  JSON-RPC dispatch of the ACP bridge: the decoding of each input line and
-//  the routing of every method to its handler.
+//  the routing of every ACP v1 method to its handler. A connection that
+//  selected ACP v2 is routed by `ZenCODEACPBridge+MessageDispatchV2.swift`.
 //
 
 import Foundation
@@ -32,6 +33,10 @@ extension ZenCODEACPBridge {
     }
 
     private func handleJSONMessage(_ message: [String: JSONValue]) async {
+        guard protocolVersion == .v1 else {
+            await handleV2Message(message)
+            return
+        }
         let id = JSONValue.acpRequestID(from: message)
         if message["jsonrpc"]?.stringValue == "2.0",
            message["method"] == nil,
@@ -47,6 +52,9 @@ extension ZenCODEACPBridge {
                 message: "Invalid JSON-RPC request."
             )
             return
+        }
+        if id != nil, method != "initialize" {
+            didReceiveOtherRequest = true
         }
 
         do {
@@ -87,14 +95,22 @@ extension ZenCODEACPBridge {
                     message: "Method not found: \(method)"
                 )
             }
-        } catch let error as ACPError {
+        } catch {
+            await answerFailure(error, id: id)
+        }
+    }
+
+    /// Answers the request `id` whose handler threw `error`.
+    func answerFailure(_ error: Error, id: JSONValue?) async {
+        switch error {
+        case let error as ACPError:
             await writer.sendErrorIfRequest(
                 id: id,
                 code: error.code,
                 message: error.message,
                 data: error.data
             )
-        } catch is ACPShutdownFenceError {
+        case is ACPShutdownFenceError:
             // Only a `shutdown()` ends here: the transport is closing, so
             // deliberately send nothing. `shutdown()` already failed every
             // pending host request, and writing a late response here is
@@ -103,7 +119,8 @@ extension ZenCODEACPBridge {
             // same id) ended is an `ACPError` instead
             // (`lifecycleOperationFenceError()`), answered above: the
             // transport is open and JSON-RPC requires a response.
-        } catch is CancellationError {
+            break
+        case is CancellationError:
             // A prompt answers cancellation inside its own drain token.
             // Cancellation of any other request is a JSON-RPC error.
             await writer.sendErrorIfRequest(
@@ -111,7 +128,7 @@ extension ZenCODEACPBridge {
                 code: -32800,
                 message: "Request cancelled."
             )
-        } catch {
+        default:
             await writer.sendErrorIfRequest(
                 id: id,
                 code: -32603,

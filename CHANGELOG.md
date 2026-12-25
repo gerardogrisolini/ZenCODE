@@ -12,6 +12,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Added
 
+- **ACP:** `zen --acp` also speaks ACP v2, when the editor asks for it; with a v1
+  editor nothing changes. Over v2, a prompt sent while a turn runs waits for its
+  turn instead of being refused, the editor is told what the session is doing and
+  which sub-agents and background processes still run, with the output of the
+  processes, and file diffs carry a Git patch where one can be built. Closing a
+  session stops its background processes. v2 has no client file system: ZenCODE
+  does not see what the editor has not saved. See the ACP v2 section of
+  `Docs/zen.md`.
 - **Feature authors:** a tool declares in `hostContract` what its host needs to
   know: whether to ask a preflight before each call, whether the call only reads
   or verifies the workspace, which files it edits, and whether it shares live

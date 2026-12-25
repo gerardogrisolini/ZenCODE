@@ -117,6 +117,7 @@ public actor RealtimeGenerationClient: LeasedSessionRuntimeBackend {
             sharedChatSenderID: sharedChatSenderID,
             sharedChatRootSessionID: sharedChatRootSessionID,
             toolCallHistory: configuration.toolCallHistory,
+            execJobRegistry: configuration.execJobRegistry,
             toolExecutionContext: configuration.toolExecutionContext(
                 modelID: match.modelID,
                 isSubAgent: sharedChatSenderID != nil

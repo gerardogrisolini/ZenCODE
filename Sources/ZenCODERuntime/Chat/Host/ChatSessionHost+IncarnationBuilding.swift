@@ -150,6 +150,7 @@ extension ChatSessionHost {
         slot.incarnation = nil
         slot.reducerIsOnDemand = false
         unregisterConsentHost(of: slot, sessionID: incarnation.sessionID)
+        servePromptWaiters(in: slot.id)
         return incarnation
     }
 

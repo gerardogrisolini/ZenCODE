@@ -12,15 +12,18 @@ import ZenCODERuntime
 extension ZenCODEACPBridge {
     public func newSession(id: JSONValue?, params: [String: Any]) async throws {
         try ensureConfigured()
-        // The text the client appends to the system prompt is read before
-        // anything is claimed or created: a malformed `systemPrompt` is refused
-        // with nothing behind it.
-        let clientSystemPrompt = Self.normalizedClientSystemPrompt(
-            try Self.clientSystemPrompt(from: params)
-        )
-        // The workspace roots the client adds are read just as early: a
-        // malformed `additionalDirectories` is refused with nothing behind it.
-        let requestedAdditionalDirectories = try Self.additionalDirectories(from: params)
+        // The text the client appends to the system prompt and the workspace
+        // roots it adds are read before anything is claimed or created: a
+        // malformed one is refused with nothing behind it.
+        try await openNewSession(ACPSessionSetup(v1: params), id: id)
+    }
+
+    /// Creates a session as `setup` asks and answers the request `id`: a
+    /// `session/new` of either version, already validated. Only the answer has
+    /// the shape of the connection's version (``sessionSetupResult(sessionID:includeSessionID:)``).
+    func openNewSession(_ setup: ACPSessionSetup, id: JSONValue?) async throws {
+        let params = setup.params
+        let clientSystemPrompt = Self.normalizedClientSystemPrompt(setup.clientSystemPrompt)
         // Claim the operation synchronously, before the first `await`: from now
         // on a concurrent `shutdown()` invalidates this token and every
         // re-check below aborts instead of creating a session or a backend.
@@ -36,7 +39,7 @@ extension ZenCODEACPBridge {
         let workingDirectoryURL = URL(fileURLWithPath: cwd)
         // `cwd` stays the main directory: the session's roots are the others.
         let additionalDirectories = Self.additionalDirectories(
-            requestedAdditionalDirectories,
+            setup.additionalDirectories,
             excluding: workingDirectoryURL
         )
         let selectedAgent = try resolvedACPAgentProfile(
@@ -58,7 +61,7 @@ extension ZenCODEACPBridge {
             workingDirectory: workingDirectoryURL
         )
         try ensureLifecycleOperationLive(operation)
-        let (sessionEpoch, offersResumableTaskGraphs) = try await withNewIncarnation(
+        let (sessionEpoch, offersResumableTaskGraphs, failedServerNames) = try await withNewIncarnation(
             sessionID: sessionID,
             cwd: cwd,
             params: params,
@@ -91,7 +94,7 @@ extension ZenCODEACPBridge {
                 selectedModelID: modelID
             )
             let preserveThinking = (params["preserveThinking"] as? Bool) ?? false
-            let runnerConfiguration = AgentCoreSessionConfiguration(
+            let runnerConfiguration = applyingInitialValues(setup.initialValues, to: AgentCoreSessionConfiguration(
                 sessionID: sessionID,
                 modelID: modelID,
                 agentID: selectedAgent?.id,
@@ -108,7 +111,7 @@ extension ZenCODEACPBridge {
                 appMode: self.configuration.appMode,
                 thinkingSelection: thinkingSelection,
                 preserveThinking: preserveThinking
-            )
+            ))
             // Past the last fence the session entry, the runner session and
             // the JSON-RPC reply are published.
             try publishNewIncarnation(
@@ -144,7 +147,7 @@ extension ZenCODEACPBridge {
                 operation,
                 sessionID: sessionID
             )
-            return (incarnation.epoch, offersResumableTaskGraphs)
+            return (incarnation.epoch, offersResumableTaskGraphs, acpMCPServers.failedServerNames)
         }
 
         // The startup offer of the task graphs earlier sessions left
@@ -157,11 +160,9 @@ extension ZenCODEACPBridge {
             : nil
         await writer.sendResultIfRequest(
             id: id,
-            result: JSONValue.acpValue(from: sessionLifecycleResult(
-                sessionID: sessionID,
-                includeSessionID: true
-            ))
+            result: sessionSetupResult(sessionID: sessionID, includeSessionID: true)
         )
+        await presentUnavailableMCPServers(failedServerNames, sessionID: sessionID)
         // No placeholder title: a new session is titled by its first prompt
         // (see `presentSessionTitleIfNeeded`).
         await publishAvailableCommands(sessionID: sessionID, epoch: sessionEpoch)
@@ -245,6 +246,7 @@ extension ZenCODEACPBridge {
         savedSessionLink: ACPSavedSessionLink? = nil,
         promptDisplayTexts: [String: String] = [:],
         sessionTitle: String? = nil,
+        userMessages: ACPUserMessageLedger = ACPUserMessageLedger(),
         operation: UInt64
     ) throws {
         try ensureLifecycleOperationLive(operation)
@@ -257,6 +259,7 @@ extension ZenCODEACPBridge {
         sessionEntry.savedSessionLink = savedSessionLink
         sessionEntry.promptDisplayTexts = promptDisplayTexts
         sessionEntry.sessionTitle = sessionTitle
+        sessionEntry.userMessages = userMessages
         sessionEntry.clientSystemPrompt = clientSystemPrompt
         sessionEntry.additionalDirectories = additionalDirectories
         sessions[sessionID] = sessionEntry

@@ -43,7 +43,8 @@ import ZenCODERuntime
 ///
 /// The ids are the same at every replay of the same history: a message's
 /// `messageId` is ``ZenCODEACPBridge/replayMessageID(sessionID:index:)`` of
-/// the position of its entry in the rebuilt log, and a tool call keeps the id
+/// the position of its entry in the rebuilt log (on ACP v2 it comes from its
+/// content instead, see ``ACPReplayMessageIDs``), and a tool call keeps the id
 /// it had live (a call without one has the rebuild's `restored-tool-…` id).
 /// Only a call that reuses the id of an earlier call of the history (a
 /// provider that numbers its calls per turn) gets `<id>#replay-<position>`,
@@ -81,12 +82,17 @@ enum ACPHistoryReplay {
     /// descriptors the process already knows, by name: the history does not
     /// keep them, so a rebuilt call takes their title and presentation (see
     /// `DirectAgentToolCall.presented(withKnown:)`). A call without a known
-    /// descriptor stays as the history rebuilt it.
+    /// descriptor stays as the history rebuilt it. `userMessageIDs` are the ids
+    /// the client already knows user messages by, by position among the user
+    /// messages of `history`; any other message has the id `protocolVersion`
+    /// gives it.
     static func entries(
         history: [AgentRuntimeMessage],
         sessionID: String,
         displayTexts: [String: String],
-        descriptorsByName: [String: DirectToolDescriptor] = [:]
+        descriptorsByName: [String: DirectToolDescriptor] = [:],
+        userMessageIDs: [Int: String] = [:],
+        protocolVersion: ACPProtocolVersion = .v1
     ) -> [Entry] {
         let conversation = AgentRuntimeDynamicContext.separating(from: history).history
         var entries: [Entry] = []
@@ -95,10 +101,18 @@ enum ACPHistoryReplay {
         // rebuild paired it with, which is always the latest start of its id.
         var writtenToolCallIDs = Set<String>()
         var toolCallIDs: [String: String] = [:]
+        // Every user message of the history is one prompt of the rebuilt log,
+        // the ones not replayed included.
+        var userPosition = -1
+        var contentIDs = ACPReplayMessageIDs()
         for (index, kind) in ChatTurnEntry.kinds(fromTranscript: conversation).enumerated() {
-            let messageID = ZenCODEACPBridge.replayMessageID(sessionID: sessionID, index: index)
+            let messageID = protocolVersion == .v1
+                ? ZenCODEACPBridge.replayMessageID(sessionID: sessionID, index: index)
+                : contentIDs.id(of: kind)
             switch kind {
             case let .userPrompt(text, attachments, _):
+                userPosition += 1
+                let messageID = userMessageIDs[userPosition] ?? messageID
                 let presented = displayTexts[text.trimmingCharacters(in: .whitespacesAndNewlines)] ?? text
                 guard let text = promptText(prompt: presented, attachments: attachments) else {
                     continue
@@ -121,7 +135,11 @@ enum ACPHistoryReplay {
                 }
                 entries.append(.assistantText(text, messageID: messageID))
             case let .toolCallStarted(call):
-                let toolCallID = uniqueToolCallID(call.id, index: index, written: writtenToolCallIDs)
+                let toolCallID = uniqueToolCallID(
+                    call.id,
+                    replayID: protocolVersion == .v1 ? "replay-\(index)" : messageID,
+                    written: writtenToolCallIDs
+                )
                 writtenToolCallIDs.insert(toolCallID)
                 toolCallIDs[call.id] = toolCallID
                 entries.append(.toolCall(
@@ -219,12 +237,12 @@ enum ACPHistoryReplay {
     }
 
     /// `id`, unless the replay already wrote a call with it: then
-    /// `<id>#replay-<index>`, made unique if even that was written.
-    private static func uniqueToolCallID(_ id: String, index: Int, written: Set<String>) -> String {
+    /// `<id>#<replayID>`, made unique if even that was written.
+    private static func uniqueToolCallID(_ id: String, replayID: String, written: Set<String>) -> String {
         guard written.contains(id) else {
             return id
         }
-        let base = "\(id)#replay-\(index)"
+        let base = "\(id)#\(replayID)"
         var candidate = base
         var suffix = 2
         while written.contains(candidate) {

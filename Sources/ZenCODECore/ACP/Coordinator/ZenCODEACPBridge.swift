@@ -147,6 +147,19 @@ public actor ZenCODEACPBridge {
         /// name or the first prompt of its history. It never changes after that
         /// (see ``ZenCODEACPBridge/presentSessionTitleIfNeeded(fromPrompt:sessionID:epoch:)``).
         var sessionTitle: String? = nil
+        /// What the session is doing, as an ACP v2 client is told
+        /// (`state_update`). The incarnation's: a same-epoch reconstruction
+        /// keeps it. Nothing of it is written on a v1 connection.
+        var activity = ACPSessionActivity()
+        /// The latest write of ``activity``: the next one waits for it, so the
+        /// client receives the states in the order they changed.
+        var activityWriter: Task<Void, Never>?
+        /// The background processes of the session an ACP v2 client is told of
+        /// (see `ZenCODEACPBridge+SessionTerminals.swift`). The incarnation's.
+        var terminals = ACPSessionTerminals()
+        /// The user messages the session inserted for ACP v2 prompts, with the
+        /// ids and the idempotency keys the client knows them by.
+        var userMessages = ACPUserMessageLedger()
         /// The session's shared chat controller: it runs the prompt turns and
         /// owns the `/plan` and `/goal` command state of this incarnation. A
         /// same-epoch reconstruction keeps it; a new epoch gets a fresh one
@@ -191,6 +204,13 @@ public actor ZenCODEACPBridge {
     /// after the setup the client reconnects to a fresh process.
     let setupRequired: Bool
     var clientFileSystem: ACPClientFileSystem?
+    /// The ACP version `initialize` selected for the connection.
+    var protocolVersion = ACPProtocolVersion.v1
+    /// Whether the client sent a request other than `initialize`: from then on
+    /// the connection neither selects nor leaves ACP v2.
+    var didReceiveOtherRequest = false
+    /// Latches on `auth/logout` (see `ensureConfigured()`).
+    var didLogOut = false
     /// Explicit form elicitation support advertised by initialize.
     var clientSupportsFormElicitation = false
     /// The container every ACP session runs in: one slot per session, whose
@@ -204,9 +224,10 @@ public actor ZenCODEACPBridge {
     /// The ACP state of every live session, by session id. An entry is the
     /// bridge's own view of the incarnation its `epoch` names: it is published
     /// after the host runs the incarnation and removed, before any
-    /// suspension, when the session closes, so the bridge checks its own
-    /// liveness synchronously (`liveSession`, `updateLiveSession`) and asks
-    /// the host only what the host owns, the prompt reservation.
+    /// suspension, when the session closes (on ACP v2, once the work the close
+    /// cancelled has ended), so the bridge checks its own liveness
+    /// synchronously (`liveSession`, `updateLiveSession`) and asks the host
+    /// only what the host owns, the prompt reservation.
     public var sessions: [String: SessionState] = [:]
     /// What the MCP servers of every live incarnation were composed from, by
     /// session id: the session's own grant before the servers, and the list
@@ -262,7 +283,8 @@ public actor ZenCODEACPBridge {
     /// session state and writes the final `stopReason` reply. A
     /// `session/close` that cancelled the backend turn must also wait for this
     /// handler to finish, or its unwind can reach the wire after the close
-    /// reply.
+    /// reply. On an ACP v2 connection it also tracks the other requests that
+    /// write for an active session (a resume, a config option).
     var promptHandlersInFlight: [String: Set<UUID>] = [:]
 
     /// Returns the in-flight prompt tokens for the current session incarnation.
@@ -286,6 +308,10 @@ public actor ZenCODEACPBridge {
     /// end, by prompt-handler token: a `session/cancel` of that incarnation
     /// marks them, so they end as `cancelled` without starting a turn.
     var promptsAwaitingResumableTaskGraphOffer: [UUID: ResumableTaskGraphOfferWait] = [:]
+    /// The prompts of an ACP v2 connection whose message is not inserted yet.
+    var promptQueue = ACPPromptQueue()
+    /// The sessions of an ACP v2 connection that are ending, by session id.
+    var sessionClosings: [String: ACPSessionClosing] = [:]
 
     public init(
         configuration: AgentConfiguration,
@@ -365,6 +391,7 @@ public actor ZenCODEACPBridge {
         for waiter in drainWaiters.flatMap(\.value) {
             waiter.continuation.resume()
         }
+        dropQueuedPrompts()
         // No snapshot refresh here: the fence above already makes every
         // `refreshSessionStateIfAvailable` a no-op, and `sessions` is dropped
         // immediately below, so awaiting the runner would only widen the
@@ -408,9 +435,9 @@ public actor ZenCODEACPBridge {
         }
     }
 
-    /// Fence for the handlers that need a configured ZenCODE: `session/new`,
-    /// `session/load`, `session/resume`, `session/prompt` and
-    /// `_zencode/model/preload`.
+    /// Fence for the handlers that need a configured ZenCODE, and a connection
+    /// that did not log out: `session/new`, `session/load`, `session/resume`,
+    /// `session/prompt` and `_zencode/model/preload`.
     ///
     /// The shutdown fence is checked first, so a request that reaches a bridge
     /// that already shut down is still abandoned silently instead of being
@@ -421,6 +448,9 @@ public actor ZenCODEACPBridge {
         try ensureNotShutDown()
         guard !setupRequired else {
             throw ACPError.authRequired(Self.setupRequiredMessage)
+        }
+        guard !didLogOut else {
+            throw ACPError.authRequired(Self.loggedOutMessage)
         }
     }
 

@@ -52,41 +52,11 @@ extension ZenCODEACPBridge {
         guard let value = Self.configOptionValue(from: params) else {
             try await failReconfiguration(reservation, ACPError.invalidParams("Missing config option value."))
         }
-        guard configID == "model" || configID == "thinking" else {
-            try await failReconfiguration(
-                reservation,
-                ACPError.invalidParams("Unsupported config option: \(configID)")
-            )
-        }
-
         let updatedConfiguration: AgentCoreSessionConfiguration
-        switch configID {
-        case "model":
-            guard modelCatalog.containsModel(withID: value) else {
-                try await failReconfiguration(reservation, ACPError.invalidParams("Unsupported model: \(value)"))
-            }
-            updatedConfiguration = session.configuration
-                .withModelID(value)
-                .withThinkingSelection(modelCatalog.thinkingSelection(
-                    session.configuration.thinkingSelection,
-                    carriedTo: value
-                ))
-        case "thinking":
-            guard let thinkingSelection = modelCatalog.validatedThinkingSelection(
-                value,
-                forModelID: session.configuration.modelID
-            ) else {
-                try await failReconfiguration(
-                    reservation,
-                    ACPError.invalidParams("Unsupported thinking option: \(value)")
-                )
-            }
-            updatedConfiguration = session.configuration.withThinkingSelection(thinkingSelection)
-        default:
-            try await failReconfiguration(
-                reservation,
-                ACPError.invalidParams("Unsupported config option: \(configID)")
-            )
+        do {
+            updatedConfiguration = try settingOption(configID, to: value, in: session.configuration)
+        } catch {
+            try await failReconfiguration(reservation, error)
         }
         let sessionEpoch = session.epoch
         // Bind before the runner call: a `session/close` for this incarnation
@@ -106,11 +76,7 @@ extension ZenCODEACPBridge {
                 selectedAgent: session.selectedAgent
             )
             // Committed and still live: save before anything else suspends.
-            if configID == "model" {
-                persistModelSelection(of: updatedConfiguration)
-            } else {
-                persistThinkingSelection(updatedConfiguration.thinkingSelection)
-            }
+            persistOption(configID, of: updatedConfiguration)
         } catch {
             await rollbackReconfiguration(reservation, originalSession: session)
             throw error
@@ -127,7 +93,54 @@ extension ZenCODEACPBridge {
         await publishAvailableCommands(sessionID: sessionID, epoch: sessionEpoch)
     }
 
+    /// `sessionConfiguration` with its option `configID` set to `value`. Setting
+    /// the model carries the thinking level over to it, or takes its default.
+    /// Throws `invalid_params` for an option the session does not have, or a
+    /// value it does not offer.
+    func settingOption(
+        _ configID: String,
+        to value: String,
+        in sessionConfiguration: AgentCoreSessionConfiguration
+    ) throws -> AgentCoreSessionConfiguration {
+        switch configID {
+        case "model":
+            guard modelCatalog.containsModel(withID: value) else {
+                throw ACPError.invalidParams("Unsupported model: \(value)")
+            }
+            return sessionConfiguration
+                .withModelID(value)
+                .withThinkingSelection(modelCatalog.thinkingSelection(
+                    sessionConfiguration.thinkingSelection,
+                    carriedTo: value
+                ))
+        case "thinking":
+            guard let thinkingSelection = modelCatalog.validatedThinkingSelection(
+                value,
+                forModelID: sessionConfiguration.modelID
+            ) else {
+                throw ACPError.invalidParams("Unsupported thinking option: \(value)")
+            }
+            return sessionConfiguration.withThinkingSelection(thinkingSelection)
+        default:
+            throw ACPError.invalidParams("Unsupported config option: \(configID)")
+        }
+    }
+
+    /// Saves the option `configID` the client has just set as the default of
+    /// the next sessions.
+    func persistOption(_ configID: String, of sessionConfiguration: AgentCoreSessionConfiguration) {
+        if configID == "model" {
+            persistModelSelection(of: sessionConfiguration)
+        } else {
+            persistThinkingSelection(sessionConfiguration.thinkingSelection)
+        }
+    }
+
     public func setModel(id: JSONValue?, params: [String: Any]) async throws {
+        guard protocolVersion == .v1 else {
+            try await setModelV2(id: id, params: params)
+            return
+        }
         let operation = try registerLifecycleOperation()
         defer { finishLifecycleOperation(operation) }
 
@@ -186,12 +199,35 @@ extension ZenCODEACPBridge {
             sessionID: sessionID,
             update: JSONValue.acpValue(from: [
                 "sessionUpdate": "config_option_update",
-                "configOptions": configOptions(
-                    for: session.configuration.modelID,
-                    thinkingSelection: session.configuration.thinkingSelection
-                )
+                "configOptions": sessionConfigOptions(session.configuration)
             ])
         )
+    }
+
+    /// The config options of a session with `sessionConfiguration`, in v1 shape.
+    ///
+    /// In ACP v2 the current value of an option must be one of the values it
+    /// offers. A session can run a model the catalog knows by another
+    /// reference, or no longer offers: the first is named by its id, the second
+    /// is listed next to the others.
+    func sessionConfigOptions(_ sessionConfiguration: AgentCoreSessionConfiguration) -> [[String: Any]] {
+        guard protocolVersion == .v2 else {
+            return configOptions(
+                for: sessionConfiguration.modelID,
+                thinkingSelection: sessionConfiguration.thinkingSelection
+            )
+        }
+        var options = configOptions(
+            for: modelManifest(for: sessionConfiguration.modelID)?.id ?? sessionConfiguration.modelID,
+            thinkingSelection: sessionConfiguration.thinkingSelection
+        )
+        if let index = options.firstIndex(where: { $0["id"] as? String == "model" }),
+           let current = options[index]["currentValue"] as? String,
+           let models = options[index]["options"] as? [[String: Any]],
+           !models.contains(where: { $0["value"] as? String == current }) {
+            options[index]["options"] = models + [["value": current, "name": current]]
+        }
+        return options
     }
 
     public static func configOptionID(from params: [String: Any]) -> String? {

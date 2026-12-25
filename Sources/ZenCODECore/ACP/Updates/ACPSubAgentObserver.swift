@@ -118,7 +118,7 @@ extension ZenCODEACPBridge {
                     "sessionUpdate": .string("tool_call_update"),
                     "toolCallId": .string(id),
                     "status": .string("failed"),
-                ]))
+                ]), agentID: agentID)
             }
         }
     }
@@ -150,5 +150,6 @@ extension ZenCODEACPBridge {
             sessions[sessionID]?.subAgentRows.didWrite(pending, delivered: isDelivered)
             guard isDelivered else { return }
         }
+        await presentBackgroundWork(sessionID: sessionID, epoch: epoch)
     }
 }

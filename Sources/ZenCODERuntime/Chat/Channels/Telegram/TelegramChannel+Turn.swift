@@ -193,8 +193,10 @@ extension TelegramChannel {
     /// the turn began on the channel, ``activeTurnPromptID``); and the runner
     /// cancels the session's prompt only while no other prompt is reserved,
     /// so a prompt reserved after the turn's own was released keeps its
-    /// reservation and its turn.
-    package func stopActiveTurn(promptID: UUID? = nil) async {
+    /// reservation and its turn. With `keepingBackgroundWork` only the turn
+    /// stops: the runner's cancel, which also ends the sub-agents and the
+    /// background jobs of the session, does not run.
+    package func stopActiveTurn(promptID: UUID? = nil, keepingBackgroundWork: Bool = false) async {
         guard let host else {
             activeTurnTask?.cancel()
             return
@@ -204,7 +206,7 @@ extension TelegramChannel {
             host.cancelPrompt(turnPromptID, in: slotID)
         }
         activeTurnTask?.cancel()
-        guard host.activePromptID(in: slotID) == nil else { return }
+        guard !keepingBackgroundWork, host.activePromptID(in: slotID) == nil else { return }
         await sessionRunner.cancelPrompt(sessionID: sessionID)
     }
 
