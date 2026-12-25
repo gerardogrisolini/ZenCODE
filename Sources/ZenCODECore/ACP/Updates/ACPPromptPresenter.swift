@@ -191,8 +191,13 @@ struct ACPPromptPresenter: ChatSessionPresenter {
         }
     }
 
+    /// The call's `tool_call`. An `agent.message` the operator receives writes
+    /// none: the client shows the message itself (see
+    /// `ACPSharedChatPresentation.swift`), and the call's title would repeat its
+    /// text.
     func presentToolCallStarted(_ toolCall: DirectAgentToolCall) async {
         await ensureSubAgentObserver()
+        guard !DirectSubAgentRuntime.isMessageToOperator(toolCall) else { return }
         _ = presentedToolCalls.markPresented(toolCall.id)
         await send(ZenCODEACPBridge.toolCallCreateJSONUpdate(
             for: toolCall,
@@ -206,11 +211,17 @@ struct ACPPromptPresenter: ChatSessionPresenter {
     /// never saw — the turn was cancelled before its creation was written — is
     /// preceded by the `tool_call` it refers to. A completed call may have
     /// sent a live shared-chat message (`agent.message`), or waited for one
-    /// (`agent.wait`): the messages of the room follow it.
+    /// (`agent.wait`): the messages of the room follow it. An `agent.message`
+    /// the operator received is that message alone; one that failed sent
+    /// nothing, so it is written as any other call.
     func presentToolCallCompleted(
         _ toolCall: DirectAgentToolCall,
         result: DirectAgentToolResult
     ) async {
+        if !result.isFailure, DirectSubAgentRuntime.isMessageToOperator(toolCall) {
+            await presentSharedChatMessages()
+            return
+        }
         if presentedToolCalls.markPresented(toolCall.id) {
             await send(
                 ZenCODEACPBridge.toolCallCreateJSONUpdate(

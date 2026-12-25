@@ -1000,7 +1000,7 @@ notification is unchanged, and so are the headless output and the JSONL wire
   (`ACPSubAgentActivity`) lists the tools
   (`ToolCallPresentation.toolTitle(for:)` after `✓`, `✗`, or `…`, a failed one
   with the first line of its reason), the commentary, and the shared-chat
-  messages; it keeps at most 100 entries, about 16,000 characters, and 2,000
+  messages the agent receives; it keeps at most 100 entries, about 16,000 characters, and 2,000
   characters per comment or message, and is released once the final state is
   written. An execution that ended before the incarnation started has no row.
   `ACPTaskPresentation` presents the `plan` only, so the attempts of a resumed
@@ -1068,13 +1068,18 @@ notification is unchanged, and so are the headless output and the JSONL wire
   the delegated agents, and the operator) are presented
   (`ACP/Updates/ACPSharedChatPresentation.swift`): `💬 **<route label>**`
   (`SharedChatMessageLabel.route(for:participantMap:)`, the label the terminal
-  reader and the macOS app show) and the text. A message goes into the row of
-  the sub-agent that sent it, otherwise into the rows of the sub-agents that
-  receive it; one for an agent that is not running waits for the row its next
-  execution opens. It is an `agent_message_chunk` with its own `messageId` only
-  when the operator is among the recipients (then a sub-agent's message is in
-  both places) or when no row can show it: the sender's row is over, or the
-  agent is closed or not about to run when the prompt ends. A message is
+  reader and the macOS app show) and the text. A message a sub-agent sends, to
+  anyone, or one the operator receives, is an `agent_message_chunk` with its own
+  `messageId`: a client may keep the content of a row closed, so nobody would
+  read it there. A message of the coordinator or of the operator goes into the rows of
+  the sub-agents that receive it; one for an agent that is not running waits for
+  the row its next execution opens, and is written on its own when no row can
+  show it (the agent is closed, or not about to run when the prompt ends). The
+  `agent.message` call with which the session's agent writes to the operator,
+  alone or with everybody (`DirectSubAgentRuntime.isMessageToOperator(_:)`), is
+  not written live, because its title would repeat the message; one that failed
+  is written, and so is every one a replay of the history finds, since the live
+  messages are not kept there. A message is
   presented once per incarnation (`SessionState.presentedSharedChatMessages`,
   claimed in the synchronous step after the read, so overlapping reads never
   present one twice, and pruned to the messages the room still keeps), and only

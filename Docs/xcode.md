@@ -273,7 +273,7 @@ Each update carries the whole content, because ACP replaces it:
    (`- ✓ local.read Sources/App.swift`,
    `- ✗ local.exec swift build — exit_code: 1`, and `- … search.grep foo` while it
    runs, completed in the same item), the comments of the agent as paragraphs, and
-   its shared-chat messages with their route label;
+   the shared-chat messages it receives with their route label;
 2. at the end, the agent's answer or the error, whole, in a block of its own.
 
 A row shows at most 100 entries and about 16,000 characters of activity: the
@@ -295,16 +295,21 @@ The rows are written inside a prompt and outside one, until their final state,
 because a sub-agent keeps working after the prompt that started it ended or was
 cancelled. The tasks of a graph, with the attempts of a resumed one, are in the
 `plan`, and the session's own calls, the `agent.*` ones included, stay ordinary
-rows.
+rows, except an `agent.message` addressed to you, which shows as its message (see
+below).
 
 The live shared chat of the session is presented too, under the route label the
 terminal and the macOS app show (`💬 **Worker [18:05:09] → Coordinator**`). A
-message between agents is in the row of the agent that sent it, or, when the
-coordinator or you sent it, in the rows of the agents that receive it; a message
-that wakes an agent up is in the row that opens then. A message is an
-`agent_message_chunk` of its own only when it is addressed to you (also when an
-agent writes to everybody), or when no row can show it, so no message is lost; one
-a sub-agent sends to you is in both places. A message is shown once per incarnation
+message a sub-agent sends, to the coordinator, to another sub-agent, or to you, is
+an `agent_message_chunk` of its own, and so is every message addressed to you (also
+when the coordinator writes to everybody). The `agent.message` call with which the
+coordinator writes to you is then not shown, because its title would repeat the
+message; one that failed is. What the coordinator writes to a sub-agent is in the
+title of that call and in the row of the agent that receives it, as what you write
+to a sub-agent is; a message that wakes an agent up is in the row that opens then,
+and one that no row can show is a message of its own, so no message is lost.
+Reopening a conversation does not replay these messages: there every
+`agent.message` call is a row. A message is shown once per incarnation
 of the session, and only if it was sent after the incarnation started. ZenCODE only
 reads the room, so it drains no mailbox and starts no turn, and the delivery to
 the agents does not change. The room is read after every tool the agent or a

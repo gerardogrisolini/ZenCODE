@@ -60,11 +60,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `execute`. Update the installed Git, Swift, and Xcode features to apply it to
   their tools.
 - **ACP:** the work of a sub-agent is now one row, updated in place until it ends,
-  also after the prompt: its tools, comments, messages with the other agents, and
+  also after the prompt: its tools, comments, the messages it receives, and its
   answer, under its name and its task (`Worker — Fix the parser`), instead of
   messages and rows mixed with the main agent's. A tool of a sub-agent that
   changes files, with its diffs, or that asks for your permission still has a row
-  of its own, and a message addressed to you stays a message.
+  of its own. What a sub-agent writes in the shared chat, to the coordinator, to
+  another agent, or to you, stays a message in the conversation.
+- **ACP:** what the main agent writes to you in the shared chat shows once, as the
+  message, and no longer also as the `agent.message` call that sent it.
 - The model always has a Builder create, change, or delete a feature: its
   instructions now say that `~/.zencode/features` is read-only for every other
   agent. A delegated Builder can also delete a feature, when you ask for it.

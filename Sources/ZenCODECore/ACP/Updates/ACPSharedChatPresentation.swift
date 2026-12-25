@@ -10,12 +10,15 @@
 //  room (the coordinator, the delegated agents, and the operator talking to
 //  each other); ACP shows them too, under the route label every channel shows
 //  (`💬 Worker [18:05:09] → Coordinator`, see ``SharedChatMessageLabel``). A
-//  message between agents is part of the work of the agent that sent it, or of
-//  the agents that receive it, so it goes into their rows (see
-//  `ACPSubAgentRowPresentation.swift`); a message that wakes an agent up goes
-//  into the row its next execution opens. A message is an
-//  `agent_message_chunk` of its own, with its own `messageId`, only when the
-//  operator receives it or when no row can show it, so none is ever lost.
+//  message a sub-agent sends, or one the operator receives, is an
+//  `agent_message_chunk` of its own, with its own `messageId`. The client
+//  already reads what the coordinator writes to the sub-agents in the title of
+//  its `agent.message` call, so such a message, like one the operator writes to
+//  them, goes into the rows of the agents that receive it (see
+//  `ACPSubAgentRowPresentation.swift`); one that wakes an agent up goes into
+//  the row its next execution opens, and one no row can show is written on its
+//  own, so none is ever lost. The call that sends a message to the operator is
+//  not written (see `ACPPromptPresenter`), so the message shows once.
 //
 //  The bridge only reads the room's transcript
 //  (`AgentCoreSessionRunner.sharedChatTranscriptMessages(rootSessionID:)`): it

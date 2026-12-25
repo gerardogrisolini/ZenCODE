@@ -209,32 +209,81 @@ struct ACPSubAgentRowTests {
     // MARK: - The shared chat
 
     @Test
-    func messagesBetweenAgentsGoIntoTheirRowsAndTheOperatorsStayMessages() async throws {
+    func aSubAgentsMessagesAreMessagesAndTheCoordinatorsGoIntoTheRows() async throws {
         try await ACPSubAgentTestSession.run { session in
             let (root, request) = try await session.startPrompt()
-            let worker = try await session.startAgent("Worker")
+            // Two agents at once need a task graph.
+            _ = try await session.bridge.sessionRunner.taskOrchestrator.createTasks(
+                sessionID: session.sessionID,
+                tasks: [TaskDefinition(id: "a", title: "Parse"), TaskDefinition(id: "b", title: "Review")]
+            )
+            let worker = try await session.startAgent("Worker", taskID: "a")
+            let reviewer = try await session.startAgent("Reviewer", taskID: "b")
             let agentID = try #require(worker.agentID)
+            let reviewerID = try #require(reviewer.agentID)
             await worker.run(Self.read, result: Self.ok)
 
-            try await session.send("The parser is broken.", from: agentID, to: .coordinator)
             try await session.send("Look at the lexer.", to: .direct([agentID]))
             await root.run(Self.build, result: Self.ok)
             await session.transport.wait {
-                let activity = session.rows()[session.rowID(of: worker)]?.texts.first ?? ""
-                return activity.contains("The parser is broken.") && activity.contains("Look at the lexer.")
+                session.rows()[session.rowID(of: worker)]?.texts.first?.contains("Look at the lexer.") == true
             }
-            let activity = try #require(try session.row(of: worker).texts.first)
-            #expect(activity.contains("→ Coordinator**\n\nThe parser is broken."))
-            #expect(activity.contains("→ Worker**\n\nLook at the lexer."))
+            #expect(try session.row(of: worker).texts.first?.contains("→ Worker**\n\nLook at the lexer.") == true)
             #expect(session.messages().isEmpty)
 
+            try await session.send("The parser is broken.", from: agentID, to: .coordinator)
+            try await session.send("Please check it.", from: agentID, to: .direct([reviewerID]))
             try await session.send("May I delete it?", from: agentID, to: .operator)
             await root.run(Self.read, result: Self.ok)
-            // The row is written before the message on its own.
+            await session.transport.wait { session.messages().count == 3 }
+            let messages = session.messages()
+            for text in [
+                "→ Coordinator**\n\nThe parser is broken.",
+                "→ Reviewer**\n\nPlease check it.",
+                "→ Operator**\n\nMay I delete it?",
+            ] {
+                #expect(messages.filter { $0.contains(text) }.count == 1)
+                #expect(!session.rows().values.contains { $0.texts.contains { $0.contains(text) } })
+            }
+
+            root.finish("")
+            await request.value
+            #expect(session.messages().count == 3)
+        }
+    }
+
+    /// The client reads what the coordinator writes to the operator once: as
+    /// the message, without the call that sends it. A call that failed sent
+    /// nothing, and one for a sub-agent is the ordinary row.
+    @Test(arguments: ["operator", "all"])
+    func theCallThatWritesToTheOperatorIsOnlyItsMessage(destination: String) async throws {
+        func message(_ id: String, _ arguments: [String: Any]) -> DirectAgentToolCall {
+            presentedToolCall(id: id, name: "agent.message", argumentsObject: arguments, argumentsJSON: "")
+        }
+        try await ACPSubAgentTestSession.run { session in
+            let (root, request) = try await session.startPrompt()
+            func calls(_ id: String) -> [String] {
+                session.transport.sessionUpdates()
+                    .filter { $0["toolCallId"] as? String == id }
+                    .compactMap { $0["sessionUpdate"] as? String }
+            }
+
+            let sent = message("sent", ["to": destination, "message": "Do not commit yet."])
+            await root.emit(.toolCallStarted(sent))
+            try await session.send("Do not commit yet.", to: destination == "all" ? .all : .operator)
+            await root.emit(.toolCallCompleted(sent, Self.ok))
             await session.transport.wait { !session.messages().isEmpty }
-            #expect(try session.row(of: worker).texts.first?.contains("May I delete it?") == true)
             #expect(session.messages().count == 1)
-            #expect(session.messages().first?.contains("→ Operator**\n\nMay I delete it?") == true)
+            #expect(session.messages().first?.contains("→ Operator**\n\nDo not commit yet.") == true)
+            #expect(calls("sent") == [])
+
+            await root.run(
+                message("failed", ["to": destination, "message": "Lost."]),
+                result: DirectAgentToolResult(output: "Tool error: x", summary: "x", status: .failed)
+            )
+            #expect(calls("failed") == ["tool_call", "tool_call_update"])
+            await root.run(message("direct", ["name": "Worker", "message": "Go on."]), result: Self.ok)
+            #expect(calls("direct") == ["tool_call", "tool_call_update"])
 
             root.finish("")
             await request.value
@@ -264,7 +313,7 @@ struct ACPSubAgentRowTests {
             #expect(try session.row(of: worker).texts == ["First answer."])
             #expect(session.messages().isEmpty)
 
-            // The row of the sender is over: the message is on its own.
+            // The execution of the sender is over: its message shows all the same.
             try await session.send("I forgot this.", from: agentID, to: .coordinator)
             await root.run(Self.build, result: Self.ok)
             await session.transport.wait { !session.messages().isEmpty }

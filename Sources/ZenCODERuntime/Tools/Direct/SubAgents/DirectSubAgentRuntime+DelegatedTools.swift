@@ -23,10 +23,7 @@ extension DirectSubAgentRuntime {
         senderIDOverride: String? = nil,
         rootSessionID: String
     ) throws -> AgentSharedChat.Destination {
-        let explicitTarget = Self.firstString(
-            ["to", "target", "destination", "recipient", "scope"],
-            in: arguments
-        )?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let explicitTarget = Self.explicitSharedChatTarget(in: arguments)
         let identifiers = Self.requestedAgentIdentifiers(from: arguments)
 
         switch explicitTarget {
@@ -59,6 +56,33 @@ extension DirectSubAgentRuntime {
             throw DirectSubAgentRuntimeError.invalidArgument(
                 "to must be direct, operator, coordinator, peers, or all"
             )
+        }
+    }
+
+    /// The group an `agent.message` request names in `to`, in lower case.
+    private static func explicitSharedChatTarget(in arguments: [String: JSONValue]) -> String? {
+        firstString(["to", "target", "destination", "recipient", "scope"], in: arguments)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+    }
+
+    /// Whether `toolCall` is an `agent.message` the operator receives, alone or
+    /// with others, as its arguments say. For presentation only: a channel that
+    /// shows the live message does not show the call that sends it too. The
+    /// delivery follows
+    /// ``sharedChatDestination(arguments:senderIDOverride:rootSessionID:)``.
+    package static func isMessageToOperator(_ toolCall: DirectAgentToolCall) -> Bool {
+        let request = normalizedToolRequest(for: toolCall)
+        guard request.name == "agent.message" else { return false }
+        switch explicitSharedChatTarget(in: request.arguments) {
+        case "operator", "all", "broadcast":
+            return true
+        case nil, "", "direct":
+            return requestedAgentIdentifiers(from: request.arguments).contains {
+                AgentSharedChat.isOperatorIdentifier($0) || $0.lowercased() == "operator"
+            }
+        default:
+            return false
         }
     }
 

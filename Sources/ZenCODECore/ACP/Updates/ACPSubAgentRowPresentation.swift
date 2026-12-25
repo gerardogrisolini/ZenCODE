@@ -5,8 +5,8 @@
 //  Created by Gerardo Grisolini on 13/12/26.
 //
 //  One row per execution of a sub-agent: a `tool_call` updated in place until
-//  its final state, with the agent's activity (tools, comments, shared-chat
-//  messages) and its result as content.
+//  its final state, with the agent's activity (tools, comments, the shared-chat
+//  messages it receives) and its result as content.
 //
 //  ACP has no sub-agent contract, so a sub-agent's work is a standard tool
 //  call of the session that owns the agent, the same for every client. Its id
@@ -24,8 +24,8 @@ import ToolCore
 import ZenCODERuntime
 
 /// The sub-agent rows of one session incarnation, with the updates that go
-/// with them: the delegated agents' own tool calls and the messages that find
-/// no row. Presentation state only: nothing of it is persisted.
+/// with them: the delegated agents' own tool calls and the messages written on
+/// their own. Presentation state only: nothing of it is persisted.
 struct ACPSubAgentRowPresentation: Sendable {
     enum Status: String, Sendable {
         case pending
@@ -305,35 +305,35 @@ struct ACPSubAgentRowPresentation: Sendable {
 
     // MARK: - Shared chat
 
-    /// Puts `message` where the client reads it: in the row of the agent that
-    /// sent it, otherwise in the rows of the agents that receive it (the next
-    /// row of one that is not running). `update` is the message on its own,
-    /// written when the operator receives it or when no row shows it.
-    /// `agentIDs` are the agents that can still run.
+    /// Puts `message` where the client reads it. `update` is the message on its
+    /// own: the only form of one a sub-agent sent, because a client may keep the
+    /// content of a row closed. A message of the coordinator or of the operator
+    /// goes into the rows of the agents that receive it (the next row of one
+    /// that is not running), and is written on its own when the operator
+    /// receives it or when no row shows it. `agentIDs` are the agents that can
+    /// still run.
     mutating func place(
         _ message: AgentSharedChat.Message,
         text: String,
         update: JSONValue,
         agentIDs: Set<String>
     ) {
+        guard message.sender.kind != .agent else {
+            enqueue(update)
+            return
+        }
         var isShown = message.recipientIDs.contains(where: AgentSharedChat.isOperatorIdentifier)
         if isShown {
             enqueue(update)
         }
         var waitingAgentIDs = Set<String>()
-        if message.sender.kind == .agent {
-            if let index = openRowIndex(of: message.sender.id) {
-                add(text, toRowAt: index)
+        for agentID in message.recipientIDs {
+            if let index = openRowIndex(of: agentID), !rows[index].status.isFinal {
+                rows[index].activity.addText(text)
+                rows[index].hasChanges = true
                 isShown = true
-            }
-        } else {
-            for agentID in message.recipientIDs {
-                if let index = openRowIndex(of: agentID), !rows[index].status.isFinal {
-                    add(text, toRowAt: index)
-                    isShown = true
-                } else if agentIDs.contains(agentID) {
-                    waitingAgentIDs.insert(agentID)
-                }
+            } else if agentIDs.contains(agentID) {
+                waitingAgentIDs.insert(agentID)
             }
         }
         if !waitingAgentIDs.isEmpty {
@@ -371,11 +371,6 @@ struct ACPSubAgentRowPresentation: Sendable {
             waitingMessages[index].isShown = true
         }
         waitingMessages.removeAll { $0.agentIDs.isEmpty }
-    }
-
-    private mutating func add(_ text: String, toRowAt index: Int) {
-        rows[index].activity.addText(text)
-        rows[index].hasChanges = true
     }
 
     /// The newest row of the agent that still takes activity.
